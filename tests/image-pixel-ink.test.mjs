@@ -7,7 +7,9 @@ import {paletteColorTraits,colorHue} from '../src/scene/palette.ts';
 // The controlled GPU probe separately exercises sampling, glyph clipping and compositing.
 const expression=(pattern,values)=>{
  const source=imagePixelInkGLSL.match(pattern)?.[1];assert.ok(source);
- return Function(...Object.keys(values),'max','min','clamp',`return ${source};`)(...Object.values(values),Math.max,Math.min,(v,a,b)=>Math.max(a,Math.min(b,v)));
+ return Function(...Object.keys(values),'max','min','clamp','mix','vec3',`return ${source};`)(
+  ...Object.values(values),Math.max,Math.min,(v,a,b)=>Math.max(a,Math.min(b,v)),(a,b,t)=>a+(b-a)*t,v=>v,
+ );
 };
 function shade(ink,rgb){
  const {width,data}=ink.texture.image,traits=paletteColorTraits(rgb.map(c=>c*255));
@@ -22,7 +24,9 @@ function shade(ink,rgb){
   inkHigh,inkLow,high,delta,chromatic,imagePixelSaturation:ink.saturation,imagePixelAbsoluteSaturation:ink.absoluteSaturation,
  });
  const hue=source[3]>.75?target.slice(0,3).map(v=>(v-inkLow)/Math.max(inkHigh-inkLow,.00001)):source[3]>.25?source.slice(0,3).map(v=>(v-sourceLow)/Math.max(sourceDelta,.00001)):rgb.map(v=>(v-low)/Math.max(delta,.00001));
- return hue.map(v=>Math.max(0,Math.min(1,inkHigh*(1-saturation+v*saturation)*ink.brightness)));
+ return hue.map(v=>expression(/return (mix\(resolved\*[^;]+);/,{
+  resolved:inkHigh*(1-saturation+v*saturation),imagePixelBrightness:ink.brightness,
+ }));
 }
 const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,pixelSources:['#10172b','#9c223f','#0b448b'],colors:['#5f87ff','#ff0044','#0080ff']};
 test('dark live samples retain resolved ink brightness and continuous hue detail',()=>{
@@ -151,6 +155,20 @@ test('absolute saturation targets the requested percentage across colored pixels
    }
    const gray=shade(ink,[.45,.45,.45]);
    assert.deepEqual(gray,[gray[0],gray[0],gray[0]]);
+  }finally{ink.release();}
+ }
+});
+
+test('brightness moves from black through neutral to white, including for pure black ink',()=>{
+ const p={...palette,pixelSources:['#000000','#ff0000'],colors:['#000000','#ff0000']};
+ for(const [slider,black,red] of [
+  [0,0,[0,0,0]],[25,0,[.5,0,0]],[50,0,[1,0,0]],
+  [75,.5,[1,.5,.5]],[100,1,[1,1,1]],
+ ]){
+  const ink=acquireImagePixelInk({...p,pixelBrightness:slider/50});
+  try{
+   assert.deepEqual(shade(ink,[0,0,0]),[black,black,black]);
+   assert.deepEqual(shade(ink,[1,0,0]),red);
   }finally{ink.release();}
  }
 });
