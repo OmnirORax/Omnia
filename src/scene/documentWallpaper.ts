@@ -9,7 +9,7 @@ import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
 const previewListeners=new Set<()=>void>();
@@ -53,10 +53,13 @@ function retainWallpaperFrame(palette:TextPalette){
  const stamp=motifs?.inkMask??motifs?.carrierInk;
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
  const debug=!!palette.debugPattern,strength=debug?1:paletteInk(palette);
- const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const whiteContrast=cropInk
+  ?palette.motifCrop?.swatches?.includes('n0')!==false
+  :palette.motifOverrides?.n0!==false&&palette.motifOverrides?.['#000000']!==false;
+ const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,motifs,copies,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
+ else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,whiteContrast,motifs,copies,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
  frame.uses++;
  const owned=frame;
  if(owned.uses===1)for(const listener of listeners)listener();
@@ -130,7 +133,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  const imagePixelInk={value:null as THREE.Texture|null},imagePixelSaturation={value:1},imagePixelAbsoluteSaturation={value:-1},imagePixelBrightness={value:1},imagePixelScale={value:1},imagePixelInverse={value:0};
  const imagePixelCentered={value:false},imagePixelLayered={value:false};
  const imageTextBounds={value:new THREE.Vector4(0,0,1,1)};
- const imageInkStrength={value:1},imageInkDebug={value:false};
+ const imageInkStrength={value:1},imageInkDebug={value:false},imageInkWhiteContrast={value:true};
  const motifRepeat={value:new THREE.Vector2()},motifPitch={value:1};
  const motifCount={value:0},motifSize={value:new THREE.Vector2(1,1)},motifGridSize={value:new THREE.Vector2(1,1)};
  const motifSources={value:Array.from({length:PIXEL_MOTIF_LIMIT},()=>new THREE.Vector4())};
@@ -198,7 +201,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    if(!quad){
     material=new THREE.ShaderMaterial({
      // Animation and transient selection feedback never alter the applied text image.
-     uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelAbsoluteSaturation,imagePixelBrightness,imagePixelScale,imagePixelInverse,imagePixelCentered,imagePixelLayered,imageTextBounds,imageInkStrength,imageInkDebug,motifCount,motifSize,motifGridSize,motifSources,motifDestinations,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
+     uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelAbsoluteSaturation,imagePixelBrightness,imagePixelScale,imagePixelInverse,imagePixelCentered,imagePixelLayered,imageTextBounds,imageInkStrength,imageInkDebug,imageInkWhiteContrast,motifCount,motifSize,motifGridSize,motifSources,motifDestinations,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
      depthTest:false,depthWrite:false,toneMapped:false,
      vertexShader:'varying vec2 screenUV; void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
      fragmentShader:`${wallpaperSampleGLSL}${imagePixelInkGLSL}${imagePixelContrastGLSL}
@@ -207,6 +210,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
       uniform vec4 imageTextBounds;
       uniform float imageInkStrength;
       uniform bool imageInkDebug;
+      uniform bool imageInkWhiteContrast;
       uniform vec2 motifRepeat;
       uniform float motifPitch;
       uniform int motifCount; uniform vec2 motifSize; uniform vec2 motifGridSize;
@@ -281,7 +285,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
          vec2 backdropUV=imagePixelCentered?mix(imageTextBounds.xy,imageTextBounds.zw,screenUV):screenUV;
          background=displayColour(sampleWallpaper(backdropUV));
         }
-        ink.rgb=encodeImagePixelFill(ink.rgb,imageInkStrength,background);
+        ink.rgb=encodeImagePixelFill(ink.rgb,imageInkStrength,background,imageInkWhiteContrast);
        }
        gl_FragColor=ink;
       }`,
@@ -305,6 +309,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      imagePixelLayered.value=frame.layered;
      imageInkStrength.value=frame.strength;
      imageInkDebug.value=frame.debug;
+     imageInkWhiteContrast.value=frame.whiteContrast;
      motifRepeat.value.set(Number(frame.extent.includes('x')),Number(frame.extent.includes('y')));
      motifPitch.value=frame.pitch;
      const source=frame.motifs?.image===undefined||frame.motifs.image===sourceImage?frame.motifs:undefined;

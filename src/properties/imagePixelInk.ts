@@ -48,14 +48,11 @@ export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
    }
    const nearest=nearestPaletteTrait({chromatic,hue,value:chromatic?1:tone/255},traits);
    const destination=destinations[nearest];
-   if(!chromatic&&tone<PALETTE_DARK_THRESHOLD&&traits[nearest].chromatic&&destination===nearest){
-    // Without an enabled neutral, keep shadow tones neutral instead of borrowing a vivid hue.
-    data.set([tone,tone,tone,255],slot*4);
-    continue;
-   }
    data.set([...colors[destination],255],slot*4);
-   // An excluded hue inherits its selected source's hue before carrying shade detail.
-   data.set([...rgb[nearest],p.inverseOccupation&&destination!==nearest?255:traits[nearest].chromatic&&(!chromatic||!enabled.has(paletteHueFamily(hue)))?128:0],(WIDTH+slot)*4);
+   // Neutral pixels have no hue of their own when they borrow a colored swatch.
+   const neutralReplacement=!chromatic&&traits[nearest].chromatic;
+   const useSourceHue=traits[nearest].chromatic&&!enabled.has(paletteHueFamily(hue));
+   data.set([...rgb[nearest],neutralReplacement?192:destination!==nearest?255:useSourceHue?128:0],(WIDTH+slot)*4);
   }
   const texture=new T.DataTexture(data,WIDTH,height);
   texture.needsUpdate=true;
@@ -89,8 +86,12 @@ export const imagePixelInkGLSL=`
   float sourceDelta=sourceHigh-sourceLow;
   float inkHigh=max(ink.r,max(ink.g,ink.b)),inkLow=min(ink.r,min(ink.g,ink.b));
   vec3 hue=source.a>.75?(ink.rgb-vec3(inkLow))/max(inkHigh-inkLow,.00001):source.a>.25?(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001):(rgb-vec3(low))/max(delta,.00001);
+  // The neutral replacement flag uses both the mapped hue and its saturation.
+  bool useMappedSaturation=source.a>.75&&source.a<1.0;
   float saturation=inkHigh>inkLow
-   ?(imagePixelAbsoluteSaturation>=0.0?(chromatic?imagePixelAbsoluteSaturation:0.0):min(delta/max(high,.00001)*imagePixelSaturation,1.0))
+   ?(imagePixelAbsoluteSaturation>=0.0
+     ?(chromatic||useMappedSaturation?imagePixelAbsoluteSaturation:0.0)
+     :useMappedSaturation?(inkHigh-inkLow)/inkHigh:min(delta/max(high,.00001)*imagePixelSaturation,1.0))
    :0.0;
   if(imagePixelAbsoluteSaturation>=0.0&&delta<=.00001&&source.a<=.25)hue=(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001);
   // Change the value first, then apply hue and saturation at that value.

@@ -48,9 +48,11 @@ export const imagePixelContrastGLSL=`
   float correctedLight=dot(linearColour(corrected),weights);
   return imagePixelContrastRatio(correctedLight,backdropLight)>ratio?corrected:fill;
  }
- vec3 encodeImagePixelFill(vec3 ink,float strength,vec3 background){
+ vec3 encodeImagePixelFill(vec3 ink,float strength,vec3 background,bool whiteContrast){
   float pale=1.0-strength;
-  vec3 fill=contrastImagePixelFill(pale+ink*strength,background,pale)*(1.0-imageWhiteWeight(background));
+  // The white backdrop rule only applies when the mapped ink is also white.
+  float whiteOnWhite=whiteContrast?imageWhiteWeight(background)*imageWhiteWeight(ink):0.0;
+  vec3 fill=contrastImagePixelFill(pale+ink*strength,background,pale)*(1.0-whiteOnWhite);
   if(strength==1.0)return fill;
   const float split=${IMAGE_PIXEL_FILL_SPLIT};
   vec3 shadow=split*fill/pale;

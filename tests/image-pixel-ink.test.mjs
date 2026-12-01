@@ -21,8 +21,9 @@ function shade(ink,rgb){
  const texel=row=>Array.from(data.slice((row*width+slot)*4,(row*width+slot)*4+4),c=>c/255);
  const target=texel(0),source=texel(1),sourceHigh=Math.max(...source.slice(0,3)),sourceLow=Math.min(...source.slice(0,3)),sourceDelta=sourceHigh-sourceLow;
  const inkHigh=Math.max(...target.slice(0,3)),inkLow=Math.min(...target.slice(0,3));
+ const useMappedSaturation=expression(/bool useMappedSaturation=([^;]+);/,{chromatic,source:{a:source[3]}});
  const saturation=expression(/float saturation=([^;]+);/,{
-  inkHigh,inkLow,high,delta,chromatic,imagePixelSaturation:ink.saturation,imagePixelAbsoluteSaturation:ink.absoluteSaturation,
+  inkHigh,inkLow,high,delta,chromatic,useMappedSaturation,imagePixelSaturation:ink.saturation,imagePixelAbsoluteSaturation:ink.absoluteSaturation,
  });
  const hue=source[3]>.75?target.slice(0,3).map(v=>(v-inkLow)/Math.max(inkHigh-inkLow,.00001)):source[3]>.25?source.slice(0,3).map(v=>(v-sourceLow)/Math.max(sourceDelta,.00001)):rgb.map(v=>(v-low)/Math.max(delta,.00001));
  const value=expression(/float value=([^;]+);/,{inkHigh,imagePixelBrightness:ink.brightness});
@@ -53,11 +54,24 @@ test('near-black tinted pixels use the black swatch while darker accents above t
   assert.ok(Math.abs(colorHue(output)-colorHue(accent))<.0001);
  }finally{ink.release();}
 });
-test('near-black stays dark and neutral when all enabled swatches are chromatic',()=>{
- const ink=acquireImagePixelInk(palette);
+test('excluded black, gray and white use the selected color in both saturation modes',()=>{
+ const p={...palette,pixelSources:['#0044ff'],colors:['#0044ff']};
+ for(const absolutePixelSaturation of [undefined,1]){
+  const ink=acquireImagePixelInk({...p,absolutePixelSaturation});
+  try{
+   for(const sample of [[0,0,0],[8/255,10/255,18/255],[.5,.5,.5],[1,1,1]]){
+    const [r,g,b]=shade(ink,sample);
+    assert.ok(b>g&&g>r);
+    assert.ok(Math.abs(g-68/255)<1e-6);
+   }
+  }finally{ink.release();}
+ }
+});
+test('excluded black and white can also use an enabled gray',()=>{
+ const ink=acquireImagePixelInk({...palette,pixelSources:['#888888'],colors:['#888888']});
  try{
-  assert.deepEqual(shade(ink,[0,0,0]),[0,0,0]);
-  assert.deepEqual(shade(ink,[8,10,18].map(c=>c/255)),Array(3).fill(18/255));
+  assert.deepEqual(shade(ink,[0,0,0]),Array(3).fill(136/255));
+  assert.deepEqual(shade(ink,[1,1,1]),Array(3).fill(136/255));
  }finally{ink.release();}
 });
 test('excluded families inherit an enabled hue and swatch brightness',()=>{
@@ -144,9 +158,9 @@ test('default and 100% preserve differing wallpaper saturation within one hue fa
  }finally{ink.release();full.release();half.release();double.release();}
 });
 
-test('absolute saturation targets the requested percentage across colored pixels and protects neutral pixels',()=>{
+test('absolute saturation targets the requested percentage and preserves enabled neutral ink',()=>{
  for(const level of [0,.5,1]){
-  const ink=acquireImagePixelInk({...palette,saturation:2,absolutePixelSaturation:level,pixelBrightness:.75});
+  const ink=acquireImagePixelInk({...palette,pixelSources:[...palette.pixelSources,'#888888'],colors:[...palette.colors,'#888888'],saturation:2,absolutePixelSaturation:level,pixelBrightness:.75});
   try{
    for(const sample of [[.8,.6,.65],[.8,.15,.3125]]){
     const color=shade(ink,sample),high=Math.max(...color);
@@ -181,7 +195,7 @@ test('brightness lifts black to gray and brightens colored ink without washing i
 });
 
 
-test('white wallpaper darkens the final fill at any Pale setting while dark and colorful wallpaper retain their ink',()=>{
+test('white-on-white contrast respects mapped ink and explicit black deselection',()=>{
  const scalar=source=>source.replace(/(?:const )?(?:float|vec3) /g,'let ').replaceAll('vec3(','(');
  const smoothstep=(a,b,value)=>{const t=Math.max(0,Math.min(1,(value-a)/(b-a)));return t*t*(3-2*t);};
  const weightBody=imagePixelContrastGLSL.match(/float imageWhiteWeight\(vec3 background\)\{([^}]*)\}/)[1];
@@ -191,10 +205,11 @@ test('white wallpaper darkens the final fill at any Pale setting while dark and 
  const encodeBody=imagePixelContrastGLSL.match(/vec3 encodeImagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
  const decodeBody=decodeImagePixelFillGLSL.match(/vec3 imagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
  const mix=(a,b,t)=>a+(b-a)*t,step=(edge,n)=>Number(n>=edge);
- const encode=Function('ink','strength','background','imageWhiteWeight','contrastImagePixelFill','mix','step',scalar(encodeBody));
+ const encode=Function('ink','strength','background','whiteContrast','imageWhiteWeight','contrastImagePixelFill','mix','step',scalar(encodeBody));
  const decode=Function('encoded','strength','imagePixelFillSplit','imagePixelGlow','mix','step',scalar(decodeBody));
- const check=(ink,strength,background,expected)=>{
-  const cached=encode(ink,strength,background,backdropWeight,fill=>fill,mix,step);
+ const check=(ink,strength,background,expected,mappedInk=[ink,ink,ink],whiteContrast=true)=>{
+  const whiteWeight=rgb=>backdropWeight(typeof rgb==='number'?mappedInk:rgb);
+  const cached=encode(ink,strength,background,whiteContrast,whiteWeight,fill=>fill,mix,step);
   const fill=decode(cached,strength,.125,encoded=>Math.max(0,(encoded-.125)/.875),mix,step);
   assert.ok(Math.abs(fill-expected)<1e-8);
   if(strength===1)return;
@@ -207,6 +222,9 @@ test('white wallpaper darkens the final fill at any Pale setting while dark and 
   check(1,strength,[1,1,1],0);
   check(1,strength,[.97,.91,.84],0);
   check(1,strength,[.85,.89,.95],0);
+  check(1,strength,[1,1,1],1,[1,1,1],false);
+  check(.5,strength,[1,1,1],1-strength+.5*strength);
+  check(.2,strength,[1,1,1],1-strength+.2*strength,[.2,.4,1]);
   check(.2,strength,[1,.65,.25],1-strength+.2*strength);
   check(.7,strength,[.25,.65,1],1-strength+.7*strength);
   check(.7,strength,[1,.91,.70],1-strength+.7*strength);
