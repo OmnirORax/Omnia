@@ -1,20 +1,18 @@
 import * as T from 'three';
 import {nearestPaletteTrait,paletteColorTraits,paletteHueFamily,paletteFamily,paletteRGB,PALETTE_FAMILIES,PALETTE_DARK_THRESHOLD,PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
 import type {TextPalette} from './textPalette.ts';
-import {MOTIF_TUNING,withinMotifHue} from './pixelMotifs.ts';
 
 const HUES=360,TONES=256,WIDTH=HUES+TONES;
 const MOTIF_REPLACEMENT_ROW=4,MOTIF_FIELD_ROW=6;
 export type ImagePixelInk={key:string;texture:T.DataTexture;saturation:number;release:()=>void};
-const motifTolerance=(p:TextPalette)=>p.centerImagePixels?p.motifTuning?.tolerance??MOTIF_TUNING.tolerance.initial:MOTIF_TUNING.tolerance.initial;
-const inkLookup=(p:TextPalette)=>[p.pixelSources??p.colors,p.colors,!!p.inverseOccupation,p.inverseOccupation?p.weights:undefined,p.pixelMotifs?.owners,p.pixelMotifs?.fill,motifTolerance(p)];
+const inkLookup=(p:TextPalette)=>[p.pixelSources??p.colors,p.colors,!!p.inverseOccupation,p.inverseOccupation?p.weights:undefined,p.pixelMotifs?.owners,p.pixelMotifs?.fill];
 export const imagePixelInkKey=(p:TextPalette)=>JSON.stringify([...inkLookup(p),p.saturation??1]);
 const textures=new Map<string,{texture:T.DataTexture;uses:number}>();
 
 /** Resolve ink once per palette; retain the source beside it for continuous pixel detail. */
 export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
  const sources=p.pixelSources??p.colors,saturation=p.saturation??1;
- const owners=p.pixelMotifs?.owners,fill=p.pixelMotifs?.fill?.families,tolerance=motifTolerance(p);
+ const owners=p.pixelMotifs?.owners,fill=p.pixelMotifs?.fill?.families;
  const textureKey=JSON.stringify(inkLookup(p)),key=imagePixelInkKey(p);
  let entry=textures.get(textureKey);
  if(!entry){
@@ -42,7 +40,7 @@ export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
    if(owners){
     const family=chromatic?paletteHueFamily(hue):PALETTE_FAMILIES.indexOf(paletteFamily([tone,tone,tone]));
     const owner=owners[family];
-    if(owner>=0&&(!chromatic||withinMotifHue(hue,traits[owner].hue,tolerance))){
+    if(owner>=0){
      const destination=destinations[owner];
      data.set([...colors[destination],255],(WIDTH*2+slot)*4);
      data.set([...rgb[owner],destination!==owner?255:0],(WIDTH*3+slot)*4);

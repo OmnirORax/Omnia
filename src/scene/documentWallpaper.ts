@@ -8,19 +8,19 @@ import {visibleTextCenter} from '../text/visibleTextCenter.ts';
 import {rasterMotifRegion} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;floor:number;extent:MotifExtent;pitch:number;ink:ImagePixelInk;motifs?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;extent:MotifExtent;pitch:number;ink:ImagePixelInk;motifs?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
 function syncTextCenter(){visibleTextCenter.setEnabled([...frames.values()].some(frame=>frame.centered));}
 function retainWallpaperFrame(palette:TextPalette){
  const ink=acquireImagePixelInk(palette),scale=palette.scale??1,inverse=Number(!!palette.inverseDistribution);
  const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs;
- const floor=centered?palette.motifTuning?.floor??0:0,extent=centered?palette.motifExtent??'finite':'finite';
+ const extent=centered?palette.motifExtent??'finite':'finite';
  const pitch=extent==='finite'?1:(palette.motifTuning?.pitch??100)/100;
- const key=JSON.stringify([imagePixelInkKey(palette),scale,inverse,centered,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,floor,extent,pitch]);
+ const key=JSON.stringify([imagePixelInkKey(palette),scale,inverse,centered,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,extent,pitch]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,floor,extent,pitch,ink,motifs,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
+ else{frame={key,scale,inverse,centered,extent,pitch,ink,motifs,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
  frame.uses++;
  const owned=frame;
  if(owned.uses===1)for(const listener of listeners)listener();
@@ -86,7 +86,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  let sourceImage:string|undefined;
  const imagePixelInk={value:null as THREE.Texture|null},imagePixelSaturation={value:1},imagePixelScale={value:1},imagePixelInverse={value:0};
  const imagePixelCentered={value:false};
- const motifRepeat={value:new THREE.Vector2()},motifPitch={value:1},motifFloor={value:0};
+ const motifRepeat={value:new THREE.Vector2()},motifPitch={value:1};
  const motifCount={value:0},motifSize={value:new THREE.Vector2(1,1)},motifGridSize={value:new THREE.Vector2(1,1)};
  const motifSources={value:Array.from({length:PIXEL_MOTIF_LIMIT},()=>new THREE.Vector4())};
  const motifDestinations={value:Array.from({length:PIXEL_MOTIF_LIMIT},()=>new THREE.Vector3())};
@@ -126,14 +126,14 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    if(!quad){
     material=new THREE.ShaderMaterial({
      // Animation and transient selection feedback never alter the applied text image.
-     uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelScale,imagePixelInverse,imagePixelCentered,motifCount,motifSize,motifGridSize,motifSources,motifDestinations,motifRegion,hasMotifRegion,motifRepeat,motifPitch,motifFloor},
+     uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelScale,imagePixelInverse,imagePixelCentered,motifCount,motifSize,motifGridSize,motifSources,motifDestinations,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
      depthTest:false,depthWrite:false,toneMapped:false,
      vertexShader:'varying vec2 screenUV; void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
      fragmentShader:`${wallpaperSampleGLSL}${imagePixelInkGLSL}
       uniform float imagePixelScale; uniform float imagePixelInverse;
       uniform bool imagePixelCentered;
       uniform vec2 motifRepeat;
-      uniform float motifPitch, motifFloor;
+      uniform float motifPitch;
       uniform int motifCount; uniform vec2 motifSize; uniform vec2 motifGridSize;
       uniform vec4 motifSources[${PIXEL_MOTIF_LIMIT}];
       uniform vec3 motifDestinations[${PIXEL_MOTIF_LIMIT}];
@@ -172,7 +172,6 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
          if(hasMotifRegion&&texture2D(motifRegion,uv).r<.5)continue;
          vec4 texel=textureGrad(image,vec2(uv.x,1.0-uv.y),dx/destination.z,dy/destination.z);
          vec3 original=displayColour(texel.rgb);
-         if(floor(max(original.r,max(original.g,original.b))*255.0+.5)<motifFloor)continue;
          vec4 ink=mapMotifPixel(vec4(original,texel.a),displayColour(colourWallpaperPixel(texel.rgb)),uv,motifGridSize,true);
          if(ink.a>0.0)return ink;
         }
@@ -209,7 +208,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      imagePixelInk.value=frame.ink.texture;imagePixelSaturation.value=frame.ink.saturation;imagePixelScale.value=frame.scale;imagePixelInverse.value=frame.inverse;
      imagePixelCentered.value=frame.centered;
      motifRepeat.value.set(Number(frame.extent.includes('x')),Number(frame.extent.includes('y')));
-     motifPitch.value=frame.pitch;motifFloor.value=frame.floor;
+     motifPitch.value=frame.pitch;
      const motifs=frame.motifs?.image===undefined||frame.motifs.image===sourceImage?frame.motifs:undefined;
      motifCount.value=motifs?.patches.length??0;
      hasMotifRegion.value=!!motifs?.polygon;

@@ -4,7 +4,7 @@ import {PALETTE_FAMILIES} from '../scene/palette.ts';
 export type MotifRect=readonly [x:number,y:number,width:number,height:number];
 export type MotifPoint=readonly [number,number];
 export type MotifCrop={image:string;rect:MotifRect;polygon?:readonly MotifPoint[]};
-export const MOTIF_COPY_MODES=[['original','Original only'],['adaptive','Adaptive copies'],['uniform','Uniform copies']] as const;
+export const MOTIF_COPY_MODES=[['adaptive','Adaptive copies'],['uniform','Uniform copies']] as const;
 export type MotifCopyMode=typeof MOTIF_COPY_MODES[number][0];
 export const MOTIF_LASSO_LIMIT=128;
 export type MotifFill={width:number;height:number;families:string};
@@ -14,12 +14,9 @@ export const PIXEL_MOTIF_LIMIT=8;
 export const MOTIF_EXTENTS=[['finite','Finite'],['x','Repeat X'],['y','Repeat Y'],['xy','Repeat X + Y']] as const;
 export type MotifExtent=typeof MOTIF_EXTENTS[number][0];
 export const MOTIF_TUNING={
- tolerance:{label:'Hue tolerance °',min:0,max:180,initial:180},
- floor:{label:'Brightness floor',min:0,max:255,initial:0},
  spacing:{label:'Spacing %',min:0,max:50,initial:2},
  detail:{label:'Detail %',min:0,max:100,initial:72},
  uniform:{label:'Uniform size %',min:0,max:100,initial:0},
- offset:{label:'Center offset %',min:-90,max:90,initial:0},
  limit:{label:'Copy limit',min:0,max:PIXEL_MOTIF_LIMIT-1,initial:PIXEL_MOTIF_LIMIT-1},
  pitch:{label:'Repeat pitch %',min:10,max:100,initial:100},
 } as const;
@@ -33,11 +30,6 @@ export function validMotifTuning(value:unknown){
  });
 }
 
-export function withinMotifHue(hue:number,swatch:number,tolerance:number){
- if(tolerance===0)return Math.floor(hue)===Math.floor(swatch);
- const distance=Math.abs(hue-swatch);
- return Math.min(distance,360-distance)<=tolerance;
-}
 
 const validImage=(image:unknown)=>typeof image==='string'&&image.length>0&&image.length<=200;
 function validRect(rect:unknown):rect is MotifRect{

@@ -1,30 +1,17 @@
-import {MOTIF_TUNING,PIXEL_MOTIF_LIMIT,withinMotifHue,type MotifCopyMode,type MotifFill,type MotifPoint,type MotifRect,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
-import {colorHue,paletteRGB,type ScenePalette} from './palette.ts';
+import {PIXEL_MOTIF_LIMIT,type MotifCopyMode,type MotifFill,type MotifPoint,type MotifRect,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
+import type {ScenePalette} from './palette.ts';
 import {packMotifCopies,rasterMotifRegion} from './motifMapper.ts';
 
 /** Center the selected color coverage without moving the surviving shapes relative to each other. */
-export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:readonly number[],image?:string,crop:MotifRect=[0,0,1,1],polygon?:readonly MotifPoint[],copies:MotifCopyMode='original',tuning:MotifTuning={},swatches:readonly string[]=[]):PixelMotifs{
- const offset=(tuning.offset??0)/100,fit=1-Math.abs(offset);
- const position=(source:MotifRect,dx:number,dy:number,w:number,h:number)=>({
-  source,x:w*(1+offset)-dx*fit,y:h-dy*fit,...(fit===1?{}:{scale:fit})
- });
- const fallback=()=>({image,owners,polygon,size:[crop[2],crop[3]] as const,patches:[position(crop,crop[2]/2,crop[3]/2,crop[2]/2,crop[3]/2)]});
+export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:readonly number[],image?:string,crop:MotifRect=[0,0,1,1],polygon?:readonly MotifPoint[],copies:MotifCopyMode='adaptive',tuning:MotifTuning={}):PixelMotifs{
+ const fallback=()=>({image,owners,polygon,size:[crop[2],crop[3]] as const,patches:[{source:crop,x:0,y:0}]});
  if(!spatial)return fallback();
- const {width,height,cells,pixels}=spatial;
+ const {width,height,cells}=spatial;
  const [cropX,cropY,cropW,cropH]=crop,region=polygon&&rasterMotifRegion(polygon,width,height);
- const floor=tuning.floor??0,tolerance=tuning.tolerance??MOTIF_TUNING.tolerance.initial;
- const hues=swatches.map(color=>colorHue(paletteRGB(color)));
- const selected=cells.map((family,i)=>{
-  const owner=owners[family];
-  if(!(owner>=0)||region&&!region[i])return 0;
-  if(!pixels||!floor&&tolerance===MOTIF_TUNING.tolerance.initial)return 1;
-  const rgb=pixels.subarray(i*4,i*4+3);
-  if(Math.max(...rgb)<floor)return 0;
-  return Number(family>=8||hues[owner]===undefined||withinMotifHue(Math.floor(colorHue([...rgb]))+.5,hues[owner],tolerance));
- });
+ const selected=(i:number)=>owners[cells[i]]>=0&&(!region||!!region[i]);
  let left=1,right=0,top=1,bottom=0,total=0,sumX=0,sumY=0;
  for(let i=0;i<cells.length;i++){
-  if(!selected[i])continue;
+  if(!selected(i))continue;
   const x=i%width,y=Math.floor(i/width);
   const x0=Math.max(x/width,cropX),x1=Math.min((x+1)/width,cropX+cropW);
   const y0=Math.max(y/height,cropY),y1=Math.min((y+1)/height,cropY+cropH);
@@ -39,9 +26,9 @@ export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:
  // Fit the farthest edge on each axis so the complete selection stays visible at 1×.
  const halfWidth=Math.max(offsetX,source[2]-offsetX),halfHeight=Math.max(offsetY,source[3]-offsetY);
  return packMotifCopies({image,owners,polygon,size:[2*halfWidth,2*halfHeight],
-  patches:[position(source,offsetX,offsetY,halfWidth,halfHeight)]},(x,y)=>{
+  patches:[{source,x:halfWidth-offsetX,y:halfHeight-offsetY}]},(x,y)=>{
    const i=Math.min(height-1,Math.floor(y*height))*width+Math.min(width-1,Math.floor(x*width));
-   return !!selected[i];
+   return selected(i);
   },copies,tuning);
 }
 

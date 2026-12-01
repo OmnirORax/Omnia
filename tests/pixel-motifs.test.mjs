@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PALETTE_FAMILIES} from '../src/scene/palette.ts';
 import {comboPalette,imageColorCombo,matchedImageColors} from '../src/scene/colorCombo.ts';
-import {validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
+import {migratePaletteSettings,validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
 import {acquireImagePixelInk} from '../src/properties/imagePixelInk.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureAutoColors,createAutoColors} from '../src/scene/autoColors.ts';
@@ -36,7 +36,7 @@ test('neighboring accents stay in one unscaled source patch and distant shapes s
 });
 
 test('center on text uses one extent for the selected shapes inside the picked crop',()=>{
- const combo=imageColorCombo(sample()),centered={...settings,centerImagePixels:true,repeatMotifs:false};
+ const combo=imageColorCombo(sample()),centered={...settings,centerImagePixels:true,repeatMotifs:false,motifTuning:{limit:0}};
  const motifs=matchedImageColors(combo,centered,'scene-a').textPixelMotifs;
  assert.equal(motifs.patches.length,1);
  assert.deepEqual(motifs.patches[0].source,[2/width,2/height,16/width,7/height]);
@@ -112,25 +112,18 @@ test('copy tuning controls placement count, spacing, fidelity and uniform scale'
  assert.ok(uniform.every(patch=>patch.scale===.3));
 });
 
-test('source tuning changes both selected coverage and pixel ink without borrowing an excluded family',()=>{
- const combo=imageColorCombo({width:4,height:1,pixels:new Uint8ClampedArray([
-  220,0,0,255,100,0,0,255,220,48,0,255,0,0,240,255,
- ])});
- const config={distribution:'pixels',centerImagePixels:true,motifOverrides:{h0:true,h5:false}};
- const before=matchedImageColors(combo,config,'scene-a').textPixelMotifs.patches[0];
- const tuned={...config,motifTuning:{floor:150,tolerance:5,offset:50}};
- const after=matchedImageColors(combo,tuned,'scene-a');
- assert.deepEqual(before.source,[0,0,.75,1]);
- assert.deepEqual(after.textPixelMotifs.patches[0].source,[0,0,.25,1]);
- assert.equal(after.textPixelMotifs.patches[0].scale,.5);
- const resolved=comboPalette(after,tuned),ink=acquireImagePixelInk(resolved);
- try{
-  const {width,data}=ink.texture.image;
-  const selected=hue=>data[(2*width+hue)*4+3];
-  assert.equal(selected(0),255);assert.equal(selected(13),0);assert.equal(selected(240),0);
- }finally{ink.release();}
- assert.ok(validTextPalette(JSON.parse(JSON.stringify(resolved))));
- assert.equal(validPaletteSettings({...tuned,motifTuning:{limit:8}}),false);
+test('saved demo controls retire without dropping swatches, crop or remaining placement settings',()=>{
+ const legacy={...settings,repeatMotifs:false,centerImagePixels:true,motifCopies:'original',
+  motifCrop:{image:'scene-a',rect:[0,0,.5,1]},motifTuning:{floor:150,tolerance:5,offset:50,pitch:40}};
+ migratePaletteSettings(legacy);
+ assert.equal(legacy.motifCopies,'adaptive');
+ assert.deepEqual(legacy.motifTuning,{pitch:40,limit:0});
+ assert.equal(legacy.motifOverrides,settings.motifOverrides);
+ assert.ok(validPaletteSettings(legacy));
+ assert.equal(validPaletteSettings({...legacy,motifTuning:{limit:8}}),false);
+ const result=matchedImageColors(imageColorCombo(sample()),legacy,'scene-a');
+ assert.equal(result.textPixelMotifs.patches.length,1);
+ assert.ok(result.textPixelMotifs.patches[0].source[0]<.5);
 });
 
 test('the motif lookup preserves enabled pixels and gives adjacent colors the removed pixels',()=>{

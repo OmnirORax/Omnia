@@ -42,7 +42,7 @@ type Stamp={scale:number;width:number;height:number;reserve:readonly (readonly [
 /** Pack scaled stamps into free parts of the visible text field, as in the demo. */
 export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=>boolean,mode:MotifCopyMode,tuning:MotifTuning={}):PixelMotifs{
  const {limit=MOTIF_TUNING.limit.initial,detail=MOTIF_TUNING.detail.initial,uniform=0,spacing}=tuning;
- if(mode==='original'||!limit)return layout;
+ if(!limit)return layout;
  const primary=layout.patches[0],source=primary.source,[width,height]=layout.size;
  const primaryScale=primary.scale??1;
  const sourceWidth=Math.max(1,Math.round(source[2]/width*GRID)),sourceHeight=Math.max(1,Math.round(source[3]/height*GRID));

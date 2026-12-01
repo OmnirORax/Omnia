@@ -142,7 +142,6 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       numberSync.push(()=>{const n=tuningValue(key);input.value=String(n);display(n);});
       return row;
     }
-    const motifSource=[motifSlider('tolerance'),motifSlider('floor'),motifSlider('offset')];
     const copySliders=[motifSlider('spacing'),motifSlider('detail'),numeric(MOTIF_TUNING.limit.label,()=>tuningValue('limit'),0,()=>MOTIF_TUNING.limit.max,n=>tune('limit',n))];
     const uniform=motifSlider('uniform'),pitch=motifSlider('pitch');
     paletteControls.push(repeat,centered,crop,lasso,automatic);
@@ -151,8 +150,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       motifRow.hidden=distribution!=='pixels';repeat.setAttribute('aria-pressed',String(!!repeatMotifs));centered.setAttribute('aria-pressed',String(!!centerImagePixels));
       crop.hidden=!cropping()||!image;lasso.hidden=crop.hidden||!centerImagePixels;
       copies.hidden=extent.hidden=motifRow.hidden||!centerImagePixels;automatic.hidden=crop.hidden||motifCrop?.image!==image;
-      for(const row of motifSource)row.hidden=copies.hidden;
-      for(const row of copySliders)row.hidden=copies.hidden||!current().motifCopies||current().motifCopies==='original';
+      for(const row of copySliders)row.hidden=copies.hidden;
       uniform.hidden=copies.hidden||current().motifCopies!=='uniform';
       pitch.hidden=extent.hidden||!current().motifExtent||current().motifExtent==='finite';
       if(cropSource&&(motifRow.hidden||crop.hidden||!auto.checked||cropSource!==image||pickingLasso&&lasso.hidden))cancelCrop();
