@@ -52,9 +52,9 @@ const COPY_SCALES=[.75,.625,.5,.4,.32,.25,.2,.16];
 type Stamp={scale:number;width:number;height:number;reserve:readonly (readonly [number,number])[]};
 
 /** Pack scaled stamps into free parts of the visible text field, as in the demo. */
-export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=>boolean,mode:MotifCopyMode,tuning:MotifTuning={},carrier?:Uint8Array):PixelMotifs{
+export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=>boolean,mode:MotifCopyMode,tuning:MotifTuning={},carrier?:Uint8Array,unlimited=false):PixelMotifs{
  const {limit=MOTIF_TUNING.limit.initial,detail=MOTIF_TUNING.detail.initial,uniform=0,spacing}=tuning;
- if(!limit)return layout;
+ if(!unlimited&&!limit)return layout;
  const primary=layout.patches[0],source=primary.source,[width,height]=layout.size;
  const primaryScale=primary.scale??1;
  const sourceWidth=Math.max(1,Math.round(source[2]/width*GRID)),sourceHeight=Math.max(1,Math.round(source[3]/height*GRID));
@@ -93,7 +93,7 @@ export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=
   }
  }
  occupy(Math.round(primary.x/width*GRID),Math.round(primary.y/height*GRID),stamp(primaryScale,true)!);
- while(patches.length<=limit){
+ while(unlimited||patches.length<=limit){
   const distance=used.map(value=>value?0:GRID);
   for(let y=0;y<GRID;y++)for(let x=0;x<GRID;x++){
    const i=y*GRID+x;
@@ -108,7 +108,7 @@ export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=
   candidates.sort((a,b)=>distance[b]-distance[a]);
   let placed=false;
   for(const s of scales){
-   for(const at of candidates.slice(0,128)){
+   for(const at of unlimited?candidates:candidates.slice(0,128)){
     const x=Math.min(GRID-s.width,Math.max(0,at%GRID-Math.floor(s.width/2)));
     const y=Math.min(GRID-s.height,Math.max(0,Math.floor(at/GRID)-Math.floor(s.height/2)));
     if(s.reserve.some(([dx,dy])=>used[(y+dy)*GRID+x+dx]))continue;
@@ -131,7 +131,7 @@ export function encodeMotifInk(layout:PixelMotifs,selected:(x:number,y:number)=>
 
 /** Fit a single proportional motif, then use its padded field to pack copies. */
 export function layoutMotifField(layout:PixelMotifs,options:{
- aspect?:number;mode:MotifCopyMode;tuning:MotifTuning;scale:number;inverse:boolean;extent:MotifExtent;screen?:Uint8Array;
+ aspect?:number;unlimited?:boolean;mode:MotifCopyMode;tuning:MotifTuning;scale:number;inverse:boolean;extent:MotifExtent;screen?:Uint8Array;
 }){
  const {aspect,screen,mode,tuning,scale,inverse,extent}=options;
  const [w,h]=layout.size;
@@ -141,7 +141,7 @@ export function layoutMotifField(layout:PixelMotifs,options:{
   ...patch,x:patch.x+padX,y:patch.y+padY,
  }))};
  const ink=layout.inkMask??layout.carrierInk;
- if(!ink||tuning.limit===0||screen&&!screen.some(Boolean))return fitted;
+ if(!ink||(!options.unlimited&&tuning.limit===0)||screen&&!screen.some(Boolean))return fitted;
  const [left,top,width,height]=layout.patches[0].source;
  let aligned:Uint8Array|undefined;
  if(screen){
@@ -159,7 +159,7 @@ export function layoutMotifField(layout:PixelMotifs,options:{
   const row=Math.min(GRID-1,Math.floor((y-top)/height*GRID));
   const index=row*GRID+column;
   return motifBit(ink,index);
- },mode,tuning,aligned);
+ },mode,tuning,aligned,options.unlimited);
 }
 
 function carrierAxis(scale:number,inverse:boolean,repeating:boolean){

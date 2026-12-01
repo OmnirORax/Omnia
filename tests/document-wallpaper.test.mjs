@@ -13,7 +13,7 @@ test('documents and world labels share one static capture; only authored changes
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,paints=0,publish,rendered;
+ let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,paints=0,publish,rendered;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -24,8 +24,9 @@ test('documents and world labels share one static capture; only authored changes
    draws++;captured=target;ink=Math.round(123*mesh.material.uniforms.imagePixelSaturation.value);
    strength=mesh.material.uniforms.imageInkStrength.value;
    whiteContrast=mesh.material.uniforms.imageInkWhiteContrast.value;
+   contrastEnabled=mesh.material.uniforms.imageInkContrast.value;
    assert.match(mesh.material.fragmentShader,/background=displayColour\(sampleWallpaper\(backdropUV\)\)/);
-   assert.match(mesh.material.fragmentShader,/encodeImagePixelFill\(ink.rgb,imageInkStrength,background,imageInkWhiteContrast\)/);
+   assert.match(mesh.material.fragmentShader,/encodeImagePixelFill\(ink.rgb,imageInkStrength,[^,]+,imageInkWhiteContrast,imageInkContrast\)/);
    assert.equal(mesh.material.uniforms.imagePixelScale.value,1);
    for(const [name,value] of Object.entries({time:0,bounce:1,light:0,waves:0,feedbackStrength:0}))assert.equal(mesh.material.uniforms[name].value,value);
   },
@@ -77,6 +78,10 @@ test('documents and world labels share one static capture; only authored changes
   world.release();world=undefined;
   const noBlack=published();useDocumentWallpaper(host,{...pale,motifOverrides:{n0:false}});await noBlack;
   assert.equal(whiteContrast,false);
+  assert.equal(contrastEnabled,true);
+  const blendOff=published();useDocumentWallpaper(host,{...pale,pixelContrast:false});await blendOff;
+  assert.equal(contrastEnabled,false);
+  assert.equal(strength,.51);
 
  }finally{
   world?.release();useDocumentWallpaper(host);wallpaper.dispose();image.dispose();globalThis.document=previousDocument;globalThis.Image=previousImage;
@@ -169,7 +174,7 @@ test('a picked crop repeats at its source size on the shared frame for its own i
  let target=null,redrawn;
  const draws=[];
  const renderer={getRenderTarget:()=>target,setRenderTarget(next){target=next;},render({material:{uniforms:u}}){
-  draws.push({count:u.motifCount.value,size:u.motifSize.value.toArray(),source:u.motifSources.value[0].toArray(),grid:u.motifGridSize.value.toArray(),scale:u.imagePixelScale.value});
+  draws.push({count:u.motifCount.value,size:u.motifSize.value.toArray(),source:Array.from(u.motifPatches.value.image.data.slice(0,4)),grid:u.motifGridSize.value.toArray(),scale:u.imagePixelScale.value});
  }};
  const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>redrawn());
  const nextDraw=()=>new Promise(resolve=>{redrawn=resolve;});
@@ -177,7 +182,7 @@ test('a picked crop repeats at its source size on the shared frame for its own i
  try{
   wallpaper.resize(640,480);wallpaper.reset('scene-a');
   const initial=nextDraw();frame=acquireTextWallpaper(palette);await initial;
-  assert.deepEqual(draws[0],{count:1,size:rect.slice(2),source:rect,grid:[2,1],scale:1});
+  assert.deepEqual(draws[0],{count:1,size:rect.slice(2),source:rect.map(Math.fround),grid:[2,1],scale:1});
   const scaled=nextDraw();half=acquireTextWallpaper({...palette,scale:.5});await scaled;
   assert.deepEqual(draws.at(-1),{...draws[0],scale:.5});
   const replacement=nextDraw();wallpaper.reset('scene-b');await replacement;
@@ -205,7 +210,7 @@ test('centered motifs layer over shared screen-aligned image ink and reuse both 
   assert.equal(material.uniforms.motifCount.value,2);
   assert.deepEqual(material.uniforms.motifRepeat.value.toArray(),[1,0]);
   assert.equal(material.uniforms.motifPitch.value,.4);
-  assert.deepEqual(material.uniforms.motifDestinations.value[1].toArray(),[.5,.5,.25]);
+  assert.deepEqual(Array.from(material.uniforms.motifPatches.value.image.data.slice(12,15)),[.5,.5,.25]);
   const {data}=material.uniforms.motifRegion.value.image;
   assert.equal(data[0],0);assert.equal(data[32*512+192],255);assert.equal(data[120*512+192],0);
  },async readRenderTargetPixelsAsync(source,_x,_y,_w,_h,bytes){reads++;bytes.set(source===baseTarget?[30,100,180,255]:[0,0,0,0,255,136,0,255]);}};
@@ -269,21 +274,21 @@ test('fit mode uses actual image and settled text aspect and only redraws the mo
  uniforms.image.value=new T.Texture();
  uniforms.imageAspect.value=2;
  const layout={owners:[0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],size:[.8,.08],patches:[{source:[0,0,.8,.08],x:0,y:0}]};
- const palette={mode:'text',distribution:'pixels',centerImagePixels:true,motifFit:true,colors:['#ff0000'],pixelMotifs:{
+ const palette={mode:'text',distribution:'pixels',centerImagePixels:true,motifFit:true,motifTuning:{limit:7},colors:['#ff0000'],pixelMotifs:{
   ...layout,inkMask:encodeMotifInk(layout,()=>true),
  }};
  const draws=[];
  let target=null,paint,lease,drawsNeeded=2;
  const wallpaper=createDocumentWallpaper({
   getRenderTarget:()=>target,setRenderTarget(value){target=value;},render({material:{uniforms:u}}){
-   draws.push(u.motifCount.value?{size:u.motifSize.value.toArray(),copies:u.motifCount.value-1}:null);
+   draws.push(u.motifCount.value?{size:u.motifSize.value.toArray(),copies:u.motifCount.value-1,patchWidth:u.motifPatches.value.image.width}:null);
   },
  },uniforms,()=>{if(draws.length>=drawsNeeded)paint?.();});
  const key={};
  try{
   const first=new Promise(resolve=>{paint=resolve;});
   lease=acquireTextWallpaper(palette);wallpaper.resize(128,128);await first;
-  assert.deepEqual(draws[0].size,[.8,1.6]);assert.ok(draws[0].copies>0);
+  assert.deepEqual(draws[0].size,[.8,1.6]);assert.ok(draws[0].copies>7);assert.equal(draws[0].patchWidth,draws[0].copies+1);
   assert.equal(draws[1],null);
   drawsNeeded=3;
   const second=new Promise(resolve=>{paint=resolve;});

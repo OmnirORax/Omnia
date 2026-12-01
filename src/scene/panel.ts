@@ -196,6 +196,12 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     numberSync.push(()=>{
       saturationMode.hidden=brightness.hidden=current().distribution!=='pixels';
     });
+    const contrast=button('Contrast blend',()=>edit({pixelContrast:current().pixelContrast===false}));
+    paletteControls.push(contrast);
+    numberSync.push(()=>{
+      contrast.hidden=current().distribution!=='pixels';
+      contrast.setAttribute('aria-pressed',String(current().pixelContrast!==false));
+    });
     numeric('Text fill %',()=>Math.round(paletteFillOpacity(current())*100),0,()=>100,n=>({fillOpacity:n/100}));
     const inverse=(label:string,key:'inverseDistribution'|'inverseOccupation',row?:HTMLElement)=>{const input=button('Inverse',()=>edit({[key]:!current()[key]}),row);input.className='theme-inverse';input.setAttribute('aria-label',`Inverse ${label}`);paletteControls.push(input);numberSync.push(()=>input.setAttribute('aria-pressed',String(!!current()[key])));};
     inverse('distribution','inverseDistribution',select('distribution','Distribution',FOCUS_DISTRIBUTIONS));
@@ -248,7 +254,8 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
         preview:n=>showThemePreview(n===undefined?undefined:tune(key,n)),bitmap:true,
       });
     }
-    const copySliders=[motifSlider('spacing'),motifSlider('detail'),numeric(MOTIF_TUNING.limit.label,()=>tuningValue('limit'),0,()=>MOTIF_TUNING.limit.max,n=>tune('limit',n))];
+    const copySliders=[motifSlider('spacing'),motifSlider('detail')];
+    const copyLimit=numeric(MOTIF_TUNING.limit.label,()=>tuningValue('limit'),0,()=>MOTIF_TUNING.limit.max,n=>tune('limit',n));
     const uniform=motifSlider('uniform'),pitch=motifSlider('pitch');
     paletteControls.push(repeat,centered,fitted,crop,lasso,wand,automatic);
     numberSync.push(()=>{
@@ -259,6 +266,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       crop.hidden=!cropping()||!image;lasso.hidden=wand.hidden=crop.hidden||!centerImagePixels;
       copies.hidden=extent.hidden=grouping.hidden=motifRow.hidden||!centerImagePixels;automatic.hidden=crop.hidden||motifCrop?.image!==image;
       for(const row of copySliders)row.hidden=copies.hidden;
+      copyLimit.hidden=copies.hidden||!!motifFit;
       uniform.hidden=copies.hidden||current().motifCopies!=='uniform';
       pitch.hidden=extent.hidden||!current().motifExtent||current().motifExtent==='finite';
       if(cropSource&&(motifRow.hidden||crop.hidden||!auto.checked||cropSource!==image||shapePicker&&lasso.hidden))cancelCrop();
