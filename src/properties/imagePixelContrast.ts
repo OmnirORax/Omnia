@@ -15,27 +15,32 @@ export const imagePixelContrastGLSL=`
   float brightness=dot(background,vec3(.2126,.7152,.0722));
   return smoothstep(.72,.88,brightness)*(1.0-smoothstep(.15,.26,high-low));
  }
- float imagePixelContrastTarget(float inkLight,float backdropLight){
-  const float ratio=1.65;
+ float imagePixelContrastTarget(float backdropLight){
+  const float ratio=2.2;
   float darker=(backdropLight+.05)/ratio-.05;
   float lighter=(backdropLight+.05)*ratio-.05;
-  if(inkLight<=darker||inkLight>=lighter)return inkLight;
-  // Choose the direction from the backdrop so near-identical inks move together.
   return backdropLight>=.18?darker:lighter;
  }
+ float imageHighlightWeight(vec3 background){
+  float high=max(background.r,max(background.g,background.b));
+  float low=min(background.r,min(background.g,background.b));
+  return smoothstep(.78,.93,high)*smoothstep(.26,.42,high-low);
+ }
  vec3 contrastImagePixelFill(vec3 fill,vec3 background){
-  vec3 difference=abs(fill-background);
-  float similarity=1.0-smoothstep(.14,.28,max(difference.r,max(difference.g,difference.b)));
-  if(similarity<=0.0)return fill;
+  float highlight=imageHighlightWeight(background);
+  if(highlight<=0.0)return fill;
   const vec3 weights=vec3(.2126,.7152,.0722);
   vec3 ink=linearColour(fill);
   float inkLight=dot(ink,weights);
-  float target=imagePixelContrastTarget(inkLight,dot(linearColour(background),weights));
-  if(target==inkLight)return fill;
+  float backdropLight=dot(linearColour(background),weights);
+  float ratio=(max(inkLight,backdropLight)+.05)/(min(inkLight,backdropLight)+.05);
+  float correction=highlight*(1.0-smoothstep(1.3,1.65,ratio));
+  if(correction<=0.0)return fill;
+  float target=imagePixelContrastTarget(backdropLight);
   vec3 corrected=target<inkLight
    ?ink*(target/inkLight)
    :mix(ink,vec3(1.0),(target-inkLight)/(1.0-inkLight));
-  return mix(fill,displayColour(corrected),similarity);
+  return mix(fill,displayColour(corrected),correction);
  }
  vec3 encodeImagePixelFill(vec3 ink,float strength,vec3 background){
   float pale=1.0-strength;

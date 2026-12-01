@@ -214,23 +214,30 @@ test('white wallpaper darkens the final fill at any Pale setting while dark and 
  assert.ok(backdropWeight([.81,.81,.81])>.5&&backdropWeight([.81,.81,.81])<1);
 });
 
-test('locally matching ink gets a luminance gap regardless of hue',()=>{
+test('bright low-contrast accents recover contrast when Pale shifts the RGB channels',()=>{
  const shader=imagePixelContrastGLSL;
- const body=shader.match(/float imagePixelContrastTarget\([^)]*\)\{([^}]*)\}/)[1];
- const target=Function('inkLight','backdropLight',body.replace(/(?:const )?float /g,'let '));
- const similarityExpression=shader.match(/float similarity=([^;]*);/)[1];
- const similarity=Function('difference','smoothstep','max',`return ${similarityExpression};`);
+ const targetBody=shader.match(/float imagePixelContrastTarget\([^)]*\)\{([^}]*)\}/)[1];
+ const target=Function('backdropLight',targetBody.replace(/(?:const )?float /g,'let '));
+ const highlightBody=shader.match(/float imageHighlightWeight\([^)]*\)\{([^}]*)\}/)[1];
+ const highlightWeight=Function('background','min','max','smoothstep',highlightBody.replaceAll('float ','let '));
+ const correctionExpression=shader.match(/float correction=([^;]*);/)[1];
+ const correction=Function('highlight','ratio','smoothstep',`return ${correctionExpression};`);
  const smoothstep=(a,b,value)=>{const t=Math.max(0,Math.min(1,(value-a)/(b-a)));return t*t*(3-2*t);};
  const linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
  const luminance=([r,g,b])=>.2126*linear(r)+.7152*linear(g)+.0722*linear(b);
  const contrast=(a,b)=>(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
- for(const background of [[.06,.7,1],[0,.17,.95],[1,.63,.1],[.65,.3,.85],[.02,.02,.02],[.7,.7,.7]]){
-  const light=luminance(background),adjusted=target(light,light);
-  assert.ok(adjusted>=0&&adjusted<=1);
-  assert.ok(contrast(light,adjusted)>=1.65-1e-10);
+ const weight=([r,g,b],fill)=>correction(
+  highlightWeight({r,g,b},Math.min,Math.max,smoothstep),
+  contrast(luminance([r,g,b]),luminance(fill)),smoothstep);
+ const cyan=[.05,.88,.95], paleCyan=[.51,.91,.94];
+ assert.ok(paleCyan[0]-cyan[0]>.28,'the previous RGB gate skipped this pair');
+ for(const [background,fill] of [[cyan,paleCyan],[[.98,.59,.08],[.94,.76,.51]],[[.72,.4,1],[.74,.51,.94]]]){
+  const light=luminance(background);
+  assert.ok(weight(background,fill)>.65);
+  assert.ok(contrast(light,target(light))>=2.2-1e-10);
  }
- assert.equal(target(.05,.5),.05);
- assert.equal(target(.98,.04),.98);
- assert.equal(similarity({r:0,g:.08,b:.12},smoothstep,Math.max),1);
- assert.equal(similarity({r:0,g:.8,b:.3},smoothstep,Math.max),0);
+ for(const background of [[.06,.22,.25],[.52,.62,.1],[.96,.97,.99]]){
+  assert.equal(weight(background,background),0);
+ }
+ assert.equal(weight(cyan,[0,.15,.23]),0,'clear ink already has enough contrast');
 });
