@@ -240,4 +240,23 @@ test('bright low-contrast accents recover contrast when Pale shifts the RGB chan
   assert.equal(weight(background,background),0);
  }
  assert.equal(weight(cyan,[0,.15,.23]),0,'clear ink already has enough contrast');
+ const display=c=>c<=.0031308?12.92*c:1.055*c**(1/2.4)-.055;
+ const floorBody=shader.match(/float glowFloor=([^;]*);/)[1];
+ const glowFloor=Function('strength','peak',`return ${floorBody};`);
+ const strength=.49,pale=1-strength;
+ for(const [background,ink] of [[cyan,[.05,.82,1]],[[.98,.59,.08],[1,.49,.04]],[[.72,.4,1],[.49,.08,1]]]){
+  const peak=Math.max(...ink);
+  const fill=ink.map(channel=>pale+channel*strength);
+  const inkLight=luminance(fill),backdropLight=luminance(background);
+  const blend=weight(background,fill);
+  assert.ok(blend>.65);
+  const gain=Math.max(Math.min(1,target(backdropLight)/luminance(ink)),linear(glowFloor(strength,peak))/linear(peak));
+  const result=fill.map((channel,i)=>channel*(1-blend)+display(linear(ink[i])*gain)*blend);
+  const glow=result.map(channel=>Math.max(0,(channel-pale)/strength));
+  assert.ok(contrast(backdropLight,luminance(result))>contrast(backdropLight,inkLight));
+  assert.ok(Math.max(...glow)>=.54*peak,'the strongest channel still emits a colored halo');
+  assert.equal(glow.indexOf(Math.max(...glow)),ink.indexOf(peak));
+  assert.ok(Math.min(...glow)<.1,'the recovered halo keeps its chroma');
+ }
+
 });

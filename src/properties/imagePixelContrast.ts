@@ -26,25 +26,37 @@ export const imagePixelContrastGLSL=`
   float low=min(background.r,min(background.g,background.b));
   return smoothstep(.78,.93,high)*smoothstep(.26,.42,high-low);
  }
- vec3 contrastImagePixelFill(vec3 fill,vec3 background){
+ vec3 contrastImagePixelFill(vec3 fill,vec3 ink,vec3 background,float strength){
   float highlight=imageHighlightWeight(background);
   if(highlight<=0.0)return fill;
   const vec3 weights=vec3(.2126,.7152,.0722);
-  vec3 ink=linearColour(fill);
-  float inkLight=dot(ink,weights);
+  vec3 linearFill=linearColour(fill);
+  float inkLight=dot(linearFill,weights);
   float backdropLight=dot(linearColour(background),weights);
   float ratio=(max(inkLight,backdropLight)+.05)/(min(inkLight,backdropLight)+.05);
-  float correction=highlight*(1.0-smoothstep(1.3,1.65,ratio));
+  float correction=.85*highlight*(1.0-smoothstep(1.3,1.65,ratio));
   if(correction<=0.0)return fill;
   float target=imagePixelContrastTarget(backdropLight);
-  vec3 corrected=target<inkLight
-   ?ink*(target/inkLight)
-   :mix(ink,vec3(1.0),(target-inkLight)/(1.0-inkLight));
-  return mix(fill,displayColour(corrected),correction);
+  if(target>=inkLight){
+   vec3 lighter=mix(linearFill,vec3(1.0),(target-inkLight)/(1.0-inkLight));
+   return mix(fill,displayColour(lighter),correction);
+  }
+  // Recover the hue lost in the Pale mix before reducing brightness.
+  // Leave enough of its strongest channel above the Pale floor to emit glow.
+  vec3 hueInk=linearColour(ink);
+  float peak=max(ink.r,max(ink.g,ink.b));
+  if(peak<=0.0)return fill;
+  float glowFloor=(1.0-strength)+.55*strength*peak;
+  float targetGain=min(1.0,target/dot(hueInk,weights));
+  float glowGain=linearColour(vec3(glowFloor)).r/max(hueInk.r,max(hueInk.g,hueInk.b));
+  float gain=max(targetGain,glowGain);
+  vec3 corrected=displayColour(hueInk*gain);
+  if(dot(linearColour(corrected),weights)>=inkLight)return fill;
+  return mix(fill,corrected,correction);
  }
  vec3 encodeImagePixelFill(vec3 ink,float strength,vec3 background){
   float pale=1.0-strength;
-  vec3 fill=contrastImagePixelFill((pale+ink*strength)*(1.0-imageWhiteWeight(background)),background);
+  vec3 fill=contrastImagePixelFill(pale+ink*strength,ink,background,strength)*(1.0-imageWhiteWeight(background));
   if(strength==1.0)return fill;
   const float split=${IMAGE_PIXEL_FILL_SPLIT};
   vec3 shadow=split*fill/pale;
