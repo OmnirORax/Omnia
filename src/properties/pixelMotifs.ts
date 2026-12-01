@@ -4,13 +4,14 @@ import {PALETTE_FAMILIES} from '../scene/palette.ts';
 export type MotifRect=readonly [x:number,y:number,width:number,height:number];
 export type MotifPoint=readonly [number,number];
 export type MotifMask={width:number;height:number;bits:string};
-export type MotifCrop={image:string;rect:MotifRect;polygon?:readonly MotifPoint[];mask?:MotifMask};
+export type MotifCrop={image:string;rect:MotifRect;polygon?:readonly MotifPoint[];mask?:MotifMask;swatches?:readonly string[]};
 export const MOTIF_COPY_MODES=[['adaptive','Adaptive copies'],['uniform','Uniform copies']] as const;
 export type MotifCopyMode=typeof MOTIF_COPY_MODES[number][0];
 export const MOTIF_LASSO_LIMIT=128;
 export type MotifFill={width:number;height:number;families:string};
 export type MotifPatch={source:MotifRect;x:number;y:number;scale?:number};
-export type PixelMotifs={image?:string;owners:readonly number[];fill?:MotifFill;inkMask?:string;carrierInk?:string;polygon?:readonly MotifPoint[];mask?:MotifMask;size:readonly [number,number];patches:readonly MotifPatch[]};
+export type MotifInkPalette={colors:readonly string[];pixelSources:readonly string[];weights:readonly number[]};
+export type PixelMotifs={image?:string;owners:readonly number[];fill?:MotifFill;inkMask?:string;carrierInk?:string;inkPalette?:MotifInkPalette;polygon?:readonly MotifPoint[];mask?:MotifMask;size:readonly [number,number];patches:readonly MotifPatch[]};
 export const MOTIF_MASK_EDGE=256;
 export const PIXEL_MOTIF_LIMIT=8;
 export const MOTIF_EXTENTS=[['finite','Finite'],['x','Repeat X'],['y','Repeat Y'],['xy','Repeat X + Y']] as const;
@@ -44,7 +45,10 @@ function validRect(rect:unknown):rect is MotifRect{
 }
 export function validMotifCrop(value:unknown):value is MotifCrop{
  const crop=value as MotifCrop|undefined;
- return !!crop&&validImage(crop.image)&&validRect(crop.rect)&&validPolygon(crop.polygon)&&validMotifMask(crop.mask);
+ const swatches=crop?.swatches;
+ return !!crop&&validImage(crop.image)&&validRect(crop.rect)&&validPolygon(crop.polygon)&&validMotifMask(crop.mask)&&
+  (swatches===undefined||Array.isArray(swatches)&&swatches.length>0&&swatches.length<=PALETTE_FAMILIES.length&&
+   new Set(swatches).size===swatches.length&&swatches.every(id=>PALETTE_FAMILIES.includes(id)));
 }
 function validMotifMask(value:unknown){
  if(value===undefined)return true;
@@ -69,6 +73,13 @@ export function validPixelMotifs(value:unknown,colorCount:number){
  const motifs=value as PixelMotifs|undefined;
  if(!motifs||motifs.image!==undefined&&!validImage(motifs.image)||!Array.isArray(motifs.size)||motifs.size.length!==2||!motifs.size.every(n=>Number.isFinite(n)&&n>0&&n<=PIXEL_MOTIF_LIMIT*2))return false;
  const [width,height]=motifs.size,{fill,owners}=motifs;
+ const inkPalette=motifs.inkPalette;
+ if(inkPalette!==undefined){
+  if(!inkPalette||!validInkColors(inkPalette.colors)||!validInkColors(inkPalette.pixelSources))return false;
+  colorCount=inkPalette.colors.length;
+  if(inkPalette.pixelSources.length!==colorCount||!Array.isArray(inkPalette.weights)||inkPalette.weights.length!==colorCount||
+    !inkPalette.weights.every(value=>Number.isFinite(value)&&value>0&&value<=1))return false;
+ }
  for(const ink of [motifs.inkMask,motifs.carrierInk]){
   if(ink!==undefined&&(typeof ink!=='string'||ink.length!==MOTIF_GRID*MOTIF_GRID/4||!/^[0-9a-f]+$/.test(ink)))return false;
  }
@@ -82,4 +93,8 @@ export function validPixelMotifs(value:unknown,colorCount:number){
   const scale=p.scale===undefined?1:p.scale;
   return Number.isFinite(scale)&&scale>0&&scale<=1&&p.x+p.source[2]*scale<=width+1e-9&&p.y+p.source[3]*scale<=height+1e-9;
  });
+}
+function validInkColors(colors:unknown):colors is string[]{
+ return Array.isArray(colors)&&colors.length>0&&colors.length<=PALETTE_FAMILIES.length&&
+  colors.every(color=>typeof color==='string'&&/^#[\da-f]{6}$/i.test(color));
 }

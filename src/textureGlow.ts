@@ -84,7 +84,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
   target.onBeforeCompile=(shader,renderer)=>{
    before.call(target,shader,renderer);Object.assign(shader.uniforms,inkUniforms);shader.uniforms.textFillOpacity=state.fillOpacity;shader.uniforms.textPaletteField=state.field;shader.uniforms.textFieldSize=state.fieldSize;shader.uniforms.textFieldScale=state.scale;shader.uniforms.textPatternDebug=state.debug;shader.uniforms.glowInkColor=state.color;shader.uniforms.textPaletteCount=state.count;shader.uniforms.textPaletteStops=state.stops;shader.uniforms.textPaletteLayout=state.layout;shader.uniforms.textPaletteSpread=state.spread;shader.uniforms.textPaletteInk=state.strength;shader.uniforms.textPaletteGenerated=state.generated;shader.uniforms.textPaletteFocus=state.focus;shader.uniforms.textPaletteAxis=state.axis;shader.uniforms.textPalettePeriod=state.period;shader.uniforms.textPixelRatio=textPixelRatio;shader.uniforms.textPalettePattern=state.pattern;
    const imagePixels=target===material&&state.imagePixels;
-   if(imagePixels)Object.assign(shader.uniforms,{wallpaperViewport,wallpaperTextBounds,imagePixelFrame:state.imagePixelFrame,imagePixelFrameReady:state.imagePixelFrameReady,imagePixelCentered:{get value(){return !!state.imageFrame?.centered;}},imagePixelBaseFrame:{get value(){return state.imageFrame?.baseTexture?.value??emptyPattern;}}});
+   if(imagePixels)Object.assign(shader.uniforms,{wallpaperViewport,wallpaperTextBounds,imagePixelFrame:state.imagePixelFrame,imagePixelFrameReady:state.imagePixelFrameReady,imagePixelCentered:{get value(){return !!state.imageFrame?.centered;}},imagePixelLayered:{get value(){return !!state.imageFrame?.layered;}},imagePixelBaseFrame:{get value(){return state.imageFrame?.baseTexture?.value??emptyPattern;}}});
    const coverage=target===material?`
     float clean=coverage.r;
     float halo=max(0.0,coverage.g-clean);
@@ -108,7 +108,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
      vec2 pixelUV=screenUV;
      if(imagePixelCentered)pixelUV=(pixelUV-wallpaperTextBounds.xy)/wallpaperTextBounds.zw;
      vec4 pixel=texture2D(imagePixelFrame,pixelUV);
-     if(imagePixelCentered){
+     if(imagePixelLayered){
       pixelCoverage=all(greaterThanEqual(pixelUV,vec2(0.0)))&&all(lessThanEqual(pixelUV,vec2(1.0)))?pixel.a:0.0;
       vec3 motifHue=pixel.rgb/max(pixel.a,.00001);
       // The motif alpha selects the ink, while glyph coverage owns visibility.
@@ -125,7 +125,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     diffuseColor.a*=total;
     if(textPatternDebug&&(textPaletteCount>1${imagePixels?'||imagePixelFrameReady>.5':''})){diffuseColor.rgb=${imagePixels?'imagePixelFrameReady>.5?linearColour(pixelHue):':''}paletteLinear(paletteGlow(vMapUv,coverage));diffuseColor.a=max(diffuseColor.a,0.4*opacity)${imagePixels?'*pixelCoverage':''};}
    `:'diffuseColor.a*=coverage.r;';
-   const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+'uniform vec2 wallpaperViewport; uniform vec4 wallpaperTextBounds; uniform bool imagePixelCentered; uniform sampler2D imagePixelFrame, imagePixelBaseFrame; uniform float imagePixelFrameReady;\n':'';
+   const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+'uniform vec2 wallpaperViewport; uniform vec4 wallpaperTextBounds; uniform bool imagePixelCentered, imagePixelLayered; uniform sampler2D imagePixelFrame, imagePixelBaseFrame; uniform float imagePixelFrameReady;\n':'';
    shader.fragmentShader=wallpaperShader+paletteShader+'uniform vec3 glowInkColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
     #ifdef USE_MAP
     // Keep text's fine strokes instead of blending too early into a coarser
@@ -135,6 +135,6 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     ${coverage}
     #endif
    `);
-  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v29.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
+  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v30.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
  });
 }

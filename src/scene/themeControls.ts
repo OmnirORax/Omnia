@@ -7,16 +7,20 @@ export function setThemeInclusions(world:World,origin:Origin|undefined,colors:re
 /** Settings edits retain the chosen membership and retire old layout deltas. */
 export function focusTheme(current:PaletteSettings,delta:PaletteSettings):PaletteSettings{const next={...current,distribution:current.distribution??'image',ink:current.ink??'color',...delta,pattern:undefined,layout:undefined,spread:undefined,match:undefined,balance:undefined,softness:undefined,seed:undefined};migratePaletteSettings(next);return next;}
 export function setThemeFocus(world:World,origin:Origin|undefined,delta:PaletteSettings){validTarget(world,origin);configureAutoColors(world,origin,true,false,focusTheme(themeSettings(world,origin),delta));}
-export function setMotifMembership(world:World,origin:Origin|undefined,id:string,selection:boolean|'only',candidates:readonly {id:string;enabled:boolean}[]){
- const motifOverrides={...themeSettings(world,origin).motifOverrides};
+export function motifMembershipDelta(id:string,selection:boolean|'only',candidates:readonly {id:string;enabled:boolean}[]){
+ const overrides:Record<string,boolean>={};
  if(selection==='only'){
   const clicked=candidates.find(candidate=>candidate.id===id);
   if(!clicked)return;
   const isolated=clicked.enabled&&candidates.every(candidate=>!candidate.enabled||candidate.id===id);
-  for(const candidate of candidates)motifOverrides[candidate.id]=isolated||candidate.id===id;
+  for(const candidate of candidates)overrides[candidate.id]=isolated||candidate.id===id;
  }else{
   if(!candidates.some(candidate=>candidate.id===id?selection:candidate.enabled))throw Error('Keep at least one motif color.');
-  motifOverrides[id]=selection;
+  overrides[id]=selection;
  }
- setThemeFocus(world,origin,{motifOverrides});
+ return overrides;
+}
+export function setMotifMembership(world:World,origin:Origin|undefined,id:string,selection:boolean|'only',candidates:readonly {id:string;enabled:boolean}[]){
+ const delta=motifMembershipDelta(id,selection,candidates);
+ if(delta)setThemeFocus(world,origin,{motifOverrides:{...themeSettings(world,origin).motifOverrides,...delta}});
 }

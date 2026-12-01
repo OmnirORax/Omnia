@@ -268,3 +268,32 @@ test('fit mode uses actual image and settled text aspect and only redraws the mo
   assert.equal(draws.length,3);assert.deepEqual(draws[2].size,[.8,.8]);assert.ok(draws[2].copies>0);
  }finally{lease?.release();wallpaper.dispose();uniforms.image.value.dispose();globalThis.document=previousDocument;}
 });
+
+test('Repeat motifs with crop swatches captures separate foreground and background lookups',{timeout:3000},async()=>{
+ const previousDocument=globalThis.document;
+ globalThis.document={documentElement:{style:{removeProperty(){}}}};
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ const palette={mode:'text',distribution:'pixels',repeatMotifs:true,colors:['#0000ff'],pixelMotifs:{
+  owners:[0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],size:[.5,.5],patches:[{source:[0,0,.5,.5],x:0,y:0}],
+  inkPalette:{colors:['#ff0000'],pixelSources:['#ff0000'],weights:[1]},
+ }};
+ const samples=[];
+ const wallpaper=createDocumentWallpaper({
+  getRenderTarget:()=>null,setRenderTarget(){},render({material:{uniforms:u}}){
+   const {data,width}=u.imagePixelInk.value.image,layered=u.imagePixelLayered.value;
+   const row=layered?2:0,at=row*width*4;
+   samples.push({layered,centered:u.imagePixelCentered.value,rgba:[...data.slice(at,at+4)]});
+  },
+ },uniforms,()=>paint?.());
+ let paint,lease;
+ try{
+  const ready=new Promise(resolve=>{paint=resolve;});
+  lease=acquireTextWallpaper(palette);await ready;
+  assert.ok(lease.layered&&lease.baseTexture?.value);
+  assert.deepEqual(samples,[
+   {layered:true,centered:false,rgba:[255,0,0,255]},
+   {layered:false,centered:false,rgba:[0,0,255,255]},
+  ]);
+ }finally{lease?.release();wallpaper.dispose();uniforms.image.value.dispose();globalThis.document=previousDocument;}
+});

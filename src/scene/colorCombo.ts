@@ -24,6 +24,12 @@ function includedPalette(palette:ScenePalette,included:readonly string[]){
  for(const c of colors){c.weight=Math.max(1/4096,c.weight);c.salience=Math.max(1/4096,c.salience);}return colors;
 }
 export type MotifCandidate={id:string;color:string;weight:number;attention:number;enabled:boolean;occupation?:number};
+/** A crop's auto swatches use stable image families and their own membership. */
+export function cropColorSettings(settings:PaletteSettings,swatches?:readonly string[]):PaletteSettings{
+ return {...settings,included:undefined,motifOverrides:swatches
+  ?Object.fromEntries(PALETTE_FAMILIES.map(id=>[id,swatches.includes(id)]))
+  :settings.motifOverrides};
+}
 /** Membership is ranked by attention; coverage is used only after membership. */
 export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}):MotifCandidate[]{
  const candidates:MotifCandidate[]=(settings.included?.length?includedPalette(palette,settings.included).map(c=>({...c,id:c.color.toLowerCase()})):[...palette.accents,...palette.neutrals].map(c=>({...c,id:c.id??paletteFamily(paletteRGB(c.color))}))).map(c=>({id:c.id,color:c.id==='n0'?'#000000':c.id==='n2'?'#ffffff':c.id==='n1'?paletteHex(Array(3).fill(paletteRGB(c.color).reduce((a,b)=>a+b,0)/3)):c.color,weight:c.weight,attention:c.salience??0,enabled:false})).sort((a,b)=>b.attention-a.attention||a.id.localeCompare(b.id));
@@ -47,31 +53,45 @@ function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:
  if(!layouts){layouts=new Map();motifLayouts.set(source,layouts);}
  const {pitch,...tuning}=settings.motifTuning??{};
  const options={fit:settings.motifFit,grouping:settings.motifGrouping,copies:settings.motifCopies,tuning};
- const key=JSON.stringify([owners,image,centered?selection:selection?.rect,centered,centered?options:undefined]);
+ const key=JSON.stringify([owners,image,centered||selection?.swatches?selection:selection?.rect,centered,centered?options:undefined]);
  if(!layouts.has(key)){
   if(layouts.size>=12)layouts.delete(layouts.keys().next().value!);
-  layouts.set(key,centered
+  const layout=centered
    ?buildCenteredPixelMotifs(source.spatial,owners,image,selection?.rect,selection?.polygon,selection?.mask,options)
-   :buildPixelMotifs(source.spatial,owners,image,selection?.rect));
+   :buildPixelMotifs(selection?.swatches?undefined:source.spatial,owners,image,selection?.rect);
+  layouts.set(key,!centered&&selection?.swatches&&layout?{...layout,polygon:selection.polygon,mask:selection.mask}:layout);
  }
  return layouts.get(key);
+}
+function familyDestinations(source:ScenePalette,settings:PaletteSettings,members:readonly MotifCandidate[]){
+ return new Map([...source.accents,...source.neutrals].map(c=>{
+  const family=c.id??paletteFamily(paletteRGB(c.color));
+  const id=settings.included?.length?settings.included[nearestIncluded(c.color,settings.included)].toLowerCase():family;
+  return [family,members.findIndex(member=>member.id===id)];
+ }));
 }
 export function matchedImageColors(combo:ImageColorCombo,settings:PaletteSettings={},image?:string){
  const palette=imageTextPalette(combo.source,settings),first=palette[0],candidates=motifCandidates(combo.source,settings),members=candidates.filter(c=>c.enabled),available=candidates.length;
  let textRelations:ColorRelations|undefined,textField:ImageField|undefined,textPixelMotifs:PixelMotifs|undefined;
  const relations=settings.distribution==='image'&&combo.source.spatial;
  const repeat=settings.distribution==='pixels'&&(settings.repeatMotifs||settings.centerImagePixels);
- if(relations||repeat){
-  const destinations=new Map([...combo.source.accents,...combo.source.neutrals].map(c=>{
-   const family=c.id??paletteFamily(paletteRGB(c.color));
-   const id=settings.included?.length?settings.included[nearestIncluded(c.color,settings.included)].toLowerCase():family;
-   return [family,members.findIndex(member=>member.id===id)];
-  }));
-  if(relations){
-   const mapping=relations.families.map(id=>destinations.get(id)??-1);
-   textRelations=imageRelations(combo.source,mapping,members.length);textField=imageField(combo.source,mapping,palette.map(c=>c.weight));
+ if(relations){
+  const destinations=familyDestinations(combo.source,settings,members);
+  const mapping=relations.families.map(id=>destinations.get(id)??-1);
+  textRelations=imageRelations(combo.source,mapping,members.length);textField=imageField(combo.source,mapping,palette.map(c=>c.weight));
+ }
+ if(repeat){
+  const swatches=settings.motifCrop?.image===image?settings.motifCrop?.swatches:undefined;
+  const motifSettings=swatches?cropColorSettings(settings,swatches):settings;
+  const motifMembers=swatches?motifCandidates(combo.source,motifSettings).filter(c=>c.enabled):members;
+  const destinations=familyDestinations(combo.source,motifSettings,motifMembers);
+  textPixelMotifs=resolvedPixelMotifs(combo.source,PALETTE_FAMILIES.map(id=>destinations.get(id)??-1),image,settings);
+  if(swatches&&textPixelMotifs){
+   const ink=motifMembers.length?imageTextPalette(combo.source,motifSettings):palette.slice(0,1).map(entry=>({...entry,weight:1}));
+   textPixelMotifs={...textPixelMotifs,inkPalette:{
+    colors:ink.map(c=>c.textGlow),pixelSources:ink.map(c=>c.source),weights:ink.map(c=>c.weight),
+   }};
   }
-  if(repeat)textPixelMotifs=resolvedPixelMotifs(combo.source,PALETTE_FAMILIES.map(id=>destinations.get(id)??-1),image,settings);
  }
  const node=settings.distribution==='pixels'
   ?palette.find(entry=>{const [r,g,b]=paletteRGB(entry.textGlow);return r!==g||g!==b;})?.textGlow??first.textGlow

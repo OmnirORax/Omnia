@@ -1,6 +1,6 @@
 import type {TextPalette} from '../properties/textPalette.ts';
 import {PIXEL_MOTIF_LIMIT,type MotifCopyMode,type MotifExtent,type MotifMask,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
-import {acquireImagePixelInk,imagePixelInkGLSL,imagePixelInkKey,type ImagePixelInk} from '../properties/imagePixelInk.ts';
+import {acquireImagePixelInk,imagePixelInkGLSL,type ImagePixelInk} from '../properties/imagePixelInk.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
@@ -8,7 +8,7 @@ import {visibleTextCenter} from '../text/visibleTextCenter.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
 function syncTextCenter(){
@@ -16,21 +16,22 @@ function syncTextCenter(){
  visibleTextCenter.setEnabled(active.some(frame=>frame.centered),active.some(frame=>!!frame.copies?.carrier));
 }
 function retainWallpaperFrame(palette:TextPalette){
- const ink=acquireImagePixelInk(palette),scale=palette.scale??1,inverse=Number(!!palette.inverseDistribution);
  const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs;
+ const cropInk=motifs?.inkPalette,layered=centered||!!cropInk;
+ const ink=acquireImagePixelInk(cropInk?{...palette,...cropInk}:palette),scale=palette.scale??1,inverse=Number(!!palette.inverseDistribution);
  const extent=centered?palette.motifExtent??'finite':'finite';
  const pitch=extent==='finite'?1:(palette.motifTuning?.pitch??100)/100;
  const fit=centered&&!!palette.motifFit;
  const stamp=motifs?.inkMask??motifs?.carrierInk;
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
- const key=JSON.stringify([imagePixelInkKey(palette),scale,inverse,centered,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const key=JSON.stringify([ink.key,scale,inverse,centered,layered,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,extent,pitch,fit,ink,motifs,copies,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
+ else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,motifs,copies,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
  frame.uses++;
  const owned=frame;
  if(owned.uses===1)for(const listener of listeners)listener();
- return {key:owned.key,texture:owned.texture,centered:owned.centered,release(){
+ return {key:owned.key,texture:owned.texture,centered:owned.centered,layered:owned.layered,release(){
   if(--owned.uses)return;
   frames.delete(owned.key);owned.ink.release();owned.target?.dispose();
   if(owned.url)URL.revokeObjectURL(owned.url);
@@ -41,7 +42,7 @@ function retainWallpaperFrame(palette:TextPalette){
 /** Centered motifs and ordinary Image Pixels use the same frame cache. */
 export function acquireTextWallpaper(palette:TextPalette){
  const motif=retainWallpaperFrame(palette);
- const base=motif.centered&&!palette.debugPattern?retainWallpaperFrame({
+ const base=motif.layered&&!palette.debugPattern?retainWallpaperFrame({
   ...palette,centerImagePixels:false,pixelMotifs:undefined,scale:1,inverseDistribution:false,
  }):undefined;
  return {...motif,baseKey:base?.key,baseTexture:base?.texture,release(){motif.release();base?.release();}};
@@ -53,6 +54,7 @@ function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:stri
  else host.style.removeProperty('--document-image-base');
  host.toggleAttribute('data-scene-text-frame',!!url);
  host.toggleAttribute('data-scene-text-centered',!!url&&centered);
+ host.toggleAttribute('data-scene-text-layered',!!url&&!!base);
 }
 function syncDocumentFrame(host:HTMLElement,ink?:ReturnType<typeof acquireTextWallpaper>){
  const motif=ink&&frames.get(ink.key)?.url,base=ink?.baseKey&&frames.get(ink.baseKey)?.url;
@@ -91,7 +93,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  let width=1,height=1,revision=0,sourceRevision=0,running=false,closed=false,pending=false;
  let sourceImage:string|undefined;
  const imagePixelInk={value:null as THREE.Texture|null},imagePixelSaturation={value:1},imagePixelScale={value:1},imagePixelInverse={value:0};
- const imagePixelCentered={value:false};
+ const imagePixelCentered={value:false},imagePixelLayered={value:false};
  const motifRepeat={value:new THREE.Vector2()},motifPitch={value:1};
  const motifCount={value:0},motifSize={value:new THREE.Vector2(1,1)},motifGridSize={value:new THREE.Vector2(1,1)};
  const motifSources={value:Array.from({length:PIXEL_MOTIF_LIMIT},()=>new THREE.Vector4())};
@@ -144,12 +146,12 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    if(!quad){
     material=new THREE.ShaderMaterial({
      // Animation and transient selection feedback never alter the applied text image.
-     uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelScale,imagePixelInverse,imagePixelCentered,motifCount,motifSize,motifGridSize,motifSources,motifDestinations,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
+     uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelScale,imagePixelInverse,imagePixelCentered,imagePixelLayered,motifCount,motifSize,motifGridSize,motifSources,motifDestinations,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
      depthTest:false,depthWrite:false,toneMapped:false,
      vertexShader:'varying vec2 screenUV; void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
      fragmentShader:`${wallpaperSampleGLSL}${imagePixelInkGLSL}
       uniform float imagePixelScale; uniform float imagePixelInverse;
-      uniform bool imagePixelCentered;
+      uniform bool imagePixelCentered, imagePixelLayered;
       uniform vec2 motifRepeat;
       uniform float motifPitch;
       uniform int motifCount; uniform vec2 motifSize; uniform vec2 motifGridSize;
@@ -186,14 +188,14 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
         vec4 sourceRect=motifSources[i];
         if(all(greaterThanEqual(p,vec2(0.0)))&&all(lessThan(p,sourceRect.zw))){
          uv=sourceRect.xy+p;
-         if(!imagePixelCentered)break;
+         if(!imagePixelLayered)break;
          if(hasMotifRegion&&texture2D(motifRegion,uv).r<.5)continue;
          vec4 texel=textureGrad(image,vec2(uv.x,1.0-uv.y),dx/destination.z,dy/destination.z);
          vec3 original=displayColour(texel.rgb);
          vec4 ink=mapMotifPixel(vec4(original,texel.a),displayColour(colourWallpaperPixel(texel.rgb)),uv,motifGridSize,true);
          if(ink.a>0.0)return ink;
         }
-        if(imagePixelCentered)continue;
+        if(imagePixelLayered)continue;
         // Extend the closest patch into the spaces left by packing irregular rectangles.
         vec2 edge=clamp(p,vec2(0.0),sourceRect.zw);
         vec2 offset=(p-edge)/cover;
@@ -203,13 +205,13 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
          uv=sourceRect.xy+min(edge,sourceRect.zw*.9999);
         }
        }
-       if(imagePixelCentered)return vec4(0.0);
+       if(imagePixelLayered)return vec4(0.0);
        vec4 texel=textureGrad(image,vec2(uv.x,1.0-uv.y),dx,dy);
        return mapMotifPixel(vec4(displayColour(texel.rgb),texel.a),displayColour(colourWallpaperPixel(texel.rgb)),uv,motifGridSize,false);
       }
       void main(){
        if(motifCount>0){gl_FragColor=sampleMotifs();return;}
-       if(imagePixelCentered){gl_FragColor=vec4(0.0);return;}
+       if(imagePixelLayered){gl_FragColor=vec4(0.0);return;}
        vec2 pixelUV=(screenUV-.5)/imagePixelScale+.5;
        if(imagePixelInverse>.5)pixelUV=vec2(1.0)-pixelUV;
        pixelUV=fract(pixelUV);
@@ -227,6 +229,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false});frame.target.setSize(w,h);
      imagePixelInk.value=frame.ink.texture;imagePixelSaturation.value=frame.ink.saturation;imagePixelScale.value=frame.scale;imagePixelInverse.value=frame.inverse;
      imagePixelCentered.value=frame.centered;
+     imagePixelLayered.value=frame.layered;
      motifRepeat.value.set(Number(frame.extent.includes('x')),Number(frame.extent.includes('y')));
      motifPitch.value=frame.pitch;
      const source=frame.motifs?.image===undefined||frame.motifs.image===sourceImage?frame.motifs:undefined;
@@ -270,7 +273,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      await renderer.readRenderTargetPixelsAsync(frame.target!,0,0,w,h,bytes);
      if(captured!==revision||!available())return;
      for(let at=0;at<bytes.length;at+=4){const r=bytes[at];bytes[at]=bytes[at+2];bytes[at+2]=r;}
-     nextUrl=URL.createObjectURL(wallpaperBitmap(w,h,bytes,frame.centered));
+     nextUrl=URL.createObjectURL(wallpaperBitmap(w,h,bytes,frame.layered));
      const image=new Image();image.src=nextUrl;await image.decode();
      if(captured!==revision||!available())return;
      document.documentElement.style.setProperty('--scene-text-frame-size',`${width}px ${height}px`);

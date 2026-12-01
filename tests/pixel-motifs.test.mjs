@@ -79,6 +79,25 @@ test('a lasso keeps only the selected source region and is specific to its image
  assert.equal(validPaletteSettings({...centered,motifCopies:'random'}),false);
 });
 
+test('crop auto swatches select the foreground independently of the underlying Image Pixels swatches',()=>{
+ const combo=imageColorCombo(sample());
+ const configured={...settings,repeatMotifs:false,centerImagePixels:true,motifTuning:{limit:0},
+  motifOverrides:{h0:false,h3:false,h5:true},motifCrop:{image:'scene-a',rect:[0,0,1,1],swatches:['h0','h3']}};
+ const resolve=settings=>comboPalette(matchedImageColors(combo,settings,'scene-a'),settings);
+ const first=resolve(configured);
+ assert.deepEqual(first.pixelSources,['#003cfa']);
+ assert.deepEqual(new Set(first.pixelMotifs.inkPalette.pixelSources),new Set(['#fa0000','#00c800']));
+ assert.equal(first.pixelMotifs.owners[family('h5')],-1);
+ assert.ok(first.pixelMotifs.owners[family('h0')]>=0&&first.pixelMotifs.owners[family('h3')]>=0);
+ assert.ok(validTextPalette(JSON.parse(JSON.stringify(first))));
+ const next=resolve({...configured,motifOverrides:{h0:true,h3:true,h5:false}});
+ assert.deepEqual(new Set(next.pixelSources),new Set(['#fa0000','#00c800']));
+ assert.deepEqual(next.pixelMotifs,first.pixelMotifs,'the same colors may be enabled in both layers');
+ const other=matchedImageColors(combo,configured,'scene-b');
+ assert.equal(other.textPixelMotifs.inkPalette,undefined);
+ assert.equal(validPaletteSettings({...configured,motifCrop:{...configured.motifCrop,swatches:['h0','h0']}}),false);
+});
+
 test('adaptive and uniform copies keep a ring motif intact and leave its hole protected',()=>{
  const primary={source:[0,0,1,1],x:.5,y:.5},layout={size:[2,2],patches:[primary]};
  const ring=(x,y)=>{const radius=Math.hypot(x-.5,y-.5);return radius>=.3&&radius<.48;};
