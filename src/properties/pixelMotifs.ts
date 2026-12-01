@@ -9,10 +9,13 @@ export type MotifCopyMode=typeof MOTIF_COPY_MODES[number][0];
 export const MOTIF_LASSO_LIMIT=128;
 export type MotifFill={width:number;height:number;families:string};
 export type MotifPatch={source:MotifRect;x:number;y:number;scale?:number};
-export type PixelMotifs={image?:string;owners:readonly number[];fill?:MotifFill;polygon?:readonly MotifPoint[];size:readonly [number,number];patches:readonly MotifPatch[]};
+export type PixelMotifs={image?:string;owners:readonly number[];fill?:MotifFill;carrierInk?:string;polygon?:readonly MotifPoint[];size:readonly [number,number];patches:readonly MotifPatch[]};
 export const PIXEL_MOTIF_LIMIT=8;
 export const MOTIF_EXTENTS=[['finite','Finite'],['x','Repeat X'],['y','Repeat Y'],['xy','Repeat X + Y']] as const;
 export type MotifExtent=typeof MOTIF_EXTENTS[number][0];
+export const MOTIF_GROUPINGS=[['field','Whole text field'],['carrier','Whole carrier']] as const;
+export type MotifGrouping=typeof MOTIF_GROUPINGS[number][0];
+export const MOTIF_GRID=64;
 export const MOTIF_TUNING={
  spacing:{label:'Spacing %',min:0,max:50,initial:2},
  detail:{label:'Detail %',min:0,max:100,initial:72},
@@ -48,6 +51,7 @@ export function validPixelMotifs(value:unknown,colorCount:number){
  const motifs=value as PixelMotifs|undefined;
  if(!motifs||motifs.image!==undefined&&!validImage(motifs.image)||!Array.isArray(motifs.size)||motifs.size.length!==2||!motifs.size.every(n=>Number.isFinite(n)&&n>0&&n<=PIXEL_MOTIF_LIMIT*2))return false;
  const [width,height]=motifs.size,{fill,owners}=motifs;
+ if(motifs.carrierInk!==undefined&&(typeof motifs.carrierInk!=='string'||motifs.carrierInk.length!==MOTIF_GRID*MOTIF_GRID/4||!/^[0-9a-f]+$/.test(motifs.carrierInk)))return false;
  if(!Array.isArray(owners)||owners.length!==PALETTE_FAMILIES.length||!owners.every(n=>Number.isInteger(n)&&n>=-1&&n<colorCount)||!validPolygon(motifs.polygon))return false;
  if(fill!==undefined){
   if(!fill||!Number.isInteger(fill.width)||!Number.isInteger(fill.height)||fill.width<1||fill.height<1||fill.width*fill.height>4096||typeof fill.families!=='string'||fill.families.length!==fill.width*fill.height||!/^[0-9a]+$/.test(fill.families))return false;

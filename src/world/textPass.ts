@@ -24,6 +24,7 @@ export function observeWorldTextCenter(scene:T.Scene,camera:T.Camera){
   if(!visibleTextCenter.enabled)return;
   scene.updateMatrixWorld();camera.updateMatrixWorld();
   let visible:ScreenTextBounds|undefined;
+  const regions:ScreenTextBounds[]|undefined=visibleTextCenter.carrierEnabled?[]:undefined;
   const point=new T.Vector3();
   scene.traverseVisible(object=>{
    const label=object.userData.label;
@@ -35,9 +36,10 @@ export function observeWorldTextCenter(scene:T.Scene,camera:T.Camera){
     const px=(1+point.x)/2,py=(1-point.y)/2;
     left=Math.min(left,px);right=Math.max(right,px);top=Math.min(top,py);bottom=Math.max(bottom,py);
    }
-   visible=mergeVisibleTextBounds(visible,{left,top,right,bottom});
+   const box=mergeVisibleTextBounds(undefined,{left,top,right,bottom});
+   if(box){visible=mergeVisibleTextBounds(visible,box);regions?.push(box);}
   });
-  visibleTextCenter.updateWorld(visible);
+  visibleTextCenter.updateWorld(visible,regions);
  });
  const refresh=()=>{if(visibleTextCenter.enabled)work.request();else work.cancel();};
  const stop=visibleTextCenter.onDemand(refresh);

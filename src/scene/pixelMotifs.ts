@@ -1,9 +1,9 @@
-import {PIXEL_MOTIF_LIMIT,type MotifCopyMode,type MotifFill,type MotifPoint,type MotifRect,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
+import {PIXEL_MOTIF_LIMIT,type MotifCopyMode,type MotifFill,type MotifGrouping,type MotifPoint,type MotifRect,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 import type {ScenePalette} from './palette.ts';
-import {packMotifCopies,rasterMotifRegion} from './motifMapper.ts';
+import {encodeCarrierInk,packMotifCopies,rasterMotifRegion} from './motifMapper.ts';
 
 /** Center the selected color coverage without moving the surviving shapes relative to each other. */
-export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:readonly number[],image?:string,crop:MotifRect=[0,0,1,1],polygon?:readonly MotifPoint[],copies:MotifCopyMode='adaptive',tuning:MotifTuning={}):PixelMotifs{
+export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:readonly number[],image?:string,crop:MotifRect=[0,0,1,1],polygon?:readonly MotifPoint[],copies:MotifCopyMode='adaptive',tuning:MotifTuning={},grouping:MotifGrouping='field'):PixelMotifs{
  const fallback=()=>({image,owners,polygon,size:[crop[2],crop[3]] as const,patches:[{source:crop,x:0,y:0}]});
  if(!spatial)return fallback();
  const {width,height,cells}=spatial;
@@ -25,11 +25,14 @@ export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:
  const offsetX=sumX/total-left,offsetY=sumY/total-top;
  // Fit the farthest edge on each axis so the complete selection stays visible at 1×.
  const halfWidth=Math.max(offsetX,source[2]-offsetX),halfHeight=Math.max(offsetY,source[3]-offsetY);
- return packMotifCopies({image,owners,polygon,size:[2*halfWidth,2*halfHeight],
-  patches:[{source,x:halfWidth-offsetX,y:halfHeight-offsetY}]},(x,y)=>{
+ const layout:PixelMotifs={image,owners,polygon,size:[2*halfWidth,2*halfHeight],
+  patches:[{source,x:halfWidth-offsetX,y:halfHeight-offsetY}]};
+ const sample=(x:number,y:number)=>{
    const i=Math.min(height-1,Math.floor(y*height))*width+Math.min(width-1,Math.floor(x*width));
    return selected(i);
-  },copies,tuning);
+ };
+ if(grouping==='carrier')return tuning.limit===0?layout:{...layout,carrierInk:encodeCarrierInk(layout,sample)};
+ return packMotifCopies(layout,sample,copies,tuning);
 }
 
 /** Find islands in the existing bounded color map. One empty cell can separate neighbors. */

@@ -6,6 +6,7 @@ import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts'
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {TEXT_QUIET_MS} from '../src/text/idleTextWork.ts';
+import {encodeCarrierInk} from '../src/scene/motifMapper.ts';
 
 test('documents and world labels share one static capture; only authored changes rebuild it',{timeout:3000},async()=>{
  const previousDocument=globalThis.document,previousImage=globalThis.Image;
@@ -209,4 +210,31 @@ test('centered motifs layer over shared screen-aligned image ink and reuse both 
   assert.equal(styles.get('--document-image-base'),base);
   assert.equal(draws,2);assert.equal(reads,2);
  }finally{ordinary?.release();motif?.release();visibleTextCenter.updateDocument(key);useDocumentWallpaper(host);wallpaper.dispose();uniforms.image.value.dispose();Object.assign(globalThis,originals);}
+});
+
+test('carrier changes repack the motif frame without rebuilding the screen-aligned base',{timeout:3000},async()=>{
+ const previousDocument=globalThis.document;
+ globalThis.document={documentElement:{style:{removeProperty(){}}}};
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ const layout={owners:[0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],size:[2,2],patches:[{source:[0,0,1,1],x:.5,y:.5}]};
+ const ring=(x,y)=>{const radius=Math.hypot(x-.5,y-.5);return radius>=.3&&radius<.48;};
+ const palette={mode:'text',distribution:'pixels',centerImagePixels:true,motifGrouping:'carrier',colors:['#ff0000'],pixelMotifs:{
+  ...layout,carrierInk:encodeCarrierInk(layout,ring),
+ }};
+ const counts=[];
+ let target=null,paint,lease;
+ const wallpaper=createDocumentWallpaper({
+  getRenderTarget:()=>target,setRenderTarget(value){target=value;},render({material:{uniforms:u}}){counts.push(u.motifCount.value);},
+ },uniforms,()=>paint?.());
+ const key={},bounds={left:0,top:0,right:1,bottom:1};
+ try{
+  const first=new Promise(resolve=>{paint=resolve;});
+  lease=acquireTextWallpaper(palette);wallpaper.resize(128,96);
+  visibleTextCenter.updateDocument(key,bounds,[bounds]);await first;
+  assert.ok(counts[0]>1);assert.equal(counts[1],0);
+  const second=new Promise(resolve=>{paint=resolve;});
+  visibleTextCenter.updateDocument(key,bounds,[]);await second;
+  assert.equal(counts.length,3);assert.equal(counts[2],1);
+ }finally{lease?.release();wallpaper.dispose();uniforms.image.value.dispose();globalThis.document=previousDocument;}
 });

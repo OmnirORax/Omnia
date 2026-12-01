@@ -46,11 +46,11 @@ function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:
  let layouts=motifLayouts.get(source);
  if(!layouts){layouts=new Map();motifLayouts.set(source,layouts);}
  const {pitch,...tuning}=settings.motifTuning??{};
- const key=JSON.stringify([owners,image,centered?selection:selection?.rect,centered,centered?[settings.motifCopies,tuning]:undefined]);
+ const key=JSON.stringify([owners,image,centered?selection:selection?.rect,centered,centered?[settings.motifCopies,tuning,settings.motifGrouping]:undefined]);
  if(!layouts.has(key)){
   if(layouts.size>=12)layouts.delete(layouts.keys().next().value!);
   layouts.set(key,centered
-   ?buildCenteredPixelMotifs(source.spatial,owners,image,selection?.rect,selection?.polygon,settings.motifCopies,tuning)
+   ?buildCenteredPixelMotifs(source.spatial,owners,image,selection?.rect,selection?.polygon,settings.motifCopies,tuning,settings.motifGrouping)
    :buildPixelMotifs(source.spatial,owners,image,selection?.rect));
  }
  return layouts.get(key);

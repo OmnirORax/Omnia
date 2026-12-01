@@ -8,7 +8,8 @@ import {emptyWorld} from '../src/core/model.ts';
 import {configureAutoColors,createAutoColors} from '../src/scene/autoColors.ts';
 import {readPaint} from '../src/core/appearance.ts';
 import {buildPixelMotifs} from '../src/scene/pixelMotifs.ts';
-import {packMotifCopies} from '../src/scene/motifMapper.ts';
+import {encodeCarrierInk,packCarrierMotifs,packMotifCopies} from '../src/scene/motifMapper.ts';
+import {rasterTextCarrier} from '../src/text/visibleTextCenter.ts';
 
 const width=24,height=12;
 function sample(){
@@ -110,6 +111,22 @@ test('copy tuning controls placement count, spacing, fidelity and uniform scale'
  const uniform=copies('uniform',{uniform:30,limit:2});
  assert.equal(uniform.length,2);
  assert.ok(uniform.every(patch=>patch.scale===.3));
+});
+
+test('whole carrier only fits copies on occupied regions of the shared text bounds',()=>{
+ const primary={source:[0,0,1,1],x:.5,y:.5};
+ const layout={size:[2,2],patches:[primary]};
+ const ring=(x,y)=>{const radius=Math.hypot(x-.5,y-.5);return radius>=.3&&radius<.48;};
+ const motif={...layout,carrierInk:encodeCarrierInk(layout,ring)};
+ const bounds={left:0,top:0,right:1,bottom:1},strip={...bounds,bottom:.25};
+ const carrier=(regions,scale=1,extent='finite')=>packCarrierMotifs(motif,rasterTextCarrier(bounds,regions),'adaptive',{spacing:0},scale,false,extent);
+ const unrestricted=packMotifCopies(layout,ring,'adaptive',{spacing:0});
+ const restricted=carrier([strip]);
+ assert.ok(restricted.patches.length>1);
+ assert.ok(unrestricted.patches.some(patch=>patch.y>=.5&&patch!==primary));
+ assert.ok(restricted.patches.slice(1).every(patch=>patch.y+patch.scale<=.5));
+ assert.deepEqual(carrier([]).patches,[primary]);
+ assert.ok(carrier([bounds],.5,'xy').patches.length>1,'repeating aligns all grid cells');
 });
 
 test('saved demo controls retire without dropping swatches, crop or remaining placement settings',()=>{

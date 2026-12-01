@@ -1,4 +1,4 @@
-import {MOTIF_TUNING,type MotifCopyMode,type MotifPatch,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
+import {MOTIF_GRID as GRID,MOTIF_TUNING,type MotifCopyMode,type MotifExtent,type MotifPatch,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 
 /** Rasterize the demo's even-odd source selection for planning and rendering. */
 export function rasterMotifRegion(polygon:readonly MotifPoint[],width:number,height:number){
@@ -35,12 +35,11 @@ function reserveHoles(ink:Uint8Array,width:number,height:number){
  return outside.map(v=>1-v);
 }
 
-const GRID=64;
 const COPY_SCALES=[.75,.625,.5,.4,.32,.25,.2,.16];
 type Stamp={scale:number;width:number;height:number;reserve:readonly (readonly [number,number])[]};
 
 /** Pack scaled stamps into free parts of the visible text field, as in the demo. */
-export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=>boolean,mode:MotifCopyMode,tuning:MotifTuning={}):PixelMotifs{
+export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=>boolean,mode:MotifCopyMode,tuning:MotifTuning={},carrier?:Uint8Array):PixelMotifs{
  const {limit=MOTIF_TUNING.limit.initial,detail=MOTIF_TUNING.detail.initial,uniform=0,spacing}=tuning;
  if(!limit)return layout;
  const primary=layout.patches[0],source=primary.source,[width,height]=layout.size;
@@ -72,7 +71,7 @@ export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=
  const levels=[...new Set(ratios)].map(ratio=>stamp(ratio*primaryScale)).filter((value):value is Stamp=>!!value);
  if(!levels.length)return layout;
  const scales=mode==='uniform'?[levels.reduce((closest,level)=>Math.abs(level.scale/primaryScale-target)<Math.abs(closest.scale/primaryScale-target)?level:closest)]:levels;
- const patches:MotifPatch[]=[primary],used=new Uint8Array(GRID*GRID);
+ const patches:MotifPatch[]=[primary],used=carrier?carrier.map(cell=>cell?0:1):new Uint8Array(GRID*GRID);
  function occupy(x:number,y:number,s:Stamp){
   const gap=spacing===undefined?1:Math.round(Math.max(s.width,s.height)*spacing/100);
   for(const [dx,dy] of s.reserve)for(let yy=Math.max(0,y+dy-gap);yy<=Math.min(GRID-1,y+dy+gap);yy++){
@@ -108,4 +107,55 @@ export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=
   if(!placed)break;
  }
  return {...layout,patches};
+}
+
+export function encodeCarrierInk(layout:PixelMotifs,selected:(x:number,y:number)=>boolean){
+ const [left,top,width,height]=layout.patches[0].source;
+ const hex:string[]=[];
+ for(let i=0;i<GRID*GRID;i+=4){
+  let bits=0;
+  for(let k=0;k<4;k++){
+   const index=i+k;
+   if(selected(left+(index%GRID+.5)/GRID*width,top+(Math.floor(index/GRID)+.5)/GRID*height))bits|=1<<k;
+  }
+  hex.push(bits.toString(16));
+ }
+ return hex.join('');
+}
+
+/** Project the visible carrier into the same local coordinates as the shader. */
+export function packCarrierMotifs(layout:PixelMotifs,screen:Uint8Array,mode:MotifCopyMode,tuning:MotifTuning,scale:number,inverse:boolean,extent:MotifExtent){
+ const ink=layout.carrierInk;
+ if(!ink||!screen.some(Boolean))return layout;
+ const [left,top,width,height]=layout.patches[0].source;
+ const aligned=new Uint8Array(GRID*GRID);
+ const mappedX=carrierAxis(scale,inverse,extent.includes('x'));
+ const mappedY=carrierAxis(scale,inverse,extent.includes('y'));
+ for(let y=0;y<GRID;y++)for(let x=0;x<GRID;x++){
+  const xs=mappedX[x],ys=mappedY[y];
+  if(xs.length&&ys.length&&ys.every(row=>xs.every(column=>screen[row*GRID+column])))aligned[y*GRID+x]=1;
+ }
+ return packMotifCopies(layout,(x,y)=>{
+  const column=Math.min(GRID-1,Math.floor((x-left)/width*GRID));
+  const row=Math.min(GRID-1,Math.floor((y-top)/height*GRID));
+  const index=row*GRID+column;
+  return !!(parseInt(ink[index>>2],16)&(1<<(index%4)));
+ },mode,tuning,aligned);
+}
+
+function carrierAxis(scale:number,inverse:boolean,repeating:boolean){
+ const cells=Array.from({length:GRID},()=>[] as number[]);
+ if(repeating){
+  // Map full cell spans so small periods cannot skip every other local cell.
+  const local=(u:number)=>(.5+(u-.5)/scale*(inverse?-1:1))*GRID;
+  for(let i=0;i<GRID;i++){
+   const a=local(i/GRID),b=local((i+1)/GRID);
+   const first=Math.floor(Math.min(a,b)+1e-8),end=Math.ceil(Math.max(a,b)-1e-8);
+   for(let j=first;j<Math.min(end,first+GRID);j++)cells[(j%GRID+GRID)%GRID].push(i);
+  }
+ }else for(let i=0;i<GRID;i++){
+  const screen=.5+((i+.5)/GRID-.5)*scale*(inverse?-1:1);
+  if(screen>=0&&screen<1)cells[i].push(Math.floor(screen*GRID));
+ }
+ return cells;
 }

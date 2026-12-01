@@ -1,26 +1,30 @@
 import type {TextPalette} from '../properties/textPalette.ts';
-import {PIXEL_MOTIF_LIMIT,type MotifExtent,type MotifPoint,type PixelMotifs} from '../properties/pixelMotifs.ts';
+import {PIXEL_MOTIF_LIMIT,type MotifCopyMode,type MotifExtent,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 import {acquireImagePixelInk,imagePixelInkGLSL,imagePixelInkKey,type ImagePixelInk} from '../properties/imagePixelInk.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
 import {visibleTextCenter} from '../text/visibleTextCenter.ts';
-import {rasterMotifRegion} from './motifMapper.ts';
+import {packCarrierMotifs,rasterMotifRegion} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;extent:MotifExtent;pitch:number;ink:ImagePixelInk;motifs?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;extent:MotifExtent;pitch:number;ink:ImagePixelInk;motifs?:PixelMotifs;carrier?:{mode:MotifCopyMode;tuning:MotifTuning};carrierMask?:Uint8Array;carrierLayout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
-function syncTextCenter(){visibleTextCenter.setEnabled([...frames.values()].some(frame=>frame.centered));}
+function syncTextCenter(){
+ const active=[...frames.values()];
+ visibleTextCenter.setEnabled(active.some(frame=>frame.centered),active.some(frame=>!!frame.carrier));
+}
 function retainWallpaperFrame(palette:TextPalette){
  const ink=acquireImagePixelInk(palette),scale=palette.scale??1,inverse=Number(!!palette.inverseDistribution);
  const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs;
  const extent=centered?palette.motifExtent??'finite':'finite';
  const pitch=extent==='finite'?1:(palette.motifTuning?.pitch??100)/100;
- const key=JSON.stringify([imagePixelInkKey(palette),scale,inverse,centered,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,extent,pitch]);
+ const carrier=centered&&motifs?.carrierInk?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{}}:undefined;
+ const key=JSON.stringify([imagePixelInkKey(palette),scale,inverse,centered,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,extent,pitch,motifs?.carrierInk,carrier]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,extent,pitch,ink,motifs,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
+ else{frame={key,scale,inverse,centered,extent,pitch,ink,motifs,carrier,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
  frame.uses++;
  const owned=frame;
  if(owned.uses===1)for(const listener of listeners)listener();
@@ -115,6 +119,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  };
  listeners.add(demand);
  const stopCenter=visibleTextCenter.onRepaint(requestPaint);
+ const stopCarrier=visibleTextCenter.onCarrier(invalidate);
  async function capture(){
   if(!available())return;
   const captured=revision;running=true;pending=false;
@@ -202,14 +207,23 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    }
    for(const frame of requested){
     if(captured!==revision||!available())return;
-    const rebuild=frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h;
+    const carrierMask=frame.carrier&&visibleTextCenter.carrierMask;
+    const rebuild=frame.carrierMask!==carrierMask||frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h;
     if(rebuild){
      frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false});frame.target.setSize(w,h);
      imagePixelInk.value=frame.ink.texture;imagePixelSaturation.value=frame.ink.saturation;imagePixelScale.value=frame.scale;imagePixelInverse.value=frame.inverse;
      imagePixelCentered.value=frame.centered;
      motifRepeat.value.set(Number(frame.extent.includes('x')),Number(frame.extent.includes('y')));
      motifPitch.value=frame.pitch;
-     const motifs=frame.motifs?.image===undefined||frame.motifs.image===sourceImage?frame.motifs:undefined;
+     const source=frame.motifs?.image===undefined||frame.motifs.image===sourceImage?frame.motifs:undefined;
+     let motifs=source;
+     if(source&&frame.carrier&&carrierMask){
+      if(!frame.carrierLayout||frame.carrierMask!==carrierMask){
+       const {mode,tuning}=frame.carrier;
+       frame.carrierLayout=packCarrierMotifs(source,carrierMask,mode,tuning,frame.scale*frame.pitch,!!frame.inverse,frame.extent);
+      }
+      motifs=frame.carrierLayout;
+     }else frame.carrierLayout=undefined;
      motifCount.value=motifs?.patches.length??0;
      hasMotifRegion.value=!!motifs?.polygon;
      if(motifs?.polygon&&motifs.polygon!==rasterizedRegion){
@@ -230,6 +244,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      const previous=renderer.getRenderTarget();
      try{renderer.setRenderTarget(frame.target);quad.render(renderer);}finally{renderer.setRenderTarget(previous);}
      frame.revision=sourceRevision;
+     frame.carrierMask=carrierMask;
     }
     const hosts=[...consumers].filter(([,ink])=>ink.key===frame.key||ink.baseKey===frame.key);
     if(hosts.length&&(rebuild||!frame.url)){
@@ -255,6 +270,6 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   refresh,
   reset(image?:string){sourceImage=image;clear();refresh();},
   resize(w:number,h:number){if(w!==width||h!==height){width=w;height=h;clear();refresh();}},
-  dispose(){closed=true;listeners.delete(demand);stopCenter();captureWork.dispose();clear();quad?.dispose();material?.dispose();motifRegion.value?.dispose();},
+  dispose(){closed=true;listeners.delete(demand);stopCenter();stopCarrier();captureWork.dispose();clear();quad?.dispose();material?.dispose();motifRegion.value?.dispose();},
  };
 }
