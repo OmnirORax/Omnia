@@ -281,7 +281,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
          vec2 backdropUV=imagePixelCentered?mix(imageTextBounds.xy,imageTextBounds.zw,screenUV):screenUV;
          background=displayColour(sampleWallpaper(backdropUV));
         }
-        ink.rgb=encodeImagePixelFill(ink.rgb,imageInkStrength,imageWhiteWeight(background));
+        ink.rgb=encodeImagePixelFill(ink.rgb,imageInkStrength,background);
        }
        gl_FragColor=ink;
       }`,

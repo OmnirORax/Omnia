@@ -24,7 +24,7 @@ test('documents and world labels share one static capture; only authored changes
    draws++;captured=target;ink=Math.round(123*mesh.material.uniforms.imagePixelSaturation.value);
    strength=mesh.material.uniforms.imageInkStrength.value;
    assert.match(mesh.material.fragmentShader,/background=displayColour\(sampleWallpaper\(backdropUV\)\)/);
-   assert.match(mesh.material.fragmentShader,/encodeImagePixelFill\(ink.rgb,imageInkStrength,imageWhiteWeight\(background\)\)/);
+   assert.match(mesh.material.fragmentShader,/encodeImagePixelFill\(ink.rgb,imageInkStrength,background\)/);
    assert.equal(mesh.material.uniforms.imagePixelScale.value,1);
    for(const [name,value] of Object.entries({time:0,bounce:1,light:0,waves:0,feedbackStrength:0}))assert.equal(mesh.material.uniforms[name].value,value);
   },

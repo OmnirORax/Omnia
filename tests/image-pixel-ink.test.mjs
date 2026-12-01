@@ -191,11 +191,10 @@ test('white wallpaper darkens the final fill at any Pale setting while dark and 
  const encodeBody=imagePixelContrastGLSL.match(/vec3 encodeImagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
  const decodeBody=decodeImagePixelFillGLSL.match(/vec3 imagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
  const mix=(a,b,t)=>a+(b-a)*t,step=(edge,n)=>Number(n>=edge);
- const encode=Function('ink','strength','whiteWeight','mix','step',scalar(encodeBody));
+ const encode=Function('ink','strength','background','imageWhiteWeight','contrastImagePixelFill','mix','step',scalar(encodeBody));
  const decode=Function('encoded','strength','imagePixelFillSplit','imagePixelGlow','mix','step',scalar(decodeBody));
  const check=(ink,strength,background,expected)=>{
-  const whiteWeight=backdropWeight(background);
-  const cached=encode(ink,strength,whiteWeight,mix,step);
+  const cached=encode(ink,strength,background,backdropWeight,fill=>fill,mix,step);
   const fill=decode(cached,strength,.125,encoded=>Math.max(0,(encoded-.125)/.875),mix,step);
   assert.ok(Math.abs(fill-expected)<1e-8);
   if(strength===1)return;
@@ -213,4 +212,25 @@ test('white wallpaper darkens the final fill at any Pale setting while dark and 
   check(.7,strength,[1,.91,.70],1-strength+.7*strength);
  }
  assert.ok(backdropWeight([.81,.81,.81])>.5&&backdropWeight([.81,.81,.81])<1);
+});
+
+test('locally matching ink gets a luminance gap regardless of hue',()=>{
+ const shader=imagePixelContrastGLSL;
+ const body=shader.match(/float imagePixelContrastTarget\([^)]*\)\{([^}]*)\}/)[1];
+ const target=Function('inkLight','backdropLight',body.replace(/(?:const )?float /g,'let '));
+ const similarityExpression=shader.match(/float similarity=([^;]*);/)[1];
+ const similarity=Function('difference','smoothstep','max',`return ${similarityExpression};`);
+ const smoothstep=(a,b,value)=>{const t=Math.max(0,Math.min(1,(value-a)/(b-a)));return t*t*(3-2*t);};
+ const linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+ const luminance=([r,g,b])=>.2126*linear(r)+.7152*linear(g)+.0722*linear(b);
+ const contrast=(a,b)=>(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+ for(const background of [[.06,.7,1],[0,.17,.95],[1,.63,.1],[.65,.3,.85],[.02,.02,.02],[.7,.7,.7]]){
+  const light=luminance(background),adjusted=target(light,light);
+  assert.ok(adjusted>=0&&adjusted<=1);
+  assert.ok(contrast(light,adjusted)>=1.65-1e-10);
+ }
+ assert.equal(target(.05,.5),.05);
+ assert.equal(target(.98,.04),.98);
+ assert.equal(similarity({r:0,g:.08,b:.12},smoothstep,Math.max),1);
+ assert.equal(similarity({r:0,g:.8,b:.3},smoothstep,Math.max),0);
 });

@@ -15,10 +15,32 @@ export const imagePixelContrastGLSL=`
   float brightness=dot(background,vec3(.2126,.7152,.0722));
   return smoothstep(.72,.88,brightness)*(1.0-smoothstep(.15,.26,high-low));
  }
- vec3 encodeImagePixelFill(vec3 ink,float strength,float whiteWeight){
-  if(strength==1.0)return ink*(1.0-whiteWeight);
+ float imagePixelContrastTarget(float inkLight,float backdropLight){
+  const float ratio=1.65;
+  float darker=(backdropLight+.05)/ratio-.05;
+  float lighter=(backdropLight+.05)*ratio-.05;
+  if(inkLight<=darker||inkLight>=lighter)return inkLight;
+  // Choose the direction from the backdrop so near-identical inks move together.
+  return backdropLight>=.18?darker:lighter;
+ }
+ vec3 contrastImagePixelFill(vec3 fill,vec3 background){
+  vec3 difference=abs(fill-background);
+  float similarity=1.0-smoothstep(.14,.28,max(difference.r,max(difference.g,difference.b)));
+  if(similarity<=0.0)return fill;
+  const vec3 weights=vec3(.2126,.7152,.0722);
+  vec3 ink=linearColour(fill);
+  float inkLight=dot(ink,weights);
+  float target=imagePixelContrastTarget(inkLight,dot(linearColour(background),weights));
+  if(target==inkLight)return fill;
+  vec3 corrected=target<inkLight
+   ?ink*(target/inkLight)
+   :mix(ink,vec3(1.0),(target-inkLight)/(1.0-inkLight));
+  return mix(fill,displayColour(corrected),similarity);
+ }
+ vec3 encodeImagePixelFill(vec3 ink,float strength,vec3 background){
   float pale=1.0-strength;
-  vec3 fill=(pale+ink*strength)*(1.0-whiteWeight);
+  vec3 fill=contrastImagePixelFill((pale+ink*strength)*(1.0-imageWhiteWeight(background)),background);
+  if(strength==1.0)return fill;
   const float split=${IMAGE_PIXEL_FILL_SPLIT};
   vec3 shadow=split*fill/pale;
   vec3 lit=split+(1.0-split)*(fill-pale)/strength;
