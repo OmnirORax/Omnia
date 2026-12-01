@@ -1,9 +1,11 @@
 import {PIXEL_MOTIF_LIMIT,type MotifCopyMode,type MotifFill,type MotifGrouping,type MotifMask,type MotifPoint,type MotifRect,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 import type {ScenePalette} from './palette.ts';
-import {encodeCarrierInk,packMotifCopies,rasterMotifSelection} from './motifMapper.ts';
+import {encodeMotifInk,packMotifCopies,rasterMotifSelection} from './motifMapper.ts';
 
 /** Center the selected color coverage without moving the surviving shapes relative to each other. */
-export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:readonly number[],image?:string,crop:MotifRect=[0,0,1,1],polygon?:readonly MotifPoint[],copies:MotifCopyMode='adaptive',tuning:MotifTuning={},grouping:MotifGrouping='field',mask?:MotifMask):PixelMotifs{
+export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:readonly number[],image?:string,crop:MotifRect=[0,0,1,1],polygon?:readonly MotifPoint[],mask?:MotifMask,options:{
+ fit?:boolean;grouping?:MotifGrouping;copies?:MotifCopyMode;tuning?:MotifTuning;
+}={}):PixelMotifs{
  const fallback=()=>({image,owners,polygon,mask,size:[crop[2],crop[3]] as const,patches:[{source:crop,x:0,y:0}]});
  if(!spatial)return fallback();
  const {width,height,cells}=spatial;
@@ -31,7 +33,9 @@ export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:
    const i=Math.min(height-1,Math.floor(y*height))*width+Math.min(width-1,Math.floor(x*width));
    return selected(i);
  };
- if(grouping==='carrier')return tuning.limit===0?layout:{...layout,carrierInk:encodeCarrierInk(layout,sample)};
+ const {fit,grouping,copies='adaptive',tuning}=options;
+ if(tuning?.limit===0)return layout;
+ if(fit||grouping==='carrier')return {...layout,inkMask:encodeMotifInk(layout,sample)};
  return packMotifCopies(layout,sample,copies,tuning);
 }
 

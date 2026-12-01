@@ -122,26 +122,39 @@ export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=
  return {...layout,patches};
 }
 
-export function encodeCarrierInk(layout:PixelMotifs,selected:(x:number,y:number)=>boolean){
+export function encodeMotifInk(layout:PixelMotifs,selected:(x:number,y:number)=>boolean){
  const [left,top,width,height]=layout.patches[0].source;
  return encodeMotifBits(GRID*GRID,index=>selected(
   left+(index%GRID+.5)/GRID*width,top+(Math.floor(index/GRID)+.5)/GRID*height,
  ));
 }
 
-/** Project the visible carrier into the same local coordinates as the shader. */
-export function packCarrierMotifs(layout:PixelMotifs,screen:Uint8Array,mode:MotifCopyMode,tuning:MotifTuning,scale:number,inverse:boolean,extent:MotifExtent){
- const ink=layout.carrierInk;
- if(!ink||!screen.some(Boolean))return layout;
+/** Fit a single proportional motif, then use its padded field to pack copies. */
+export function layoutMotifField(layout:PixelMotifs,options:{
+ aspect?:number;mode:MotifCopyMode;tuning:MotifTuning;scale:number;inverse:boolean;extent:MotifExtent;screen?:Uint8Array;
+}){
+ const {aspect,screen,mode,tuning,scale,inverse,extent}=options;
+ const [w,h]=layout.size;
+ const widthFit=aspect?Math.max(w,h*aspect):w,heightFit=aspect?Math.max(h,w/aspect):h;
+ const padX=(widthFit-w)/2,padY=(heightFit-h)/2;
+ const fitted:PixelMotifs={...layout,size:[widthFit,heightFit],patches:layout.patches.map(patch=>({
+  ...patch,x:patch.x+padX,y:patch.y+padY,
+ }))};
+ const ink=layout.inkMask??layout.carrierInk;
+ if(!ink||tuning.limit===0||screen&&!screen.some(Boolean))return fitted;
  const [left,top,width,height]=layout.patches[0].source;
- const aligned=new Uint8Array(GRID*GRID);
- const mappedX=carrierAxis(scale,inverse,extent.includes('x'));
- const mappedY=carrierAxis(scale,inverse,extent.includes('y'));
- for(let y=0;y<GRID;y++)for(let x=0;x<GRID;x++){
-  const xs=mappedX[x],ys=mappedY[y];
-  if(xs.length&&ys.length&&ys.every(row=>xs.every(column=>screen[row*GRID+column])))aligned[y*GRID+x]=1;
+ let aligned:Uint8Array|undefined;
+ if(screen){
+  // Match the capture shader's coordinates, including when a tile repeats.
+  aligned=new Uint8Array(GRID*GRID);
+  const mappedX=carrierAxis(scale,inverse,extent.includes('x'));
+  const mappedY=carrierAxis(scale,inverse,extent.includes('y'));
+  for(let y=0;y<GRID;y++)for(let x=0;x<GRID;x++){
+   const xs=mappedX[x],ys=mappedY[y];
+   if(xs.length&&ys.length&&ys.every(row=>xs.every(column=>screen[row*GRID+column])))aligned[y*GRID+x]=1;
+  }
  }
- return packMotifCopies(layout,(x,y)=>{
+ return packMotifCopies(fitted,(x,y)=>{
   const column=Math.min(GRID-1,Math.floor((x-left)/width*GRID));
   const row=Math.min(GRID-1,Math.floor((y-top)/height*GRID));
   const index=row*GRID+column;

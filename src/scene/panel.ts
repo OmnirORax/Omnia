@@ -108,9 +108,13 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const strip=document.createElement('div');strip.className='theme-pattern-preview';strip.dataset.uiPaintOwner='geometry';body.append(strip);numberSync.push(()=>{const p=resolved();strip.hidden=!current().debugPattern||!p;const pixels=!strip.hidden&&p?.distribution==='pixels';useDocumentWallpaper(strip,pixels?p:undefined);if(!strip.hidden&&p){strip.style.backgroundImage=pixels?'var(--document-image-frame)':focusPaletteCSS(p,true);strip.style.height=pixels||isImageField(p)?'96px':'18px';}});
     subscriptions.push(()=>useDocumentWallpaper(strip));
     const motifRow=document.createElement('div');body.append(motifRow);
-    const repeat=button('Repeat motifs',()=>edit({repeatMotifs:!current().repeatMotifs,centerImagePixels:undefined}),motifRow);
-    const centered=button('Center on text',()=>edit({centerImagePixels:!current().centerImagePixels,repeatMotifs:undefined}),motifRow);
-    repeat.className=centered.className='theme-inverse';
+    const repeat=button('Repeat motifs',()=>edit({repeatMotifs:!current().repeatMotifs,centerImagePixels:undefined,motifFit:undefined}),motifRow);
+    const centered=button('Center on text',()=>edit({centerImagePixels:!current().centerImagePixels||!!current().motifFit,repeatMotifs:undefined,motifFit:undefined}),motifRow);
+    const fitted=button('Fit motifs',()=>{
+      const active=!!(current().centerImagePixels&&current().motifFit);
+      edit({centerImagePixels:!active,repeatMotifs:undefined,motifFit:active?undefined:true});
+    },motifRow);
+    repeat.className=centered.className=fitted.className='theme-inverse';
     const cropping=()=>!!(current().repeatMotifs||current().centerImagePixels);
     let cropRevision=0,closeCrop:(()=>void)|undefined,cropSource:string|undefined;
     let shapePicker=false;
@@ -147,10 +151,12 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     }
     const copySliders=[motifSlider('spacing'),motifSlider('detail'),numeric(MOTIF_TUNING.limit.label,()=>tuningValue('limit'),0,()=>MOTIF_TUNING.limit.max,n=>tune('limit',n))];
     const uniform=motifSlider('uniform'),pitch=motifSlider('pitch');
-    paletteControls.push(repeat,centered,crop,lasso,wand,automatic);
+    paletteControls.push(repeat,centered,fitted,crop,lasso,wand,automatic);
     numberSync.push(()=>{
-      const {distribution,repeatMotifs,motifCrop,centerImagePixels}=current(),image=autoColorImage(host.read(),autoColorKey(target));
-      motifRow.hidden=distribution!=='pixels';repeat.setAttribute('aria-pressed',String(!!repeatMotifs));centered.setAttribute('aria-pressed',String(!!centerImagePixels));
+      const {distribution,repeatMotifs,motifCrop,centerImagePixels,motifFit}=current(),image=autoColorImage(host.read(),autoColorKey(target));
+      motifRow.hidden=distribution!=='pixels';repeat.setAttribute('aria-pressed',String(!!repeatMotifs));
+      centered.setAttribute('aria-pressed',String(!!centerImagePixels&&!motifFit));
+      fitted.setAttribute('aria-pressed',String(!!centerImagePixels&&!!motifFit));
       crop.hidden=!cropping()||!image;lasso.hidden=wand.hidden=crop.hidden||!centerImagePixels;
       copies.hidden=extent.hidden=grouping.hidden=motifRow.hidden||!centerImagePixels;automatic.hidden=crop.hidden||motifCrop?.image!==image;
       for(const row of copySliders)row.hidden=copies.hidden;

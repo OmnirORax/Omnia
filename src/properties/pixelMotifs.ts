@@ -10,7 +10,7 @@ export type MotifCopyMode=typeof MOTIF_COPY_MODES[number][0];
 export const MOTIF_LASSO_LIMIT=128;
 export type MotifFill={width:number;height:number;families:string};
 export type MotifPatch={source:MotifRect;x:number;y:number;scale?:number};
-export type PixelMotifs={image?:string;owners:readonly number[];fill?:MotifFill;carrierInk?:string;polygon?:readonly MotifPoint[];mask?:MotifMask;size:readonly [number,number];patches:readonly MotifPatch[]};
+export type PixelMotifs={image?:string;owners:readonly number[];fill?:MotifFill;inkMask?:string;carrierInk?:string;polygon?:readonly MotifPoint[];mask?:MotifMask;size:readonly [number,number];patches:readonly MotifPatch[]};
 export const MOTIF_MASK_EDGE=256;
 export const PIXEL_MOTIF_LIMIT=8;
 export const MOTIF_EXTENTS=[['finite','Finite'],['x','Repeat X'],['y','Repeat Y'],['xy','Repeat X + Y']] as const;
@@ -69,7 +69,9 @@ export function validPixelMotifs(value:unknown,colorCount:number){
  const motifs=value as PixelMotifs|undefined;
  if(!motifs||motifs.image!==undefined&&!validImage(motifs.image)||!Array.isArray(motifs.size)||motifs.size.length!==2||!motifs.size.every(n=>Number.isFinite(n)&&n>0&&n<=PIXEL_MOTIF_LIMIT*2))return false;
  const [width,height]=motifs.size,{fill,owners}=motifs;
- if(motifs.carrierInk!==undefined&&(typeof motifs.carrierInk!=='string'||motifs.carrierInk.length!==MOTIF_GRID*MOTIF_GRID/4||!/^[0-9a-f]+$/.test(motifs.carrierInk)))return false;
+ for(const ink of [motifs.inkMask,motifs.carrierInk]){
+  if(ink!==undefined&&(typeof ink!=='string'||ink.length!==MOTIF_GRID*MOTIF_GRID/4||!/^[0-9a-f]+$/.test(ink)))return false;
+ }
  if(!Array.isArray(owners)||owners.length!==PALETTE_FAMILIES.length||!owners.every(n=>Number.isInteger(n)&&n>=-1&&n<colorCount)||!validPolygon(motifs.polygon)||!validMotifMask(motifs.mask))return false;
  if(fill!==undefined){
   if(!fill||!Number.isInteger(fill.width)||!Number.isInteger(fill.height)||fill.width<1||fill.height<1||fill.width*fill.height>4096||typeof fill.families!=='string'||fill.families.length!==fill.width*fill.height||!/^[0-9a]+$/.test(fill.families))return false;

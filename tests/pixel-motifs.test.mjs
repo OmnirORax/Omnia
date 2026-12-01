@@ -8,7 +8,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {configureAutoColors,createAutoColors} from '../src/scene/autoColors.ts';
 import {readPaint} from '../src/core/appearance.ts';
 import {buildPixelMotifs} from '../src/scene/pixelMotifs.ts';
-import {encodeCarrierInk,packCarrierMotifs,packMotifCopies} from '../src/scene/motifMapper.ts';
+import {encodeMotifInk,layoutMotifField,packMotifCopies} from '../src/scene/motifMapper.ts';
 import {rasterTextCarrier} from '../src/text/visibleTextCenter.ts';
 
 const width=24,height=12;
@@ -117,9 +117,11 @@ test('whole carrier only fits copies on occupied regions of the shared text boun
  const primary={source:[0,0,1,1],x:.5,y:.5};
  const layout={size:[2,2],patches:[primary]};
  const ring=(x,y)=>{const radius=Math.hypot(x-.5,y-.5);return radius>=.3&&radius<.48;};
- const motif={...layout,carrierInk:encodeCarrierInk(layout,ring)};
+ const motif={...layout,inkMask:encodeMotifInk(layout,ring)};
  const bounds={left:0,top:0,right:1,bottom:1},strip={...bounds,bottom:.25};
- const carrier=(regions,scale=1,extent='finite')=>packCarrierMotifs(motif,rasterTextCarrier(bounds,regions),'adaptive',{spacing:0},scale,false,extent);
+ const carrier=(regions,scale=1,extent='finite')=>layoutMotifField(motif,{
+  screen:rasterTextCarrier(bounds,regions),mode:'adaptive',tuning:{spacing:0},scale,inverse:false,extent,
+ });
  const unrestricted=packMotifCopies(layout,ring,'adaptive',{spacing:0});
  const restricted=carrier([strip]);
  assert.ok(restricted.patches.length>1);
@@ -127,6 +129,22 @@ test('whole carrier only fits copies on occupied regions of the shared text boun
  assert.ok(restricted.patches.slice(1).every(patch=>patch.y+patch.scale<=.5));
  assert.deepEqual(carrier([]).patches,[primary]);
  assert.ok(carrier([bounds],.5,'xy').patches.length>1,'repeating aligns all grid cells');
+});
+
+test('proportional fit leaves open space for copies of a dense wide crop',()=>{
+ const primary={source:[0,0,.8,.08],x:0,y:0};
+ const layout={size:[.8,.08],patches:[primary]};
+ const motif={...layout,inkMask:encodeMotifInk(layout,()=>true)};
+ const options={mode:'adaptive',tuning:{spacing:0},scale:1,inverse:false,extent:'finite'};
+ const centered=layoutMotifField(motif,options);
+ assert.deepEqual(centered.patches,[primary],'legacy centering still fills both axes');
+ // A square text field over a 2:1 image uses twice as many normalized source
+ // units on y as x, preserving equal screen size per source pixel.
+ const fitted=layoutMotifField(motif,{...options,aspect:.5});
+ assert.deepEqual(fitted.size,[.8,1.6]);
+ assert.equal(fitted.patches[0].y+primary.source[3]/2,.8);
+ assert.ok(fitted.patches.length>1);
+ assert.ok(fitted.patches.slice(1).every(patch=>patch.y+patch.scale*.08<=.76||patch.y>=.84));
 });
 
 test('saved demo controls retire without dropping swatches, crop or remaining placement settings',()=>{

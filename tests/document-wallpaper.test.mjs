@@ -6,7 +6,7 @@ import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts'
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {TEXT_QUIET_MS} from '../src/text/idleTextWork.ts';
-import {encodeCarrierInk} from '../src/scene/motifMapper.ts';
+import {encodeMotifInk} from '../src/scene/motifMapper.ts';
 
 test('documents and world labels share one static capture; only authored changes rebuild it',{timeout:3000},async()=>{
  const previousDocument=globalThis.document,previousImage=globalThis.Image;
@@ -220,7 +220,7 @@ test('carrier changes repack the motif frame without rebuilding the screen-align
  const layout={owners:[0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],size:[2,2],patches:[{source:[0,0,1,1],x:.5,y:.5}]};
  const ring=(x,y)=>{const radius=Math.hypot(x-.5,y-.5);return radius>=.3&&radius<.48;};
  const palette={mode:'text',distribution:'pixels',centerImagePixels:true,motifGrouping:'carrier',colors:['#ff0000'],pixelMotifs:{
-  ...layout,carrierInk:encodeCarrierInk(layout,ring),
+  ...layout,inkMask:encodeMotifInk(layout,ring),
  }};
  const counts=[];
  let target=null,paint,lease;
@@ -236,5 +236,35 @@ test('carrier changes repack the motif frame without rebuilding the screen-align
   const second=new Promise(resolve=>{paint=resolve;});
   visibleTextCenter.updateDocument(key,bounds,[]);await second;
   assert.equal(counts.length,3);assert.equal(counts[2],1);
+ }finally{lease?.release();wallpaper.dispose();uniforms.image.value.dispose();globalThis.document=previousDocument;}
+});
+
+test('fit mode uses actual image and settled text aspect and only redraws the motif layer',{timeout:3000},async()=>{
+ const previousDocument=globalThis.document;
+ globalThis.document={documentElement:{style:{removeProperty(){},setProperty(){}}}};
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ uniforms.imageAspect.value=2;
+ const layout={owners:[0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],size:[.8,.08],patches:[{source:[0,0,.8,.08],x:0,y:0}]};
+ const palette={mode:'text',distribution:'pixels',centerImagePixels:true,motifFit:true,colors:['#ff0000'],pixelMotifs:{
+  ...layout,inkMask:encodeMotifInk(layout,()=>true),
+ }};
+ const draws=[];
+ let target=null,paint,lease,drawsNeeded=2;
+ const wallpaper=createDocumentWallpaper({
+  getRenderTarget:()=>target,setRenderTarget(value){target=value;},render({material:{uniforms:u}}){
+   draws.push(u.motifCount.value?{size:u.motifSize.value.toArray(),copies:u.motifCount.value-1}:null);
+  },
+ },uniforms,()=>{if(draws.length>=drawsNeeded)paint?.();});
+ const key={};
+ try{
+  const first=new Promise(resolve=>{paint=resolve;});
+  lease=acquireTextWallpaper(palette);wallpaper.resize(128,128);await first;
+  assert.deepEqual(draws[0].size,[.8,1.6]);assert.ok(draws[0].copies>0);
+  assert.equal(draws[1],null);
+  drawsNeeded=3;
+  const second=new Promise(resolve=>{paint=resolve;});
+  visibleTextCenter.updateDocument(key,{left:0,top:0,right:1,bottom:.5});await second;
+  assert.equal(draws.length,3);assert.deepEqual(draws[2].size,[.8,.8]);assert.ok(draws[2].copies>0);
  }finally{lease?.release();wallpaper.dispose();uniforms.image.value.dispose();globalThis.document=previousDocument;}
 });

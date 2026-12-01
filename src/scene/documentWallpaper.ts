@@ -5,26 +5,28 @@ import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
 import {visibleTextCenter} from '../text/visibleTextCenter.ts';
-import {packCarrierMotifs,rasterMotifSelection} from './motifMapper.ts';
+import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;extent:MotifExtent;pitch:number;ink:ImagePixelInk;motifs?:PixelMotifs;carrier?:{mode:MotifCopyMode;tuning:MotifTuning};carrierMask?:Uint8Array;carrierLayout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
 function syncTextCenter(){
  const active=[...frames.values()];
- visibleTextCenter.setEnabled(active.some(frame=>frame.centered),active.some(frame=>!!frame.carrier));
+ visibleTextCenter.setEnabled(active.some(frame=>frame.centered),active.some(frame=>!!frame.copies?.carrier));
 }
 function retainWallpaperFrame(palette:TextPalette){
  const ink=acquireImagePixelInk(palette),scale=palette.scale??1,inverse=Number(!!palette.inverseDistribution);
  const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs;
  const extent=centered?palette.motifExtent??'finite':'finite';
  const pitch=extent==='finite'?1:(palette.motifTuning?.pitch??100)/100;
- const carrier=centered&&motifs?.carrierInk?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{}}:undefined;
- const key=JSON.stringify([imagePixelInkKey(palette),scale,inverse,centered,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,motifs?.carrierInk,carrier]);
+ const fit=centered&&!!palette.motifFit;
+ const stamp=motifs?.inkMask??motifs?.carrierInk;
+ const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
+ const key=JSON.stringify([imagePixelInkKey(palette),scale,inverse,centered,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,extent,pitch,ink,motifs,carrier,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
+ else{frame={key,scale,inverse,centered,extent,pitch,fit,ink,motifs,copies,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
  frame.uses++;
  const owned=frame;
  if(owned.uses===1)for(const listener of listeners)listener();
@@ -119,12 +121,22 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   invalidate();
  };
  listeners.add(demand);
- const stopCenter=visibleTextCenter.onRepaint(requestPaint);
+ const fitAspect=()=>{
+  const {left,top,right,bottom}=visibleTextCenter.bounds;
+  const aspect=(right-left)*width/(Math.max(1,(bottom-top)*height)*uniforms.imageAspect.value);
+  return Number(Math.max(.0001,aspect).toPrecision(4));
+ };
+ const stopCenter=visibleTextCenter.onRepaint(()=>{
+  requestPaint();
+  const aspect=fitAspect();
+  if([...frames.values()].some(frame=>frame.fit&&frame.fitAspect!==aspect))invalidate();
+ });
  const stopCarrier=visibleTextCenter.onCarrier(invalidate);
  async function capture(){
   if(!available())return;
   const captured=revision;running=true;pending=false;
   const requested=[...frames.values()];
+  const aspect=fitAspect();
   const scale=Math.min(1,Math.sqrt(STATIC_PIXELS/(width*height*requested.length)));
   const w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
   let nextUrl:string|undefined;
@@ -208,8 +220,9 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    }
    for(const frame of requested){
     if(captured!==revision||!available())return;
-    const carrierMask=frame.carrier&&visibleTextCenter.carrierMask;
-    const rebuild=frame.carrierMask!==carrierMask||frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h;
+    const carrierMask=frame.copies?.carrier?visibleTextCenter.carrierMask:undefined,fit=frame.fit?aspect:undefined;
+    const geometryChanged=frame.carrierMask!==carrierMask||frame.fitAspect!==fit;
+    const rebuild=geometryChanged||frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h;
     if(rebuild){
      frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false});frame.target.setSize(w,h);
      imagePixelInk.value=frame.ink.texture;imagePixelSaturation.value=frame.ink.saturation;imagePixelScale.value=frame.scale;imagePixelInverse.value=frame.inverse;
@@ -218,13 +231,15 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      motifPitch.value=frame.pitch;
      const source=frame.motifs?.image===undefined||frame.motifs.image===sourceImage?frame.motifs:undefined;
      let motifs=source;
-     if(source&&frame.carrier&&carrierMask){
-      if(!frame.carrierLayout||frame.carrierMask!==carrierMask){
-       const {mode,tuning}=frame.carrier;
-       frame.carrierLayout=packCarrierMotifs(source,carrierMask,mode,tuning,frame.scale*frame.pitch,!!frame.inverse,frame.extent);
+     if(source&&(frame.fit||frame.copies)){
+      if(!frame.layout||geometryChanged){
+       frame.layout=layoutMotifField(source,{
+        aspect:fit,screen:carrierMask,mode:frame.copies?.mode??'adaptive',tuning:frame.copies?.tuning??{limit:0},
+        scale:frame.scale*frame.pitch,inverse:!!frame.inverse,extent:frame.extent,
+       });
       }
-      motifs=frame.carrierLayout;
-     }else frame.carrierLayout=undefined;
+      motifs=frame.layout;
+     }else frame.layout=undefined;
      motifCount.value=motifs?.patches.length??0;
      const polygon=motifs?.polygon,mask=motifs?.mask;
      hasMotifRegion.value=!!(polygon||mask);
@@ -247,6 +262,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      try{renderer.setRenderTarget(frame.target);quad.render(renderer);}finally{renderer.setRenderTarget(previous);}
      frame.revision=sourceRevision;
      frame.carrierMask=carrierMask;
+     frame.fitAspect=fit;
     }
     const hosts=[...consumers].filter(([,ink])=>ink.key===frame.key||ink.baseKey===frame.key);
     if(hosts.length&&(rebuild||!frame.url)){
