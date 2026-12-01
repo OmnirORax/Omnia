@@ -24,6 +24,12 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
   assert.match(shader.fragmentShader,/diffuseColor\.a\*=total;/);
   assert.doesNotMatch(shader.fragmentShader,/diffuseColor\.a\*=pixelCoverage/);
  assert.ok(!shader.fragmentShader.includes(wallpaperSampleGLSL));
+ const whiteExpression=shader.fragmentShader.match(/float whiteWeight=([^;]+);/)[1];
+ const whiteWeight=rgb=>Function('hue','min','max','clamp',`return ${whiteExpression};`)(
+  {r:rgb[0],g:rgb[1],b:rgb[2]},Math.min,Math.max,(v,a,b)=>Math.max(a,Math.min(b,v)));
+ assert.ok(Math.abs(whiteWeight([1,1,1])-1)<1e-8);
+ assert.ok(Math.abs(whiteWeight([.9,.9,.9])-.5)<1e-8);
+ for(const rgb of [[0,0,0],[.5,.5,.5],[1,0,0],[0,1,0],[0,0,1],[1,.85,.85]])assert.equal(whiteWeight(rgb),0);
  assert.equal(shader.uniforms.imagePixelFrameReady.value,0);
  assert.equal(shader.uniforms.textPaletteInk.value,.25);
  updateTextureTextPalette(material,{...palette,paleAmount:.5});assert.equal(shader.uniforms.textPaletteInk.value,.5);
@@ -38,7 +44,7 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  updateTextureTextPalette(material,{...palette,ink:'color'},true);
  assert.equal(shader.uniforms.textFixedGlow.value,true);
  assert.equal(shader.uniforms.imagePixelFrame,frameUniform);
- assert.match(shader.fragmentShader,/if\(!textFixedGlow\)glow=linearColour\(hue\)/);
+ assert.match(shader.fragmentShader,/if\(!textFixedGlow\)glow=linearColour\(hue\*\(1.0-whiteWeight\)\)/);
  updateTextureTextPalette(material,{...palette,ink:'color'});
  assert.equal(shader.uniforms.textFixedGlow.value,false);
  let draws=0;
