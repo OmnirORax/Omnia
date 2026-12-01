@@ -89,13 +89,10 @@ export const imagePixelInkGLSL=`
   float sourceDelta=sourceHigh-sourceLow;
   float inkHigh=max(ink.r,max(ink.g,ink.b)),inkLow=min(ink.r,min(ink.g,ink.b));
   vec3 hue=source.a>.75?(ink.rgb-vec3(inkLow))/max(inkHigh-inkLow,.00001):source.a>.25?(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001):(rgb-vec3(low))/max(delta,.00001);
-  float saturation=0.0;
-  if(inkHigh>inkLow){
-   if(imagePixelAbsoluteSaturation>=0.0){
-    saturation=chromatic?imagePixelAbsoluteSaturation:0.0;
-    if(delta<=.00001&&source.a<=.25)hue=(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001);
-   }else saturation=min(delta/max(high,.00001)*imagePixelSaturation,1.0);
-  }
+  float saturation=inkHigh>inkLow
+   ?(imagePixelAbsoluteSaturation>=0.0?(chromatic?imagePixelAbsoluteSaturation:0.0):min(delta/max(high,.00001)*imagePixelSaturation,1.0))
+   :0.0;
+  if(imagePixelAbsoluteSaturation>=0.0&&delta<=.00001&&source.a<=.25)hue=(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001);
   return clamp(inkHigh*mix(vec3(1.0),hue,saturation)*imagePixelBrightness,0.0,1.0);
  }
  vec3 mapImagePixel(vec3 rgb){

@@ -18,9 +18,11 @@ function shade(ink,rgb){
  const texel=row=>Array.from(data.slice((row*width+slot)*4,(row*width+slot)*4+4),c=>c/255);
  const target=texel(0),source=texel(1),sourceHigh=Math.max(...source.slice(0,3)),sourceLow=Math.min(...source.slice(0,3)),sourceDelta=sourceHigh-sourceLow;
  const inkHigh=Math.max(...target.slice(0,3)),inkLow=Math.min(...target.slice(0,3));
- const saturation=expression(/float saturation=([^;]+);/,{inkHigh,inkLow,high,delta,imagePixelSaturation:ink.saturation});
+ const saturation=expression(/float saturation=([^;]+);/,{
+  inkHigh,inkLow,high,delta,chromatic,imagePixelSaturation:ink.saturation,imagePixelAbsoluteSaturation:ink.absoluteSaturation,
+ });
  const hue=source[3]>.75?target.slice(0,3).map(v=>(v-inkLow)/Math.max(inkHigh-inkLow,.00001)):source[3]>.25?source.slice(0,3).map(v=>(v-sourceLow)/Math.max(sourceDelta,.00001)):rgb.map(v=>(v-low)/Math.max(delta,.00001));
- return hue.map(v=>inkHigh*(1-saturation+v*saturation));
+ return hue.map(v=>Math.max(0,Math.min(1,inkHigh*(1-saturation+v*saturation)*ink.brightness)));
 }
 const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,pixelSources:['#10172b','#9c223f','#0b448b'],colors:['#5f87ff','#ff0044','#0080ff']};
 test('dark live samples retain resolved ink brightness and continuous hue detail',()=>{
@@ -136,4 +138,19 @@ test('default and 100% preserve differing wallpaper saturation within one hue fa
   }
   assert.notDeepEqual(shade(ink,[.8,.6,.65]),shade(ink,[.8,.15,.3125]));
  }finally{ink.release();full.release();half.release();double.release();}
+});
+
+test('absolute saturation targets the requested percentage across colored pixels and protects neutral pixels',()=>{
+ for(const level of [0,.5,1]){
+  const ink=acquireImagePixelInk({...palette,saturation:2,absolutePixelSaturation:level,pixelBrightness:.75});
+  try{
+   for(const sample of [[.8,.6,.65],[.8,.15,.3125]]){
+    const color=shade(ink,sample),high=Math.max(...color);
+    assert.ok(high>0&&high<=.75);
+    assert.ok(Math.abs(1-Math.min(...color)/high-level)<1e-6);
+   }
+   const gray=shade(ink,[.45,.45,.45]);
+   assert.deepEqual(gray,[gray[0],gray[0],gray[0]]);
+  }finally{ink.release();}
+ }
 });
