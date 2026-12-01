@@ -164,12 +164,16 @@ test('centering uses a separate, unfurled frame and moving text reuses its bitma
  const host={style,toggleAttribute(name,value){if(value)attributes.add(name);else attributes.delete(name);}};
  globalThis.document={documentElement:{style}};globalThis.Image=class{async decode(){}};
  const {uniforms}=createWallpaperSampling();uniforms.image.value=new T.Texture();
- const palette={mode:'text',distribution:'pixels',centerImagePixels:true,scale:.5,colors:['#ff0000']};
+ const palette={mode:'text',distribution:'pixels',centerImagePixels:true,scale:.5,colors:['#ff0000'],
+  pixelMotifs:{owners:[0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],size:[1,1],polygon:[[0,0],[.5,0],[0,.5]],patches:[{source:[0,0,.5,.5],x:0,y:0},{source:[0,0,.5,.5],x:.5,y:.5,scale:.25}]}};
  let target=null,painted,draws=0,reads=0;
  const renderer={getRenderTarget:()=>target,setRenderTarget(next){target=next;},render({material}){
   draws++;assert.equal(material.uniforms.imagePixelCentered.value,true);
-  assert.match(material.fragmentShader,/clamp\(point\+\.5,vec2\(0\.0\),vec2\(\.999999\)\)/);
- },async readRenderTargetPixelsAsync(){reads++;}};
+  assert.equal(material.uniforms.motifCount.value,2);
+  assert.deepEqual(material.uniforms.motifDestinations.value[1].toArray(),[.5,.5,.25]);
+  const {data}=material.uniforms.motifRegion.value.image;
+  assert.equal(data[0],255);assert.equal(data.at(-1),0);
+ },async readRenderTargetPixelsAsync(_target,_x,_y,_w,_h,bytes){reads++;bytes.set([0,0,0,0,255,136,0,255]);}};
  const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>painted());
  const key={};
  try{
@@ -177,6 +181,10 @@ test('centering uses a separate, unfurled frame and moving text reuses its bitma
   wallpaper.resize(64,48);useDocumentWallpaper(host,palette);await frame;
   assert.ok(attributes.has('data-scene-text-centered'));
   const bitmap=styles.get('--document-image-frame');
+  const view=new DataView(await (await fetch(JSON.parse(bitmap.slice(4,-1)))).arrayBuffer());
+  assert.equal(view.getUint32(14,true),108);
+  assert.equal(view.getUint32(66,true),0xff000000);
+  assert.deepEqual([...new Uint8Array(view.buffer,view.getUint32(10,true),8)],[0,0,0,0,0,136,255,255]);
   visibleTextCenter.updateDocument(key,{left:.2,top:.1,right:.7,bottom:.5});
   await new Promise(resolve=>setTimeout(resolve,25));
   assert.equal(styles.get('--visible-text-left'),'20vw');

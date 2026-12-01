@@ -102,10 +102,15 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     float inkCoverage=clean*fill+outline;
     vec3 ink=diffuseColor.rgb,glow=glowInkColor;
     ${imagePixels?`vec3 pixelHue=vec3(1.0);
+    float pixelCoverage=1.0;
     if(imagePixelFrameReady>.5){
      vec2 pixelUV=gl_FragCoord.xy/wallpaperViewport;
-     if(imagePixelCentered)pixelUV=clamp((pixelUV-wallpaperTextBounds.xy)/wallpaperTextBounds.zw,0.0,1.0);
-     pixelHue=texture2D(imagePixelFrame,pixelUV).rgb;
+     if(imagePixelCentered)pixelUV=(pixelUV-wallpaperTextBounds.xy)/wallpaperTextBounds.zw;
+     vec4 pixel=texture2D(imagePixelFrame,pixelUV);
+     if(imagePixelCentered){
+      pixelCoverage=all(greaterThanEqual(pixelUV,vec2(0.0)))&&all(lessThanEqual(pixelUV,vec2(1.0)))?pixel.a:0.0;
+      pixelHue=pixel.rgb/max(pixel.a,.00001);
+     }else pixelHue=pixel.rgb;
      vec3 hue=pixelHue;
      glow=linearColour(hue);
      ink=linearColour(mix(vec3(1.0),hue,textPaletteInk));
@@ -116,6 +121,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     diffuseColor.rgb=(ink*inkCoverage+glow*halo)/max(total,.00001);
     diffuseColor.a*=total;
     if(textPatternDebug&&(textPaletteCount>1${imagePixels?'||imagePixelFrameReady>.5':''})){diffuseColor.rgb=${imagePixels?'imagePixelFrameReady>.5?linearColour(pixelHue):':''}paletteLinear(paletteGlow(vMapUv,coverage));diffuseColor.a=max(diffuseColor.a,0.4*opacity);}
+    ${imagePixels?'diffuseColor.a*=pixelCoverage;':''}
    `:'diffuseColor.a*=coverage.r;';
    const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+'uniform vec2 wallpaperViewport; uniform vec4 wallpaperTextBounds; uniform bool imagePixelCentered; uniform sampler2D imagePixelFrame; uniform float imagePixelFrameReady;\n':'';
    shader.fragmentShader=wallpaperShader+paletteShader+'uniform vec3 glowInkColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`

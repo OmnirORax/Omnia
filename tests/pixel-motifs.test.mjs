@@ -8,6 +8,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {configureAutoColors,createAutoColors} from '../src/scene/autoColors.ts';
 import {readPaint} from '../src/core/appearance.ts';
 import {buildPixelMotifs} from '../src/scene/pixelMotifs.ts';
+import {packMotifCopies} from '../src/scene/motifMapper.ts';
 
 const width=24,height=12;
 function sample(){
@@ -62,6 +63,40 @@ test('removing a swatch moves the source midpoint even when the surviving pixels
  const crop=[.125,0,.75,1];
  close(center(centered(true,crop)),.5125);
  close(center(centered(false,crop)),.25);
+});
+
+test('a lasso keeps only the selected source region and is specific to its image',()=>{
+ const combo=imageColorCombo(sample());
+ const polygon=[[.5,.5],[.85,.5],[.85,.92],[.5,.92]];
+ const centered={...settings,repeatMotifs:false,centerImagePixels:true,motifCrop:{image:'scene-a',rect:[.5,.5,.35,.42],polygon}};
+ const resolved=matchedImageColors(combo,centered,'scene-a');
+ assert.deepEqual(resolved.textPixelMotifs.polygon,polygon);
+ assert.ok(resolved.textPixelMotifs.patches[0].source[0]>=.5);
+ assert.equal(resolved.textPixelMotifs.fill,undefined,'there is no replacement map for disabled families');
+ assert.equal(matchedImageColors(combo,centered,'scene-b').textPixelMotifs.polygon,undefined);
+ assert.ok(validTextPalette(comboPalette(resolved,centered)));
+ assert.equal(validPaletteSettings({...centered,motifCopies:'random'}),false);
+});
+
+test('adaptive and uniform copies keep a ring motif intact and leave its hole protected',()=>{
+ const primary={source:[0,0,1,1],x:.5,y:.5},layout={size:[2,2],patches:[primary]};
+ const ring=(x,y)=>{const radius=Math.hypot(x-.5,y-.5);return radius>=.3&&radius<.48;};
+ for(const mode of ['adaptive','uniform']){
+  const packed=packMotifCopies(layout,ring,mode),copies=packed.patches.slice(1);
+  assert.equal(packed.patches[0],primary);
+  assert.ok(copies.length>0&&copies.length<=7);
+  if(mode==='uniform')assert.equal(new Set(copies.map(copy=>copy.scale)).size,1);
+  for(const copy of copies){
+   assert.equal(copy.source,primary.source);
+   assert.ok(copy.scale<1&&copy.x+copy.scale<=2&&copy.y+copy.scale<=2);
+   for(let j=0;j<64;j++)for(let i=0;i<64;i++){
+    const x=(i+.5)/32,y=(j+.5)/32;
+    if(Math.hypot(x-1,y-1)>=.28)continue;
+    const u=(x-copy.x)/copy.scale,v=(y-copy.y)/copy.scale;
+    assert.ok(!ring(u,v),'copy ink must not enter the protected hole');
+   }
+  }
+ }
 });
 
 test('the motif lookup preserves enabled pixels and gives adjacent colors the removed pixels',()=>{

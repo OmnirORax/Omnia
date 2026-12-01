@@ -95,15 +95,16 @@ export const imagePixelInkGLSL=`
   int slot=imagePixelSlot(rgb);
   return resolveImagePixel(rgb,texelFetch(imagePixelInk,ivec2(slot,0),0),texelFetch(imagePixelInk,ivec2(slot,1),0));
  }
- vec3 mapMotifPixel(vec4 original,vec3 corrected,vec2 uv,vec2 gridSize){
+ vec4 mapMotifPixel(vec4 original,vec3 corrected,vec2 uv,vec2 gridSize,bool selectedOnly){
   int slot=imagePixelSlot(clamp(original.rgb,0.0,1.0));
   vec4 mapped=texelFetch(imagePixelInk,ivec2(slot,2),0);
-  if(original.a>=.05&&mapped.a>0.0)return resolveImagePixel(clamp(corrected,0.0,1.0),mapped,texelFetch(imagePixelInk,ivec2(slot,3),0));
+  if(original.a>=.05&&mapped.a>0.0)return vec4(resolveImagePixel(clamp(corrected,0.0,1.0),mapped,texelFetch(imagePixelInk,ivec2(slot,3),0)),1.0);
+  if(selectedOnly)return vec4(0.0);
   ivec2 cell=ivec2(clamp(floor(uv*gridSize),vec2(0.0),gridSize-1.0));
   int index=cell.y*int(gridSize.x)+cell.x,texel=index/4;
   vec4 encoded=texelFetch(imagePixelInk,ivec2(texel%${WIDTH},${MOTIF_FIELD_ROW}+texel/${WIDTH}),0);
   int family=int(floor(encoded[index%4]*255.0+.5));
   vec4 source=texelFetch(imagePixelInk,ivec2(family,${MOTIF_REPLACEMENT_ROW+1}),0);
-  return resolveImagePixel(source.rgb,texelFetch(imagePixelInk,ivec2(family,${MOTIF_REPLACEMENT_ROW}),0),source);
+  return vec4(resolveImagePixel(source.rgb,texelFetch(imagePixelInk,ivec2(family,${MOTIF_REPLACEMENT_ROW}),0),source),1.0);
  }
 `;

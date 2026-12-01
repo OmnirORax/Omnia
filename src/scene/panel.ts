@@ -8,6 +8,7 @@ import {focusTheme,setThemeFocus,setMotifMembership} from './themeControls.ts';
 import {palettePaleAmount,paletteFillOpacity,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,type PaletteSettings} from '../properties/textPalette.ts';
 import {configureAutoColors,autoColorKey,autoColorImage} from './autoColors.ts';
 import {openMotifCropPicker} from './motifCropPicker.ts';
+import {MOTIF_COPY_MODES} from '../properties/pixelMotifs.ts';
 import {imageTrash} from './imageTrash.ts';
 import {localSceneStorage,type SceneStorage,type SceneImage} from './storage.ts';
 import {watchFields} from '../ui/formState.ts';
@@ -87,14 +88,14 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const manual=(delta:PaletteSettings)=>focusTheme(current(),delta);
     function edit(delta:PaletteSettings){host.change(world=>setThemeFocus(world,target,delta));syncTheme();}
     auto.onchange=()=>{host.change(world=>configureAutoColors(world,target,auto.checked));syncTheme();};
-    function select(key:'distribution'|'ink'|'progression'|'distributionAxis',label:string,options:readonly(readonly[string,string])[]){const row=document.createElement('label'),input=document.createElement('select');row.append(label,input);input.setAttribute('aria-label',label);for(const [id,text]of options){const option=document.createElement('option');option.value=id;option.textContent=text;input.append(option);}input.onchange=()=>edit({[key]:input.value} as PaletteSettings);paletteControls.push(input);body.append(row);numberSync.push(()=>{input.value=current()[key]??(key==='distribution'?'image':key==='ink'?'color':key==='progression'||key==='distributionAxis'?'horizontal':'motif');});return row;}
+    function select(key:'distribution'|'ink'|'progression'|'distributionAxis'|'motifCopies',label:string,options:readonly(readonly[string,string])[]){const row=document.createElement('label'),input=document.createElement('select');row.append(label,input);input.setAttribute('aria-label',label);for(const [id,text]of options){const option=document.createElement('option');option.value=id;option.textContent=text;input.append(option);}input.onchange=()=>edit({[key]:input.value} as PaletteSettings);paletteControls.push(input);body.append(row);numberSync.push(()=>{input.value=current()[key]??options[0][0];});return row;}
     const swatches=motifSwatches((candidate,enabled)=>attempt(()=>host.change(world=>setMotifMembership(world,target,candidate.id,enabled,host.motifs?.(target)??[]))));body.append(swatches.root);
     function numeric(label:string,read:()=>number,min:number,max:()=>number,write:(n:number)=>PaletteSettings,step=1){
       const row=document.createElement('label'),input=document.createElement('input');input.type='button';input.setAttribute('aria-label',label);row.append(label,input);body.append(row);paletteControls.push(input);
       subscriptions.push(bindOperationValueControl(input,{label,min,get max(){return max();},integer:step===1,step,read,preview:n=>host.previewTheme?.(target,n===undefined?undefined:manual(write(n))),commit:n=>edit(write(n)),feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
       numberSync.push(()=>{input.value=String(read());input.setAttribute('aria-valuemax',String(max()));});return row;
     }
-    select('ink','Text color',PALETTE_INKS);
+    select('ink','Text color',[PALETTE_INKS[1],PALETTE_INKS[0]]);
     const pale=numeric('Pale %',()=>Math.round(palettePaleAmount(current())*100),0,()=>99,n=>({paleAmount:n/100}));
     numberSync.push(()=>{pale.hidden=(current().ink??'color')!=='pale';});
     numeric('Text fill %',()=>Math.round(paletteFillOpacity(current())*100),0,()=>100,n=>({fillOpacity:n/100}));
@@ -111,25 +112,29 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const centered=button('Center on text',()=>edit({centerImagePixels:!current().centerImagePixels,repeatMotifs:undefined}),motifRow);
     repeat.className=centered.className='theme-inverse';
     const cropping=()=>!!(current().repeatMotifs||current().centerImagePixels);
-    let cropRevision=0,closeCrop:(()=>void)|undefined,cropSource:string|undefined;
-    const cancelCrop=()=>{cropRevision++;closeCrop?.();closeCrop=undefined;cropSource=undefined;};
+    let cropRevision=0,closeCrop:(()=>void)|undefined,cropSource:string|undefined,pickingLasso=false;
+    const cancelCrop=()=>{cropRevision++;closeCrop?.();closeCrop=undefined;cropSource=undefined;pickingLasso=false;};
     subscriptions.push(cancelCrop);
-    const crop=button('Pick crop',async()=>{
+    const pickRegion=async(lasso:boolean)=>{
       const image=autoColorImage(host.read(),autoColorKey(target));if(!image)return;
-      cancelCrop();cropSource=image;const revision=cropRevision;
-      const active=()=>live&&version===imageVersion&&revision===cropRevision&&image===autoColorImage(host.read(),autoColorKey(target))&&current().distribution==='pixels'&&cropping();
-      const previous=current().motifCrop;
-      const close=await openMotifCropPicker(await localSceneBlob(image),previous?.image===image?previous.rect:undefined,active,
-        rect=>attempt(()=>edit({motifCrop:{image,rect}})),()=>{if(revision===cropRevision){closeCrop=undefined;cropSource=undefined;}});
+      cancelCrop();cropSource=image;pickingLasso=lasso;const revision=cropRevision;
+      const active=()=>live&&version===imageVersion&&revision===cropRevision&&image===autoColorImage(host.read(),autoColorKey(target))&&current().distribution==='pixels'&&cropping()&&(!lasso||!!current().centerImagePixels);
+      const saved=current().motifCrop,previous=saved?.image===image?saved:undefined;
+      const close=await openMotifCropPicker(await localSceneBlob(image),previous?.rect,active,
+        (rect,polygon)=>attempt(()=>edit({motifCrop:{image,rect,polygon}})),()=>{if(revision===cropRevision){closeCrop=undefined;cropSource=undefined;}},lasso,previous?.polygon);
       if(revision===cropRevision)closeCrop=close;else close?.();
-    },motifRow);
+    };
+    const crop=button('Pick crop',()=>pickRegion(false),motifRow);
+    const lasso=button('Lasso',()=>pickRegion(true),motifRow);
     const automatic=button('Auto crop',()=>{cancelCrop();edit({motifCrop:undefined});},motifRow);
-    paletteControls.push(repeat,centered,crop,automatic);
+    const copies=select('motifCopies','Motif copies',MOTIF_COPY_MODES);
+    paletteControls.push(repeat,centered,crop,lasso,automatic);
     numberSync.push(()=>{
       const {distribution,repeatMotifs,motifCrop,centerImagePixels}=current(),image=autoColorImage(host.read(),autoColorKey(target));
       motifRow.hidden=distribution!=='pixels';repeat.setAttribute('aria-pressed',String(!!repeatMotifs));centered.setAttribute('aria-pressed',String(!!centerImagePixels));
-      crop.hidden=!cropping()||!image;automatic.hidden=crop.hidden||motifCrop?.image!==image;
-      if(cropSource&&(motifRow.hidden||crop.hidden||!auto.checked||cropSource!==image))cancelCrop();
+      crop.hidden=!cropping()||!image;lasso.hidden=crop.hidden||!centerImagePixels;
+      copies.hidden=motifRow.hidden||!centerImagePixels;automatic.hidden=crop.hidden||motifCrop?.image!==image;
+      if(cropSource&&(motifRow.hidden||crop.hidden||!auto.checked||cropSource!==image||pickingLasso&&lasso.hidden))cancelCrop();
     });
     numeric('Scale ×',()=>current().scale??1,PALETTE_SCALE.min,()=>PALETTE_SCALE.max,n=>({scale:n}),PALETTE_SCALE.step);
     numeric('Saturation',()=>Math.round((current().saturation??1)*100),0,()=>PALETTE_SATURATION_MAX*100,n=>({saturation:n/100}));

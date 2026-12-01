@@ -41,14 +41,16 @@ export function imageTextPalette(palette:ScenePalette,settings:PaletteSettings={
 }
 const motifLayouts=new WeakMap<ScenePalette,Map<string,PixelMotifs|undefined>>();
 function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:string|undefined,settings:PaletteSettings){
- const crop=settings.motifCrop?.image===image?settings.motifCrop?.rect:undefined;
+ const selection=settings.motifCrop?.image===image?settings.motifCrop:undefined;
+ const centered=!!settings.centerImagePixels;
  let layouts=motifLayouts.get(source);
  if(!layouts){layouts=new Map();motifLayouts.set(source,layouts);}
- const key=JSON.stringify([owners,image,crop,!!settings.centerImagePixels]);
+ const key=JSON.stringify([owners,image,centered?selection:selection?.rect,centered,centered?settings.motifCopies:undefined]);
  if(!layouts.has(key)){
   if(layouts.size>=12)layouts.delete(layouts.keys().next().value!);
-  const build=settings.centerImagePixels?buildCenteredPixelMotifs:buildPixelMotifs;
-  layouts.set(key,build(source.spatial,owners,image,crop));
+  layouts.set(key,centered
+   ?buildCenteredPixelMotifs(source.spatial,owners,image,selection?.rect,selection?.polygon,settings.motifCopies)
+   :buildPixelMotifs(source.spatial,owners,image,selection?.rect));
  }
  return layouts.get(key);
 }
