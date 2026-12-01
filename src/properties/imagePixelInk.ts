@@ -4,9 +4,9 @@ import type {TextPalette} from './textPalette.ts';
 
 const HUES=360,TONES=256,WIDTH=HUES+TONES;
 const MOTIF_REPLACEMENT_ROW=4,MOTIF_FIELD_ROW=6;
-export type ImagePixelInk={key:string;texture:T.DataTexture;saturation:number;release:()=>void};
+export type ImagePixelInk={key:string;texture:T.DataTexture;saturation:number;brightness:number;release:()=>void};
 const inkLookup=(p:TextPalette)=>[p.pixelSources??p.colors,p.colors,!!p.inverseOccupation,p.inverseOccupation?p.weights:undefined,p.pixelMotifs?.owners,p.pixelMotifs?.fill];
-export const imagePixelInkKey=(p:TextPalette)=>JSON.stringify([...inkLookup(p),p.saturation??1]);
+export const imagePixelInkKey=(p:TextPalette)=>JSON.stringify([...inkLookup(p),p.saturation??1,p.pixelBrightness??1]);
 const textures=new Map<string,{texture:T.DataTexture;uses:number}>();
 
 /** Resolve ink once per palette; retain the source beside it for continuous pixel detail. */
@@ -63,12 +63,13 @@ export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
  }
  entry.uses++;
  const owned=entry;
- return {key,texture:owned.texture,saturation,release(){if(!--owned.uses){owned.texture.dispose();textures.delete(textureKey);}}};
+ return {key,texture:owned.texture,saturation,brightness:p.pixelBrightness??1,release(){if(!--owned.uses){owned.texture.dispose();textures.delete(textureKey);}}};
 }
 
 export const imagePixelInkGLSL=`
  uniform sampler2D imagePixelInk;
  uniform float imagePixelSaturation;
+ uniform float imagePixelBrightness;
  int imagePixelSlot(vec3 rgb){
   float high=max(rgb.r,max(rgb.g,rgb.b)),low=min(rgb.r,min(rgb.g,rgb.b));
   float delta=high-low;
@@ -88,7 +89,7 @@ export const imagePixelInkGLSL=`
   float inkHigh=max(ink.r,max(ink.g,ink.b)),inkLow=min(ink.r,min(ink.g,ink.b));
   vec3 hue=source.a>.75?(ink.rgb-vec3(inkLow))/max(inkHigh-inkLow,.00001):source.a>.25?(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001):(rgb-vec3(low))/max(delta,.00001);
   float saturation=inkHigh>inkLow?min(delta/max(high,.00001)*imagePixelSaturation,1.0):0.0;
-  return inkHigh*mix(vec3(1.0),hue,saturation);
+  return clamp(inkHigh*mix(vec3(1.0),hue,saturation)*imagePixelBrightness,0.0,1.0);
  }
  vec3 mapImagePixel(vec3 rgb){
   rgb=clamp(rgb,0.0,1.0);
