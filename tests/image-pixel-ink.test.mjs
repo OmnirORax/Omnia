@@ -181,7 +181,7 @@ test('brightness lifts black to gray and brightens colored ink without washing i
 
 test('white contrast follows the background before brightness and Pale adjustments',()=>{
  const body=imagePixelInkGLSL.match(/vec3 contrastImageWhite\(vec3 ink,vec3 background\)\{([\s\S]*?)return ink\*\(1.0-whiteWeight\);/)[1];
- const transfer=Function('background','min','max','clamp',`${body}return 1-whiteWeight;`);
+ const transfer=Function('background','min','max','clamp',`${body.replaceAll('float ','let ')}return 1-whiteWeight;`);
  const factor=rgb=>transfer({r:rgb[0],g:rgb[1],b:rgb[2]},Math.min,Math.max,(n,a,b)=>Math.max(a,Math.min(b,n)));
  assert.equal(factor([.05,.05,.05]),1,'brightened white ink remains available over dark pixels');
  assert.ok(factor([1,1,1])<1e-8);
