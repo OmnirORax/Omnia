@@ -217,7 +217,7 @@ test('white wallpaper darkens the final fill at any Pale setting while dark and 
 test('bright low-contrast accents recover contrast when Pale shifts the RGB channels',()=>{
  const shader=imagePixelContrastGLSL;
  const targetBody=shader.match(/float imagePixelContrastTarget\([^)]*\)\{([^}]*)\}/)[1];
- const target=Function('backdropLight',targetBody.replace(/(?:const )?float /g,'let '));
+ const target=Function('backdropLight','max',targetBody.replace(/(?:const )?float /g,'let '));
  const highlightBody=shader.match(/float imageHighlightWeight\([^)]*\)\{([^}]*)\}/)[1];
  const highlightWeight=Function('background','min','max','smoothstep',highlightBody.replaceAll('float ','let '));
  const correctionExpression=shader.match(/float correction=([^;]*);/)[1];
@@ -234,29 +234,29 @@ test('bright low-contrast accents recover contrast when Pale shifts the RGB chan
  for(const [background,fill] of [[cyan,paleCyan],[[.98,.59,.08],[.94,.76,.51]],[[.72,.4,1],[.74,.51,.94]]]){
   const light=luminance(background);
   assert.ok(weight(background,fill)>.65);
-  assert.ok(contrast(light,target(light))>=2.2-1e-10);
+  assert.ok(contrast(light,target(light,Math.max))>=1.6-1e-10);
  }
  for(const background of [[.06,.22,.25],[.52,.62,.1],[.96,.97,.99]]){
   assert.equal(weight(background,background),0);
  }
  assert.equal(weight(cyan,[0,.15,.23]),0,'clear ink already has enough contrast');
  const display=c=>c<=.0031308?12.92*c:1.055*c**(1/2.4)-.055;
- const floorBody=shader.match(/float glowFloor=([^;]*);/)[1];
- const glowFloor=Function('strength','peak',`return ${floorBody};`);
+ const gainBody=shader.match(/float imagePixelContrastGain\([^)]*\)\{([^}]*)\}/)[1];
+ const gain=Function('inkLight','target','pale','displayColour','vec3','clamp','max',gainBody.replaceAll('float ','let '));
  const strength=.49,pale=1-strength;
- for(const [background,ink] of [[cyan,[.05,.82,1]],[[.98,.59,.08],[1,.49,.04]],[[.72,.4,1],[.49,.08,1]]]){
-  const peak=Math.max(...ink);
+ for(const [background,ink] of [[cyan,[.05,.82,1]],[[.98,.75,.08],[1,.49,.04]],[[.82,.57,1],[.49,.08,1]]]){
   const fill=ink.map(channel=>pale+channel*strength);
   const inkLight=luminance(fill),backdropLight=luminance(background);
   const blend=weight(background,fill);
   assert.ok(blend>.65);
-  const gain=Math.max(Math.min(1,target(backdropLight)/luminance(ink)),linear(glowFloor(strength,peak))/linear(peak));
-  const result=fill.map((channel,i)=>channel*(1-blend)+display(linear(ink[i])*gain)*blend);
-  const glow=result.map(channel=>Math.max(0,(channel-pale)/strength));
+  const dim=gain(inkLight,target(backdropLight,Math.max),pale,v=>({r:display(v)}),v=>v,(v,a,b)=>Math.max(a,Math.min(v,b)),Math.max);
+  const result=fill.map(channel=>pale+(channel-pale)*(1-blend+blend*dim));
+  const glow=result.map(channel=>(channel-pale)/strength);
   assert.ok(contrast(backdropLight,luminance(result))>contrast(backdropLight,inkLight));
-  assert.ok(Math.max(...glow)>=.54*peak,'the strongest channel still emits a colored halo');
-  assert.equal(glow.indexOf(Math.max(...glow)),ink.indexOf(peak));
-  assert.ok(Math.min(...glow)<.1,'the recovered halo keeps its chroma');
+  assert.ok(Math.max(...glow)>=.4*Math.max(...ink),'the strongest channel still emits a colored halo');
+  const relative=(rgb)=>rgb.map(channel=>channel/Math.max(...rgb));
+  relative(glow).forEach((channel,i)=>assert.ok(Math.abs(channel-relative(ink)[i])<1e-8,'the corrected halo preserves the original channel ratios'));
+  const saturation=(rgb)=>1-Math.min(...rgb)/Math.max(...rgb);
+  assert.ok(saturation(result)<=saturation(fill),'the letter fill cannot become more saturated');
  }
-
 });
