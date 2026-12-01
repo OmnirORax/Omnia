@@ -343,7 +343,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
        motifPatches.value.dispose();
        motifPatches.value=new THREE.DataTexture(new Float32Array(count*8),count,2,THREE.RGBAFormat,THREE.FloatType);
       }
-      const data=motifPatches.value.image.data;
+      const data=motifPatches.value.image.data!;
       motifs.patches.forEach(({source,x,y,scale},index)=>{
        data.set(source,index*4);
        data.set([x,y,scale??1],(count+index)*4);
