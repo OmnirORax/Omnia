@@ -21,6 +21,9 @@ export function configureAutoColors(world:World,origin:Origin|undefined,enabled:
  world.appearance??={};
  world.appearance.imageColors={...world.appearance.imageColors,[key]:{enabled,mode:'text',palette,manual:reset?[]:previous?.manual??[]}};
 }
+export function setAutoColorsEnabled(world:World,origin:Origin|undefined,enabled:boolean){
+ configureAutoColors(world,origin,enabled,enabled);
+}
 function autoImageReader(world:World){let nodes:Map<string,World['nodes'][number]>|undefined;let inherit:ReturnType<typeof createInheritanceReader>|undefined;return(key:string)=>{if(key==='default')return world.scene?world.scene.image:DEFAULT_BACKGROUND.id;nodes??=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));const node=nodes.get(key);if(!node)return null;const actual=(inherit??=createInheritanceReader(world))(node);return actual.scene!==undefined?actual.scene:world.scene?world.scene.image:DEFAULT_BACKGROUND.id;};}
 export const autoColorImage=(world:World,key:string)=>autoImageReader(world)(key);
 

@@ -4,14 +4,14 @@ import {watchFields} from './formState.ts';
 import {importFont,isImportedFont} from '../properties/importedFont.ts';
 import type { Origin, World } from '../core/model.ts';
 import { readPaint, writePaint, resetPaint, type VisualTarget } from '../core/appearance.ts';
-import { visualProperties, FONT_SIZE, type Paint,type PaintField } from '../properties/visual.ts';
+import { visualProperties, glowSpread, FONT_SIZE, type Paint,type PaintField } from '../properties/visual.ts';
 import { field } from './fields.ts';
 import { liveForm } from './liveForm.ts';
 
 export function paintForm(target: VisualTarget, origins: readonly Origin[], read:()=>World, change:(edit:(world:World)=>void,group?:string)=>void, feedback:(message:string)=>void,preview?:(patch?:Paint)=>void,loadDial=()=>import('./operationMathDial.tsx')) {
   let disposed=false;
   const form=document.createElement('form'),initial=readPaint(read(),target,origins[0]);
-  const inputs=visualProperties(target==='nodeText'||target==='text',initial).map(definition=>{
+  const inputs=visualProperties(target==='nodeText'||target==='text',initial).filter(definition=>definition!==glowSpread).map(definition=>{
     const key=definition.key as PaintField,entry=field(definition,initial[key]!);form.append(entry.row);return {key,entry,previous:entry.value()};
   });
   const sizeInput=inputs.find(input=>input.key==='fontSize');

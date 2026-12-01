@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createAutoColors,configureAutoColors} from '../src/scene/autoColors.ts';
+import {createAutoColors,configureAutoColors,setAutoColorsEnabled} from '../src/scene/autoColors.ts';
 import {imageColorCombo,imageTextPalette} from '../src/scene/colorCombo.ts';
 import {colorHue,paletteRGB} from '../src/scene/palette.ts';
 import {createStore} from '../src/core/store.ts';import {readPaint,writePaint,paintPreview} from '../src/core/appearance.ts';import {validateWorld,addStructure} from '../src/core/model.ts';
@@ -11,6 +11,31 @@ test('auto follows image changes, preserves manual channels/strengths and can re
  store.change(world=>writePaint(world,'text',[],{color:'#abcdef'}));await controller.settle();store.change(world=>{world.scene.image='new-image';});await controller.settle();assert.equal(f.calls(),2);assert.equal(readPaint(store.world,'text').color,'#abcdef');assert.equal(readPaint(store.world,'text').glow,glow);
  store.change(world=>configureAutoColors(world,undefined,true,true));await controller.settle();assert.notEqual(readPaint(store.world,'text').color,'#abcdef');assert.equal(f.calls(),2);validateWorld(JSON.parse(JSON.stringify(store.world)));controller.dispose();});
 test('turning auto off discards pending analysis and never overwrites colors',async()=>{let done;const f=fixture(()=>new Promise(resolve=>done=resolve));f.store.change(world=>configureAutoColors(world,undefined,true));await new Promise(resolve=>setImmediate(resolve));f.store.change(world=>configureAutoColors(world,undefined,false));const before=f.store.world;done(pixels);await f.controller.settle();assert.equal(f.store.world,before);f.controller.dispose();});
+test('switching Auto back on restores image paint without resetting swatches or glow spread',async()=>{
+ const {store,controller,calls}=fixture();
+ store.change(world=>configureAutoColors(world,undefined,true,false,{distribution:'pixels',ink:'pale',paleAmount:.62,scale:.5,pixelBrightness:1.3}));
+ await controller.settle();
+ const [muted]=controller.motifs(store.world);
+ store.change(world=>configureAutoColors(world,undefined,true,false,{motifOverrides:{[muted.id]:false}}));
+ await controller.settle();
+ const automatic=readPaint(store.world,'text'),settings=store.world.appearance.imageColors.default.palette;
+ store.change(world=>writePaint(world,'text',[],{color:'#112233',glowColor:'#99aabb',glowSpread:12.5}));
+ await controller.settle();
+ assert.equal(readPaint(store.world,'text').palette,undefined);
+ store.change(world=>setAutoColorsEnabled(world,undefined,false));
+ assert.equal(readPaint(store.world,'text').color,'#112233');
+ store.change(world=>setAutoColorsEnabled(world,undefined,true));
+ await controller.settle();
+ const resumed=readPaint(store.world,'text');
+ assert.deepEqual(store.world.appearance.imageColors.default.palette,settings);
+ assert.deepEqual(store.world.appearance.imageColors.default.manual,[]);
+ assert.equal(resumed.color,automatic.color);
+ assert.equal(resumed.glowColor,automatic.glowColor);
+ assert.deepEqual(resumed.palette,automatic.palette);
+ assert.equal(resumed.glowSpread,12.5);
+ assert.equal(calls(),1);
+ controller.dispose();
+});
 test('selected image rules affect their node only and preserve unrelated settings',async()=>{const f=fixture();let origin,other;f.store.change(world=>{origin=addStructure(world,[0,0,0],1).origin;other=addStructure(world,[8,0,0],2).origin;configureAutoColors(world,origin,true);});const before=readPaint(f.store.world,'nodes',other);await f.controller.settle();assert.deepEqual(readPaint(f.store.world,'nodes',other),before);assert.notEqual(readPaint(f.store.world,'nodeText',origin).color,readPaint(f.store.world,'text').color);f.controller.dispose();});
 
 test('manual hover previews do not mark the authored rule as overridden',()=>{const store=createStore({getItem:()=>null,setItem(){}});store.change(world=>configureAutoColors(world,undefined,true));const preview=paintPreview(store.world,'text',[],{color:'#123456'});assert.deepEqual(store.world.appearance.imageColors.default.manual,[]);assert.deepEqual(preview.appearance.imageColors.default.manual,['text']);});

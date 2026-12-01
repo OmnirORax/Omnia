@@ -6,9 +6,9 @@ import {motifSwatches} from './motifSwatches.ts';
 import {cropColorSettings,type MotifCandidate} from './colorCombo.ts';
 import {focusTheme,setThemeFocus,setMotifMembership} from './themeControls.ts';
 import {palettePaleAmount,paletteFillOpacity,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,PIXEL_BRIGHTNESS_MAX,type PaletteSettings} from '../properties/textPalette.ts';
-import {TEXT_GLOW_MAX} from '../properties/textGlow.ts';
+import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import type {Paint} from '../properties/visual.ts';
-import {configureAutoColors,autoColorKey,autoColorImage} from './autoColors.ts';
+import {configureAutoColors,setAutoColorsEnabled,autoColorKey,autoColorImage} from './autoColors.ts';
 import {openMotifCropPicker,type MotifPickerMode} from './motifCropPicker.ts';
 import {MOTIF_COPY_MODES,MOTIF_EXTENTS,MOTIF_GROUPINGS,MOTIF_TUNING,type MotifTuning} from '../properties/pixelMotifs.ts';
 import {imageTrash} from './imageTrash.ts';
@@ -21,7 +21,7 @@ import { normalizeSceneVfx } from './vfx.ts';
 import { panel } from '../ui/panel.ts';
 import { field } from '../ui/fields.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
-import {color,glowColor} from '../properties/visual.ts';
+import {color,glowColor,glowSpread} from '../properties/visual.ts';
 import { liveForm } from '../ui/liveForm.ts';
 import { property, type Property, type Value } from '../properties/pool.ts';
 import vfxFunction from './vfx.function.ts';
@@ -109,7 +109,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const resolved=()=>textPaint().palette;
     const manual=(delta:PaletteSettings)=>focusTheme(current(),delta);
     function edit(delta:PaletteSettings){host.change(world=>setThemeFocus(world,target,delta));syncTheme();}
-    auto.onchange=()=>{host.change(world=>configureAutoColors(world,target,auto.checked));syncTheme();};
+    auto.onchange=()=>{host.change(world=>setAutoColorsEnabled(world,target,auto.checked));syncTheme();};
     function selectRow(label:string,options:readonly(readonly[string,string])[],read:()=>string|undefined,commit:(id:string)=>void){
       const row=document.createElement('label'),input=document.createElement('select');
       row.append(label,input);input.setAttribute('aria-label',label);
@@ -133,11 +133,11 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       if(live&&version===imageVersion)renderStrip();
     }
     function slider(label:string,min:number,max:number|(()=>number),read:()=>number,commit:(n:number)=>void,options:{
-      format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;
+      format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;
     }={}){
-      const {format=(n:number)=>String(n),preview,bitmap,parent=body}=options;
+      const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1}=options;
       const row=document.createElement('label'),input=document.createElement('input'),value=document.createElement('output');
-      row.className='scene-slider';input.type='range';input.min=String(min);
+      row.className='scene-slider';input.type='range';input.min=String(min);input.step=String(step);
       input.setAttribute('aria-label',label);row.append(label,input,value);parent.append(row);
       if(parent===body)paletteControls.push(input);
       const display=(n:number)=>{value.value=format(n);input.setAttribute('aria-valuetext',value.value);};
@@ -187,6 +187,11 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     slider('Glow intensity %',0,100,
       ()=>Math.round((textPaint().glow??0)*100/TEXT_GLOW_MAX),n=>writeText({glow:n*TEXT_GLOW_MAX/100}),{
         parent:appearance,preview:n=>host.previewText?.(textOrigin,n===undefined?undefined:{glow:n*TEXT_GLOW_MAX/100}),
+      });
+    slider(glowSpread.label,TEXT_GLOW_SPREAD.min,TEXT_GLOW_SPREAD.max,
+      ()=>textPaint().glowSpread??TEXT_GLOW_SPREAD.initial,n=>writeText({glowSpread:n}),{
+        parent:appearance,step:TEXT_GLOW_SPREAD.step,
+        preview:n=>host.previewText?.(textOrigin,n===undefined?undefined:{glowSpread:n}),
       });
     numberSync.push(()=>{
       saturationMode.hidden=brightness.hidden=current().distribution!=='pixels';
@@ -262,7 +267,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     function syncTheme(){auto.checked=!!host.read().appearance?.imageColors?.[autoColorKey(target)]?.enabled;for(const input of paletteControls)input.disabled=!auto.checked;for(const sync of numberSync)sync();swatches.render(host.motifs?.(target)??[],!auto.checked);}
     button('Restore auto colors',()=>{host.change(world=>configureAutoColors(world,target,true,true,{motifOverrides:undefined}));syncTheme();});
     if(host.subscribeMotifs)subscriptions.push(host.subscribeMotifs(syncTheme));
-    syncTheme();let lastTheme='';subscriptions.push(host.subscribe(()=>{const world=host.read(),key=autoColorKey(target),paint=textPaint(),next=JSON.stringify([world.appearance?.imageColors?.[key],paint.palette,paint.color,paint.glowColor,paint.glow,autoColorImage(world,key)]);if(next!==lastTheme){lastTheme=next;syncTheme();}}));
+    syncTheme();let lastTheme='';subscriptions.push(host.subscribe(()=>{const world=host.read(),key=autoColorKey(target),paint=textPaint(),next=JSON.stringify([world.appearance?.imageColors?.[key],paint.palette,paint.color,paint.glowColor,paint.glow,paint.glowSpread,autoColorImage(world,key)]);if(next!==lastTheme){lastTheme=next;syncTheme();}}));
     button('Clear background', () => assign(null));
     if (target) button('Use default background', () => host.change(world => { const node = locate(world, target!); if (node) delete node.scene; }));
     const list = document.createElement('div'); body.append(list);
