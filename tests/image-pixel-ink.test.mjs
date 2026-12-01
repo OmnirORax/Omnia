@@ -210,8 +210,10 @@ test('white wallpaper darkens the final fill at any Pale setting while dark and 
   check(.2,strength,[1,.65,.25],1-strength+.2*strength);
   check(.7,strength,[.25,.65,1],1-strength+.7*strength);
   check(.7,strength,[1,.91,.70],1-strength+.7*strength);
+  check(.7,strength,[1,.91,.80],1-strength+.7*strength);
+  check(.7,strength,[.80,.91,1],1-strength+.7*strength);
  }
- assert.ok(backdropWeight([.81,.81,.81])>.5&&backdropWeight([.81,.81,.81])<1);
+ assert.ok(backdropWeight([.83,.83,.83])>.5&&backdropWeight([.83,.83,.83])<1);
 });
 
 test('bright low-contrast accents recover contrast when Pale shifts the RGB channels',()=>{

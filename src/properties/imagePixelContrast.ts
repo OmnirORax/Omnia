@@ -12,8 +12,8 @@ export const imagePixelContrastGLSL=`
  float imageWhiteWeight(vec3 background){
   float low=min(background.r,min(background.g,background.b));
   float high=max(background.r,max(background.g,background.b));
-  float brightness=dot(background,vec3(.2126,.7152,.0722));
-  return smoothstep(.72,.88,brightness)*(1.0-smoothstep(.15,.26,high-low));
+  // A highlight is white only when every channel is bright.
+  return smoothstep(.80,.84,low)*(1.0-smoothstep(.15,.26,high-low));
  }
  float imagePixelContrastTarget(float backdropLight){
   const float ratio=1.6;
