@@ -51,13 +51,15 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
    sink.render({color:'#ff0000',palette:{...pixelPalette,paleAmount},glow:1});
    const pixels=frameFilter();
    assert.ok('data-document-image-pixels' in host.attrs);
-   assert.equal(pixels.children.find(node=>node.attrs.result==='glowEnergy').attrs.in,'SourceGraphic');
-   assert.equal(pixels.children.find(node=>node.attrs.result==='luminousGlow').attrs.in2,'SourceGraphic');
+   assert.equal(pixels.children.find(node=>node.attrs.result==='glowEnergy').attrs.in,paleAmount>0?'pixelGlow':'SourceGraphic');
+   assert.equal(pixels.children.find(node=>node.attrs.result==='luminousGlow').attrs.in2,paleAmount>0?'pixelGlow':'SourceGraphic');
    assert.equal(pixels.children.find(node=>node.attrs.result==='glowColor'),undefined);
-   const fill=pixels.children.find(node=>node.attrs.result==='paleFill');
+   const fill=pixels.children.find(node=>node.attrs.result==='pixelFill');
    if(paleAmount>0){
-    assert.ok(Math.abs(Number(fill.children[0].attrs.slope)-(1-paleAmount))<1e-9);
-    assert.equal(Number(fill.children[0].attrs.intercept),paleAmount);
+    const table=fill.children[0].attrs.tableValues.split(' ').map(Number);
+    assert.equal(table[0],0);
+    assert.equal(table[1],paleAmount);
+    assert.equal(table.at(-1),1);
    }else assert.equal(fill,undefined);
   }
   sink.render({palette:{...pixelPalette,paleAmount:.75},glow:1,glowColor:'#00ffaa',fixedGlow:true});
@@ -65,7 +67,7 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   assert.equal(manualGlow.find(node=>node.attrs.result==='fixedGlow').attrs['flood-color'],'#00ffaa');
   assert.equal(manualGlow.find(node=>node.attrs.result==='glowColor').attrs.in2,'SourceAlpha');
   assert.equal(manualGlow.find(node=>node.attrs.result==='blur0').attrs.in,'glowColor');
-  assert.equal(manualGlow.find(node=>node.attrs.result==='paleFill').attrs.in,'SourceGraphic');
+  assert.equal(manualGlow.find(node=>node.attrs.result==='pixelFill').attrs.in,'SourceGraphic');
   sink.render({color:'#ff0000',palette:{...pixelPalette,fillOpacity:0}});
   assert.equal(frameFilter().children.find(node=>node.attrs.result==='outlineColor').attrs.in,'edgeInk');
   sink.dispose();

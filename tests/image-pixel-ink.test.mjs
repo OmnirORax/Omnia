@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acquireImagePixelInk,imagePixelInkGLSL} from '../src/properties/imagePixelInk.ts';
+import {imagePixelContrastGLSL,decodeImagePixelFillGLSL,imagePixelFillTable} from '../src/properties/imagePixelContrast.ts';
 import {paletteColorTraits,colorHue} from '../src/scene/palette.ts';
 
 // Evaluate the shader's scalar transfer expressions against its real lookup texture.
@@ -179,15 +180,32 @@ test('brightness lifts black to gray and brightens colored ink without washing i
  }finally{neutral.release();bright.release();}
 });
 
-test('white contrast follows the background before brightness and Pale adjustments',()=>{
- const body=imagePixelInkGLSL.match(/vec3 contrastImageWhite\(vec3 ink,vec3 background\)\{([\s\S]*?)return ink\*\(1.0-whiteWeight\);/)[1];
- const transfer=Function('background','min','max','clamp',`${body.replaceAll('float ','let ')}return 1-whiteWeight;`);
- const factor=rgb=>transfer({r:rgb[0],g:rgb[1],b:rgb[2]},Math.min,Math.max,(n,a,b)=>Math.max(a,Math.min(b,n)));
- assert.equal(factor([.05,.05,.05]),1,'brightened white ink remains available over dark pixels');
- assert.ok(factor([1,1,1])<1e-8);
- assert.ok(Math.abs(factor([.9,.9,.9])-.5)<1e-8);
- assert.equal(factor([1,.3,.3]),1);
- assert.equal(factor([.3,.3,1]),1);
- const pale=.5;
- assert.ok(Math.abs(pale+(1-pale)*factor([1,1,1])-.5)<1e-8,'Pale continues to lift black ink');
+
+test('white wallpaper darkens the final fill at any Pale setting while dark and colorful wallpaper retain their ink',()=>{
+ const scalar=source=>source.replace(/(?:const )?(?:float|vec3) /g,'let ').replaceAll('vec3(','(');
+ const smoothstep=(a,b,value)=>{const t=Math.max(0,Math.min(1,(value-a)/(b-a)));return t*t*(3-2*t);};
+ const weightBody=imagePixelContrastGLSL.match(/float imageWhiteWeight\(vec3 background\)\{([^}]*)\}/)[1];
+ const weight=Function('background','min','max','smoothstep',scalar(weightBody));
+ const encodeBody=imagePixelContrastGLSL.match(/vec3 encodeImagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
+ const decodeBody=decodeImagePixelFillGLSL.match(/vec3 imagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
+ const mix=(a,b,t)=>a+(b-a)*t,step=(edge,n)=>Number(n>=edge);
+ const encode=Function('ink','strength','whiteWeight','mix','step',scalar(encodeBody));
+ const decode=Function('encoded','strength','imagePixelFillSplit','imagePixelGlow','mix','step',scalar(decodeBody));
+ const check=(ink,strength,background,expected)=>{
+  const whiteWeight=weight({r:background[0],g:background[1],b:background[2]},Math.min,Math.max,smoothstep);
+  const cached=encode(ink,strength,whiteWeight,mix,step);
+  const fill=decode(cached,strength,.125,encoded=>Math.max(0,(encoded-.125)/.875),mix,step);
+  assert.ok(Math.abs(fill-expected)<1e-8);
+  if(strength===1)return;
+  const table=imagePixelFillTable(strength).split(' ').map(Number);
+  const index=Math.min(table.length-2,Math.floor(cached*8));
+  assert.ok(Math.abs(mix(table[index],table[index+1],cached*8-index)-expected)<1e-8);
+ };
+ for(const strength of [1,.51,.01]){
+  check(1,strength,[.05,.05,.05],1);
+  check(1,strength,[1,1,1],0);
+  check(.2,strength,[1,.65,.25],1-strength+.2*strength);
+  check(.7,strength,[.25,.65,1],1-strength+.7*strength);
+  assert.ok(weight({r:.97,g:.94,b:.9},Math.min,Math.max,smoothstep)>.6);
+ }
 });

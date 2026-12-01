@@ -4,6 +4,7 @@ import {generatedTextPaletteCSS} from '../properties/generatedTextPalette.ts';
 import {textPaletteCSS,paletteInk,paletteFillOpacity} from '../properties/textPalette.ts';
 import {paletteRGB} from '../scene/palette.ts';
 import {textGlowLayers,TEXT_EMISSION_THRESHOLD,hasTextEmission} from '../properties/textGlow.ts';
+import {IMAGE_PIXEL_FILL_SPLIT,imagePixelFillTable} from '../properties/imagePixelContrast.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 let sequence=0;
 const opaqueRGB='1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1';
@@ -26,8 +27,9 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
    const merge=element('feMerge',{});
    if(layers.length){
     // Live image pixels provide the original ink before any Pale fill is applied.
-    const glowSource=!fixedGlow&&rawPixels?source:'glowColor';
+    const glowSource=!fixedGlow&&rawPixels?(strength===1?source:'pixelGlow'):'glowColor';
     if(fixedGlow)filter!.append(element('feFlood',{'flood-color':fixedGlow,result:'fixedGlow'}),element('feComposite',{in:'fixedGlow',in2:'SourceAlpha',operator:'in',result:glowSource}));
+    else if(rawPixels&&strength<1)filter!.append(rgbTransfer(source,glowSource,1/(1-IMAGE_PIXEL_FILL_SPLIT),-IMAGE_PIXEL_FILL_SPLIT/(1-IMAGE_PIXEL_FILL_SPLIT)));
     else if(!rawPixels)filter!.append(rgbTransfer(source,glowSource,1/strength,-(1-strength)/strength));
     if(black){filter!.append(element('feColorMatrix',{in:glowSource,type:'matrix',values:`1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} 0 0`,result:'glowEnergy'}));filter!.append(element('feComposite',{in:'glowEnergy',in2:glowSource,operator:'in',result:'luminousGlow'}));}
     for(const [i,layer]of layers.entries()){
@@ -36,8 +38,11 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     }
    }
    if(rawPixels&&strength<1){
-    filter!.append(rgbTransfer(source,'paleFill',strength,1-strength));
-    source='paleFill';
+    const fill=element('feComponentTransfer',{in:source,result:'pixelFill'});
+    const tableValues=imagePixelFillTable(strength);
+    for(const channel of ['R','G','B'])fill.append(element(`feFunc${channel}`,{type:'table',tableValues}));
+    filter!.append(fill);
+    source='pixelFill';
    }
    if(outlined){
     if(layers.length){

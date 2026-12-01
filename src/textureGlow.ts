@@ -4,6 +4,7 @@ import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
 import {initializeTextureInkProgression,updateTextureInkProgression,inkProgressionShader} from './textureInkProgression.ts';
 import {isFocusPalette,focusPattern,focusPeriod,focusPaletteAxis,isImageField} from './properties/focusPalette.ts';
 import {TEXT_EMISSION_THRESHOLD} from './properties/textGlow.ts';
+import {decodeImagePixelFillGLSL} from './properties/imagePixelContrast.ts';
 import {generatedTextPalette,GENERATED_PALETTE_SIZE} from './properties/generatedTextPalette.ts';
 import {textPaletteStops,paletteLayout,paletteSpread,paletteInk,paletteFillOpacity,PALETTE_STOP_LIMIT,type TextPalette} from './properties/textPalette.ts';
 import * as T from 'three';
@@ -116,9 +117,8 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
       // The motif alpha selects the ink, while glyph coverage owns visibility.
       pixelHue=textPatternDebug?motifHue:mix(texture2D(imagePixelBaseFrame,screenUV).rgb,motifHue,pixelCoverage);
      }else pixelHue=pixel.rgb;
-     vec3 hue=pixelHue;
-     if(!textFixedGlow)glow=linearColour(hue);
-     ink=linearColour(mix(vec3(1.0),hue,textPaletteInk));
+     if(!textFixedGlow)glow=linearColour(imagePixelGlow(pixelHue,textPaletteInk));
+     ink=linearColour(imagePixelFill(pixelHue,textPaletteInk));
     }else`:''}
     if(textPaletteCount>1&&inkCoverage+halo>0.0){vec3 hue=paletteGlow(vMapUv,coverage);ink=paletteLinear(mix(vec3(1.0),hue,textPaletteInk));if(!textFixedGlow)glow=paletteLinear(hue);}
     halo*=step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b)));
@@ -128,7 +128,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     if(textPatternDebug&&(textPaletteCount>1${imagePixels?'||imagePixelFrameReady>.5':''})){diffuseColor.rgb=${imagePixels?'imagePixelFrameReady>.5?linearColour(pixelHue):':''}paletteLinear(paletteGlow(vMapUv,coverage));diffuseColor.a=max(diffuseColor.a,0.4*opacity)${imagePixels?'*pixelCoverage':''};}
    `:'diffuseColor.a*=coverage.r;';
    const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+'uniform vec2 wallpaperViewport; uniform vec4 wallpaperTextBounds; uniform bool imagePixelCentered, imagePixelLayered; uniform sampler2D imagePixelFrame, imagePixelBaseFrame; uniform float imagePixelFrameReady;\n':'';
-   shader.fragmentShader=wallpaperShader+paletteShader+'uniform vec3 glowInkColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+   shader.fragmentShader=wallpaperShader+paletteShader+(imagePixels?decodeImagePixelFillGLSL:'')+'uniform vec3 glowInkColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
     #ifdef USE_MAP
     // Keep text's fine strokes instead of blending too early into a coarser
     // mip. Half a level retains minification filtering without enlarging the
@@ -137,6 +137,6 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     ${coverage}
     #endif
    `);
-  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v31.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
+  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v32.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
  });
 }

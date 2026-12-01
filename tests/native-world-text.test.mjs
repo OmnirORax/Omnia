@@ -38,7 +38,7 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  updateTextureTextPalette(material,{...palette,ink:'color'},true);
  assert.equal(shader.uniforms.textFixedGlow.value,true);
  assert.equal(shader.uniforms.imagePixelFrame,frameUniform);
- assert.match(shader.fragmentShader,/if\(!textFixedGlow\)glow=linearColour\(hue\)/);
+ assert.match(shader.fragmentShader,/if\(!textFixedGlow\)glow=linearColour\(imagePixelGlow\(pixelHue,textPaletteInk\)\)/);
  updateTextureTextPalette(material,{...palette,ink:'color'});
  assert.equal(shader.uniforms.textFixedGlow.value,false);
  let draws=0;

@@ -13,7 +13,7 @@ test('documents and world labels share one static capture; only authored changes
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,paints=0,publish,rendered;
+ let target=null,captures=0,draws=0,captured,ink,strength,paints=0,publish,rendered;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -22,7 +22,9 @@ test('documents and world labels share one static capture; only authored changes
   getRenderTarget:()=>target,setRenderTarget(next){target=next;},
   render(mesh){
    draws++;captured=target;ink=Math.round(123*mesh.material.uniforms.imagePixelSaturation.value);
-   assert.match(mesh.material.fragmentShader,/mapImagePixel\(displayColour\(sampleWallpaper\(pixelUV\)\)\)/);
+   strength=mesh.material.uniforms.imageInkStrength.value;
+   assert.match(mesh.material.fragmentShader,/background=displayColour\(sampleWallpaper\(backdropUV\)\)/);
+   assert.match(mesh.material.fragmentShader,/encodeImagePixelFill\(ink.rgb,imageInkStrength,imageWhiteWeight\(background\)\)/);
    assert.equal(mesh.material.uniforms.imagePixelScale.value,1);
    for(const [name,value] of Object.entries({time:0,bounce:1,light:0,waves:0,feedbackStrength:0}))assert.equal(mesh.material.uniforms[name].value,value);
   },
@@ -64,6 +66,12 @@ test('documents and world labels share one static capture; only authored changes
    handle.release();
   }
   assert.equal(captures,4);
+  const pale={...palette,ink:'pale',paleAmount:.49};
+  world.release();world=acquireTextWallpaper(pale);
+  const paleFrame=published();useDocumentWallpaper(host,pale);await paleFrame;
+  assert.equal(draws,5);assert.equal(captures,5);
+  assert.equal(strength,.51);
+  assert.equal(world.texture.value,captured.texture);
 
  }finally{
   world?.release();useDocumentWallpaper(host);wallpaper.dispose();image.dispose();globalThis.document=previousDocument;globalThis.Image=previousImage;
