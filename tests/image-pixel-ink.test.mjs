@@ -24,9 +24,8 @@ function shade(ink,rgb){
   inkHigh,inkLow,high,delta,chromatic,imagePixelSaturation:ink.saturation,imagePixelAbsoluteSaturation:ink.absoluteSaturation,
  });
  const hue=source[3]>.75?target.slice(0,3).map(v=>(v-inkLow)/Math.max(inkHigh-inkLow,.00001)):source[3]>.25?source.slice(0,3).map(v=>(v-sourceLow)/Math.max(sourceDelta,.00001)):rgb.map(v=>(v-low)/Math.max(delta,.00001));
- return hue.map(v=>expression(/return (mix\(resolved\*[^;]+);/,{
-  resolved:inkHigh*(1-saturation+v*saturation),imagePixelBrightness:ink.brightness,
- }));
+ const value=expression(/float value=([^;]+);/,{inkHigh,imagePixelBrightness:ink.brightness});
+ return hue.map(v=>expression(/return (value\*mix[^;]+);/,{value,hue:v,saturation}));
 }
 const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,pixelSources:['#10172b','#9c223f','#0b448b'],colors:['#5f87ff','#ff0044','#0080ff']};
 test('dark live samples retain resolved ink brightness and continuous hue detail',()=>{
@@ -159,11 +158,11 @@ test('absolute saturation targets the requested percentage across colored pixels
  }
 });
 
-test('brightness moves from black through neutral to white, including for pure black ink',()=>{
+test('brightness lifts black to gray and brightens colored ink without washing it out',()=>{
  const p={...palette,pixelSources:['#000000','#ff0000'],colors:['#000000','#ff0000']};
  for(const [slider,black,red] of [
   [0,0,[0,0,0]],[25,0,[.5,0,0]],[50,0,[1,0,0]],
-  [75,.5,[1,.5,.5]],[100,1,[1,1,1]],
+  [75,.5,[1,0,0]],[100,1,[1,0,0]],
  ]){
   const ink=acquireImagePixelInk({...p,pixelBrightness:slider/50});
   try{
@@ -171,4 +170,11 @@ test('brightness moves from black through neutral to white, including for pure b
    assert.deepEqual(shade(ink,[1,0,0]),red);
   }finally{ink.release();}
  }
+ const mutedGreen={...palette,pixelSources:['#106040'],colors:['#106040']};
+ const neutral=acquireImagePixelInk(mutedGreen),bright=acquireImagePixelInk({...mutedGreen,pixelBrightness:2});
+ try{
+  const sample=[.1,.4,.25],before=shade(neutral,sample),after=shade(bright,sample);
+  assert.equal(Math.max(...after),1);
+  assert.ok(after.every((channel,i)=>Math.abs(channel-before[i]/Math.max(...before))<1e-10));
+ }finally{neutral.release();bright.release();}
 });

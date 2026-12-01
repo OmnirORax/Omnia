@@ -93,9 +93,9 @@ export const imagePixelInkGLSL=`
    ?(imagePixelAbsoluteSaturation>=0.0?(chromatic?imagePixelAbsoluteSaturation:0.0):min(delta/max(high,.00001)*imagePixelSaturation,1.0))
    :0.0;
   if(imagePixelAbsoluteSaturation>=0.0&&delta<=.00001&&source.a<=.25)hue=(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001);
-  vec3 resolved=inkHigh*mix(vec3(1.0),hue,saturation);
-  // Saved values use a 0–2 range with 1 neutral. Above neutral, lift toward white.
-  return mix(resolved*min(imagePixelBrightness,1.0),vec3(1.0),max(0.0,imagePixelBrightness-1.0));
+  // Change the value first, then apply hue and saturation at that value.
+  float value=mix(inkHigh*min(imagePixelBrightness,1.0),1.0,max(0.0,imagePixelBrightness-1.0));
+  return value*mix(vec3(1.0),hue,saturation);
  }
  vec3 mapImagePixel(vec3 rgb){
   rgb=clamp(rgb,0.0,1.0);
