@@ -12,7 +12,8 @@ export const imagePixelContrastGLSL=`
  float imageWhiteWeight(vec3 background){
   float low=min(background.r,min(background.g,background.b));
   float high=max(background.r,max(background.g,background.b));
-  return smoothstep(.72,.97,low)*(1.0-smoothstep(.04,.18,high-low));
+  float brightness=dot(background,vec3(.2126,.7152,.0722));
+  return smoothstep(.72,.88,brightness)*(1.0-smoothstep(.15,.26,high-low));
  }
  vec3 encodeImagePixelFill(vec3 ink,float strength,float whiteWeight){
   if(strength==1.0)return ink*(1.0-whiteWeight);

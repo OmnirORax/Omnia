@@ -185,14 +185,16 @@ test('white wallpaper darkens the final fill at any Pale setting while dark and 
  const scalar=source=>source.replace(/(?:const )?(?:float|vec3) /g,'let ').replaceAll('vec3(','(');
  const smoothstep=(a,b,value)=>{const t=Math.max(0,Math.min(1,(value-a)/(b-a)));return t*t*(3-2*t);};
  const weightBody=imagePixelContrastGLSL.match(/float imageWhiteWeight\(vec3 background\)\{([^}]*)\}/)[1];
- const weight=Function('background','min','max','smoothstep',scalar(weightBody));
+ const weight=Function('background','min','max','smoothstep','dot','vec3',weightBody.replaceAll('float ','let '));
+ const dot=(rgb,weights)=>rgb.r*weights[0]+rgb.g*weights[1]+rgb.b*weights[2];
+ const backdropWeight=([r,g,b])=>weight({r,g,b},Math.min,Math.max,smoothstep,dot,(...values)=>values);
  const encodeBody=imagePixelContrastGLSL.match(/vec3 encodeImagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
  const decodeBody=decodeImagePixelFillGLSL.match(/vec3 imagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
  const mix=(a,b,t)=>a+(b-a)*t,step=(edge,n)=>Number(n>=edge);
  const encode=Function('ink','strength','whiteWeight','mix','step',scalar(encodeBody));
  const decode=Function('encoded','strength','imagePixelFillSplit','imagePixelGlow','mix','step',scalar(decodeBody));
  const check=(ink,strength,background,expected)=>{
-  const whiteWeight=weight({r:background[0],g:background[1],b:background[2]},Math.min,Math.max,smoothstep);
+  const whiteWeight=backdropWeight(background);
   const cached=encode(ink,strength,whiteWeight,mix,step);
   const fill=decode(cached,strength,.125,encoded=>Math.max(0,(encoded-.125)/.875),mix,step);
   assert.ok(Math.abs(fill-expected)<1e-8);
@@ -204,8 +206,11 @@ test('white wallpaper darkens the final fill at any Pale setting while dark and 
  for(const strength of [1,.51,.01]){
   check(1,strength,[.05,.05,.05],1);
   check(1,strength,[1,1,1],0);
+  check(1,strength,[.97,.91,.84],0);
+  check(1,strength,[.85,.89,.95],0);
   check(.2,strength,[1,.65,.25],1-strength+.2*strength);
   check(.7,strength,[.25,.65,1],1-strength+.7*strength);
-  assert.ok(weight({r:.97,g:.94,b:.9},Math.min,Math.max,smoothstep)>.6);
+  check(.7,strength,[1,.91,.70],1-strength+.7*strength);
  }
+ assert.ok(backdropWeight([.81,.81,.81])>.5&&backdropWeight([.81,.81,.81])<1);
 });
