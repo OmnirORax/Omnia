@@ -7,7 +7,7 @@ import type {MotifCandidate} from './colorCombo.ts';
 import {focusTheme,setThemeFocus,setMotifMembership} from './themeControls.ts';
 import {palettePaleAmount,paletteFillOpacity,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,type PaletteSettings} from '../properties/textPalette.ts';
 import {configureAutoColors,autoColorKey,autoColorImage} from './autoColors.ts';
-import {openMotifCropPicker} from './motifCropPicker.ts';
+import {openMotifCropPicker,type MotifPickerMode} from './motifCropPicker.ts';
 import {MOTIF_COPY_MODES,MOTIF_EXTENTS,MOTIF_GROUPINGS,MOTIF_TUNING,type MotifTuning} from '../properties/pixelMotifs.ts';
 import {imageTrash} from './imageTrash.ts';
 import {localSceneStorage,type SceneStorage,type SceneImage} from './storage.ts';
@@ -112,20 +112,22 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const centered=button('Center on text',()=>edit({centerImagePixels:!current().centerImagePixels,repeatMotifs:undefined}),motifRow);
     repeat.className=centered.className='theme-inverse';
     const cropping=()=>!!(current().repeatMotifs||current().centerImagePixels);
-    let cropRevision=0,closeCrop:(()=>void)|undefined,cropSource:string|undefined,pickingLasso=false;
-    const cancelCrop=()=>{cropRevision++;closeCrop?.();closeCrop=undefined;cropSource=undefined;pickingLasso=false;};
+    let cropRevision=0,closeCrop:(()=>void)|undefined,cropSource:string|undefined;
+    let shapePicker=false;
+    const cancelCrop=()=>{cropRevision++;closeCrop?.();closeCrop=undefined;cropSource=undefined;shapePicker=false;};
     subscriptions.push(cancelCrop);
-    const pickRegion=async(lasso:boolean)=>{
+    const pickRegion=async(mode:MotifPickerMode)=>{
       const image=autoColorImage(host.read(),autoColorKey(target));if(!image)return;
-      cancelCrop();cropSource=image;pickingLasso=lasso;const revision=cropRevision;
-      const active=()=>live&&version===imageVersion&&revision===cropRevision&&image===autoColorImage(host.read(),autoColorKey(target))&&current().distribution==='pixels'&&cropping()&&(!lasso||!!current().centerImagePixels);
+      cancelCrop();cropSource=image;shapePicker=mode!=='crop';const revision=cropRevision;
+      const active=()=>live&&version===imageVersion&&revision===cropRevision&&image===autoColorImage(host.read(),autoColorKey(target))&&current().distribution==='pixels'&&cropping()&&(mode==='crop'||!!current().centerImagePixels);
       const saved=current().motifCrop,previous=saved?.image===image?saved:undefined;
-      const close=await openMotifCropPicker(await localSceneBlob(image),previous?.rect,active,
-        (rect,polygon)=>attempt(()=>edit({motifCrop:{image,rect,polygon}})),()=>{if(revision===cropRevision){closeCrop=undefined;cropSource=undefined;}},lasso,previous?.polygon);
+      const close=await openMotifCropPicker(await localSceneBlob(image),previous,active,
+        selection=>attempt(()=>edit({motifCrop:{...selection,image}})),()=>{if(revision===cropRevision){closeCrop=undefined;cropSource=undefined;}},mode);
       if(revision===cropRevision)closeCrop=close;else close?.();
     };
-    const crop=button('Pick crop',()=>pickRegion(false),motifRow);
-    const lasso=button('Lasso',()=>pickRegion(true),motifRow);
+    const crop=button('Pick crop',()=>pickRegion('crop'),motifRow);
+    const lasso=button('Lasso',()=>pickRegion('lasso'),motifRow);
+    const wand=button('Magic wand',()=>pickRegion('wand'),motifRow);
     const automatic=button('Auto crop',()=>{cancelCrop();edit({motifCrop:undefined});},motifRow);
     const copies=select('motifCopies','Motif copies',MOTIF_COPY_MODES);
     const grouping=select('motifGrouping','Boundary grouping',MOTIF_GROUPINGS);
@@ -145,16 +147,16 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     }
     const copySliders=[motifSlider('spacing'),motifSlider('detail'),numeric(MOTIF_TUNING.limit.label,()=>tuningValue('limit'),0,()=>MOTIF_TUNING.limit.max,n=>tune('limit',n))];
     const uniform=motifSlider('uniform'),pitch=motifSlider('pitch');
-    paletteControls.push(repeat,centered,crop,lasso,automatic);
+    paletteControls.push(repeat,centered,crop,lasso,wand,automatic);
     numberSync.push(()=>{
       const {distribution,repeatMotifs,motifCrop,centerImagePixels}=current(),image=autoColorImage(host.read(),autoColorKey(target));
       motifRow.hidden=distribution!=='pixels';repeat.setAttribute('aria-pressed',String(!!repeatMotifs));centered.setAttribute('aria-pressed',String(!!centerImagePixels));
-      crop.hidden=!cropping()||!image;lasso.hidden=crop.hidden||!centerImagePixels;
+      crop.hidden=!cropping()||!image;lasso.hidden=wand.hidden=crop.hidden||!centerImagePixels;
       copies.hidden=extent.hidden=grouping.hidden=motifRow.hidden||!centerImagePixels;automatic.hidden=crop.hidden||motifCrop?.image!==image;
       for(const row of copySliders)row.hidden=copies.hidden;
       uniform.hidden=copies.hidden||current().motifCopies!=='uniform';
       pitch.hidden=extent.hidden||!current().motifExtent||current().motifExtent==='finite';
-      if(cropSource&&(motifRow.hidden||crop.hidden||!auto.checked||cropSource!==image||pickingLasso&&lasso.hidden))cancelCrop();
+      if(cropSource&&(motifRow.hidden||crop.hidden||!auto.checked||cropSource!==image||shapePicker&&lasso.hidden))cancelCrop();
     });
     numeric('Scale ×',()=>current().scale??1,PALETTE_SCALE.min,()=>PALETTE_SCALE.max,n=>({scale:n}),PALETTE_SCALE.step);
     numeric('Saturation',()=>Math.round((current().saturation??1)*100),0,()=>PALETTE_SATURATION_MAX*100,n=>({saturation:n/100}));

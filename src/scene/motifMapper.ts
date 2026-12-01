@@ -1,4 +1,4 @@
-import {MOTIF_GRID as GRID,MOTIF_TUNING,type MotifCopyMode,type MotifExtent,type MotifPatch,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
+import {encodeMotifBits,motifBit,MOTIF_GRID as GRID,MOTIF_TUNING,type MotifCopyMode,type MotifExtent,type MotifMask,type MotifPatch,type MotifPoint,type MotifRect,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 
 /** Rasterize the demo's even-odd source selection for planning and rendering. */
 export function rasterMotifRegion(polygon:readonly MotifPoint[],width:number,height:number){
@@ -16,6 +16,19 @@ export function rasterMotifRegion(polygon:readonly MotifPoint[],width:number,hei
   }
  }
  return region;
+}
+
+/** Sample the same image-space selection for planning, picker and rendering. */
+export function rasterMotifSelection(width:number,height:number,rect?:MotifRect,polygon?:readonly MotifPoint[],mask?:MotifMask){
+ const selected=polygon?rasterMotifRegion(polygon,width,height):new Uint8Array(width*height).fill(255);
+ if(!rect&&!mask)return selected;
+ for(let i=0;i<selected.length;i++){
+  if(!selected[i])continue;
+  const x=(i%width+.5)/width,y=(Math.floor(i/width)+.5)/height;
+  if(rect&&(x<rect[0]||y<rect[1]||x>=rect[0]+rect[2]||y>=rect[1]+rect[3])||
+    mask&&!motifBit(mask.bits,Math.floor(y*mask.height)*mask.width+Math.floor(x*mask.width)))selected[i]=0;
+ }
+ return selected;
 }
 
 /** Flood from outside the stamp, leaving enclosed holes reserved along with ink. */
@@ -111,16 +124,9 @@ export function packMotifCopies(layout:PixelMotifs,selected:(x:number,y:number)=
 
 export function encodeCarrierInk(layout:PixelMotifs,selected:(x:number,y:number)=>boolean){
  const [left,top,width,height]=layout.patches[0].source;
- const hex:string[]=[];
- for(let i=0;i<GRID*GRID;i+=4){
-  let bits=0;
-  for(let k=0;k<4;k++){
-   const index=i+k;
-   if(selected(left+(index%GRID+.5)/GRID*width,top+(Math.floor(index/GRID)+.5)/GRID*height))bits|=1<<k;
-  }
-  hex.push(bits.toString(16));
- }
- return hex.join('');
+ return encodeMotifBits(GRID*GRID,index=>selected(
+  left+(index%GRID+.5)/GRID*width,top+(Math.floor(index/GRID)+.5)/GRID*height,
+ ));
 }
 
 /** Project the visible carrier into the same local coordinates as the shader. */
@@ -139,7 +145,7 @@ export function packCarrierMotifs(layout:PixelMotifs,screen:Uint8Array,mode:Moti
   const column=Math.min(GRID-1,Math.floor((x-left)/width*GRID));
   const row=Math.min(GRID-1,Math.floor((y-top)/height*GRID));
   const index=row*GRID+column;
-  return !!(parseInt(ink[index>>2],16)&(1<<(index%4)));
+  return motifBit(ink,index);
  },mode,tuning,aligned);
 }
 

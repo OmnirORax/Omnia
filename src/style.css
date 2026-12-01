@@ -25,6 +25,9 @@ header button { width: 28px; height: 28px; font-size: calc(18px * var(--visual-t
 .motif-crop-area img { display:block; max-width:100%; max-height:65svh; pointer-events:none; }
 .motif-crop-selection { position:absolute; outline:1px solid white; box-shadow:0 0 0 100vmax #0008; pointer-events:none; }
 .motif-lasso-selection { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; fill:#fff3; fill-rule:evenodd; stroke:white; stroke-width:1px; }
+.motif-wand-selection { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.motif-wand-controls { display:flex; flex-wrap:wrap; gap:.6em; align-items:center; }
+.motif-wand-controls label { display:flex; align-items:center; gap:.35em; }
 #empty { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #777e70; pointer-events: none; white-space: nowrap; }
 #empty span { color: #c4cb9b; }
 #status { position: fixed; left: 20px; bottom: 15px; max-width: calc(100vw - 40px); color: #969e8c; font-size: calc(11px * var(--visual-text-scale, 1)); background: #101113e8; border-radius: 3px; }

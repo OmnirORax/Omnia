@@ -1,13 +1,13 @@
-import {PIXEL_MOTIF_LIMIT,type MotifCopyMode,type MotifFill,type MotifGrouping,type MotifPoint,type MotifRect,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
+import {PIXEL_MOTIF_LIMIT,type MotifCopyMode,type MotifFill,type MotifGrouping,type MotifMask,type MotifPoint,type MotifRect,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 import type {ScenePalette} from './palette.ts';
-import {encodeCarrierInk,packMotifCopies,rasterMotifRegion} from './motifMapper.ts';
+import {encodeCarrierInk,packMotifCopies,rasterMotifSelection} from './motifMapper.ts';
 
 /** Center the selected color coverage without moving the surviving shapes relative to each other. */
-export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:readonly number[],image?:string,crop:MotifRect=[0,0,1,1],polygon?:readonly MotifPoint[],copies:MotifCopyMode='adaptive',tuning:MotifTuning={},grouping:MotifGrouping='field'):PixelMotifs{
- const fallback=()=>({image,owners,polygon,size:[crop[2],crop[3]] as const,patches:[{source:crop,x:0,y:0}]});
+export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:readonly number[],image?:string,crop:MotifRect=[0,0,1,1],polygon?:readonly MotifPoint[],copies:MotifCopyMode='adaptive',tuning:MotifTuning={},grouping:MotifGrouping='field',mask?:MotifMask):PixelMotifs{
+ const fallback=()=>({image,owners,polygon,mask,size:[crop[2],crop[3]] as const,patches:[{source:crop,x:0,y:0}]});
  if(!spatial)return fallback();
  const {width,height,cells}=spatial;
- const [cropX,cropY,cropW,cropH]=crop,region=polygon&&rasterMotifRegion(polygon,width,height);
+ const [cropX,cropY,cropW,cropH]=crop,region=(polygon||mask)&&rasterMotifSelection(width,height,undefined,polygon,mask);
  const selected=(i:number)=>owners[cells[i]]>=0&&(!region||!!region[i]);
  let left=1,right=0,top=1,bottom=0,total=0,sumX=0,sumY=0;
  for(let i=0;i<cells.length;i++){
@@ -25,7 +25,7 @@ export function buildCenteredPixelMotifs(spatial:ScenePalette['spatial'],owners:
  const offsetX=sumX/total-left,offsetY=sumY/total-top;
  // Fit the farthest edge on each axis so the complete selection stays visible at 1×.
  const halfWidth=Math.max(offsetX,source[2]-offsetX),halfHeight=Math.max(offsetY,source[3]-offsetY);
- const layout:PixelMotifs={image,owners,polygon,size:[2*halfWidth,2*halfHeight],
+ const layout:PixelMotifs={image,owners,polygon,mask,size:[2*halfWidth,2*halfHeight],
   patches:[{source,x:halfWidth-offsetX,y:halfHeight-offsetY}]};
  const sample=(x:number,y:number)=>{
    const i=Math.min(height-1,Math.floor(y*height))*width+Math.min(width-1,Math.floor(x*width));

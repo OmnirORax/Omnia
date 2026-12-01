@@ -3,13 +3,15 @@ import {PALETTE_FAMILIES} from '../scene/palette.ts';
 /** Coordinates use the source image, with the origin at its top left. */
 export type MotifRect=readonly [x:number,y:number,width:number,height:number];
 export type MotifPoint=readonly [number,number];
-export type MotifCrop={image:string;rect:MotifRect;polygon?:readonly MotifPoint[]};
+export type MotifMask={width:number;height:number;bits:string};
+export type MotifCrop={image:string;rect:MotifRect;polygon?:readonly MotifPoint[];mask?:MotifMask};
 export const MOTIF_COPY_MODES=[['adaptive','Adaptive copies'],['uniform','Uniform copies']] as const;
 export type MotifCopyMode=typeof MOTIF_COPY_MODES[number][0];
 export const MOTIF_LASSO_LIMIT=128;
 export type MotifFill={width:number;height:number;families:string};
 export type MotifPatch={source:MotifRect;x:number;y:number;scale?:number};
-export type PixelMotifs={image?:string;owners:readonly number[];fill?:MotifFill;carrierInk?:string;polygon?:readonly MotifPoint[];size:readonly [number,number];patches:readonly MotifPatch[]};
+export type PixelMotifs={image?:string;owners:readonly number[];fill?:MotifFill;carrierInk?:string;polygon?:readonly MotifPoint[];mask?:MotifMask;size:readonly [number,number];patches:readonly MotifPatch[]};
+export const MOTIF_MASK_EDGE=256;
 export const PIXEL_MOTIF_LIMIT=8;
 export const MOTIF_EXTENTS=[['finite','Finite'],['x','Repeat X'],['y','Repeat Y'],['xy','Repeat X + Y']] as const;
 export type MotifExtent=typeof MOTIF_EXTENTS[number][0];
@@ -42,8 +44,24 @@ function validRect(rect:unknown):rect is MotifRect{
 }
 export function validMotifCrop(value:unknown):value is MotifCrop{
  const crop=value as MotifCrop|undefined;
- return !!crop&&validImage(crop.image)&&validRect(crop.rect)&&validPolygon(crop.polygon);
+ return !!crop&&validImage(crop.image)&&validRect(crop.rect)&&validPolygon(crop.polygon)&&validMotifMask(crop.mask);
 }
+function validMotifMask(value:unknown){
+ if(value===undefined)return true;
+ const mask=value as MotifMask|null;
+ return !!mask&&[mask.width,mask.height].every(n=>Number.isInteger(n)&&n>=1&&n<=MOTIF_MASK_EDGE)&&
+  typeof mask.bits==='string'&&mask.bits.length===Math.ceil(mask.width*mask.height/4)&&/^[0-9a-f]+$/.test(mask.bits);
+}
+export function encodeMotifBits(count:number,test:(i:number)=>boolean){
+ const result:string[]=[];
+ for(let i=0;i<count;i+=4){
+  let bits=0;
+  for(let k=0;k<4&&i+k<count;k++)if(test(i+k))bits|=1<<k;
+  result.push(bits.toString(16));
+ }
+ return result.join('');
+}
+export function motifBit(bits:string,i:number){return !!(parseInt(bits[i>>2],16)&(1<<(i%4)));}
 function validPolygon(polygon:unknown){
  return polygon===undefined||Array.isArray(polygon)&&polygon.length>=3&&polygon.length<=MOTIF_LASSO_LIMIT&&polygon.every(point=>Array.isArray(point)&&point.length===2&&point.every(n=>Number.isFinite(n)&&n>=0&&n<=1));
 }
@@ -52,7 +70,7 @@ export function validPixelMotifs(value:unknown,colorCount:number){
  if(!motifs||motifs.image!==undefined&&!validImage(motifs.image)||!Array.isArray(motifs.size)||motifs.size.length!==2||!motifs.size.every(n=>Number.isFinite(n)&&n>0&&n<=PIXEL_MOTIF_LIMIT*2))return false;
  const [width,height]=motifs.size,{fill,owners}=motifs;
  if(motifs.carrierInk!==undefined&&(typeof motifs.carrierInk!=='string'||motifs.carrierInk.length!==MOTIF_GRID*MOTIF_GRID/4||!/^[0-9a-f]+$/.test(motifs.carrierInk)))return false;
- if(!Array.isArray(owners)||owners.length!==PALETTE_FAMILIES.length||!owners.every(n=>Number.isInteger(n)&&n>=-1&&n<colorCount)||!validPolygon(motifs.polygon))return false;
+ if(!Array.isArray(owners)||owners.length!==PALETTE_FAMILIES.length||!owners.every(n=>Number.isInteger(n)&&n>=-1&&n<colorCount)||!validPolygon(motifs.polygon)||!validMotifMask(motifs.mask))return false;
  if(fill!==undefined){
   if(!fill||!Number.isInteger(fill.width)||!Number.isInteger(fill.height)||fill.width<1||fill.height<1||fill.width*fill.height>4096||typeof fill.families!=='string'||fill.families.length!==fill.width*fill.height||!/^[0-9a]+$/.test(fill.families))return false;
   for(const family of new Set(fill.families))if(!(owners[parseInt(family,16)]>=0))return false;

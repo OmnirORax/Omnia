@@ -1,11 +1,11 @@
 import type {TextPalette} from '../properties/textPalette.ts';
-import {PIXEL_MOTIF_LIMIT,type MotifCopyMode,type MotifExtent,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
+import {PIXEL_MOTIF_LIMIT,type MotifCopyMode,type MotifExtent,type MotifMask,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 import {acquireImagePixelInk,imagePixelInkGLSL,imagePixelInkKey,type ImagePixelInk} from '../properties/imagePixelInk.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
 import {visibleTextCenter} from '../text/visibleTextCenter.ts';
-import {packCarrierMotifs,rasterMotifRegion} from './motifMapper.ts';
+import {packCarrierMotifs,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
 type Frame={key:string;scale:number;inverse:number;centered:boolean;extent:MotifExtent;pitch:number;ink:ImagePixelInk;motifs?:PixelMotifs;carrier?:{mode:MotifCopyMode;tuning:MotifTuning};carrierMask?:Uint8Array;carrierLayout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
@@ -21,7 +21,7 @@ function retainWallpaperFrame(palette:TextPalette){
  const extent=centered?palette.motifExtent??'finite':'finite';
  const pitch=extent==='finite'?1:(palette.motifTuning?.pitch??100)/100;
  const carrier=centered&&motifs?.carrierInk?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{}}:undefined;
- const key=JSON.stringify([imagePixelInkKey(palette),scale,inverse,centered,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,extent,pitch,motifs?.carrierInk,carrier]);
+ const key=JSON.stringify([imagePixelInkKey(palette),scale,inverse,centered,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,motifs?.carrierInk,carrier]);
  let frame=frames.get(key);
  if(frame)ink.release();
  else{frame={key,scale,inverse,centered,extent,pitch,ink,motifs,carrier,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
@@ -96,6 +96,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  const motifDestinations={value:Array.from({length:PIXEL_MOTIF_LIMIT},()=>new THREE.Vector3())};
  const motifRegion={value:null as THREE.DataTexture|null},hasMotifRegion={value:false};
  let rasterizedRegion:readonly MotifPoint[]|undefined;
+ let rasterizedMask:MotifMask|undefined;
  let quad:FullScreenQuad|undefined,material:THREE.ShaderMaterial|undefined;
  const available=()=>!closed&&frames.size>0&&!!uniforms.image.value;
  const clear=()=>{
@@ -225,14 +226,15 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
       motifs=frame.carrierLayout;
      }else frame.carrierLayout=undefined;
      motifCount.value=motifs?.patches.length??0;
-     hasMotifRegion.value=!!motifs?.polygon;
-     if(motifs?.polygon&&motifs.polygon!==rasterizedRegion){
+     const polygon=motifs?.polygon,mask=motifs?.mask;
+     hasMotifRegion.value=!!(polygon||mask);
+     if((polygon||mask)&&(polygon!==rasterizedRegion||mask!==rasterizedMask)){
       const size=512;
-      const data=rasterMotifRegion(motifs.polygon,size,size);
+      const data=rasterMotifSelection(size,size,undefined,polygon,mask);
       motifRegion.value??=new THREE.DataTexture(data,size,size,THREE.RedFormat);
       motifRegion.value.image.data=data;
       motifRegion.value.needsUpdate=true;
-      rasterizedRegion=motifs.polygon;
+      rasterizedRegion=polygon;rasterizedMask=mask;
      }
      if(motifs){
       motifGridSize.value.set(motifs.fill?.width??1,motifs.fill?.height??1);

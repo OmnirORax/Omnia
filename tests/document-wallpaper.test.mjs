@@ -169,7 +169,7 @@ test('centered motifs layer over shared screen-aligned image ink and reuse both 
  globalThis.document={documentElement:{style}};globalThis.Image=class{async decode(){}};
  const {uniforms}=createWallpaperSampling();uniforms.image.value=new T.Texture();
  const palette={mode:'text',distribution:'pixels',centerImagePixels:true,scale:.5,inverseDistribution:true,colors:['#ff0000'],motifExtent:'x',motifTuning:{pitch:40},
-  pixelMotifs:{owners:[0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],size:[1,1],polygon:[[0,0],[.5,0],[0,.5]],patches:[{source:[0,0,.5,.5],x:0,y:0},{source:[0,0,.5,.5],x:.5,y:.5,scale:.25}]}};
+  pixelMotifs:{owners:[0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],size:[1,1],polygon:[[0,0],[.5,0],[0,.5]],mask:{width:4,height:4,bits:'2000'},patches:[{source:[0,0,.5,.5],x:0,y:0},{source:[0,0,.5,.5],x:.5,y:.5,scale:.25}]}};
  let target=null,painted,draws=0,reads=0,ordinary,motif,baseTarget;
  const renderer={getRenderTarget:()=>target,setRenderTarget(next){target=next;},render({material}){
   draws++;
@@ -184,7 +184,7 @@ test('centered motifs layer over shared screen-aligned image ink and reuse both 
   assert.equal(material.uniforms.motifPitch.value,.4);
   assert.deepEqual(material.uniforms.motifDestinations.value[1].toArray(),[.5,.5,.25]);
   const {data}=material.uniforms.motifRegion.value.image;
-  assert.equal(data[0],255);assert.equal(data.at(-1),0);
+  assert.equal(data[0],0);assert.equal(data[32*512+192],255);assert.equal(data[120*512+192],0);
  },async readRenderTargetPixelsAsync(source,_x,_y,_w,_h,bytes){reads++;bytes.set(source===baseTarget?[30,100,180,255]:[0,0,0,0,255,136,0,255]);}};
  const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>painted());
  const key={};

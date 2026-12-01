@@ -50,7 +50,7 @@ function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:
  if(!layouts.has(key)){
   if(layouts.size>=12)layouts.delete(layouts.keys().next().value!);
   layouts.set(key,centered
-   ?buildCenteredPixelMotifs(source.spatial,owners,image,selection?.rect,selection?.polygon,settings.motifCopies,tuning,settings.motifGrouping)
+   ?buildCenteredPixelMotifs(source.spatial,owners,image,selection?.rect,selection?.polygon,settings.motifCopies,tuning,settings.motifGrouping,selection?.mask)
    :buildPixelMotifs(source.spatial,owners,image,selection?.rect));
  }
  return layouts.get(key);
