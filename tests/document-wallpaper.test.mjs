@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from '../src/scene/documentWallpaper.ts';
+import {beginWallpaperSliderPreview,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from '../src/scene/documentWallpaper.ts';
 import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
@@ -306,4 +306,42 @@ test('Repeat motifs with crop swatches captures separate foreground and backgrou
    {layered:false,centered:false,rgba:[0,0,255,255]},
   ]);
  }finally{lease?.release();wallpaper.dispose();uniforms.image.value.dispose();globalThis.document=previousDocument;}
+});
+
+test('slider drag previews use smaller captures during held input and restore full resolution after release',{timeout:3000},async()=>{
+ const previous={document:globalThis.document,window:globalThis.window,Image:globalThis.Image};
+ globalThis.window=new EventTarget();
+ const properties=new Map(),style={setProperty:(name,value)=>properties.set(name,value),removeProperty:name=>properties.delete(name)};
+ globalThis.document={documentElement:{style}};globalThis.Image=class{async decode(){}};
+ const host={style,toggleAttribute(){}};
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ const sizes=[];
+ let target=null,paint,finish;
+ const wallpaper=createDocumentWallpaper({
+  getRenderTarget:()=>target,setRenderTarget(value){target=value;},render(){sizes.push([target.width,target.height]);},
+  async readRenderTargetPixelsAsync(){},
+ },uniforms,()=>paint?.());
+ const drawn=()=>new Promise(resolve=>{paint=resolve;});
+ const pointer=type=>Object.assign(new Event(type),{pointerId:1});
+ const palette={mode:'text',distribution:'pixels',colors:['#ff0000']};
+ try{
+  const first=drawn();wallpaper.resize(1280,720);useDocumentWallpaper(host,palette);await first;
+  assert.deepEqual(sizes[0],[1280,720]);
+  const before=properties.get('--document-image-frame');
+  window.dispatchEvent(pointer('pointerdown'));
+  finish=beginWallpaperSliderPreview();
+  const preview=drawn();useDocumentWallpaper(host,{...palette,pixelBrightness:1.2});
+  assert.equal(properties.get('--document-image-frame'),before,'keep the old capture until its replacement arrives');
+  assert.equal((await fetch(JSON.parse(before.slice(4,-1)))).ok,true,'the in-use old bitmap remains available');
+  await preview;
+  assert.ok(sizes[1][0]*sizes[1][1]<=320_000);
+  assert.notEqual(properties.get('--document-image-frame'),before);
+  const previewBitmap=properties.get('--document-image-frame');
+  const release=drawn();window.dispatchEvent(pointer('pointerup'));finish();
+  useDocumentWallpaper(host,{...palette,pixelBrightness:1.3});
+  assert.equal(properties.get('--document-image-frame'),previewBitmap);
+  await release;
+  assert.deepEqual(sizes[2],[1280,720]);
+ }finally{finish?.();useDocumentWallpaper(host);wallpaper.dispose();uniforms.image.value.dispose();Object.assign(globalThis,previous);}
 });

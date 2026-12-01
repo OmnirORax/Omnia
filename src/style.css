@@ -67,6 +67,7 @@ header button { width: 28px; height: 28px; font-size: calc(18px * var(--visual-t
 .scene-image-row button:first-child { flex:1; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .scene-content audio { width:100%; height:32px; margin:5px 0; }
 .scene-content > input { max-width:100%; }
+.scene-text-appearance { margin:2px 0; padding:2px 4px; min-width:0; border:1px solid #ffffff20; }
 .document-tools { display:flex; gap:2px; padding:1px 0 5px; }
 .document-content { min-height:120px; padding:7px; outline:none; overflow-wrap:anywhere; white-space:pre-wrap; font-size:calc(13px * var(--visual-text-scale, 1)); line-height:1.55; }
 .document-content img { max-height:1.25em; vertical-align:middle; }

@@ -1,6 +1,6 @@
 import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
-import {fontSizeScale} from '../properties/visual.ts';
+import {fontSizeScale,type ResolvedPaint} from '../properties/visual.ts';
 import {documentHistoryBindings} from './historyBindings.ts';
 import {documentListLayout} from './listLayout.ts';
 import {documentWordCounter} from './wordCount.ts';
@@ -132,7 +132,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const seen=new Set<string>();return documentBindings(effectiveBindings).flatMap(({definition,binding})=>{if(seen.has(definition.id))return [];seen.add(definition.id);const label=labels.get(definition.id)??definition.label;return [{id:definition.id,defaultKey:definition.defaultKey,label,key:shortcutBinding('Document',definition.id,definition.defaultKey),run:()=>{if(editor){binding.run?.(editor);editor.focus();}}}];});
   }});
   let previousLexicon=workspaceLexicon(read()),previousGlyphs=createGlyphPresentation(read());
-  const paintSession=createDocumentPaintSession(paint=>{applyDocumentPaint(paint);editor?.requestMeasure();});
+  const paintSession=createDocumentPaintSession(applyDocumentPaint);
+  let laidOutPalette='',laidOutTypography='';
   function refreshAppearance(){
     if(editor&&!failed&&!syncing){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
@@ -149,14 +150,20 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const glyphs=createGlyphPresentation(read());if(glyphs!==previousGlyphs){previousGlyphs=glyphs;queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshDocumentGlyphs.of()});});}
     paintSession.render(readPaint(read(),'nodeText',origin));
   }
-  function applyDocumentPaint(paint:import('../properties/visual.ts').Paint){
+  function applyDocumentPaint(paint:ResolvedPaint){
     setDOMTextPaint(host.style,paint);
     host.style.fontSize=`${fontSize*fontSizeScale(paint)}px`;
     host.style.setProperty('--document-text-color',host.style.color);
     host.style.setProperty('--document-text-shadow',host.style.textShadow);
     host.style.setProperty('--visual-text-bold-stroke',`${emboldenStrokeEm(paint.embolden)}em currentColor`);
     const palette=paint.palette&&(paint.palette.distribution==='pixels'||paint.palette.colors.length>1)?paint.palette:undefined;
-    const changed=palettePaint.render(paint);editor?.dispatch({effects:[setDocumentPalette.of(palette),setDocumentInkTypography.of(JSON.stringify([paint.font,paint.fontSize,paint.embolden,fontSize])),...(changed?[showDocumentPalette.of(palettePaint.enabled)]:[])]});
+    const changed=palettePaint.render(paint);
+    const paletteKey=JSON.stringify(palette)??'',typography=JSON.stringify([paint.font,paint.fontSize,paint.embolden,fontSize]);
+    const effects=[];
+    if(paletteKey!==laidOutPalette){laidOutPalette=paletteKey;effects.push(setDocumentPalette.of(palette));}
+    if(typography!==laidOutTypography){laidOutTypography=typography;effects.push(setDocumentInkTypography.of(typography));editor?.requestMeasure();}
+    if(changed)effects.push(showDocumentPalette.of(palettePaint.enabled));
+    if(effects.length)editor?.dispatch({effects});
   }
   function revealSearchMatch(value:string){
     if(!editor)return;

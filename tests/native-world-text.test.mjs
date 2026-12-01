@@ -35,6 +35,12 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  const frameUniform=shader.uniforms.imagePixelFrame;
  updateTextureTextPalette(material,{...palette,ink:'color'});assert.equal(shader.uniforms.textPaletteInk.value,1);
  assert.equal(shader.uniforms.imagePixelFrame,frameUniform);
+ updateTextureTextPalette(material,{...palette,ink:'color'},true);
+ assert.equal(shader.uniforms.textFixedGlow.value,true);
+ assert.equal(shader.uniforms.imagePixelFrame,frameUniform);
+ assert.match(shader.fragmentShader,/if\(!textFixedGlow\)glow=linearColour\(hue\)/);
+ updateTextureTextPalette(material,{...palette,ink:'color'});
+ assert.equal(shader.uniforms.textFixedGlow.value,false);
  let draws=0;
  const renderer={autoClear:true,setRenderTarget(){},clearDepth(){},getDrawingBufferSize:size=>size.set(1280,720),render(){
   draws++;assert.deepEqual(shader.uniforms.wallpaperViewport.value.toArray(),[1280,720]);

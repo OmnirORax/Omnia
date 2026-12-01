@@ -173,8 +173,8 @@ const view = (() => {
   } catch { status.textContent = 'The 3D renderer could not start. WebGL is required; your saved world is preserved.'; return undefined; }
 })();
 
-function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint){
- showAppearancePreview(view?.previewPaint(target,origins,patch)??store.world);
+function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint,mode:'manual'|'automatic'='manual'){
+ showAppearancePreview(view?.previewPaint(target,origins,patch,mode)??store.world);
 }
 function showAppearancePreview(candidate:World){
  updateUIAppearance(candidate.appearance);for(const document of documents.values())document?.previewAppearance(candidate);
@@ -593,7 +593,7 @@ let sceneView: ReturnType<typeof scenePanel> | undefined;
 function openScene(tab:SceneTab='image',restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openScene(tab,restore));return;}
   renderClose(); if (!view) return; sceneView?.close();
-  sceneView = scenePanel({motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],settings?autoImageColors.preview(store.world,origin,settings):undefined),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => view.session.update(candidate, selectedOrigins()[0]), session: view.session, feedback },tab);
+  sceneView = scenePanel({motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => view.session.update(candidate, selectedOrigins()[0]), session: view.session, feedback },tab);
   viewHistory.adopt('scene',{kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
 }
 const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string}>();

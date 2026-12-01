@@ -11,6 +11,33 @@ import {createIdleTextWork} from '../text/idleTextWork.ts';
 type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
+const previewListeners=new Set<()=>void>();
+const displayedBitmaps=new Map<HTMLElement,readonly string[]>(),bitmapHolds=new Map<string,number>(),retiredBitmaps=new Set<string>();
+const settlingBitmaps=new WeakSet<HTMLElement>();
+let sliderPreviews=0;
+const livePreview=()=>sliderPreviews>0;
+export function beginWallpaperSliderPreview(){
+ if(sliderPreviews++===0)for(const listener of previewListeners)listener();
+ let open=true;
+ return ()=>{
+  if(!open)return;
+  open=false;
+  if(--sliderPreviews===0)for(const listener of previewListeners)listener();
+ };
+}
+function retireBitmap(url:string){
+ if(bitmapHolds.has(url))retiredBitmaps.add(url);else URL.revokeObjectURL(url);
+}
+function displayBitmaps(host:HTMLElement,url?:string,base?:string){
+ const before=displayedBitmaps.get(host)??[],next=[...new Set([url,base].filter((value):value is string=>!!value))];
+ for(const keep of next)if(!before.includes(keep))bitmapHolds.set(keep,(bitmapHolds.get(keep)??0)+1);
+ for(const old of before)if(!next.includes(old)){
+  const count=bitmapHolds.get(old)!;
+  if(count>1)bitmapHolds.set(old,count-1);
+  else{bitmapHolds.delete(old);if(retiredBitmaps.delete(old))URL.revokeObjectURL(old);}
+ }
+ if(next.length)displayedBitmaps.set(host,next);else displayedBitmaps.delete(host);
+}
 function syncTextCenter(){
  const active=[...frames.values()];
  visibleTextCenter.setEnabled(active.some(frame=>frame.centered),active.some(frame=>!!frame.copies?.carrier));
@@ -34,7 +61,7 @@ function retainWallpaperFrame(palette:TextPalette){
  return {key:owned.key,texture:owned.texture,centered:owned.centered,layered:owned.layered,release(){
   if(--owned.uses)return;
   frames.delete(owned.key);owned.ink.release();owned.target?.dispose();
-  if(owned.url)URL.revokeObjectURL(owned.url);
+  if(owned.url)retireBitmap(owned.url);
   if(owned.centered)syncTextCenter();
   for(const listener of listeners)listener();
  }};
@@ -48,6 +75,8 @@ export function acquireTextWallpaper(palette:TextPalette){
  return {...motif,baseKey:base?.key,baseTexture:base?.texture,release(){motif.release();base?.release();}};
 }
 function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:string){
+ if(!url)settlingBitmaps.delete(host);
+ displayBitmaps(host,url,base);
  if(url)host.style.setProperty('--document-image-frame',`url(${JSON.stringify(url)})`);
  else host.style.removeProperty('--document-image-frame');
  if(base)host.style.setProperty('--document-image-base',`url(${JSON.stringify(base)})`);
@@ -58,6 +87,9 @@ function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:stri
 }
 function syncDocumentFrame(host:HTMLElement,ink?:ReturnType<typeof acquireTextWallpaper>){
  const motif=ink&&frames.get(ink.key)?.url,base=ink?.baseKey&&frames.get(ink.baseKey)?.url;
+ if(ink&&livePreview())settlingBitmaps.add(host);
+ if(ink&&settlingBitmaps.has(host)&&displayedBitmaps.has(host)&&(!motif||ink.baseKey&&!base))return;
+ if(!livePreview())settlingBitmaps.delete(host);
  if(ink?.baseKey&&(!motif||!base))setDocumentFrame(host,base);
  else setDocumentFrame(host,motif,ink?.centered,base);
 }
@@ -71,6 +103,7 @@ export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette){
 }
 
 const STATIC_PIXELS=2_073_600;
+const SLIDER_PREVIEW_PIXELS=320_000;
 /** BMP stores the GPU's bottom-up BGRA bytes without an image encoder. */
 function wallpaperBitmap(width:number,height:number,bytes:Uint8Array<ArrayBuffer>,alpha:boolean){
  const dibSize=alpha?108:40,offset=14+dibSize;
@@ -107,22 +140,34 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   for(const host of consumers.keys())setDocumentFrame(host);
   for(const frame of frames.values()){
    frame.texture.value=null;frame.target?.dispose();frame.target=undefined;
-   if(frame.url)URL.revokeObjectURL(frame.url);frame.url=undefined;
+   if(frame.url)retireBitmap(frame.url);frame.url=undefined;
   }
   document.documentElement.style.removeProperty('--scene-text-frame-size');
  };
  const captureWork=createIdleTextWork(()=>void capture());
- const schedule=()=>{if(!running&&pending&&available())captureWork.request();};
+ let previewTimer:ReturnType<typeof setTimeout>|undefined;
+ const schedule=()=>{
+  if(running||!pending||!available())return;
+  if(livePreview()){
+   captureWork.cancel();
+   previewTimer??=setTimeout(()=>{previewTimer=undefined;void capture();},0);
+  }else captureWork.request();
+ };
  const invalidate=()=>{revision++;pending=true;schedule();};
  const refresh=()=>{sourceRevision++;invalidate();};
  const demand=()=>{
   const documents=new Set<string>();
   for(const ink of consumers.values()){documents.add(ink.key);if(ink.baseKey)documents.add(ink.baseKey);}
-  for(const [key,frame] of frames)if(!documents.has(key)){if(frame.url)URL.revokeObjectURL(frame.url);frame.url=undefined;}
+  for(const [key,frame] of frames)if(!documents.has(key)){if(frame.url)retireBitmap(frame.url);frame.url=undefined;}
   if(!frames.size)document.documentElement.style.removeProperty('--scene-text-frame-size');
   invalidate();
  };
  listeners.add(demand);
+ const previewChanged=()=>{
+  if(livePreview())schedule();
+  else{clearTimeout(previewTimer);previewTimer=undefined;invalidate();}
+ };
+ previewListeners.add(previewChanged);
  const fitAspect=()=>{
   const {left,top,right,bottom}=visibleTextCenter.bounds;
   const aspect=(right-left)*width/(Math.max(1,(bottom-top)*height)*uniforms.imageAspect.value);
@@ -139,8 +184,8 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   const captured=revision;running=true;pending=false;
   const requested=[...frames.values()];
   const aspect=fitAspect();
-  const scale=Math.min(1,Math.sqrt(STATIC_PIXELS/(width*height*requested.length)));
-  const w=Math.max(1,Math.floor(width*scale)),h=Math.max(1,Math.floor(height*scale));
+  const preview=livePreview();
+  const scale=Math.min(1,Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height*requested.length)));
   let nextUrl:string|undefined;
   try{
    if(!quad){
@@ -222,6 +267,8 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    }
    for(const frame of requested){
     if(captured!==revision||!available())return;
+    const w=preview&&frame.target?frame.target.width:Math.max(1,Math.floor(width*scale));
+    const h=preview&&frame.target?frame.target.height:Math.max(1,Math.floor(height*scale));
     const carrierMask=frame.copies?.carrier?visibleTextCenter.carrierMask:undefined,fit=frame.fit?aspect:undefined;
     const geometryChanged=frame.carrierMask!==carrierMask||frame.fitAspect!==fit;
     const rebuild=geometryChanged||frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h;
@@ -281,7 +328,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      document.documentElement.style.setProperty('--scene-text-frame-size',`${width}px ${height}px`);
      const previous=frame.url;frame.url=nextUrl;nextUrl=undefined;
      for(const [host,ink] of hosts)syncDocumentFrame(host,ink);
-     if(previous)URL.revokeObjectURL(previous);
+     if(previous)retireBitmap(previous);
     }
     frame.texture.value=frame.target!.texture;
    }
@@ -293,6 +340,6 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   refresh,
   reset(image?:string){sourceImage=image;clear();refresh();},
   resize(w:number,h:number){if(w!==width||h!==height){width=w;height=h;clear();refresh();}},
-  dispose(){closed=true;listeners.delete(demand);stopCenter();stopCarrier();captureWork.dispose();clear();quad?.dispose();material?.dispose();motifRegion.value?.dispose();},
+  dispose(){closed=true;listeners.delete(demand);previewListeners.delete(previewChanged);clearTimeout(previewTimer);stopCenter();stopCarrier();captureWork.dispose();clear();quad?.dispose();material?.dispose();motifRegion.value?.dispose();},
  };
 }

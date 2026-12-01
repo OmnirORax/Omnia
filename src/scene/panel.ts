@@ -1,4 +1,4 @@
-import {useDocumentWallpaper} from './documentWallpaper.ts';
+import {beginWallpaperSliderPreview,useDocumentWallpaper} from './documentWallpaper.ts';
 import {focusPaletteCSS,isImageField,FOCUS_DISTRIBUTIONS} from '../properties/focusPalette.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {readPaint,writePaint} from '../core/appearance.ts';
@@ -7,6 +7,7 @@ import {cropColorSettings,type MotifCandidate} from './colorCombo.ts';
 import {focusTheme,setThemeFocus,setMotifMembership} from './themeControls.ts';
 import {palettePaleAmount,paletteFillOpacity,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,PIXEL_BRIGHTNESS_MAX,type PaletteSettings} from '../properties/textPalette.ts';
 import {TEXT_GLOW_MAX} from '../properties/textGlow.ts';
+import type {Paint} from '../properties/visual.ts';
 import {configureAutoColors,autoColorKey,autoColorImage} from './autoColors.ts';
 import {openMotifCropPicker,type MotifPickerMode} from './motifCropPicker.ts';
 import {MOTIF_COPY_MODES,MOTIF_EXTENTS,MOTIF_GROUPINGS,MOTIF_TUNING,type MotifTuning} from '../properties/pixelMotifs.ts';
@@ -19,6 +20,8 @@ import { audioControls } from './audioControls.ts';
 import { normalizeSceneVfx } from './vfx.ts';
 import { panel } from '../ui/panel.ts';
 import { field } from '../ui/fields.ts';
+import {bindColorSession} from '../ui/colorSession.ts';
+import {color,glowColor} from '../properties/visual.ts';
 import { liveForm } from '../ui/liveForm.ts';
 import { property, type Property, type Value } from '../properties/pool.ts';
 import vfxFunction from './vfx.function.ts';
@@ -33,7 +36,7 @@ import { resolveScenePrompt } from './contracts.ts';
 import { locate, sameOrigin, type Origin, type World } from '../core/model.ts';
 import type { createSceneSession } from './session.ts';
 
-type Host = { motifs?:(origin?:Origin,settings?:PaletteSettings)=>readonly MotifCandidate[];subscribeMotifs?:(listener:()=>void)=>()=>void; previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>void; account?:()=>void; subscribe:(listener:()=>void)=>()=>void; read: () => World; selected: () => readonly Origin[]; change: (edit: (world: World) => void, group?: string) => void; preview: (world: World) => void; session: ReturnType<typeof createSceneSession>; feedback: (text: string) => void };
+type Host = { motifs?:(origin?:Origin,settings?:PaletteSettings)=>readonly MotifCandidate[];subscribeMotifs?:(listener:()=>void)=>()=>void; previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined; previewText?:(origin:Origin|undefined,patch?:Paint)=>void; account?:()=>void; subscribe:(listener:()=>void)=>()=>void; read: () => World; selected: () => readonly Origin[]; change: (edit: (world: World) => void, group?: string) => void; preview: (world: World) => void; session: ReturnType<typeof createSceneSession>; feedback: (text: string) => void };
 export const SCENE_TABS=[['image','Image'],['waves','Waves'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Prompt']]as const;
 export type SceneTab=typeof SCENE_TABS[number][0];
 export function scenePanel(host: Host,initialTab:SceneTab='image') {
@@ -86,6 +89,23 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const paletteControls:(HTMLSelectElement|HTMLInputElement|HTMLButtonElement)[]=[],numberSync:(()=>void)[]=[];
     const current=()=>host.read().appearance?.imageColors?.[autoColorKey(target)]?.palette??{};
     const textPaint=()=>readPaint(host.read(),target?'nodeText':'text',target);
+    const appearance=document.createElement('fieldset');
+    const legend=document.createElement('legend');legend.textContent='Text appearance';appearance.append(legend);
+    appearance.className='scene-text-appearance';body.insertBefore(appearance,autoRow);
+    const textOrigin=target;
+    const writeText=(patch:Paint)=>host.change(world=>writePaint(world,textOrigin?'nodeText':'text',textOrigin?[textOrigin]:[],patch));
+    for(const [key,definition] of [['color',{...color,label:'Text color'}],['glowColor',glowColor]] as const){
+      const read=()=>textPaint()[key]!;
+      const {row,input}=field(definition,read());appearance.append(row);
+      if(!(input instanceof HTMLInputElement))continue;
+      const session=bindColorSession(input,{
+        read,preview:value=>host.previewText?.(textOrigin,{[key]:value}),
+        cancel:()=>host.previewText?.(textOrigin),
+        commit:value=>attempt(()=>{try{writeText({[key]:value});}finally{host.previewText?.(textOrigin);}}),
+      });
+      subscriptions.push(()=>session.cancel());
+      numberSync.push(()=>{if(!session.editing)input.value=read();});
+    }
     const resolved=()=>textPaint().palette;
     const manual=(delta:PaletteSettings)=>focusTheme(current(),delta);
     function edit(delta:PaletteSettings){host.change(world=>setThemeFocus(world,target,delta));syncTheme();}
@@ -107,17 +127,43 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       subscriptions.push(bindOperationValueControl(input,{label,min,get max(){return max();},integer:step===1,step,read,preview:n=>host.previewTheme?.(target,n===undefined?undefined:manual(write(n))),commit:n=>edit(write(n)),feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
       numberSync.push(()=>{input.value=String(read());input.setAttribute('aria-valuemax',String(max()));});return row;
     }
-    function slider(label:string,min:number,max:number|(()=>number),read:()=>number,commit:(n:number)=>void,format=(n:number)=>String(n)){
+    let previewPalette:Paint['palette'];
+    function showThemePreview(delta?:PaletteSettings){
+      previewPalette=host.previewTheme?.(target,delta?manual(delta):undefined)?.palette;
+      if(live&&version===imageVersion)renderStrip();
+    }
+    function slider(label:string,min:number,max:number|(()=>number),read:()=>number,commit:(n:number)=>void,options:{
+      format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;
+    }={}){
+      const {format=(n:number)=>String(n),preview,bitmap,parent=body}=options;
       const row=document.createElement('label'),input=document.createElement('input'),value=document.createElement('output');
       row.className='scene-slider';input.type='range';input.min=String(min);
-      input.setAttribute('aria-label',label);row.append(label,input,value);body.append(row);paletteControls.push(input);
+      input.setAttribute('aria-label',label);row.append(label,input,value);parent.append(row);
+      if(parent===body)paletteControls.push(input);
       const display=(n:number)=>{value.value=format(n);input.setAttribute('aria-valuetext',value.value);};
-      input.oninput=()=>display(input.valueAsNumber);
-      input.onchange=()=>attempt(()=>{const n=input.valueAsNumber;if(n!==read())commit(n);});
-      numberSync.push(()=>{const n=read();input.max=String(typeof max==='number'?max:max());input.value=String(n);display(n);});
+      let active=false,pending=0,lastSent=-Infinity,timer:ReturnType<typeof setTimeout>|undefined,releaseBitmap:(()=>void)|undefined;
+      const sync=()=>{if(!active){const n=read();input.max=String(typeof max==='number'?max:max());input.value=String(n);display(n);}};
+      const finish=()=>{
+        if(!active)return;
+        active=false;clearTimeout(timer);timer=undefined;lastSent=-Infinity;
+        releaseBitmap?.();releaseBitmap=undefined;preview?.();
+      };
+      const cancel=()=>{finish();sync();};
+      function show(){timer=undefined;if(active){lastSent=performance.now();preview?.(pending);}}
+      input.oninput=()=>{
+        pending=input.valueAsNumber;display(pending);
+        if(!preview)return;
+        if(!active){active=true;if(bitmap&&current().distribution==='pixels')releaseBitmap=beginWallpaperSliderPreview();}
+        const delay=110-(performance.now()-lastSent);
+        if(timer===undefined){if(delay<=0)show();else timer=setTimeout(show,delay);}
+      };
+      input.onchange=()=>attempt(()=>{const n=input.valueAsNumber;try{finish();if(n!==read())commit(n);}finally{sync();}});
+      input.onpointercancel=input.onblur=cancel;
+      input.onpointerup=()=>setTimeout(cancel,0);
+      subscriptions.push(finish);numberSync.push(sync);
       return row;
     }
-    select('ink','Text color',[PALETTE_INKS[1],PALETTE_INKS[0]]);
+    select('ink','Ink mode',[PALETTE_INKS[1],PALETTE_INKS[0]]);
     const pale=numeric('Pale %',()=>Math.round(palettePaleAmount(current())*100),0,()=>99,n=>({paleAmount:n/100}));
     numberSync.push(()=>{pale.hidden=(current().ink??'color')!=='pale';});
     const absoluteSaturation=()=>{
@@ -127,19 +173,23 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const saturationMode=selectRow('Saturation mode',[['gain','Gain'],['absolute','Absolute']],
       ()=>absoluteSaturation()===undefined?'gain':'absolute',
       id=>edit({absolutePixelSaturation:id==='absolute'?1:undefined}));
+    const saturationDelta=(n:number)=>absoluteSaturation()===undefined?{saturation:n/100}:{absolutePixelSaturation:n/100};
     slider('Saturation',0,()=>absoluteSaturation()===undefined?PALETTE_SATURATION_MAX*100:100,
-      ()=>Math.round((absoluteSaturation()??current().saturation??1)*100),
-      n=>edit(absoluteSaturation()===undefined?{saturation:n/100}:{absolutePixelSaturation:n/100}),
-      n=>absoluteSaturation()===undefined?`${(n/100).toFixed(2)}×`:`${n}%`);
+      ()=>Math.round((absoluteSaturation()??current().saturation??1)*100),n=>edit(saturationDelta(n)),{
+        format:n=>absoluteSaturation()===undefined?`${(n/100).toFixed(2)}×`:`${n}%`,
+        preview:n=>showThemePreview(n===undefined?undefined:saturationDelta(n)),bitmap:true,
+      });
+    const brightnessDelta=(n:number)=>({pixelBrightness:n*PIXEL_BRIGHTNESS_MAX/100});
     const brightness=slider('Brightness %',0,100,
-      ()=>Math.round((current().pixelBrightness??1)*100/PIXEL_BRIGHTNESS_MAX),n=>edit({pixelBrightness:n*PIXEL_BRIGHTNESS_MAX/100}));
-    const glow=slider('Glow intensity %',0,100,
-      ()=>Math.round((textPaint().glow??0)*100/TEXT_GLOW_MAX),n=>{
-        host.change(world=>writePaint(world,target?'nodeText':'text',target?[target]:[],{glow:n*TEXT_GLOW_MAX/100}));
-        syncTheme();
+      ()=>Math.round((current().pixelBrightness??1)*100/PIXEL_BRIGHTNESS_MAX),n=>edit(brightnessDelta(n)),{
+        preview:n=>showThemePreview(n===undefined?undefined:brightnessDelta(n)),bitmap:true,
+      });
+    slider('Glow intensity %',0,100,
+      ()=>Math.round((textPaint().glow??0)*100/TEXT_GLOW_MAX),n=>writeText({glow:n*TEXT_GLOW_MAX/100}),{
+        parent:appearance,preview:n=>host.previewText?.(textOrigin,n===undefined?undefined:{glow:n*TEXT_GLOW_MAX/100}),
       });
     numberSync.push(()=>{
-      saturationMode.hidden=brightness.hidden=glow.hidden=current().distribution!=='pixels';
+      saturationMode.hidden=brightness.hidden=current().distribution!=='pixels';
     });
     numeric('Text fill %',()=>Math.round(paletteFillOpacity(current())*100),0,()=>100,n=>({fillOpacity:n/100}));
     const inverse=(label:string,key:'inverseDistribution'|'inverseOccupation',row?:HTMLElement)=>{const input=button('Inverse',()=>edit({[key]:!current()[key]}),row);input.className='theme-inverse';input.setAttribute('aria-label',`Inverse ${label}`);paletteControls.push(input);numberSync.push(()=>input.setAttribute('aria-pressed',String(!!current()[key])));};
@@ -148,7 +198,9 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const direction=select('distributionAxis','Distribution direction',PALETTE_DISTRIBUTION_AXES);
     const progression=select('progression','Progression',PALETTE_PROGRESSIONS);numberSync.push(()=>{direction.hidden=progression.hidden=isImageField(resolved());});
     const debug=button('Show pattern',()=>edit({debugPattern:!current().debugPattern}));paletteControls.push(debug);numberSync.push(()=>{debug.setAttribute('aria-pressed',String(!!current().debugPattern));});
-    const strip=document.createElement('div');strip.className='theme-pattern-preview';strip.dataset.uiPaintOwner='geometry';body.append(strip);numberSync.push(()=>{const p=resolved();strip.hidden=!current().debugPattern||!p;const pixels=!strip.hidden&&p?.distribution==='pixels';useDocumentWallpaper(strip,pixels?p:undefined);if(!strip.hidden&&p){strip.style.backgroundImage=pixels?'var(--document-image-frame)':focusPaletteCSS(p,true);strip.style.height=pixels||isImageField(p)?'96px':'18px';}});
+    const strip=document.createElement('div');strip.className='theme-pattern-preview';strip.dataset.uiPaintOwner='geometry';body.append(strip);
+    function renderStrip(){const p=previewPalette??resolved();strip.hidden=!current().debugPattern||!p;const pixels=!strip.hidden&&p?.distribution==='pixels';useDocumentWallpaper(strip,pixels?p:undefined);if(!strip.hidden&&p){strip.style.backgroundImage=pixels?'var(--document-image-frame)':focusPaletteCSS(p,true);strip.style.height=pixels||isImageField(p)?'96px':'18px';}}
+    numberSync.push(renderStrip);
     subscriptions.push(()=>useDocumentWallpaper(strip));
     const motifRow=document.createElement('div');body.append(motifRow);
     const repeat=button('Repeat motifs',()=>edit({repeatMotifs:!current().repeatMotifs,centerImagePixels:undefined,motifFit:undefined}),motifRow);
@@ -186,7 +238,10 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const tuningValue=(key:keyof MotifTuning)=>current().motifTuning?.[key]??MOTIF_TUNING[key].initial;
     function motifSlider(key:Exclude<keyof MotifTuning,'limit'>){
       const {label,min,max}=MOTIF_TUNING[key];
-      return slider(label,min,max,()=>tuningValue(key),n=>edit(tune(key,n)),n=>key==='uniform'&&!n?'Auto':String(n));
+      return slider(label,min,max,()=>tuningValue(key),n=>edit(tune(key,n)),{
+        format:n=>key==='uniform'&&!n?'Auto':String(n),
+        preview:n=>showThemePreview(n===undefined?undefined:tune(key,n)),bitmap:true,
+      });
     }
     const copySliders=[motifSlider('spacing'),motifSlider('detail'),numeric(MOTIF_TUNING.limit.label,()=>tuningValue('limit'),0,()=>MOTIF_TUNING.limit.max,n=>tune('limit',n))];
     const uniform=motifSlider('uniform'),pitch=motifSlider('pitch');
@@ -207,7 +262,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     function syncTheme(){auto.checked=!!host.read().appearance?.imageColors?.[autoColorKey(target)]?.enabled;for(const input of paletteControls)input.disabled=!auto.checked;for(const sync of numberSync)sync();swatches.render(host.motifs?.(target)??[],!auto.checked);}
     button('Restore auto colors',()=>{host.change(world=>configureAutoColors(world,target,true,true,{motifOverrides:undefined}));syncTheme();});
     if(host.subscribeMotifs)subscriptions.push(host.subscribeMotifs(syncTheme));
-    syncTheme();let lastTheme='';subscriptions.push(host.subscribe(()=>{const world=host.read(),key=autoColorKey(target),paint=textPaint(),next=JSON.stringify([world.appearance?.imageColors?.[key],paint.palette,paint.glow,autoColorImage(world,key)]);if(next!==lastTheme){lastTheme=next;syncTheme();}}));
+    syncTheme();let lastTheme='';subscriptions.push(host.subscribe(()=>{const world=host.read(),key=autoColorKey(target),paint=textPaint(),next=JSON.stringify([world.appearance?.imageColors?.[key],paint.palette,paint.color,paint.glowColor,paint.glow,autoColorImage(world,key)]);if(next!==lastTheme){lastTheme=next;syncTheme();}}));
     button('Clear background', () => assign(null));
     if (target) button('Use default background', () => host.change(world => { const node = locate(world, target!); if (node) delete node.scene; }));
     const list = document.createElement('div'); body.append(list);

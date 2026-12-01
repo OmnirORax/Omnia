@@ -37,12 +37,20 @@ export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)
     const origin=key==='default'?undefined:JSON.parse(key) as Origin;if(origin&&!locate(current,origin))return;
     const channels=[['text','color','text'],['text','glowColor','textGlow'],['nodeDefaults','color','node'],['nodeDefaults','glowColor','nodeGlow']] as const;
     const edits=channels.filter(([, ,channel])=>!active.manual.includes(channel)).map(([target,field,channel])=>({target:origin?(target==='text'?'nodeText':'nodes'):target,field,value:combo[channel]} as const));
-    const palette=active.manual.some(c=>c==='text'||c==='textGlow')?undefined:comboPalette(combo,settings),textTarget=origin?'nodeText' as const:'text' as const;
+    const palette=active.manual.includes('text')?undefined:comboPalette(combo,settings),textTarget=origin?'nodeText' as const:'text' as const;
     if(JSON.stringify(readPaint(current,textTarget,origin).palette)===JSON.stringify(palette)&&!edits.some(edit=>readPaint(current,edit.target,origin)[edit.field]!==edit.value))return;
     host.change(next=>{for(const edit of edits)writePaint(next,edit.target,origin?[origin]:[],{[edit.field]:edit.value},'automatic');writePaint(next,textTarget,origin?[origin]:[],{palette},'automatic');});
    }catch(error){if(image&&!cache.get(image)?.resolved)cache.delete(image);if(!closed&&wanted.get(key)===stamp){wanted.delete(key);host.error(error);}}});
   }
  }
  const sampled=(world:World,origin:Origin|undefined,settings:PaletteSettings)=>{const image=autoColorImage(world,autoColorKey(origin));return image?cache.get(image)?.resolved:settings.included?.length?includedSample(settings.included):undefined;};
- return {subscribe(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};},motifs(world:World,origin?:Origin,override?:PaletteSettings){const settings=autoPaletteSettings(override??world.appearance?.imageColors?.[autoColorKey(origin)]?.palette),sample=sampled(world,origin,settings);return sample?motifCandidates(sample.source,settings):[];},preview(world:World,origin:Origin|undefined,settings:PaletteSettings){if(closed||world.appearance?.imageColors?.[autoColorKey(origin)]?.manual.some(c=>c==='text'||c==='textGlow'))return;const sample=sampled(world,origin,settings);if(!sample)return;settings=autoPaletteSettings(settings);const combo=matchedImageColors(sample,settings,autoColorImage(world,autoColorKey(origin))??undefined);return {color:combo.text,glowColor:combo.textGlow,palette:comboPalette(combo,settings)};},update,settle:()=>queue,dispose(){closed=true;wanted.clear();cache.clear();listeners.clear();}};
+ function preview(world:World,origin:Origin|undefined,settings:PaletteSettings){
+  const manual=world.appearance?.imageColors?.[autoColorKey(origin)]?.manual;
+  if(closed||manual?.includes('text'))return;
+  const sample=sampled(world,origin,settings);if(!sample)return;
+  settings=autoPaletteSettings(settings);
+  const combo=matchedImageColors(sample,settings,autoColorImage(world,autoColorKey(origin))??undefined);
+  return {color:combo.text,...(manual?.includes('textGlow')?{}:{glowColor:combo.textGlow}),palette:comboPalette(combo,settings)};
+ }
+ return {subscribe(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};},motifs(world:World,origin?:Origin,override?:PaletteSettings){const settings=autoPaletteSettings(override??world.appearance?.imageColors?.[autoColorKey(origin)]?.palette),sample=sampled(world,origin,settings);return sample?motifCandidates(sample.source,settings):[];},preview,update,settle:()=>queue,dispose(){closed=true;wanted.clear();cache.clear();listeners.clear();}};
 }

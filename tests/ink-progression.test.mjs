@@ -60,6 +60,12 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
     assert.equal(Number(fill.children[0].attrs.intercept),paleAmount);
    }else assert.equal(fill,undefined);
   }
+  sink.render({palette:{...pixelPalette,paleAmount:.75},glow:1,glowColor:'#00ffaa',fixedGlow:true});
+  const manualGlow=frameFilter().children;
+  assert.equal(manualGlow.find(node=>node.attrs.result==='fixedGlow').attrs['flood-color'],'#00ffaa');
+  assert.equal(manualGlow.find(node=>node.attrs.result==='glowColor').attrs.in2,'SourceAlpha');
+  assert.equal(manualGlow.find(node=>node.attrs.result==='blur0').attrs.in,'glowColor');
+  assert.equal(manualGlow.find(node=>node.attrs.result==='paleFill').attrs.in,'SourceGraphic');
   sink.render({color:'#ff0000',palette:{...pixelPalette,fillOpacity:0}});
   assert.equal(frameFilter().children.find(node=>node.attrs.result==='outlineColor').attrs.in,'edgeInk');
   sink.dispose();

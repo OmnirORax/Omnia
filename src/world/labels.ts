@@ -6,7 +6,7 @@ import {packedTextureGlow,packGlowCoverage,updateTextureGlowColor,updateTextureT
 import {imageHull} from './contentEnvelope.ts';
 import * as THREE from 'three';
 import {labelLines,labelSize} from '../composer/runtime/graph/labels.ts';
-import {fontFamily,fontSizeScale, TEXT_DEFAULTS,type Paint} from '../properties/visual.ts';
+import {fontFamily,fontSizeScale, TEXT_DEFAULTS,type Paint,type ResolvedPaint} from '../properties/visual.ts';
 import {isImportedFont} from '../properties/importedFont.ts';
 type FontId=string;
 const canvasFont=(id:FontId)=>`${id==='electric'||isImportedFont(id)?400:500} 36px ${fontFamily(id)}`;
@@ -127,11 +127,11 @@ export function textSprite(value: string, color: string, selected = false, node 
 }
 /** Only typography changes text geometry. Color/opacity/glow reuse the label. */
 export const labelGeometryKey=(paint:Paint={},revision=0)=>JSON.stringify([paint.font??TEXT_DEFAULTS.font,revision]);
-export function updateLabelPaint(mesh:ReturnType<typeof textSprite>,paint:Paint={}){
+export function updateLabelPaint(mesh:ReturnType<typeof textSprite>,paint:ResolvedPaint={}){
  const style={...TEXT_DEFAULTS,...paint};
  const nextScale=fontSizeScale(style),oldScale=mesh.userData.labelFontScale??1;if(nextScale!==oldScale){mesh.scale.multiplyScalar(nextScale/oldScale);mesh.userData.labelFontScale=nextScale;}
  const rendered=setTextPaint({setColor:color=>{mesh.material.color.set(color);mesh.userData.textColor=color;},setGlow:(color,strength,spread)=>{const ink=mesh.userData.textColor as string;mesh.userData.setTextStyle(ink,ink,strength,spread);updateTextureGlowColor(mesh.material,color);}},paint);
- updateTextureTextPalette(mesh.material,paint.palette);
+ updateTextureTextPalette(mesh.material,paint.palette,paint.fixedGlow);
  mesh.userData.glowColor=style.glowColor===undefined?undefined:rendered.glowColor;
  mesh.material.opacity=1;
  mesh.userData.labelPaint=style;mesh.userData.textColor=rendered.color;

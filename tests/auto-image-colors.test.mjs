@@ -14,6 +14,42 @@ test('turning auto off discards pending analysis and never overwrites colors',as
 test('selected image rules affect their node only and preserve unrelated settings',async()=>{const f=fixture();let origin,other;f.store.change(world=>{origin=addStructure(world,[0,0,0],1).origin;other=addStructure(world,[8,0,0],2).origin;configureAutoColors(world,origin,true);});const before=readPaint(f.store.world,'nodes',other);await f.controller.settle();assert.deepEqual(readPaint(f.store.world,'nodes',other),before);assert.notEqual(readPaint(f.store.world,'nodeText',origin).color,readPaint(f.store.world,'text').color);f.controller.dispose();});
 
 test('manual hover previews do not mark the authored rule as overridden',()=>{const store=createStore({getItem:()=>null,setItem(){}});store.change(world=>configureAutoColors(world,undefined,true));const preview=paintPreview(store.world,'text',[],{color:'#123456'});assert.deepEqual(store.world.appearance.imageColors.default.manual,[]);assert.deepEqual(preview.appearance.imageColors.default.manual,['text']);});
+test('manual glow works with image-pixel fill for global and selected-node paint',async()=>{
+ const {store,controller}=fixture();let origin,other;
+ store.change(world=>{
+  origin=addStructure(world,[0,0,0],1).origin;
+  other=addStructure(world,[8,0,0],2).origin;
+  configureAutoColors(world,undefined,true,false,{distribution:'pixels'});
+ });
+ await controller.settle();
+ const preview=paintPreview(store.world,'text',[],{glowColor:'#123456'});
+ assert.equal(readPaint(preview,'nodeText',origin).palette.distribution,'pixels');
+ assert.equal(readPaint(preview,'nodeText',origin).glowColor,'#123456');
+ assert.equal(readPaint(preview,'nodeText',origin).fixedGlow,true);
+ assert.equal(readPaint(store.world,'nodeText',origin).fixedGlow,undefined);
+ store.change(world=>{
+  writePaint(world,'text',[],{glowColor:'#123456'});
+  writePaint(world,'nodeText',[origin],{glowColor:'#00ffaa'});
+  world.scene.image='new-image';
+ });
+ await controller.settle();
+ const patch=controller.preview(store.world,undefined,{distribution:'pixels',pixelBrightness:.5});
+ const slider=paintPreview(store.world,'text',[],patch,'automatic');
+ assert.equal(readPaint(slider,'nodeText',other).palette.pixelBrightness,.5);
+ for(const [id,glow] of [[origin,'#00ffaa'],[other,'#123456']]){
+  assert.equal(readPaint(slider,'nodeText',id).glowColor,glow);
+  assert.equal(readPaint(slider,'nodeText',id).fixedGlow,true);
+ }
+ store.change(world=>configureAutoColors(world,origin,true,false,{distribution:'pixels'}));
+ await controller.settle();
+ assert.equal(readPaint(store.world,'nodeText',origin).glowColor,'#00ffaa');
+ assert.equal(readPaint(store.world,'nodeText',origin).palette.distribution,'pixels');
+ store.change(world=>configureAutoColors(world,origin,true,true));
+ await controller.settle();
+ assert.equal(readPaint(store.world,'nodeText',origin).fixedGlow,undefined);
+ assert.equal(readPaint(store.world,'nodeText',other).fixedGlow,true);
+ controller.dispose();
+});
 test('a smaller high-contrast accent can lead without majority coverage',()=>{const extra=new Uint8ClampedArray([...pixels,...Array.from({length:50},()=>[255,20,30,255]).flat()]),combo=imageColorCombo(extra);assert.ok(combo.textWeights[0]<.5);assert.equal(combo.node,combo.textGlow);});
 test('bright backgrounds retain source saturation and linked pale ink',()=>{
  const sample=[];for(let i=0;i<900;i++)sample.push(250,250,250,255);for(let i=0;i<50;i++)sample.push(200,150,120,255);for(let i=0;i<50;i++)sample.push(140,120,210,255);
