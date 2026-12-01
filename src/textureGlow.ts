@@ -78,13 +78,13 @@ vec3 paletteGlow(vec2 uv,vec4 coverage){
  * coverage at every zoom, just as document shadows follow their text. */
 export function packedTextureGlow(material:T.MeshBasicMaterial){
  const inkUniforms=initializeTextureInkProgression(material);
- const state={imagePixels:false,imageFrame:undefined as ReturnType<typeof acquireTextWallpaper>|undefined,imagePixelFrame:{get value():T.Texture|null{return state.imageFrame?.texture.value??emptyPattern;}},imagePixelFrameReady:{get value():number{return Number(!!state.imageFrame?.texture.value);}},fillOpacity:{value:1},field:{value:0},fieldSize:{value:new T.Vector2(1,1)},scale:{value:1},debug:{value:0},detail:{value:0},color:{value:material.color.clone()},count:{value:0},stops:{value:emptyPaletteStops},layout:{value:0},spread:{value:1},strength:{value:.25},generated:{value:0},focus:{value:0},axis:{value:0},period:{value:1},pattern:{value:emptyPattern},releasePattern:undefined as (()=>void)|undefined};material.addEventListener('dispose',()=>{state.releasePattern?.();state.releasePattern=undefined;state.imageFrame?.release();state.imageFrame=undefined;});sizes.set(material,state);updateTextureGlowSize(material);declareGlowDetail(material,state.detail);
+ const state={imagePixels:false,imageFrame:undefined as ReturnType<typeof acquireTextWallpaper>|undefined,imagePixelFrame:{get value():T.Texture|null{return state.imageFrame?.texture.value??emptyPattern;}},imagePixelFrameReady:{get value():number{const frame=state.imageFrame;return Number(!!frame?.texture.value&&(!frame.baseTexture||!!frame.baseTexture.value));}},fillOpacity:{value:1},field:{value:0},fieldSize:{value:new T.Vector2(1,1)},scale:{value:1},debug:{value:0},detail:{value:0},color:{value:material.color.clone()},count:{value:0},stops:{value:emptyPaletteStops},layout:{value:0},spread:{value:1},strength:{value:.25},generated:{value:0},focus:{value:0},axis:{value:0},period:{value:1},pattern:{value:emptyPattern},releasePattern:undefined as (()=>void)|undefined};material.addEventListener('dispose',()=>{state.releasePattern?.();state.releasePattern=undefined;state.imageFrame?.release();state.imageFrame=undefined;});sizes.set(material,state);updateTextureGlowSize(material);declareGlowDetail(material,state.detail);
  attachMaterialCoverage(material,target=>{
   const before=target.onBeforeCompile;
   target.onBeforeCompile=(shader,renderer)=>{
    before.call(target,shader,renderer);Object.assign(shader.uniforms,inkUniforms);shader.uniforms.textFillOpacity=state.fillOpacity;shader.uniforms.textPaletteField=state.field;shader.uniforms.textFieldSize=state.fieldSize;shader.uniforms.textFieldScale=state.scale;shader.uniforms.textPatternDebug=state.debug;shader.uniforms.glowInkColor=state.color;shader.uniforms.textPaletteCount=state.count;shader.uniforms.textPaletteStops=state.stops;shader.uniforms.textPaletteLayout=state.layout;shader.uniforms.textPaletteSpread=state.spread;shader.uniforms.textPaletteInk=state.strength;shader.uniforms.textPaletteGenerated=state.generated;shader.uniforms.textPaletteFocus=state.focus;shader.uniforms.textPaletteAxis=state.axis;shader.uniforms.textPalettePeriod=state.period;shader.uniforms.textPixelRatio=textPixelRatio;shader.uniforms.textPalettePattern=state.pattern;
    const imagePixels=target===material&&state.imagePixels;
-   if(imagePixels)Object.assign(shader.uniforms,{wallpaperViewport,wallpaperTextBounds,imagePixelFrame:state.imagePixelFrame,imagePixelFrameReady:state.imagePixelFrameReady,imagePixelCentered:{get value(){return !!state.imageFrame?.centered;}}});
+   if(imagePixels)Object.assign(shader.uniforms,{wallpaperViewport,wallpaperTextBounds,imagePixelFrame:state.imagePixelFrame,imagePixelFrameReady:state.imagePixelFrameReady,imagePixelCentered:{get value(){return !!state.imageFrame?.centered;}},imagePixelBaseFrame:{get value(){return state.imageFrame?.baseTexture?.value??emptyPattern;}}});
    const coverage=target===material?`
     float clean=coverage.r;
     float halo=max(0.0,coverage.g-clean);
@@ -104,14 +104,15 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     ${imagePixels?`vec3 pixelHue=vec3(1.0);
     float pixelCoverage=1.0;
     if(imagePixelFrameReady>.5){
-     vec2 pixelUV=gl_FragCoord.xy/wallpaperViewport;
+     vec2 screenUV=gl_FragCoord.xy/wallpaperViewport;
+     vec2 pixelUV=screenUV;
      if(imagePixelCentered)pixelUV=(pixelUV-wallpaperTextBounds.xy)/wallpaperTextBounds.zw;
      vec4 pixel=texture2D(imagePixelFrame,pixelUV);
      if(imagePixelCentered){
       pixelCoverage=all(greaterThanEqual(pixelUV,vec2(0.0)))&&all(lessThanEqual(pixelUV,vec2(1.0)))?pixel.a:0.0;
       vec3 motifHue=pixel.rgb/max(pixel.a,.00001);
       // The motif alpha selects the ink, while glyph coverage owns visibility.
-      pixelHue=textPatternDebug?motifHue:mix(vec3(1.0),motifHue,pixelCoverage);
+      pixelHue=textPatternDebug?motifHue:mix(texture2D(imagePixelBaseFrame,screenUV).rgb,motifHue,pixelCoverage);
      }else pixelHue=pixel.rgb;
      vec3 hue=pixelHue;
      glow=linearColour(hue);
@@ -124,7 +125,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     diffuseColor.a*=total;
     if(textPatternDebug&&(textPaletteCount>1${imagePixels?'||imagePixelFrameReady>.5':''})){diffuseColor.rgb=${imagePixels?'imagePixelFrameReady>.5?linearColour(pixelHue):':''}paletteLinear(paletteGlow(vMapUv,coverage));diffuseColor.a=max(diffuseColor.a,0.4*opacity)${imagePixels?'*pixelCoverage':''};}
    `:'diffuseColor.a*=coverage.r;';
-   const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+'uniform vec2 wallpaperViewport; uniform vec4 wallpaperTextBounds; uniform bool imagePixelCentered; uniform sampler2D imagePixelFrame; uniform float imagePixelFrameReady;\n':'';
+   const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+'uniform vec2 wallpaperViewport; uniform vec4 wallpaperTextBounds; uniform bool imagePixelCentered; uniform sampler2D imagePixelFrame, imagePixelBaseFrame; uniform float imagePixelFrameReady;\n':'';
    shader.fragmentShader=wallpaperShader+paletteShader+'uniform vec3 glowInkColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
     #ifdef USE_MAP
     // Keep text's fine strokes instead of blending too early into a coarser
@@ -134,6 +135,6 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     ${coverage}
     #endif
    `);
-  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v28.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
+  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v29.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
  });
 }

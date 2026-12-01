@@ -12,8 +12,7 @@ type Frame={key:string;scale:number;inverse:number;centered:boolean;floor:number
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
 function syncTextCenter(){visibleTextCenter.setEnabled([...frames.values()].some(frame=>frame.centered));}
-/** Documents and world labels retain the same static, resolved image per palette. */
-export function acquireTextWallpaper(palette:TextPalette){
+function retainWallpaperFrame(palette:TextPalette){
  const ink=acquireImagePixelInk(palette),scale=palette.scale??1,inverse=Number(!!palette.inverseDistribution);
  const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs;
  const floor=centered?palette.motifTuning?.floor??0:0,extent=centered?palette.motifExtent??'finite':'finite';
@@ -33,18 +32,33 @@ export function acquireTextWallpaper(palette:TextPalette){
   for(const listener of listeners)listener();
  }};
 }
-function setDocumentFrame(host:HTMLElement,url?:string,centered=false){
+/** Centered motifs and ordinary Image Pixels use the same frame cache. */
+export function acquireTextWallpaper(palette:TextPalette){
+ const motif=retainWallpaperFrame(palette);
+ const base=motif.centered&&!palette.debugPattern?retainWallpaperFrame({
+  ...palette,centerImagePixels:false,pixelMotifs:undefined,scale:1,inverseDistribution:false,
+ }):undefined;
+ return {...motif,baseKey:base?.key,baseTexture:base?.texture,release(){motif.release();base?.release();}};
+}
+function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:string){
  if(url)host.style.setProperty('--document-image-frame',`url(${JSON.stringify(url)})`);
  else host.style.removeProperty('--document-image-frame');
+ if(base)host.style.setProperty('--document-image-base',`url(${JSON.stringify(base)})`);
+ else host.style.removeProperty('--document-image-base');
  host.toggleAttribute('data-scene-text-frame',!!url);
  host.toggleAttribute('data-scene-text-centered',!!url&&centered);
 }
+function syncDocumentFrame(host:HTMLElement,ink?:ReturnType<typeof acquireTextWallpaper>){
+ const motif=ink&&frames.get(ink.key)?.url,base=ink?.baseKey&&frames.get(ink.baseKey)?.url;
+ if(ink?.baseKey&&(!motif||!base))setDocumentFrame(host,base);
+ else setDocumentFrame(host,motif,ink?.centered,base);
+}
 export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette){
  const previous=consumers.get(host),next=palette&&acquireTextWallpaper(palette);
- if(previous?.key===next?.key){next?.release();return;}
+ if(previous?.key===next?.key&&previous?.baseKey===next?.baseKey){next?.release();return;}
  if(next)consumers.set(host,next);else consumers.delete(host);
  previous?.release();
- setDocumentFrame(host,next?frames.get(next.key)?.url:undefined,next?.centered);
+ syncDocumentFrame(host,next);
  for(const listener of listeners)listener();
 }
 
@@ -93,7 +107,8 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  const invalidate=()=>{revision++;pending=true;schedule();};
  const refresh=()=>{sourceRevision++;invalidate();};
  const demand=()=>{
-  const documents=new Set([...consumers.values()].map(ink=>ink.key));
+  const documents=new Set<string>();
+  for(const ink of consumers.values()){documents.add(ink.key);if(ink.baseKey)documents.add(ink.baseKey);}
   for(const [key,frame] of frames)if(!documents.has(key)){if(frame.url)URL.revokeObjectURL(frame.url);frame.url=undefined;}
   if(!frames.size)document.documentElement.style.removeProperty('--scene-text-frame-size');
   invalidate();
@@ -217,7 +232,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      try{renderer.setRenderTarget(frame.target);quad.render(renderer);}finally{renderer.setRenderTarget(previous);}
      frame.revision=sourceRevision;
     }
-    const hosts=[...consumers].filter(([,ink])=>ink.key===frame.key).map(([host])=>host);
+    const hosts=[...consumers].filter(([,ink])=>ink.key===frame.key||ink.baseKey===frame.key);
     if(hosts.length&&(rebuild||!frame.url)){
      const bytes=new Uint8Array(w*h*4);
      await renderer.readRenderTargetPixelsAsync(frame.target!,0,0,w,h,bytes);
@@ -227,8 +242,9 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      const image=new Image();image.src=nextUrl;await image.decode();
      if(captured!==revision||!available())return;
      document.documentElement.style.setProperty('--scene-text-frame-size',`${width}px ${height}px`);
-     for(const host of hosts)setDocumentFrame(host,nextUrl,frame.centered);
-     if(frame.url)URL.revokeObjectURL(frame.url);frame.url=nextUrl;nextUrl=undefined;
+     const previous=frame.url;frame.url=nextUrl;nextUrl=undefined;
+     for(const [host,ink] of hosts)syncDocumentFrame(host,ink);
+     if(previous)URL.revokeObjectURL(previous);
     }
     frame.texture.value=frame.target!.texture;
    }

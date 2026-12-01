@@ -161,17 +161,23 @@ test('a picked crop repeats at its source size on the shared frame for its own i
  }finally{half?.release();frame?.release();wallpaper.dispose();uniforms.image.value.dispose();globalThis.document=originalDocument;}
 });
 
-test('centering uses a separate, unfurled frame and moving text reuses its bitmap',{timeout:3000},async()=>{
+test('centered motifs layer over shared screen-aligned image ink and reuse both bitmaps when text moves',{timeout:3000},async()=>{
  const originals={document:globalThis.document,Image:globalThis.Image};
  const styles=new Map(),attributes=new Set(),style={setProperty:(key,value)=>styles.set(key,value),removeProperty:key=>styles.delete(key)};
  const host={style,toggleAttribute(name,value){if(value)attributes.add(name);else attributes.delete(name);}};
  globalThis.document={documentElement:{style}};globalThis.Image=class{async decode(){}};
  const {uniforms}=createWallpaperSampling();uniforms.image.value=new T.Texture();
- const palette={mode:'text',distribution:'pixels',centerImagePixels:true,scale:.5,colors:['#ff0000'],motifExtent:'x',motifTuning:{pitch:40,floor:75},
+ const palette={mode:'text',distribution:'pixels',centerImagePixels:true,scale:.5,inverseDistribution:true,colors:['#ff0000'],motifExtent:'x',motifTuning:{pitch:40,floor:75},
   pixelMotifs:{owners:[0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],size:[1,1],polygon:[[0,0],[.5,0],[0,.5]],patches:[{source:[0,0,.5,.5],x:0,y:0},{source:[0,0,.5,.5],x:.5,y:.5,scale:.25}]}};
- let target=null,painted,draws=0,reads=0;
+ let target=null,painted,draws=0,reads=0,ordinary,motif,baseTarget;
  const renderer={getRenderTarget:()=>target,setRenderTarget(next){target=next;},render({material}){
-  draws++;assert.equal(material.uniforms.imagePixelCentered.value,true);
+  draws++;
+  if(!material.uniforms.imagePixelCentered.value){
+   assert.equal(material.uniforms.imagePixelScale.value,1);
+   assert.equal(material.uniforms.imagePixelInverse.value,0);
+   assert.equal(material.uniforms.motifCount.value,0);
+   baseTarget=target;return;
+  }
   assert.equal(material.uniforms.motifCount.value,2);
   assert.deepEqual(material.uniforms.motifRepeat.value.toArray(),[1,0]);
   assert.equal(material.uniforms.motifPitch.value,.4);
@@ -179,7 +185,7 @@ test('centering uses a separate, unfurled frame and moving text reuses its bitma
   assert.deepEqual(material.uniforms.motifDestinations.value[1].toArray(),[.5,.5,.25]);
   const {data}=material.uniforms.motifRegion.value.image;
   assert.equal(data[0],255);assert.equal(data.at(-1),0);
- },async readRenderTargetPixelsAsync(_target,_x,_y,_w,_h,bytes){reads++;bytes.set([0,0,0,0,255,136,0,255]);}};
+ },async readRenderTargetPixelsAsync(source,_x,_y,_w,_h,bytes){reads++;bytes.set(source===baseTarget?[30,100,180,255]:[0,0,0,0,255,136,0,255]);}};
  const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>painted());
  const key={};
  try{
@@ -187,6 +193,12 @@ test('centering uses a separate, unfurled frame and moving text reuses its bitma
   wallpaper.resize(64,48);useDocumentWallpaper(host,palette);await frame;
   assert.ok(attributes.has('data-scene-text-centered'));
   const bitmap=styles.get('--document-image-frame');
+  const base=styles.get('--document-image-base');
+  const baseView=new DataView(await (await fetch(JSON.parse(base.slice(4,-1)))).arrayBuffer());
+  assert.deepEqual([...new Uint8Array(baseView.buffer,baseView.getUint32(10,true),4)],[180,100,30,255]);
+  motif=acquireTextWallpaper(palette);
+  ordinary=acquireTextWallpaper({mode:'text',distribution:'pixels',colors:palette.colors});
+  assert.equal(motif.baseTexture,ordinary.texture);
   const view=new DataView(await (await fetch(JSON.parse(bitmap.slice(4,-1)))).arrayBuffer());
   assert.equal(view.getUint32(14,true),108);
   assert.equal(view.getUint32(66,true),0xff000000);
@@ -195,6 +207,7 @@ test('centering uses a separate, unfurled frame and moving text reuses its bitma
   await new Promise(resolve=>setTimeout(resolve,25));
   assert.equal(styles.get('--visible-text-left'),'20vw');
   assert.equal(styles.get('--document-image-frame'),bitmap);
-  assert.equal(draws,1);assert.equal(reads,1);
- }finally{visibleTextCenter.updateDocument(key);useDocumentWallpaper(host);wallpaper.dispose();uniforms.image.value.dispose();Object.assign(globalThis,originals);}
+  assert.equal(styles.get('--document-image-base'),base);
+  assert.equal(draws,2);assert.equal(reads,2);
+ }finally{ordinary?.release();motif?.release();visibleTextCenter.updateDocument(key);useDocumentWallpaper(host);wallpaper.dispose();uniforms.image.value.dispose();Object.assign(globalThis,originals);}
 });
