@@ -4,9 +4,9 @@ import type {TextPalette} from './textPalette.ts';
 
 const HUES=360,TONES=256,WIDTH=HUES+TONES;
 const MOTIF_REPLACEMENT_ROW=4,MOTIF_FIELD_ROW=6;
-export type ImagePixelInk={key:string;texture:T.DataTexture;saturation:number;brightness:number;release:()=>void};
+export type ImagePixelInk={key:string;texture:T.DataTexture;saturation:number;absoluteSaturation:number;brightness:number;release:()=>void};
 const inkLookup=(p:TextPalette)=>[p.pixelSources??p.colors,p.colors,!!p.inverseOccupation,p.inverseOccupation?p.weights:undefined,p.pixelMotifs?.owners,p.pixelMotifs?.fill];
-export const imagePixelInkKey=(p:TextPalette)=>JSON.stringify([...inkLookup(p),p.saturation??1,p.pixelBrightness??1]);
+export const imagePixelInkKey=(p:TextPalette)=>JSON.stringify([...inkLookup(p),p.saturation??1,p.absolutePixelSaturation??-1,p.pixelBrightness??1]);
 const textures=new Map<string,{texture:T.DataTexture;uses:number}>();
 
 /** Resolve ink once per palette; retain the source beside it for continuous pixel detail. */
@@ -63,12 +63,13 @@ export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
  }
  entry.uses++;
  const owned=entry;
- return {key,texture:owned.texture,saturation,brightness:p.pixelBrightness??1,release(){if(!--owned.uses){owned.texture.dispose();textures.delete(textureKey);}}};
+ return {key,texture:owned.texture,saturation,absoluteSaturation:p.absolutePixelSaturation??-1,brightness:p.pixelBrightness??1,release(){if(!--owned.uses){owned.texture.dispose();textures.delete(textureKey);}}};
 }
 
 export const imagePixelInkGLSL=`
  uniform sampler2D imagePixelInk;
  uniform float imagePixelSaturation;
+ uniform float imagePixelAbsoluteSaturation;
  uniform float imagePixelBrightness;
  int imagePixelSlot(vec3 rgb){
   float high=max(rgb.r,max(rgb.g,rgb.b)),low=min(rgb.r,min(rgb.g,rgb.b));
@@ -80,7 +81,7 @@ export const imagePixelInkGLSL=`
   }
   return int(slot);
  }
- vec3 resolveImagePixel(vec3 rgb,vec4 mapped,vec4 source){
+ vec3 resolveImagePixel(vec3 rgb,vec4 mapped,vec4 source,bool chromatic){
   float high=max(rgb.r,max(rgb.g,rgb.b)),low=min(rgb.r,min(rgb.g,rgb.b));
   float delta=high-low;
   vec3 ink=mapped.rgb;
@@ -88,24 +89,30 @@ export const imagePixelInkGLSL=`
   float sourceDelta=sourceHigh-sourceLow;
   float inkHigh=max(ink.r,max(ink.g,ink.b)),inkLow=min(ink.r,min(ink.g,ink.b));
   vec3 hue=source.a>.75?(ink.rgb-vec3(inkLow))/max(inkHigh-inkLow,.00001):source.a>.25?(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001):(rgb-vec3(low))/max(delta,.00001);
-  float saturation=inkHigh>inkLow?min(delta/max(high,.00001)*imagePixelSaturation,1.0):0.0;
+  float saturation=0.0;
+  if(inkHigh>inkLow){
+   if(imagePixelAbsoluteSaturation>=0.0){
+    saturation=chromatic?imagePixelAbsoluteSaturation:0.0;
+    if(delta<=.00001&&source.a<=.25)hue=(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001);
+   }else saturation=min(delta/max(high,.00001)*imagePixelSaturation,1.0);
+  }
   return clamp(inkHigh*mix(vec3(1.0),hue,saturation)*imagePixelBrightness,0.0,1.0);
  }
  vec3 mapImagePixel(vec3 rgb){
   rgb=clamp(rgb,0.0,1.0);
   int slot=imagePixelSlot(rgb);
-  return resolveImagePixel(rgb,texelFetch(imagePixelInk,ivec2(slot,0),0),texelFetch(imagePixelInk,ivec2(slot,1),0));
+  return resolveImagePixel(rgb,texelFetch(imagePixelInk,ivec2(slot,0),0),texelFetch(imagePixelInk,ivec2(slot,1),0),slot<${HUES});
  }
  vec4 mapMotifPixel(vec4 original,vec3 corrected,vec2 uv,vec2 gridSize,bool selectedOnly){
   int slot=imagePixelSlot(clamp(original.rgb,0.0,1.0));
   vec4 mapped=texelFetch(imagePixelInk,ivec2(slot,2),0);
-  if(original.a>=.05&&mapped.a>0.0)return vec4(resolveImagePixel(clamp(corrected,0.0,1.0),mapped,texelFetch(imagePixelInk,ivec2(slot,3),0)),1.0);
+  if(original.a>=.05&&mapped.a>0.0)return vec4(resolveImagePixel(clamp(corrected,0.0,1.0),mapped,texelFetch(imagePixelInk,ivec2(slot,3),0),slot<${HUES}),1.0);
   if(selectedOnly)return vec4(0.0);
   ivec2 cell=ivec2(clamp(floor(uv*gridSize),vec2(0.0),gridSize-1.0));
   int index=cell.y*int(gridSize.x)+cell.x,texel=index/4;
   vec4 encoded=texelFetch(imagePixelInk,ivec2(texel%${WIDTH},${MOTIF_FIELD_ROW}+texel/${WIDTH}),0);
   int family=int(floor(encoded[index%4]*255.0+.5));
   vec4 source=texelFetch(imagePixelInk,ivec2(family,${MOTIF_REPLACEMENT_ROW+1}),0);
-  return vec4(resolveImagePixel(source.rgb,texelFetch(imagePixelInk,ivec2(family,${MOTIF_REPLACEMENT_ROW}),0),source),1.0);
+  return vec4(resolveImagePixel(source.rgb,texelFetch(imagePixelInk,ivec2(family,${MOTIF_REPLACEMENT_ROW}),0),source,imagePixelSlot(source.rgb)<${HUES}),1.0);
  }
 `;

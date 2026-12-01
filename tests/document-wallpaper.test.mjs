@@ -109,18 +109,19 @@ test('Image pixels scale changes the shared centered crop while reusing the colo
  globalThis.document={documentElement:{style:{removeProperty(){}}}};
  const {uniforms}=createWallpaperSampling();uniforms.image.value=new T.Texture();
  const palette={mode:'text',distribution:'pixels',ink:'color',colors:['#ff0000','#0000ff']};
- const paints=[],lookups=[],modifiers=[],brightness=[];let current;
+ const paints=[],lookups=[],modifiers=[],brightness=[],saturation=[];let current;
  const renderer={getRenderTarget:()=>current,setRenderTarget(target){current=target;},render(mesh){
   const u=mesh.material.uniforms;
   const expression=mesh.material.fragmentShader.match(/vec2 pixelUV=([^;]+);/)[1];
   const map=Function('screenUV','imagePixelScale',`return ${expression};`);
   paints.push({scale:u.imagePixelScale.value,uv:[0,.25,.5,.75,1].map(v=>map(v,u.imagePixelScale.value))});
   lookups.push(u.imagePixelInk.value);modifiers.push(u.imagePixelInverse.value);brightness.push(u.imagePixelBrightness.value);
+  saturation.push([u.imagePixelSaturation.value,u.imagePixelAbsoluteSaturation.value]);
   assert.equal(u.imagePixelAxis,undefined);
  }};
  let ready;const drawn=()=>new Promise(resolve=>{ready=resolve;});
  const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>ready());wallpaper.resize(640,480);
- let a,b,same,vertical,directionOnly,dimmed;
+ let a,b,same,vertical,directionOnly,dimmed,fixed;
  try{
   const first=drawn();a=acquireTextWallpaper(palette);await first;
   assert.deepEqual(paints[0],{scale:1,uv:[0,.25,.5,.75,1]});
@@ -139,7 +140,11 @@ test('Image pixels scale changes the shared centered crop while reusing the colo
   assert.notEqual(a.key,dimmed.key);
   assert.equal(lookups[0],lookups.at(-1),'brightness does not replace the sampled swatch lookup');
   assert.deepEqual(brightness,[1,1,1,.65]);
- }finally{dimmed?.release();directionOnly?.release();vertical?.release();same?.release();b?.release();a?.release();wallpaper.dispose();uniforms.image.value.dispose();globalThis.document=previousDocument;}
+  const absolute=drawn();fixed=acquireTextWallpaper({...palette,saturation:2,absolutePixelSaturation:.5});await absolute;
+  assert.notEqual(fixed.key,a.key);
+  assert.deepEqual(saturation[0],[1,-1]);assert.deepEqual(saturation.at(-1),[2,.5]);
+  assert.equal(lookups[0],lookups.at(-1),'absolute saturation reuses the color lookup');
+ }finally{fixed?.release();dimmed?.release();directionOnly?.release();vertical?.release();same?.release();b?.release();a?.release();wallpaper.dispose();uniforms.image.value.dispose();globalThis.document=previousDocument;}
 });
 
 test('a picked crop repeats at its source size on the shared frame for its own image',{timeout:3000},async()=>{

@@ -41,7 +41,8 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
 }
 export function imageTextPalette(palette:ScenePalette,settings:PaletteSettings={}){
  const selected=motifCandidates(palette,settings).filter(c=>c.enabled);if(!selected.length)throw Error('Keep at least one motif color.');
- const ink=paletteInk(settings),colored=settings.ink==='color',saturation=settings.saturation??colored;
+ const ink=paletteInk(settings),colored=settings.ink==='color';
+ const saturation=(settings.distribution==='pixels'?settings.absolutePixelSaturation:undefined)??settings.saturation??colored;
  const adjustContrast=colored||settings.distribution!=='pixels';
  return selected.map(c=>{const rgb=paletteRGB(c.color),neutral=Math.max(...rgb)===Math.min(...rgb),rawGlow=neutral?c.color:vivid(c.color,saturation),textGlow=adjustContrast?readableAccent(rawGlow,ink,palette.tones):rawGlow;return {source:c.color,textGlow,text:paletteHex(paletteRGB(textGlow).map(v=>255*(1-ink)+v*ink)),weight:c.occupation!,strength:ink,darkSupport:selected.some(c=>c.id==='n0'||c.color==='#000000')};});
 }

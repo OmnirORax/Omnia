@@ -90,7 +90,17 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const manual=(delta:PaletteSettings)=>focusTheme(current(),delta);
     function edit(delta:PaletteSettings){host.change(world=>setThemeFocus(world,target,delta));syncTheme();}
     auto.onchange=()=>{host.change(world=>configureAutoColors(world,target,auto.checked));syncTheme();};
-    function select(key:'distribution'|'ink'|'progression'|'distributionAxis'|'motifCopies'|'motifExtent'|'motifGrouping',label:string,options:readonly(readonly[string,string])[]){const row=document.createElement('label'),input=document.createElement('select');row.append(label,input);input.setAttribute('aria-label',label);for(const [id,text]of options){const option=document.createElement('option');option.value=id;option.textContent=text;input.append(option);}input.onchange=()=>edit({[key]:input.value} as PaletteSettings);paletteControls.push(input);body.append(row);numberSync.push(()=>{input.value=current()[key]??options[0][0];});return row;}
+    function selectRow(label:string,options:readonly(readonly[string,string])[],read:()=>string|undefined,commit:(id:string)=>void){
+      const row=document.createElement('label'),input=document.createElement('select');
+      row.append(label,input);input.setAttribute('aria-label',label);
+      for(const [id,text] of options){const option=document.createElement('option');option.value=id;option.textContent=text;input.append(option);}
+      input.onchange=()=>commit(input.value);paletteControls.push(input);body.append(row);
+      numberSync.push(()=>{input.value=read()??options[0][0];});
+      return row;
+    }
+    function select(key:'distribution'|'ink'|'progression'|'distributionAxis'|'motifCopies'|'motifExtent'|'motifGrouping',label:string,options:readonly(readonly[string,string])[]){
+      return selectRow(label,options,()=>current()[key],id=>edit({[key]:id} as PaletteSettings));
+    }
     const swatches=motifSwatches((candidate,enabled)=>attempt(()=>host.change(world=>setMotifMembership(world,target,candidate.id,enabled,host.motifs?.(target)??[]))));body.append(swatches.root);
     function numeric(label:string,read:()=>number,min:number,max:()=>number,write:(n:number)=>PaletteSettings,step=1){
       const row=document.createElement('label'),input=document.createElement('input');input.type='button';input.setAttribute('aria-label',label);row.append(label,input);body.append(row);paletteControls.push(input);
@@ -110,8 +120,13 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     select('ink','Text color',[PALETTE_INKS[1],PALETTE_INKS[0]]);
     const pale=numeric('Pale %',()=>Math.round(palettePaleAmount(current())*100),0,()=>99,n=>({paleAmount:n/100}));
     numberSync.push(()=>{pale.hidden=(current().ink??'color')!=='pale';});
-    slider('Saturation gain',0,PALETTE_SATURATION_MAX*100,
+    const saturationMode=selectRow('Saturation mode',[['gain','Gain'],['absolute','Absolute']],
+      ()=>current().absolutePixelSaturation===undefined?'gain':'absolute',
+      id=>edit({absolutePixelSaturation:id==='absolute'?1:undefined}));
+    const gain=slider('Saturation gain',0,PALETTE_SATURATION_MAX*100,
       ()=>Math.round((current().saturation??1)*100),n=>edit({saturation:n/100}),n=>`${(n/100).toFixed(2)}×`);
+    const absolute=slider('Saturation %',0,100,
+      ()=>Math.round((current().absolutePixelSaturation??1)*100),n=>edit({absolutePixelSaturation:n/100}));
     const brightness=slider('Brightness %',0,PIXEL_BRIGHTNESS_MAX*100,
       ()=>Math.round((current().pixelBrightness??1)*100),n=>edit({pixelBrightness:n/100}));
     const glow=slider('Glow intensity %',0,TEXT_GLOW_MAX*100,
@@ -119,7 +134,12 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
         host.change(world=>writePaint(world,target?'nodeText':'text',target?[target]:[],{glow:n/100}));
         syncTheme();
       });
-    numberSync.push(()=>{brightness.hidden=glow.hidden=current().distribution!=='pixels';});
+    numberSync.push(()=>{
+      const {distribution,absolutePixelSaturation}=current();
+      const pixels=distribution==='pixels',fixed=pixels&&absolutePixelSaturation!==undefined;
+      saturationMode.hidden=brightness.hidden=glow.hidden=!pixels;
+      gain.hidden=fixed;absolute.hidden=!fixed;
+    });
     numeric('Text fill %',()=>Math.round(paletteFillOpacity(current())*100),0,()=>100,n=>({fillOpacity:n/100}));
     const inverse=(label:string,key:'inverseDistribution'|'inverseOccupation',row?:HTMLElement)=>{const input=button('Inverse',()=>edit({[key]:!current()[key]}),row);input.className='theme-inverse';input.setAttribute('aria-label',`Inverse ${label}`);paletteControls.push(input);numberSync.push(()=>input.setAttribute('aria-pressed',String(!!current()[key])));};
     inverse('distribution','inverseDistribution',select('distribution','Distribution',FOCUS_DISTRIBUTIONS));
