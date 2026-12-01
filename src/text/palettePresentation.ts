@@ -1,5 +1,6 @@
 import {createDocumentPixelPainter} from './imagePixelPresentation.ts';
 import {observeDocumentTextCenter} from './documentTextCenter.ts';
+import {createIdleTextWork} from './idleTextWork.ts';
 import {createDocumentFieldPainter} from './fieldPresentation.ts';
 import {isImageField} from '../properties/focusPalette.ts';
 import {createStartEndPainter} from './startEndProgression.ts';
@@ -19,7 +20,14 @@ const gradientMark=Decoration.mark({class:'cm-image-palette'}),emojiMark=Decorat
 export const documentPalette=ViewPlugin.fromClass(class{
  enabled=false;palette:TextPalette|undefined;ink=createInkTextPainter();stream=createStartEndPainter();field=createDocumentFieldPainter();pixels=createDocumentPixelPainter();cuts:readonly number[]=[];queued=false;closed=false;dirty=true;typography='';rows:ReturnType<typeof readInkRows>=[];fontSet:FontFaceSet|undefined;onFont=()=>{};decorations:DecorationSet=Decoration.none;
  center:ReturnType<typeof observeDocumentTextCenter>;
- constructor(view:EditorView){this.center=observeDocumentTextCenter(view);this.fontSet=typeof document==='undefined'?undefined:document.fonts;this.onFont=()=>{this.ink.invalidate();this.stream.invalidate();this.field.invalidate();this.measure(view,true);this.center.refresh();};this.fontSet?.addEventListener('loadingdone',this.onFont);}
+ pixelWork:ReturnType<typeof createIdleTextWork>;
+ constructor(view:EditorView){
+  this.center=observeDocumentTextCenter(view);
+  this.pixelWork=createIdleTextWork(()=>this.measure(view,true));
+  this.fontSet=typeof document==='undefined'?undefined:document.fonts;
+  this.onFont=()=>{this.ink.invalidate();this.stream.invalidate();this.field.invalidate();if(usesPixelCoordinates(this.palette))this.pixelWork.request();else this.measure(view,true);this.center.refresh();};
+  this.fontSet?.addEventListener('loadingdone',this.onFont);
+ }
  measure(view:EditorView,rebuild:boolean){this.dirty ||= rebuild;const progression=this.palette?.progression;if(this.closed||!usesPixelCoordinates(this.palette)&&!isImageField(this.palette)&&!['ink-serpentine','start-end'].includes(progression??'')||!this.enabled||this.queued||typeof view.requestMeasure!=='function')return;this.queued=true;
   if(usesPixelCoordinates(this.palette)){
    this.pixels.watch(view);
@@ -43,15 +51,17 @@ export const documentPalette=ViewPlugin.fromClass(class{
 
  update(update:ViewUpdate){let changed=false,paintChanged=false;if(update.docChanged)this.cuts=[];for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setFieldCuts)){this.cuts=effect.value;changed=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setDocumentInkTypography)&&this.typography!==effect.value){this.typography=effect.value;this.dirty=true;paintChanged=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setDocumentPalette)){if(isImageField(this.palette)!==isImageField(effect.value))changed=true;if(usesPixelCoordinates(this.palette)!==usesPixelCoordinates(effect.value)){changed=true;this.cuts=[];}this.palette=effect.value;paintChanged=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(showDocumentPalette)){this.enabled=effect.value;changed=true;}
   if(changed||update.docChanged||update.viewportChanged)this.decorations=this.build(update.view);
-  if(!this.enabled||!usesPixelCoordinates(this.palette))this.pixels.clear();
+  if(!this.enabled||!usesPixelCoordinates(this.palette)){this.pixelWork.cancel();this.pixels.clear();}
   if(usesPixelCoordinates(this.palette)){this.field.clear();this.ink.clear();this.stream.clear();}
   // Selection-dependent formatting can replace spans without changing document geometry.
   // Rebind the painters to the mounted DOM after that redraw; keep their raster caches.
   const redraw=changed||update.docChanged||update.viewportChanged||update.geometryChanged||update.selectionSet||update.focusChanged;
   if(paintChanged||redraw)this.center.refresh();
-  if((usesPixelCoordinates(this.palette)||isImageField(this.palette)||['ink-serpentine','start-end'].includes(this.palette?.progression??''))&&this.enabled){if(paintChanged||redraw)this.measure(update.view,!!redraw);}else{this.field.clear();this.ink.clear();this.stream.clear();this.rows=[];this.dirty=true;}
+  if(this.enabled&&usesPixelCoordinates(this.palette)){if(paintChanged||redraw)this.pixelWork.request();}
+  else if((isImageField(this.palette)||['ink-serpentine','start-end'].includes(this.palette?.progression??''))&&this.enabled){if(paintChanged||redraw)this.measure(update.view,!!redraw);}
+  else{this.field.clear();this.ink.clear();this.stream.clear();this.rows=[];this.dirty=true;}
  }
- destroy(){this.closed=true;this.center.dispose();this.pixels.clear();this.field.clear();this.ink.clear();this.stream.clear();this.rows=[];this.fontSet?.removeEventListener('loadingdone',this.onFont);}
+ destroy(){this.closed=true;this.pixelWork.dispose();this.center.dispose();this.pixels.clear();this.field.clear();this.ink.clear();this.stream.clear();this.rows=[];this.fontSet?.removeEventListener('loadingdone',this.onFont);}
  build(view:EditorView){if(!this.enabled)return Decoration.none;const ranges:ReturnType<typeof gradientMark.range>[]=[],glyphs=view.state.field(glyphField);
   const gradient=(from:number,to:number)=>{if(!isImageField(this.palette)&&!usesPixelCoordinates(this.palette)){ranges.push(gradientMark.range(from,to));return;}let at=from;for(const cut of this.cuts){if(cut<=at||cut>=to)continue;ranges.push(Decoration.mark({class:'cm-image-palette',attributes:{'data-field-fragment':String(at)}}).range(at,cut));at=cut;}if(at<to)ranges.push(Decoration.mark({class:'cm-image-palette',attributes:{'data-field-fragment':String(at)}}).range(at,to));};
   const textRun=(from:number,to:number)=>{let start=from;for(const match of view.state.sliceDoc(from,to).matchAll(emojiPattern)){const at=from+match.index;if(start<at)gradient(start,at);start=at+match[0].length;ranges.push(emojiMark.range(at,start));}if(start<to)gradient(start,to);};

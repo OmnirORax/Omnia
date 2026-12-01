@@ -6,6 +6,7 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
 import {visibleTextCenter} from '../text/visibleTextCenter.ts';
 import {rasterMotifRegion} from './motifMapper.ts';
+import {createIdleTextWork} from '../text/idleTextWork.ts';
 
 type Frame={key:string;scale:number;inverse:number;centered:boolean;ink:ImagePixelInk;motifs?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
@@ -64,7 +65,7 @@ function wallpaperBitmap(width:number,height:number,bytes:Uint8Array<ArrayBuffer
 
 /** Rebuild only after an image, authored color setting, viewport or palette change. */
 export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:WallpaperSampleUniforms,requestPaint=()=>{}){
- let width=1,height=1,revision=0,sourceRevision=0,timer:ReturnType<typeof setTimeout>|undefined,running=false,closed=false,pending=false;
+ let width=1,height=1,revision=0,sourceRevision=0,running=false,closed=false,pending=false;
  let sourceImage:string|undefined;
  const imagePixelInk={value:null as THREE.Texture|null},imagePixelSaturation={value:1},imagePixelScale={value:1},imagePixelInverse={value:0};
  const imagePixelCentered={value:false};
@@ -83,7 +84,8 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   }
   document.documentElement.style.removeProperty('--scene-text-frame-size');
  };
- const schedule=()=>{if(!running&&timer===undefined&&pending&&available())timer=setTimeout(()=>{timer=undefined;void capture();},0);};
+ const captureWork=createIdleTextWork(()=>void capture());
+ const schedule=()=>{if(!running&&pending&&available())captureWork.request();};
  const invalidate=()=>{revision++;pending=true;schedule();};
  const refresh=()=>{sourceRevision++;invalidate();};
  const demand=()=>{
@@ -227,6 +229,6 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   refresh,
   reset(image?:string){sourceImage=image;clear();refresh();},
   resize(w:number,h:number){if(w!==width||h!==height){width=w;height=h;clear();refresh();}},
-  dispose(){closed=true;listeners.delete(demand);stopCenter();clearTimeout(timer);clear();quad?.dispose();material?.dispose();motifRegion.value?.dispose();},
+  dispose(){closed=true;listeners.delete(demand);stopCenter();captureWork.dispose();clear();quad?.dispose();material?.dispose();motifRegion.value?.dispose();},
  };
 }

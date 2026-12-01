@@ -1,6 +1,7 @@
 import type {EditorView} from '@codemirror/view';
 import {textSlices} from './textSlices.ts';
 import {observeDocumentViewport} from './documentViewport.ts';
+import {createIdleTextWork} from './idleTextWork.ts';
 
 type PixelLayout={
  point:{left:number;top:number};
@@ -10,11 +11,14 @@ type PixelLayout={
 
 export function createDocumentPixelPainter(){
  let painted=new Set<HTMLElement>(),activeView:EditorView|undefined,stopPosition: (()=>void)|undefined;
+ let paintedOrigin:PixelLayout['point']|undefined;
  const origin=(view:EditorView)=>{
   const {left,top}=view.contentDOM.getBoundingClientRect();
   return {left,top};
  };
  const updateOrigin=(view:EditorView,{left,top}:ReturnType<typeof origin>)=>{
+  if(paintedOrigin?.left===left&&paintedOrigin.top===top)return;
+  paintedOrigin={left,top};
   view.contentDOM.style.setProperty('--document-image-x',`${-left}px`);
   view.contentDOM.style.setProperty('--document-image-y',`${-top}px`);
  };
@@ -28,7 +32,8 @@ export function createDocumentPixelPainter(){
    if(activeView===view)return;
    activeView=view;
    const refresh=()=>view.requestMeasure({key:origin,read:origin,write:(point,view)=>{if(activeView===view)updateOrigin(view,point);}});
-   stopPosition=observeDocumentViewport(view,refresh);
+   const work=createIdleTextWork(refresh),stop=observeDocumentViewport(view,work.request);
+   stopPosition=()=>{stop();work.dispose();};
   },
   read(view:EditorView):PixelLayout{
    const point=origin(view),cuts:PixelLayout['cuts']=[],runs:PixelLayout['runs']=[];
@@ -59,6 +64,7 @@ export function createDocumentPixelPainter(){
    activeView?.contentDOM.style.removeProperty('--document-image-x');
    activeView?.contentDOM.style.removeProperty('--document-image-y');
    activeView=undefined;
+   paintedOrigin=undefined;
    for(const element of painted)unpaint(element);
    painted.clear();
   },

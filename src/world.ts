@@ -160,7 +160,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     commit(id, position) { const result = input.park(visuals.get(id)!.node.origin, vector({x:position.x / scale,y:position.y / scale,z:position.z / scale}),drivingOrigins); return geometry(result); },
   });
   const connectors:{key:string;source:Origin;line:T.Line<T.BufferGeometry,T.LineBasicMaterial>;arrow:T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>}[]=[];
-  const pipeline=createPipeline(renderer,scene,camera,request),session=createSceneSession(pipeline.wallpaper,input.feedback);
+  const pipeline=createPipeline(renderer,scene,camera,()=>renderScheduler.request()),session=createSceneSession(pipeline.wallpaper,input.feedback);
   let fontRevision=0,pushDirty=false,pushSignature='',pushRevision=0,relocationPin:string|undefined;const relocating=new Set<string>();
   document.fonts.addEventListener('loadingdone',()=>{fontRevision++;if(world)update(world,selected,filter,selectedEdges);});
   const displayed=(v:Visual)=>v.group.getWorldPosition(new T.Vector3());
@@ -200,7 +200,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   }
   let contentsFaceCamera=false;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  function request(){renderScheduler.request();}
+  function request(){pipeline.refreshTextCenter();renderScheduler.request();}
   function renderFrame(now:number){
       if(pendingAppearance){const next=pendingAppearance;pendingAppearance=undefined;applyAppearance(next);}
       const carrierPulse=reduced.matches?0:(Math.sin(now/1000*Math.PI*1.5)+1)/2;
@@ -221,10 +221,10 @@ export function createWorld(host: HTMLElement, input: Input) {
       for(const [id,visual]of visuals)if(visual.contour.outline.visible){const outline=visual.contour.outline;outline.quaternion.identity();outline.scale.setScalar(selectionMarked(id)?1+outlinePulse*.1:1);outline.material.opacity=1;}
       boundRotation.render();
       edges.visible=!navigation.active&&!(gesture?.dragged&&gesture.mode==='move');
-      const cameraStamp=`${camera.matrixWorld.elements.join(',')}/${camera.aspect}/${scale}`;if(cameraStamp!==ghostCameraStamp){ghostCameraStamp=cameraStamp;if(pointerInside&&!gesture&&!navigation.active&&!drive.active&&!axisPicking&&lastPoint)processPointer();}
+      const cameraStamp=`${camera.matrixWorld.elements.join(',')}/${camera.aspect}/${scale}`;if(cameraStamp!==ghostCameraStamp){ghostCameraStamp=cameraStamp;pipeline.refreshTextCenter();if(pointerInside&&!gesture&&!navigation.active&&!drive.active&&!axisPicking&&lastPoint)processPointer();}
       if(!world.activeAxis)axisView.update(operationWorld(),scale);pipeline.render();
-      if((animated||[...visuals.values()].some(v=>v.group.visible&&v.object?.visible&&v.object.userData.motion))&&!document.hidden)request();
-      if ((selected.length||rangePreview?.size) && !reduced.matches && !document.hidden) request();
+      if((animated||[...visuals.values()].some(v=>v.group.visible&&v.object?.visible&&v.object.userData.motion))&&!document.hidden)renderScheduler.request();
+      if ((selected.length||rangePreview?.size) && !reduced.matches && !document.hidden) renderScheduler.request();
   }
   const resize = new ResizeObserver(() => { const box = host.getBoundingClientRect(); pipeline.resize(box.width, box.height); camera.aspect = box.width / Math.max(1, box.height); camera.updateProjectionMatrix(); request(); }); resize.observe(host);
   controls.addEventListener('change', () => { navigator.orientation.copy(camera.quaternion); request(); });

@@ -50,7 +50,7 @@ test('selection changes invalidate cached ink-row element references without dis
  plugin.destroy();assert.deepEqual(measures[0].read(view),[]);measures[0].write([]);
 });
 
-for(const mode of ['image','pixels'])test(`${mode} document coordinates are reapplied after cursor and focus redraws`,()=>{
+for(const mode of ['image','pixels'])test(`${mode} document coordinates are reapplied after cursor and focus redraws`,async()=>{
  const state=EditorState.create({doc:'abc',extensions:[glyphField.init(()=>[])]}),measures=[];
  const view={state,visibleRanges:[{from:0,to:3}],requestMeasure:m=>measures.push(m)},plugin=documentPalette.create(view);
  let painted=0;
@@ -61,10 +61,19 @@ for(const mode of ['image','pixels'])test(`${mode} document coordinates are reap
  function update(spec={},flags={}){
   const tr=view.state.update(spec);view.state=tr.state;plugin.update({view,transactions:[tr],selectionSet:!!tr.selection,...flags});
  }
- function flush(){assert.equal(measures.length,1);const m=measures.shift();m.write(m.read(view));}
+ async function flush(){
+  if(mode==='pixels'){
+   assert.equal(measures.length,0);
+   const {TEXT_QUIET_MS}=await import('../src/text/idleTextWork.ts');
+   await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+35));
+  }
+  assert.equal(measures.length,1);const m=measures.shift();m.write(m.read(view));
+ }
  try{
-  update({effects:[setDocumentPalette.of(p),showDocumentPalette.of(true)]});flush();
-  update({selection:{anchor:2}});flush();update({}, {focusChanged:true});flush();
-  assert.equal(painted,3);assert.equal(plugin.palette,p);
+  update({effects:[setDocumentPalette.of(p),showDocumentPalette.of(true)]});await flush();
+  update({selection:{anchor:2}});
+  if(mode==='image')await flush();
+  update({}, {focusChanged:true});await flush();
+  assert.equal(painted,mode==='pixels'?2:3);assert.equal(plugin.palette,p);
  }finally{plugin.destroy();}
 });

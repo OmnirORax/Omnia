@@ -1,6 +1,7 @@
 import type {EditorView} from '@codemirror/view';
 import {observeDocumentViewport} from './documentViewport.ts';
 import {mergeVisibleTextBounds,visibleTextCenter,type ScreenTextBounds} from './visibleTextCenter.ts';
+import {createIdleTextWork} from './idleTextWork.ts';
 
 function visibleDocumentText(view:EditorView){
  const width=window.innerWidth,height=window.innerHeight;
@@ -20,19 +21,19 @@ function visibleDocumentText(view:EditorView){
 
 export function observeDocumentTextCenter(view:EditorView){
  const key={};
- let pending=false,closed=false,stopViewport:(()=>void)|undefined;
- function refresh(){
-  if(closed||pending||!visibleTextCenter.enabled||!view.dom.isConnected)return;
-  pending=true;
+ let closed=false,stopViewport:(()=>void)|undefined;
+ const work=createIdleTextWork(()=>{
+  if(closed||!visibleTextCenter.enabled||!view.dom.isConnected)return;
   view.requestMeasure({key,read:view=>!closed&&visibleTextCenter.enabled?visibleDocumentText(view):undefined,write:bounds=>{
-   pending=false;if(!closed)visibleTextCenter.updateDocument(key,bounds);
+   if(!closed)visibleTextCenter.updateDocument(key,bounds);
   }});
- }
+ });
+ const refresh=()=>{if(visibleTextCenter.enabled)work.request();};
  function demand(){
   if(visibleTextCenter.enabled){stopViewport??=observeDocumentViewport(view,refresh);refresh();}
-  else {stopViewport?.();stopViewport=undefined;}
+  else {work.cancel();stopViewport?.();stopViewport=undefined;}
  }
  const stopDemand=visibleTextCenter.onDemand(demand);
  demand();
- return {refresh,dispose(){closed=true;stopDemand();stopViewport?.();visibleTextCenter.updateDocument(key);}};
+ return {refresh,dispose(){closed=true;work.dispose();stopDemand();stopViewport?.();visibleTextCenter.updateDocument(key);}};
 }

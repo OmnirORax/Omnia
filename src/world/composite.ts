@@ -1,4 +1,4 @@
-import {WORLD_TEXT_LAYER,withoutWorldText,renderWorldText,bindWorldText} from './textPass.ts';
+import {WORLD_TEXT_LAYER,withoutWorldText,renderWorldText,bindWorldText,observeWorldTextCenter} from './textPass.ts';
 import {visibleTextCenter} from '../text/visibleTextCenter.ts';
 import type {WallpaperComposite} from '../scene/wallpaper.ts';
 import {RENDER_BUDGET,budgetPixelRatio,sceneSampleCount} from '../renderBudget.ts';
@@ -14,6 +14,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  scene.background=new THREE.Color(appearance.theme==='neon'?appearance.background:0x101927);
  let composer:EffectComposer|null=null,bloom:SceneGlow|null=null,output:OutputPass|null=null;
  let wallpaper:WallpaperComposite|null=null,pipelineWallpaper=false,pipelineGlow=false,width=1,height=1,failed=false;
+ const textCenter=observeWorldTextCenter(scene,camera);
  const graphRatio=()=>budgetPixelRatio(width,height,window.devicePixelRatio,RENDER_BUDGET.scenePixels,RENDER_BUDGET.maxSceneDpr);
   const disposeBloom = () => {
     bloom?.dispose();
@@ -25,9 +26,11 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
   };
  return {
  setWallpaper(value:WallpaperComposite){wallpaper=value;},
+    refreshTextCenter:textCenter.refresh,
     resize(w: number, h: number) {
       width = w;
       height = h;
+      textCenter.refresh();
       // Graph AA/glow remain budgeted independently of final wallpaper/text output.
       if (composer) { composer.setPixelRatio(graphRatio()); composer.setSize(w, h); }
     },
@@ -70,9 +73,9 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           failed = true;disposeBloom();renderer.setRenderTarget(null);
         }
       }
-      if(visibleTextCenter.enabled){scene.updateMatrixWorld();camera.updateMatrixWorld();bindWorldText(renderer,scene,camera);}
+      if(visibleTextCenter.enabled)bindWorldText(renderer);
       renderer.render(scene, camera);
     },
- dispose(){disposeBloom();}
+ dispose(){textCenter.dispose();disposeBloom();}
  };
 }

@@ -11,7 +11,7 @@ const documents=new Map<object,ScreenTextBounds>();
 const demandListeners=new Set<()=>void>(),repaintListeners=new Set<()=>void>();
 const viewport={left:0,top:0,right:1,bottom:1};
 let world:ScreenTextBounds|undefined,enabled=false,position=viewport;
-function publish(repaint:boolean){
+function publish(){
  let bounds=world;
  for(const box of documents.values())bounds=mergeVisibleTextBounds(bounds,box);
  const next=bounds??viewport,{left,top,right,bottom}=next;
@@ -24,7 +24,7 @@ function publish(repaint:boolean){
   style?.setProperty?.('--visible-text-width',`${(right-left)*100}vw`);
   style?.setProperty?.('--visible-text-height',`${(bottom-top)*100}vh`);
  }
- if(repaint)for(const listener of repaintListeners)listener();
+ for(const listener of repaintListeners)listener();
 }
 
 export const visibleTextCenter={
@@ -33,15 +33,15 @@ export const visibleTextCenter={
  setEnabled(next:boolean){
   if(next===enabled)return;
   enabled=next;
-  if(!enabled){documents.clear();world=undefined;publish(true);}
+  if(!enabled){documents.clear();world=undefined;publish();}
   for(const listener of demandListeners)listener();
  },
  updateDocument(key:object,bounds?:ScreenTextBounds){
   if(!enabled)return;
   if(bounds)documents.set(key,bounds);else documents.delete(key);
-  publish(true);
+  publish();
  },
- updateWorld(bounds?:ScreenTextBounds){if(enabled){world=bounds;publish(false);}},
+ updateWorld(bounds?:ScreenTextBounds){if(enabled){world=bounds;publish();}},
  onDemand(listener:()=>void){demandListeners.add(listener);return ()=>{demandListeners.delete(listener);};},
  onRepaint(listener:()=>void){repaintListeners.add(listener);return ()=>{repaintListeners.delete(listener);};},
 };

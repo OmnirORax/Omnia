@@ -1,5 +1,6 @@
 import {bindTextWallpaper} from '../textureGlow.ts';
 import {mergeVisibleTextBounds,visibleTextCenter,type ScreenTextBounds} from '../text/visibleTextCenter.ts';
+import {createIdleTextWork} from '../text/idleTextWork.ts';
 import * as T from 'three';
 export const WORLD_TEXT_LAYER=2;
 const uniforms={worldTextDepth:{value:null as T.DepthTexture|null},worldTextViewport:{value:new T.Vector2(1,1)},worldTextDepthEnabled:{value:0}};
@@ -18,9 +19,10 @@ export function nativeTextMaterial(material:T.MeshBasicMaterial){
  `);};material.customProgramCacheKey=()=>key()+'.native-text.v1';
 }
 export function withoutWorldText<Result>(camera:T.Camera,render:()=>Result):Result{const mask=camera.layers.mask;camera.layers.disable(WORLD_TEXT_LAYER);try{return render();}finally{camera.layers.mask=mask;}}
-export function bindWorldText(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Camera){
- renderer.getDrawingBufferSize(uniforms.worldTextViewport.value);
- if(visibleTextCenter.enabled){
+export function observeWorldTextCenter(scene:T.Scene,camera:T.Camera){
+ const work=createIdleTextWork(()=>{
+  if(!visibleTextCenter.enabled)return;
+  scene.updateMatrixWorld();camera.updateMatrixWorld();
   let visible:ScreenTextBounds|undefined;
   const point=new T.Vector3();
   scene.traverseVisible(object=>{
@@ -36,12 +38,19 @@ export function bindWorldText(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Ca
    visible=mergeVisibleTextBounds(visible,{left,top,right,bottom});
   });
   visibleTextCenter.updateWorld(visible);
- }
+ });
+ const refresh=()=>{if(visibleTextCenter.enabled)work.request();else work.cancel();};
+ const stop=visibleTextCenter.onDemand(refresh);
+ refresh();
+ return {refresh,dispose(){stop();work.dispose();visibleTextCenter.updateWorld(undefined);}};
+}
+export function bindWorldText(renderer:T.WebGLRenderer){
+ renderer.getDrawingBufferSize(uniforms.worldTextViewport.value);
  bindTextWallpaper(uniforms.worldTextViewport.value.x,uniforms.worldTextViewport.value.y);
 }
 /** Does not re-render graph geometry or allocate a full-resolution offscreen target. */
 export function renderWorldText(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,depth:T.DepthTexture){
  const mask=camera.layers.mask,background=scene.background,autoClear=renderer.autoClear;
- try{uniforms.worldTextDepth.value=depth;bindWorldText(renderer,scene,camera);uniforms.worldTextDepthEnabled.value=1;camera.layers.set(WORLD_TEXT_LAYER);scene.background=null;renderer.autoClear=false;renderer.setRenderTarget(null);renderer.clearDepth();renderer.render(scene,camera);}
+ try{uniforms.worldTextDepth.value=depth;bindWorldText(renderer);uniforms.worldTextDepthEnabled.value=1;camera.layers.set(WORLD_TEXT_LAYER);scene.background=null;renderer.autoClear=false;renderer.setRenderTarget(null);renderer.clearDepth();renderer.render(scene,camera);}
  finally{camera.layers.mask=mask;scene.background=background;renderer.autoClear=autoClear;uniforms.worldTextDepthEnabled.value=0;uniforms.worldTextDepth.value=null;}
 }

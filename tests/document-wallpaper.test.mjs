@@ -5,13 +5,14 @@ import {createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from 
 import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
+import {TEXT_QUIET_MS} from '../src/text/idleTextWork.ts';
 
 test('documents and world labels share one static capture; only authored changes rebuild it',{timeout:3000},async()=>{
  const previousDocument=globalThis.document,previousImage=globalThis.Image;
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,paints=0,publish;
+ let target=null,captures=0,draws=0,captured,ink,paints=0,publish,rendered;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -29,7 +30,7 @@ test('documents and world labels share one static capture; only authored changes
   },
  };
  const {uniforms}=createWallpaperSampling(),image=new T.Texture();uniforms.image.value=image;
- const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>paints++);
+ const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>{paints++;rendered?.();});
  let world;
  try{
   wallpaper.resize(3840,2160);assert.equal(captures,0);
@@ -48,7 +49,7 @@ test('documents and world labels share one static capture; only authored changes
   const correction=published();wallpaper.refresh();await correction;assert.equal(captures,3);
   useDocumentWallpaper(host);assert.equal(style.size,0);assert.equal(attributes.size,0);
   // World-only users retain the same GPU image without any CPU readback or BMP.
-  world=acquireTextWallpaper(palette);await new Promise(resolve=>setTimeout(resolve,30));
+  await new Promise(resolve=>{rendered=resolve;world=acquireTextWallpaper(palette);});
   assert.equal(draws,4);assert.equal(captures,3);assert.equal(world.texture.value,captured.texture);
   const reuse=published();useDocumentWallpaper(host,palette);await reuse;
   assert.equal(draws,4,'opening a document must reuse the already rendered world frame');assert.equal(captures,4);
@@ -67,7 +68,7 @@ test('documents and world labels share one static capture; only authored changes
   world?.release();useDocumentWallpaper(host);wallpaper.dispose();image.dispose();globalThis.document=previousDocument;globalThis.Image=previousImage;
  }
 });
-test('document pixel offsets follow window motion and scrolling without measuring the text again',()=>{
+test('document pixel offsets catch up after motion and scrolling settle without measuring the text again',async()=>{
  const previousWindow=globalThis.window,previousObserver=globalThis.MutationObserver;
  const styles=()=>({values:new Map(),setProperty(k,v){this.values.set(k,v);},removeProperty(k){this.values.delete(k);}});
  const standardEvents=()=>Object.assign(new EventTarget(),{style:styles()});
@@ -91,8 +92,10 @@ test('document pixel offsets follow window motion and scrolling without measurin
   painter.render(view,painter.read(view));
   assert.equal(screen('x'),-112);assert.equal(screen('y'),-264);
   position={left:300,top:250};moved();
-  assert.equal(screen('x'),-312);assert.equal(screen('y'),-314);
+  assert.equal(screen('x'),-112);assert.equal(screen('y'),-264);
   position={left:300,top:180};scrollDOM.dispatchEvent(new Event('scroll'));
+  await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+35));
+  assert.equal(screen('x'),-312);
   assert.equal(screen('y'),-244);
   assert.equal(reads,1);
   painter.clear();
