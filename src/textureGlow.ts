@@ -117,9 +117,8 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
       pixelHue=textPatternDebug?motifHue:mix(texture2D(imagePixelBaseFrame,screenUV).rgb,motifHue,pixelCoverage);
      }else pixelHue=pixel.rgb;
      vec3 hue=pixelHue;
-     float whiteWeight=clamp((min(hue.r,min(hue.g,hue.b))-.8)*5.0,0.0,1.0)*clamp(1.0-(max(hue.r,max(hue.g,hue.b))-min(hue.r,min(hue.g,hue.b)))*12.5,0.0,1.0);
-     if(!textFixedGlow)glow=linearColour(hue*(1.0-whiteWeight));
-     ink=linearColour(mix(vec3(1.0),hue,textPaletteInk)*(1.0-whiteWeight));
+     if(!textFixedGlow)glow=linearColour(hue);
+     ink=linearColour(mix(vec3(1.0),hue,textPaletteInk));
     }else`:''}
     if(textPaletteCount>1&&inkCoverage+halo>0.0){vec3 hue=paletteGlow(vMapUv,coverage);ink=paletteLinear(mix(vec3(1.0),hue,textPaletteInk));if(!textFixedGlow)glow=paletteLinear(hue);}
     halo*=step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b)));
@@ -138,6 +137,6 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     ${coverage}
     #endif
    `);
-  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v32.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
+  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v31.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
  });
 }

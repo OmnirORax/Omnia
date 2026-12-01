@@ -97,15 +97,22 @@ export const imagePixelInkGLSL=`
   float value=mix(inkHigh*min(imagePixelBrightness,1.0),1.0,max(0.0,imagePixelBrightness-1.0));
   return value*mix(vec3(1.0),hue,saturation);
  }
+ // White belongs to the sampled background, before text brightness or Pale.
+ vec3 contrastImageWhite(vec3 ink,vec3 background){
+  float low=min(background.r,min(background.g,background.b));
+  float high=max(background.r,max(background.g,background.b));
+  float whiteWeight=clamp((low-.8)*5.0,0.0,1.0)*clamp(1.0-(high-low)*12.5,0.0,1.0);
+  return ink*(1.0-whiteWeight);
+ }
  vec3 mapImagePixel(vec3 rgb){
   rgb=clamp(rgb,0.0,1.0);
   int slot=imagePixelSlot(rgb);
-  return resolveImagePixel(rgb,texelFetch(imagePixelInk,ivec2(slot,0),0),texelFetch(imagePixelInk,ivec2(slot,1),0),slot<${HUES});
+  return contrastImageWhite(resolveImagePixel(rgb,texelFetch(imagePixelInk,ivec2(slot,0),0),texelFetch(imagePixelInk,ivec2(slot,1),0),slot<${HUES}),rgb);
  }
  vec4 mapMotifPixel(vec4 original,vec3 corrected,vec2 uv,vec2 gridSize,bool selectedOnly){
   int slot=imagePixelSlot(clamp(original.rgb,0.0,1.0));
   vec4 mapped=texelFetch(imagePixelInk,ivec2(slot,2),0);
-  if(original.a>=.05&&mapped.a>0.0)return vec4(resolveImagePixel(clamp(corrected,0.0,1.0),mapped,texelFetch(imagePixelInk,ivec2(slot,3),0),slot<${HUES}),1.0);
+  if(original.a>=.05&&mapped.a>0.0)return vec4(contrastImageWhite(resolveImagePixel(clamp(corrected,0.0,1.0),mapped,texelFetch(imagePixelInk,ivec2(slot,3),0),slot<${HUES}),corrected),1.0);
   if(selectedOnly)return vec4(0.0);
   ivec2 cell=ivec2(clamp(floor(uv*gridSize),vec2(0.0),gridSize-1.0));
   int index=cell.y*int(gridSize.x)+cell.x,texel=index/4;
