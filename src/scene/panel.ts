@@ -198,8 +198,14 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     });
     const contrast=button('Contrast blend',()=>edit({pixelContrast:current().pixelContrast===false}));
     paletteControls.push(contrast);
+    const contrastDelta=(n:number)=>({pixelContrastStrength:n/100});
+    const contrastStrength=slider('Contrast strength %',0,100,
+      ()=>Math.round((current().pixelContrastStrength??1)*100),n=>edit(contrastDelta(n)),{
+        preview:n=>showThemePreview(n===undefined?undefined:contrastDelta(n)),bitmap:true,
+      });
     numberSync.push(()=>{
-      contrast.hidden=current().distribution!=='pixels';
+      contrast.hidden=contrastStrength.hidden=current().distribution!=='pixels';
+      contrastStrength.querySelector('input')!.disabled=!auto.checked||current().pixelContrast===false;
       contrast.setAttribute('aria-pressed',String(current().pixelContrast!==false));
     });
     numeric('Text fill %',()=>Math.round(paletteFillOpacity(current())*100),0,()=>100,n=>({fillOpacity:n/100}));

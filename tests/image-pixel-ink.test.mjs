@@ -202,14 +202,14 @@ test('white-on-white contrast respects mapped ink and explicit black deselection
  const weight=Function('background','min','max','smoothstep','dot','vec3',weightBody.replaceAll('float ','let '));
  const dot=(rgb,weights)=>rgb.r*weights[0]+rgb.g*weights[1]+rgb.b*weights[2];
  const backdropWeight=([r,g,b])=>weight({r,g,b},Math.min,Math.max,smoothstep,dot,(...values)=>values);
- const encodeBody=imagePixelContrastGLSL.match(/vec3 encodeImagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
+ const encodeBody=imagePixelContrastGLSL.match(/vec3 encodeImagePixelFill\([^)]*\)\{([\s\S]*?)\n \}/)[1];
  const decodeBody=decodeImagePixelFillGLSL.match(/vec3 imagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
  const mix=(a,b,t)=>a+(b-a)*t,step=(edge,n)=>Number(n>=edge);
- const encode=Function('ink','strength','background','whiteContrast','enabled','imageWhiteWeight','contrastImagePixelFill','mix','step',scalar(encodeBody));
+ const encode=Function('ink','strength','background','whiteContrast','blend','imageWhiteWeight','contrastImagePixelFill','mix','step',scalar(encodeBody));
  const decode=Function('encoded','strength','imagePixelFillSplit','imagePixelGlow','mix','step',scalar(decodeBody));
- const check=(ink,strength,background,expected,mappedInk=[ink,ink,ink],whiteContrast=true,enabled=true)=>{
+ const check=(ink,strength,background,expected,mappedInk=[ink,ink,ink],whiteContrast=true,blend=1)=>{
   const whiteWeight=rgb=>backdropWeight(typeof rgb==='number'?mappedInk:rgb);
-  const cached=encode(ink,strength,background,whiteContrast,enabled,whiteWeight,fill=>fill,mix,step);
+  const cached=encode(ink,strength,background,whiteContrast,blend,whiteWeight,fill=>fill,mix,step);
   const fill=decode(cached,strength,.125,encoded=>Math.max(0,(encoded-.125)/.875),mix,step);
   assert.ok(Math.abs(fill-expected)<1e-8);
   if(strength===1)return;
@@ -217,7 +217,8 @@ test('white-on-white contrast respects mapped ink and explicit black deselection
   const index=Math.min(table.length-2,Math.floor(cached*8));
   assert.ok(Math.abs(mix(table[index],table[index+1],cached*8-index)-expected)<1e-8);
  };
- check(1,.49,[1,1,1],1,[1,1,1],true,false);
+ check(1,.49,[1,1,1],1,[1,1,1],true,0);
+ check(1,.49,[1,1,1],.5,[1,1,1],true,.5);
  for(const strength of [1,.51,.01]){
   check(1,strength,[.05,.05,.05],1);
   check(1,strength,[1,1,1],0);

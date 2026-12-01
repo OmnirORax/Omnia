@@ -78,9 +78,11 @@ test('documents and world labels share one static capture; only authored changes
   world.release();world=undefined;
   const noBlack=published();useDocumentWallpaper(host,{...pale,motifOverrides:{n0:false}});await noBlack;
   assert.equal(whiteContrast,false);
-  assert.equal(contrastEnabled,true);
+  assert.equal(contrastEnabled,1);
   const blendOff=published();useDocumentWallpaper(host,{...pale,pixelContrast:false});await blendOff;
-  assert.equal(contrastEnabled,false);
+  assert.equal(contrastEnabled,0);
+  const halfBlend=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:.5});await halfBlend;
+  assert.equal(contrastEnabled,.5);
   assert.equal(strength,.51);
 
  }finally{
