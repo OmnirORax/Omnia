@@ -167,12 +167,15 @@ test('centering uses a separate, unfurled frame and moving text reuses its bitma
  const host={style,toggleAttribute(name,value){if(value)attributes.add(name);else attributes.delete(name);}};
  globalThis.document={documentElement:{style}};globalThis.Image=class{async decode(){}};
  const {uniforms}=createWallpaperSampling();uniforms.image.value=new T.Texture();
- const palette={mode:'text',distribution:'pixels',centerImagePixels:true,scale:.5,colors:['#ff0000'],
+ const palette={mode:'text',distribution:'pixels',centerImagePixels:true,scale:.5,colors:['#ff0000'],motifExtent:'x',motifTuning:{pitch:40,floor:75},
   pixelMotifs:{owners:[0,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1],size:[1,1],polygon:[[0,0],[.5,0],[0,.5]],patches:[{source:[0,0,.5,.5],x:0,y:0},{source:[0,0,.5,.5],x:.5,y:.5,scale:.25}]}};
  let target=null,painted,draws=0,reads=0;
  const renderer={getRenderTarget:()=>target,setRenderTarget(next){target=next;},render({material}){
   draws++;assert.equal(material.uniforms.imagePixelCentered.value,true);
   assert.equal(material.uniforms.motifCount.value,2);
+  assert.deepEqual(material.uniforms.motifRepeat.value.toArray(),[1,0]);
+  assert.equal(material.uniforms.motifPitch.value,.4);
+  assert.equal(material.uniforms.motifFloor.value,75);
   assert.deepEqual(material.uniforms.motifDestinations.value[1].toArray(),[.5,.5,.25]);
   const {data}=material.uniforms.motifRegion.value.image;
   assert.equal(data[0],255);assert.equal(data.at(-1),0);

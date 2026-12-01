@@ -99,6 +99,40 @@ test('adaptive and uniform copies keep a ring motif intact and leave its hole pr
  }
 });
 
+test('copy tuning controls placement count, spacing, fidelity and uniform scale',()=>{
+ const layout={size:[2,2],patches:[{source:[0,0,1,1],x:.5,y:.5}]};
+ const ring=(x,y)=>{const radius=Math.hypot(x-.5,y-.5);return radius>=.3&&radius<.48;};
+ const copies=(mode,tuning)=>packMotifCopies(layout,ring,mode,tuning).patches.slice(1);
+ assert.equal(copies('adaptive',{limit:1}).length,1);
+ assert.equal(copies('adaptive',{limit:0}).length,0);
+ assert.ok(copies('adaptive',{spacing:50}).length<copies('adaptive',{spacing:0}).length);
+ assert.ok(copies('adaptive',{detail:0}).length>copies('adaptive',{detail:100}).length);
+ const uniform=copies('uniform',{uniform:30,limit:2});
+ assert.equal(uniform.length,2);
+ assert.ok(uniform.every(patch=>patch.scale===.3));
+});
+
+test('source tuning changes both selected coverage and pixel ink without borrowing an excluded family',()=>{
+ const combo=imageColorCombo({width:4,height:1,pixels:new Uint8ClampedArray([
+  220,0,0,255,100,0,0,255,220,48,0,255,0,0,240,255,
+ ])});
+ const config={distribution:'pixels',centerImagePixels:true,motifOverrides:{h0:true,h5:false}};
+ const before=matchedImageColors(combo,config,'scene-a').textPixelMotifs.patches[0];
+ const tuned={...config,motifTuning:{floor:150,tolerance:5,offset:50}};
+ const after=matchedImageColors(combo,tuned,'scene-a');
+ assert.deepEqual(before.source,[0,0,.75,1]);
+ assert.deepEqual(after.textPixelMotifs.patches[0].source,[0,0,.25,1]);
+ assert.equal(after.textPixelMotifs.patches[0].scale,.5);
+ const resolved=comboPalette(after,tuned),ink=acquireImagePixelInk(resolved);
+ try{
+  const {width,data}=ink.texture.image;
+  const selected=hue=>data[(2*width+hue)*4+3];
+  assert.equal(selected(0),255);assert.equal(selected(13),0);assert.equal(selected(240),0);
+ }finally{ink.release();}
+ assert.ok(validTextPalette(JSON.parse(JSON.stringify(resolved))));
+ assert.equal(validPaletteSettings({...tuned,motifTuning:{limit:8}}),false);
+});
+
 test('the motif lookup preserves enabled pixels and gives adjacent colors the removed pixels',()=>{
  const combo=matchedImageColors(imageColorCombo(sample()),settings,'scene-a'),palette=comboPalette(combo,settings);
  const ink=acquireImagePixelInk(palette);

@@ -8,7 +8,7 @@ import {focusTheme,setThemeFocus,setMotifMembership} from './themeControls.ts';
 import {palettePaleAmount,paletteFillOpacity,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,type PaletteSettings} from '../properties/textPalette.ts';
 import {configureAutoColors,autoColorKey,autoColorImage} from './autoColors.ts';
 import {openMotifCropPicker} from './motifCropPicker.ts';
-import {MOTIF_COPY_MODES} from '../properties/pixelMotifs.ts';
+import {MOTIF_COPY_MODES,MOTIF_EXTENTS,MOTIF_TUNING,type MotifTuning} from '../properties/pixelMotifs.ts';
 import {imageTrash} from './imageTrash.ts';
 import {localSceneStorage,type SceneStorage,type SceneImage} from './storage.ts';
 import {watchFields} from '../ui/formState.ts';
@@ -88,7 +88,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const manual=(delta:PaletteSettings)=>focusTheme(current(),delta);
     function edit(delta:PaletteSettings){host.change(world=>setThemeFocus(world,target,delta));syncTheme();}
     auto.onchange=()=>{host.change(world=>configureAutoColors(world,target,auto.checked));syncTheme();};
-    function select(key:'distribution'|'ink'|'progression'|'distributionAxis'|'motifCopies',label:string,options:readonly(readonly[string,string])[]){const row=document.createElement('label'),input=document.createElement('select');row.append(label,input);input.setAttribute('aria-label',label);for(const [id,text]of options){const option=document.createElement('option');option.value=id;option.textContent=text;input.append(option);}input.onchange=()=>edit({[key]:input.value} as PaletteSettings);paletteControls.push(input);body.append(row);numberSync.push(()=>{input.value=current()[key]??options[0][0];});return row;}
+    function select(key:'distribution'|'ink'|'progression'|'distributionAxis'|'motifCopies'|'motifExtent',label:string,options:readonly(readonly[string,string])[]){const row=document.createElement('label'),input=document.createElement('select');row.append(label,input);input.setAttribute('aria-label',label);for(const [id,text]of options){const option=document.createElement('option');option.value=id;option.textContent=text;input.append(option);}input.onchange=()=>edit({[key]:input.value} as PaletteSettings);paletteControls.push(input);body.append(row);numberSync.push(()=>{input.value=current()[key]??options[0][0];});return row;}
     const swatches=motifSwatches((candidate,enabled)=>attempt(()=>host.change(world=>setMotifMembership(world,target,candidate.id,enabled,host.motifs?.(target)??[]))));body.append(swatches.root);
     function numeric(label:string,read:()=>number,min:number,max:()=>number,write:(n:number)=>PaletteSettings,step=1){
       const row=document.createElement('label'),input=document.createElement('input');input.type='button';input.setAttribute('aria-label',label);row.append(label,input);body.append(row);paletteControls.push(input);
@@ -128,12 +128,33 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const lasso=button('Lasso',()=>pickRegion(true),motifRow);
     const automatic=button('Auto crop',()=>{cancelCrop();edit({motifCrop:undefined});},motifRow);
     const copies=select('motifCopies','Motif copies',MOTIF_COPY_MODES);
+    const extent=select('motifExtent','Motif extent',MOTIF_EXTENTS);
+    const tune=(key:keyof MotifTuning,n:number):PaletteSettings=>({motifTuning:{...current().motifTuning,[key]:n}});
+    const tuningValue=(key:keyof MotifTuning)=>current().motifTuning?.[key]??MOTIF_TUNING[key].initial;
+    function motifSlider(key:Exclude<keyof MotifTuning,'limit'>){
+      const {label,min,max}=MOTIF_TUNING[key];
+      const row=document.createElement('label'),input=document.createElement('input'),value=document.createElement('output');
+      row.className='motif-slider';input.type='range';input.min=String(min);input.max=String(max);
+      input.setAttribute('aria-label',label);row.append(label,input,value);body.append(row);paletteControls.push(input);
+      const display=(n:number)=>{value.value=key==='uniform'&&!n?'Auto':String(n);input.setAttribute('aria-valuetext',value.value);};
+      input.oninput=()=>display(input.valueAsNumber);
+      input.onchange=()=>{const n=input.valueAsNumber;if(n!==tuningValue(key))edit(tune(key,n));};
+      numberSync.push(()=>{const n=tuningValue(key);input.value=String(n);display(n);});
+      return row;
+    }
+    const motifSource=[motifSlider('tolerance'),motifSlider('floor'),motifSlider('offset')];
+    const copySliders=[motifSlider('spacing'),motifSlider('detail'),numeric(MOTIF_TUNING.limit.label,()=>tuningValue('limit'),0,()=>MOTIF_TUNING.limit.max,n=>tune('limit',n))];
+    const uniform=motifSlider('uniform'),pitch=motifSlider('pitch');
     paletteControls.push(repeat,centered,crop,lasso,automatic);
     numberSync.push(()=>{
       const {distribution,repeatMotifs,motifCrop,centerImagePixels}=current(),image=autoColorImage(host.read(),autoColorKey(target));
       motifRow.hidden=distribution!=='pixels';repeat.setAttribute('aria-pressed',String(!!repeatMotifs));centered.setAttribute('aria-pressed',String(!!centerImagePixels));
       crop.hidden=!cropping()||!image;lasso.hidden=crop.hidden||!centerImagePixels;
-      copies.hidden=motifRow.hidden||!centerImagePixels;automatic.hidden=crop.hidden||motifCrop?.image!==image;
+      copies.hidden=extent.hidden=motifRow.hidden||!centerImagePixels;automatic.hidden=crop.hidden||motifCrop?.image!==image;
+      for(const row of motifSource)row.hidden=copies.hidden;
+      for(const row of copySliders)row.hidden=copies.hidden||!current().motifCopies||current().motifCopies==='original';
+      uniform.hidden=copies.hidden||current().motifCopies!=='uniform';
+      pitch.hidden=extent.hidden||!current().motifExtent||current().motifExtent==='finite';
       if(cropSource&&(motifRow.hidden||crop.hidden||!auto.checked||cropSource!==image||pickingLasso&&lasso.hidden))cancelCrop();
     });
     numeric('Scale ×',()=>current().scale??1,PALETTE_SCALE.min,()=>PALETTE_SCALE.max,n=>({scale:n}),PALETTE_SCALE.step);

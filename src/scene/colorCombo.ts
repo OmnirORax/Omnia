@@ -40,16 +40,17 @@ export function imageTextPalette(palette:ScenePalette,settings:PaletteSettings={
  return selected.map(c=>{const rgb=paletteRGB(c.color),neutral=Math.max(...rgb)===Math.min(...rgb),rawGlow=neutral?c.color:vivid(c.color,saturation),textGlow=adjustContrast?readableAccent(rawGlow,ink,palette.tones):rawGlow;return {source:c.color,textGlow,text:paletteHex(paletteRGB(textGlow).map(v=>255*(1-ink)+v*ink)),weight:c.occupation!,strength:ink,darkSupport:selected.some(c=>c.id==='n0'||c.color==='#000000')};});
 }
 const motifLayouts=new WeakMap<ScenePalette,Map<string,PixelMotifs|undefined>>();
-function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:string|undefined,settings:PaletteSettings){
+function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:string|undefined,settings:PaletteSettings,swatches:readonly string[]){
  const selection=settings.motifCrop?.image===image?settings.motifCrop:undefined;
  const centered=!!settings.centerImagePixels;
  let layouts=motifLayouts.get(source);
  if(!layouts){layouts=new Map();motifLayouts.set(source,layouts);}
- const key=JSON.stringify([owners,image,centered?selection:selection?.rect,centered,centered?settings.motifCopies:undefined]);
+ const {pitch,...tuning}=settings.motifTuning??{};
+ const key=JSON.stringify([owners,image,centered?selection:selection?.rect,centered,centered?[settings.motifCopies,tuning,swatches]:undefined]);
  if(!layouts.has(key)){
   if(layouts.size>=12)layouts.delete(layouts.keys().next().value!);
   layouts.set(key,centered
-   ?buildCenteredPixelMotifs(source.spatial,owners,image,selection?.rect,selection?.polygon,settings.motifCopies)
+   ?buildCenteredPixelMotifs(source.spatial,owners,image,selection?.rect,selection?.polygon,settings.motifCopies,tuning,swatches)
    :buildPixelMotifs(source.spatial,owners,image,selection?.rect));
  }
  return layouts.get(key);
@@ -69,7 +70,7 @@ export function matchedImageColors(combo:ImageColorCombo,settings:PaletteSetting
    const mapping=relations.families.map(id=>destinations.get(id)??-1);
    textRelations=imageRelations(combo.source,mapping,members.length);textField=imageField(combo.source,mapping,palette.map(c=>c.weight));
   }
-  if(repeat)textPixelMotifs=resolvedPixelMotifs(combo.source,PALETTE_FAMILIES.map(id=>destinations.get(id)??-1),image,settings);
+  if(repeat)textPixelMotifs=resolvedPixelMotifs(combo.source,PALETTE_FAMILIES.map(id=>destinations.get(id)??-1),image,settings,palette.map(c=>c.source));
  }
  const node=settings.distribution==='pixels'
   ?palette.find(entry=>{const [r,g,b]=paletteRGB(entry.textGlow);return r!==g||g!==b;})?.textGlow??first.textGlow
