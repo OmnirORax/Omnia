@@ -109,7 +109,9 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
      vec4 pixel=texture2D(imagePixelFrame,pixelUV);
      if(imagePixelCentered){
       pixelCoverage=all(greaterThanEqual(pixelUV,vec2(0.0)))&&all(lessThanEqual(pixelUV,vec2(1.0)))?pixel.a:0.0;
-      pixelHue=pixel.rgb/max(pixel.a,.00001);
+      vec3 motifHue=pixel.rgb/max(pixel.a,.00001);
+      // The motif alpha selects the ink, while glyph coverage owns visibility.
+      pixelHue=textPatternDebug?motifHue:mix(vec3(1.0),motifHue,pixelCoverage);
      }else pixelHue=pixel.rgb;
      vec3 hue=pixelHue;
      glow=linearColour(hue);
@@ -120,8 +122,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     float total=inkCoverage+halo;
     diffuseColor.rgb=(ink*inkCoverage+glow*halo)/max(total,.00001);
     diffuseColor.a*=total;
-    if(textPatternDebug&&(textPaletteCount>1${imagePixels?'||imagePixelFrameReady>.5':''})){diffuseColor.rgb=${imagePixels?'imagePixelFrameReady>.5?linearColour(pixelHue):':''}paletteLinear(paletteGlow(vMapUv,coverage));diffuseColor.a=max(diffuseColor.a,0.4*opacity);}
-    ${imagePixels?'diffuseColor.a*=pixelCoverage;':''}
+    if(textPatternDebug&&(textPaletteCount>1${imagePixels?'||imagePixelFrameReady>.5':''})){diffuseColor.rgb=${imagePixels?'imagePixelFrameReady>.5?linearColour(pixelHue):':''}paletteLinear(paletteGlow(vMapUv,coverage));diffuseColor.a=max(diffuseColor.a,0.4*opacity)${imagePixels?'*pixelCoverage':''};}
    `:'diffuseColor.a*=coverage.r;';
    const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+'uniform vec2 wallpaperViewport; uniform vec4 wallpaperTextBounds; uniform bool imagePixelCentered; uniform sampler2D imagePixelFrame; uniform float imagePixelFrameReady;\n':'';
    shader.fragmentShader=wallpaperShader+paletteShader+'uniform vec3 glowInkColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
@@ -133,6 +134,6 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     ${coverage}
     #endif
    `);
-  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v27.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
+  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v28.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
  });
 }

@@ -20,6 +20,9 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
   assert.equal(shader.uniforms.imagePixelCentered.value,false);
   assert.ok(shader.fragmentShader.includes('vec2 pixelUV=gl_FragCoord.xy/wallpaperViewport'));
   assert.ok(shader.fragmentShader.includes('texture2D(imagePixelFrame,pixelUV)'));
+  assert.match(shader.fragmentShader,/pixelHue=textPatternDebug\?motifHue:mix\(vec3\(1\.0\),motifHue,pixelCoverage\)/);
+  assert.match(shader.fragmentShader,/diffuseColor\.a\*=total;/);
+  assert.doesNotMatch(shader.fragmentShader,/diffuseColor\.a\*=pixelCoverage/);
  assert.ok(!shader.fragmentShader.includes(wallpaperSampleGLSL));
  assert.equal(shader.uniforms.imagePixelFrameReady.value,0);
  assert.equal(shader.uniforms.textPaletteInk.value,.25);
