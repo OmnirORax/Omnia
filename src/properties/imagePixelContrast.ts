@@ -63,6 +63,12 @@ export const imagePixelContrastGLSL=`
   float correctedLight=dot(linearColour(corrected),weights);
   return imagePixelContrastRatio(correctedLight,backdropLight)>ratio?corrected:fill;
  }
+ bool needsImagePixelContour(vec3 ink,float strength,vec3 background,bool whiteContrast){
+  if(whiteContrast&&imageWhiteWeight(background)*imageWhiteWeight(ink)>.01)return true;
+  float pale=1.0-strength;
+  vec3 fill=pale+strength*ink;
+  return any(notEqual(contrastImagePixelFill(fill,background,pale,1.0),fill));
+ }
  vec3 encodeImagePixelFill(vec3 ink,float strength,vec3 background,bool whiteContrast,float blend){
   float pale=1.0-strength;
   vec3 fill=pale+ink*strength;

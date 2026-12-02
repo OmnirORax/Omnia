@@ -1,3 +1,4 @@
+import {pixelContourPackGLSL} from '../properties/imagePixelContour.ts';
 import {paletteInk,type TextPalette} from '../properties/textPalette.ts';
 import {type MotifCopyMode,type MotifExtent,type MotifMask,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 import {acquireImagePixelInk,imagePixelInkGLSL,type ImagePixelInk} from '../properties/imagePixelInk.ts';
@@ -9,7 +10,7 @@ import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contrast:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;contrast:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
 const previewListeners=new Set<()=>void>();
@@ -53,14 +54,15 @@ function retainWallpaperFrame(palette:TextPalette){
  const stamp=motifs?.inkMask??motifs?.carrierInk;
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
  const debug=!!palette.debugPattern,strength=debug?1:paletteInk(palette);
- const contrast=palette.pixelContourV2||palette.pixelContrast===false?0:palette.pixelContrastStrength??1;
+ const contourV2=!debug&&!!palette.pixelContourV2;
+ const contrast=contourV2||palette.pixelContrast===false?0:palette.pixelContrastStrength??1;
  const whiteContrast=cropInk
   ?palette.motifCrop?.swatches?.includes('n0')!==false
   :palette.motifOverrides?.n0!==false&&palette.motifOverrides?.['#000000']!==false;
- const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contrast,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contourV2,contrast,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contrast,whiteContrast,motifs,copies,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
+ else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,contrast,whiteContrast,motifs,copies,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
  frame.uses++;
  const owned=frame;
  if(owned.uses===1)for(const listener of listeners)listener();
@@ -134,7 +136,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  const imagePixelInk={value:null as THREE.Texture|null},imagePixelSaturation={value:1},imagePixelAbsoluteSaturation={value:-1},imagePixelBrightness={value:1},imagePixelScale={value:1},imagePixelInverse={value:0};
  const imagePixelCentered={value:false},imagePixelLayered={value:false};
  const imageTextBounds={value:new THREE.Vector4(0,0,1,1)};
- const imageInkStrength={value:1},imageInkDebug={value:false},imageInkWhiteContrast={value:true},imageInkContrast={value:1};
+ const imageInkStrength={value:1},imageInkDebug={value:false},imageInkWhiteContrast={value:true},imageInkContrast={value:1},imageInkContourV2={value:false};
  const motifRepeat={value:new THREE.Vector2()},motifPitch={value:1};
  const motifCount={value:0},motifSize={value:new THREE.Vector2(1,1)},motifGridSize={value:new THREE.Vector2(1,1)};
  // Rows hold source rectangles and destination transforms for each patch.
@@ -202,16 +204,17 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    if(!quad){
     material=new THREE.ShaderMaterial({
      // Animation and transient selection feedback never alter the applied text image.
-     uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelAbsoluteSaturation,imagePixelBrightness,imagePixelScale,imagePixelInverse,imagePixelCentered,imagePixelLayered,imageTextBounds,imageInkStrength,imageInkDebug,imageInkWhiteContrast,imageInkContrast,motifCount,motifSize,motifGridSize,motifPatches,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
+     uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelAbsoluteSaturation,imagePixelBrightness,imagePixelScale,imagePixelInverse,imagePixelCentered,imagePixelLayered,imageTextBounds,imageInkStrength,imageInkDebug,imageInkWhiteContrast,imageInkContrast,imageInkContourV2,motifCount,motifSize,motifGridSize,motifPatches,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
      depthTest:false,depthWrite:false,toneMapped:false,
      vertexShader:'varying vec2 screenUV; void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
-     fragmentShader:`${wallpaperSampleGLSL}${imagePixelInkGLSL}${imagePixelContrastGLSL}
+     fragmentShader:`${wallpaperSampleGLSL}${imagePixelInkGLSL}${imagePixelContrastGLSL}${pixelContourPackGLSL}
       uniform float imagePixelScale; uniform float imagePixelInverse;
       uniform bool imagePixelCentered, imagePixelLayered;
       uniform vec4 imageTextBounds;
       uniform float imageInkStrength;
       uniform bool imageInkDebug;
       uniform float imageInkContrast;
+      uniform bool imageInkContourV2;
       uniform bool imageInkWhiteContrast;
       uniform vec2 motifRepeat;
       uniform float motifPitch;
@@ -281,11 +284,13 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
         if(mappedInPlace)background=sampled;
        }
        if(!imageInkDebug&&ink.a>0.0){
-        if(!mappedInPlace&&imageInkContrast>0.0){
+        if(!mappedInPlace&&(imageInkContrast>0.0||imageInkContourV2)){
          vec2 backdropUV=imagePixelCentered?mix(imageTextBounds.xy,imageTextBounds.zw,screenUV):screenUV;
          background=displayColour(sampleWallpaper(backdropUV));
         }
+        bool outlined=imageInkContourV2&&needsImagePixelContour(ink.rgb,imageInkStrength,background,imageInkWhiteContrast);
         ink.rgb=encodeImagePixelFill(ink.rgb,imageInkStrength,background,imageInkWhiteContrast,imageInkContrast);
+        if(imageInkContourV2)ink.rgb=packImagePixelContour(ink.rgb,outlined);
        }
        gl_FragColor=ink;
       }`,
@@ -311,6 +316,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      imageInkDebug.value=frame.debug;
      imageInkWhiteContrast.value=frame.whiteContrast;
      imageInkContrast.value=frame.contrast;
+     imageInkContourV2.value=frame.contourV2;
      motifRepeat.value.set(Number(frame.extent.includes('x')),Number(frame.extent.includes('y')));
      motifPitch.value=frame.pitch;
      const source=frame.motifs?.image===undefined||frame.motifs.image===sourceImage?frame.motifs:undefined;

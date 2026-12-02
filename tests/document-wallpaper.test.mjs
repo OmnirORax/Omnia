@@ -13,7 +13,7 @@ test('documents and world labels share one static capture; only authored changes
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,paints=0,publish,rendered;
+ let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,meshShader,paints=0,publish,rendered;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -25,6 +25,8 @@ test('documents and world labels share one static capture; only authored changes
    strength=mesh.material.uniforms.imageInkStrength.value;
    whiteContrast=mesh.material.uniforms.imageInkWhiteContrast.value;
    contrastEnabled=mesh.material.uniforms.imageInkContrast.value;
+   contourEnabled=mesh.material.uniforms.imageInkContourV2.value;
+   meshShader=mesh.material.fragmentShader;
    assert.match(mesh.material.fragmentShader,/background=displayColour\(sampleWallpaper\(backdropUV\)\)/);
    assert.match(mesh.material.fragmentShader,/encodeImagePixelFill\(ink.rgb,imageInkStrength,[^,]+,imageInkWhiteContrast,imageInkContrast\)/);
    assert.equal(mesh.material.uniforms.imagePixelScale.value,1);
@@ -84,7 +86,9 @@ test('documents and world labels share one static capture; only authored changes
   const halfBlend=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:.5});await halfBlend;
   assert.equal(contrastEnabled,.5);
   const contourV2=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:.5,pixelContourV2:true});await contourV2;
-  assert.equal(contrastEnabled,0,'V2 bypasses the legacy wallpaper contrast blend');
+  assert.equal(contrastEnabled,0,'V2 bypasses the legacy wallpaper contrast recoloring');
+  assert.equal(contourEnabled,true);
+  assert.match(meshShader,/needsImagePixelContour\(ink.rgb,imageInkStrength,background,imageInkWhiteContrast\)/);
 
   assert.equal(strength,.51);
 

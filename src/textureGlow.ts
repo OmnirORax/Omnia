@@ -1,4 +1,4 @@
-import {imagePixelContourGLSL} from './properties/imagePixelContour.ts';
+import {imagePixelContourGLSL,pixelContourUnpackGLSL} from './properties/imagePixelContour.ts';
 import {acquireTextWallpaper} from './scene/documentWallpaper.ts';
 import {visibleTextCenter} from './text/visibleTextCenter.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
@@ -93,20 +93,9 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
    const coverage=target===material?`
     float clean=coverage.r;
     float halo=max(0.0,coverage.g-clean);
-    float outline=0.0,fill=1.0;
-    if(textFillOpacity<1.0&&!textPatternDebug){
-     // Dilate the existing coverage at its filtered resolution, then keep only the new edge.
-     vec2 radius=1.5/vec2(textureSize(map,0));
-     vec2 dx=vec2(radius.x,0.0),dy=vec2(0.0,radius.y);
-     float horizontal=max(texture2D(map,vMapUv-dx,-0.5).r,texture2D(map,vMapUv+dx,-0.5).r);
-     float vertical=max(texture2D(map,vMapUv-dy,-0.5).r,texture2D(map,vMapUv+dy,-0.5).r);
-     outline=max(0.0,max(horizontal,vertical)-clean);
-     halo=min(halo,1.0-clean-outline);
-     fill=textFillOpacity;
-    }
-    float inkCoverage=clean*fill+outline;
     vec3 ink=diffuseColor.rgb,glow=glowInkColor;
     ${imagePixels?`vec3 pixelHue=vec3(1.0);
+    bool localContour=false;
     float pixelCoverage=1.0;
     if(imagePixelFrameReady>.5){
      vec2 screenUV=gl_FragCoord.xy/wallpaperViewport;
@@ -119,13 +108,31 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
       // The motif alpha selects the ink, while glyph coverage owns visibility.
       pixelHue=textPatternDebug?motifHue:mix(texture2D(imagePixelBaseFrame,screenUV).rgb,motifHue,pixelCoverage);
      }else pixelHue=pixel.rgb;
+     if(textPixelContourV2&&!textPatternDebug){
+      vec3 motifEncoded=imagePixelLayered?pixel.rgb/max(pixel.a,.00001):pixel.rgb;
+      vec3 baseEncoded=imagePixelLayered?texture2D(imagePixelBaseFrame,screenUV).rgb:motifEncoded;
+      localContour=mix(step(.5,baseEncoded.r),step(.5,motifEncoded.r),pixelCoverage)>=.5;
+      pixelHue=mix(unpackImagePixelContour(baseEncoded),unpackImagePixelContour(motifEncoded),pixelCoverage);
+     }
      if(!textFixedGlow)glow=linearColour(imagePixelGlow(pixelHue,textPaletteInk));
      ink=linearColour(imagePixelFill(pixelHue,textPaletteInk));
-    }else`:''}
-    if(textPaletteCount>1&&inkCoverage+halo>0.0){vec3 hue=paletteGlow(vMapUv,coverage);ink=paletteLinear(mix(vec3(1.0),hue,textPaletteInk));if(!textFixedGlow)glow=paletteLinear(hue);}
+    }`:''}
+    float outline=0.0,fill=1.0;
+    if((textFillOpacity<1.0${imagePixels?'||localContour':''})&&!textPatternDebug){
+     // Dilate the existing coverage at its filtered resolution, then keep only the new edge.
+     vec2 radius=1.5/vec2(textureSize(map,0));
+     vec2 dx=vec2(radius.x,0.0),dy=vec2(0.0,radius.y);
+     float horizontal=max(texture2D(map,vMapUv-dx,-0.5).r,texture2D(map,vMapUv+dx,-0.5).r);
+     float vertical=max(texture2D(map,vMapUv-dy,-0.5).r,texture2D(map,vMapUv+dy,-0.5).r);
+     outline=max(0.0,max(horizontal,vertical)-clean);
+     halo=min(halo,1.0-clean-outline);
+     fill=${imagePixels?'localContour?0.0:':''}textFillOpacity;
+    }
+    float inkCoverage=clean*fill+outline;
+    if(${imagePixels?'imagePixelFrameReady<=.5&&':''}textPaletteCount>1&&inkCoverage+halo>0.0){vec3 hue=paletteGlow(vMapUv,coverage);ink=paletteLinear(mix(vec3(1.0),hue,textPaletteInk));if(!textFixedGlow)glow=paletteLinear(hue);}
     halo*=step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b)));
     float total=inkCoverage+halo;
-    ${imagePixels?`if(textPixelContourV2&&outline>0.0){
+    ${imagePixels?`if(localContour&&outline>0.0){
      vec3 contour=linearColour(imagePixelContour(displayColour(ink)));
      diffuseColor.rgb=(ink*(clean*fill)+contour*outline+glow*halo)/max(total,.00001);
     }else`:''}
@@ -134,7 +141,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     if(textPatternDebug&&(textPaletteCount>1${imagePixels?'||imagePixelFrameReady>.5':''})){diffuseColor.rgb=${imagePixels?'imagePixelFrameReady>.5?linearColour(pixelHue):':''}paletteLinear(paletteGlow(vMapUv,coverage));diffuseColor.a=max(diffuseColor.a,0.4*opacity)${imagePixels?'*pixelCoverage':''};}
    `:'diffuseColor.a*=coverage.r;';
    const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+'uniform vec2 wallpaperViewport; uniform vec4 wallpaperTextBounds; uniform bool imagePixelCentered, imagePixelLayered, textPixelContourV2; uniform sampler2D imagePixelFrame, imagePixelBaseFrame; uniform float imagePixelFrameReady;\n':'';
-   shader.fragmentShader=wallpaperShader+paletteShader+(imagePixels?decodeImagePixelFillGLSL+imagePixelContourGLSL:'')+'uniform vec3 glowInkColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+   shader.fragmentShader=wallpaperShader+paletteShader+(imagePixels?decodeImagePixelFillGLSL+imagePixelContourGLSL+pixelContourUnpackGLSL:'')+'uniform vec3 glowInkColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
     #ifdef USE_MAP
     // Keep text's fine strokes instead of blending too early into a coarser
     // mip. Half a level retains minification filtering without enlarging the
@@ -143,6 +150,6 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     ${coverage}
     #endif
    `);
-  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v33.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
+  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v34.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
  });
 }

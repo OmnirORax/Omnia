@@ -20,3 +20,24 @@ export const imagePixelContourGLSL=`
   return clamp(brightness+chroma*fit,0.0,1.0);
  }
 `;
+
+// A guarded range on red carries the static outline mask. Green, blue and
+// motif coverage retain their original precision.
+const pixelContourRedScale=.375;
+const pixelContourRedOffset=.625;
+export const pixelContourRedTable='0 0.3333333333 0.6666666667 1 0.5 0 0.3333333333 0.6666666667 1';
+export const pixelContourPackGLSL=`
+ vec3 packImagePixelContour(vec3 colour,bool outlined){
+  colour.r=colour.r*${pixelContourRedScale}+(outlined?${pixelContourRedOffset}:0.0);
+  return colour;
+ }
+`;
+export const pixelContourUnpackGLSL=`
+ vec3 unpackImagePixelContour(vec3 colour){
+  float red=colour.r;
+  if(red<${pixelContourRedScale})colour.r=red/${pixelContourRedScale};
+  else if(red>${pixelContourRedOffset})colour.r=(red-${pixelContourRedOffset})/${pixelContourRedScale};
+  else colour.r=(${pixelContourRedOffset}-red)/(${pixelContourRedOffset}-${pixelContourRedScale});
+  return colour;
+ }
+`;
