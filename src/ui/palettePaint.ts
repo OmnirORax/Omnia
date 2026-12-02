@@ -32,8 +32,16 @@ function mixMaskedColor(original:string,adjusted:string,mask:string,result:strin
 function paletteGlowLayers(paint:ResolvedPaint){
  return paint.fixedGlow&&paint.glowColor&&!hasTextEmission(paint.glowColor)?[]:textGlowLayers(paint.glow??0,paint.glowSpread);
 }
+let supportsBatchRegion:boolean|undefined;
+function canBoundBatchFilter(){
+ if(supportsBatchRegion===undefined){
+  const probe=element('filter',{width:'calc(100% + 8px)'}) as SVGFilterElement;
+  supportsBatchRegion=probe.width?.baseVal.valueAsString.startsWith('calc(')??false;
+ }
+ return supportsBatchRegion;
+}
 /** The same filter profile handles ordinary ink, palette indices and live image pixels. */
-function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
+function paletteFilter(batch=false){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
  render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false,pending=false){const p=paint.palette!,fills=imagePixelContrastFills(rawPixels&&!pending?p:undefined);
   const fullFill=fills.blackWhite&&fills.color,splitStyles=fills.blackWhite!==fills.color;
   if(fullFill)fill=1;
@@ -41,6 +49,17 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
   const flatEncoded=suppression===1?weightedPaletteRGB(p).map(c=>strength===1?c:IMAGE_PIXEL_FILL_SPLIT+(1-IMAGE_PIXEL_FILL_SPLIT)*c):undefined;
   const fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=pending?[]:paletteGlowLayers(paint),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,contourStrength=contourV2&&!pending?p.pixelContrastStrength??1:0,hasContour=contourStrength>0&&!fullFill,hasFilled=contourStrength>0&&(fills.blackWhite||fills.color),contourWidth=hasContour?pixelContourValue('width',p.pixelContourTuning):1,outlined=fill<1||hasContour,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,pending,fills,contourStrength,contourWidth,suppression,flatEncoded,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
   if(next!==key){key=next;if(!svg){svg=element('svg',{width:0,height:0,'aria-hidden':'true'}) as SVGSVGElement;svg.style.position='absolute';svg.style.pointerEvents='none';filter=element('filter',{id,x:'-50%',y:'-200%',width:'200%',height:'500%','color-interpolation-filters':'sRGB'});svg.append(filter);document.body.append(svg);}filter!.replaceChildren();let source='SourceGraphic';
+   if(batch){
+    // Leave four standard deviations plus room for glyph overhang. A
+    // percentage margin on a group would enlarge its surface by whole rows.
+    const pad=Math.ceil(2*(layers.at(-1)?.blur??0))+8;
+    const size=`calc(100% + ${2*pad}px)`;
+    filter!.setAttribute('filterUnits','userSpaceOnUse');
+    filter!.setAttribute('x',String(-pad));
+    filter!.setAttribute('y',String(-pad));
+    filter!.setAttribute('width',size);
+    filter!.setAttribute('height',size);
+   }
    if(indexed){const colors=p.colors.map(paletteRGB),lookup=element('feComponentTransfer',{in:source,result:'paletteInk'});for(const [k,channel]of ['R','G','B'].entries())lookup.append(element(`feFunc${channel}`,{type:'discrete',tableValues:colors.map(c=>1-strength+c[k]/255*strength).join(' ')}));filter!.append(lookup);
     // Smooth the resolved colors, then restore the original glyph alpha exactly.
     // Interpolating index IDs would pick unrelated colors from larger palettes.
@@ -235,19 +254,20 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
   }return `url(#${id})`;
  },dispose(){svg?.remove();}};}
 /** Palette tiles and glow filters update only when their owning paint changes. */
-export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=host){const normal=paletteFilter(),ink=paletteFilter(),pixel=paletteFilter(),pending=paletteFilter();let enabled=false,batchPixelGlow=false;return {
+export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=host){const normal=paletteFilter(),ink=paletteFilter(),pixel=paletteFilter(),pending=paletteFilter(),batch=paletteFilter(true);let enabled=false,batchPixelGlow=false;return {
  get enabled(){return enabled;},
  get batchPixelGlow(){return batchPixelGlow;},
  render(paint:ResolvedPaint){
   const p=paint.palette,patterned=!!p&&p.colors.length>1;
   const pixels=inkEnabled&&p?.distribution==='pixels',debug=(patterned||pixels)&&!!p?.debugPattern;
   const fills=imagePixelContrastFills(p);
-  batchPixelGlow=pixels&&!debug&&p.pixelWaitForIdle===false&&fills.blackWhite&&fills.color&&paletteGlowLayers(paint).length>0;
+  batchPixelGlow=pixels&&!debug&&p.pixelWaitForIdle===false&&fills.blackWhite&&fills.color&&paletteGlowLayers(paint).length>0&&canBoundBatchFilter();
   let presented=false;
   const presentPixels=pixels?()=>{
    if(presented)return;
    host.style.setProperty('--document-image-filter',debug?'none':pixel.render(paint,false,paletteFillOpacity(p),true));
    host.style.setProperty('--document-image-pending-filter',debug?'none':pending.render(paint,false,1,true,true));
+   if(batchPixelGlow)host.style.setProperty('--document-image-batch-filter',batch.render(paint,false,1,true));
    host.toggleAttribute('data-pattern-debug',debug);
    presented=true;
   }:undefined;
@@ -263,4 +283,4 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
    host.style.setProperty('--document-palette-filter',normal.render(paint,false,fill));
    host.style.setProperty('--document-ink-filter',inkEnabled&&!pixels&&patterned&&!isImageField(p)&&p.progression==='ink-serpentine'?ink.render(paint,true,fill):'none');
   }else{host.toggleAttribute('data-focus-theme',false);host.toggleAttribute('data-pattern-debug',false);for(const name of ['--document-palette-gradient','--document-palette-filter','--document-ink-filter'])host.style.removeProperty(name);}return changed;
- },dispose(){if(inkEnabled)useDocumentWallpaper(frameHost);normal.dispose();ink.dispose();pixel.dispose();pending.dispose();}};}
+ },dispose(){if(inkEnabled)useDocumentWallpaper(frameHost);normal.dispose();ink.dispose();pixel.dispose();pending.dispose();batch.dispose();}};}

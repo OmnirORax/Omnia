@@ -182,7 +182,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
   filter:var(--document-image-filter,none);
 }
 [data-document-image-pixels] [data-scene-text-frame] .cm-image-pixel-batch[data-image-pixel-batched] {
-  filter:var(--document-image-filter,none);
+  filter:var(--document-image-batch-filter,none);
 }
 [data-document-image-pixels] [data-scene-text-frame] .cm-image-pixel-batch[data-image-pixel-batched] > .cm-line > .cm-image-palette[data-image-pixel-position] {
   filter:none;
