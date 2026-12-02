@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
-import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourUnpackGLSL,pixelContourValue,type PixelContourTuning} from '../properties/imagePixelContour.ts';
-import {decodeImagePixelFillGLSL,imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
+import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourValue,type PixelContourTuning} from '../properties/imagePixelContour.ts';
+import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './pulse.ts';
 
 // Each texel records one seed coordinate in RGBA8. Zero means no seed.
@@ -18,7 +18,6 @@ const seedGLSL=`
 
 export function createImagePixelOutline(){
  const source=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
- const packed=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
  const seeds=[0,1].map(()=>new THREE.WebGLRenderTarget(1,1,{depthBuffer:false}));
  const ink={value:source.texture},previousSeeds={value:seeds[0].texture},jump={value:0},strength={value:1};
  const contourAdjustment={value:new THREE.Vector3()};
@@ -83,53 +82,11 @@ export function createImagePixelOutline(){
     gl_FragColor=colour;
    }`,
  });
- const outputSize={value:new THREE.Vector2()},halfFeather={value:new THREE.Vector2()};
- const feather=new THREE.ShaderMaterial({
-  uniforms:{packedColors:{value:packed.texture},strength,outputSize,halfFeather},
-  vertexShader,depthTest:false,depthWrite:false,toneMapped:false,
-  fragmentShader:`${colourGLSL}${decodeImagePixelFillGLSL}${pixelContourUnpackGLSL}${pixelContourPackGLSL}
-   uniform sampler2D packedColors;
-   uniform float strength;
-   uniform vec2 outputSize,halfFeather;
-   vec3 visibleColor(vec3 texel){
-    vec3 encoded=imagePixelContourMask(texel.r)>.5?unpackImagePixelOutline(texel):unpackImagePixelContour(texel,strength);
-    return imagePixelFill(encoded,strength);
-   }
-   vec4 readCell(ivec2 cell,ivec2 size){
-    return texelFetch(packedColors,clamp(cell,ivec2(0),size-1),0);
-   }
-   void main(){
-    ivec2 size=textureSize(packedColors,0);
-    vec2 grid=gl_FragCoord.xy/outputSize*vec2(size);
-    ivec2 cell=ivec2(grid);
-    vec4 center=readCell(cell,size);
-    vec2 offset=fract(grid)-.5;
-    vec2 weight=.5*smoothstep(vec2(.5)-halfFeather,vec2(.5),abs(offset));
-    if(weight.x<=0.0&&weight.y<=0.0){
-     gl_FragColor=center;
-     return;
-    }
-    ivec2 direction=ivec2(sign(offset));
-    vec3 color=visibleColor(center.rgb);
-    if(weight.y>0.0){
-     vec3 next=visibleColor(readCell(cell+ivec2(0,direction.y),size).rgb);
-     if(weight.x>0.0)next=mix(next,visibleColor(readCell(cell+direction,size).rgb),weight.x);
-     if(weight.x>0.0)color=mix(color,visibleColor(readCell(cell+ivec2(direction.x,0),size).rgb),weight.x);
-     color=mix(color,next,weight.y);
-    }else color=mix(color,visibleColor(readCell(cell+ivec2(direction.x,0),size).rgb),weight.x);
-    vec3 encoded=encodeVisibleImagePixelFill(color,strength);
-    bool outlined=imagePixelContourMask(center.r)>.5;
-    bool colored=imagePixelColoredContourMask(center.r)>.5;
-    bool white=outlined&&!colored&&unpackImagePixelContour(center.rgb,strength).r>=1.0;
-    gl_FragColor=vec4(packImagePixelContour(encoded,encoded,outlined,white,colored),center.a);
-   }`,
- });
  const quad=new FullScreenQuad(spread);
  return {
   source,
-  render(renderer:THREE.WebGLRenderer,target:THREE.WebGLRenderTarget,inkStrength:number,aspectX:number,aspectY:number,tuning?:PixelContourTuning,viewport?:{width:number;height:number}){
-   const {width,height}=source;
-   const feathered=!!viewport&&(width!==target.width||height!==target.height);
+  render(renderer:THREE.WebGLRenderer,target:THREE.WebGLRenderTarget,inkStrength:number,aspectX:number,aspectY:number,tuning?:PixelContourTuning){
+   const {width,height}=target;
    texelAspect.value.set(aspectX,aspectY);
    for(const seed of seeds)seed.setSize(width,height);
    quad.material=spread;
@@ -151,16 +108,8 @@ export function createImagePixelOutline(){
    strength.value=inkStrength;
    contourAdjustment.value.set(pixelContourValue('targetRatio',tuning),pixelContourValue('gain',tuning),pixelContourValue('hueTolerance',tuning));
    quad.material=pack;
-   if(feathered){
-    packed.setSize(width,height);
-    renderer.setRenderTarget(packed);quad.render(renderer);
-    outputSize.value.set(target.width,target.height);
-    // Three CSS pixels in total, capped to retain a solid center in small cells.
-    halfFeather.value.set(Math.min(.25,1.5*width/viewport.width),Math.min(.25,1.5*height/viewport.height));
-    quad.material=feather;
-   }
    renderer.setRenderTarget(target);quad.render(renderer);
   },
-  dispose(){source.dispose();packed.dispose();feather.dispose();for(const seed of seeds)seed.dispose();quad.dispose();spread.dispose();pack.dispose();},
+  dispose(){source.dispose();for(const seed of seeds)seed.dispose();quad.dispose();spread.dispose();pack.dispose();},
  };
 }

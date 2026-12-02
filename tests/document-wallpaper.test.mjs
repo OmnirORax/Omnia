@@ -13,7 +13,7 @@ test('documents and world labels share one static capture; only authored changes
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,meshShader,paints=0,publish,rendered,expectedRunSize=1,coarseSize,featherSize,featherBand;
+ let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,meshShader,paints=0,publish,rendered,expectedRunSize=1;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -22,20 +22,12 @@ test('documents and world labels share one static capture; only authored changes
   getRenderTarget:()=>target,setRenderTarget(next){target=next;},
   render(mesh){
    draws++;captured=target;
-   if(mesh.material.uniforms.packedColors){
-    const uniforms=mesh.material.uniforms;
-    assert.notEqual(uniforms.packedColors.value,target.texture);
-    featherSize=uniforms.outputSize.value.toArray();
-    featherBand=uniforms.halfFeather.value.toArray();
-    return;
-   }
    if(mesh.material.uniforms.previousSeeds){
     assert.notEqual(mesh.material.uniforms.previousSeeds.value,target.texture,'a contour pass cannot sample its own target');
     meshShader=mesh.material.fragmentShader;
     if(mesh.material.uniforms.contourAdjustment)adjustment=mesh.material.uniforms.contourAdjustment.value.toArray();
     return;
    }
-   coarseSize=[target.width,target.height];
    ink=Math.round(123*mesh.material.uniforms.imagePixelSaturation.value);
    strength=mesh.material.uniforms.imageInkStrength.value;
    whiteContrast=mesh.material.uniforms.imageInkWhiteContrast.value;
@@ -51,9 +43,8 @@ test('documents and world labels share one static capture; only authored changes
   },
   async readRenderTargetPixelsAsync(read,_x,_y,w,h,bytes){
    captures++;assert.equal(target,null);assert.equal(read,captured);
-   assert.equal(w,1920);
-   assert.equal(h,1080);
-   assert.deepEqual(coarseSize,[Math.min(1920,3840/expectedRunSize),Math.min(1080,2160/expectedRunSize)]);
+   assert.equal(w,Math.min(1920,3840/expectedRunSize));
+   assert.equal(h,Math.min(1080,2160/expectedRunSize));
    assert.equal(read.texture.magFilter,expectedRunSize>1?T.NearestFilter:T.LinearFilter);
    bytes.set([123,52,ink,255]);
   },
@@ -132,11 +123,8 @@ test('documents and world labels share one static capture; only authored changes
   assert.notEqual(style.get('--document-image-frame'),contourFrame);
   assert.ok(attributes.has('data-scene-text-color-runs'));
   const grouped=await bitmap();
-  assert.equal(grouped.getInt32(18,true),1920);
-  assert.equal(grouped.getInt32(22,true),1080);
-  assert.deepEqual(coarseSize,[960,540],'the neighbor search still runs on the coarse grid');
-  assert.deepEqual(featherSize,[1920,1080]);
-  assert.deepEqual(featherBand,[.25,.25],'small cells keep a solid core');
+  assert.equal(grouped.getInt32(18,true),960);
+  assert.equal(grouped.getInt32(22,true),540);
   assert.deepEqual(thresholds,[2,.6,.2]);
   assert.deepEqual(adjustment,[2.4,1.5,.6]);
 
