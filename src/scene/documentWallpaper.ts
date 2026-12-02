@@ -11,7 +11,7 @@ import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;runSize:number;contourTuning?:Required<Omit<PixelContourTuning,'width'|'runSize'>>;contrast:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;runSize:number;contourTuning?:Required<Omit<PixelContourTuning,'width'|'runSize'>>;contrast:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;sampleWidth?:number;sampleHeight?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
 const previewListeners=new Set<()=>void>();
@@ -342,12 +342,16 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
     // Resolve the color and contrast once per cell. The existing capture
     // budget can still choose a smaller surface for a large view or preview.
     const captureScale=Math.min(scale,1/frame.runSize);
-    const w=preview&&frame.target?frame.target.width:Math.max(1,Math.floor(width*captureScale));
-    const h=preview&&frame.target?frame.target.height:Math.max(1,Math.floor(height*captureScale));
+    const cached=preview&&frame.target;
+    const sampleWidth=cached&&frame.sampleWidth||Math.max(1,Math.floor(width*captureScale));
+    const sampleHeight=cached&&frame.sampleHeight||Math.max(1,Math.floor(height*captureScale));
+    const displayScale=frame.runSize>1?Math.min(scale,.5):captureScale;
+    const w=cached?cached.width:Math.max(1,Math.floor(width*displayScale));
+    const h=cached?cached.height:Math.max(1,Math.floor(height*displayScale));
     const carrierMask=frame.copies?.carrier?textCarrier:undefined,fit=frame.fit?aspect:undefined;
     const geometryChanged=frame.carrierMask!==carrierMask||frame.fitAspect!==fit;
     const boundsChanged=frame.centered&&!frame.debug&&frame.bounds!==bounds;
-    const rebuild=geometryChanged||boundsChanged||frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h;
+    const rebuild=geometryChanged||boundsChanged||frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h||frame.sampleWidth!==sampleWidth||frame.sampleHeight!==sampleHeight;
     if(rebuild){
      const filter=frame.runSize>1?THREE.NearestFilter:THREE.LinearFilter;
      frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false,minFilter:filter,magFilter:filter});
@@ -408,15 +412,16 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      try{
       if(frame.coloredContour){
        outline??=createImagePixelOutline();
-       outline.source.setSize(w,h);
+       outline.source.setSize(sampleWidth,sampleHeight);
        renderer.setRenderTarget(outline.source);quad.render(renderer);
        outline.render(renderer,frame.target,frame.strength,
-        frame.centered?bounds.right-bounds.left:1,frame.centered?bounds.bottom-bounds.top:1,tuning);
+        frame.centered?bounds.right-bounds.left:1,frame.centered?bounds.bottom-bounds.top:1,tuning,frame.runSize>1?{width,height}:undefined);
       }else{
        renderer.setRenderTarget(frame.target);quad.render(renderer);
       }
      }finally{renderer.setRenderTarget(previous);}
      frame.revision=sourceRevision;
+     frame.sampleWidth=sampleWidth;frame.sampleHeight=sampleHeight;
      frame.carrierMask=carrierMask;
      frame.fitAspect=fit;
      frame.bounds=bounds;
