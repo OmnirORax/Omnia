@@ -32,14 +32,29 @@ export const imagePixelContrastGLSL=`
   float targetLevel=displayColour(vec3(target)).r;
   return clamp((targetLevel-pale)/max(inkLevel-pale,.00001),.4,1.0);
  }
- vec3 contrastImagePixelFill(vec3 fill,vec3 background,float pale){
+ // Compare hue independently of Pale's white mix. Hue is meaningful only
+ // when both colors have enough chroma to distinguish it.
+ float imagePixelHueContrast(vec3 fill,vec3 background){
+  float fillLow=min(fill.r,min(fill.g,fill.b));
+  float backdropLow=min(background.r,min(background.g,background.b));
+  float fillChroma=max(fill.r,max(fill.g,fill.b))-fillLow;
+  float backdropChroma=max(background.r,max(background.g,background.b))-backdropLow;
+  vec3 fillHue=(fill-fillLow)/max(fillChroma,.00001);
+  vec3 backdropHue=(background-backdropLow)/max(backdropChroma,.00001);
+  vec3 gap=abs(fillHue-backdropHue);
+  float separation=max(gap.r,max(gap.g,gap.b));
+  return smoothstep(.12,.32,separation)*smoothstep(.06,.18,min(fillChroma,backdropChroma));
+ }
+ vec3 contrastImagePixelFill(vec3 fill,vec3 background,float pale,float blend){
   float highlight=imageHighlightWeight(background);
   if(highlight<=0.0)return fill;
   const vec3 weights=vec3(.2126,.7152,.0722);
   float inkLight=dot(linearColour(fill),weights);
   float backdropLight=dot(linearColour(background),weights);
   float ratio=imagePixelContrastRatio(inkLight,backdropLight);
-  float correction=.85*highlight*(1.0-smoothstep(1.25,1.6,ratio));
+  float correction=.85*blend*highlight*(1.0-smoothstep(1.12,1.28,ratio));
+  if(correction<=0.0)return fill;
+  correction*=1.0-imagePixelHueContrast(fill,background);
   if(correction<=0.0)return fill;
   // Scale only the ink above the Pale floor. The decoded glow keeps the same
   // channel ratios, and the fill never switches to a stronger saturation.
@@ -54,8 +69,7 @@ export const imagePixelContrastGLSL=`
   if(blend>0.0){
    // The white backdrop rule only applies when the mapped ink is also white.
    float whiteOnWhite=whiteContrast?imageWhiteWeight(background)*imageWhiteWeight(ink):0.0;
-   vec3 corrected=contrastImagePixelFill(fill,background,pale)*(1.0-whiteOnWhite);
-   fill=mix(fill,corrected,blend);
+   fill=contrastImagePixelFill(fill,background,pale,blend)*(1.0-whiteOnWhite*blend);
   }
   if(strength==1.0)return fill;
   const float split=${IMAGE_PIXEL_FILL_SPLIT};

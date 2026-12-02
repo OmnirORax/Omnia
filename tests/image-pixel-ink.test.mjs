@@ -243,38 +243,52 @@ test('bright low-contrast accents recover contrast when Pale shifts the RGB chan
  const highlightBody=shader.match(/float imageHighlightWeight\([^)]*\)\{([^}]*)\}/)[1];
  const highlightWeight=Function('background','min','max','smoothstep',highlightBody.replaceAll('float ','let '));
  const correctionExpression=shader.match(/float correction=([^;]*);/)[1];
- const correction=Function('highlight','ratio','smoothstep',`return ${correctionExpression};`);
+ const correction=Function('highlight','ratio','smoothstep','blend',`return ${correctionExpression};`);
  const smoothstep=(a,b,value)=>{const t=Math.max(0,Math.min(1,(value-a)/(b-a)));return t*t*(3-2*t);};
  const linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
  const luminance=([r,g,b])=>.2126*linear(r)+.7152*linear(g)+.0722*linear(b);
  const contrast=(a,b)=>(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
- const weight=([r,g,b],fill)=>correction(
-  highlightWeight({r,g,b},Math.min,Math.max,smoothstep),
-  contrast(luminance([r,g,b]),luminance(fill)),smoothstep);
+ const hueGateExpression=shader.match(/return (smoothstep\(\.12,\.32,separation\)[^;]+);/)[1];
+ const hueGate=Function('separation','fillChroma','backdropChroma','min','smoothstep',`return ${hueGateExpression};`);
+ const hue=rgb=>{
+  const low=Math.min(...rgb),chroma=Math.max(...rgb)-low;
+  return {chroma,channels:rgb.map(c=>(c-low)/Math.max(chroma,.00001))};
+ };
+ const weight=([r,g,b],fill)=>{
+  const background=[r,g,b],a=hue(fill),bHue=hue(background);
+  const gap=Math.max(...a.channels.map((channel,i)=>Math.abs(channel-bHue.channels[i])));
+  return correction(highlightWeight({r,g,b},Math.min,Math.max,smoothstep),
+   contrast(luminance(background),luminance(fill)),smoothstep,1)*
+   (1-hueGate(gap,a.chroma,bHue.chroma,Math.min,smoothstep));
+ };
  const cyan=[.05,.88,.95], paleCyan=[.51,.91,.94];
  assert.ok(paleCyan[0]-cyan[0]>.28,'the previous RGB gate skipped this pair');
- for(const [background,fill] of [[cyan,paleCyan],[[.98,.59,.08],[.94,.76,.51]],[[.72,.4,1],[.74,.51,.94]]]){
+ for(const [background,fill] of [[cyan,paleCyan],[[.72,.4,1],[.74,.51,.94]]]){
   const light=luminance(background);
-  assert.ok(weight(background,fill)>.65);
+  assert.ok(weight(background,fill)>.25);
   assert.ok(contrast(light,target(light,Math.max))>=1.6-1e-10);
  }
  for(const background of [[.06,.22,.25],[.52,.62,.1],[.96,.97,.99]]){
   assert.equal(weight(background,background),0);
  }
  assert.equal(weight(cyan,[0,.15,.23]),0,'clear ink already has enough contrast');
+ assert.equal(weight([.98,.59,.08],[.94,.76,.51]),0,'visible warm text needs no change');
+ const orange=[.98,.75,.08],blue=[.24,.80,.99];
+ assert.ok(contrast(luminance(orange),luminance(blue))<1.12);
+ assert.equal(weight(orange,blue),0,'distinct hues carry contrast even when luminance nearly matches');
  const display=c=>c<=.0031308?12.92*c:1.055*c**(1/2.4)-.055;
  const gainBody=shader.match(/float imagePixelContrastGain\([^)]*\)\{([^}]*)\}/)[1];
  const gain=Function('inkLight','target','pale','displayColour','vec3','clamp','max',gainBody.replaceAll('float ','let '));
  const strength=.49,pale=1-strength;
- for(const [background,ink] of [[cyan,[.05,.82,1]],[[.98,.75,.08],[1,.49,.04]],[[.82,.57,1],[.49,.08,1]]]){
+ for(const [background,ink] of [[cyan,[.05,.82,1]],[[1,.92,.10],[1,.84,.01]],[[.82,.57,1],[.49,.08,1]]]){
   const fill=ink.map(channel=>pale+channel*strength);
   const inkLight=luminance(fill),backdropLight=luminance(background);
   const blend=weight(background,fill);
-  assert.ok(blend>.65);
+  assert.ok(blend>.25);
   const dim=gain(inkLight,target(backdropLight,Math.max),pale,v=>({r:display(v)}),v=>v,(v,a,b)=>Math.max(a,Math.min(v,b)),Math.max);
   const result=fill.map(channel=>pale+(channel-pale)*(1-blend+blend*dim));
   const glow=result.map(channel=>(channel-pale)/strength);
-  assert.ok(contrast(backdropLight,luminance(result))>contrast(backdropLight,inkLight));
+  assert.ok(contrast(backdropLight,luminance(result))>contrast(backdropLight,inkLight), `contrast improves over ${background}`);
   assert.ok(Math.max(...glow)>=.4*Math.max(...ink),'the strongest channel still emits a colored halo');
   const relative=(rgb)=>rgb.map(channel=>channel/Math.max(...rgb));
   relative(glow).forEach((channel,i)=>assert.ok(Math.abs(channel-relative(ink)[i])<1e-8,'the corrected halo preserves the original channel ratios'));
