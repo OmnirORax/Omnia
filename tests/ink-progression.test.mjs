@@ -155,7 +155,14 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   assert.equal(zero.find(node=>node.attrs.result==='blur0').attrs.in,'luminousGlow');
   assert.equal(zero.find(node=>node.attrs.result==='pixelFill').attrs.in,'contourInk');
   assert.equal(zero.at(-1).children.at(-1).attrs.in,'pixelFill');
-
+  const grouped={...pixelPalette,pixelContourV2:true,pixelContourTuning:{runSize:18}};
+  sink.render({palette:grouped,glow:1});
+  const groupedStages=new Map(frameFilter().children.map(stage=>[stage.attrs.result,stage.attrs]));
+  assert.deepEqual(groupedStages.get('blendedFill'),{in:'pixelFill',stdDeviation:'1.2 0',result:'blendedFill'});
+  assert.deepEqual(groupedStages.get('gradientFill'),{in:'blendColor',in2:'SourceAlpha',operator:'in',result:'gradientFill'});
+  assert.equal(groupedStages.get('unmaskedInterior').in,'gradientFill');
+  sink.render({palette:{...grouped,pixelContourTuning:{runSize:1}},glow:1});
+  assert.ok(!frameFilter().children.some(node=>node.attrs.result==='blendedFill'));
 
   sink.dispose();
  }finally{globalThis.document=previous;}
