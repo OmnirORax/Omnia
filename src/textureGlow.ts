@@ -114,7 +114,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
       float motifMark=imagePixelContourMask(motifEncoded.r)*pixelCoverage;
       float marked=baseMark+motifMark;
       localContour=textPixelContourStrength>0.0&&marked>=.5;
-      if(localContour)contourColour=(unpackImagePixelOutline(baseEncoded)*baseMark+unpackImagePixelOutline(motifEncoded)*motifMark)/marked;
+      if(localContour)contourColour=(imagePixelFill(unpackImagePixelOutline(baseEncoded),textPaletteInk)*baseMark+imagePixelFill(unpackImagePixelOutline(motifEncoded),textPaletteInk)*motifMark)/marked;
       pixelHue=mix(unpackImagePixelContour(baseEncoded,textPaletteInk),unpackImagePixelContour(motifEncoded,textPaletteInk),pixelCoverage);
      }
      if(!textFixedGlow)glow=linearColour(imagePixelGlow(pixelHue,textPaletteInk));

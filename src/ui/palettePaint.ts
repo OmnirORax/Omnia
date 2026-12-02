@@ -1,4 +1,4 @@
-import {pixelContourEndpointTable,pixelContourOutlineTable,pixelContourRedTable} from '../properties/imagePixelContour.ts';
+import {pixelColoredContourMaskTable,pixelContourEndpointTable,pixelContourOutlineTable,pixelContourRedTable} from '../properties/imagePixelContour.ts';
 import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {isFocusPalette,focusPaletteCSS,focusPaletteGeometry,isImageField} from '../properties/focusPalette.ts';
 import {generatedTextPaletteCSS} from '../properties/generatedTextPalette.ts';
@@ -43,18 +43,41 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
      unpack,
      element('feColorMatrix',{in:source,type:'matrix',values:'1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1',result:'contourEndpointRed'}),
      endpoints,
-     element('feComposite',{in:'contourEndpointInk',in2:'contourMask',operator:'in',result:'markedEndpointInk'}),
+    );
+    let markedInk='contourEndpointInk';
+    if(contourStrength>0){
+     const outline=element('feComponentTransfer',{in:source,result:'adjacentInk'});
+     outline.append(element('feFuncR',{type:'table',tableValues:pixelContourOutlineTable}));
+     filter!.append(outline);
+     if(contourStrength<1){
+      const colored=element('feComponentTransfer',{in:'contourMark',result:'coloredContourMask'});
+      colored.append(element('feFuncA',{type:'discrete',tableValues:pixelColoredContourMaskTable}));
+      filter!.append(
+       colored,
+       element('feComposite',{in:'adjacentInk',in2:'coloredContourMask',operator:'in',result:'coloredContourInk'}),
+       element('feComposite',{in:'contourEndpointInk',in2:'coloredContourMask',operator:'out',result:'neutralContourInk'}),
+       element('feComposite',{in:'coloredContourInk',in2:'neutralContourInk',operator:'arithmetic',k2:1,k3:1,result:'mixedContourInk'}),
+      );
+      markedInk='mixedContourInk';
+     }
+    }
+    filter!.append(
+     element('feComposite',{in:markedInk,in2:'contourMask',operator:'in',result:'markedContourInk'}),
      element('feComposite',{in:'contourOrdinaryInk',in2:'contourMask',operator:'out',result:'unmarkedOrdinaryInk'}),
-     element('feComposite',{in:'markedEndpointInk',in2:'unmarkedOrdinaryInk',operator:'arithmetic',k2:1,k3:1,result:'contourInk'}),
+     element('feComposite',{in:'markedContourInk',in2:'unmarkedOrdinaryInk',operator:'arithmetic',k2:1,k3:1,result:'contourInk'}),
     );
     source='contourInk';
    }
    if(contourStrength>0){
-    const outline=element('feComponentTransfer',{in:'SourceGraphic',result:'adjacentInk'});
-    outline.append(element('feFuncR',{type:'table',tableValues:pixelContourOutlineTable}));
+    let outline='adjacentInk';
+    if(strength<1){
+     const display=element('feComponentTransfer',{in:outline,result:'visibleAdjacentInk'});
+     const tableValues=imagePixelFillTable(strength);
+     for(const channel of ['R','G','B'])display.append(element(`feFunc${channel}`,{type:'table',tableValues}));
+     filter!.append(display);outline='visibleAdjacentInk';
+    }
     filter!.append(
-     outline,
-     element('feComposite',{in:'adjacentInk',in2:'contourMask',operator:'in',result:'contourGlyphs'}),
+     element('feComposite',{in:outline,in2:'contourMask',operator:'in',result:'contourGlyphs'}),
      element('feMorphology',{in:'contourGlyphs',operator:'dilate',radius:1,result:'contourEdges'}),
      // Extend the color with a blur and reconstruct its coverage from the edge.
      element('feGaussianBlur',{in:'contourGlyphs',stdDeviation:1,result:'adjacentEdgeInk'}),
@@ -114,7 +137,7 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     if(contourStrength>0){
      if(fill===1)outlineColor='adjacentEdgeColor';
      else{
-      // Replace the manual outline's color only where a black or white glyph edge reaches it.
+      // Replace the manual outline's color only where a marked glyph edge reaches it.
       const edgeMask=contourStrength===1?'contourEdges':'weightedContourEdges';
       if(contourStrength<1)filter!.append(alphaTransfer('contourEdges',edgeMask,contourStrength));
       filter!.append(

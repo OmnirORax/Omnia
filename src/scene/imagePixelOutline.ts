@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {imagePixelContourGLSL,pixelContourPackGLSL} from '../properties/imagePixelContour.ts';
-import {IMAGE_PIXEL_FILL_SPLIT} from '../properties/imagePixelContrast.ts';
+import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
+import {SCENE_COLOR_SPACE_GLSL} from './pulse.ts';
 
 // Each texel records one seed coordinate in RGBA8. Zero means no seed.
 const seedGLSL=`
@@ -20,10 +21,11 @@ export function createImagePixelOutline(){
  const seeds=[0,1].map(()=>new THREE.WebGLRenderTarget(1,1,{depthBuffer:false}));
  const ink={value:source.texture},previousSeeds={value:seeds[0].texture},jump={value:0},strength={value:1};
  const texelAspect={value:new THREE.Vector2(1,1)};
+ const colourGLSL=SCENE_COLOR_SPACE_GLSL+imagePixelContrastGLSL+imagePixelContourGLSL;
  const vertexShader='void main(){gl_Position=vec4(position.xy,1.0,1.0);}';
  const spread=new THREE.ShaderMaterial({
   uniforms:{ink,previousSeeds,jump,texelAspect},vertexShader,depthTest:false,depthWrite:false,toneMapped:false,
-  fragmentShader:`${imagePixelContourGLSL}${seedGLSL}
+  fragmentShader:`${colourGLSL}${seedGLSL}
    uniform sampler2D ink, previousSeeds;
    uniform int jump;
    uniform vec2 texelAspect;
@@ -31,7 +33,7 @@ export function createImagePixelOutline(){
     ivec2 point=ivec2(gl_FragCoord.xy);
     if(jump==0){
      vec4 colour=texelFetch(ink,point,0);
-     gl_FragColor=colour.a>0.0&&!needsImagePixelContour(colour.rgb)?encodeSeed(point):vec4(0.0);
+     gl_FragColor=colour.a>.9&&!needsImagePixelContour(colour.rgb)?encodeSeed(point):vec4(0.0);
      return;
     }
     ivec2 size=textureSize(previousSeeds,0);
@@ -55,22 +57,24 @@ export function createImagePixelOutline(){
  });
  const pack=new THREE.ShaderMaterial({
   uniforms:{ink,previousSeeds,strength},vertexShader,depthTest:false,depthWrite:false,toneMapped:false,
-  fragmentShader:`${imagePixelContourGLSL}${seedGLSL}${pixelContourPackGLSL}
+  fragmentShader:`${colourGLSL}${seedGLSL}${pixelContourPackGLSL}
    uniform sampler2D ink, previousSeeds;
    uniform float strength;
    void main(){
     ivec2 point=ivec2(gl_FragCoord.xy);
     vec4 colour=texelFetch(ink,point,0);
     if(colour.a>0.0){
-     bool outlined=needsImagePixelContour(colour.rgb);
+     bool colored=colour.a<.9;
+     bool outlined=colored||needsImagePixelContour(colour.rgb);
      bool white=colour.r>.5;
      vec3 outline=vec3(0.0);
      if(outlined){
       ivec2 seed=decodeSeed(texelFetch(previousSeeds,point,0));
-      outline=seed.x<0?vec3(white?0.0:1.0):mix(vec3(1.0),texelFetch(ink,seed,0).rgb,strength);
+      outline=seed.x<0?(colored?colour.rgb:vec3(white?0.0:1.0)):mix(vec3(1.0),texelFetch(ink,seed,0).rgb,strength);
+      if(colored&&imagePixelHueContrast(outline,colour.rgb)<.45)outline=readableContourColour(outline,clamp((colour.a-.25)*2.0,0.0,1.0));
      }
-     vec3 encoded=strength==1.0?colour.rgb:mix(vec3(${IMAGE_PIXEL_FILL_SPLIT}),vec3(1.0),colour.rgb);
-     colour.rgb=packImagePixelContour(encoded,outline,outlined,white);
+     vec3 encoded=encodeVisibleImagePixelFill(mix(vec3(1.0),colour.rgb,strength),strength);
+     colour=vec4(packImagePixelContour(encoded,encodeVisibleImagePixelFill(outline,strength),outlined,white,colored),1.0);
     }
     gl_FragColor=colour;
    }`,
@@ -87,7 +91,7 @@ export function createImagePixelOutline(){
    previousSeeds.value=seeds[1].texture;
    jump.value=0;
    renderer.setRenderTarget(seeds[current]);quad.render(renderer);
-   // Jump flooding propagates the nearest known seed across large neutral
+   // Jump flooding propagates the nearest known seed across large marked
    // regions. A final unit pass improves the result near thin boundaries.
    for(let step=2**(Math.ceil(Math.log2(Math.max(width,height)))-1);step>=1;step/=2){
     previousSeeds.value=seeds[current].texture;

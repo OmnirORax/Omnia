@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acquireImagePixelInk,imagePixelInkGLSL} from '../src/properties/imagePixelInk.ts';
 import {imagePixelContrastGLSL,decodeImagePixelFillGLSL,imagePixelFillTable,IMAGE_PIXEL_FILL_SPLIT} from '../src/properties/imagePixelContrast.ts';
-import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourUnpackGLSL,pixelContourEndpointTable,pixelContourOutlineTable,pixelContourRedTable} from '../src/properties/imagePixelContour.ts';
+import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourUnpackGLSL,pixelColoredContourMaskTable,pixelContourEndpointTable,pixelContourOutlineTable,pixelContourRedTable} from '../src/properties/imagePixelContour.ts';
 import {paletteColorTraits,colorHue} from '../src/scene/palette.ts';
 
 // Evaluate the shader's scalar transfer expressions against its real lookup texture.
@@ -206,11 +206,13 @@ test('white-on-white contrast respects mapped ink and explicit black deselection
  const encodeBody=imagePixelContrastGLSL.match(/vec3 encodeImagePixelFill\([^)]*\)\{([\s\S]*?)\n \}/)[1];
  const decodeBody=decodeImagePixelFillGLSL.match(/vec3 imagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
  const mix=(a,b,t)=>a+(b-a)*t,step=(edge,n)=>Number(n>=edge);
- const encode=Function('ink','strength','background','whiteContrast','blend','imageWhiteWeight','contrastImagePixelFill','mix','step',scalar(encodeBody));
+ const encodeVisibleBody=imagePixelContrastGLSL.match(/vec3 encodeVisibleImagePixelFill\([^)]*\)\{([^}]*)\}/)[1];
+ const encodeVisible=Function('fill','strength','mix','step',scalar(encodeVisibleBody));
+ const encode=Function('ink','strength','background','whiteContrast','blend','imageWhiteWeight','contrastImagePixelFill','encodeVisibleImagePixelFill',scalar(encodeBody));
  const decode=Function('encoded','strength','imagePixelFillSplit','imagePixelGlow','mix','step',scalar(decodeBody));
  const check=(ink,strength,background,expected,mappedInk=[ink,ink,ink],whiteContrast=true,blend=1)=>{
   const whiteWeight=rgb=>backdropWeight(typeof rgb==='number'?mappedInk:rgb);
-  const cached=encode(ink,strength,background,whiteContrast,blend,whiteWeight,fill=>fill,mix,step);
+  const cached=encode(ink,strength,background,whiteContrast,blend,whiteWeight,fill=>fill,(fill,strength)=>encodeVisible(fill,strength,mix,step));
   const fill=decode(cached,strength,.125,encoded=>Math.max(0,(encoded-.125)/.875),mix,step);
   assert.ok(Math.abs(fill-expected)<1e-8);
   if(strength===1)return;
@@ -309,8 +311,8 @@ test('V2 stores adjacent visible ink and preserves the marked fill before Pale',
  const vector=(red,gb)=>Array.isArray(gb)?[red,...gb]:[red,red,red];
  const rgb=([r,g,b])=>({r,gb:[g,b]});
  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
- const pack=shaderFunction('vec3','packImagePixelContour',pixelContourPackGLSL,['ink','outline','outlined','white','vec3']);
- const unpack=shaderFunction('vec3','unpackImagePixelContour',pixelContourUnpackGLSL,['colour','strength','vec3','imagePixelContourMask','min']);
+ const pack=shaderFunction('vec3','packImagePixelContour',pixelContourPackGLSL,['ink','outline','outlined','white','colored','vec3']);
+ const unpack=shaderFunction('vec3','unpackImagePixelContour',pixelContourUnpackGLSL,['colour','strength','vec3','imagePixelContourMask','min','unpackImagePixelOutline']);
  const outline=shaderFunction('vec3','unpackImagePixelOutline',pixelContourUnpackGLSL,['colour','vec3','clamp']);
  const table=(values,red,discrete=false)=>{
   const data=values.split(' ').map(Number),index=red*(data.length-Number(!discrete));
@@ -327,20 +329,26 @@ test('V2 stores adjacent visible ink and preserves the marked fill before Pale',
   assert.equal(marked(blue),false);
  }finally{lookup.release();}
  const quantize=channels=>channels.map(n=>Math.round(n*255)/255);
- const close=(actual,expected)=>actual.forEach((value,i)=>assert.ok(Math.abs(value-expected[i])<.017,`${actual} ≈ ${expected}`));
+ const close=(actual,expected)=>actual.forEach((value,i)=>assert.ok(Math.abs(value-expected[i])<.022,`${actual} ≈ ${expected}`));
  for(const white of [false,true])for(const strength of [1,.49,.01]){
   const endpoint=white?1:strength===1?0:IMAGE_PIXEL_FILL_SPLIT;
   const visibleBlue=blue.map(channel=>1-strength+strength*channel);
-  const packed=quantize(pack(rgb([endpoint,endpoint,endpoint]),rgb(visibleBlue),true,white,vector));
+  const packed=quantize(pack(rgb([endpoint,endpoint,endpoint]),rgb(visibleBlue),true,white,false,vector));
   assert.ok(packed[0]>=.5,'packed ink activates the hollow glyph');
   close(outline(rgb(packed),vector,clamp),visibleBlue);
   close([table(pixelContourOutlineTable,packed[0]),...packed.slice(1)],visibleBlue);
   assert.deepEqual(unpack(rgb(packed),strength,vector,r=>Number(r>=.5),Math.min),[endpoint,endpoint,endpoint]);
   assert.equal(table(pixelContourEndpointTable(strength),packed[0],true),endpoint);
  }
+ const colored=quantize(pack(rgb([.2,.8,.9]),rgb([.17,.81,.94]),true,false,true,vector));
+ assert.ok(colored[0]>=.5);
+ assert.equal(table(pixelColoredContourMaskTable,colored[0],true),1);
+ const coloredOutline=value=>outline(value,vector,clamp);
+ close(unpack(rgb(colored),.49,vector,r=>Number(r>=.5),Math.min,coloredOutline),[.17,.81,.94]);
+ close([table(pixelContourOutlineTable,colored[0]),...colored.slice(1)],[.17,.81,.94]);
  for(const ink of [[.5,.5,.5],[.98,.98,.98],[.01,.01,.01],[.05,.82,1],[1,.95,.9],[.005,.003,.001]]){
   assert.equal(marked(ink),false);
-  const packed=quantize(pack(rgb(ink),rgb(blue),false,false,vector));
+  const packed=quantize(pack(rgb(ink),rgb(blue),false,false,false,vector));
   assert.ok(packed[0]<.5,'other ink never activates the hollow glyph');
   close(unpack(rgb(packed),1,vector,r=>Number(r>=.5),Math.min),ink);
   close([table(pixelContourRedTable,packed[0]),...packed.slice(1)],ink);

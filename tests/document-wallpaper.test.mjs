@@ -13,7 +13,7 @@ test('documents and world labels share one static capture; only authored changes
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,meshShader,paints=0,publish,rendered;
+ let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,meshShader,paints=0,publish,rendered;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -32,6 +32,7 @@ test('documents and world labels share one static capture; only authored changes
    whiteContrast=mesh.material.uniforms.imageInkWhiteContrast.value;
    contrastEnabled=mesh.material.uniforms.imageInkContrast.value;
    contourEnabled=mesh.material.uniforms.imageInkContourV2.value;
+   coloredContour=mesh.material.uniforms.imageInkColoredContour.value;
    meshShader=mesh.material.fragmentShader;
    assert.match(mesh.material.fragmentShader,/background=displayColour\(sampleWallpaper\(backdropUV\)\)/);
    assert.match(mesh.material.fragmentShader,/encodeImagePixelFill\(ink.rgb,imageInkStrength,[^,]+,imageInkWhiteContrast,imageInkContrast\)/);
@@ -95,10 +96,14 @@ test('documents and world labels share one static capture; only authored changes
   assert.equal(contrastEnabled,0,'V2 bypasses the legacy wallpaper contrast recoloring');
   assert.equal(contourEnabled,true);
   assert.match(meshShader,/texelFetch\(ink,seed,0\)/);
+  assert.equal(coloredContour,true);
   const contourFrame=style.get('--document-image-frame'),contourDraws=draws;
-  useDocumentWallpaper(host,{...pale,pixelContrastStrength:0,pixelContourV2:true});
+  useDocumentWallpaper(host,{...pale,pixelContrastStrength:.25,pixelContourV2:true});
   assert.equal(style.get('--document-image-frame'),contourFrame);
-  assert.equal(draws,contourDraws,'V2 strength changes only presentation');
+  assert.equal(draws,contourDraws,'changing an active V2 strength reuses the captured colors');
+  const disabled=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:0,pixelContourV2:true});await disabled;
+  assert.equal(coloredContour,false);
+  assert.equal(draws,contourDraws+1,'zero strength restores the original colors without a neighbor search');
 
 
   assert.equal(strength,.51);

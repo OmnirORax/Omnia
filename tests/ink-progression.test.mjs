@@ -74,6 +74,7 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   const v2=frameFilter().children;
   assert.equal(v2.find(node=>node.attrs.result==='edgeInk').attrs.in,'pixelFill');
   assert.equal(v2.find(node=>node.attrs.result==='adjacentInk').attrs.in,'SourceGraphic');
+  assert.equal(v2.find(node=>node.attrs.result==='contourGlyphs').attrs.in,'visibleAdjacentInk');
   assert.equal(v2.find(node=>node.attrs.result==='contourEdges').attrs.in,'contourGlyphs');
   assert.equal(v2.find(node=>node.attrs.result==='outline').attrs.in,'mixedEdgeColor');
   assert.equal(v2.find(node=>node.attrs.result==='outline').attrs.in2,'outlineMask');
@@ -90,6 +91,7 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   assert.equal(local.find(node=>node.attrs.result==='blur0').attrs.in,'unmaskedGlow');
   sink.render({palette:{...pixelPalette,fillOpacity:1,pixelContourV2:true,pixelContrastStrength:.4},glow:1});
   const partial=frameFilter().children;
+  assert.equal(partial.find(node=>node.attrs.result==='coloredContourInk').attrs.in2,'coloredContourMask');
   assert.equal(partial.find(node=>node.attrs.result==='contourMask').children[0].attrs.tableValues,'0 1');
   for(const name of ['weightedContourMask','weightedOutline']){
    assert.equal(partial.find(node=>node.attrs.result===name).children[0].attrs.slope,'0.4');

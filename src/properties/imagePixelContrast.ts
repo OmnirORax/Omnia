@@ -63,6 +63,14 @@ export const imagePixelContrastGLSL=`
   float correctedLight=dot(linearColour(corrected),weights);
   return imagePixelContrastRatio(correctedLight,backdropLight)>ratio?corrected:fill;
  }
+ vec3 encodeVisibleImagePixelFill(vec3 fill,float strength){
+  if(strength==1.0)return fill;
+  float pale=1.0-strength;
+  const float split=${IMAGE_PIXEL_FILL_SPLIT};
+  vec3 shadow=split*fill/pale;
+  vec3 lit=split+(1.0-split)*(fill-pale)/strength;
+  return mix(shadow,lit,step(vec3(pale),fill));
+ }
  vec3 encodeImagePixelFill(vec3 ink,float strength,vec3 background,bool whiteContrast,float blend){
   float pale=1.0-strength;
   vec3 fill=pale+ink*strength;
@@ -71,11 +79,7 @@ export const imagePixelContrastGLSL=`
    float whiteOnWhite=whiteContrast?imageWhiteWeight(background)*imageWhiteWeight(ink):0.0;
    fill=contrastImagePixelFill(fill,background,pale,blend)*(1.0-whiteOnWhite*blend);
   }
-  if(strength==1.0)return fill;
-  const float split=${IMAGE_PIXEL_FILL_SPLIT};
-  vec3 shadow=split*fill/pale;
-  vec3 lit=split+(1.0-split)*(fill-pale)/strength;
-  return mix(shadow,lit,step(vec3(pale),fill));
+  return encodeVisibleImagePixelFill(fill,strength);
  }
 `;
 
