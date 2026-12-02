@@ -71,13 +71,23 @@ const contourOutlineRed=(red:number)=>{
  return Math.max(0,Math.min(1,(red-offset)/scale));
 };
 export const pixelContourOutlineTable=Array.from({length:65},(_,i)=>contourOutlineRed(i/64)).join(' ');
-export const pixelContourPendingRedTable=Array.from({length:65},(_,i)=>{
- const red=i/64;
- return red<maskSplit?Math.min(1,red/inkScale):contourOutlineRed(red);
-}).join(' ');
+const pendingRed=(red:number)=>red<maskSplit?Math.min(1,red/inkScale):contourOutlineRed(red);
+export const pixelContourPendingRedTable=Array.from({length:65},(_,i)=>pendingRed(i/64)).join(' ');
 export const pixelColoredContourMaskTable=Array.from({length:64},(_,i)=>Number(colored(i/64))).join(' ');
 export const pixelContourEndpointTable=(strength:number)=>
  Array.from({length:64},(_,i)=>i>=whiteSplit*64?1:strength===1?0:IMAGE_PIXEL_FILL_SPLIT).join(' ');
+
+const contourBand=Uint8Array.from({length:256},(_,i)=>{
+ const red=i/255;
+ return red<maskSplit?0:red<coloredSplit?1:red<whiteSplit?2:3;
+});
+const redPayload=Uint8Array.from({length:256},(_,i)=>Math.round(255*pendingRed(i/255)));
+
+export function pixelContourRunBlend(red:number,nextRed:number,greenDelta:number,blueDelta:number){
+ if(contourBand[red]!==contourBand[nextRed])return 0;
+ const difference=Math.max(Math.abs(redPayload[red]-redPayload[nextRed]),Math.abs(greenDelta),Math.abs(blueDelta));
+ return difference>=72?0:Math.min(32,72-difference)/128;
+}
 
 export const pixelContourPackGLSL=`
  vec3 packImagePixelContour(vec3 ink,vec3 outline,bool outlined,bool white,bool colored){

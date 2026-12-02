@@ -43,10 +43,14 @@ test('documents and world labels share one static capture; only authored changes
   },
   async readRenderTargetPixelsAsync(read,_x,_y,w,h,bytes){
    captures++;assert.equal(target,null);assert.equal(read,captured);
-   assert.equal(w,Math.min(1920,3840/expectedRunSize));
-   assert.equal(h,Math.min(1080,2160/expectedRunSize));
+   assert.equal(w,Math.floor(Math.min(1920,3840/expectedRunSize)));
+   assert.equal(h,Math.floor(Math.min(1080,2160/expectedRunSize)));
    assert.equal(read.texture.magFilter,expectedRunSize>1?T.NearestFilter:T.LinearFilter);
    bytes.set([123,52,ink,255]);
+   if(expectedRunSize>1){
+    bytes.set([38,80,155,255,44,112,175,255,49,235,215,255,190,235,215,255,193,203,195,255,238,203,195,255]);
+    bytes.set([38,80,155,255,44,112,175,255],(w-1)*4);
+   }
   },
  };
  const {uniforms}=createWallpaperSampling(),image=new T.Texture();uniforms.image.value=image;
@@ -116,15 +120,25 @@ test('documents and world labels share one static capture; only authored changes
   assert.equal(draws,contourDraws,'both style controls reuse the same captured colors');
 
 
-  expectedRunSize=4;
+  expectedRunSize=18;
   const tuned=published();useDocumentWallpaper(host,{...contour,pixelContourTuning:{
-   runSize:4,triggerRatio:2,hueTolerance:.6,minimumChroma:.2,targetRatio:2.4,gain:1.5,width:2,
+   runSize:18,triggerRatio:2,hueTolerance:.6,minimumChroma:.2,targetRatio:2.4,gain:1.5,width:2,
   }});await tuned;
   assert.notEqual(style.get('--document-image-frame'),contourFrame);
   assert.ok(attributes.has('data-scene-text-color-runs'));
   const grouped=await bitmap();
-  assert.equal(grouped.getInt32(18,true),960);
-  assert.equal(grouped.getInt32(22,true),540);
+  assert.equal(grouped.getInt32(18,true),213);
+  assert.equal(grouped.getInt32(22,true),120);
+  assert.equal(grouped.byteLength,54+213*120*4);
+  const groupedPixel=index=>Array.from(new Uint8Array(grouped.buffer,54+index*4,4));
+  assert.deepEqual(groupedPixel(0),[160,88,40,255]);
+  assert.deepEqual(groupedPixel(1),[170,104,43,255]);
+  assert.deepEqual(groupedPixel(2),[215,235,49,255],'large color changes stay sharp');
+  assert.deepEqual(groupedPixel(3),[210,227,191,255]);
+  assert.deepEqual(groupedPixel(4),[200,211,192,255]);
+  assert.deepEqual(groupedPixel(5),[195,203,238,255],'different contour bands stay separate');
+  assert.deepEqual(groupedPixel(212),[155,80,38,255]);
+  assert.deepEqual(groupedPixel(213),[175,112,44,255],'pairs do not cross row boundaries');
   assert.deepEqual(thresholds,[2,.6,.2]);
   assert.deepEqual(adjustment,[2.4,1.5,.6]);
 

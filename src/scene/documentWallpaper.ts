@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
 import {visibleTextCenter,type ScreenTextBounds} from '../text/visibleTextCenter.ts';
-import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourValue,type PixelContourTuning} from '../properties/imagePixelContour.ts';
+import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourRunBlend,pixelContourValue,type PixelContourTuning} from '../properties/imagePixelContour.ts';
 import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
@@ -135,6 +135,31 @@ export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette){
 
 const STATIC_PIXELS=2_073_600;
 const SLIDER_PREVIEW_PIXELS=320_000;
+const COLOR_RUN_BLEND_PIXELS=65_536;
+// Compare each horizontal pair once while writing the bottom-up BGRA bitmap.
+// Carry the pair's contribution forward so both cells use the original colors.
+function blendColorRunsToBitmap(bytes:Uint8Array,width:number){
+ const rowBytes=width*4;
+ for(let row=0;row<bytes.length;row+=rowBytes){
+  const end=row+rowBytes-4;
+  let fromRed=0,fromGreen=0,fromBlue=0;
+  for(let at=row;at<end;at+=4){
+   const red=bytes[at],green=bytes[at+1],blue=bytes[at+2];
+   const nextRed=bytes[at+4],greenDelta=bytes[at+5]-green,blueDelta=bytes[at+6]-blue;
+   const weight=bytes[at+3]===255&&bytes[at+7]===255?pixelContourRunBlend(red,nextRed,greenDelta,blueDelta):0;
+   const toRed=(nextRed-red)*weight,toGreen=greenDelta*weight,toBlue=blueDelta*weight;
+   bytes[at]=Math.round(blue+fromBlue+toBlue);
+   bytes[at+1]=Math.round(green+fromGreen+toGreen);
+   bytes[at+2]=Math.round(red+fromRed+toRed);
+   fromRed=-toRed;fromGreen=-toGreen;fromBlue=-toBlue;
+  }
+  const red=bytes[end],blue=bytes[end+2];
+  bytes[end]=Math.round(blue+fromBlue);
+  bytes[end+1]=Math.round(bytes[end+1]+fromGreen);
+  bytes[end+2]=Math.round(red+fromRed);
+ }
+}
+
 /** BMP stores the GPU's bottom-up BGRA bytes without an image encoder. */
 function wallpaperBitmap(width:number,height:number,bytes:Uint8Array<ArrayBuffer>,alpha:boolean){
  const dibSize=alpha?108:40,offset=14+dibSize;
@@ -427,7 +452,8 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      const bytes=new Uint8Array(w*h*4);
      await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes);
      if(!current(frame)||frame.target!==target)return;
-     for(let at=0;at<bytes.length;at+=4){const r=bytes[at];bytes[at]=bytes[at+2];bytes[at+2]=r;}
+     if(frame.runSize>1&&w>1&&w*h<=COLOR_RUN_BLEND_PIXELS)blendColorRunsToBitmap(bytes,w);
+     else for(let at=0;at<bytes.length;at+=4){const r=bytes[at];bytes[at]=bytes[at+2];bytes[at+2]=r;}
      nextUrl=URL.createObjectURL(wallpaperBitmap(w,h,bytes,frame.layered));
      const image=new Image();image.src=nextUrl;await image.decode();
      if(!current(frame)||frame.target!==target)return;
