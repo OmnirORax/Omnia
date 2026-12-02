@@ -51,7 +51,7 @@ export function observeDocumentTextCenter(view:EditorView){
    if(!closed)visibleTextCenter.updateDocument(key,extent?.bounds,extent?.regions);
   }});
  });
- const refresh=()=>{if(visibleTextCenter.enabled)work.request();};
+ const refresh=()=>{if(visibleTextCenter.enabled)work.request(visibleTextCenter.waitForIdle);};
  function demand(){
   if(visibleTextCenter.enabled){stopViewport??=observeDocumentViewport(view,refresh);refresh();}
   else {work.cancel();stopViewport?.();stopViewport=undefined;}

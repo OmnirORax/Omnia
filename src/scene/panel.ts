@@ -196,6 +196,10 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     numberSync.push(()=>{
       saturationMode.hidden=brightness.hidden=current().distribution!=='pixels';
     });
+    const idleRow=document.createElement('label'),idle=document.createElement('input');
+    idle.type='checkbox';idleRow.append('Wait for idle',idle);body.append(idleRow);paletteControls.push(idle);
+    idle.onchange=()=>edit({pixelWaitForIdle:idle.checked});
+    numberSync.push(()=>{idleRow.hidden=current().distribution!=='pixels';idle.checked=current().pixelWaitForIdle!==false;});
     const contrastMode=()=>{
       const {pixelContourV2,pixelContrast}=current();
       return pixelContourV2?'v2':pixelContrast===false?'off':'v1';

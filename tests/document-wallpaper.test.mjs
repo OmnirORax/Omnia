@@ -136,6 +136,10 @@ test('document pixel offsets catch up after motion and scrolling settle without 
   await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+35));
   assert.equal(screen('x'),-312);
   assert.equal(screen('y'),-244);
+  painter.watch(view,false);
+  position={left:420,top:200};moved();
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(screen('x'),-432,'live viewport updates bypass the quiet interval');
   assert.equal(reads,1);
   painter.clear();
   assert.equal(attrs.size,0);assert.equal(contentDOM.style.values.size,0);assert.equal(element.style.values.size,0);assert.equal(disconnected,true);
@@ -382,4 +386,83 @@ test('slider drag previews use smaller captures during held input and restore fu
   await release;
   assert.deepEqual(sizes[2],[1280,720]);
  }finally{finish?.();useDocumentWallpaper(host);wallpaper.dispose();uniforms.image.value.dispose();Object.assign(globalThis,previous);}
+});
+
+test('Image Pixels can update while a pointer is held and shares the same cache with idle consumers',{timeout:3000},async()=>{
+ const previous={document:globalThis.document,window:globalThis.window,Image:globalThis.Image};
+ globalThis.window=new EventTarget();
+ const values=new Map(),style={setProperty:(name,value)=>values.set(name,value),removeProperty:name=>values.delete(name)};
+ globalThis.document={documentElement:{style}};globalThis.Image=class{async decode(){}};
+ const host={style,toggleAttribute(){}};
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ const palette={mode:'text',distribution:'pixels',colors:['#ff0000']};
+ const deferred={...palette,pixelBrightness:1.2};
+ const pointer=type=>Object.assign(new Event(type),{pointerId:1});
+ let target=null,draws=0,onPaint,deferredLease,sharedLease;
+ const wallpaper=createDocumentWallpaper({
+  getRenderTarget:()=>target,setRenderTarget(value){target=value;},render(){draws++;},
+  async readRenderTargetPixelsAsync(){},
+ },uniforms,()=>onPaint?.());
+ const painted=()=>new Promise(resolve=>{onPaint=resolve;});
+ try{
+  wallpaper.resize(128,96);
+  window.dispatchEvent(pointer('pointerdown'));
+  deferredLease=acquireTextWallpaper(deferred);
+  sharedLease=acquireTextWallpaper(palette);
+  useDocumentWallpaper(host,palette);
+  await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+25));
+  assert.equal(draws,0);
+
+  const first=painted();
+  useDocumentWallpaper(host,{...palette,pixelWaitForIdle:false});
+  await first;
+  assert.equal(draws,1);
+  assert.ok(sharedLease.texture.value,'both policies reuse the captured texture');
+  assert.equal(deferredLease.texture.value,null,'other frames still wait for idle');
+  const bitmap=values.get('--document-image-frame');
+  useDocumentWallpaper(host,palette);
+  assert.equal(values.get('--document-image-frame'),bitmap,'changing policy retains the bitmap');
+
+  wallpaper.refresh();
+  await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+25));
+  assert.equal(draws,1,'turning the delay back on leaves the last paint during input');
+  const settled=painted();
+  window.dispatchEvent(pointer('pointerup'));
+  await settled;
+  assert.equal(draws,3);
+  assert.ok(deferredLease.texture.value);
+ }finally{
+  deferredLease?.release();sharedLease?.release();useDocumentWallpaper(host);wallpaper.dispose();
+  uniforms.image.value.dispose();Object.assign(globalThis,previous);
+ }
+});
+
+test('live centered Image Pixels publishes a completed bitmap when motion invalidates its geometry during readback',{timeout:3000},async()=>{
+ const previous={document:globalThis.document,Image:globalThis.Image};
+ const values=new Map(),style={setProperty:(name,value)=>values.set(name,value),removeProperty:name=>values.delete(name)};
+ globalThis.document={documentElement:{style}};globalThis.Image=class{async decode(){}};
+ const host={style,toggleAttribute(){}},key={};
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ let target=null,reads=0,painted;
+ const wallpaper=createDocumentWallpaper({
+  getRenderTarget:()=>target,setRenderTarget(value){target=value;},render(){},
+  async readRenderTargetPixelsAsync(){
+   if(++reads===1)visibleTextCenter.updateDocument(key,{left:.1,top:.1,right:.8,bottom:.8});
+  },
+ },uniforms,()=>{if(values.has('--document-image-base'))painted?.();});
+ try{
+  const first=new Promise(resolve=>{painted=resolve;});
+  wallpaper.resize(128,96);
+  useDocumentWallpaper(host,{mode:'text',distribution:'pixels',colors:['#ff0000'],centerImagePixels:true,pixelWaitForIdle:false});
+  assert.equal(visibleTextCenter.waitForIdle,false);
+  await first;
+  assert.equal(reads,2,'the first live capture can publish both motif and base');
+  assert.match(values.get('--document-image-frame'),/^url\("blob:/);
+  assert.match(values.get('--document-image-base'),/^url\("blob:/);
+ }finally{
+  visibleTextCenter.updateDocument(key);useDocumentWallpaper(host);wallpaper.dispose();
+  uniforms.image.value.dispose();Object.assign(globalThis,previous);
+ }
 });

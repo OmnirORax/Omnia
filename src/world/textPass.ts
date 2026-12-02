@@ -41,7 +41,7 @@ export function observeWorldTextCenter(scene:T.Scene,camera:T.Camera){
   });
   visibleTextCenter.updateWorld(visible,regions);
  });
- const refresh=()=>{if(visibleTextCenter.enabled)work.request();else work.cancel();};
+ const refresh=()=>{if(visibleTextCenter.enabled)work.request(visibleTextCenter.waitForIdle);else work.cancel();};
  const stop=visibleTextCenter.onDemand(refresh);
  refresh();
  return {refresh,dispose(){stop();work.dispose();visibleTextCenter.updateWorld(undefined);}};

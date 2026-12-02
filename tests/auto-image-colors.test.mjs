@@ -131,13 +131,14 @@ test('dark green foliage is retained beside vivid sky instead of losing to brigh
 test('Image pixels survives saving and tracks the Auto image colors toggle',async()=>{
  const {setThemeFocus}=await import('../src/scene/themeControls.ts');
  const {controller,store,calls}=fixture();
- store.change(world=>setThemeFocus(world,undefined,{distribution:'pixels',ink:'pale',fillOpacity:.5}));
+ store.change(world=>setThemeFocus(world,undefined,{distribution:'pixels',ink:'pale',fillOpacity:.5,pixelWaitForIdle:false}));
  await controller.settle();
  const saved=JSON.parse(JSON.stringify(store.world));
  validateWorld(saved);
  assert.equal(readPaint(saved,'text').palette.distribution,'pixels');
  assert.equal(readPaint(saved,'text').palette.strength,.25);
  assert.equal(readPaint(saved,'text').palette.fillOpacity,.5);
+ assert.equal(readPaint(saved,'text').palette.pixelWaitForIdle,false);
  store.change(world=>configureAutoColors(world,undefined,false));
  await controller.settle();
  assert.equal(readPaint(store.world,'text').palette.distribution,'balanced');
@@ -145,6 +146,7 @@ test('Image pixels survives saving and tracks the Auto image colors toggle',asyn
  store.change(world=>configureAutoColors(world,undefined,true));
  await controller.settle();
  assert.equal(readPaint(store.world,'text').palette.distribution,'pixels');
+ assert.equal(readPaint(store.world,'text').palette.pixelWaitForIdle,false);
  assert.equal(calls(),1);
  controller.dispose();
 });

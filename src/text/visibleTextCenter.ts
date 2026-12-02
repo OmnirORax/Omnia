@@ -14,7 +14,7 @@ const documents=new Map<object,TextExtent>();
 const demandListeners=new Set<()=>void>(),repaintListeners=new Set<()=>void>();
 const carrierListeners=new Set<()=>void>();
 const viewport={left:0,top:0,right:1,bottom:1};
-let world:TextExtent|undefined,enabled=false,carrierEnabled=false,position=viewport,carrierMask=new Uint8Array(MOTIF_GRID*MOTIF_GRID);
+let world:TextExtent|undefined,enabled=false,carrierEnabled=false,waitForIdle=true,position=viewport,carrierMask=new Uint8Array(MOTIF_GRID*MOTIF_GRID);
 export function rasterTextCarrier(bounds:ScreenTextBounds,regions:Iterable<ScreenTextBounds>){
  const mask=new Uint8Array(MOTIF_GRID*MOTIF_GRID),grid=MOTIF_GRID;
  const u=(x:number)=>Math.max(0,Math.min(grid,Math.ceil((x-bounds.left)/(bounds.right-bounds.left)*grid-.5)));
@@ -52,11 +52,12 @@ function publish(){
 export const visibleTextCenter={
  get enabled(){return enabled;},
  get carrierEnabled(){return carrierEnabled;},
+ get waitForIdle(){return waitForIdle;},
  get carrierMask(){return carrierMask;},
  get bounds(){return position;},
- setEnabled(next:boolean,carrier=false){
-  if(next===enabled&&carrier===carrierEnabled)return;
-  enabled=next;carrierEnabled=carrier;
+ setEnabled(next:boolean,carrier=false,idle=true){
+  if(next===enabled&&carrier===carrierEnabled&&idle===waitForIdle)return;
+  enabled=next;carrierEnabled=carrier;waitForIdle=idle;
   if(!carrierEnabled)carrierMask=new Uint8Array(MOTIF_GRID*MOTIF_GRID);
   if(!enabled){documents.clear();world=undefined;publish();}
   for(const listener of demandListeners)listener();

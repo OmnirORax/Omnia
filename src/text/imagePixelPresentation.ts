@@ -11,6 +11,7 @@ type PixelLayout={
 
 export function createDocumentPixelPainter(){
  let painted=new Set<HTMLElement>(),activeView:EditorView|undefined,stopPosition: (()=>void)|undefined;
+ let waitForIdle=true;
  let paintedOrigin:PixelLayout['point']|undefined;
  const origin=(view:EditorView)=>{
   const {left,top}=view.contentDOM.getBoundingClientRect();
@@ -28,11 +29,12 @@ export function createDocumentPixelPainter(){
   element.style.removeProperty('--image-pixel-y');
  };
  return {
-  watch(view:EditorView){
-   if(activeView===view)return;
-   activeView=view;
+  watch(view:EditorView,idle=true){
+   if(activeView===view&&idle===waitForIdle)return;
+   stopPosition?.();
+   activeView=view;waitForIdle=idle;
    const refresh=()=>view.requestMeasure({key:origin,read:origin,write:(point,view)=>{if(activeView===view)updateOrigin(view,point);}});
-   const work=createIdleTextWork(refresh),stop=observeDocumentViewport(view,work.request);
+   const work=createIdleTextWork(refresh),stop=observeDocumentViewport(view,()=>work.request(waitForIdle));
    stopPosition=()=>{stop();work.dispose();};
   },
   read(view:EditorView):PixelLayout{

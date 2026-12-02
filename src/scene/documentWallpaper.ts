@@ -10,7 +10,7 @@ import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;contrast:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;contrast:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
 const previewListeners=new Set<()=>void>();
@@ -42,7 +42,8 @@ function displayBitmaps(host:HTMLElement,url?:string,base?:string){
 }
 function syncTextCenter(){
  const active=[...frames.values()];
- visibleTextCenter.setEnabled(active.some(frame=>frame.centered),active.some(frame=>!!frame.copies?.carrier));
+ visibleTextCenter.setEnabled(active.some(frame=>frame.centered),active.some(frame=>!!frame.copies?.carrier),
+  !active.some(frame=>frame.centered&&frame.immediateUses>0));
 }
 function retainWallpaperFrame(palette:TextPalette){
  const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs;
@@ -62,16 +63,25 @@ function retainWallpaperFrame(palette:TextPalette){
  const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contourV2,contrast,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,contrast,whiteContrast,motifs,copies,texture:{value:null},uses:0};frames.set(key,frame);if(frame.centered)syncTextCenter();}
+ else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,contrast,whiteContrast,motifs,copies,texture:{value:null},uses:0,immediateUses:0};frames.set(key,frame);}
+ const waitForIdle=palette.pixelWaitForIdle!==false;
  frame.uses++;
+ if(!waitForIdle)frame.immediateUses++;
  const owned=frame;
- if(owned.uses===1)for(const listener of listeners)listener();
- return {key:owned.key,texture:owned.texture,centered:owned.centered,layered:owned.layered,release(){
-  if(--owned.uses)return;
-  frames.delete(owned.key);owned.ink.release();owned.target?.dispose();
-  if(owned.url)retireBitmap(owned.url);
+ const notify=()=>{
   if(owned.centered)syncTextCenter();
   for(const listener of listeners)listener();
+ };
+ if(owned.uses===1||!waitForIdle&&owned.immediateUses===1)notify();
+ return {key:owned.key,texture:owned.texture,centered:owned.centered,layered:owned.layered,waitForIdle,release(){
+  if(!waitForIdle)owned.immediateUses--;
+  if(--owned.uses){
+   if(!waitForIdle&&!owned.immediateUses)notify();
+   return;
+  }
+  frames.delete(owned.key);owned.ink.release();owned.target?.dispose();
+  if(owned.url)retireBitmap(owned.url);
+  notify();
  }};
 }
 /** Centered motifs and ordinary Image Pixels use the same frame cache. */
@@ -103,7 +113,7 @@ function syncDocumentFrame(host:HTMLElement,ink?:ReturnType<typeof acquireTextWa
 }
 export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette){
  const previous=consumers.get(host),next=palette&&acquireTextWallpaper(palette);
- if(previous?.key===next?.key&&previous?.baseKey===next?.baseKey){next?.release();return;}
+ if(previous?.key===next?.key&&previous?.baseKey===next?.baseKey&&previous?.waitForIdle===next?.waitForIdle){next?.release();return;}
  if(next)consumers.set(host,next);else consumers.delete(host);
  previous?.release();
  syncDocumentFrame(host,next);
@@ -131,7 +141,7 @@ function wallpaperBitmap(width:number,height:number,bytes:Uint8Array<ArrayBuffer
 
 /** Rebuild only after an image, authored color setting, viewport or palette change. */
 export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:WallpaperSampleUniforms,requestPaint=()=>{}){
- let width=1,height=1,revision=0,sourceRevision=0,running=false,closed=false,pending=false;
+ let width=1,height=1,revision=0,sourceRevision=0,running=false,closed=false,pending=false,immediatePending=false;
  let sourceImage:string|undefined;
  const imagePixelInk={value:null as THREE.Texture|null},imagePixelSaturation={value:1},imagePixelAbsoluteSaturation={value:-1},imagePixelBrightness={value:1},imagePixelScale={value:1},imagePixelInverse={value:0};
  const imagePixelCentered={value:false},imagePixelLayered={value:false};
@@ -156,16 +166,17 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   }
   document.documentElement.style.removeProperty('--scene-text-frame-size');
  };
- const captureWork=createIdleTextWork(()=>void capture());
- let previewTimer:ReturnType<typeof setTimeout>|undefined;
+ const idleCapture=createIdleTextWork(()=>void capture(false));
+ const quickCapture=createIdleTextWork(()=>void capture(!livePreview()));
  const schedule=()=>{
   if(running||!pending||!available())return;
-  if(livePreview()){
-   captureWork.cancel();
-   previewTimer??=setTimeout(()=>{previewTimer=undefined;void capture();},0);
-  }else captureWork.request();
+  if(livePreview()||immediatePending&&[...frames.values()].some(frame=>frame.immediateUses>0)){
+   idleCapture.cancel();quickCapture.request(false);
+  }else{
+   quickCapture.cancel();idleCapture.request();
+  }
  };
- const invalidate=()=>{revision++;pending=true;schedule();};
+ const invalidate=()=>{revision++;pending=immediatePending=true;schedule();};
  const refresh=()=>{sourceRevision++;invalidate();};
  const demand=()=>{
   const documents=new Set<string>();
@@ -178,7 +189,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  listeners.add(demand);
  const previewChanged=()=>{
   if(livePreview())schedule();
-  else{clearTimeout(previewTimer);previewTimer=undefined;invalidate();}
+  else invalidate();
  };
  previewListeners.add(previewChanged);
  const fitAspect=()=>{
@@ -193,15 +204,22 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    frame.centered&&!frame.debug&&frame.bounds!==visibleTextCenter.bounds))invalidate();
  });
  const stopCarrier=visibleTextCenter.onCarrier(invalidate);
- async function capture(){
+ async function capture(immediateOnly:boolean){
   if(!available())return;
-  const captured=revision;running=true;pending=false;
-  const requested=[...frames.values()];
+  const active=[...frames.values()];
+  const requested=immediateOnly?active.filter(frame=>frame.immediateUses>0):active;
+  const captured=revision,capturedSource=sourceRevision;running=true;immediatePending=false;
+  // A live capture can finish after the next geometry change. Publish the
+  // completed frame while new geometry is queued, as long as it is still used.
+  const current=(frame:Frame)=>available()&&(captured===revision||
+   immediateOnly&&frame.immediateUses>0&&frames.get(frame.key)===frame&&sourceRevision===capturedSource);
+  pending=requested.length<active.length;
+  if(!requested.length){running=false;schedule();return;}
   const aspect=fitAspect();
-  const bounds=visibleTextCenter.bounds;
+  const bounds=visibleTextCenter.bounds,textCarrier=visibleTextCenter.carrierMask;
   imageTextBounds.value.set(bounds.left,1-bounds.bottom,bounds.right,1-bounds.top);
   const preview=livePreview();
-  const scale=Math.min(1,Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height*requested.length)));
+  const scale=Math.min(1,Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height*active.length)));
   let nextUrl:string|undefined;
   try{
    if(!quad){
@@ -299,10 +317,10 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
     quad=new FullScreenQuad(material);
    }
    for(const frame of requested){
-    if(captured!==revision||!available())return;
+    if(!current(frame))return;
     const w=preview&&frame.target?frame.target.width:Math.max(1,Math.floor(width*scale));
     const h=preview&&frame.target?frame.target.height:Math.max(1,Math.floor(height*scale));
-    const carrierMask=frame.copies?.carrier?visibleTextCenter.carrierMask:undefined,fit=frame.fit?aspect:undefined;
+    const carrierMask=frame.copies?.carrier?textCarrier:undefined,fit=frame.fit?aspect:undefined;
     const geometryChanged=frame.carrierMask!==carrierMask||frame.fitAspect!==fit;
     const boundsChanged=frame.centered&&!frame.debug&&frame.bounds!==bounds;
     const rebuild=geometryChanged||boundsChanged||frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h;
@@ -376,16 +394,17 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
     }
     const hosts=[...consumers].filter(([,ink])=>ink.key===frame.key||ink.baseKey===frame.key);
     if(hosts.length&&(rebuild||!frame.url)){
+     const target=frame.target!;
      const bytes=new Uint8Array(w*h*4);
-     await renderer.readRenderTargetPixelsAsync(frame.target!,0,0,w,h,bytes);
-     if(captured!==revision||!available())return;
+     await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes);
+     if(!current(frame)||frame.target!==target)return;
      for(let at=0;at<bytes.length;at+=4){const r=bytes[at];bytes[at]=bytes[at+2];bytes[at+2]=r;}
      nextUrl=URL.createObjectURL(wallpaperBitmap(w,h,bytes,frame.layered));
      const image=new Image();image.src=nextUrl;await image.decode();
-     if(captured!==revision||!available())return;
+     if(!current(frame)||frame.target!==target)return;
      document.documentElement.style.setProperty('--scene-text-frame-size',`${width}px ${height}px`);
      const previous=frame.url;frame.url=nextUrl;nextUrl=undefined;
-     for(const [host,ink] of hosts)syncDocumentFrame(host,ink);
+     for(const [host] of hosts){const ink=consumers.get(host);if(ink)syncDocumentFrame(host,ink);}
      if(previous)retireBitmap(previous);
     }
     frame.texture.value=frame.target!.texture;
@@ -398,6 +417,6 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   refresh,
   reset(image?:string){sourceImage=image;clear();refresh();},
   resize(w:number,h:number){if(w!==width||h!==height){width=w;height=h;clear();refresh();}},
-  dispose(){closed=true;listeners.delete(demand);previewListeners.delete(previewChanged);clearTimeout(previewTimer);stopCenter();stopCarrier();captureWork.dispose();clear();quad?.dispose();material?.dispose();motifRegion.value?.dispose();motifPatches.value.dispose();},
+  dispose(){closed=true;listeners.delete(demand);previewListeners.delete(previewChanged);stopCenter();stopCarrier();idleCapture.dispose();quickCapture.dispose();clear();quad?.dispose();material?.dispose();motifRegion.value?.dispose();motifPatches.value.dispose();},
  };
 }

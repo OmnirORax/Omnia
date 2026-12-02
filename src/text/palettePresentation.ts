@@ -25,12 +25,12 @@ export const documentPalette=ViewPlugin.fromClass(class{
   this.center=observeDocumentTextCenter(view);
   this.pixelWork=createIdleTextWork(()=>this.measure(view,true));
   this.fontSet=typeof document==='undefined'?undefined:document.fonts;
-  this.onFont=()=>{this.ink.invalidate();this.stream.invalidate();this.field.invalidate();if(usesPixelCoordinates(this.palette))this.pixelWork.request();else this.measure(view,true);this.center.refresh();};
+  this.onFont=()=>{this.ink.invalidate();this.stream.invalidate();this.field.invalidate();if(usesPixelCoordinates(this.palette))this.pixelWork.request(this.palette?.pixelWaitForIdle!==false);else this.measure(view,true);this.center.refresh();};
   this.fontSet?.addEventListener('loadingdone',this.onFont);
  }
  measure(view:EditorView,rebuild:boolean){this.dirty ||= rebuild;const progression=this.palette?.progression;if(this.closed||!usesPixelCoordinates(this.palette)&&!isImageField(this.palette)&&!['ink-serpentine','start-end'].includes(progression??'')||!this.enabled||this.queued||typeof view.requestMeasure!=='function')return;this.queued=true;
   if(usesPixelCoordinates(this.palette)){
-   this.pixels.watch(view);
+   this.pixels.watch(view,this.palette?.pixelWaitForIdle!==false);
    view.requestMeasure({key:this,read:view=>this.closed?undefined:this.pixels.read(view),write:layout=>{
     this.queued=false;
     if(this.closed||!this.enabled||!layout)return;
@@ -57,7 +57,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
   // Rebind the painters to the mounted DOM after that redraw; keep their raster caches.
   const redraw=changed||update.docChanged||update.viewportChanged||update.geometryChanged||update.selectionSet||update.focusChanged;
   if(paintChanged||redraw)this.center.refresh();
-  if(this.enabled&&usesPixelCoordinates(this.palette)){if(paintChanged||redraw)this.pixelWork.request();}
+  if(this.enabled&&usesPixelCoordinates(this.palette)){if(paintChanged||redraw)this.pixelWork.request(this.palette?.pixelWaitForIdle!==false);}
   else if((isImageField(this.palette)||['ink-serpentine','start-end'].includes(this.palette?.progression??''))&&this.enabled){if(paintChanged||redraw)this.measure(update.view,!!redraw);}
   else{this.field.clear();this.ink.clear();this.stream.clear();this.rows=[];this.dirty=true;}
  }
