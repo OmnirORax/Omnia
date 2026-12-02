@@ -70,6 +70,14 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   assert.equal(manualGlow.find(node=>node.attrs.result==='pixelFill').attrs.in,'SourceGraphic');
   sink.render({color:'#ff0000',palette:{...pixelPalette,fillOpacity:0}});
   assert.equal(frameFilter().children.find(node=>node.attrs.result==='outlineColor').attrs.in,'edgeInk');
+  sink.render({palette:{...pixelPalette,fillOpacity:.5,pixelContourV2:true},glow:1});
+  const v2=frameFilter().children;
+  assert.equal(v2.find(node=>node.attrs.result==='outlineColor').attrs.mode,'saturation');
+  assert.equal(v2.find(node=>node.attrs.result==='outline').attrs.in2,'outlineMask');
+  assert.equal(v2.find(node=>node.attrs.result==='interior').children[0].attrs.slope,'0.5');
+  sink.render({palette:{...pixelPalette,fillOpacity:1,pixelContourV2:true},glow:1});
+  assert.equal(frameFilter().children.some(node=>node.attrs.result==='outlineColor'),false);
+
   sink.dispose();
  }finally{globalThis.document=previous;}
 });

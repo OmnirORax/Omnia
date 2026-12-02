@@ -1,3 +1,4 @@
+import {imagePixelContourMatrix} from '../properties/imagePixelContour.ts';
 import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {isFocusPalette,focusPaletteCSS,focusPaletteGeometry,isImageField} from '../properties/focusPalette.ts';
 import {generatedTextPaletteCSS} from '../properties/generatedTextPalette.ts';
@@ -16,7 +17,7 @@ function rgbTransfer(source:string,result:string,slope:number,intercept:number){
 }
 /** The same filter profile handles ordinary ink, palette indices and live image pixels. */
 function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
- render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false){const p=paint.palette!,fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),outlined=fill<1,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1))return 'none';
+ render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false){const p=paint.palette!,fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),outlined=fill<1,contourV2=outlined&&p.distribution==='pixels'&&!!p.pixelContourV2,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1))return 'none';
   if(next!==key){key=next;if(!svg){svg=element('svg',{width:0,height:0,'aria-hidden':'true'}) as SVGSVGElement;svg.style.position='absolute';svg.style.pointerEvents='none';filter=element('filter',{id,x:'-50%',y:'-200%',width:'200%',height:'500%','color-interpolation-filters':'sRGB'});svg.append(filter);document.body.append(svg);}filter!.replaceChildren();let source='SourceGraphic';
    if(indexed){const colors=p.colors.map(paletteRGB),lookup=element('feComponentTransfer',{in:source,result:'paletteInk'});for(const [k,channel]of ['R','G','B'].entries())lookup.append(element(`feFunc${channel}`,{type:'discrete',tableValues:colors.map(c=>1-strength+c[k]/255*strength).join(' ')}));filter!.append(lookup);
     // Smooth the resolved colors, then restore the original glyph alpha exactly.
@@ -59,10 +60,14 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
      // Carry the neighboring ink colors across the edge before applying the stroke alpha.
      filter!.append(
       element('feGaussianBlur',{in:source,stdDeviation:1,result:'edgeInk'}),
-      element('feColorMatrix',{in:'edgeInk',type:'matrix',values:opaqueRGB,result:'outlineColor'}),
+      element('feColorMatrix',{in:'edgeInk',type:'matrix',values:opaqueRGB,result:contourV2?'edgeColor':'outlineColor'}),
      );
     }
-    filter!.append(element('feComposite',{in:'outlineColor',in2:'outlineMask',operator:'in',result:'outline'}));
+    if(contourV2)filter!.append(
+    element('feColorMatrix',{in:'edgeColor',type:'matrix',values:imagePixelContourMatrix,result:'edgeSaturation'}),
+    element('feBlend',{in:'edgeSaturation',in2:'edgeColor',mode:'saturation',result:'outlineColor'}),
+   );
+   filter!.append(element('feComposite',{in:'outlineColor',in2:'outlineMask',operator:'in',result:'outline'}));
     const result=element('feMerge',{});if(layers.length)result.append(element('feMergeNode',{in:'outerHalo'}));
     if(fill>0){
      const interior=element('feComponentTransfer',{in:source,result:'interior'});interior.append(element('feFuncA',{type:'linear',slope:fill}));filter!.append(interior);

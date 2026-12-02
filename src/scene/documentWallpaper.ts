@@ -53,7 +53,7 @@ function retainWallpaperFrame(palette:TextPalette){
  const stamp=motifs?.inkMask??motifs?.carrierInk;
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
  const debug=!!palette.debugPattern,strength=debug?1:paletteInk(palette);
- const contrast=palette.pixelContrast===false?0:palette.pixelContrastStrength??1;
+ const contrast=palette.pixelContourV2||palette.pixelContrast===false?0:palette.pixelContrastStrength??1;
  const whiteContrast=cropInk
   ?palette.motifCrop?.swatches?.includes('n0')!==false
   :palette.motifOverrides?.n0!==false&&palette.motifOverrides?.['#000000']!==false;

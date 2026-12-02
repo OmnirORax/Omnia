@@ -197,16 +197,20 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       saturationMode.hidden=brightness.hidden=current().distribution!=='pixels';
     });
     const contrast=button('Contrast blend',()=>edit({pixelContrast:current().pixelContrast===false}));
-    paletteControls.push(contrast);
+    const contourV2=button('Contrast V2',()=>edit({pixelContourV2:!current().pixelContourV2}));
+    paletteControls.push(contrast,contourV2);
     const contrastDelta=(n:number)=>({pixelContrastStrength:n/100});
     const contrastStrength=slider('Contrast strength %',0,100,
       ()=>Math.round((current().pixelContrastStrength??1)*100),n=>edit(contrastDelta(n)),{
         preview:n=>showThemePreview(n===undefined?undefined:contrastDelta(n)),bitmap:true,
       });
     numberSync.push(()=>{
-      contrast.hidden=contrastStrength.hidden=current().distribution!=='pixels';
-      contrastStrength.querySelector('input')!.disabled=!auto.checked||current().pixelContrast===false;
-      contrast.setAttribute('aria-pressed',String(current().pixelContrast!==false));
+      const {distribution,pixelContourV2,pixelContrast}=current();
+      contrast.hidden=contourV2.hidden=contrastStrength.hidden=distribution!=='pixels';
+      contrast.disabled=!auto.checked||!!pixelContourV2;
+      contrastStrength.querySelector('input')!.disabled=contrast.disabled||pixelContrast===false;
+      contrast.setAttribute('aria-pressed',String(!pixelContourV2&&pixelContrast!==false));
+      contourV2.setAttribute('aria-pressed',String(!!pixelContourV2));
     });
     numeric('Text fill %',()=>Math.round(paletteFillOpacity(current())*100),0,()=>100,n=>({fillOpacity:n/100}));
     const inverse=(label:string,key:'inverseDistribution'|'inverseOccupation',row?:HTMLElement)=>{const input=button('Inverse',()=>edit({[key]:!current()[key]}),row);input.className='theme-inverse';input.setAttribute('aria-label',`Inverse ${label}`);paletteControls.push(input);numberSync.push(()=>input.setAttribute('aria-pressed',String(!!current()[key])));};

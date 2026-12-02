@@ -83,6 +83,9 @@ test('documents and world labels share one static capture; only authored changes
   assert.equal(contrastEnabled,0);
   const halfBlend=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:.5});await halfBlend;
   assert.equal(contrastEnabled,.5);
+  const contourV2=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:.5,pixelContourV2:true});await contourV2;
+  assert.equal(contrastEnabled,0,'V2 bypasses the legacy wallpaper contrast blend');
+
   assert.equal(strength,.51);
 
  }finally{
