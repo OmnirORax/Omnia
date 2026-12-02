@@ -124,3 +124,49 @@ test('typing keeps wrap cuts for untouched Image Pixels lines',()=>{
   assert.deepEqual(starts,[0,5,11,25,30]);
  }finally{plugin.destroy();}
 });
+
+test('Wait for idle defers typing and wrap analysis while click and scroll still position cached pixels',async()=>{
+ const previousWindow=globalThis.window;
+ const {TEXT_QUIET_MS}=await import('../src/text/idleTextWork.ts');
+ globalThis.window=new EventTarget();
+ const state=EditorState.create({doc:'a long wrapped paragraph',extensions:[glyphField.init(()=>[])]}),measures=[];
+ const view={state,visibleRanges:[{from:0,to:state.doc.length}],requestMeasure:measure=>measures.push(measure)};
+ const plugin=documentPalette.create(view);
+ const pixelPalette={...palette,distribution:'pixels',pixelWaitForIdle:true};
+ const reads=[];
+ plugin.pixels.watch=()=>{};
+ plugin.pixels.read=(_view,splitWrapped)=>{
+  reads.push(splitWrapped);
+  return {point:{left:0,top:0},cuts:[],runs:[],wrapped:true};
+ };
+ plugin.pixels.render=()=>{};
+ function update(spec={},flags={}){
+  const tr=view.state.update(spec);view.state=tr.state;view.visibleRanges=[{from:0,to:tr.state.doc.length}];
+  plugin.update({view,startState:tr.startState,changes:tr.changes,docChanged:tr.docChanged,transactions:[tr],...flags});
+ }
+ function flush(){
+  assert.equal(measures.length,1);
+  const measure=measures.shift();measure.write(measure.read(view),view);
+ }
+ const pointer=type=>Object.assign(new Event(type),{pointerId:1});
+ try{
+  update({effects:[setDocumentPalette.of(pixelPalette),showDocumentPalette.of(true)]});flush();
+  window.dispatchEvent(pointer('pointerdown'));
+  update({changes:{from:5,insert:'!'}},{selectionSet:true});
+  update({},{geometryChanged:true,viewportChanged:true});
+  assert.equal(measures.length,0,'typing and the resulting geometry changes do not remeasure immediately');
+  window.dispatchEvent(new Event('keydown'));
+  await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+15));
+  assert.equal(measures.length,0,'input still blocks the idle job');
+  update({},{viewportChanged:true,viewportMoved:true});flush();
+  update({selection:{anchor:2}},{selectionSet:true});flush();
+  assert.deepEqual(reads,[false,false,false],'scroll and click skip costly wrap segmentation');
+  window.dispatchEvent(pointer('pointerup'));
+  await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+30));
+  flush();
+  assert.equal(reads.at(-1),true,'wrapped spans are split after activity settles');
+  update({effects:setDocumentPalette.of({...pixelPalette,pixelWaitForIdle:false})});flush();
+  update({changes:{from:6,insert:'!'}});flush();
+  assert.deepEqual(reads.slice(-2),[true,true],'disabling the toggle restores immediate wrap measurement');
+ }finally{plugin.destroy();globalThis.window=previousWindow;}
+});

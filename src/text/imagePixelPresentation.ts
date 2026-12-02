@@ -5,6 +5,7 @@ import {observeDocumentViewport} from './documentViewport.ts';
 type PixelLayout={
  point:{left:number;top:number};
  cuts:number[];
+ wrapped:boolean;
  runs:{element:HTMLElement;x:number;y:number}[];
 };
 
@@ -36,19 +37,21 @@ export function createDocumentPixelPainter(){
     key:origin,read:origin,write:(point,view)=>{if(activeView===view)updateOrigin(view,point);},
    }));
   },
-  read(view:EditorView):PixelLayout{
+  read(view:EditorView,splitWrapped=true):PixelLayout{
    const point=origin(view),cuts:PixelLayout['cuts']=[],runs:PixelLayout['runs']=[];
+   let wrapped=false;
    for(const element of view.contentDOM.querySelectorAll<HTMLElement>('.cm-image-palette')){
     const rects=element.getClientRects();
     if(rects.length>1){
-     for(const part of textSlices(element))cuts.push(view.posAtDOM(part.node,part.from),view.posAtDOM(part.node,part.to));
+     wrapped=true;
+     if(splitWrapped)for(const part of textSlices(element))cuts.push(view.posAtDOM(part.node,part.from),view.posAtDOM(part.node,part.to));
      // A position based on the first row can clip every other row.
      continue;
     }
     const rect=rects[0];
     if(rect)runs.push({element,x:point.left-rect.left,y:point.top-rect.top});
    }
-   return {point,cuts,runs};
+   return {point,cuts,runs,wrapped};
   },
   render(view:EditorView,{point,runs}:PixelLayout){
    updateOrigin(view,point);
