@@ -1,4 +1,4 @@
-import {imagePixelContourMatrix,pixelContourRedTable} from '../properties/imagePixelContour.ts';
+import {contourGrayFloorMatrix,contourGrayRemoval,pixelContourRedTable} from '../properties/imagePixelContour.ts';
 import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {isFocusPalette,focusPaletteCSS,focusPaletteGeometry,isImageField} from '../properties/focusPalette.ts';
 import {generatedTextPaletteCSS} from '../properties/generatedTextPalette.ts';
@@ -14,6 +14,20 @@ function rgbTransfer(source:string,result:string,slope:number,intercept:number){
  const transfer=element('feComponentTransfer',{in:source,result});
  for(const channel of ['R','G','B'])transfer.append(element(`feFunc${channel}`,{type:'linear',slope,intercept}));
  return transfer;
+}
+function saturateContour(filter:SVGElement,source:string){
+ // Compare the three channel rotations to find the shared gray floor.
+ filter.append(
+  element('feColorMatrix',{in:source,type:'matrix',values:'0 1 0 0 0 0 0 1 0 0 1 0 0 0 0 0 0 0 0 1',result:'edgeGBR'}),
+  element('feColorMatrix',{in:source,type:'matrix',values:'0 0 1 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 0 1',result:'edgeBRG'}),
+  element('feBlend',{in:source,in2:'edgeGBR',mode:'darken',result:'edgeMinimumPair'}),
+  element('feBlend',{in:'edgeMinimumPair',in2:'edgeBRG',mode:'darken',result:'edgeFloor'}),
+  element('feColorMatrix',{in:source,type:'matrix',values:contourGrayFloorMatrix,result:'edgeMean'}),
+  element('feBlend',{in:'edgeMean',in2:'edgeFloor',mode:'difference',result:'edgeChromaMean'}),
+  rgbTransfer('edgeChromaMean','edgeRemoval',contourGrayRemoval,0),
+  element('feBlend',{in:'edgeFloor',in2:'edgeRemoval',mode:'darken',result:'edgeOffset'}),
+  element('feBlend',{in:source,in2:'edgeOffset',mode:'difference',result:'saturatedEdge'}),
+ );
 }
 /** The same filter profile handles ordinary ink, palette indices and live image pixels. */
 function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
@@ -37,12 +51,15 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     );
     source='contourInk';
    }
+   const saturatedContour=contourStrength>0;
+   const usesRawGlow=!fixedGlow&&layers.length>0;
+   const rawInk=rawPixels&&strength<1&&(saturatedContour||usesRawGlow)?'pixelGlow':source;
+   if(rawInk!==source)filter!.append(rgbTransfer(source,rawInk,1/(1-IMAGE_PIXEL_FILL_SPLIT),-IMAGE_PIXEL_FILL_SPLIT/(1-IMAGE_PIXEL_FILL_SPLIT)));
    const merge=element('feMerge',{});
    if(layers.length){
     // Live image pixels provide the original ink before any Pale fill is applied.
-    const glowSource=!fixedGlow&&rawPixels?(strength===1?source:'pixelGlow'):'glowColor';
+    const glowSource=!fixedGlow&&rawPixels?rawInk:'glowColor';
     if(fixedGlow)filter!.append(element('feFlood',{'flood-color':fixedGlow,result:'fixedGlow'}),element('feComposite',{in:'fixedGlow',in2:'SourceAlpha',operator:'in',result:glowSource}));
-    else if(rawPixels&&strength<1)filter!.append(rgbTransfer(source,glowSource,1/(1-IMAGE_PIXEL_FILL_SPLIT),-IMAGE_PIXEL_FILL_SPLIT/(1-IMAGE_PIXEL_FILL_SPLIT)));
     else if(!rawPixels)filter!.append(rgbTransfer(source,glowSource,1/strength,-(1-strength)/strength));
     if(black){filter!.append(element('feColorMatrix',{in:glowSource,type:'matrix',values:`1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} 0 0`,result:'glowEnergy'}));filter!.append(element('feComposite',{in:'glowEnergy',in2:glowSource,operator:'in',result:'luminousGlow'}));}
     for(const [i,layer]of layers.entries()){
@@ -66,20 +83,36 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
      element('feMorphology',{in:contourV2&&fill===1?'contourGlyphs':'SourceAlpha',operator:'dilate',radius:1,result:'expanded'}),
      element('feComposite',{in:'expanded',in2:'SourceAlpha',operator:'arithmetic',k2:1,k3:-1,result:'outlineMask'}),
     );
-    if(solidOutline!==undefined){
-     filter!.append(element('feFlood',{'flood-color':solidOutline,result:'outlineColor'}));
-    }else{
-     // Carry the neighboring ink colors across the edge before applying the stroke alpha.
-     filter!.append(
-      element('feGaussianBlur',{in:source,stdDeviation:1,result:'edgeInk'}),
-      element('feColorMatrix',{in:'edgeInk',type:'matrix',values:opaqueRGB,result:contourV2?'edgeColor':'outlineColor'}),
-     );
+    if(fill<1||!saturatedContour){
+     if(solidOutline!==undefined){
+      filter!.append(element('feFlood',{'flood-color':solidOutline,result:'outlineColor'}));
+     }else{
+      // Carry the neighboring ink colors across the edge before applying the stroke alpha.
+      filter!.append(
+       element('feGaussianBlur',{in:source,stdDeviation:1,result:'edgeInk'}),
+       element('feColorMatrix',{in:'edgeInk',type:'matrix',values:opaqueRGB,result:'outlineColor'}),
+      );
+     }
     }
-    if(contourV2)filter!.append(
-    element('feColorMatrix',{in:'edgeColor',type:'matrix',values:imagePixelContourMatrix,result:'edgeSaturation'}),
-    element('feBlend',{in:'edgeSaturation',in2:'edgeColor',mode:'saturation',result:'outlineColor'}),
-   );
-   filter!.append(element('feComposite',{in:'outlineColor',in2:'outlineMask',operator:'in',result:'outline'}));
+    let outlineColor='outlineColor';
+    if(saturatedContour){
+     filter!.append(
+      element('feGaussianBlur',{in:rawInk,stdDeviation:1,result:'rawEdgeInk'}),
+      element('feColorMatrix',{in:'rawEdgeInk',type:'matrix',values:opaqueRGB,result:'rawEdgeColor'}),
+     );
+     saturateContour(filter!,'rawEdgeColor');
+     outlineColor='saturatedEdge';
+     if(fill<1){
+      // Recolor only the portion of the existing outline selected by V2.
+      filter!.append(
+       element('feMorphology',{in:'contourGlyphs',operator:'dilate',radius:1,result:'localEdge'}),
+       element('feComposite',{in:outlineColor,in2:'localEdge',operator:'in',result:'localEdgeColor'}),
+       element('feComposite',{in:'localEdgeColor',in2:'outlineColor',operator:'over',result:'mixedEdgeColor'}),
+      );
+      outlineColor='mixedEdgeColor';
+     }
+    }
+    filter!.append(element('feComposite',{in:outlineColor,in2:'outlineMask',operator:'in',result:'outline'}));
     const result=element('feMerge',{});if(layers.length)result.append(element('feMergeNode',{in:'outerHalo'}));
     if(fill>0){
      if(contourV2){

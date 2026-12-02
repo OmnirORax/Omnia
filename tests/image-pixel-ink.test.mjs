@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acquireImagePixelInk,imagePixelInkGLSL} from '../src/properties/imagePixelInk.ts';
 import {imagePixelContrastGLSL,decodeImagePixelFillGLSL,imagePixelFillTable} from '../src/properties/imagePixelContrast.ts';
+import {imagePixelContourGLSL} from '../src/properties/imagePixelContour.ts';
 import {paletteColorTraits,colorHue} from '../src/scene/palette.ts';
 
 // Evaluate the shader's scalar transfer expressions against its real lookup texture.
@@ -314,4 +315,22 @@ test('bright low-contrast accents recover contrast when Pale shifts the RGB chan
  assert.equal(marked([.05,.82,1],cyan),true,'marks near-matching cyan');
  assert.equal(marked([.05,.82,1],orange),false,'leaves readily distinguishable hue alone');
 
+});
+
+test('the contour gains saturation even for bright cyan, while preserving hue',()=>{
+ const offsetExpression=imagePixelContourGLSL.match(/float offset=([^;]+);/)[1];
+ const contourOffset=Function('low','mean','min',`return ${offsetExpression};`);
+ const contour=rgb=>{
+  const low=Math.min(...rgb),mean=rgb.reduce((sum,c)=>sum+c,0)/3;
+  return rgb.map(c=>c-contourOffset(low,mean,Math.min));
+ };
+ const saturation=rgb=>1-Math.min(...rgb)/Math.max(...rgb);
+ for(const ink of [[.45,.95,1],[1,.85,.55],[.94,.97,.99]]){
+  const edge=contour(ink);
+  assert.ok(saturation(edge)>saturation(ink));
+  assert.ok(Math.abs(colorHue(edge)-colorHue(ink))<1e-6);
+  assert.ok(edge.every(c=>c>=0&&c<=1));
+ }
+ assert.deepEqual(contour([1,1,1]),[1,1,1]);
+ assert.deepEqual(contour([0,.8,1]),[0,.8,1]);
 });

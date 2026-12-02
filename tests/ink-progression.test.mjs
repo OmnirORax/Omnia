@@ -70,9 +70,13 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   assert.equal(manualGlow.find(node=>node.attrs.result==='pixelFill').attrs.in,'SourceGraphic');
   sink.render({color:'#ff0000',palette:{...pixelPalette,fillOpacity:0}});
   assert.equal(frameFilter().children.find(node=>node.attrs.result==='outlineColor').attrs.in,'edgeInk');
-  sink.render({palette:{...pixelPalette,fillOpacity:.5,pixelContourV2:true},glow:1});
+  sink.render({palette:{...pixelPalette,paleAmount:.5,fillOpacity:.5,pixelContourV2:true}});
   const v2=frameFilter().children;
-  assert.equal(v2.find(node=>node.attrs.result==='outlineColor').attrs.mode,'saturation');
+  assert.equal(v2.find(node=>node.attrs.result==='rawEdgeInk').attrs.in,'pixelGlow');
+  assert.equal(v2.find(node=>node.attrs.result==='edgeInk').attrs.in,'pixelFill');
+  assert.equal(v2.find(node=>node.attrs.result==='saturatedEdge').attrs.mode,'difference');
+  assert.equal(v2.find(node=>node.attrs.result==='localEdge').attrs.in,'contourGlyphs');
+  assert.equal(v2.find(node=>node.attrs.result==='outline').attrs.in,'mixedEdgeColor');
   assert.equal(v2.find(node=>node.attrs.result==='outline').attrs.in2,'outlineMask');
   assert.equal(v2.find(node=>node.attrs.result==='interior').children[0].attrs.slope,'0.5');
   sink.render({palette:{...pixelPalette,fillOpacity:1,pixelContourV2:true},glow:1});

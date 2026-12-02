@@ -135,7 +135,8 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     halo*=step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b)));
     float total=inkCoverage+halo;
     ${imagePixels?`if(localContour&&outline>0.0){
-     vec3 contour=linearColour(imagePixelContour(displayColour(ink)));
+     vec3 contour=linearColour(imagePixelContour(imagePixelGlow(pixelHue,textPaletteInk)));
+     if(textFillOpacity<1.0)contour=mix(ink,contour,textPixelContourStrength);
      diffuseColor.rgb=(ink*(clean*fill)+contour*outline+glow*halo)/max(total,.00001);
     }else`:''}
     diffuseColor.rgb=(ink*inkCoverage+glow*halo)/max(total,.00001);
