@@ -22,7 +22,7 @@ test('documents and world labels share one static capture; only authored changes
   getRenderTarget:()=>target,setRenderTarget(next){target=next;},
   render(mesh){
    draws++;captured=target;
-   const variation=mesh.material.uniforms.densityTolerance;
+   const variation=mesh.material.uniforms.densitySuppression;
    if(variation){
     assert.notEqual(mesh.material.uniforms.textColors.value,target.texture);
     density=variation.value;
@@ -149,15 +149,20 @@ test('documents and world labels share one static capture; only authored changes
   assert.equal(draws,tunedDraws+1,'zero strength restores the original colors without a neighbor search');
 
   const beforeDensity={draws,captures};
-  const variation={...pale,pixelCorrectionSmoothness:.5,pixelVariationMode:'density',pixelVariationDensityTolerance:.35};
+  const variation={...pale,pixelCorrectionSmoothness:.5,pixelVariationMode:'density',pixelVariationDensitySuppression:1};
   const filtered=published();useDocumentWallpaper(host,variation);await filtered;
-  assert.equal(density,.35);
+  assert.equal(density,1);
   assert.deepEqual(footprint,[0,0]);
   assert.equal(draws,beforeDensity.draws+2);
   assert.equal(captures,beforeDensity.captures+1,'both passes share one document readback');
 
-  const bypassed=published();useDocumentWallpaper(host,{...variation,pixelVariationDensityTolerance:1});await bypassed;
-  assert.equal(draws,beforeDensity.draws+3,'100% tolerance skips the variation pass');
+  const smooth=published();useDocumentWallpaper(host,{...variation,pixelVariationMode:'smooth'});await smooth;
+  assert.deepEqual(footprint,[Math.sqrt(2160)/3840,Math.sqrt(2160)/2160]);
+  assert.equal(draws,beforeDensity.draws+3,'switching to correction smoothness only samples the wider backdrop');
+
+  const bypassed=published();useDocumentWallpaper(host,{...variation,pixelVariationDensitySuppression:0});await bypassed;
+  assert.deepEqual(footprint,[0,0]);
+  assert.equal(draws,beforeDensity.draws+4,'0% suppression skips the variation pass');
   assert.equal(strength,.51);
   assert.ok(attributes.has('data-scene-text-encoded'));
 

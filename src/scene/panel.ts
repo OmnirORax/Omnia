@@ -6,7 +6,7 @@ import {readPaint,writePaint} from '../core/appearance.ts';
 import {motifSwatches} from './motifSwatches.ts';
 import {cropColorSettings,type MotifCandidate} from './colorCombo.ts';
 import {focusTheme,setThemeFocus,setMotifMembership} from './themeControls.ts';
-import {palettePaleAmount,paletteFillOpacity,imagePixelContrastFills,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,PIXEL_BRIGHTNESS_MAX,PIXEL_VARIATION_DENSITY_DEFAULT,type PaletteSettings} from '../properties/textPalette.ts';
+import {palettePaleAmount,paletteFillOpacity,imagePixelContrastFills,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,PIXEL_BRIGHTNESS_MAX,PIXEL_DENSITY_SUPPRESSION_DEFAULT,type PaletteSettings} from '../properties/textPalette.ts';
 import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import type {Paint} from '../properties/visual.ts';
 import {configureAutoColors,setAutoColorsEnabled,autoColorKey,autoColorImage} from './autoColors.ts';
@@ -220,15 +220,15 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       ()=>Math.round((current().pixelCorrectionSmoothness??0)*100),n=>edit(correctionDelta(n)),{
         format:n=>`${n}%`,preview:n=>showThemePreview(n===undefined?undefined:correctionDelta(n)),bitmap:true,
       });
-    const densityDelta=(n:number)=>({pixelVariationDensityTolerance:n/100});
-    const densityTolerance=slider('Variation density tolerance',0,100,
-      ()=>Math.round((current().pixelVariationDensityTolerance??PIXEL_VARIATION_DENSITY_DEFAULT)*100),n=>edit(densityDelta(n)),{
+    const densityDelta=(n:number)=>({pixelVariationDensitySuppression:n/100});
+    const densitySuppression=slider('Density suppression',0,100,
+      ()=>Math.round((current().pixelVariationDensitySuppression??PIXEL_DENSITY_SUPPRESSION_DEFAULT)*100),n=>edit(densityDelta(n)),{
         format:n=>`${n}%`,preview:n=>showThemePreview(n===undefined?undefined:densityDelta(n)),bitmap:true,
       });
     numberSync.push(()=>{
       contrast.hidden=contrastStrength.hidden=variationMode.hidden=current().distribution!=='pixels';
       correctionSmoothness.hidden=variationMode.hidden||densityMode();
-      densityTolerance.hidden=variationMode.hidden||!densityMode();
+      densitySuppression.hidden=variationMode.hidden||!densityMode();
       contrastStrength.querySelector('input')!.disabled=!auto.checked||contrastMode()==='off';
       correctionSmoothness.querySelector('input')!.disabled=contrastStrength.querySelector('input')!.disabled||(current().pixelContrastStrength??1)===0;
     });
