@@ -132,6 +132,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
      outline=max(0.0,max(horizontal,vertical)-clean);
      fill=textFillOpacity;
      ${imagePixels?`if(localContour){
+      halo=0.0;
       fill*=1.0-textPixelContourStrength;
       if(textFillOpacity==1.0)outline*=textPixelContourStrength;
      }`:''}

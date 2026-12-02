@@ -83,6 +83,11 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   assert.equal(local.find(node=>node.attrs.result==='outlineMask').attrs.in,'invertedEdges');
   assert.equal(local.find(node=>node.attrs.result==='unmaskedInterior').attrs.in2,'contourMask');
   assert.equal(local.find(node=>node.attrs.result==='interior').children[0].attrs.slope,'1');
+  const mutedGlow=local.find(node=>node.attrs.result==='unmaskedGlow');
+  assert.equal(mutedGlow.attrs.operator,'out');
+  assert.equal(mutedGlow.attrs.in,'luminousGlow');
+  assert.equal(mutedGlow.attrs.in2,'contourMask');
+  assert.equal(local.find(node=>node.attrs.result==='blur0').attrs.in,'unmaskedGlow');
   sink.render({palette:{...pixelPalette,fillOpacity:1,pixelContourV2:true,pixelContrastStrength:.4},glow:1});
   const partial=frameFilter().children;
   assert.equal(partial.find(node=>node.attrs.result==='contourMask').children[0].attrs.tableValues,'0 1');
@@ -90,6 +95,7 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
    assert.equal(partial.find(node=>node.attrs.result===name).children[0].attrs.slope,'0.4');
   }
   assert.equal(partial.find(node=>node.attrs.result==='unmaskedInterior').attrs.in2,'weightedContourMask');
+  assert.equal(partial.find(node=>node.attrs.result==='unmaskedGlow').attrs.in2,'contourMask');
   assert.equal(partial.at(-1).children.at(-1).attrs.in,'weightedOutline');
   sink.render({palette:{...pixelPalette,fillOpacity:.5,pixelContourV2:true,pixelContrastStrength:.4},glow:1});
   const partialManual=frameFilter().children;
@@ -99,6 +105,7 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   const zero=frameFilter().children;
   assert.ok(zero.find(node=>node.attrs.result==='contourInk'),'decode the packed color at zero strength');
   assert.equal(zero.find(node=>node.attrs.result==='outlineMask'),undefined);
+  assert.equal(zero.find(node=>node.attrs.result==='blur0').attrs.in,'luminousGlow');
   assert.equal(zero.find(node=>node.attrs.result==='pixelFill').attrs.in,'contourInk');
   assert.equal(zero.at(-1).children.at(-1).attrs.in,'pixelFill');
 

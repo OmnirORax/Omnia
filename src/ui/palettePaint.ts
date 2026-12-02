@@ -61,8 +61,14 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     if(fixedGlow)filter!.append(element('feFlood',{'flood-color':fixedGlow,result:'fixedGlow'}),element('feComposite',{in:'fixedGlow',in2:'SourceAlpha',operator:'in',result:glowSource}));
     else if(!rawPixels)filter!.append(rgbTransfer(source,glowSource,1/strength,-(1-strength)/strength));
     if(black){filter!.append(element('feColorMatrix',{in:glowSource,type:'matrix',values:`1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} 0 0`,result:'glowEnergy'}));filter!.append(element('feComposite',{in:'glowEnergy',in2:glowSource,operator:'in',result:'luminousGlow'}));}
+    let haloSource=black?'luminousGlow':glowSource;
+    if(contourStrength>0){
+     // Remove glow at the source so a marked glyph cannot cast a halo into adjacent text.
+     filter!.append(element('feComposite',{in:haloSource,in2:'contourMask',operator:'out',result:'unmaskedGlow'}));
+     haloSource='unmaskedGlow';
+    }
     for(const [i,layer]of layers.entries()){
-     filter!.append(element('feGaussianBlur',{in:black?'luminousGlow':glowSource,stdDeviation:layer.blur/2,result:`blur${i}`}));
+     filter!.append(element('feGaussianBlur',{in:haloSource,stdDeviation:layer.blur/2,result:`blur${i}`}));
      filter!.append(alphaTransfer(`blur${i}`,`halo${i}`,layer.opacity));
      merge.append(element('feMergeNode',{in:`halo${i}`}));
     }
