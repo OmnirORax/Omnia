@@ -13,7 +13,7 @@ test('documents and world labels share one static capture; only authored changes
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,footprint,meshShader,paints=0,publish,rendered;
+ let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,footprint,density,meshShader,paints=0,publish,rendered;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -22,6 +22,12 @@ test('documents and world labels share one static capture; only authored changes
   getRenderTarget:()=>target,setRenderTarget(next){target=next;},
   render(mesh){
    draws++;captured=target;
+   const variation=mesh.material.uniforms.densityTolerance;
+   if(variation){
+    assert.notEqual(mesh.material.uniforms.textColors.value,target.texture);
+    density=variation.value;
+    return;
+   }
    if(mesh.material.uniforms.previousSeeds){
     assert.notEqual(mesh.material.uniforms.previousSeeds.value,target.texture,'a contour pass cannot sample its own target');
     meshShader=mesh.material.fragmentShader;
@@ -136,7 +142,16 @@ test('documents and world labels share one static capture; only authored changes
   assert.deepEqual(footprint,[0,0]);
   assert.equal(draws,tunedDraws+1,'zero strength restores the original colors without a neighbor search');
 
+  const beforeDensity={draws,captures};
+  const variation={...pale,pixelCorrectionSmoothness:.5,pixelVariationMode:'density',pixelVariationDensityTolerance:.35};
+  const filtered=published();useDocumentWallpaper(host,variation);await filtered;
+  assert.equal(density,.35);
+  assert.deepEqual(footprint,[0,0]);
+  assert.equal(draws,beforeDensity.draws+2);
+  assert.equal(captures,beforeDensity.captures+1,'both passes share one document readback');
 
+  const bypassed=published();useDocumentWallpaper(host,{...variation,pixelVariationDensityTolerance:1});await bypassed;
+  assert.equal(draws,beforeDensity.draws+3,'100% tolerance skips the variation pass');
   assert.equal(strength,.51);
 
  }finally{
