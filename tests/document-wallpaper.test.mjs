@@ -51,7 +51,9 @@ test('documents and world labels share one static capture; only authored changes
    captures++;assert.equal(target,null);assert.equal(read,captured);
    assert.equal(w,1920);
    assert.equal(h,1080);
-   assert.equal(read.texture.magFilter,T.LinearFilter);
+   const filter=contourEnabled||strength<1?T.NearestFilter:T.LinearFilter;
+   assert.equal(read.texture.magFilter,filter);
+   assert.equal(read.texture.minFilter,filter);
    bytes.set([123,52,ink,255]);
   },
  };
@@ -63,6 +65,7 @@ test('documents and world labels share one static capture; only authored changes
   const first=published();world=acquireTextWallpaper(palette);useDocumentWallpaper(host,palette);await first;
   assert.equal(captures,1);assert.equal(draws,1);assert.equal(world.texture.value,captured.texture);assert.equal(paints,1);
   assert.equal(style.get('--scene-text-frame-size'),'3840px 2160px');assert.ok(attributes.has('data-scene-text-frame'));
+  assert.ok(!attributes.has('data-scene-text-encoded'));
   const bitmap=async()=>new DataView(await (await fetch(JSON.parse(style.get('--document-image-frame').slice(4,-1)))).arrayBuffer());
   const still=await bitmap();assert.equal(still.getInt32(18,true),1920);assert.equal(still.getUint8(54),123);
   // Time, audio bounce, wave animation, feedback and repeated same-palette binding do not render/capture again.
@@ -94,6 +97,7 @@ test('documents and world labels share one static capture; only authored changes
   const paleFrame=published();useDocumentWallpaper(host,pale);await paleFrame;
   assert.equal(draws,5);assert.equal(captures,5);
   assert.equal(strength,.51);
+  assert.ok(attributes.has('data-scene-text-encoded'));
   assert.equal(whiteContrast,true);
   assert.equal(world.texture.value,captured.texture);
   world.release();world=undefined;
@@ -111,15 +115,17 @@ test('documents and world labels share one static capture; only authored changes
   const noMipmaps=published();wallpaper.refresh();await noMipmaps;
   assert.deepEqual(footprint,[0,0]);
   image.generateMipmaps=true;
-  const contourV2=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:.5,pixelContourV2:true});await contourV2;
+  const contourV2=published();useDocumentWallpaper(host,{...palette,pixelContrastStrength:.5,pixelContourV2:true});await contourV2;
   assert.equal(contrastEnabled,0,'V2 bypasses the legacy wallpaper contrast recoloring');
   assert.equal(contourEnabled,true);
+  assert.equal(strength,1);
+  assert.ok(attributes.has('data-scene-text-encoded'));
   assert.match(meshShader,/texelFetch\(ink,seed,0\)/);
   assert.equal(coloredContour,true);
   assert.deepEqual(thresholds,[1.6,.45,.08]);
   assert.deepEqual(adjustment,[1.6,1,.45]);
   const contourFrame=style.get('--document-image-frame'),contourDraws=draws;
-  const contour={...pale,pixelContrastStrength:.25,pixelContourV2:true};
+  const contour={...palette,pixelContrastStrength:.25,pixelContourV2:true};
   useDocumentWallpaper(host,{...contour,pixelContourTuning:{width:2}});
   assert.equal(style.get('--document-image-frame'),contourFrame);
   assert.equal(draws,contourDraws,'V2 strength and width reuse the captured colors');
@@ -153,6 +159,7 @@ test('documents and world labels share one static capture; only authored changes
   const bypassed=published();useDocumentWallpaper(host,{...variation,pixelVariationDensityTolerance:1});await bypassed;
   assert.equal(draws,beforeDensity.draws+3,'100% tolerance skips the variation pass');
   assert.equal(strength,.51);
+  assert.ok(attributes.has('data-scene-text-encoded'));
 
  }finally{
   world?.release();useDocumentWallpaper(host);wallpaper.dispose();image.dispose();globalThis.document=previousDocument;globalThis.Image=previousImage;

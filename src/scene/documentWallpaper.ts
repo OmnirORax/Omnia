@@ -106,7 +106,9 @@ export function acquireTextWallpaper(palette:TextPalette){
  }):undefined;
  return {...motif,baseKey:base?.key,baseTexture:base?.texture,release(){motif.release();base?.release();}};
 }
-function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:string){
+// Interpolation before decoding can mix contour tags or cross the Pale encoding split.
+const usesEncodedInk=(frame?:Frame)=>!!frame&&(frame.contourV2||frame.strength<1);
+function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:string,encoded=false){
  displayBitmaps(host,url,base);
  if(url)host.style.setProperty('--document-image-frame',`url(${JSON.stringify(url)})`);
  else host.style.removeProperty('--document-image-frame');
@@ -115,6 +117,7 @@ function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:stri
  host.toggleAttribute('data-scene-text-frame',!!url);
  host.toggleAttribute('data-scene-text-centered',!!url&&centered);
  host.toggleAttribute('data-scene-text-layered',!!url&&!!base);
+ host.toggleAttribute('data-scene-text-encoded',!!url&&encoded);
 }
 function syncDocumentFrame(host:HTMLElement,consumer?:WallpaperConsumer,updateBitmap=true){
  if(!consumer){setDocumentFrame(host);return;}
@@ -125,8 +128,8 @@ function syncDocumentFrame(host:HTMLElement,consumer?:WallpaperConsumer,updateBi
  if(displayedBitmaps.has(host)&&(!motif||incompleteLayer))return;
  consumer.present?.();
  if(!updateBitmap)return;
- if(incompleteLayer)setDocumentFrame(host,base);
- else setDocumentFrame(host,motif,ink.centered,base);
+ if(incompleteLayer)setDocumentFrame(host,base,false,undefined,usesEncodedInk(background));
+ else setDocumentFrame(host,motif,ink.centered,base,usesEncodedInk(foreground)||usesEncodedInk(background));
 }
 export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette,present?:()=>void){
  const previous=consumers.get(host),next=palette&&acquireTextWallpaper(palette);
@@ -362,7 +365,8 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
     const boundsChanged=frame.centered&&!frame.debug&&frame.bounds!==bounds;
     const rebuild=geometryChanged||boundsChanged||frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h;
     if(rebuild){
-     frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false});
+     const filter=usesEncodedInk(frame)?THREE.NearestFilter:THREE.LinearFilter;
+     frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false,minFilter:filter,magFilter:filter});
      frame.target.setSize(w,h);
      imagePixelInk.value=frame.ink.texture;imagePixelSaturation.value=frame.ink.saturation;imagePixelScale.value=frame.scale;imagePixelInverse.value=frame.inverse;
      imagePixelBrightness.value=frame.ink.brightness;
@@ -429,9 +433,9 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      }
      const previous=renderer.getRenderTarget();
      try{
-      const filter=frame.densityTolerance<1?(variation??=createImagePixelVariation()):undefined;
-      filter?.source.setSize(w,h);
-      const inkTarget=filter?.source??frame.target;
+      const variationPass=frame.densityTolerance<1?(variation??=createImagePixelVariation()):undefined;
+      variationPass?.source.setSize(w,h);
+      const inkTarget=variationPass?.source??frame.target;
       if(frame.coloredContour){
        outline??=createImagePixelOutline();
        outline.source.setSize(w,h);
@@ -441,7 +445,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
       }else{
        renderer.setRenderTarget(inkTarget);quad.render(renderer);
       }
-      filter?.render(renderer,frame.target,frame.densityTolerance,frame.strength,frame.contourV2,frame.densityContourStrength);
+      variationPass?.render(renderer,frame.target,frame.densityTolerance,frame.strength,frame.contourV2,frame.densityContourStrength);
      }finally{renderer.setRenderTarget(previous);}
      frame.revision=sourceRevision;
      frame.carrierMask=carrierMask;
