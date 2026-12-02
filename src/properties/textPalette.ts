@@ -76,6 +76,15 @@ function transitionBridge(p:PaletteSettings,a:readonly number[],b:readonly numbe
 }
 /** Included hue families blend through a neutral tone, without inventing a third hue. */
 export function mixPaletteRGB(p:PaletteSettings,a:readonly number[],b:readonly number[],t:number){const bridge=p.included?.length?transitionBridge(p,a,b):undefined;if(bridge){if(t<.5){b=bridge;t*=2;}else{a=bridge;t=(t-.5)*2;}}return a.map((v,k)=>v+(b[k]-v)*t);}
+export function weightedPaletteRGB(p:TextPalette):[number,number,number]{
+ const total:[number,number,number]=[0,0,0];
+ let mass=0;
+ for(const [i,color] of p.colors.entries()){
+  const weight=p.weights?.[i]??1,[r,g,b]=paletteRGB(color);
+  total[0]+=r*weight;total[1]+=g*weight;total[2]+=b*weight;mass+=255*weight;
+ }
+ return [total[0]/mass,total[1]/mass,total[2]/mass];
+}
 export function textPaletteStops(p:TextPalette){let cached=tables.get(p);if(cached)return cached;
  const colors=p.colors.map((color,i)=>({rgb:paletteRGB(color).map(c=>c/255),weight:p.weights?.[i]??1}));
  const total=colors.reduce((sum,c)=>sum+c.weight,0),result:PaletteStop[]=[];let at=0;

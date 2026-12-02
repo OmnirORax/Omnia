@@ -220,9 +220,9 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       ()=>Math.round((current().pixelCorrectionSmoothness??0)*100),n=>edit(correctionDelta(n)),{
         format:n=>`${n}%`,preview:n=>showThemePreview(n===undefined?undefined:correctionDelta(n)),bitmap:true,
       });
-    const densityDelta=(n:number)=>({pixelVariationDensitySuppression:n/100});
-    const densitySuppression=slider('Density suppression',0,100,
-      ()=>Math.round((current().pixelVariationDensitySuppression??PIXEL_DENSITY_SUPPRESSION_DEFAULT)*100),n=>edit(densityDelta(n)),{
+    const densityDelta=(n:number)=>({pixelVariationDensitySuppression:(100-n)/100});
+    const densitySuppression=slider('Variation allowed',0,100,
+      ()=>Math.round((1-(current().pixelVariationDensitySuppression??PIXEL_DENSITY_SUPPRESSION_DEFAULT))*100),n=>edit(densityDelta(n)),{
         format:n=>`${n}%`,preview:n=>showThemePreview(n===undefined?undefined:densityDelta(n)),bitmap:true,
       });
     const densityRadius=()=>current().pixelVariationDensityRadius??PIXEL_DENSITY_RADIUS_DEFAULT;
@@ -241,7 +241,11 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       contrast.hidden=contrastStrength.hidden=variationMode.hidden=current().distribution!=='pixels';
       correctionSmoothness.hidden=variationMode.hidden||densityMode();
       densitySuppression.hidden=variationMode.hidden||!densityMode();
-      for(const row of radiusRows)row.hidden=densitySuppression.hidden;
+      const suppression=current().pixelVariationDensitySuppression??PIXEL_DENSITY_SUPPRESSION_DEFAULT;
+      for(const row of radiusRows){
+        row.hidden=densitySuppression.hidden;
+        row.querySelector('input')!.disabled=!auto.checked||suppression===0||suppression===1;
+      }
       contrastStrength.querySelector('input')!.disabled=!auto.checked||contrastMode()==='off';
       correctionSmoothness.querySelector('input')!.disabled=contrastStrength.querySelector('input')!.disabled||(current().pixelContrastStrength??1)===0;
     });

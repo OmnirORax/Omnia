@@ -13,7 +13,7 @@ test('documents and world labels share one static capture; only authored changes
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,footprint,density,densityRadius,meshShader,paints=0,publish,rendered;
+ let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,footprint,density,densityLevels,flatInk,meshShader,paints=0,publish,rendered;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -26,7 +26,8 @@ test('documents and world labels share one static capture; only authored changes
    if(variation){
     assert.notEqual(mesh.material.uniforms.textColors.value,target.texture);
     density=variation.value;
-    densityRadius=mesh.material.uniforms.densityRadius.value.toArray();
+    densityLevels=mesh.material.uniforms.densityLevels.value.toArray();
+    flatInk=mesh.material.uniforms.flatInk.value.toArray();
     return;
    }
    if(mesh.material.uniforms.previousSeeds){
@@ -150,21 +151,26 @@ test('documents and world labels share one static capture; only authored changes
   assert.equal(draws,tunedDraws+1,'zero strength restores the original colors without a neighbor search');
 
   const beforeDensity={draws,captures};
-  const variation={...pale,pixelCorrectionSmoothness:.5,pixelVariationMode:'density',pixelVariationDensitySuppression:1,pixelVariationDensityRadius:[3,17]};
+  const variation={...pale,pixelCorrectionSmoothness:.5,pixelVariationMode:'density',pixelVariationDensitySuppression:.5,pixelVariationDensityRadius:[3,17]};
   const filtered=published();useDocumentWallpaper(host,variation);await filtered;
-  assert.equal(density,1);
-  assert.deepEqual(densityRadius,[3,17]);
+  assert.equal(density,.5);
+  assert.deepEqual(densityLevels,[1+Math.log2(3),1+Math.log2(17)]);
   assert.deepEqual(footprint,[0,0]);
-  assert.equal(draws,beforeDensity.draws+2);
-  assert.equal(captures,beforeDensity.captures+1,'both passes share one document readback');
+  assert.equal(draws,beforeDensity.draws+3);
+  assert.equal(captures,beforeDensity.captures+1,'the intermediate passes share one document readback');
+
+  const flat=published();useDocumentWallpaper(host,{...variation,pixelVariationDensitySuppression:1});await flat;
+  assert.equal(density,1);
+  assert.deepEqual(flatInk,[18/255,52/255,123/255]);
+  assert.equal(draws,beforeDensity.draws+5,'the flat endpoint skips neighborhood decoding');
 
   const smooth=published();useDocumentWallpaper(host,{...variation,pixelVariationMode:'smooth'});await smooth;
   assert.deepEqual(footprint,[Math.sqrt(2160)/3840,Math.sqrt(2160)/2160]);
-  assert.equal(draws,beforeDensity.draws+3,'switching to correction smoothness only samples the wider backdrop');
+  assert.equal(draws,beforeDensity.draws+6,'switching to correction smoothness only samples the wider backdrop');
 
   const bypassed=published();useDocumentWallpaper(host,{...variation,pixelVariationDensitySuppression:0});await bypassed;
   assert.deepEqual(footprint,[0,0]);
-  assert.equal(draws,beforeDensity.draws+4,'0% suppression skips the variation pass');
+  assert.equal(draws,beforeDensity.draws+7,'100% allowed skips the variation passes');
   assert.equal(strength,.51);
   assert.ok(attributes.has('data-scene-text-encoded'));
 
