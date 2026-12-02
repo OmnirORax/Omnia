@@ -452,6 +452,54 @@ test('slider drag previews use smaller captures during held input and restore fu
  }finally{finish?.();useDocumentWallpaper(host);wallpaper.dispose();uniforms.image.value.dispose();Object.assign(globalThis,previous);}
 });
 
+test('ordinary Image Pixels changes keep the last bitmap and presentation through decode',{timeout:3000},async()=>{
+ const original={document:globalThis.document,Image:globalThis.Image};
+ const values=new Map(),attributes=new Set();
+ const style={setProperty:(name,value)=>values.set(name,value),removeProperty:name=>values.delete(name)};
+ const host={style,toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);}};
+ globalThis.document={documentElement:{style}};
+ let decoding,resolveDecode,paint;
+ globalThis.Image=class{decode(){return new Promise(resolve=>{resolveDecode=resolve;decoding();});}};
+ const {uniforms}=createWallpaperSampling(),texture=new T.Texture();
+ uniforms.image.value=texture;
+ let target=null;
+ const wallpaper=createDocumentWallpaper({
+  getRenderTarget:()=>target,setRenderTarget(value){target=value;},render(){},async readRenderTargetPixelsAsync(){},
+ },uniforms,()=>paint());
+ const palette={mode:'text',distribution:'pixels',colors:['#ff0000'],pixelWaitForIdle:false};
+ const documentBitmap=()=>values.get('--document-image-frame');
+ const present=mode=>()=>style.setProperty('pixel-presentation',mode);
+ const decodeStarted=()=>new Promise(resolve=>{decoding=resolve;});
+ const finishDecode=()=>new Promise(resolve=>{paint=resolve;resolveDecode();});
+ try{
+  wallpaper.resize(64,48);
+  const first=decodeStarted();useDocumentWallpaper(host,palette,present('legacy'));await first;await finishDecode();
+  const before=documentBitmap();
+  const next=decodeStarted(),v2={...palette,pixelContourV2:true};
+  useDocumentWallpaper(host,v2,present('v2'));
+  assert.equal(documentBitmap(),before);
+  await next;
+  useDocumentWallpaper(host,{...v2,pixelContourFullFill:true},present('v2 fill'));
+  assert.ok(attributes.has('data-scene-text-frame'));
+  assert.equal(documentBitmap(),before);
+  assert.equal(values.get('pixel-presentation'),'legacy');
+  assert.equal((await fetch(JSON.parse(before.slice(4,-1)))).ok,true);
+  await finishDecode();
+  assert.notEqual(documentBitmap(),before);
+  assert.equal(values.get('pixel-presentation'),'v2 fill');
+  await assert.rejects(fetch(JSON.parse(before.slice(4,-1))),'the replaced URL is released');
+  const resized=decodeStarted(),current=documentBitmap();wallpaper.resize(96,64);
+  assert.equal(documentBitmap(),current);
+  assert.equal(values.get('--scene-text-frame-size'),'64px 48px');
+  await resized;await finishDecode();
+  assert.equal(values.get('--scene-text-frame-size'),'96px 64px');
+  assert.notEqual(documentBitmap(),current);
+  uniforms.image.value=null;wallpaper.reset();
+  assert.equal(documentBitmap(),undefined);
+  assert.ok(!attributes.has('data-scene-text-frame'));
+ }finally{resolveDecode?.();useDocumentWallpaper(host);wallpaper.dispose();texture.dispose();Object.assign(globalThis,original);}
+});
+
 test('Image Pixels can update while a pointer is held and shares the same cache with idle consumers',{timeout:3000},async()=>{
  const previous={document:globalThis.document,window:globalThis.window,Image:globalThis.Image};
  globalThis.window=new EventTarget();

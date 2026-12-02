@@ -227,17 +227,21 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
  render(paint:ResolvedPaint){
   const p=paint.palette,patterned=!!p&&p.colors.length>1;
   const pixels=inkEnabled&&p?.distribution==='pixels',debug=(patterned||pixels)&&!!p?.debugPattern;
-  if(pixels){
+  let presented=false;
+  const presentPixels=pixels?()=>{
+   if(presented)return;
    host.style.setProperty('--document-image-filter',debug?'none':pixel.render(paint,false,paletteFillOpacity(p),true));
    host.style.setProperty('--document-image-pending-filter',debug?'none':pending.render(paint,false,1,true,true));
-  }
+   host.toggleAttribute('data-pattern-debug',debug);
+   presented=true;
+  }:undefined;
   host.toggleAttribute('data-document-image-pixels',pixels);
-  if(inkEnabled)useDocumentWallpaper(frameHost,pixels?p:undefined);
+  if(inkEnabled)useDocumentWallpaper(frameHost,pixels?p:undefined,presentPixels);
   const fill=inkEnabled&&!debug?paletteFillOpacity(p):1;
   const active=patterned||pixels||fill<1,changed=active!==enabled;enabled=active;
   if(active&&p){
    const focus=patterned&&isFocusPalette(p),geometry=focus?focusPaletteGeometry(p):undefined;
-   host.toggleAttribute('data-focus-theme',focus);host.toggleAttribute('data-pattern-debug',debug);
+   host.toggleAttribute('data-focus-theme',focus);if(!pixels)host.toggleAttribute('data-pattern-debug',debug);
    host.style.setProperty('--document-palette-size',geometry?.size??'100% 100%');host.style.setProperty('--document-palette-repeat',geometry?.repeat??'no-repeat');
    host.style.setProperty('--document-palette-gradient',!patterned?'linear-gradient(currentColor,currentColor)':focus?focusPaletteCSS(p):p.pattern==='generated'?generatedTextPaletteCSS(p):textPaletteCSS(p));
    host.style.setProperty('--document-palette-filter',normal.render(paint,false,fill));
