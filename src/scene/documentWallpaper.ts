@@ -288,7 +288,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
          vec2 backdropUV=imagePixelCentered?mix(imageTextBounds.xy,imageTextBounds.zw,screenUV):screenUV;
          background=displayColour(sampleWallpaper(backdropUV));
         }
-        bool outlined=imageInkContourV2&&needsImagePixelContour(ink.rgb,imageInkStrength,background,imageInkWhiteContrast);
+        bool outlined=imageInkContourV2&&needsImagePixelContour(ink.rgb,imageInkStrength,background);
         ink.rgb=encodeImagePixelFill(ink.rgb,imageInkStrength,background,imageInkWhiteContrast,imageInkContrast);
         if(imageInkContourV2)ink.rgb=packImagePixelContour(ink.rgb,outlined);
        }

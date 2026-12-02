@@ -295,4 +295,23 @@ test('bright low-contrast accents recover contrast when Pale shifts the RGB chan
   const saturation=(rgb)=>1-Math.min(...rgb)/Math.max(...rgb);
   assert.ok(saturation(result)<=saturation(fill),'the letter fill cannot become more saturated');
  }
+ const detectBody=shader.match(/bool needsImagePixelContour\([^)]*\)\{([^}]*)\}/)[1]
+  .replace(/(?:const )?(?:float|vec3) /g,'let ')
+  .replace('(1.0-strength)+strength*ink','ink.map(c=>1-strength+strength*c)')
+  .replace('dot(linearColour(fill),weights)','luminance(fill)')
+  .replace('dot(linearColour(background),weights)','luminance(background)');
+ const detect=Function('ink','strength','background','vec3','imagePixelContrastRatio','luminance',
+  'imageWhiteWeight','imageHighlightWeight','imagePixelHueContrast',detectBody);
+ const marked=(ink,backdrop)=>detect(ink,.49,backdrop,(...v)=>v,contrast,luminance,
+  rgb=>smoothstep(.80,.84,Math.min(...rgb))*(1-smoothstep(.15,.26,Math.max(...rgb)-Math.min(...rgb))),
+  ([r,g,b])=>highlightWeight({r,g,b},Math.min,Math.max,smoothstep),
+  (a,b)=>{
+   const x=hue(a),y=hue(b);
+   const gap=Math.max(...x.channels.map((channel,i)=>Math.abs(channel-y.channels[i])));
+   return hueGate(gap,x.chroma,y.chroma,Math.min,smoothstep);
+  });
+ assert.equal(marked([1,.95,.9],[1,.98,.95]),true,'marks the bright white region without relying on V1 darkening');
+ assert.equal(marked([.05,.82,1],cyan),true,'marks near-matching cyan');
+ assert.equal(marked([.05,.82,1],orange),false,'leaves readily distinguishable hue alone');
+
 });

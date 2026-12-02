@@ -17,7 +17,7 @@ function rgbTransfer(source:string,result:string,slope:number,intercept:number){
 }
 /** The same filter profile handles ordinary ink, palette indices and live image pixels. */
 function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
- render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false){const p=paint.palette!,fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,outlined=fill<1||contourV2,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1))return 'none';
+ render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false){const p=paint.palette!,fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,contourStrength=contourV2?p.pixelContrastStrength??1:0,outlined=fill<1||contourStrength>0,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,contourStrength,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
   if(next!==key){key=next;if(!svg){svg=element('svg',{width:0,height:0,'aria-hidden':'true'}) as SVGSVGElement;svg.style.position='absolute';svg.style.pointerEvents='none';filter=element('filter',{id,x:'-50%',y:'-200%',width:'200%',height:'500%','color-interpolation-filters':'sRGB'});svg.append(filter);document.body.append(svg);}filter!.replaceChildren();let source='SourceGraphic';
    if(indexed){const colors=p.colors.map(paletteRGB),lookup=element('feComponentTransfer',{in:source,result:'paletteInk'});for(const [k,channel]of ['R','G','B'].entries())lookup.append(element(`feFunc${channel}`,{type:'discrete',tableValues:colors.map(c=>1-strength+c[k]/255*strength).join(' ')}));filter!.append(lookup);
     // Smooth the resolved colors, then restore the original glyph alpha exactly.
@@ -27,7 +27,7 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     filter!.append(element('feComposite',{in:'opaquePaletteInk',in2:'SourceGraphic',operator:'in',result:'smoothPaletteInk'}));source='smoothPaletteInk';}
    if(contourV2){
     const mask=element('feComponentTransfer',{in:'contourMark',result:'contourMask'});
-    mask.append(element('feFuncA',{type:'discrete',tableValues:'0 1'}));
+    mask.append(element('feFuncA',{type:'discrete',tableValues:`0 ${contourStrength}`}));
     const unpack=element('feComponentTransfer',{in:source,result:'contourInk'});
     unpack.append(element('feFuncR',{type:'table',tableValues:pixelContourRedTable}));
     filter!.append(
