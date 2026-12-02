@@ -45,7 +45,7 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   }
   sink.render({color:'#ff0000',palette:{...p,colors:['#ff0000'],fillOpacity:0}});
   assert.equal(body.children[0].children[0].children.find(node=>node.attrs.result==='outlineColor').attrs['flood-color'],'#ff0000');
-  const pixelPalette={mode:'text',distribution:'pixels',ink:'pale',colors:['#ff0000']};
+  const pixelPalette={mode:'text',distribution:'pixels',ink:'pale',colors:['#ff0000'],pixelContourColorFullFill:false};
   const frameFilter=()=>body.children.map(svg=>svg.children[0]).find(entry=>host.style['--document-image-filter']===`url(#${entry.attrs.id})`);
   for(const paleAmount of [0,.75,.99]){
    sink.render({color:'#ff0000',palette:{...pixelPalette,paleAmount},glow:1});
@@ -110,7 +110,7 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   assert.equal(partialManual.find(node=>node.attrs.result==='adjacentColoredEdges').attrs.in2,'weightedContourEdges');
   for(const amount of [.4,1]){
    sink.render({palette:{...pixelPalette,paleAmount:.5,fillOpacity:0,pixelContourV2:true,
-    pixelContourFullFill:true,pixelContrastStrength:amount},glow:1});
+    pixelContourFullFill:true,pixelContourColorFullFill:true,pixelContrastStrength:amount},glow:1});
    const solid=frameFilter().children;
    const byResult=name=>solid.find(node=>node.attrs.result===name);
    const mask=amount===1?'contourMask':'weightedContourMask';
@@ -126,6 +126,23 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
     in:'filledContrastOriginal',in2:'filledContrastAdjusted',operator:'arithmetic',k2:'1',k3:'1',result:'filledContrast',
    });
    assert.equal(solid.at(-1).children.at(-1).attrs.in,'filledContrast');
+  }
+  for(const blackWhite of [false,true]){
+   sink.render({palette:{...pixelPalette,pixelContourV2:true,fillOpacity:.4,pixelContrastStrength:.5,
+    pixelContourFullFill:blackWhite,pixelContourColorFullFill:!blackWhite},glow:1});
+   const mixed=frameFilter().children;
+   const byResult=name=>mixed.find(node=>node.attrs.result===name);
+   const filled=blackWhite?'blackWhiteContourMask':'coloredContourMask';
+   const hollow=blackWhite?'coloredContourMask':'blackWhiteContourMask';
+   assert.equal(byResult('contourGlyphs').attrs.in2,hollow);
+   assert.equal(byResult('weightedFilledMask').attrs.in,filled);
+   assert.equal(byResult('weightedHollowMask').attrs.in,hollow);
+   assert.equal(byResult('filledContrastAdjusted').attrs.in2,'weightedFilledMask');
+   assert.equal(byResult('filledInterior').attrs.in2,filled);
+   assert.equal(byResult('manualGlyphs').attrs.in2,filled);
+   assert.equal(byResult('unmaskedInterior').attrs.in2,'weightedHollowMask');
+   assert.ok(mixed.at(-1).children.some(node=>node.attrs.in==='filledInterior'));
+   assert.equal(byResult('contrastGlowAdjusted').attrs.in2,'weightedContourMask','both styles keep their glow');
   }
   sink.render({palette:{...pixelPalette,pixelContourV2:true},glow:1,glowColor:'#00ffaa',fixedGlow:true});
   const fixed=frameFilter().children;

@@ -35,6 +35,8 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  }
  updateTextureTextPalette(material,{...palette,fillOpacity:.5,pixelContourV2:true});
  assert.equal(shader.uniforms.textPixelContourV2.value,true);
+ assert.equal(shader.uniforms.textPixelContourFullFill.value,false);
+ assert.equal(shader.uniforms.textPixelContourColorFullFill.value,true);
  updateTextureTextPalette(material,{...palette,fillOpacity:.5,pixelContourV2:true,pixelContrastStrength:.4,pixelContourTuning:{width:2.25}});
  assert.equal(shader.uniforms.textPixelContourStrength.value,.4);
  assert.equal(shader.uniforms.textPixelContourWidth.value,2.25);
@@ -50,7 +52,12 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  updateTextureTextPalette(material,{...palette,fillOpacity:0,pixelContourV2:true,pixelContourFullFill:true,pixelContrastStrength:.4});
  assert.equal(shader.uniforms.textPixelContourFullFill.value,true);
  assert.equal(shader.uniforms.textFillOpacity.value,1);
- assert.match(shader.fragmentShader,/localContour=localContrast&&!textPixelContourFullFill/);
+ assert.match(shader.fragmentShader,/localFullFill=colored>=marked\*\.5\?textPixelContourColorFullFill:textPixelContourFullFill/);
+ assert.match(shader.fragmentShader,/localContour=!localFullFill/);
+ updateTextureTextPalette(material,{...palette,fillOpacity:.5,pixelContourV2:true,pixelContourFullFill:true,pixelContourColorFullFill:false});
+ assert.equal(shader.uniforms.textPixelContourFullFill.value,true);
+ assert.equal(shader.uniforms.textPixelContourColorFullFill.value,false);
+ assert.equal(shader.uniforms.textFillOpacity.value,.5);
  assert.match(shader.fragmentShader,/visibleInk=mix\(visibleInk,contourColour,textPixelContourStrength\)/);
 
  updateTextureTextPalette(material,{...palette,ink:'color'});assert.equal(shader.uniforms.textPaletteInk.value,1);

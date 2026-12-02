@@ -324,7 +324,11 @@ test('V2 stores adjacent visible ink and preserves the marked fill before Pale',
  const rgb=([r,g,b])=>({r,gb:[g,b]});
  const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
  const pack=shaderFunction('vec3','packImagePixelContour',pixelContourPackGLSL,['ink','outline','outlined','white','colored','vec3']);
- const unpack=shaderFunction('vec3','unpackImagePixelContour',pixelContourUnpackGLSL,['colour','strength','vec3','imagePixelContourMask','min','unpackImagePixelOutline']);
+ const unpackPacked=shaderFunction('vec3','unpackImagePixelContour',pixelContourUnpackGLSL,
+  ['colour','strength','vec3','imagePixelContourMask','min','unpackImagePixelOutline','imagePixelColoredContourMask']);
+ const mask=shaderFunction('float','imagePixelColoredContourMask',pixelContourUnpackGLSL,['red','step']);
+ const unpack=(colour,strength,vec3,marks,min,outline)=>
+  unpackPacked(colour,strength,vec3,marks,min,outline,red=>mask(red,(edge,n)=>Number(n>=edge)));
  const outline=shaderFunction('vec3','unpackImagePixelOutline',pixelContourUnpackGLSL,['colour','vec3','clamp']);
  const table=(values,red,discrete=false)=>{
   const data=values.split(' ').map(Number),index=red*(data.length-Number(!discrete));

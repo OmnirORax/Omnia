@@ -90,6 +90,9 @@ export const pixelContourUnpackGLSL=`
  float imagePixelContourMask(float red){
   return step(${maskSplit},red);
  }
+ float imagePixelColoredContourMask(float red){
+  return step(${coloredSplit},red)*(1.0-step(${whiteSplit},red));
+ }
  vec3 unpackImagePixelOutline(vec3 colour){
   float offset=colour.r<${coloredSplit}?${blackOffset}:colour.r<${whiteSplit}?${coloredOffset}:${whiteOffset};
   float scale=colour.r>=${coloredSplit}&&colour.r<${whiteSplit}?${coloredScale}:${endpointScale};
@@ -97,7 +100,7 @@ export const pixelContourUnpackGLSL=`
  }
  vec3 unpackImagePixelContour(vec3 colour,float strength){
   if(imagePixelContourMask(colour.r)<.5)return vec3(min(1.0,colour.r/${inkScale}),colour.gb);
-  if(colour.r>=${coloredSplit}&&colour.r<${whiteSplit})return unpackImagePixelOutline(colour);
+  if(imagePixelColoredContourMask(colour.r)>.5)return unpackImagePixelOutline(colour);
   return vec3(colour.r>=${whiteSplit}?1.0:strength==1.0?0.0:${IMAGE_PIXEL_FILL_SPLIT});
  }
 `;

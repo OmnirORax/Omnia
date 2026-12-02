@@ -2,7 +2,7 @@ import {pixelColoredContourMaskTable,pixelContourEndpointTable,pixelContourOutli
 import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {isFocusPalette,focusPaletteCSS,focusPaletteGeometry,isImageField} from '../properties/focusPalette.ts';
 import {generatedTextPaletteCSS} from '../properties/generatedTextPalette.ts';
-import {textPaletteCSS,paletteInk,paletteFillOpacity,usesImagePixelFullFill} from '../properties/textPalette.ts';
+import {textPaletteCSS,paletteInk,paletteFillOpacity,imagePixelContrastFills} from '../properties/textPalette.ts';
 import {paletteRGB} from '../scene/palette.ts';
 import {textGlowLayers,TEXT_EMISSION_THRESHOLD,hasTextEmission} from '../properties/textGlow.ts';
 import {IMAGE_PIXEL_FILL_SPLIT,imagePixelFillTable} from '../properties/imagePixelContrast.ts';
@@ -31,9 +31,10 @@ function mixMaskedColor(original:string,adjusted:string,mask:string,result:strin
 }
 /** The same filter profile handles ordinary ink, palette indices and live image pixels. */
 function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
- render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false,pending=false){const p=paint.palette!,fullFill=rawPixels&&!pending&&usesImagePixelFullFill(p);
+ render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false,pending=false){const p=paint.palette!,fills=imagePixelContrastFills(rawPixels&&!pending?p:undefined);
+  const fullFill=fills.blackWhite&&fills.color,splitStyles=fills.blackWhite!==fills.color;
   if(fullFill)fill=1;
-  const fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=pending||fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,contourStrength=contourV2&&!pending?p.pixelContrastStrength??1:0,contourWidth=contourStrength>0&&!fullFill?pixelContourValue('width',p.pixelContourTuning):1,outlined=fill<1||contourStrength>0&&!fullFill,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,pending,fullFill,contourStrength,contourWidth,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
+  const fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=pending||fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,contourStrength=contourV2&&!pending?p.pixelContrastStrength??1:0,hasContour=contourStrength>0&&!fullFill,hasFilled=contourStrength>0&&(fills.blackWhite||fills.color),contourWidth=hasContour?pixelContourValue('width',p.pixelContourTuning):1,outlined=fill<1||hasContour,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,pending,fills,contourStrength,contourWidth,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
   if(next!==key){key=next;if(!svg){svg=element('svg',{width:0,height:0,'aria-hidden':'true'}) as SVGSVGElement;svg.style.position='absolute';svg.style.pointerEvents='none';filter=element('filter',{id,x:'-50%',y:'-200%',width:'200%',height:'500%','color-interpolation-filters':'sRGB'});svg.append(filter);document.body.append(svg);}filter!.replaceChildren();let source='SourceGraphic';
    if(indexed){const colors=p.colors.map(paletteRGB),lookup=element('feComponentTransfer',{in:source,result:'paletteInk'});for(const [k,channel]of ['R','G','B'].entries())lookup.append(element(`feFunc${channel}`,{type:'discrete',tableValues:colors.map(c=>1-strength+c[k]/255*strength).join(' ')}));filter!.append(lookup);
     // Smooth the resolved colors, then restore the original glyph alpha exactly.
@@ -64,11 +65,13 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
      const outline=element('feComponentTransfer',{in:source,result:'adjacentInk'});
      outline.append(element('feFuncR',{type:'table',tableValues:pixelContourOutlineTable}));
      filter!.append(outline);
-     if(contourStrength<1){
+     if(contourStrength<1||splitStyles){
       const colored=element('feComponentTransfer',{in:'contourMark',result:'coloredContourMask'});
       colored.append(element('feFuncA',{type:'discrete',tableValues:pixelColoredContourMaskTable}));
+      filter!.append(colored);
+     }
+     if(contourStrength<1){
       filter!.append(
-       colored,
        element('feComposite',{in:'adjacentInk',in2:'coloredContourMask',operator:'in',result:'coloredContourInk'}),
        element('feComposite',{in:'contourEndpointInk',in2:'coloredContourMask',operator:'out',result:'neutralContourInk'}),
        element('feComposite',{in:'coloredContourInk',in2:'neutralContourInk',operator:'arithmetic',k2:1,k3:1,result:'mixedContourInk'}),
@@ -83,18 +86,32 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     );
     source='contourInk';
    }
-   const contrastMask=contourStrength===1?'contourMask':'weightedContourMask';
+   let contourRegion='contourMask',filledRegion='contourMask';
+   let contrastMask='contourMask',hollowMask='contourMask',filledMask='contourMask';
    let adjacent='adjacentInk';
    if(contourStrength>0){
-    if(contourStrength<1)filter!.append(alphaTransfer('contourMask',contrastMask,contourStrength));
+    if(splitStyles){
+     filter!.append(element('feComposite',{in:'contourMask',in2:'coloredContourMask',operator:'out',result:'blackWhiteContourMask'}));
+     contourRegion=fills.color?'blackWhiteContourMask':'coloredContourMask';
+     filledRegion=fills.color?'coloredContourMask':'blackWhiteContourMask';
+    }
+    hollowMask=contourRegion;filledMask=filledRegion;
+    if(contourStrength<1){
+     contrastMask='weightedContourMask';
+     filter!.append(alphaTransfer('contourMask',contrastMask,contourStrength));
+     if(splitStyles){
+      hollowMask='weightedHollowMask';filledMask='weightedFilledMask';
+      filter!.append(alphaTransfer(contourRegion,hollowMask,contourStrength),alphaTransfer(filledRegion,filledMask,contourStrength));
+     }else hollowMask=filledMask=contrastMask;
+    }
     if(strength<1){
      const display=element('feComponentTransfer',{in:adjacent,result:'visibleAdjacentInk'});
      const tableValues=imagePixelFillTable(strength);
      for(const channel of ['R','G','B'])display.append(element(`feFunc${channel}`,{type:'table',tableValues}));
      filter!.append(display);adjacent='visibleAdjacentInk';
     }
-    if(!fullFill)filter!.append(
-     element('feComposite',{in:adjacent,in2:'contourMask',operator:'in',result:'contourGlyphs'}),
+    if(hasContour)filter!.append(
+     element('feComposite',{in:adjacent,in2:contourRegion,operator:'in',result:'contourGlyphs'}),
      element('feMorphology',{in:'contourGlyphs',operator:'dilate',radius:contourWidth,result:'contourEdges'}),
      // Extend the color with a blur and reconstruct its coverage from the edge.
      element('feGaussianBlur',{in:'contourGlyphs',stdDeviation:contourWidth,result:'adjacentEdgeInk'}),
@@ -129,9 +146,18 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     filter!.append(fill);
     source='pixelFill';
    }
-   if(fullFill&&contourStrength>0){
-    filter!.append(...mixMaskedColor(source,adjacent,contrastMask,'filledContrast'));
+   let filledInterior:string|undefined;
+   if(hasFilled){
+    filter!.append(...mixMaskedColor(source,adjacent,filledMask,'filledContrast'));
     source='filledContrast';
+    if(fill<1){
+     filledInterior='filledInterior';
+     filter!.append(
+      element('feComposite',{in:source,in2:filledRegion,operator:'in',result:filledInterior}),
+      element('feComposite',{in:source,in2:filledRegion,operator:'out',result:'manualInterior'}),
+     );
+     source='manualInterior';
+    }
    }
    if(outlined){
     if(layers.length){
@@ -141,7 +167,12 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     let expanded='contourEdges';
     if(fill<1){
      expanded='expanded';
-     filter!.append(element('feMorphology',{in:'SourceAlpha',operator:'dilate',radius:1,result:expanded}));
+     let manualGlyphs='SourceAlpha';
+     if(filledInterior){
+      manualGlyphs='manualGlyphs';
+      filter!.append(element('feComposite',{in:'SourceAlpha',in2:filledRegion,operator:'out',result:manualGlyphs}));
+     }
+     filter!.append(element('feMorphology',{in:manualGlyphs,operator:'dilate',radius:1,result:expanded}));
      if(contourWidth>1){
       filter!.append(element('feComposite',{in:'contourEdges',in2:expanded,operator:'over',result:'expandedContour'}));
       expanded='expandedContour';
@@ -160,7 +191,7 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
      }
     }
     let outlineColor='outlineColor';
-    if(contourStrength>0){
+    if(hasContour){
      if(fill===1)outlineColor='adjacentEdgeColor';
      else{
       // Replace the manual outline's color only where a marked glyph edge reaches it.
@@ -178,13 +209,14 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     if(outline==='weightedOutline')filter!.append(alphaTransfer('outline',outline,contourStrength));
     const result=element('feMerge',{});if(layers.length)result.append(element('feMergeNode',{in:'outerHalo'}));
     if(fill>0){
-     if(contourStrength>0){
-      filter!.append(element('feComposite',{in:source,in2:contrastMask,operator:'out',result:'unmaskedInterior'}));
+     if(hasContour){
+      filter!.append(element('feComposite',{in:source,in2:hollowMask,operator:'out',result:'unmaskedInterior'}));
       source='unmaskedInterior';
      }
      filter!.append(alphaTransfer(source,'interior',fill));
      result.append(element('feMergeNode',{in:'interior'}));
     }
+    if(filledInterior)result.append(element('feMergeNode',{in:filledInterior}));
     result.append(element('feMergeNode',{in:outline}));filter!.append(result);
    }else if(layers.length){merge.append(element('feMergeNode',{in:source}));filter!.append(merge);}
   }return `url(#${id})`;

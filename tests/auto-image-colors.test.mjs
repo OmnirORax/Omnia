@@ -132,7 +132,7 @@ test('Image pixels survives saving and tracks the Auto image colors toggle',asyn
  const {setThemeFocus}=await import('../src/scene/themeControls.ts');
  const {controller,store,calls}=fixture();
  const pixelContourTuning={gain:1.5,width:2,targetRatio:2,runSize:6};
- store.change(world=>setThemeFocus(world,undefined,{distribution:'pixels',ink:'pale',fillOpacity:.5,pixelWaitForIdle:false,pixelContourV2:true,pixelContourFullFill:true,pixelContourTuning}));
+ store.change(world=>setThemeFocus(world,undefined,{distribution:'pixels',ink:'pale',fillOpacity:.5,pixelWaitForIdle:false,pixelContourV2:true,pixelContourFullFill:true,pixelContourColorFullFill:false,pixelContourTuning}));
  await controller.settle();
  const saved=JSON.parse(JSON.stringify(store.world));
  validateWorld(saved);
@@ -141,6 +141,7 @@ test('Image pixels survives saving and tracks the Auto image colors toggle',asyn
  assert.equal(readPaint(saved,'text').palette.fillOpacity,.5);
  assert.equal(readPaint(saved,'text').palette.pixelWaitForIdle,false);
  assert.equal(readPaint(saved,'text').palette.pixelContourFullFill,true);
+ assert.equal(readPaint(saved,'text').palette.pixelContourColorFullFill,false);
  assert.deepEqual(readPaint(saved,'text').palette.pixelContourTuning,pixelContourTuning);
  store.change(world=>configureAutoColors(world,undefined,false));
  await controller.settle();

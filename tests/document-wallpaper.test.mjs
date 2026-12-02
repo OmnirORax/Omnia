@@ -111,9 +111,9 @@ test('documents and world labels share one static capture; only authored changes
   useDocumentWallpaper(host,{...contour,pixelContourTuning:{width:2}});
   assert.equal(style.get('--document-image-frame'),contourFrame);
   assert.equal(draws,contourDraws,'V2 strength and width reuse the captured colors');
-  useDocumentWallpaper(host,{...contour,pixelContourFullFill:true});
+  useDocumentWallpaper(host,{...contour,pixelContourFullFill:true,pixelContourColorFullFill:false});
   assert.equal(style.get('--document-image-frame'),contourFrame);
-  assert.equal(draws,contourDraws,'full fill uses the same captured colors');
+  assert.equal(draws,contourDraws,'both style controls reuse the same captured colors');
 
 
   expectedRunSize=4;
