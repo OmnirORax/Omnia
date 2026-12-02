@@ -181,6 +181,12 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
   background-image:var(--document-image-frame);
   filter:var(--document-image-filter,none);
 }
+[data-document-image-pixels] [data-scene-text-frame] .cm-image-pixel-batch[data-image-pixel-batched] {
+  filter:var(--document-image-filter,none);
+}
+[data-document-image-pixels] [data-scene-text-frame] .cm-image-pixel-batch[data-image-pixel-batched] > .cm-line > .cm-image-palette[data-image-pixel-position] {
+  filter:none;
+}
 [data-document-image-pixels] [data-scene-text-layered] .cm-image-palette[data-image-pixel-position] {
   background-image:var(--document-image-frame), var(--document-image-base,none);
   background-repeat:no-repeat, repeat;

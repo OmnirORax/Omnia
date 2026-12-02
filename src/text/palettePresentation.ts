@@ -1,5 +1,6 @@
 import {createIdleTextWork} from './idleTextWork.ts';
 import {createDocumentPixelPainter} from './imagePixelPresentation.ts';
+import {documentPixelGlowBatches,noPixelGlowBatches,paintDocumentPixelGlowBatches} from './documentPixelGlow.ts';
 import {observeDocumentTextCenter} from './documentTextCenter.ts';
 import {createDocumentFieldPainter} from './fieldPresentation.ts';
 import {isImageField} from '../properties/focusPalette.ts';
@@ -7,7 +8,7 @@ import {createStartEndPainter} from './startEndProgression.ts';
 import {createInkTextPainter,readInkRows} from './inkProgression.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {StateEffect} from '@codemirror/state';
-import {Decoration,ViewPlugin,type EditorView,type ViewUpdate,type DecorationSet} from '@codemirror/view';
+import {Decoration,EditorView,ViewPlugin,type ViewUpdate,type DecorationSet} from '@codemirror/view';
 import {glyphField,glyphIndexAt} from './source.ts';
 const usesPixelCoordinates=(p?:TextPalette)=>p?.distribution==='pixels';
 const setFieldCuts=StateEffect.define<readonly number[]>();
@@ -27,6 +28,7 @@ function remapPixelCuts(cuts:readonly number[],update:ViewUpdate){
 export const setDocumentInkTypography=StateEffect.define<string>();
 export const setDocumentPalette=StateEffect.define<TextPalette|undefined>();
 export const showDocumentPalette=StateEffect.define<boolean>();
+export const batchDocumentPixelGlow=StateEffect.define<boolean>();
 /** Only visible text runs are decorated; glyph widgets and native emoji keep their own paint. */
 const emojiPattern=(()=>{try{return new RegExp('\\p{RGI_Emoji}','gv');}catch{return /(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?(?:[\u{E0020}-\u{E007E}]+\u{E007F})?(?:\u200D\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?)*)/gu;}})();
 const gradientMark=Decoration.mark({class:'cm-image-palette'}),emojiMark=Decoration.mark({class:'cm-native-emoji'});
@@ -34,6 +36,8 @@ export const documentPalette=ViewPlugin.fromClass(class{
  enabled=false;palette:TextPalette|undefined;ink=createInkTextPainter();stream=createStartEndPainter();field=createDocumentFieldPainter();pixels=createDocumentPixelPainter();cuts:readonly number[]=[];queued=false;closed=false;dirty=true;typography='';rows:ReturnType<typeof readInkRows>=[];fontSet:FontFaceSet|undefined;onFont=()=>{};decorations:DecorationSet=Decoration.none;
  center:ReturnType<typeof observeDocumentTextCenter>;
  pixelWork:ReturnType<typeof createIdleTextWork>;
+ batchGlow=false;
+ glowBatches=noPixelGlowBatches;
  private editingPixels=false;
  private scrollingPixels=false;
  private deferPixelScroll=()=>{
@@ -66,6 +70,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
     if(!usesPixelCoordinates(this.palette)){this.measure(view,true);return;}
     const {layout,splitWrapped}=measured;
     this.pixels.render(view,layout);
+    if(this.batchGlow)paintDocumentPixelGlowBatches(view.contentDOM);
     if(layout.wrapped&&!splitWrapped&&this.palette?.pixelWaitForIdle!==false)this.pixelWork.request();
     if(!layout.cuts.length)return;
     const cuts=[...new Set([...this.cuts,...layout.cuts])].sort((a,b)=>a-b);
@@ -81,6 +86,13 @@ export const documentPalette=ViewPlugin.fromClass(class{
   view.requestMeasure({key:this,read:view=>{if(this.closed)return [];if(this.dirty){this.rows=readInkRows(view.dom);this.dirty=false;}return this.rows;},write:rows=>{this.queued=false;if(!this.closed&&this.palette?.progression==='ink-serpentine'&&!isImageField(this.palette)){this.field.clear();this.stream.clear();this.ink.render(rows,this.palette);}else if(!this.closed)this.measure(view,true);}});}
 
  update(update:ViewUpdate){let changed=false,paintChanged=false;if(update.docChanged)this.cuts=usesPixelCoordinates(this.palette)&&this.cuts.length?remapPixelCuts(this.cuts,update):[];for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setFieldCuts)){this.cuts=effect.value;changed=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setDocumentInkTypography)&&this.typography!==effect.value){this.typography=effect.value;this.dirty=true;paintChanged=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setDocumentPalette)){if(isImageField(this.palette)!==isImageField(effect.value))changed=true;if(usesPixelCoordinates(this.palette)!==usesPixelCoordinates(effect.value)){changed=true;this.cuts=[];}this.palette=effect.value;paintChanged=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(showDocumentPalette)){this.enabled=effect.value;changed=true;}
+  let batchChanged=false;
+  for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(batchDocumentPixelGlow)){
+   this.batchGlow=effect.value;
+   batchChanged=true;
+  }
+  if(batchChanged||this.batchGlow&&(update.docChanged||update.viewportChanged))
+   this.glowBatches=this.batchGlow?documentPixelGlowBatches(update.view):noPixelGlowBatches;
   if(changed||update.docChanged||update.viewportChanged)this.decorations=this.build(update.view);
   const pixels=this.enabled&&usesPixelCoordinates(this.palette);
   const waitForPixels=pixels&&this.palette?.pixelWaitForIdle!==false;
@@ -104,6 +116,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
   }
   else{this.field.clear();this.ink.clear();this.stream.clear();this.rows=[];this.dirty=true;}
  }
+ docViewUpdate(view:EditorView){if(this.batchGlow)this.measure(view,false);}
  destroy(){this.closed=true;this.pixelWork.dispose();this.center.dispose();this.pixels.clear();this.field.clear();this.ink.clear();this.stream.clear();this.rows=[];this.fontSet?.removeEventListener('loadingdone',this.onFont);}
  build(view:EditorView){if(!this.enabled)return Decoration.none;const ranges:ReturnType<typeof gradientMark.range>[]=[],glyphs=view.state.field(glyphField);
   const gradient=(from:number,to:number)=>{
@@ -125,6 +138,9 @@ export const documentPalette=ViewPlugin.fromClass(class{
   for(const visible of view.visibleRanges){let at=visible.from;while(at<visible.to){const line=view.state.doc.lineAt(at),end=Math.min(line.to,visible.to);let start=at;for(let i=glyphIndexAt(glyphs,at);i<glyphs.length&&glyphs[i].at<end;i++){if(glyphs[i].at>start)textRun(start,glyphs[i].at);start=glyphs[i].at+1;}if(start<end)textRun(start,end);at=line.to+1;}}
   return Decoration.set(ranges,true);
  }
-},{decorations:plugin=>plugin.decorations});
+},{
+ decorations:plugin=>plugin.decorations,
+ provide:plugin=>EditorView.blockWrappers.of(view=>view.plugin(plugin)?.glowBatches??noPixelGlowBatches),
+});
 
 export {createPalettePaint as createDocumentPalettePaint} from '../ui/palettePaint.ts';

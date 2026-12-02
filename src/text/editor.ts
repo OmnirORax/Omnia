@@ -1,4 +1,4 @@
-import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint} from './palettePresentation.ts';
+import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,batchDocumentPixelGlow} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
 import {fontSizeScale,type ResolvedPaint} from '../properties/visual.ts';
 import {documentHistoryBindings} from './historyBindings.ts';
@@ -134,6 +134,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let previousLexicon=workspaceLexicon(read()),previousGlyphs=createGlyphPresentation(read());
   const paintSession=createDocumentPaintSession(applyDocumentPaint);
   let laidOutPalette='',laidOutTypography='';
+  let batchedGlow=false;
   function refreshAppearance(){
     if(editor&&!failed&&!syncing){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
@@ -163,6 +164,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(paletteKey!==laidOutPalette){laidOutPalette=paletteKey;effects.push(setDocumentPalette.of(palette));}
     if(typography!==laidOutTypography){laidOutTypography=typography;effects.push(setDocumentInkTypography.of(typography));editor?.requestMeasure();}
     if(changed)effects.push(showDocumentPalette.of(palettePaint.enabled));
+    if(batchedGlow!==palettePaint.batchPixelGlow){
+      batchedGlow=palettePaint.batchPixelGlow;
+      effects.push(batchDocumentPixelGlow.of(batchedGlow));
+    }
     if(effects.length)editor?.dispatch({effects});
   }
   function revealSearchMatch(value:string){

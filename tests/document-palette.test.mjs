@@ -2,6 +2,38 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {EditorState} from '@codemirror/state';
 import {documentPalette,showDocumentPalette,createDocumentPalettePaint} from '../src/text/palettePresentation.ts';
 import {glyphField,toSource} from '../src/text/source.ts';
+import {documentPixelGlowBatches,paintDocumentPixelGlowBatches} from '../src/text/documentPixelGlow.ts';
+
+test('pixel glow batches use stable line boundaries without nesting adjacent groups',()=>{
+ const {doc}=EditorState.create({doc:Array.from({length:22},(_,index)=>`Row ${index}`).join('\n')});
+ const ranges=(from,to)=>{
+  const batches=documentPixelGlowBatches({state:{doc},viewport:{from,to}}),result=[];
+  for(let range=batches.iter();range.value;range.next())result.push([range.from,range.to]);
+  return result;
+ };
+ const expected=[[doc.line(7).from,doc.line(12).to],[doc.line(13).from,doc.line(18).to]];
+ assert.deepEqual(ranges(doc.line(8).from,doc.line(13).to),expected);
+ assert.deepEqual(ranges(doc.line(10).from,doc.line(18).to),expected);
+});
+
+test('pixel glow batches yield to unpositioned fragments and native editor content',()=>{
+ const span=(positioned=true)=>({
+  nodeType:1,tagName:'SPAN',className:'cm-image-palette',childElementCount:0,hasAttribute:()=>positioned,
+ });
+ const line=(...childNodes)=>({className:'cm-line',childNodes});
+ const group={children:[line(span()),line(span())],toggleAttribute(_name,value){this.batched=value;}};
+ const update=()=>paintDocumentPixelGlowBatches({querySelectorAll:()=>[group]});
+ update();assert.equal(group.batched,true);
+ group.children[1]=line(span(false));
+ update();assert.equal(group.batched,false);
+ group.children[1]=line(span(),{...span(),className:'cm-native-emoji'});
+ update();assert.equal(group.batched,false);
+ group.children[1]=line(span(),{nodeType:3,textContent:'unpainted'});
+ update();assert.equal(group.batched,false);
+ group.children[1]=line(span());
+ update();assert.equal(group.batched,true);
+});
+
 test('document gradients decorate visible text runs, exclude glyphs, and disappear outside within-text mode',()=>{
  const source=toSource({version:1,content:['abc ',{glyph:'x',word:'glyph'},' def\nsecond line\nhidden']});let state=EditorState.create({doc:source.text,extensions:[glyphField.init(()=>source.glyphs)]});const view={state,visibleRanges:[{from:0,to:state.doc.line(2).to}]},plugin=documentPalette.create(view),tr=state.update({effects:showDocumentPalette.of(true)});view.state=tr.state;plugin.update({view,transactions:[tr],docChanged:false,viewportChanged:false});const spans=[];plugin.decorations.between(0,view.state.doc.length,(from,to)=>spans.push([from,to]));assert.equal(spans.length,3);assert.ok(spans.every(([from,to])=>to<=view.visibleRanges[0].to&&!(from<=4&&to>4)));
  const off=view.state.update({effects:showDocumentPalette.of(false)});view.state=off.state;plugin.update({view,transactions:[off]});assert.equal(plugin.decorations.size,0);
