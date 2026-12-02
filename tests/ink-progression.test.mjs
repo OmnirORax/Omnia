@@ -108,6 +108,22 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   const partialManual=frameFilter().children;
   assert.equal(partialManual.find(node=>node.attrs.result==='weightedContourEdges').children[0].attrs.slope,'0.4');
   assert.equal(partialManual.find(node=>node.attrs.result==='adjacentColoredEdges').attrs.in2,'weightedContourEdges');
+  for(const amount of [.4,1]){
+   sink.render({palette:{...pixelPalette,paleAmount:.5,fillOpacity:0,pixelContourV2:true,
+    pixelContourFullFill:true,pixelContrastStrength:amount},glow:1});
+   const solid=frameFilter().children;
+   const byResult=name=>solid.find(node=>node.attrs.result===name);
+   const mask=amount===1?'contourMask':'weightedContourMask';
+   assert.equal(byResult('outline'),undefined);
+   assert.equal(byResult('contourEdges'),undefined);
+   assert.equal(byResult('unmaskedGlow').attrs.in2,'contourMask');
+   assert.deepEqual(byResult('unchangedFill').attrs,{in:'pixelFill',in2:mask,operator:'out',result:'unchangedFill'});
+   assert.deepEqual(byResult('contrastFill').attrs,{in:'visibleAdjacentInk',in2:mask,operator:'in',result:'contrastFill'});
+   assert.deepEqual(byResult('filledContrast').attrs,{
+    in:'unchangedFill',in2:'contrastFill',operator:'arithmetic',k2:'1',k3:'1',result:'filledContrast',
+   });
+   assert.equal(solid.at(-1).children.at(-1).attrs.in,'filledContrast');
+  }
   sink.render({palette:{...pixelPalette,fillOpacity:1,pixelContourV2:true,pixelContrastStrength:0},glow:1});
   const zero=frameFilter().children;
   assert.ok(zero.find(node=>node.attrs.result==='contourInk'),'decode the packed color at zero strength');

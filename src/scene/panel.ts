@@ -6,7 +6,7 @@ import {readPaint,writePaint} from '../core/appearance.ts';
 import {motifSwatches} from './motifSwatches.ts';
 import {cropColorSettings,type MotifCandidate} from './colorCombo.ts';
 import {focusTheme,setThemeFocus,setMotifMembership} from './themeControls.ts';
-import {palettePaleAmount,paletteFillOpacity,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,PIXEL_BRIGHTNESS_MAX,type PaletteSettings} from '../properties/textPalette.ts';
+import {palettePaleAmount,paletteFillOpacity,usesImagePixelFullFill,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,PIXEL_BRIGHTNESS_MAX,type PaletteSettings} from '../properties/textPalette.ts';
 import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import type {Paint} from '../properties/visual.ts';
 import {configureAutoColors,setAutoColorsEnabled,autoColorKey,autoColorImage} from './autoColors.ts';
@@ -216,15 +216,24 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       contrast.hidden=contrastStrength.hidden=current().distribution!=='pixels';
       contrastStrength.querySelector('input')!.disabled=!auto.checked||contrastMode()==='off';
     });
+    const fullFillRow=document.createElement('label'),fullFill=document.createElement('input');
+    fullFill.type='checkbox';fullFillRow.append('Full fill',fullFill);body.append(fullFillRow);paletteControls.push(fullFill);
+    fullFill.onchange=()=>edit({pixelContourFullFill:fullFill.checked});
+    numberSync.push(()=>{
+      fullFillRow.hidden=current().distribution!=='pixels'||contrastMode()!=='v2';
+      fullFill.checked=!!current().pixelContourFullFill;
+    });
     const contourTuning=document.createElement('details'),contourSummary=document.createElement('summary');
     contourSummary.textContent='Contour tuning';contourTuning.append(contourSummary);body.append(contourTuning);
     for(const key of pixelContourParameters){
       const {label,min,max,scale,step}=PIXEL_CONTOUR_TUNING[key];
-      numeric(label,()=>Number((pixelContourValue(key,current().pixelContourTuning)*scale).toFixed(2)),min*scale,()=>max*scale,
+      const row=numeric(label,()=>Number((pixelContourValue(key,current().pixelContourTuning)*scale).toFixed(2)),min*scale,()=>max*scale,
         n=>({pixelContourTuning:{...current().pixelContourTuning,[key]:n/scale}}),step,contourTuning);
+      if(key==='width')numberSync.push(()=>{row.querySelector('input')!.disabled=!auto.checked||usesImagePixelFullFill(current());});
     }
     numberSync.push(()=>{contourTuning.hidden=current().distribution!=='pixels'||contrastMode()!=='v2';});
-    numeric('Text fill %',()=>Math.round(paletteFillOpacity(current())*100),0,()=>100,n=>({fillOpacity:n/100}));
+    const textFill=numeric('Text fill %',()=>Math.round(paletteFillOpacity(current())*100),0,()=>100,n=>({fillOpacity:n/100}));
+    numberSync.push(()=>{textFill.querySelector('input')!.disabled=!auto.checked||usesImagePixelFullFill(current());});
     const inverse=(label:string,key:'inverseDistribution'|'inverseOccupation',row?:HTMLElement)=>{const input=button('Inverse',()=>edit({[key]:!current()[key]}),row);input.className='theme-inverse';input.setAttribute('aria-label',`Inverse ${label}`);paletteControls.push(input);numberSync.push(()=>input.setAttribute('aria-pressed',String(!!current()[key])));};
     inverse('distribution','inverseDistribution',select('distribution','Distribution',FOCUS_DISTRIBUTIONS));
     const occupation=document.createElement('label');occupation.append('% occupation');body.append(occupation);inverse('occupation','inverseOccupation',occupation);

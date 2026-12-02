@@ -2,7 +2,7 @@ import {pixelColoredContourMaskTable,pixelContourEndpointTable,pixelContourOutli
 import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {isFocusPalette,focusPaletteCSS,focusPaletteGeometry,isImageField} from '../properties/focusPalette.ts';
 import {generatedTextPaletteCSS} from '../properties/generatedTextPalette.ts';
-import {textPaletteCSS,paletteInk,paletteFillOpacity} from '../properties/textPalette.ts';
+import {textPaletteCSS,paletteInk,paletteFillOpacity,usesImagePixelFullFill} from '../properties/textPalette.ts';
 import {paletteRGB} from '../scene/palette.ts';
 import {textGlowLayers,TEXT_EMISSION_THRESHOLD,hasTextEmission} from '../properties/textGlow.ts';
 import {IMAGE_PIXEL_FILL_SPLIT,imagePixelFillTable} from '../properties/imagePixelContrast.ts';
@@ -22,7 +22,9 @@ function alphaTransfer(source:string,result:string,slope:number){
 }
 /** The same filter profile handles ordinary ink, palette indices and live image pixels. */
 function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
- render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false,pending=false){const p=paint.palette!,fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=pending||fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,contourStrength=contourV2&&!pending?p.pixelContrastStrength??1:0,contourWidth=contourStrength>0?pixelContourValue('width',p.pixelContourTuning):1,outlined=fill<1||contourStrength>0,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,pending,contourStrength,contourWidth,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
+ render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false,pending=false){const p=paint.palette!,fullFill=rawPixels&&!pending&&usesImagePixelFullFill(p);
+  if(fullFill)fill=1;
+  const fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=pending||fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,contourStrength=contourV2&&!pending?p.pixelContrastStrength??1:0,contourWidth=contourStrength>0&&!fullFill?pixelContourValue('width',p.pixelContourTuning):1,outlined=fill<1||contourStrength>0&&!fullFill,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,pending,fullFill,contourStrength,contourWidth,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
   if(next!==key){key=next;if(!svg){svg=element('svg',{width:0,height:0,'aria-hidden':'true'}) as SVGSVGElement;svg.style.position='absolute';svg.style.pointerEvents='none';filter=element('filter',{id,x:'-50%',y:'-200%',width:'200%',height:'500%','color-interpolation-filters':'sRGB'});svg.append(filter);document.body.append(svg);}filter!.replaceChildren();let source='SourceGraphic';
    if(indexed){const colors=p.colors.map(paletteRGB),lookup=element('feComponentTransfer',{in:source,result:'paletteInk'});for(const [k,channel]of ['R','G','B'].entries())lookup.append(element(`feFunc${channel}`,{type:'discrete',tableValues:colors.map(c=>1-strength+c[k]/255*strength).join(' ')}));filter!.append(lookup);
     // Smooth the resolved colors, then restore the original glyph alpha exactly.
@@ -72,16 +74,16 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     );
     source='contourInk';
    }
+   let adjacent='adjacentInk';
    if(contourStrength>0){
-    let outline='adjacentInk';
     if(strength<1){
-     const display=element('feComponentTransfer',{in:outline,result:'visibleAdjacentInk'});
+     const display=element('feComponentTransfer',{in:adjacent,result:'visibleAdjacentInk'});
      const tableValues=imagePixelFillTable(strength);
      for(const channel of ['R','G','B'])display.append(element(`feFunc${channel}`,{type:'table',tableValues}));
-     filter!.append(display);outline='visibleAdjacentInk';
+     filter!.append(display);adjacent='visibleAdjacentInk';
     }
-    filter!.append(
-     element('feComposite',{in:outline,in2:'contourMask',operator:'in',result:'contourGlyphs'}),
+    if(!fullFill)filter!.append(
+     element('feComposite',{in:adjacent,in2:'contourMask',operator:'in',result:'contourGlyphs'}),
      element('feMorphology',{in:'contourGlyphs',operator:'dilate',radius:contourWidth,result:'contourEdges'}),
      // Extend the color with a blur and reconstruct its coverage from the edge.
      element('feGaussianBlur',{in:'contourGlyphs',stdDeviation:contourWidth,result:'adjacentEdgeInk'}),
@@ -116,6 +118,17 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     for(const channel of ['R','G','B'])fill.append(element(`feFunc${channel}`,{type:'table',tableValues}));
     filter!.append(fill);
     source='pixelFill';
+   }
+   if(fullFill&&contourStrength>0){
+    const mask=contourStrength===1?'contourMask':'weightedContourMask';
+    if(contourStrength<1)filter!.append(alphaTransfer('contourMask',mask,contourStrength));
+    // Both branches retain glyph coverage. Their weights sum to one.
+    filter!.append(
+     element('feComposite',{in:source,in2:mask,operator:'out',result:'unchangedFill'}),
+     element('feComposite',{in:adjacent,in2:mask,operator:'in',result:'contrastFill'}),
+     element('feComposite',{in:'unchangedFill',in2:'contrastFill',operator:'arithmetic',k2:1,k3:1,result:'filledContrast'}),
+    );
+    source='filledContrast';
    }
    if(outlined){
     if(layers.length){
