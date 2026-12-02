@@ -50,7 +50,7 @@ test('selection changes invalidate cached ink-row element references without dis
  plugin.destroy();assert.deepEqual(measures[0].read(view),[]);measures[0].write([]);
 });
 
-for(const mode of ['image','pixels'])test(`${mode} document coordinates are reapplied after cursor and focus redraws`,async()=>{
+for(const mode of ['image','pixels'])test(`${mode} document coordinates are reapplied after cursor and focus redraws`,()=>{
  const state=EditorState.create({doc:'abc',extensions:[glyphField.init(()=>[])]}),measures=[];
  const view={state,visibleRanges:[{from:0,to:3}],requestMeasure:m=>measures.push(m)},plugin=documentPalette.create(view);
  let painted=0;
@@ -61,19 +61,66 @@ for(const mode of ['image','pixels'])test(`${mode} document coordinates are reap
  function update(spec={},flags={}){
   const tr=view.state.update(spec);view.state=tr.state;plugin.update({view,transactions:[tr],selectionSet:!!tr.selection,...flags});
  }
- async function flush(){
-  if(mode==='pixels'){
-   assert.equal(measures.length,0);
-   const {TEXT_QUIET_MS}=await import('../src/text/idleTextWork.ts');
-   await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+35));
-  }
+ function flush(){
   assert.equal(measures.length,1);const m=measures.shift();m.write(m.read(view));
  }
  try{
-  update({effects:[setDocumentPalette.of(p),showDocumentPalette.of(true)]});await flush();
+  update({effects:[setDocumentPalette.of(p),showDocumentPalette.of(true)]});flush();
   update({selection:{anchor:2}});
-  if(mode==='image')await flush();
-  update({}, {focusChanged:true});await flush();
-  assert.equal(painted,mode==='pixels'?2:3);assert.equal(plugin.palette,p);
+  update({}, {focusChanged:true});flush();
+  assert.equal(painted,2);assert.equal(plugin.palette,p);
+ }finally{plugin.destroy();}
+});
+
+test('cached Image Pixels bind newly mounted spans during a held click and scroll',()=>{
+ const previousWindow=globalThis.window;
+ globalThis.window=new EventTarget();
+ const state=EditorState.create({doc:'first\nsecond',extensions:[glyphField.init(()=>[])]}),measures=[];
+ const view={state,visibleRanges:[{from:0,to:5}],requestMeasure:measure=>measures.push(measure)};
+ const plugin=documentPalette.create(view);
+ let mounted={},painted;
+ plugin.pixels.watch=()=>{};
+ plugin.pixels.read=()=>({point:{left:0,top:0},cuts:[],runs:[{element:mounted,x:0,y:0}]});
+ plugin.pixels.render=(_view,layout)=>{painted=layout.runs[0].element;};
+ function update(spec={},flags={}){
+  const tr=view.state.update(spec);view.state=tr.state;plugin.update({view,transactions:[tr],selectionSet:!!tr.selection,...flags});
+ }
+ function flush(){
+  assert.equal(measures.length,1);
+  const measure=measures.shift();measure.write(measure.read(view),view);
+  assert.equal(painted,mounted);
+ }
+ try{
+  update({effects:[setDocumentPalette.of({...palette,distribution:'pixels',pixelWaitForIdle:true}),showDocumentPalette.of(true)]});
+  assert.equal(measures.length,1,'initial coordinates use the layout pass');
+  flush();
+  window.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerId:1}));
+  mounted={};
+  update({selection:{anchor:2}});
+  assert.equal(measures.length,1,'a click queues measurements even while the pointer is held');
+  view.visibleRanges=[{from:6,to:12}];mounted={};
+  update({}, {viewportChanged:true});
+  flush();
+  mounted={};
+  update({selection:{anchor:8}});
+  flush();
+ }finally{plugin.destroy();globalThis.window=previousWindow;}
+});
+
+test('typing keeps wrap cuts for untouched Image Pixels lines',()=>{
+ const state=EditorState.create({doc:'first line\nsecond line\nthird line',extensions:[glyphField.init(()=>[])]});
+ const view={state,visibleRanges:[{from:0,to:state.doc.length}],requestMeasure(){}},plugin=documentPalette.create(view);
+ plugin.pixels.watch=()=>{};
+ try{
+  const setup=state.update({effects:[setDocumentPalette.of({...palette,distribution:'pixels'}),showDocumentPalette.of(true)]});
+  view.state=setup.state;plugin.update({view,transactions:[setup]});
+  plugin.cuts=[5,17,28];
+  const edit=view.state.update({changes:{from:15,insert:'++'}});
+  view.state=edit.state;view.visibleRanges=[{from:0,to:edit.state.doc.length}];
+  plugin.update({view,startState:edit.startState,changes:edit.changes,docChanged:true,transactions:[edit]});
+  assert.deepEqual(plugin.cuts,[5,30]);
+  const starts=[];
+  plugin.decorations.between(0,view.state.doc.length,from=>starts.push(from));
+  assert.deepEqual(starts,[0,5,11,25,30]);
  }finally{plugin.destroy();}
 });

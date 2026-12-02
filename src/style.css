@@ -170,10 +170,15 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
   filter:var(--document-image-filter,none);
   background-position:calc(var(--document-image-x) + var(--image-pixel-x)) calc(var(--document-image-y) + var(--image-pixel-y));
   background-size:var(--scene-text-frame-size);
-  background-repeat:no-repeat;
+  /* Keep glyphs covered if the captured viewport and the text briefly diverge. */
+  background-repeat:repeat;
 }
 [data-document-image-pixels] [data-scene-text-layered] .cm-image-palette[data-image-pixel-position] {
   background-image:var(--document-image-frame), var(--document-image-base,none);
+  background-repeat:no-repeat, repeat;
+}
+[data-document-image-pixels][data-pattern-debug] [data-scene-text-frame] .cm-image-palette[data-image-pixel-position] {
+  background-repeat:no-repeat;
 }
 [data-document-image-pixels] [data-scene-text-frame][data-scene-text-centered] .cm-image-palette[data-image-pixel-position] {
   background-position:calc(var(--document-image-x) + var(--image-pixel-x) + var(--visible-text-left,0px)) calc(var(--document-image-y) + var(--image-pixel-y) + var(--visible-text-top,0px)),

@@ -1,7 +1,6 @@
 import type {EditorView} from '@codemirror/view';
 import {textSlices} from './textSlices.ts';
 import {observeDocumentViewport} from './documentViewport.ts';
-import {createIdleTextWork} from './idleTextWork.ts';
 
 type PixelLayout={
  point:{left:number;top:number};
@@ -11,7 +10,6 @@ type PixelLayout={
 
 export function createDocumentPixelPainter(){
  let painted=new Set<HTMLElement>(),activeView:EditorView|undefined,stopPosition: (()=>void)|undefined;
- let waitForIdle=true;
  let paintedOrigin:PixelLayout['point']|undefined;
  const origin=(view:EditorView)=>{
   const {left,top}=view.contentDOM.getBoundingClientRect();
@@ -29,13 +27,14 @@ export function createDocumentPixelPainter(){
   element.style.removeProperty('--image-pixel-y');
  };
  return {
-  watch(view:EditorView,idle=true){
-   if(activeView===view&&idle===waitForIdle)return;
+  watch(view:EditorView){
+   if(activeView===view)return;
    stopPosition?.();
-   activeView=view;waitForIdle=idle;
-   const refresh=()=>view.requestMeasure({key:origin,read:origin,write:(point,view)=>{if(activeView===view)updateOrigin(view,point);}});
-   const work=createIdleTextWork(refresh),stop=observeDocumentViewport(view,()=>work.request(waitForIdle));
-   stopPosition=()=>{stop();work.dispose();};
+   activeView=view;
+   // Scrolling or moving the window only changes the common screen origin.
+   stopPosition=observeDocumentViewport(view,()=>view.requestMeasure({
+    key:origin,read:origin,write:(point,view)=>{if(activeView===view)updateOrigin(view,point);},
+   }));
   },
   read(view:EditorView):PixelLayout{
    const point=origin(view),cuts:PixelLayout['cuts']=[],runs:PixelLayout['runs']=[];
@@ -43,6 +42,8 @@ export function createDocumentPixelPainter(){
     const rects=element.getClientRects();
     if(rects.length>1){
      for(const part of textSlices(element))cuts.push(view.posAtDOM(part.node,part.from),view.posAtDOM(part.node,part.to));
+     // A position based on the first row can clip every other row.
+     continue;
     }
     const rect=rects[0];
     if(rect)runs.push({element,x:point.left-rect.left,y:point.top-rect.top});
@@ -53,9 +54,10 @@ export function createDocumentPixelPainter(){
    updateOrigin(view,point);
    const next=new Set<HTMLElement>();
    for(const {element,x,y} of runs){
-    element.style.setProperty('--image-pixel-x',`${x}px`);
-    element.style.setProperty('--image-pixel-y',`${y}px`);
-    element.setAttribute('data-image-pixel-position','');
+    const left=`${x}px`,top=`${y}px`;
+    if(element.style.getPropertyValue('--image-pixel-x')!==left)element.style.setProperty('--image-pixel-x',left);
+    if(element.style.getPropertyValue('--image-pixel-y')!==top)element.style.setProperty('--image-pixel-y',top);
+    if(!element.hasAttribute('data-image-pixel-position'))element.setAttribute('data-image-pixel-position','');
     next.add(element);
    }
    for(const element of painted)if(!next.has(element))unpaint(element);

@@ -107,23 +107,25 @@ test('documents and world labels share one static capture; only authored changes
   world?.release();useDocumentWallpaper(host);wallpaper.dispose();image.dispose();globalThis.document=previousDocument;globalThis.Image=previousImage;
  }
 });
-test('document pixel offsets catch up after motion and scrolling settle without measuring the text again',async()=>{
- const previousWindow=globalThis.window,previousObserver=globalThis.MutationObserver;
- const styles=()=>({values:new Map(),setProperty(k,v){this.values.set(k,v);},removeProperty(k){this.values.delete(k);}});
+test('document pixel offsets follow motion and scrolling in the layout pass without measuring the text again',()=>{
+ const previous={window:globalThis.window,MutationObserver:globalThis.MutationObserver,document:globalThis.document,NodeFilter:globalThis.NodeFilter};
+ const styles=()=>({values:new Map(),getPropertyValue(k){return this.values.get(k);},setProperty(k,v){this.values.set(k,v);},removeProperty(k){this.values.delete(k);}});
  const standardEvents=()=>Object.assign(new EventTarget(),{style:styles()});
- const attrs=new Set(),element={style:styles(),setAttribute(name){attrs.add(name);},removeAttribute(name){attrs.delete(name);}};
+ const attrs=new Set(),element={style:styles(),hasAttribute(name){return attrs.has(name);},setAttribute(name){attrs.add(name);},removeAttribute(name){attrs.delete(name);}};
  const scrollDOM=standardEvents(),panel={},contentDOM=standardEvents();
- let position={left:100,top:200},moved,reads=0,disconnected=false;
+ let position={left:100,top:200},moved,reads=0,disconnected=false,pending=new Map();
  contentDOM.getBoundingClientRect=()=>position;
  contentDOM.querySelectorAll=()=>[element];
- element.getClientRects=()=>{reads++;return [{left:112,top:264}];};
+ const first={left:112,top:264},second={left:100,top:280};
+ let wrapped=false;
+ element.getClientRects=()=>{reads++;return wrapped?[first,second]:[first];};
  globalThis.window=standardEvents();
  globalThis.MutationObserver=class{
   constructor(callback){moved=callback;}
   observe(element){assert.equal(element,panel);}
   disconnect(){disconnected=true;}
  };
- const view={dom:{closest:()=>panel},contentDOM,scrollDOM,requestMeasure({read,write}){write(read(this),this);}};
+ const view={posAtDOM:(_node,offset)=>offset,dom:{closest:()=>panel},contentDOM,scrollDOM,requestMeasure(measure){pending.set(measure.key,measure);}};
  const painter=createDocumentPixelPainter();
  const screen=(axis)=>parseFloat(contentDOM.style.values.get(`--document-image-${axis}`))+parseFloat(element.style.values.get(`--image-pixel-${axis}`));
  try{
@@ -133,17 +135,30 @@ test('document pixel offsets catch up after motion and scrolling settle without 
   position={left:300,top:250};moved();
   assert.equal(screen('x'),-112);assert.equal(screen('y'),-264);
   position={left:300,top:180};scrollDOM.dispatchEvent(new Event('scroll'));
-  await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+35));
+  assert.equal(pending.size,1,'scroll and move share the next origin measurement');
+  const [{read,write}]=pending.values();write(read(view),view);pending.clear();
   assert.equal(screen('x'),-312);
   assert.equal(screen('y'),-244);
-  painter.watch(view,false);
-  position={left:420,top:200};moved();
-  await new Promise(resolve=>setTimeout(resolve,20));
-  assert.equal(screen('x'),-432,'live viewport updates bypass the quiet interval');
   assert.equal(reads,1);
+  // A span can grow across two rows before CodeMirror applies the new cuts.
+  // Its old single-row position must disappear while the cuts are pending.
+  globalThis.NodeFilter={SHOW_TEXT:4};
+  globalThis.document={
+   createTreeWalker(){let node={textContent:'abcdefgh'};return {nextNode(){const next=node;node=null;return next;}};},
+   createRange(){let from,to;return {
+    setStart(_node,offset){from=offset;},setEnd(_node,offset){to=offset;},
+    getClientRects(){return from<4&&to>4?[first,second]:[from<4?first:second];},
+    getBoundingClientRect(){return from<4?first:second;},
+   };},
+  };
+  wrapped=true;
+  const layout=painter.read(view);
+  assert.deepEqual(layout.cuts,[0,4,4,8]);
+  painter.render(view,layout);
+  assert.equal(attrs.has('data-image-pixel-position'),false);
   painter.clear();
   assert.equal(attrs.size,0);assert.equal(contentDOM.style.values.size,0);assert.equal(element.style.values.size,0);assert.equal(disconnected,true);
- }finally{painter.clear();globalThis.window=previousWindow;globalThis.MutationObserver=previousObserver;}
+ }finally{painter.clear();Object.assign(globalThis,previous);}
 });
 
 test('Image pixels scale changes the shared centered crop while reusing the color lookup',{timeout:3000},async()=>{
