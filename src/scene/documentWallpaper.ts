@@ -11,7 +11,7 @@ import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;contrast:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;runSize:number;contourTuning?:Required<Omit<PixelContourTuning,'width'|'runSize'>>;contrast:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,ReturnType<typeof acquireTextWallpaper>>();
 const listeners=new Set<()=>void>();
 const previewListeners=new Set<()=>void>();
@@ -58,6 +58,7 @@ function retainWallpaperFrame(palette:TextPalette){
  const debug=!!palette.debugPattern,strength=debug?1:paletteInk(palette);
  const contourV2=!debug&&!!palette.pixelContourV2;
  const coloredContour=contourV2&&(palette.pixelContrastStrength??1)>0;
+ const runSize=coloredContour&&!layered?pixelContourValue('runSize',palette.pixelContourTuning):1;
  const contourTuning=coloredContour?{
   triggerRatio:pixelContourValue('triggerRatio',palette.pixelContourTuning),
   hueTolerance:pixelContourValue('hueTolerance',palette.pixelContourTuning),
@@ -69,10 +70,10 @@ function retainWallpaperFrame(palette:TextPalette){
  const whiteContrast=cropInk
   ?palette.motifCrop?.swatches?.includes('n0')!==false
   :palette.motifOverrides?.n0!==false&&palette.motifOverrides?.['#000000']!==false;
- const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contourV2,coloredContour,contourTuning,contrast,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contourV2,coloredContour,runSize,contourTuning,contrast,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,coloredContour,contourTuning,contrast,whiteContrast,motifs,copies,texture:{value:null},uses:0,immediateUses:0};frames.set(key,frame);}
+ else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,coloredContour,runSize,contourTuning,contrast,whiteContrast,motifs,copies,texture:{value:null},uses:0,immediateUses:0};frames.set(key,frame);}
  const waitForIdle=palette.pixelWaitForIdle!==false;
  frame.uses++;
  if(!waitForIdle)frame.immediateUses++;
@@ -101,7 +102,7 @@ export function acquireTextWallpaper(palette:TextPalette){
  }):undefined;
  return {...motif,baseKey:base?.key,baseTexture:base?.texture,release(){motif.release();base?.release();}};
 }
-function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:string){
+function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:string,colorRuns=false){
  if(!url)settlingBitmaps.delete(host);
  displayBitmaps(host,url,base);
  if(url)host.style.setProperty('--document-image-frame',`url(${JSON.stringify(url)})`);
@@ -111,14 +112,17 @@ function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:stri
  host.toggleAttribute('data-scene-text-frame',!!url);
  host.toggleAttribute('data-scene-text-centered',!!url&&centered);
  host.toggleAttribute('data-scene-text-layered',!!url&&!!base);
+ host.toggleAttribute('data-scene-text-color-runs',!!url&&colorRuns);
 }
 function syncDocumentFrame(host:HTMLElement,ink?:ReturnType<typeof acquireTextWallpaper>){
- const motif=ink&&frames.get(ink.key)?.url,base=ink?.baseKey&&frames.get(ink.baseKey)?.url;
+ const foreground=ink&&frames.get(ink.key),background=ink?.baseKey?frames.get(ink.baseKey):undefined;
+ const motif=foreground?.url,base=background?.url;
+ const colorRuns=(background?.runSize??foreground?.runSize??1)>1;
  if(ink&&livePreview())settlingBitmaps.add(host);
  if(ink&&settlingBitmaps.has(host)&&displayedBitmaps.has(host)&&(!motif||ink.baseKey&&!base))return;
  if(!livePreview())settlingBitmaps.delete(host);
- if(ink?.baseKey&&(!motif||!base))setDocumentFrame(host,base);
- else setDocumentFrame(host,motif,ink?.centered,base);
+ if(ink?.baseKey&&(!motif||!base))setDocumentFrame(host,base,false,undefined,colorRuns);
+ else setDocumentFrame(host,motif,ink?.centered,base,colorRuns);
 }
 export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette){
  const previous=consumers.get(host),next=palette&&acquireTextWallpaper(palette);
@@ -335,14 +339,19 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    }
    for(const frame of requested){
     if(!current(frame))return;
-    const w=preview&&frame.target?frame.target.width:Math.max(1,Math.floor(width*scale));
-    const h=preview&&frame.target?frame.target.height:Math.max(1,Math.floor(height*scale));
+    // Resolve the color and contrast once per cell. The existing capture
+    // budget can still choose a smaller surface for a large view or preview.
+    const captureScale=Math.min(scale,1/frame.runSize);
+    const w=preview&&frame.target?frame.target.width:Math.max(1,Math.floor(width*captureScale));
+    const h=preview&&frame.target?frame.target.height:Math.max(1,Math.floor(height*captureScale));
     const carrierMask=frame.copies?.carrier?textCarrier:undefined,fit=frame.fit?aspect:undefined;
     const geometryChanged=frame.carrierMask!==carrierMask||frame.fitAspect!==fit;
     const boundsChanged=frame.centered&&!frame.debug&&frame.bounds!==bounds;
     const rebuild=geometryChanged||boundsChanged||frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h;
     if(rebuild){
-     frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false});frame.target.setSize(w,h);
+     const filter=frame.runSize>1?THREE.NearestFilter:THREE.LinearFilter;
+     frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false,minFilter:filter,magFilter:filter});
+     frame.target.setSize(w,h);
      imagePixelInk.value=frame.ink.texture;imagePixelSaturation.value=frame.ink.saturation;imagePixelScale.value=frame.scale;imagePixelInverse.value=frame.inverse;
      imagePixelBrightness.value=frame.ink.brightness;
      imagePixelAbsoluteSaturation.value=frame.ink.absoluteSaturation;

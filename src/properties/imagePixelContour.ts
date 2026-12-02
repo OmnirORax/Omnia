@@ -3,6 +3,7 @@ import {IMAGE_PIXEL_FILL_SPLIT} from './imagePixelContrast.ts';
 
 // Authored V2 controls share their limits and defaults with the renderers.
 export const PIXEL_CONTOUR_TUNING={
+ runSize:{label:'Color run size px',min:1,max:32,initial:1,scale:1,step:1},
  gain:{label:'Contour gain %',min:0,max:2,initial:1,scale:100,step:1},
  triggerRatio:{label:'Trigger contrast ratio',min:1,max:4.5,initial:1.6,scale:1,step:.01},
  hueTolerance:{label:'Hue tolerance %',min:0,max:1,initial:.45,scale:100,step:1},
@@ -23,7 +24,7 @@ export function validPixelContourTuning(value:unknown){
  return Object.entries(value).every(([key,amount])=>{
   if(!Object.hasOwn(PIXEL_CONTOUR_TUNING,key))return false;
   const {min,max}=PIXEL_CONTOUR_TUNING[key as PixelContourParameter];
-  return typeof amount==='number'&&Number.isFinite(amount)&&amount>=min&&amount<=max;
+  return typeof amount==='number'&&Number.isFinite(amount)&&amount>=min&&amount<=max&&(key!=='runSize'||Number.isInteger(amount));
  });
 }
 

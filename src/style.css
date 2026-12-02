@@ -173,6 +173,9 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
   /* Keep glyphs covered if the captured viewport and the text briefly diverge. */
   background-repeat:repeat;
 }
+[data-document-image-pixels] [data-scene-text-color-runs] .cm-image-palette {
+  image-rendering:pixelated;
+}
 [data-document-image-pixels] [data-scene-text-frame] .cm-image-palette[data-image-pixel-position] {
   background-image:var(--document-image-frame);
   filter:var(--document-image-filter,none);

@@ -131,7 +131,7 @@ test('dark green foliage is retained beside vivid sky instead of losing to brigh
 test('Image pixels survives saving and tracks the Auto image colors toggle',async()=>{
  const {setThemeFocus}=await import('../src/scene/themeControls.ts');
  const {controller,store,calls}=fixture();
- const pixelContourTuning={gain:1.5,width:2,targetRatio:2};
+ const pixelContourTuning={gain:1.5,width:2,targetRatio:2,runSize:6};
  store.change(world=>setThemeFocus(world,undefined,{distribution:'pixels',ink:'pale',fillOpacity:.5,pixelWaitForIdle:false,pixelContourV2:true,pixelContourFullFill:true,pixelContourTuning}));
  await controller.settle();
  const saved=JSON.parse(JSON.stringify(store.world));

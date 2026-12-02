@@ -301,13 +301,14 @@ test('bright low-contrast accents recover contrast when Pale shifts the RGB chan
 });
 
 test('V2 tuning accepts finite authored amounts and keeps legacy defaults',()=>{
+ assert.equal(pixelContourValue('runSize'),1);
  assert.equal(pixelContourValue('gain'),1);
  assert.equal(pixelContourValue('triggerRatio'),1.6);
  assert.equal(pixelContourValue('targetRatio'),1.6);
  assert.equal(pixelContourValue('gain',{gain:0}),0);
  assert.equal(validPixelContourTuning(undefined),true);
  assert.equal(validPixelContourTuning({gain:1.5,triggerRatio:2,targetRatio:2.5,hueTolerance:.65,minimumChroma:.1,width:2}),true);
- for(const invalid of [{gain:-1},{gain:Infinity},{triggerRatio:0},{targetRatio:NaN},{width:0},{hueTolerance:1.1},{other:0},null,[]])
+ for(const invalid of [{runSize:2.5},{runSize:0},{gain:-1},{gain:Infinity},{triggerRatio:0},{targetRatio:NaN},{width:0},{hueTolerance:1.1},{other:0},null,[]])
   assert.equal(validPixelContourTuning(invalid),false);
 });
 

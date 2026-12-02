@@ -13,7 +13,7 @@ test('documents and world labels share one static capture; only authored changes
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,meshShader,paints=0,publish,rendered;
+ let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,meshShader,paints=0,publish,rendered,expectedRunSize=1;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -42,7 +42,11 @@ test('documents and world labels share one static capture; only authored changes
    for(const [name,value] of Object.entries({time:0,bounce:1,light:0,waves:0,feedbackStrength:0}))assert.equal(mesh.material.uniforms[name].value,value);
   },
   async readRenderTargetPixelsAsync(read,_x,_y,w,h,bytes){
-   captures++;assert.equal(target,null);assert.equal(read,captured);assert.equal(w,1920);assert.equal(h,1080);bytes.set([123,52,ink,255]);
+   captures++;assert.equal(target,null);assert.equal(read,captured);
+   assert.equal(w,Math.min(1920,3840/expectedRunSize));
+   assert.equal(h,Math.min(1080,2160/expectedRunSize));
+   assert.equal(read.texture.magFilter,expectedRunSize>1?T.NearestFilter:T.LinearFilter);
+   bytes.set([123,52,ink,255]);
   },
  };
  const {uniforms}=createWallpaperSampling(),image=new T.Texture();uniforms.image.value=image;
@@ -99,6 +103,7 @@ test('documents and world labels share one static capture; only authored changes
   assert.equal(contourEnabled,true);
   assert.match(meshShader,/texelFetch\(ink,seed,0\)/);
   assert.equal(coloredContour,true);
+  assert.ok(!attributes.has('data-scene-text-color-runs'),'existing settings keep their current detail');
   assert.deepEqual(thresholds,[1.6,.45,.08]);
   assert.deepEqual(adjustment,[1.6,1,.45]);
   const contourFrame=style.get('--document-image-frame'),contourDraws=draws;
@@ -111,16 +116,23 @@ test('documents and world labels share one static capture; only authored changes
   assert.equal(draws,contourDraws,'full fill uses the same captured colors');
 
 
+  expectedRunSize=4;
   const tuned=published();useDocumentWallpaper(host,{...contour,pixelContourTuning:{
-   triggerRatio:2,hueTolerance:.6,minimumChroma:.2,targetRatio:2.4,gain:1.5,width:2,
+   runSize:4,triggerRatio:2,hueTolerance:.6,minimumChroma:.2,targetRatio:2.4,gain:1.5,width:2,
   }});await tuned;
   assert.notEqual(style.get('--document-image-frame'),contourFrame);
+  assert.ok(attributes.has('data-scene-text-color-runs'));
+  const grouped=await bitmap();
+  assert.equal(grouped.getInt32(18,true),960);
+  assert.equal(grouped.getInt32(22,true),540);
   assert.deepEqual(thresholds,[2,.6,.2]);
   assert.deepEqual(adjustment,[2.4,1.5,.6]);
 
   const tunedDraws=draws;
-  const disabled=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:0,pixelContourV2:true});await disabled;
+  expectedRunSize=1;
+  const disabled=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:0,pixelContourV2:true,pixelContourTuning:{runSize:4}});await disabled;
   assert.equal(coloredContour,false);
+  assert.ok(!attributes.has('data-scene-text-color-runs'));
   assert.equal(draws,tunedDraws+1,'zero strength restores the original colors without a neighbor search');
 
 
