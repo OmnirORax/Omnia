@@ -65,10 +65,14 @@ const blackOffset=36/64,coloredOffset=46/64,whiteOffset=56/64,endpointScale=8/64
 const coloredSplit=45/64,whiteSplit=54/64;
 const colored=(red:number)=>red>=coloredSplit&&red<whiteSplit;
 export const pixelContourRedTable='0 0.3333333333 0.6666666667 1 1 1 1 1 1';
-export const pixelContourOutlineTable=Array.from({length:65},(_,i)=>{
- const red=i/64;
+const contourOutlineRed=(red:number)=>{
  const [offset,scale]=red<coloredSplit?[blackOffset,endpointScale]:red<whiteSplit?[coloredOffset,coloredScale]:[whiteOffset,endpointScale];
  return Math.max(0,Math.min(1,(red-offset)/scale));
+};
+export const pixelContourOutlineTable=Array.from({length:65},(_,i)=>contourOutlineRed(i/64)).join(' ');
+export const pixelContourPendingRedTable=Array.from({length:65},(_,i)=>{
+ const red=i/64;
+ return red<maskSplit?Math.min(1,red/inkScale):contourOutlineRed(red);
 }).join(' ');
 export const pixelColoredContourMaskTable=Array.from({length:64},(_,i)=>Number(colored(i/64))).join(' ');
 export const pixelContourEndpointTable=(strength:number)=>

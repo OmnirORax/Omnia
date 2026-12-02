@@ -158,20 +158,24 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .infinity-panel .infinity-click { display:block; width:100%; min-height:90px; border:1px solid currentColor; margin:6px 0; }
 
 .cm-image-palette{background-size:var(--document-palette-size,100% 100%);background-repeat:var(--document-palette-repeat,no-repeat);image-rendering:auto;background-image:var(--document-palette-gradient);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;color:var(--document-text-color);text-shadow:none;filter:var(--document-palette-filter,none);box-decoration-break:clone;-webkit-box-decoration-break:clone}
-/* Editing can replace spans before the next Image Pixels measurement. */
-[data-document-image-pixels] .cm-image-palette:not(:where([data-scene-text-frame] [data-image-pixel-position])) {
+/* Use solid ink only until the document has a cached image. */
+[data-document-image-pixels] .cm-image-palette:not(:where([data-scene-text-frame] *)) {
   background-image:none;
   -webkit-text-fill-color:currentColor;
   text-shadow:var(--document-text-shadow,none);
   filter:none;
 }
-[data-document-image-pixels] [data-scene-text-frame] .cm-image-palette[data-image-pixel-position] {
-  background-image:var(--document-image-frame);
-  filter:var(--document-image-filter,none);
-  background-position:calc(var(--document-image-x) + var(--image-pixel-x)) calc(var(--document-image-y) + var(--image-pixel-y));
+[data-document-image-pixels] [data-scene-text-frame] .cm-image-palette {
+  background-image:var(--document-image-base,var(--document-image-frame));
+  filter:var(--document-image-pending-filter,none);
+  background-position:calc(var(--document-image-x,0px) + var(--image-pixel-x,0px)) calc(var(--document-image-y,0px) + var(--image-pixel-y,0px));
   background-size:var(--scene-text-frame-size);
   /* Keep glyphs covered if the captured viewport and the text briefly diverge. */
   background-repeat:repeat;
+}
+[data-document-image-pixels] [data-scene-text-frame] .cm-image-palette[data-image-pixel-position] {
+  background-image:var(--document-image-frame);
+  filter:var(--document-image-filter,none);
 }
 [data-document-image-pixels] [data-scene-text-layered] .cm-image-palette[data-image-pixel-position] {
   background-image:var(--document-image-frame), var(--document-image-base,none);

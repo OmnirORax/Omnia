@@ -72,6 +72,10 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   assert.equal(frameFilter().children.find(node=>node.attrs.result==='outlineColor').attrs.in,'edgeInk');
   sink.render({palette:{...pixelPalette,paleAmount:.5,fillOpacity:.5,pixelContourV2:true}});
   const v2=frameFilter().children;
+  const pending=body.children.map(svg=>svg.children[0]).find(entry=>host.style['--document-image-pending-filter']===`url(#${entry.attrs.id})`);
+  assert.deepEqual(pending.children.map(entry=>entry.attrs.result),['cachedInk','pixelFill']);
+  assert.equal(pending.children[1].attrs.in,'cachedInk');
+
   assert.equal(v2.find(node=>node.attrs.result==='edgeInk').attrs.in,'pixelFill');
   assert.equal(v2.find(node=>node.attrs.result==='adjacentInk').attrs.in,'SourceGraphic');
   assert.equal(v2.find(node=>node.attrs.result==='contourGlyphs').attrs.in,'visibleAdjacentInk');
