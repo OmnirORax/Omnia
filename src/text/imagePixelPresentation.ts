@@ -28,14 +28,15 @@ export function createDocumentPixelPainter(){
   element.style.removeProperty('--image-pixel-y');
  };
  return {
-  watch(view:EditorView){
+  watch(view:EditorView,deferScroll=()=>false){
    if(activeView===view)return;
    stopPosition?.();
    activeView=view;
-   // Scrolling or moving the window only changes the common screen origin.
-   stopPosition=observeDocumentViewport(view,()=>view.requestMeasure({
+   // The live path only updates the common screen origin.
+   const refresh=()=>view.requestMeasure({
     key:origin,read:origin,write:(point,view)=>{if(activeView===view)updateOrigin(view,point);},
-   }));
+   });
+   stopPosition=observeDocumentViewport(view,refresh,()=>{if(!deferScroll())refresh();});
   },
   read(view:EditorView,splitWrapped=true):PixelLayout{
    const point=origin(view),cuts:PixelLayout['cuts']=[],runs:PixelLayout['runs']=[];

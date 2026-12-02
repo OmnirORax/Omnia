@@ -35,10 +35,18 @@ export const documentPalette=ViewPlugin.fromClass(class{
  center:ReturnType<typeof observeDocumentTextCenter>;
  pixelWork:ReturnType<typeof createIdleTextWork>;
  private editingPixels=false;
+ private scrollingPixels=false;
+ private deferPixelScroll=()=>{
+  if(this.palette?.pixelWaitForIdle===false)return false;
+  this.scrollingPixels=true;
+  this.pixelWork.request();
+  return true;
+ };
  constructor(view:EditorView){
   this.center=observeDocumentTextCenter(view);
   this.pixelWork=createIdleTextWork(()=>{
    this.editingPixels=false;
+   this.scrollingPixels=false;
    this.measure(view,true,true);
   });
   this.fontSet=typeof document==='undefined'?undefined:document.fonts;
@@ -47,9 +55,9 @@ export const documentPalette=ViewPlugin.fromClass(class{
  }
  measure(view:EditorView,rebuild:boolean,refinePixels=false){this.dirty ||= rebuild;const progression=this.palette?.progression;if(this.closed||!usesPixelCoordinates(this.palette)&&!isImageField(this.palette)&&!['ink-serpentine','start-end'].includes(progression??'')||!this.enabled||this.queued||typeof view.requestMeasure!=='function')return;this.queued=true;
   if(usesPixelCoordinates(this.palette)){
-   this.pixels.watch(view);
+   this.pixels.watch(view,this.deferPixelScroll);
    view.requestMeasure({key:this,read:view=>{
-    if(this.closed)return;
+    if(this.closed||this.scrollingPixels)return;
     const splitWrapped=refinePixels||this.palette?.pixelWaitForIdle===false;
     return {layout:this.pixels.read(view,splitWrapped),splitWrapped};
    },write:measured=>{
@@ -76,7 +84,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
   if(changed||update.docChanged||update.viewportChanged)this.decorations=this.build(update.view);
   const pixels=this.enabled&&usesPixelCoordinates(this.palette);
   const waitForPixels=pixels&&this.palette?.pixelWaitForIdle!==false;
-  if(!waitForPixels){this.editingPixels=false;this.pixelWork.cancel();}
+  if(!waitForPixels){this.editingPixels=this.scrollingPixels=false;this.pixelWork.cancel();}
   if(!pixels)this.pixels.clear();
   if(usesPixelCoordinates(this.palette)){this.field.clear();this.ink.clear();this.stream.clear();}
   // Selection-dependent formatting can replace spans without changing document geometry.
@@ -87,8 +95,8 @@ export const documentPalette=ViewPlugin.fromClass(class{
    if(waitForPixels&&update.docChanged){
     this.editingPixels=true;
     this.pixelWork.request();
-   }else if((paintChanged||redraw)&&(!this.editingPixels||update.viewportMoved||update.selectionSet||update.focusChanged)){
-    // Clicks and scrolling can position existing rows without splitting wrapped spans.
+   }else if(!this.scrollingPixels&&(paintChanged||redraw)&&(!this.editingPixels||update.viewportMoved||update.selectionSet||update.focusChanged)){
+    // Clicks can position existing rows without splitting wrapped spans.
     this.measure(update.view,!!redraw);
    }
   }else if(this.enabled&&(isImageField(this.palette)||['ink-serpentine','start-end'].includes(this.palette?.progression??''))){

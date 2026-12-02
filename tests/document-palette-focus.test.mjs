@@ -125,7 +125,7 @@ test('typing keeps wrap cuts for untouched Image Pixels lines',()=>{
  }finally{plugin.destroy();}
 });
 
-test('Wait for idle defers typing and wrap analysis while click and scroll still position cached pixels',async()=>{
+test('Wait for idle holds the cached image through scroll and measures after scrolling stops',async()=>{
  const previousWindow=globalThis.window;
  const {TEXT_QUIET_MS}=await import('../src/text/idleTextWork.ts');
  globalThis.window=new EventTarget();
@@ -134,7 +134,8 @@ test('Wait for idle defers typing and wrap analysis while click and scroll still
  const plugin=documentPalette.create(view);
  const pixelPalette={...palette,distribution:'pixels',pixelWaitForIdle:true};
  const reads=[];
- plugin.pixels.watch=()=>{};
+ let deferScroll;
+ plugin.pixels.watch=(_view,defer)=>{deferScroll=defer;};
  plugin.pixels.read=(_view,splitWrapped)=>{
   reads.push(splitWrapped);
   return {point:{left:0,top:0},cuts:[],runs:[],wrapped:true};
@@ -158,14 +159,22 @@ test('Wait for idle defers typing and wrap analysis while click and scroll still
   window.dispatchEvent(new Event('keydown'));
   await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+15));
   assert.equal(measures.length,0,'input still blocks the idle job');
-  update({},{viewportChanged:true,viewportMoved:true});flush();
   update({selection:{anchor:2}},{selectionSet:true});flush();
-  assert.deepEqual(reads,[false,false,false],'scroll and click skip costly wrap segmentation');
+  assert.deepEqual(reads,[false,false],'a click can still position cached pixels before scrolling');
+  assert.equal(deferScroll(),true);
+  update({},{viewportChanged:true,viewportMoved:true});
+  assert.equal(measures.length,0,'scrolling does not scan newly mounted spans or move the image');
   window.dispatchEvent(pointer('pointerup'));
+  await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS/2));
+  assert.equal(deferScroll(),true);
+  update({},{viewportChanged:true,viewportMoved:true});
+  await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS*3/4));
+  assert.equal(measures.length,0,'continued scroll extends the idle deadline');
   await new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+30));
   flush();
   assert.equal(reads.at(-1),true,'wrapped spans are split after activity settles');
   update({effects:setDocumentPalette.of({...pixelPalette,pixelWaitForIdle:false})});flush();
+  assert.equal(deferScroll(),false,'the live path still updates the image origin');
   update({changes:{from:6,insert:'!'}});flush();
   assert.deepEqual(reads.slice(-2),[true,true],'disabling the toggle restores immediate wrap measurement');
  }finally{plugin.destroy();globalThis.window=previousWindow;}

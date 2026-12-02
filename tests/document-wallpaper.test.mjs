@@ -203,7 +203,8 @@ test('document pixel offsets follow motion and scrolling in the layout pass with
  const painter=createDocumentPixelPainter();
  const screen=(axis)=>parseFloat(contentDOM.style.values.get(`--document-image-${axis}`))+parseFloat(element.style.values.get(`--image-pixel-${axis}`));
  try{
-  painter.watch(view);
+  let holdScroll=false;
+  painter.watch(view,()=>holdScroll);
   painter.render(view,painter.read(view));
   assert.equal(screen('x'),-112);assert.equal(screen('y'),-264);
   position={left:300,top:250};moved();
@@ -214,6 +215,10 @@ test('document pixel offsets follow motion and scrolling in the layout pass with
   assert.equal(screen('x'),-312);
   assert.equal(screen('y'),-244);
   assert.equal(reads,1);
+  holdScroll=true;
+  position={left:300,top:120};scrollDOM.dispatchEvent(new Event('scroll'));
+  assert.equal(pending.size,0,'idle scroll keeps the existing origin without requesting layout');
+  assert.equal(screen('y'),-244);
   // A span can grow across two rows before CodeMirror applies the new cuts.
   // Its old single-row position must disappear while the cuts are pending.
   globalThis.NodeFilter={SHOW_TEXT:4};
