@@ -201,6 +201,9 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     idle.type='checkbox';idleRow.append('Wait for idle',idle);body.append(idleRow);paletteControls.push(idle);
     idle.onchange=()=>edit({pixelWaitForIdle:idle.checked});
     numberSync.push(()=>{idleRow.hidden=current().distribution!=='pixels';idle.checked=current().pixelWaitForIdle!==false;});
+    const glowMode=selectRow('Document glow',[['svg','SVG'],['mipmap','Mipmap (GPU)']],
+      ()=>current().pixelGlowMode??'svg',id=>edit({pixelGlowMode:id==='mipmap'?'mipmap':undefined}));
+    numberSync.push(()=>{glowMode.hidden=current().distribution!=='pixels';});
     const contrastMode=()=>{
       const {pixelContourV2,pixelContrast}=current();
       return pixelContourV2?'v2':pixelContrast===false?'off':'v1';

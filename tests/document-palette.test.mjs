@@ -3,6 +3,29 @@ import {EditorState} from '@codemirror/state';
 import {documentPalette,showDocumentPalette,createDocumentPalettePaint} from '../src/text/palettePresentation.ts';
 import {glyphField,toSource} from '../src/text/source.ts';
 import {documentPixelGlowBatches,paintDocumentPixelGlowBatches} from '../src/text/documentPixelGlow.ts';
+import {mipmapGlowParameters,sigmaToMipmapLod} from '../src/scene/mipmapTextGlow.ts';
+import {textGlowLayers} from '../src/properties/textGlow.ts';
+import {validPaletteSettings} from '../src/properties/textPalette.ts';
+
+test('mipmap glow shares SVG layer opacity and scales the footprint in target pixels',()=>{
+ const glow=1.5,spread=6;
+ const css=mipmapGlowParameters({glow,spread},640,480);
+ const half=mipmapGlowParameters({glow,spread,pixelRatio:.5},320,240);
+ const layers=textGlowLayers(glow,spread);
+ assert.deepEqual(css.opacity,layers.map(layer=>layer.opacity));
+ assert.deepEqual(half.opacity,css.opacity);
+ assert.deepEqual(half.lod,layers.map(layer=>sigmaToMipmapLod(layer.blur*.25,8)));
+ assert.ok(half.lod.every((lod,index)=>lod<css.lod[index]));
+ assert.deepEqual(mipmapGlowParameters({glow:0,spread},640,480).opacity,[0,0,0]);
+ assert.deepEqual(mipmapGlowParameters({glow,spread},1,1).lod,[0,0,0]);
+});
+
+test('Image Pixels accepts either glow mode and preserves saves predating the selector',()=>{
+ assert.equal(validPaletteSettings({distribution:'pixels'}),true);
+ assert.equal(validPaletteSettings({distribution:'pixels',pixelGlowMode:'svg'}),true);
+ assert.equal(validPaletteSettings({distribution:'pixels',pixelGlowMode:'mipmap'}),true);
+ assert.equal(validPaletteSettings({distribution:'pixels',pixelGlowMode:'unknown'}),false);
+});
 
 test('pixel glow batches use stable line boundaries without nesting adjacent groups',()=>{
  const {doc}=EditorState.create({doc:Array.from({length:22},(_,index)=>`Row ${index}`).join('\n')});

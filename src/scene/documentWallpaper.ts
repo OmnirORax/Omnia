@@ -18,6 +18,9 @@ const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,WallpaperCons
 const listeners=new Set<()=>void>();
 const previewListeners=new Set<()=>void>();
 const displayedBitmaps=new Map<HTMLElement,readonly string[]>(),bitmapHolds=new Map<string,number>(),retiredBitmaps=new Set<string>();
+export function documentWallpaperBitmaps(host:HTMLElement){
+ return displayedBitmaps.get(host);
+}
 let sliderPreviews=0;
 const livePreview=()=>sliderPreviews>0;
 export function beginWallpaperSliderPreview(){

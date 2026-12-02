@@ -187,6 +187,11 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 [data-document-image-pixels] [data-scene-text-frame] .cm-image-pixel-batch[data-image-pixel-batched] > .cm-line > .cm-image-palette[data-image-pixel-position] {
   filter:none;
 }
+.cm-document-mipmap-glow{position:absolute;z-index:-1;overflow:hidden;pointer-events:none}
+.cm-document-mipmap-glow canvas{position:absolute;max-width:none;max-height:none;display:block}
+[data-document-image-pixels] [data-scene-text-frame][data-document-mipmap-active] .cm-image-palette[data-image-pixel-position][data-mipmap-emission]{
+  filter:var(--document-image-sharp-filter,none);
+}
 [data-document-image-pixels] [data-scene-text-layered] .cm-image-palette[data-image-pixel-position] {
   background-image:var(--document-image-frame), var(--document-image-base,none);
   background-repeat:no-repeat, repeat;

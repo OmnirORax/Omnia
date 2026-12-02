@@ -1,4 +1,4 @@
-import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,batchDocumentPixelGlow} from './palettePresentation.ts';
+import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,batchDocumentPixelGlow,useDocumentMipmapGlow} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
 import {fontSizeScale,type ResolvedPaint} from '../properties/visual.ts';
 import {documentHistoryBindings} from './historyBindings.ts';
@@ -134,7 +134,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let previousLexicon=workspaceLexicon(read()),previousGlyphs=createGlyphPresentation(read());
   const paintSession=createDocumentPaintSession(applyDocumentPaint);
   let laidOutPalette='',laidOutTypography='';
-  let batchedGlow=false;
+  let batchedGlow=false,mipmapGlow=false;
   function refreshAppearance(){
     if(editor&&!failed&&!syncing){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
@@ -167,6 +167,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(batchedGlow!==palettePaint.batchPixelGlow){
       batchedGlow=palettePaint.batchPixelGlow;
       effects.push(batchDocumentPixelGlow.of(batchedGlow));
+    }
+    if(mipmapGlow||palettePaint.mipmapPixelGlow){
+      mipmapGlow=palettePaint.mipmapPixelGlow;
+      effects.push(useDocumentMipmapGlow.of(mipmapGlow));
     }
     if(effects.length)editor?.dispatch({effects});
   }
