@@ -84,7 +84,23 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   assert.equal(local.find(node=>node.attrs.result==='unmaskedInterior').attrs.in2,'contourMask');
   assert.equal(local.find(node=>node.attrs.result==='interior').children[0].attrs.slope,'1');
   sink.render({palette:{...pixelPalette,fillOpacity:1,pixelContourV2:true,pixelContrastStrength:.4},glow:1});
-  assert.equal(frameFilter().children.find(node=>node.attrs.result==='contourMask').children[0].attrs.tableValues,'0 1');
+  const partial=frameFilter().children;
+  assert.equal(partial.find(node=>node.attrs.result==='contourMask').children[0].attrs.tableValues,'0 1');
+  for(const name of ['weightedContourMask','weightedOutline']){
+   assert.equal(partial.find(node=>node.attrs.result===name).children[0].attrs.slope,'0.4');
+  }
+  assert.equal(partial.find(node=>node.attrs.result==='unmaskedInterior').attrs.in2,'weightedContourMask');
+  assert.equal(partial.at(-1).children.at(-1).attrs.in,'weightedOutline');
+  sink.render({palette:{...pixelPalette,fillOpacity:.5,pixelContourV2:true,pixelContrastStrength:.4},glow:1});
+  const partialManual=frameFilter().children;
+  assert.equal(partialManual.find(node=>node.attrs.result==='weightedInvertedEdges').children[0].attrs.slope,'0.4');
+  assert.equal(partialManual.find(node=>node.attrs.result==='mixedEdgeColor').attrs.in,'weightedInvertedEdges');
+  sink.render({palette:{...pixelPalette,fillOpacity:1,pixelContourV2:true,pixelContrastStrength:0},glow:1});
+  const zero=frameFilter().children;
+  assert.ok(zero.find(node=>node.attrs.result==='contourInk'),'decode the packed color at zero strength');
+  assert.equal(zero.find(node=>node.attrs.result==='outlineMask'),undefined);
+  assert.equal(zero.find(node=>node.attrs.result==='pixelFill').attrs.in,'contourInk');
+  assert.equal(zero.at(-1).children.at(-1).attrs.in,'pixelFill');
 
 
   sink.dispose();

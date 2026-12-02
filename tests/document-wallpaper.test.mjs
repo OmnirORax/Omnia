@@ -89,6 +89,11 @@ test('documents and world labels share one static capture; only authored changes
   assert.equal(contrastEnabled,0,'V2 bypasses the legacy wallpaper contrast recoloring');
   assert.equal(contourEnabled,true);
   assert.match(meshShader,/needsImagePixelContour\(ink.rgb\)/);
+  const contourFrame=style.get('--document-image-frame'),contourDraws=draws;
+  useDocumentWallpaper(host,{...pale,pixelContrastStrength:0,pixelContourV2:true});
+  assert.equal(style.get('--document-image-frame'),contourFrame);
+  assert.equal(draws,contourDraws,'V2 strength changes only presentation');
+
 
   assert.equal(strength,.51);
 

@@ -15,9 +15,14 @@ function rgbTransfer(source:string,result:string,slope:number,intercept:number){
  for(const channel of ['R','G','B'])transfer.append(element(`feFunc${channel}`,{type:'linear',slope,intercept}));
  return transfer;
 }
+function alphaTransfer(source:string,result:string,slope:number){
+ const transfer=element('feComponentTransfer',{in:source,result});
+ transfer.append(element('feFuncA',{type:'linear',slope}));
+ return transfer;
+}
 /** The same filter profile handles ordinary ink, palette indices and live image pixels. */
 function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
- render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false){const p=paint.palette!,fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,outlined=fill<1||contourV2,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
+ render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false){const p=paint.palette!,fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,contourStrength=contourV2?p.pixelContrastStrength??1:0,outlined=fill<1||contourStrength>0,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,contourStrength,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
   if(next!==key){key=next;if(!svg){svg=element('svg',{width:0,height:0,'aria-hidden':'true'}) as SVGSVGElement;svg.style.position='absolute';svg.style.pointerEvents='none';filter=element('filter',{id,x:'-50%',y:'-200%',width:'200%',height:'500%','color-interpolation-filters':'sRGB'});svg.append(filter);document.body.append(svg);}filter!.replaceChildren();let source='SourceGraphic';
    if(indexed){const colors=p.colors.map(paletteRGB),lookup=element('feComponentTransfer',{in:source,result:'paletteInk'});for(const [k,channel]of ['R','G','B'].entries())lookup.append(element(`feFunc${channel}`,{type:'discrete',tableValues:colors.map(c=>1-strength+c[k]/255*strength).join(' ')}));filter!.append(lookup);
     // Smooth the resolved colors, then restore the original glyph alpha exactly.
@@ -26,22 +31,25 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     filter!.append(element('feColorMatrix',{in:'softPaletteInk',type:'matrix',values:opaqueRGB,result:'opaquePaletteInk'}));
     filter!.append(element('feComposite',{in:'opaquePaletteInk',in2:'SourceGraphic',operator:'in',result:'smoothPaletteInk'}));source='smoothPaletteInk';}
    if(contourV2){
+    const unpack=element('feComponentTransfer',{in:source,result:'contourInk'});
+    unpack.append(element('feFuncR',{type:'table',tableValues:pixelContourRedTable}));
+    filter!.append(unpack);
+    source='contourInk';
+   }
+   if(contourStrength>0){
     const mask=element('feComponentTransfer',{in:'contourMark',result:'contourMask'});
     mask.append(element('feFuncA',{type:'discrete',tableValues:'0 1'}));
     const inverted=element('feComponentTransfer',{in:'contourPolarity',result:'invertedInk'});
     for(const channel of ['R','G','B'])inverted.append(element(`feFunc${channel}`,{type:'discrete',tableValues:pixelContourInvertTable}));
-    const unpack=element('feComponentTransfer',{in:source,result:'contourInk'});
-    unpack.append(element('feFuncR',{type:'table',tableValues:pixelContourRedTable}));
     filter!.append(
-     element('feColorMatrix',{in:source,type:'matrix',values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0',result:'contourMark'}),
-     mask,unpack,
-     element('feColorMatrix',{in:source,type:'matrix',values:'1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1',result:'contourPolarity'}),
+     element('feColorMatrix',{in:'SourceGraphic',type:'matrix',values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0',result:'contourMark'}),
+     mask,
+     element('feColorMatrix',{in:'SourceGraphic',type:'matrix',values:'1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1',result:'contourPolarity'}),
      inverted,
      element('feComposite',{in:'invertedInk',in2:'contourMask',operator:'in',result:'markedInvertedInk'}),
      element('feComposite',{in:'markedInvertedInk',in2:'SourceAlpha',operator:'in',result:'contourGlyphs'}),
      element('feMorphology',{in:'contourGlyphs',operator:'dilate',radius:1,result:'invertedEdges'}),
     );
-    source='contourInk';
    }
    const usesRawGlow=!fixedGlow&&layers.length>0;
    const rawInk=rawPixels&&strength<1&&usesRawGlow?'pixelGlow':source;
@@ -55,7 +63,8 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     if(black){filter!.append(element('feColorMatrix',{in:glowSource,type:'matrix',values:`1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} 0 0`,result:'glowEnergy'}));filter!.append(element('feComposite',{in:'glowEnergy',in2:glowSource,operator:'in',result:'luminousGlow'}));}
     for(const [i,layer]of layers.entries()){
      filter!.append(element('feGaussianBlur',{in:black?'luminousGlow':glowSource,stdDeviation:layer.blur/2,result:`blur${i}`}));
-     const opacity=element('feComponentTransfer',{in:`blur${i}`,result:`halo${i}`});opacity.append(element('feFuncA',{type:'linear',slope:layer.opacity}));filter!.append(opacity);merge.append(element('feMergeNode',{in:`halo${i}`}));
+     filter!.append(alphaTransfer(`blur${i}`,`halo${i}`,layer.opacity));
+     merge.append(element('feMergeNode',{in:`halo${i}`}));
     }
    }
    if(rawPixels&&strength<1){
@@ -86,27 +95,33 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
      }
     }
     let outlineColor='outlineColor';
-    if(contourV2){
+    if(contourStrength>0){
      if(fill===1){
       filter!.append(element('feColorMatrix',{in:'invertedEdges',type:'matrix',values:opaqueRGB,result:'invertedEdgeColor'}));
       outlineColor='invertedEdgeColor';
      }else{
       // Replace the manual outline's color only where a black or white glyph edge reaches it.
-      filter!.append(element('feComposite',{in:'invertedEdges',in2:'outlineColor',operator:'over',result:'mixedEdgeColor'}));
+      const edges=contourStrength===1?'invertedEdges':'weightedInvertedEdges';
+      if(contourStrength<1)filter!.append(alphaTransfer('invertedEdges',edges,contourStrength));
+      filter!.append(element('feComposite',{in:edges,in2:'outlineColor',operator:'over',result:'mixedEdgeColor'}));
       outlineColor='mixedEdgeColor';
      }
     }
     filter!.append(element('feComposite',{in:outlineColor,in2:'outlineMask',operator:'in',result:'outline'}));
+    const outline=fill===1&&contourStrength<1?'weightedOutline':'outline';
+    if(outline==='weightedOutline')filter!.append(alphaTransfer('outline',outline,contourStrength));
     const result=element('feMerge',{});if(layers.length)result.append(element('feMergeNode',{in:'outerHalo'}));
     if(fill>0){
-     if(contourV2){
-      filter!.append(element('feComposite',{in:source,in2:'contourMask',operator:'out',result:'unmaskedInterior'}));
+     if(contourStrength>0){
+      const mask=contourStrength===1?'contourMask':'weightedContourMask';
+      if(contourStrength<1)filter!.append(alphaTransfer('contourMask',mask,contourStrength));
+      filter!.append(element('feComposite',{in:source,in2:mask,operator:'out',result:'unmaskedInterior'}));
       source='unmaskedInterior';
      }
-     const interior=element('feComponentTransfer',{in:source,result:'interior'});interior.append(element('feFuncA',{type:'linear',slope:fill}));filter!.append(interior);
+     filter!.append(alphaTransfer(source,'interior',fill));
      result.append(element('feMergeNode',{in:'interior'}));
     }
-    result.append(element('feMergeNode',{in:'outline'}));filter!.append(result);
+    result.append(element('feMergeNode',{in:outline}));filter!.append(result);
    }else if(layers.length){merge.append(element('feMergeNode',{in:source}));filter!.append(merge);}
   }return `url(#${id})`;
  },dispose(){svg?.remove();}};}
