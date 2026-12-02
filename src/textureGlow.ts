@@ -125,12 +125,11 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     if(textPaletteCount>1&&inkCoverage+halo>0.0){vec3 hue=paletteGlow(vMapUv,coverage);ink=paletteLinear(mix(vec3(1.0),hue,textPaletteInk));if(!textFixedGlow)glow=paletteLinear(hue);}
     halo*=step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b)));
     float total=inkCoverage+halo;
-    vec3 fillAndOutline=ink*inkCoverage;
     ${imagePixels?`if(textPixelContourV2&&outline>0.0){
      vec3 contour=linearColour(imagePixelContour(displayColour(ink)));
-     fillAndOutline=ink*(clean*fill)+contour*outline;
-    }`:''}
-    diffuseColor.rgb=(fillAndOutline+glow*halo)/max(total,.00001);
+     diffuseColor.rgb=(ink*(clean*fill)+contour*outline+glow*halo)/max(total,.00001);
+    }else`:''}
+    diffuseColor.rgb=(ink*inkCoverage+glow*halo)/max(total,.00001);
     diffuseColor.a*=total;
     if(textPatternDebug&&(textPaletteCount>1${imagePixels?'||imagePixelFrameReady>.5':''})){diffuseColor.rgb=${imagePixels?'imagePixelFrameReady>.5?linearColour(pixelHue):':''}paletteLinear(paletteGlow(vMapUv,coverage));diffuseColor.a=max(diffuseColor.a,0.4*opacity)${imagePixels?'*pixelCoverage':''};}
    `:'diffuseColor.a*=coverage.r;';
