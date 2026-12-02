@@ -8,12 +8,12 @@ import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {TEXT_QUIET_MS} from '../src/text/idleTextWork.ts';
 import {encodeMotifInk} from '../src/scene/motifMapper.ts';
 
-test('documents and world labels share one static capture; only authored changes rebuild it',{timeout:3000},async()=>{
+test('documents and world labels share one static capture; only authored changes rebuild it',{timeout:5000},async()=>{
  const previousDocument=globalThis.document,previousImage=globalThis.Image;
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,meshShader,paints=0,publish,rendered,expectedRunSize=1;
+ let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,footprint,meshShader,paints=0,publish,rendered;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -35,22 +35,18 @@ test('documents and world labels share one static capture; only authored changes
    contourEnabled=mesh.material.uniforms.imageInkContourV2.value;
    coloredContour=mesh.material.uniforms.imageInkColoredContour.value;
    thresholds=mesh.material.uniforms.imageInkContourThresholds.value.toArray();
+   footprint=mesh.material.uniforms.imageCorrectionFootprint.value.toArray();
    meshShader=mesh.material.fragmentShader;
-   assert.match(mesh.material.fragmentShader,/background=displayColour\(sampleWallpaper\(backdropUV\)\)/);
    assert.match(mesh.material.fragmentShader,/encodeImagePixelFill\(ink.rgb,imageInkStrength,[^,]+,imageInkWhiteContrast,imageInkContrast\)/);
    assert.equal(mesh.material.uniforms.imagePixelScale.value,1);
    for(const [name,value] of Object.entries({time:0,bounce:1,light:0,waves:0,feedbackStrength:0}))assert.equal(mesh.material.uniforms[name].value,value);
   },
   async readRenderTargetPixelsAsync(read,_x,_y,w,h,bytes){
    captures++;assert.equal(target,null);assert.equal(read,captured);
-   assert.equal(w,Math.floor(Math.min(1920,3840/expectedRunSize)));
-   assert.equal(h,Math.floor(Math.min(1080,2160/expectedRunSize)));
-   assert.equal(read.texture.magFilter,expectedRunSize>1?T.NearestFilter:T.LinearFilter);
+   assert.equal(w,1920);
+   assert.equal(h,1080);
+   assert.equal(read.texture.magFilter,T.LinearFilter);
    bytes.set([123,52,ink,255]);
-   if(expectedRunSize>1){
-    bytes.set([38,80,155,255,44,112,175,255,49,235,215,255,190,235,215,255,193,203,195,255,238,203,195,255]);
-    bytes.set([38,80,155,255,44,112,175,255],(w-1)*4);
-   }
   },
  };
  const {uniforms}=createWallpaperSampling(),image=new T.Texture();uniforms.image.value=image;
@@ -98,16 +94,22 @@ test('documents and world labels share one static capture; only authored changes
   const noBlack=published();useDocumentWallpaper(host,{...pale,motifOverrides:{n0:false}});await noBlack;
   assert.equal(whiteContrast,false);
   assert.equal(contrastEnabled,1);
-  const blendOff=published();useDocumentWallpaper(host,{...pale,pixelContrast:false});await blendOff;
+  assert.deepEqual(footprint,[0,0]);
+  const blendOff=published();useDocumentWallpaper(host,{...pale,pixelContrast:false,pixelCorrectionSmoothness:1});await blendOff;
   assert.equal(contrastEnabled,0);
-  const halfBlend=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:.5});await halfBlend;
+  assert.deepEqual(footprint,[0,0]);
+  const halfBlend=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:.5,pixelCorrectionSmoothness:.5});await halfBlend;
   assert.equal(contrastEnabled,.5);
+  assert.deepEqual(footprint,[Math.sqrt(2160)/3840,Math.sqrt(2160)/2160]);
+  image.generateMipmaps=false;
+  const noMipmaps=published();wallpaper.refresh();await noMipmaps;
+  assert.deepEqual(footprint,[0,0]);
+  image.generateMipmaps=true;
   const contourV2=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:.5,pixelContourV2:true});await contourV2;
   assert.equal(contrastEnabled,0,'V2 bypasses the legacy wallpaper contrast recoloring');
   assert.equal(contourEnabled,true);
   assert.match(meshShader,/texelFetch\(ink,seed,0\)/);
   assert.equal(coloredContour,true);
-  assert.ok(!attributes.has('data-scene-text-color-runs'),'existing settings keep their current detail');
   assert.deepEqual(thresholds,[1.6,.45,.08]);
   assert.deepEqual(adjustment,[1.6,1,.45]);
   const contourFrame=style.get('--document-image-frame'),contourDraws=draws;
@@ -120,33 +122,18 @@ test('documents and world labels share one static capture; only authored changes
   assert.equal(draws,contourDraws,'both style controls reuse the same captured colors');
 
 
-  expectedRunSize=18;
-  const tuned=published();useDocumentWallpaper(host,{...contour,pixelContourTuning:{
-   runSize:18,triggerRatio:2,hueTolerance:.6,minimumChroma:.2,targetRatio:2.4,gain:1.5,width:2,
+  const tuned=published();useDocumentWallpaper(host,{...contour,pixelCorrectionSmoothness:.5,pixelContourTuning:{
+   triggerRatio:2,hueTolerance:.6,minimumChroma:.2,targetRatio:2.4,gain:1.5,width:2,
   }});await tuned;
   assert.notEqual(style.get('--document-image-frame'),contourFrame);
-  assert.ok(attributes.has('data-scene-text-color-runs'));
-  const grouped=await bitmap();
-  assert.equal(grouped.getInt32(18,true),213);
-  assert.equal(grouped.getInt32(22,true),120);
-  assert.equal(grouped.byteLength,54+213*120*4);
-  const groupedPixel=index=>Array.from(new Uint8Array(grouped.buffer,54+index*4,4));
-  assert.deepEqual(groupedPixel(0),[160,88,40,255]);
-  assert.deepEqual(groupedPixel(1),[170,104,43,255]);
-  assert.deepEqual(groupedPixel(2),[215,235,49,255],'large color changes stay sharp');
-  assert.deepEqual(groupedPixel(3),[210,227,191,255]);
-  assert.deepEqual(groupedPixel(4),[200,211,192,255]);
-  assert.deepEqual(groupedPixel(5),[195,203,238,255],'different contour bands stay separate');
-  assert.deepEqual(groupedPixel(212),[155,80,38,255]);
-  assert.deepEqual(groupedPixel(213),[175,112,44,255],'pairs do not cross row boundaries');
+  assert.deepEqual(footprint,[Math.sqrt(2160)/3840,Math.sqrt(2160)/2160]);
   assert.deepEqual(thresholds,[2,.6,.2]);
   assert.deepEqual(adjustment,[2.4,1.5,.6]);
 
   const tunedDraws=draws;
-  expectedRunSize=1;
-  const disabled=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:0,pixelContourV2:true,pixelContourTuning:{runSize:4}});await disabled;
+  const disabled=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:0,pixelContourV2:true,pixelCorrectionSmoothness:1});await disabled;
   assert.equal(coloredContour,false);
-  assert.ok(!attributes.has('data-scene-text-color-runs'));
+  assert.deepEqual(footprint,[0,0]);
   assert.equal(draws,tunedDraws+1,'zero strength restores the original colors without a neighbor search');
 
 

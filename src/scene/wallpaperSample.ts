@@ -34,17 +34,31 @@ export const wallpaperSampleGLSL=`
  vec2 wallpaperCover(){
   return min(vec2(1.0),vec2(viewportAspect/imageAspect,imageAspect/viewportAspect));
  }
- vec3 colourWallpaperPixel(vec3 source){
+ vec3 displayWallpaperPixel(vec3 source){
   vec3 visible=displayColour(correctSceneImage(source));
   vec3 pulsed=referencePulse(visible,pulseTintLow,pulseTintHigh,light);
   if(imageTintEnabled>.5) pulsed*=imageTint;
-  return mix(linearColour(pulsed),feedbackColor,feedbackStrength);
+  return pulsed;
  }
- vec3 sampleWallpaper(vec2 screenUV){
+ vec3 colourWallpaperPixel(vec3 source){
+  return mix(linearColour(displayWallpaperPixel(source)),feedbackColor,feedbackStrength);
+ }
+ vec2 coveredWallpaperUV(vec2 uv,vec2 cover){
+  return clamp((uv-.5)*cover+.5,vec2(.001),vec2(.999));
+ }
+ vec2 wallpaperImageUV(vec2 screenUV,vec2 cover){
   vec2 uv=(screenUV-.5)/bounce+.5;
   uv.x+=waves*waveAudio*waveAmplitudeX*.01*sin(uv.y*6.28318530718*waveFrequencyX+time*waveSpeedX);
   uv.y+=waves*waveAudio*waveAmplitudeY*.01*sin(uv.x*6.28318530718*waveFrequencyY+time*waveSpeedY);
-  vec2 coverUV=(uv-.5)*wallpaperCover()+.5;
-  return colourWallpaperPixel(texture2D(image,clamp(coverUV,vec2(.001),vec2(.999))).rgb);
+  return coveredWallpaperUV(uv,cover);
+ }
+ vec3 sampleWallpaper(vec2 screenUV){
+  return colourWallpaperPixel(texture2D(image,wallpaperImageUV(screenUV,wallpaperCover())).rgb);
+ }
+ // The static capture has no wave displacement, bounce or selection feedback.
+ vec3 sampleStaticWallpaperDisplay(vec2 screenUV,vec2 footprint){
+  vec2 cover=wallpaperCover(),gradient=footprint*cover;
+  return displayWallpaperPixel(textureGrad(image,coveredWallpaperUV(screenUV,cover),
+   vec2(gradient.x,0.0),vec2(0.0,gradient.y)).rgb);
  }
 `;

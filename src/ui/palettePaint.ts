@@ -35,9 +35,7 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
   const fullFill=fills.blackWhite&&fills.color,splitStyles=fills.blackWhite!==fills.color;
   if(fullFill)fill=1;
   const fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=pending||fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,contourStrength=contourV2&&!pending?p.pixelContrastStrength??1:0,hasContour=contourStrength>0&&!fullFill,hasFilled=contourStrength>0&&(fills.blackWhite||fills.color),contourWidth=hasContour?pixelContourValue('width',p.pixelContourTuning):1,outlined=fill<1||hasContour,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,pending,fills,contourStrength,contourWidth,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
-  const feather=contourStrength>0&&pixelContourValue('runSize',p.pixelContourTuning)>1;
-  const profile=next+Number(feather);
-  if(profile!==key){key=profile;if(!svg){svg=element('svg',{width:0,height:0,'aria-hidden':'true'}) as SVGSVGElement;svg.style.position='absolute';svg.style.pointerEvents='none';filter=element('filter',{id,x:'-50%',y:'-200%',width:'200%',height:'500%','color-interpolation-filters':'sRGB'});svg.append(filter);document.body.append(svg);}filter!.replaceChildren();let source='SourceGraphic';
+  if(next!==key){key=next;if(!svg){svg=element('svg',{width:0,height:0,'aria-hidden':'true'}) as SVGSVGElement;svg.style.position='absolute';svg.style.pointerEvents='none';filter=element('filter',{id,x:'-50%',y:'-200%',width:'200%',height:'500%','color-interpolation-filters':'sRGB'});svg.append(filter);document.body.append(svg);}filter!.replaceChildren();let source='SourceGraphic';
    if(indexed){const colors=p.colors.map(paletteRGB),lookup=element('feComponentTransfer',{in:source,result:'paletteInk'});for(const [k,channel]of ['R','G','B'].entries())lookup.append(element(`feFunc${channel}`,{type:'discrete',tableValues:colors.map(c=>1-strength+c[k]/255*strength).join(' ')}));filter!.append(lookup);
     // Smooth the resolved colors, then restore the original glyph alpha exactly.
     // Interpolating index IDs would pick unrelated colors from larger palettes.
@@ -152,15 +150,6 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
    if(hasFilled){
     filter!.append(...mixMaskedColor(source,adjacent,filledMask,'filledContrast'));
     source='filledContrast';
-   }
-   if(feather){
-    // Soften the decoded fill and restore glyph coverage before applying contours.
-    filter!.append(
-     element('feGaussianBlur',{in:source,stdDeviation:'1.2 0',result:'blendedFill'}),
-     element('feColorMatrix',{in:'blendedFill',type:'matrix',values:opaqueRGB,result:'blendColor'}),
-     element('feComposite',{in:'blendColor',in2:'SourceAlpha',operator:'in',result:'gradientFill'}),
-    );
-    source='gradientFill';
    }
    if(hasFilled&&fill<1){
     filledInterior='filledInterior';

@@ -131,11 +131,15 @@ test('dark green foliage is retained beside vivid sky instead of losing to brigh
 test('Image pixels survives saving and tracks the Auto image colors toggle',async()=>{
  const {setThemeFocus}=await import('../src/scene/themeControls.ts');
  const {controller,store,calls}=fixture();
- const pixelContourTuning={gain:1.5,width:2,targetRatio:2,runSize:6};
- store.change(world=>setThemeFocus(world,undefined,{distribution:'pixels',ink:'pale',fillOpacity:.5,pixelWaitForIdle:false,pixelContourV2:true,pixelContourFullFill:true,pixelContourColorFullFill:false,pixelContourTuning}));
+ const pixelContourTuning={gain:1.5,width:2,targetRatio:2};
+ store.change(world=>setThemeFocus(world,undefined,{distribution:'pixels',ink:'pale',fillOpacity:.5,pixelWaitForIdle:false,pixelContourV2:true,pixelContourFullFill:true,pixelContourColorFullFill:false,pixelCorrectionSmoothness:.35,pixelContourTuning}));
  await controller.settle();
  const saved=JSON.parse(JSON.stringify(store.world));
+ saved.appearance.imageColors.default.palette.pixelContourTuning.runSize=6;
+ saved.appearance.text.palette.pixelContourTuning.runSize=18;
  validateWorld(saved);
+ assert.deepEqual(saved.appearance.imageColors.default.palette.pixelContourTuning,pixelContourTuning);
+ assert.equal(readPaint(saved,'text').palette.pixelCorrectionSmoothness,.35);
  assert.equal(readPaint(saved,'text').palette.distribution,'pixels');
  assert.equal(readPaint(saved,'text').palette.strength,.25);
  assert.equal(readPaint(saved,'text').palette.fillOpacity,.5);
@@ -151,6 +155,7 @@ test('Image pixels survives saving and tracks the Auto image colors toggle',asyn
  await controller.settle();
  assert.equal(readPaint(store.world,'text').palette.distribution,'pixels');
  assert.equal(readPaint(store.world,'text').palette.pixelWaitForIdle,false);
+ assert.equal(readPaint(store.world,'text').palette.pixelCorrectionSmoothness,.35);
  assert.equal(readPaint(store.world,'text').palette.pixelContourFullFill,true);
  assert.deepEqual(readPaint(store.world,'text').palette.pixelContourTuning,pixelContourTuning);
  assert.equal(calls(),1);

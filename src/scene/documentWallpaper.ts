@@ -6,12 +6,12 @@ import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
 import {visibleTextCenter,type ScreenTextBounds} from '../text/visibleTextCenter.ts';
-import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourRunBlend,pixelContourValue,type PixelContourTuning} from '../properties/imagePixelContour.ts';
+import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourValue,type PixelContourTuning} from '../properties/imagePixelContour.ts';
 import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;runSize:number;contourTuning?:Required<Omit<PixelContourTuning,'width'|'runSize'>>;contrast:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;contrast:number;correctionSmoothness:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,WallpaperConsumer>();
 const listeners=new Set<()=>void>();
@@ -58,7 +58,6 @@ function retainWallpaperFrame(palette:TextPalette){
  const debug=!!palette.debugPattern,strength=debug?1:paletteInk(palette);
  const contourV2=!debug&&!!palette.pixelContourV2;
  const coloredContour=contourV2&&(palette.pixelContrastStrength??1)>0;
- const runSize=coloredContour&&!layered?pixelContourValue('runSize',palette.pixelContourTuning):1;
  const contourTuning=coloredContour?{
   triggerRatio:pixelContourValue('triggerRatio',palette.pixelContourTuning),
   hueTolerance:pixelContourValue('hueTolerance',palette.pixelContourTuning),
@@ -67,13 +66,14 @@ function retainWallpaperFrame(palette:TextPalette){
   gain:pixelContourValue('gain',palette.pixelContourTuning),
  }:undefined;
  const contrast=contourV2||palette.pixelContrast===false?0:palette.pixelContrastStrength??1;
+ const correctionSmoothness=!debug&&(contrast>0||coloredContour)?palette.pixelCorrectionSmoothness??0:0;
  const whiteContrast=cropInk
   ?palette.motifCrop?.swatches?.includes('n0')!==false
   :palette.motifOverrides?.n0!==false&&palette.motifOverrides?.['#000000']!==false;
- const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contourV2,coloredContour,runSize,contourTuning,contrast,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contourV2,coloredContour,contourTuning,contrast,correctionSmoothness,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,coloredContour,runSize,contourTuning,contrast,whiteContrast,motifs,copies,texture:{value:null},uses:0,immediateUses:0};frames.set(key,frame);}
+ else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,coloredContour,contourTuning,contrast,correctionSmoothness,whiteContrast,motifs,copies,texture:{value:null},uses:0,immediateUses:0};frames.set(key,frame);}
  const waitForIdle=palette.pixelWaitForIdle!==false;
  frame.uses++;
  if(!waitForIdle)frame.immediateUses++;
@@ -102,7 +102,7 @@ export function acquireTextWallpaper(palette:TextPalette){
  }):undefined;
  return {...motif,baseKey:base?.key,baseTexture:base?.texture,release(){motif.release();base?.release();}};
 }
-function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:string,colorRuns=false){
+function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:string){
  displayBitmaps(host,url,base);
  if(url)host.style.setProperty('--document-image-frame',`url(${JSON.stringify(url)})`);
  else host.style.removeProperty('--document-image-frame');
@@ -111,20 +111,18 @@ function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:stri
  host.toggleAttribute('data-scene-text-frame',!!url);
  host.toggleAttribute('data-scene-text-centered',!!url&&centered);
  host.toggleAttribute('data-scene-text-layered',!!url&&!!base);
- host.toggleAttribute('data-scene-text-color-runs',!!url&&colorRuns);
 }
 function syncDocumentFrame(host:HTMLElement,consumer?:WallpaperConsumer,updateBitmap=true){
  if(!consumer){setDocumentFrame(host);return;}
  const {ink}=consumer;
  const foreground=frames.get(ink.key),background=ink.baseKey?frames.get(ink.baseKey):undefined;
  const motif=foreground?.url,base=background?.url;
- const colorRuns=(background?.runSize??foreground?.runSize??1)>1;
  const incompleteLayer=ink.baseKey&&(!motif||!base);
  if(displayedBitmaps.has(host)&&(!motif||incompleteLayer))return;
  consumer.present?.();
  if(!updateBitmap)return;
- if(incompleteLayer)setDocumentFrame(host,base,false,undefined,colorRuns);
- else setDocumentFrame(host,motif,ink.centered,base,colorRuns);
+ if(incompleteLayer)setDocumentFrame(host,base);
+ else setDocumentFrame(host,motif,ink.centered,base);
 }
 export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette,present?:()=>void){
  const previous=consumers.get(host),next=palette&&acquireTextWallpaper(palette);
@@ -142,31 +140,6 @@ export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette,prese
 
 const STATIC_PIXELS=2_073_600;
 const SLIDER_PREVIEW_PIXELS=320_000;
-const COLOR_RUN_BLEND_PIXELS=65_536;
-// Compare each horizontal pair once while writing the bottom-up BGRA bitmap.
-// Carry the pair's contribution forward so both cells use the original colors.
-function blendColorRunsToBitmap(bytes:Uint8Array,width:number){
- const rowBytes=width*4;
- for(let row=0;row<bytes.length;row+=rowBytes){
-  const end=row+rowBytes-4;
-  let fromRed=0,fromGreen=0,fromBlue=0;
-  for(let at=row;at<end;at+=4){
-   const red=bytes[at],green=bytes[at+1],blue=bytes[at+2];
-   const nextRed=bytes[at+4],greenDelta=bytes[at+5]-green,blueDelta=bytes[at+6]-blue;
-   const weight=bytes[at+3]===255&&bytes[at+7]===255?pixelContourRunBlend(red,nextRed,greenDelta,blueDelta):0;
-   const toRed=(nextRed-red)*weight,toGreen=greenDelta*weight,toBlue=blueDelta*weight;
-   bytes[at]=Math.round(blue+fromBlue+toBlue);
-   bytes[at+1]=Math.round(green+fromGreen+toGreen);
-   bytes[at+2]=Math.round(red+fromRed+toRed);
-   fromRed=-toRed;fromGreen=-toGreen;fromBlue=-toBlue;
-  }
-  const red=bytes[end],blue=bytes[end+2];
-  bytes[end]=Math.round(blue+fromBlue);
-  bytes[end+1]=Math.round(bytes[end+1]+fromGreen);
-  bytes[end+2]=Math.round(red+fromRed);
- }
-}
-
 /** BMP stores the GPU's bottom-up BGRA bytes without an image encoder. */
 function wallpaperBitmap(width:number,height:number,bytes:Uint8Array<ArrayBuffer>,alpha:boolean){
  const dibSize=alpha?108:40,offset=14+dibSize;
@@ -192,6 +165,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  const imagePixelCentered={value:false},imagePixelLayered={value:false};
  const imageTextBounds={value:new THREE.Vector4(0,0,1,1)};
  const imageInkContourThresholds={value:new THREE.Vector3()};
+ const imageCorrectionFootprint={value:new THREE.Vector2()};
  const imageInkStrength={value:1},imageInkDebug={value:false},imageInkWhiteContrast={value:true},imageInkContrast={value:1},imageInkContourV2={value:false},imageInkColoredContour={value:false};
  const motifRepeat={value:new THREE.Vector2()},motifPitch={value:1};
  const motifCount={value:0},motifSize={value:new THREE.Vector2(1,1)},motifGridSize={value:new THREE.Vector2(1,1)};
@@ -271,7 +245,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    if(!quad){
     material=new THREE.ShaderMaterial({
      // Animation and transient selection feedback never alter the applied text image.
-     uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelAbsoluteSaturation,imagePixelBrightness,imagePixelScale,imagePixelInverse,imagePixelCentered,imagePixelLayered,imageTextBounds,imageInkStrength,imageInkDebug,imageInkWhiteContrast,imageInkContrast,imageInkContourV2,imageInkColoredContour,imageInkContourThresholds,motifCount,motifSize,motifGridSize,motifPatches,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
+     uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelAbsoluteSaturation,imagePixelBrightness,imagePixelScale,imagePixelInverse,imagePixelCentered,imagePixelLayered,imageTextBounds,imageInkStrength,imageInkDebug,imageInkWhiteContrast,imageInkContrast,imageInkContourV2,imageInkColoredContour,imageInkContourThresholds,imageCorrectionFootprint,motifCount,motifSize,motifGridSize,motifPatches,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
      depthTest:false,depthWrite:false,toneMapped:false,
      vertexShader:'varying vec2 screenUV; void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
      fragmentShader:`${wallpaperSampleGLSL}${imagePixelInkGLSL}${imagePixelContrastGLSL}${imagePixelContourGLSL}${pixelContourPackGLSL}
@@ -283,6 +257,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
       uniform float imageInkContrast;
       uniform bool imageInkContourV2, imageInkColoredContour;
       uniform vec3 imageInkContourThresholds;
+      uniform vec2 imageCorrectionFootprint;
       uniform bool imageInkWhiteContrast;
       uniform vec2 motifRepeat;
       uniform float motifPitch;
@@ -352,9 +327,11 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
         if(mappedInPlace)background=sampled;
        }
        if(!imageInkDebug&&ink.a>0.0){
-        if(!mappedInPlace&&(imageInkContrast>0.0||imageInkColoredContour)){
+        bool smoothCorrection=imageCorrectionFootprint.x>0.0;
+        if(smoothCorrection||(!mappedInPlace&&(imageInkContrast>0.0||imageInkColoredContour))){
          vec2 backdropUV=imagePixelCentered?mix(imageTextBounds.xy,imageTextBounds.zw,screenUV):screenUV;
-         background=displayColour(sampleWallpaper(backdropUV));
+         background=smoothCorrection?sampleStaticWallpaperDisplay(backdropUV,imageCorrectionFootprint)
+          :displayColour(sampleWallpaper(backdropUV));
         }
         // The contour prepass carries backdrop light in alpha and restores coverage later.
         if(imageInkColoredContour&&!needsImagePixelContour(ink.rgb)&&needsColoredImagePixelContour(ink.rgb,background,imageInkStrength,imageInkContourThresholds))
@@ -371,18 +348,14 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    }
    for(const frame of requested){
     if(!current(frame))return;
-    // Resolve the color and contrast once per cell. The existing capture
-    // budget can still choose a smaller surface for a large view or preview.
-    const captureScale=Math.min(scale,1/frame.runSize);
-    const w=preview&&frame.target?frame.target.width:Math.max(1,Math.floor(width*captureScale));
-    const h=preview&&frame.target?frame.target.height:Math.max(1,Math.floor(height*captureScale));
+    const w=preview&&frame.target?frame.target.width:Math.max(1,Math.floor(width*scale));
+    const h=preview&&frame.target?frame.target.height:Math.max(1,Math.floor(height*scale));
     const carrierMask=frame.copies?.carrier?textCarrier:undefined,fit=frame.fit?aspect:undefined;
     const geometryChanged=frame.carrierMask!==carrierMask||frame.fitAspect!==fit;
     const boundsChanged=frame.centered&&!frame.debug&&frame.bounds!==bounds;
     const rebuild=geometryChanged||boundsChanged||frame.revision!==sourceRevision||!frame.target||frame.target.width!==w||frame.target.height!==h;
     if(rebuild){
-     const filter=frame.runSize>1?THREE.NearestFilter:THREE.LinearFilter;
-     frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false,minFilter:filter,magFilter:filter});
+     frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false});
      frame.target.setSize(w,h);
      imagePixelInk.value=frame.ink.texture;imagePixelSaturation.value=frame.ink.saturation;imagePixelScale.value=frame.scale;imagePixelInverse.value=frame.inverse;
      imagePixelBrightness.value=frame.ink.brightness;
@@ -393,6 +366,17 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      imageInkDebug.value=frame.debug;
      imageInkWhiteContrast.value=frame.whiteContrast;
      imageInkContrast.value=frame.contrast;
+     const texture=uniforms.image.value!;
+     const hasMipmaps=(texture.generateMipmaps||texture.mipmaps.length>1)&&
+      texture.minFilter!==THREE.LinearFilter&&texture.minFilter!==THREE.NearestFilter;
+     imageCorrectionFootprint.value.set(0,0);
+     if(frame.correctionSmoothness>0&&hasMipmaps){
+      // A logarithmic slider spans one screen pixel to the viewport's short side.
+      // Keep at least the existing capture footprint when the frame is smaller.
+      const pixels=Math.min(width,height)**frame.correctionSmoothness;
+      const spanX=frame.centered?bounds.right-bounds.left:1,spanY=frame.centered?bounds.bottom-bounds.top:1;
+      imageCorrectionFootprint.value.set(Math.max(pixels/width,spanX/w),Math.max(pixels/height,spanY/h));
+     }
      imageInkContourV2.value=frame.contourV2;
      imageInkColoredContour.value=frame.coloredContour;
      const tuning=frame.contourTuning;
@@ -459,8 +443,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      const bytes=new Uint8Array(w*h*4);
      await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes);
      if(!current(frame)||frame.target!==target)return;
-     if(frame.runSize>1&&w>1&&w*h<=COLOR_RUN_BLEND_PIXELS)blendColorRunsToBitmap(bytes,w);
-     else for(let at=0;at<bytes.length;at+=4){const r=bytes[at];bytes[at]=bytes[at+2];bytes[at+2]=r;}
+     for(let at=0;at<bytes.length;at+=4){const r=bytes[at];bytes[at]=bytes[at+2];bytes[at+2]=r;}
      nextUrl=URL.createObjectURL(wallpaperBitmap(w,h,bytes,frame.layered));
      const image=new Image();image.src=nextUrl;await image.decode();
      if(!current(frame)||frame.target!==target)return;

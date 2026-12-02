@@ -212,9 +212,15 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       ()=>Math.round((current().pixelContrastStrength??1)*100),n=>edit(contrastDelta(n)),{
         preview:n=>showThemePreview(n===undefined?undefined:contrastDelta(n)),bitmap:true,
       });
+    const correctionDelta=(n:number)=>({pixelCorrectionSmoothness:n/100});
+    const correctionSmoothness=slider('Correction smoothness',0,100,
+      ()=>Math.round((current().pixelCorrectionSmoothness??0)*100),n=>edit(correctionDelta(n)),{
+        format:n=>`${n}%`,preview:n=>showThemePreview(n===undefined?undefined:correctionDelta(n)),bitmap:true,
+      });
     numberSync.push(()=>{
-      contrast.hidden=contrastStrength.hidden=current().distribution!=='pixels';
+      contrast.hidden=contrastStrength.hidden=correctionSmoothness.hidden=current().distribution!=='pixels';
       contrastStrength.querySelector('input')!.disabled=!auto.checked||contrastMode()==='off';
+      correctionSmoothness.querySelector('input')!.disabled=contrastStrength.querySelector('input')!.disabled||(current().pixelContrastStrength??1)===0;
     });
     const contrastStyles=[['Black / white contrast','pixelContourFullFill','blackWhite'],['Color contrast','pixelContourColorFullFill','color']] as const;
     for(const [label,key,region] of contrastStyles){

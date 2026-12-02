@@ -3,7 +3,6 @@ import {IMAGE_PIXEL_FILL_SPLIT} from './imagePixelContrast.ts';
 
 // Authored V2 controls share their limits and defaults with the renderers.
 export const PIXEL_CONTOUR_TUNING={
- runSize:{label:'Color run size px',min:1,max:32,initial:1,scale:1,step:1},
  gain:{label:'Contour gain %',min:0,max:2,initial:1,scale:100,step:1},
  triggerRatio:{label:'Trigger contrast ratio',min:1,max:4.5,initial:1.6,scale:1,step:.01},
  hueTolerance:{label:'Hue tolerance %',min:0,max:1,initial:.45,scale:100,step:1},
@@ -24,7 +23,7 @@ export function validPixelContourTuning(value:unknown){
  return Object.entries(value).every(([key,amount])=>{
   if(!Object.hasOwn(PIXEL_CONTOUR_TUNING,key))return false;
   const {min,max}=PIXEL_CONTOUR_TUNING[key as PixelContourParameter];
-  return typeof amount==='number'&&Number.isFinite(amount)&&amount>=min&&amount<=max&&(key!=='runSize'||Number.isInteger(amount));
+  return typeof amount==='number'&&Number.isFinite(amount)&&amount>=min&&amount<=max;
  });
 }
 
@@ -76,18 +75,6 @@ export const pixelContourPendingRedTable=Array.from({length:65},(_,i)=>pendingRe
 export const pixelColoredContourMaskTable=Array.from({length:64},(_,i)=>Number(colored(i/64))).join(' ');
 export const pixelContourEndpointTable=(strength:number)=>
  Array.from({length:64},(_,i)=>i>=whiteSplit*64?1:strength===1?0:IMAGE_PIXEL_FILL_SPLIT).join(' ');
-
-const contourBand=Uint8Array.from({length:256},(_,i)=>{
- const red=i/255;
- return red<maskSplit?0:red<coloredSplit?1:red<whiteSplit?2:3;
-});
-const redPayload=Uint8Array.from({length:256},(_,i)=>Math.round(255*pendingRed(i/255)));
-
-export function pixelContourRunBlend(red:number,nextRed:number,greenDelta:number,blueDelta:number){
- if(contourBand[red]!==contourBand[nextRed])return 0;
- const difference=Math.max(Math.abs(redPayload[red]-redPayload[nextRed]),Math.abs(greenDelta),Math.abs(blueDelta));
- return difference>=72?0:Math.min(32,72-difference)/128;
-}
 
 export const pixelContourPackGLSL=`
  vec3 packImagePixelContour(vec3 ink,vec3 outline,bool outlined,bool white,bool colored){
