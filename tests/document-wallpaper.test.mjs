@@ -21,7 +21,13 @@ test('documents and world labels share one static capture; only authored changes
  const renderer={
   getRenderTarget:()=>target,setRenderTarget(next){target=next;},
   render(mesh){
-   draws++;captured=target;ink=Math.round(123*mesh.material.uniforms.imagePixelSaturation.value);
+   draws++;captured=target;
+   if(mesh.material.uniforms.previousSeeds){
+    assert.notEqual(mesh.material.uniforms.previousSeeds.value,target.texture,'a contour pass cannot sample its own target');
+    meshShader=mesh.material.fragmentShader;
+    return;
+   }
+   ink=Math.round(123*mesh.material.uniforms.imagePixelSaturation.value);
    strength=mesh.material.uniforms.imageInkStrength.value;
    whiteContrast=mesh.material.uniforms.imageInkWhiteContrast.value;
    contrastEnabled=mesh.material.uniforms.imageInkContrast.value;
@@ -88,7 +94,7 @@ test('documents and world labels share one static capture; only authored changes
   const contourV2=published();useDocumentWallpaper(host,{...pale,pixelContrastStrength:.5,pixelContourV2:true});await contourV2;
   assert.equal(contrastEnabled,0,'V2 bypasses the legacy wallpaper contrast recoloring');
   assert.equal(contourEnabled,true);
-  assert.match(meshShader,/needsImagePixelContour\(ink.rgb\)/);
+  assert.match(meshShader,/texelFetch\(ink,seed,0\)/);
   const contourFrame=style.get('--document-image-frame'),contourDraws=draws;
   useDocumentWallpaper(host,{...pale,pixelContrastStrength:0,pixelContourV2:true});
   assert.equal(style.get('--document-image-frame'),contourFrame);

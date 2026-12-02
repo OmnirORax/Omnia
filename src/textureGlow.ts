@@ -97,27 +97,25 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     vec3 ink=diffuseColor.rgb,glow=glowInkColor;
     ${imagePixels?`vec3 pixelHue=vec3(1.0);
     bool localContour=false;
-    float invertedContour=0.0;
+    vec3 contourColour=vec3(0.0);
     float pixelCoverage=1.0;
     if(imagePixelFrameReady>.5){
      vec2 screenUV=gl_FragCoord.xy/wallpaperViewport;
      vec2 pixelUV=screenUV;
      if(imagePixelCentered)pixelUV=(pixelUV-wallpaperTextBounds.xy)/wallpaperTextBounds.zw;
      vec4 pixel=texture2D(imagePixelFrame,pixelUV);
-     if(imagePixelLayered){
-      pixelCoverage=all(greaterThanEqual(pixelUV,vec2(0.0)))&&all(lessThanEqual(pixelUV,vec2(1.0)))?pixel.a:0.0;
-      vec3 motifHue=pixel.rgb/max(pixel.a,.00001);
-      // The motif alpha selects the ink, while glyph coverage owns visibility.
-      pixelHue=textPatternDebug?motifHue:mix(texture2D(imagePixelBaseFrame,screenUV).rgb,motifHue,pixelCoverage);
-     }else pixelHue=pixel.rgb;
+     if(imagePixelLayered)pixelCoverage=all(greaterThanEqual(pixelUV,vec2(0.0)))&&all(lessThanEqual(pixelUV,vec2(1.0)))?pixel.a:0.0;
+     vec3 motifEncoded=imagePixelLayered?pixel.rgb/max(pixel.a,.00001):pixel.rgb;
+     vec3 baseEncoded=imagePixelLayered&&!textPatternDebug?texture2D(imagePixelBaseFrame,screenUV).rgb:motifEncoded;
+     // The motif alpha selects the ink, while glyph coverage owns visibility.
+     pixelHue=mix(baseEncoded,motifEncoded,pixelCoverage);
      if(textPixelContourV2&&!textPatternDebug){
-      vec3 motifEncoded=imagePixelLayered?pixel.rgb/max(pixel.a,.00001):pixel.rgb;
-      vec3 baseEncoded=imagePixelLayered?texture2D(imagePixelBaseFrame,screenUV).rgb:motifEncoded;
-      float marked=mix(step(.5,baseEncoded.r),step(.5,motifEncoded.r),pixelCoverage);
+      float baseMark=imagePixelContourMask(baseEncoded.r)*(1.0-pixelCoverage);
+      float motifMark=imagePixelContourMask(motifEncoded.r)*pixelCoverage;
+      float marked=baseMark+motifMark;
       localContour=textPixelContourStrength>0.0&&marked>=.5;
-      float blackOutline=mix(blackImagePixelContour(baseEncoded.r),blackImagePixelContour(motifEncoded.r),pixelCoverage);
-      invertedContour=1.0-step(marked*.5,blackOutline);
-      pixelHue=mix(unpackImagePixelContour(baseEncoded),unpackImagePixelContour(motifEncoded),pixelCoverage);
+      if(localContour)contourColour=(unpackImagePixelOutline(baseEncoded)*baseMark+unpackImagePixelOutline(motifEncoded)*motifMark)/marked;
+      pixelHue=mix(unpackImagePixelContour(baseEncoded,textPaletteInk),unpackImagePixelContour(motifEncoded,textPaletteInk),pixelCoverage);
      }
      if(!textFixedGlow)glow=linearColour(imagePixelGlow(pixelHue,textPaletteInk));
      ink=linearColour(imagePixelFill(pixelHue,textPaletteInk));
@@ -143,8 +141,8 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     halo*=step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b)));
     float total=inkCoverage+halo;
     ${imagePixels?`if(localContour&&outline>0.0){
-     vec3 contour=vec3(invertedContour);
-     if(textFillOpacity<1.0&&textPixelContourStrength<1.0)contour=linearColour(mix(displayColour(ink),contour,textPixelContourStrength));
+     if(textFillOpacity<1.0)contourColour=mix(displayColour(ink),contourColour,textPixelContourStrength);
+     vec3 contour=linearColour(contourColour);
      diffuseColor.rgb=(ink*(clean*fill)+contour*outline+glow*halo)/max(total,.00001);
     }else`:''}
     diffuseColor.rgb=(ink*inkCoverage+glow*halo)/max(total,.00001);

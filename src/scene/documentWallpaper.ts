@@ -1,4 +1,4 @@
-import {imagePixelContourGLSL,pixelContourPackGLSL} from '../properties/imagePixelContour.ts';
+import {createImagePixelOutline} from './imagePixelOutline.ts';
 import {paletteInk,type TextPalette} from '../properties/textPalette.ts';
 import {type MotifCopyMode,type MotifExtent,type MotifMask,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 import {acquireImagePixelInk,imagePixelInkGLSL,type ImagePixelInk} from '../properties/imagePixelInk.ts';
@@ -145,8 +145,10 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  let rasterizedRegion:readonly MotifPoint[]|undefined;
  let rasterizedMask:MotifMask|undefined;
  let quad:FullScreenQuad|undefined,material:THREE.ShaderMaterial|undefined;
+ let outline:ReturnType<typeof createImagePixelOutline>|undefined;
  const available=()=>!closed&&frames.size>0&&!!uniforms.image.value;
  const clear=()=>{
+  outline?.dispose();outline=undefined;
   for(const host of consumers.keys())setDocumentFrame(host);
   for(const frame of frames.values()){
    frame.texture.value=null;frame.target?.dispose();frame.target=undefined;
@@ -169,6 +171,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   const documents=new Set<string>();
   for(const ink of consumers.values()){documents.add(ink.key);if(ink.baseKey)documents.add(ink.baseKey);}
   for(const [key,frame] of frames)if(!documents.has(key)){if(frame.url)retireBitmap(frame.url);frame.url=undefined;}
+  if(outline&&![...frames.values()].some(frame=>frame.contourV2)){outline.dispose();outline=undefined;}
   if(!frames.size)document.documentElement.style.removeProperty('--scene-text-frame-size');
   invalidate();
  };
@@ -207,7 +210,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelAbsoluteSaturation,imagePixelBrightness,imagePixelScale,imagePixelInverse,imagePixelCentered,imagePixelLayered,imageTextBounds,imageInkStrength,imageInkDebug,imageInkWhiteContrast,imageInkContrast,imageInkContourV2,motifCount,motifSize,motifGridSize,motifPatches,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
      depthTest:false,depthWrite:false,toneMapped:false,
      vertexShader:'varying vec2 screenUV; void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
-     fragmentShader:`${wallpaperSampleGLSL}${imagePixelInkGLSL}${imagePixelContrastGLSL}${imagePixelContourGLSL}${pixelContourPackGLSL}
+     fragmentShader:`${wallpaperSampleGLSL}${imagePixelInkGLSL}${imagePixelContrastGLSL}
       uniform float imagePixelScale; uniform float imagePixelInverse;
       uniform bool imagePixelCentered, imagePixelLayered;
       uniform vec4 imageTextBounds;
@@ -283,14 +286,12 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
         ink=vec4(mapImagePixel(sampled),1.0);
         if(mappedInPlace)background=sampled;
        }
-       if(!imageInkDebug&&ink.a>0.0){
+       if(!imageInkDebug&&!imageInkContourV2&&ink.a>0.0){
         if(!mappedInPlace&&imageInkContrast>0.0){
          vec2 backdropUV=imagePixelCentered?mix(imageTextBounds.xy,imageTextBounds.zw,screenUV):screenUV;
          background=displayColour(sampleWallpaper(backdropUV));
         }
-        bool outlined=imageInkContourV2&&needsImagePixelContour(ink.rgb);
         ink.rgb=encodeImagePixelFill(ink.rgb,imageInkStrength,background,imageInkWhiteContrast,imageInkContrast);
-        if(imageInkContourV2)ink.rgb=packImagePixelContour(ink.rgb,outlined);
        }
        gl_FragColor=ink;
       }`,
@@ -357,7 +358,17 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
       motifPatches.value.needsUpdate=true;
      }
      const previous=renderer.getRenderTarget();
-     try{renderer.setRenderTarget(frame.target);quad.render(renderer);}finally{renderer.setRenderTarget(previous);}
+     try{
+      if(frame.contourV2){
+       outline??=createImagePixelOutline();
+       outline.source.setSize(w,h);
+       renderer.setRenderTarget(outline.source);quad.render(renderer);
+       outline.render(renderer,frame.target,frame.strength,
+        frame.centered?bounds.right-bounds.left:1,frame.centered?bounds.bottom-bounds.top:1);
+      }else{
+       renderer.setRenderTarget(frame.target);quad.render(renderer);
+      }
+     }finally{renderer.setRenderTarget(previous);}
      frame.revision=sourceRevision;
      frame.carrierMask=carrierMask;
      frame.fitAspect=fit;

@@ -1,3 +1,5 @@
+import {IMAGE_PIXEL_FILL_SPLIT} from './imagePixelContrast.ts';
+
 // Image Pixels resolves automatic black and white swatches to RGB endpoints.
 // Allow one 8-bit step for rounding without including gray or colored ink.
 export const imagePixelContourGLSL=`
@@ -8,31 +10,32 @@ export const imagePixelContourGLSL=`
  }
 `;
 
-// A guarded range on red carries the static outline mask. Green, blue and
-// motif coverage retain their original precision.
-const pixelContourRedScale=.375;
-const pixelContourRedOffset=.625;
-// Even with Pale encoding, marked black falls below this split and marked
-// white falls above it. The polarity is read before unpacking the red channel.
-const contourPolaritySteps=5,contourWhiteIndex=4;
-const contourWhiteSplit=contourWhiteIndex/contourPolaritySteps;
-export const pixelContourInvertTable=Array.from({length:contourPolaritySteps},(_,i)=>i<contourWhiteIndex?1:0).join(' ');
-export const pixelContourRedTable='0 0.3333333333 0.6666666667 1 0.5 0 0.3333333333 0.6666666667 1';
+// Red carries the mask and original endpoint. Marked texels store the
+// visible outline RGB, and their original fill can be recovered from Pale.
+const inkScale=3/8,outlineScale=1/8,blackOffset=10/16,whiteOffset=14/16;
+const maskSplit=1/2,whiteSplit=13/16;
+export const pixelContourRedTable='0 0.3333333333 0.6666666667 1 1 1 1 1 1';
+export const pixelContourOutlineTable=Array.from({length:17},(_,i)=>
+ Math.max(0,Math.min(1,(i/16-(i/16<whiteSplit?blackOffset:whiteOffset))/outlineScale))).join(' ');
+export const pixelContourEndpointTable=(strength:number)=>
+ Array.from({length:16},(_,i)=>i>=whiteSplit*16?1:strength===1?0:IMAGE_PIXEL_FILL_SPLIT).join(' ');
+
 export const pixelContourPackGLSL=`
- vec3 packImagePixelContour(vec3 colour,bool outlined){
-  colour.r=colour.r*${pixelContourRedScale}+(outlined?${pixelContourRedOffset}:0.0);
-  return colour;
+ vec3 packImagePixelContour(vec3 ink,vec3 outline,bool outlined,bool white){
+  if(!outlined)return vec3(ink.r*${inkScale},ink.gb);
+  return vec3(outline.r*${outlineScale}+(white?${whiteOffset}:${blackOffset}),outline.gb);
  }
 `;
 export const pixelContourUnpackGLSL=`
- float blackImagePixelContour(float encodedRed){
-  return step(${contourWhiteSplit},encodedRed);
+ float imagePixelContourMask(float red){
+  return step(${maskSplit},red);
  }
- vec3 unpackImagePixelContour(vec3 colour){
-  float red=colour.r;
-  if(red<${pixelContourRedScale})colour.r=red/${pixelContourRedScale};
-  else if(red>${pixelContourRedOffset})colour.r=(red-${pixelContourRedOffset})/${pixelContourRedScale};
-  else colour.r=(${pixelContourRedOffset}-red)/(${pixelContourRedOffset}-${pixelContourRedScale});
-  return colour;
+ vec3 unpackImagePixelOutline(vec3 colour){
+  float offset=colour.r<${whiteSplit}?${blackOffset}:${whiteOffset};
+  return vec3(clamp((colour.r-offset)/${outlineScale},0.0,1.0),colour.gb);
+ }
+ vec3 unpackImagePixelContour(vec3 colour,float strength){
+  if(imagePixelContourMask(colour.r)<.5)return vec3(min(1.0,colour.r/${inkScale}),colour.gb);
+  return vec3(colour.r>=${whiteSplit}?1.0:strength==1.0?0.0:${IMAGE_PIXEL_FILL_SPLIT});
  }
 `;

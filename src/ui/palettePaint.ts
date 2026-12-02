@@ -1,4 +1,4 @@
-import {pixelContourInvertTable,pixelContourRedTable} from '../properties/imagePixelContour.ts';
+import {pixelContourEndpointTable,pixelContourOutlineTable,pixelContourRedTable} from '../properties/imagePixelContour.ts';
 import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {isFocusPalette,focusPaletteCSS,focusPaletteGeometry,isImageField} from '../properties/focusPalette.ts';
 import {generatedTextPaletteCSS} from '../properties/generatedTextPalette.ts';
@@ -31,24 +31,34 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     filter!.append(element('feColorMatrix',{in:'softPaletteInk',type:'matrix',values:opaqueRGB,result:'opaquePaletteInk'}));
     filter!.append(element('feComposite',{in:'opaquePaletteInk',in2:'SourceGraphic',operator:'in',result:'smoothPaletteInk'}));source='smoothPaletteInk';}
    if(contourV2){
-    const unpack=element('feComponentTransfer',{in:source,result:'contourInk'});
+    const mask=element('feComponentTransfer',{in:'contourMark',result:'contourMask'});
+    mask.append(element('feFuncA',{type:'discrete',tableValues:'0 1'}));
+    const endpoints=element('feComponentTransfer',{in:'contourEndpointRed',result:'contourEndpointInk'});
+    for(const channel of ['R','G','B'])endpoints.append(element(`feFunc${channel}`,{type:'discrete',tableValues:pixelContourEndpointTable(strength)}));
+    const unpack=element('feComponentTransfer',{in:source,result:'contourOrdinaryInk'});
     unpack.append(element('feFuncR',{type:'table',tableValues:pixelContourRedTable}));
-    filter!.append(unpack);
+    filter!.append(
+     element('feColorMatrix',{in:source,type:'matrix',values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0',result:'contourMark'}),
+     mask,
+     unpack,
+     element('feColorMatrix',{in:source,type:'matrix',values:'1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1',result:'contourEndpointRed'}),
+     endpoints,
+     element('feComposite',{in:'contourEndpointInk',in2:'contourMask',operator:'in',result:'markedEndpointInk'}),
+     element('feComposite',{in:'contourOrdinaryInk',in2:'contourMask',operator:'out',result:'unmarkedOrdinaryInk'}),
+     element('feComposite',{in:'markedEndpointInk',in2:'unmarkedOrdinaryInk',operator:'arithmetic',k2:1,k3:1,result:'contourInk'}),
+    );
     source='contourInk';
    }
    if(contourStrength>0){
-    const mask=element('feComponentTransfer',{in:'contourMark',result:'contourMask'});
-    mask.append(element('feFuncA',{type:'discrete',tableValues:'0 1'}));
-    const inverted=element('feComponentTransfer',{in:'contourPolarity',result:'invertedInk'});
-    for(const channel of ['R','G','B'])inverted.append(element(`feFunc${channel}`,{type:'discrete',tableValues:pixelContourInvertTable}));
+    const outline=element('feComponentTransfer',{in:'SourceGraphic',result:'adjacentInk'});
+    outline.append(element('feFuncR',{type:'table',tableValues:pixelContourOutlineTable}));
     filter!.append(
-     element('feColorMatrix',{in:'SourceGraphic',type:'matrix',values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0',result:'contourMark'}),
-     mask,
-     element('feColorMatrix',{in:'SourceGraphic',type:'matrix',values:'1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1',result:'contourPolarity'}),
-     inverted,
-     element('feComposite',{in:'invertedInk',in2:'contourMask',operator:'in',result:'markedInvertedInk'}),
-     element('feComposite',{in:'markedInvertedInk',in2:'SourceAlpha',operator:'in',result:'contourGlyphs'}),
-     element('feMorphology',{in:'contourGlyphs',operator:'dilate',radius:1,result:'invertedEdges'}),
+     outline,
+     element('feComposite',{in:'adjacentInk',in2:'contourMask',operator:'in',result:'contourGlyphs'}),
+     element('feMorphology',{in:'contourGlyphs',operator:'dilate',radius:1,result:'contourEdges'}),
+     // Extend the color with a blur and reconstruct its coverage from the edge.
+     element('feGaussianBlur',{in:'contourGlyphs',stdDeviation:1,result:'adjacentEdgeInk'}),
+     element('feColorMatrix',{in:'adjacentEdgeInk',type:'matrix',values:opaqueRGB,result:'adjacentEdgeColor'}),
     );
    }
    const usesRawGlow=!fixedGlow&&layers.length>0;
@@ -87,7 +97,7 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     }
     filter!.append(
      ...(fill<1?[element('feMorphology',{in:'SourceAlpha',operator:'dilate',radius:1,result:'expanded'})]:[]),
-     element('feComposite',{in:fill<1?'expanded':'invertedEdges',in2:'SourceAlpha',operator:'arithmetic',k2:1,k3:-1,result:'outlineMask'}),
+     element('feComposite',{in:fill<1?'expanded':'contourEdges',in2:'SourceAlpha',operator:'arithmetic',k2:1,k3:-1,result:'outlineMask'}),
     );
     if(fill<1){
      if(solidOutline!==undefined){
@@ -102,14 +112,15 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     }
     let outlineColor='outlineColor';
     if(contourStrength>0){
-     if(fill===1){
-      filter!.append(element('feColorMatrix',{in:'invertedEdges',type:'matrix',values:opaqueRGB,result:'invertedEdgeColor'}));
-      outlineColor='invertedEdgeColor';
-     }else{
+     if(fill===1)outlineColor='adjacentEdgeColor';
+     else{
       // Replace the manual outline's color only where a black or white glyph edge reaches it.
-      const edges=contourStrength===1?'invertedEdges':'weightedInvertedEdges';
-      if(contourStrength<1)filter!.append(alphaTransfer('invertedEdges',edges,contourStrength));
-      filter!.append(element('feComposite',{in:edges,in2:'outlineColor',operator:'over',result:'mixedEdgeColor'}));
+      const edgeMask=contourStrength===1?'contourEdges':'weightedContourEdges';
+      if(contourStrength<1)filter!.append(alphaTransfer('contourEdges',edgeMask,contourStrength));
+      filter!.append(
+       element('feComposite',{in:'adjacentEdgeColor',in2:edgeMask,operator:'in',result:'adjacentColoredEdges'}),
+       element('feComposite',{in:'adjacentColoredEdges',in2:'outlineColor',operator:'over',result:'mixedEdgeColor'}),
+      );
       outlineColor='mixedEdgeColor';
      }
     }

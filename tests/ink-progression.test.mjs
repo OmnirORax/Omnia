@@ -73,14 +73,14 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   sink.render({palette:{...pixelPalette,paleAmount:.5,fillOpacity:.5,pixelContourV2:true}});
   const v2=frameFilter().children;
   assert.equal(v2.find(node=>node.attrs.result==='edgeInk').attrs.in,'pixelFill');
-  assert.equal(v2.find(node=>node.attrs.result==='invertedInk').attrs.in,'contourPolarity');
-  assert.equal(v2.find(node=>node.attrs.result==='invertedEdges').attrs.in,'contourGlyphs');
+  assert.equal(v2.find(node=>node.attrs.result==='adjacentInk').attrs.in,'SourceGraphic');
+  assert.equal(v2.find(node=>node.attrs.result==='contourEdges').attrs.in,'contourGlyphs');
   assert.equal(v2.find(node=>node.attrs.result==='outline').attrs.in,'mixedEdgeColor');
   assert.equal(v2.find(node=>node.attrs.result==='outline').attrs.in2,'outlineMask');
   assert.equal(v2.find(node=>node.attrs.result==='interior').children[0].attrs.slope,'0.5');
   sink.render({palette:{...pixelPalette,fillOpacity:1,pixelContourV2:true},glow:1});
   const local=frameFilter().children;
-  assert.equal(local.find(node=>node.attrs.result==='outlineMask').attrs.in,'invertedEdges');
+  assert.equal(local.find(node=>node.attrs.result==='outlineMask').attrs.in,'contourEdges');
   assert.equal(local.find(node=>node.attrs.result==='unmaskedInterior').attrs.in2,'contourMask');
   assert.equal(local.find(node=>node.attrs.result==='interior').children[0].attrs.slope,'1');
   const mutedGlow=local.find(node=>node.attrs.result==='unmaskedGlow');
@@ -99,8 +99,8 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
   assert.equal(partial.at(-1).children.at(-1).attrs.in,'weightedOutline');
   sink.render({palette:{...pixelPalette,fillOpacity:.5,pixelContourV2:true,pixelContrastStrength:.4},glow:1});
   const partialManual=frameFilter().children;
-  assert.equal(partialManual.find(node=>node.attrs.result==='weightedInvertedEdges').children[0].attrs.slope,'0.4');
-  assert.equal(partialManual.find(node=>node.attrs.result==='mixedEdgeColor').attrs.in,'weightedInvertedEdges');
+  assert.equal(partialManual.find(node=>node.attrs.result==='weightedContourEdges').children[0].attrs.slope,'0.4');
+  assert.equal(partialManual.find(node=>node.attrs.result==='adjacentColoredEdges').attrs.in2,'weightedContourEdges');
   sink.render({palette:{...pixelPalette,fillOpacity:1,pixelContourV2:true,pixelContrastStrength:0},glow:1});
   const zero=frameFilter().children;
   assert.ok(zero.find(node=>node.attrs.result==='contourInk'),'decode the packed color at zero strength');

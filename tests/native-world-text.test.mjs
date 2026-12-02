@@ -20,7 +20,8 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
   assert.equal(shader.uniforms.imagePixelCentered.value,false);
   assert.ok(shader.fragmentShader.includes('vec2 screenUV=gl_FragCoord.xy/wallpaperViewport'));
   assert.ok(shader.fragmentShader.includes('texture2D(imagePixelFrame,pixelUV)'));
-  assert.match(shader.fragmentShader,/pixelHue=textPatternDebug\?motifHue:mix\(texture2D\(imagePixelBaseFrame,screenUV\)\.rgb,motifHue,pixelCoverage\)/);
+  assert.match(shader.fragmentShader,/baseEncoded=imagePixelLayered&&!textPatternDebug\?texture2D\(imagePixelBaseFrame,screenUV\)\.rgb:motifEncoded/);
+  assert.match(shader.fragmentShader,/pixelHue=mix\(baseEncoded,motifEncoded,pixelCoverage\)/);
   assert.match(shader.fragmentShader,/diffuseColor\.a\*=total;/);
   assert.doesNotMatch(shader.fragmentShader,/diffuseColor\.a\*=pixelCoverage/);
  assert.ok(!shader.fragmentShader.includes(wallpaperSampleGLSL));
@@ -43,6 +44,7 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  assert.match(shader.fragmentShader,/textFillOpacity<1.0\|\|localContour/);
  assert.match(shader.fragmentShader,/localContour=textPixelContourStrength>0.0&&marked>=.5/);
  assert.match(shader.fragmentShader,/if\(localContour&&outline>0.0\)/);
+ assert.match(shader.fragmentShader,/vec3 contour=linearColour\(contourColour\)/);
  const frameUniform=shader.uniforms.imagePixelFrame;
  updateTextureTextPalette(material,{...palette,ink:'color'});assert.equal(shader.uniforms.textPaletteInk.value,1);
  assert.equal(shader.uniforms.imagePixelFrame,frameUniform);
