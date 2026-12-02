@@ -1,3 +1,4 @@
+import {PIXEL_CONTOUR_TUNING,pixelContourParameters,pixelContourValue} from '../properties/imagePixelContour.ts';
 import {beginWallpaperSliderPreview,useDocumentWallpaper} from './documentWallpaper.ts';
 import {focusPaletteCSS,isImageField,FOCUS_DISTRIBUTIONS} from '../properties/focusPalette.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
@@ -122,8 +123,8 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       return selectRow(label,options,()=>current()[key],id=>edit({[key]:id} as PaletteSettings));
     }
     const swatches=motifSwatches((candidate,enabled)=>attempt(()=>host.change(world=>setMotifMembership(world,target,candidate.id,enabled,host.motifs?.(target)??[]))));body.append(swatches.root);
-    function numeric(label:string,read:()=>number,min:number,max:()=>number,write:(n:number)=>PaletteSettings,step=1){
-      const row=document.createElement('label'),input=document.createElement('input');input.type='button';input.setAttribute('aria-label',label);row.append(label,input);body.append(row);paletteControls.push(input);
+    function numeric(label:string,read:()=>number,min:number,max:()=>number,write:(n:number)=>PaletteSettings,step=1,parent:HTMLElement=body){
+      const row=document.createElement('label'),input=document.createElement('input');input.type='button';input.setAttribute('aria-label',label);row.append(label,input);parent.append(row);paletteControls.push(input);
       subscriptions.push(bindOperationValueControl(input,{label,min,get max(){return max();},integer:step===1,step,read,preview:n=>host.previewTheme?.(target,n===undefined?undefined:manual(write(n))),commit:n=>edit(write(n)),feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
       numberSync.push(()=>{input.value=String(read());input.setAttribute('aria-valuemax',String(max()));});return row;
     }
@@ -215,6 +216,14 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       contrast.hidden=contrastStrength.hidden=current().distribution!=='pixels';
       contrastStrength.querySelector('input')!.disabled=!auto.checked||contrastMode()==='off';
     });
+    const contourTuning=document.createElement('details'),contourSummary=document.createElement('summary');
+    contourSummary.textContent='Contour tuning';contourTuning.append(contourSummary);body.append(contourTuning);
+    for(const key of pixelContourParameters){
+      const {label,min,max,scale,step}=PIXEL_CONTOUR_TUNING[key];
+      numeric(label,()=>Number((pixelContourValue(key,current().pixelContourTuning)*scale).toFixed(2)),min*scale,()=>max*scale,
+        n=>({pixelContourTuning:{...current().pixelContourTuning,[key]:n/scale}}),step,contourTuning);
+    }
+    numberSync.push(()=>{contourTuning.hidden=current().distribution!=='pixels'||contrastMode()!=='v2';});
     numeric('Text fill %',()=>Math.round(paletteFillOpacity(current())*100),0,()=>100,n=>({fillOpacity:n/100}));
     const inverse=(label:string,key:'inverseDistribution'|'inverseOccupation',row?:HTMLElement)=>{const input=button('Inverse',()=>edit({[key]:!current()[key]}),row);input.className='theme-inverse';input.setAttribute('aria-label',`Inverse ${label}`);paletteControls.push(input);numberSync.push(()=>input.setAttribute('aria-pressed',String(!!current()[key])));};
     inverse('distribution','inverseDistribution',select('distribution','Distribution',FOCUS_DISTRIBUTIONS));

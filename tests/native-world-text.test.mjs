@@ -35,8 +35,9 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  }
  updateTextureTextPalette(material,{...palette,fillOpacity:.5,pixelContourV2:true});
  assert.equal(shader.uniforms.textPixelContourV2.value,true);
- updateTextureTextPalette(material,{...palette,fillOpacity:.5,pixelContourV2:true,pixelContrastStrength:.4});
+ updateTextureTextPalette(material,{...palette,fillOpacity:.5,pixelContourV2:true,pixelContrastStrength:.4,pixelContourTuning:{width:2.25}});
  assert.equal(shader.uniforms.textPixelContourStrength.value,.4);
+ assert.equal(shader.uniforms.textPixelContourWidth.value,2.25);
 
  assert.equal(shader.uniforms.textFillOpacity.value,.5);
  assert.match(shader.fragmentShader,/fill\*=1.0-textPixelContourStrength/);

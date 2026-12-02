@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acquireImagePixelInk,imagePixelInkGLSL} from '../src/properties/imagePixelInk.ts';
 import {imagePixelContrastGLSL,decodeImagePixelFillGLSL,imagePixelFillTable,IMAGE_PIXEL_FILL_SPLIT} from '../src/properties/imagePixelContrast.ts';
-import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourUnpackGLSL,pixelColoredContourMaskTable,pixelContourEndpointTable,pixelContourOutlineTable,pixelContourRedTable} from '../src/properties/imagePixelContour.ts';
+import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourUnpackGLSL,pixelColoredContourMaskTable,pixelContourEndpointTable,pixelContourOutlineTable,pixelContourRedTable,pixelContourValue,validPixelContourTuning} from '../src/properties/imagePixelContour.ts';
 import {paletteColorTraits,colorHue} from '../src/scene/palette.ts';
 
 // Evaluate the shader's scalar transfer expressions against its real lookup texture.
@@ -298,6 +298,17 @@ test('bright low-contrast accents recover contrast when Pale shifts the RGB chan
   const saturation=(rgb)=>1-Math.min(...rgb)/Math.max(...rgb);
   assert.ok(saturation(result)<=saturation(fill),'the letter fill cannot become more saturated');
  }
+});
+
+test('V2 tuning accepts finite authored amounts and keeps legacy defaults',()=>{
+ assert.equal(pixelContourValue('gain'),1);
+ assert.equal(pixelContourValue('triggerRatio'),1.6);
+ assert.equal(pixelContourValue('targetRatio'),1.6);
+ assert.equal(pixelContourValue('gain',{gain:0}),0);
+ assert.equal(validPixelContourTuning(undefined),true);
+ assert.equal(validPixelContourTuning({gain:1.5,triggerRatio:2,targetRatio:2.5,hueTolerance:.65,minimumChroma:.1,width:2}),true);
+ for(const invalid of [{gain:-1},{gain:Infinity},{triggerRatio:0},{targetRatio:NaN},{width:0},{hueTolerance:1.1},{other:0},null,[]])
+  assert.equal(validPixelContourTuning(invalid),false);
 });
 
 test('V2 stores adjacent visible ink and preserves the marked fill before Pale',()=>{

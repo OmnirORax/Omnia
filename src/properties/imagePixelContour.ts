@@ -1,5 +1,32 @@
 import {IMAGE_PIXEL_FILL_SPLIT} from './imagePixelContrast.ts';
 
+
+// Authored V2 controls share their limits and defaults with the renderers.
+export const PIXEL_CONTOUR_TUNING={
+ gain:{label:'Contour gain %',min:0,max:2,initial:1,scale:100,step:1},
+ triggerRatio:{label:'Trigger contrast ratio',min:1,max:4.5,initial:1.6,scale:1,step:.01},
+ hueTolerance:{label:'Hue tolerance %',min:0,max:1,initial:.45,scale:100,step:1},
+ minimumChroma:{label:'Backdrop chroma minimum %',min:0,max:1,initial:.08,scale:100,step:1},
+ targetRatio:{label:'Outline contrast ratio',min:1,max:4.5,initial:1.6,scale:1,step:.01},
+ width:{label:'Contour width ×',min:.5,max:3,initial:1,scale:1,step:.05},
+} as const;
+type PixelContourParameter=keyof typeof PIXEL_CONTOUR_TUNING;
+export type PixelContourTuning=Partial<Record<PixelContourParameter,number>>;
+export const pixelContourParameters=Object.keys(PIXEL_CONTOUR_TUNING) as PixelContourParameter[];
+
+export function pixelContourValue(key:PixelContourParameter,tuning?:PixelContourTuning){
+ return tuning?.[key]??PIXEL_CONTOUR_TUNING[key].initial;
+}
+export function validPixelContourTuning(value:unknown){
+ if(value===undefined)return true;
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ return Object.entries(value).every(([key,amount])=>{
+  if(!Object.hasOwn(PIXEL_CONTOUR_TUNING,key))return false;
+  const {min,max}=PIXEL_CONTOUR_TUNING[key as PixelContourParameter];
+  return typeof amount==='number'&&Number.isFinite(amount)&&amount>=min&&amount<=max;
+ });
+}
+
 export const imagePixelContourGLSL=`
  // Keep the existing endpoint treatment, including 8-bit rounding.
  bool needsImagePixelContour(vec3 ink){
@@ -10,22 +37,23 @@ export const imagePixelContourGLSL=`
  float contourLight(vec3 colour){
   return dot(linearColour(colour),vec3(.2126,.7152,.0722));
  }
- bool needsColoredImagePixelContour(vec3 ink,vec3 backdrop,float strength){
+ bool needsColoredImagePixelContour(vec3 ink,vec3 backdrop,float strength,vec3 thresholds){
   vec3 fill=mix(vec3(1.0),ink,strength);
   float chroma=max(backdrop.r,max(backdrop.g,backdrop.b))-min(backdrop.r,min(backdrop.g,backdrop.b));
-  return chroma>.08&&imagePixelContrastRatio(contourLight(fill),contourLight(backdrop))<1.6
-   &&imagePixelHueContrast(ink,backdrop)<.45;
+  return chroma>thresholds.z&&imagePixelContrastRatio(contourLight(fill),contourLight(backdrop))<thresholds.x
+   &&imagePixelHueContrast(ink,backdrop)<thresholds.y;
  }
- vec3 readableContourColour(vec3 colour,float backdropLight){
-  const float ratio=1.6;
+ vec3 readableContourColour(vec3 colour,float backdropLight,float ratio,float gain){
   float light=contourLight(colour);
-  if(imagePixelContrastRatio(light,backdropLight)>=ratio)return colour;
+  if(gain<=0.0||imagePixelContrastRatio(light,backdropLight)>=ratio)return colour;
   float dark=(backdropLight+.05)/ratio-.05;
   float bright=(backdropLight+.05)*ratio-.05;
   vec3 linear=linearColour(colour);
+  vec3 adjusted;
   if(dark>=0.0&&(bright>1.0||light-dark<=bright-light))
-   return displayColour(linear*(dark/max(light,.00001)));
-  return displayColour(mix(linear,vec3(1.0),clamp((bright-light)/max(1.0-light,.00001),0.0,1.0)));
+   adjusted=displayColour(linear*(dark/max(light,.00001)));
+  else adjusted=displayColour(mix(linear,vec3(1.0),clamp((bright-light)/max(1.0-light,.00001),0.0,1.0)));
+  return clamp(mix(colour,adjusted,gain),0.0,1.0);
  }
 `;
 
