@@ -6,7 +6,7 @@ import {readPaint,writePaint} from '../core/appearance.ts';
 import {motifSwatches} from './motifSwatches.ts';
 import {cropColorSettings,type MotifCandidate} from './colorCombo.ts';
 import {focusTheme,setThemeFocus,setMotifMembership} from './themeControls.ts';
-import {palettePaleAmount,paletteFillOpacity,imagePixelContrastFills,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,PIXEL_BRIGHTNESS_MAX,PIXEL_DENSITY_SUPPRESSION_DEFAULT,type PaletteSettings} from '../properties/textPalette.ts';
+import {palettePaleAmount,paletteFillOpacity,imagePixelContrastFills,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,PIXEL_BRIGHTNESS_MAX,PIXEL_DENSITY_RADIUS_DEFAULT,PIXEL_DENSITY_SUPPRESSION_DEFAULT,type PaletteSettings} from '../properties/textPalette.ts';
 import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import type {Paint} from '../properties/visual.ts';
 import {configureAutoColors,setAutoColorsEnabled,autoColorKey,autoColorImage} from './autoColors.ts';
@@ -225,10 +225,23 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       ()=>Math.round((current().pixelVariationDensitySuppression??PIXEL_DENSITY_SUPPRESSION_DEFAULT)*100),n=>edit(densityDelta(n)),{
         format:n=>`${n}%`,preview:n=>showThemePreview(n===undefined?undefined:densityDelta(n)),bitmap:true,
       });
+    const densityRadius=()=>current().pixelVariationDensityRadius??PIXEL_DENSITY_RADIUS_DEFAULT;
+    // The full viewport is available while retaining control over small radii.
+    const radiusLimit=()=>Math.max(2,window.innerWidth,window.innerHeight,densityRadius()[1]);
+    const radiusAt=(position:number)=>Math.round(radiusLimit()**(position/100));
+    const radiusDelta=(edge:0|1,position:number):PaletteSettings=>{
+      const radius=radiusAt(position),[min,max]=densityRadius();
+      return {pixelVariationDensityRadius:edge===0?[radius,Math.max(radius,max)]:[Math.min(radius,min),radius]};
+    };
+    const radiusRows=([0,1] as const).map(edge=>slider(edge===0?'Min radius':'Max radius',0,100,
+      ()=>100*Math.log(densityRadius()[edge])/Math.log(radiusLimit()),n=>edit(radiusDelta(edge,n)),{
+        format:n=>`${radiusAt(n)} px`,preview:n=>showThemePreview(n===undefined?undefined:radiusDelta(edge,n)),bitmap:true,step:.25,
+      }));
     numberSync.push(()=>{
       contrast.hidden=contrastStrength.hidden=variationMode.hidden=current().distribution!=='pixels';
       correctionSmoothness.hidden=variationMode.hidden||densityMode();
       densitySuppression.hidden=variationMode.hidden||!densityMode();
+      for(const row of radiusRows)row.hidden=densitySuppression.hidden;
       contrastStrength.querySelector('input')!.disabled=!auto.checked||contrastMode()==='off';
       correctionSmoothness.querySelector('input')!.disabled=contrastStrength.querySelector('input')!.disabled||(current().pixelContrastStrength??1)===0;
     });
