@@ -41,7 +41,7 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
 
  assert.equal(shader.uniforms.textFillOpacity.value,.5);
  assert.match(shader.fragmentShader,/fill\*=1.0-textPixelContourStrength/);
- assert.match(shader.fragmentShader,/if\(localContour\)\{\s*halo=0.0;/);
+ assert.doesNotMatch(shader.fragmentShader,/\bhalo=0.0;/);
  assert.match(shader.fragmentShader,/textFillOpacity<1.0\|\|localContour/);
  assert.match(shader.fragmentShader,/localContrast=textPixelContourStrength>0.0&&marked>=.5/);
  assert.match(shader.fragmentShader,/if\(localContour&&outline>0.0\)/);
@@ -59,7 +59,8 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  updateTextureTextPalette(material,{...palette,ink:'color'},true);
  assert.equal(shader.uniforms.textFixedGlow.value,true);
  assert.equal(shader.uniforms.imagePixelFrame,frameUniform);
- assert.match(shader.fragmentShader,/if\(!textFixedGlow\)glow=linearColour\(imagePixelGlow\(pixelHue,textPaletteInk\)\)/);
+ assert.match(shader.fragmentShader,/if\(!textFixedGlow\)\{\s*vec3 glowColour=imagePixelGlow\(pixelHue,textPaletteInk\)/);
+ assert.match(shader.fragmentShader,/if\(localContrast\)glowColour=mix\(glowColour,contourColour,textPixelContourStrength\)/);
  updateTextureTextPalette(material,{...palette,ink:'color'});
  assert.equal(shader.uniforms.textFixedGlow.value,false);
  let draws=0;

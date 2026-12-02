@@ -120,11 +120,14 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
       if(localContrast)contourColour=(imagePixelFill(unpackImagePixelOutline(baseEncoded),textPaletteInk)*baseMark+imagePixelFill(unpackImagePixelOutline(motifEncoded),textPaletteInk)*motifMark)/marked;
       pixelHue=mix(unpackImagePixelContour(baseEncoded,textPaletteInk),unpackImagePixelContour(motifEncoded,textPaletteInk),pixelCoverage);
      }
-     if(!textFixedGlow)glow=linearColour(imagePixelGlow(pixelHue,textPaletteInk));
+     if(!textFixedGlow){
+      vec3 glowColour=imagePixelGlow(pixelHue,textPaletteInk);
+      if(localContrast)glowColour=mix(glowColour,contourColour,textPixelContourStrength);
+      glow=linearColour(glowColour);
+     }
      vec3 visibleInk=imagePixelFill(pixelHue,textPaletteInk);
      if(localContrast&&textPixelContourFullFill){
       visibleInk=mix(visibleInk,contourColour,textPixelContourStrength);
-      halo=0.0;
      }
      ink=linearColour(visibleInk);
     }`:''}
@@ -139,7 +142,6 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
      outline=max(0.0,max(horizontal,vertical)-clean);
      fill=textFillOpacity;
      ${imagePixels?`if(localContour){
-      halo=0.0;
       fill*=1.0-textPixelContourStrength;
       if(textFillOpacity==1.0)outline*=textPixelContourStrength;
      }`:''}

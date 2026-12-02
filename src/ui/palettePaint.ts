@@ -20,6 +20,15 @@ function alphaTransfer(source:string,result:string,slope:number){
  transfer.append(element('feFuncA',{type:'linear',slope}));
  return transfer;
 }
+function mixMaskedColor(original:string,adjusted:string,mask:string,result:string){
+ const rest=`${result}Original`,replacement=`${result}Adjusted`;
+ // The two branches retain glyph coverage and their weights sum to one.
+ return [
+  element('feComposite',{in:original,in2:mask,operator:'out',result:rest}),
+  element('feComposite',{in:adjusted,in2:mask,operator:'in',result:replacement}),
+  element('feComposite',{in:rest,in2:replacement,operator:'arithmetic',k2:1,k3:1,result}),
+ ];
+}
 /** The same filter profile handles ordinary ink, palette indices and live image pixels. */
 function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
  render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false,pending=false){const p=paint.palette!,fullFill=rawPixels&&!pending&&usesImagePixelFullFill(p);
@@ -74,8 +83,10 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     );
     source='contourInk';
    }
+   const contrastMask=contourStrength===1?'contourMask':'weightedContourMask';
    let adjacent='adjacentInk';
    if(contourStrength>0){
+    if(contourStrength<1)filter!.append(alphaTransfer('contourMask',contrastMask,contourStrength));
     if(strength<1){
      const display=element('feComponentTransfer',{in:adjacent,result:'visibleAdjacentInk'});
      const tableValues=imagePixelFillTable(strength);
@@ -96,16 +107,15 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
    const merge=element('feMerge',{});
    if(layers.length){
     // Live image pixels provide the original ink before any Pale fill is applied.
-    const glowSource=!fixedGlow&&rawPixels?rawInk:'glowColor';
+    let glowSource=!fixedGlow&&rawPixels?rawInk:'glowColor';
     if(fixedGlow)filter!.append(element('feFlood',{'flood-color':fixedGlow,result:'fixedGlow'}),element('feComposite',{in:'fixedGlow',in2:'SourceAlpha',operator:'in',result:glowSource}));
     else if(!rawPixels)filter!.append(rgbTransfer(source,glowSource,1/strength,-(1-strength)/strength));
-    if(black){filter!.append(element('feColorMatrix',{in:glowSource,type:'matrix',values:`1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} 0 0`,result:'glowEnergy'}));filter!.append(element('feComposite',{in:'glowEnergy',in2:glowSource,operator:'in',result:'luminousGlow'}));}
-    let haloSource=black?'luminousGlow':glowSource;
-    if(contourStrength>0){
-     // Remove glow at the source so a marked glyph cannot cast a halo into adjacent text.
-     filter!.append(element('feComposite',{in:haloSource,in2:'contourMask',operator:'out',result:'unmaskedGlow'}));
-     haloSource='unmaskedGlow';
+    if(!fixedGlow&&contourStrength>0){
+     filter!.append(...mixMaskedColor(glowSource,adjacent,contrastMask,'contrastGlow'));
+     glowSource='contrastGlow';
     }
+    if(black){filter!.append(element('feColorMatrix',{in:glowSource,type:'matrix',values:`1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} ${1/TEXT_EMISSION_THRESHOLD} 0 0`,result:'glowEnergy'}));filter!.append(element('feComposite',{in:'glowEnergy',in2:glowSource,operator:'in',result:'luminousGlow'}));}
+    const haloSource=black?'luminousGlow':glowSource;
     for(const [i,layer]of layers.entries()){
      filter!.append(element('feGaussianBlur',{in:haloSource,stdDeviation:layer.blur/2,result:`blur${i}`}));
      filter!.append(alphaTransfer(`blur${i}`,`halo${i}`,layer.opacity));
@@ -120,14 +130,7 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     source='pixelFill';
    }
    if(fullFill&&contourStrength>0){
-    const mask=contourStrength===1?'contourMask':'weightedContourMask';
-    if(contourStrength<1)filter!.append(alphaTransfer('contourMask',mask,contourStrength));
-    // Both branches retain glyph coverage. Their weights sum to one.
-    filter!.append(
-     element('feComposite',{in:source,in2:mask,operator:'out',result:'unchangedFill'}),
-     element('feComposite',{in:adjacent,in2:mask,operator:'in',result:'contrastFill'}),
-     element('feComposite',{in:'unchangedFill',in2:'contrastFill',operator:'arithmetic',k2:1,k3:1,result:'filledContrast'}),
-    );
+    filter!.append(...mixMaskedColor(source,adjacent,contrastMask,'filledContrast'));
     source='filledContrast';
    }
    if(outlined){
@@ -176,9 +179,7 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     const result=element('feMerge',{});if(layers.length)result.append(element('feMergeNode',{in:'outerHalo'}));
     if(fill>0){
      if(contourStrength>0){
-      const mask=contourStrength===1?'contourMask':'weightedContourMask';
-      if(contourStrength<1)filter!.append(alphaTransfer('contourMask',mask,contourStrength));
-      filter!.append(element('feComposite',{in:source,in2:mask,operator:'out',result:'unmaskedInterior'}));
+      filter!.append(element('feComposite',{in:source,in2:contrastMask,operator:'out',result:'unmaskedInterior'}));
       source='unmaskedInterior';
      }
      filter!.append(alphaTransfer(source,'interior',fill));
