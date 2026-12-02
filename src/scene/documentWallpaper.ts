@@ -12,7 +12,7 @@ import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;contrast:number;correctionSmoothness:number;densitySuppression:number;densityRadius:readonly [number,number];densityFlatInk?:readonly [number,number,number];whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;sourceKey:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;contrast:number;correctionSmoothness:number;densitySuppression:number;densityRadius:readonly [number,number];densityFlatInk?:readonly [number,number,number];whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,WallpaperConsumer>();
 const listeners=new Set<()=>void>();
@@ -76,10 +76,11 @@ function retainWallpaperFrame(palette:TextPalette){
  const whiteContrast=cropInk
   ?palette.motifCrop?.swatches?.includes('n0')!==false
   :palette.motifOverrides?.n0!==false&&palette.motifOverrides?.['#000000']!==false;
- const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contourV2,coloredContour,contourTuning,contrast,correctionSmoothness,densitySuppression,densityRadius,densityFlatInk,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const sourceKey=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contourV2,coloredContour,contourTuning,contrast,correctionSmoothness,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const key=sourceKey+'|'+JSON.stringify([densitySuppression,densityRadius,densityFlatInk]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,coloredContour,contourTuning,contrast,correctionSmoothness,densitySuppression,densityRadius,densityFlatInk,whiteContrast,motifs,copies,texture:{value:null},uses:0,immediateUses:0};frames.set(key,frame);}
+ else{frame={key,sourceKey,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,coloredContour,contourTuning,contrast,correctionSmoothness,densitySuppression,densityRadius,densityFlatInk,whiteContrast,motifs,copies,texture:{value:null},uses:0,immediateUses:0};frames.set(key,frame);}
  const waitForIdle=palette.pixelWaitForIdle!==false;
  frame.uses++;
  if(!waitForIdle)frame.immediateUses++;
@@ -186,10 +187,11 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  let quad:FullScreenQuad|undefined,material:THREE.ShaderMaterial|undefined;
  let outline:ReturnType<typeof createImagePixelOutline>|undefined;
  let variation:ReturnType<typeof createImagePixelVariation>|undefined;
+ let variationInput:{key:string;revision:number;classifyOnly:boolean}|undefined;
  const available=()=>!closed&&frames.size>0&&!!uniforms.image.value;
  const clear=(keepDisplayed=false)=>{
   outline?.dispose();outline=undefined;
-  variation?.dispose();variation=undefined;
+  variation?.dispose();variation=undefined;variationInput=undefined;
   if(!keepDisplayed)for(const host of consumers.keys())setDocumentFrame(host);
   for(const frame of frames.values()){
    frame.texture.value=null;frame.target?.dispose();frame.target=undefined;
@@ -214,7 +216,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   for(const {ink} of consumers.values()){documents.add(ink.key);if(ink.baseKey)documents.add(ink.baseKey);}
   for(const [key,frame] of frames)if(!documents.has(key)){if(frame.url)retireBitmap(frame.url);frame.url=undefined;}
   if(outline&&![...frames.values()].some(frame=>frame.coloredContour)){outline.dispose();outline=undefined;}
-  if(variation&&![...frames.values()].some(frame=>frame.densitySuppression>0)){variation.dispose();variation=undefined;}
+  if(variation&&![...frames.values()].some(frame=>frame.densitySuppression>0)){variation.dispose();variation=undefined;variationInput=undefined;}
   if(!frames.size)document.documentElement.style.removeProperty('--scene-text-frame-size');
   invalidate();
  };
@@ -436,19 +438,29 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      const previous=renderer.getRenderTarget();
      try{
       const variationPass=frame.densityFlatInk?(variation??=createImagePixelVariation()):undefined;
-      variationPass?.source.setSize(w,h);
       const inkTarget=variationPass?.source??frame.target;
       const classifyOnly=frame.coloredContour&&frame.densitySuppression===1;
-      if(frame.coloredContour&&!classifyOnly){
-       outline??=createImagePixelOutline();
-       outline.source.setSize(w,h);
-       renderer.setRenderTarget(outline.source);quad.render(renderer);
-       outline.render(renderer,inkTarget,frame.strength,
-        frame.centered?bounds.right-bounds.left:1,frame.centered?bounds.bottom-bounds.top:1,tuning);
-      }else{
-       renderer.setRenderTarget(inkTarget);quad.render(renderer);
+      // Density/radius edits only change the final blend. Reuse the existing
+      // input buffers when the source image, paint and capture size agree.
+      const reuseInput=!!variationPass&&variationInput?.key===frame.sourceKey&&variationInput.revision===sourceRevision&&
+       variationInput.classifyOnly===classifyOnly&&inkTarget.width===w&&inkTarget.height===h;
+      if(!reuseInput){
+       if(variationPass){variationInput=undefined;variationPass.source.setSize(w,h);}
+       if(frame.coloredContour&&!classifyOnly){
+        outline??=createImagePixelOutline();
+        outline.source.setSize(w,h);
+        renderer.setRenderTarget(outline.source);quad.render(renderer);
+        outline.render(renderer,inkTarget,frame.strength,
+         frame.centered?bounds.right-bounds.left:1,frame.centered?bounds.bottom-bounds.top:1,tuning);
+       }else{
+        renderer.setRenderTarget(inkTarget);quad.render(renderer);
+       }
       }
-      if(variationPass&&frame.densityFlatInk)variationPass.render(renderer,frame.target,frame.densitySuppression,frame.densityRadius,frame.densityFlatInk,frame.strength,frame.contourV2,classifyOnly);
+      if(variationPass&&frame.densityFlatInk){
+       variationPass.render(renderer,frame.target,frame.densitySuppression,frame.densityRadius,frame.densityFlatInk,frame.strength,frame.contourV2,classifyOnly,reuseInput);
+       // Layered inputs can change with text geometry or carrier content.
+       if(!frame.layered)variationInput={key:frame.sourceKey,revision:sourceRevision,classifyOnly};
+      }
      }finally{renderer.setRenderTarget(previous);}
      frame.revision=sourceRevision;
      frame.carrierMask=carrierMask;

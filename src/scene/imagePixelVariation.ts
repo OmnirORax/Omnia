@@ -7,6 +7,7 @@ import {SCENE_COLOR_SPACE_GLSL} from './pulse.ts';
 export function createImagePixelVariation(){
  const source=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
  let neighborhood:THREE.WebGLRenderTarget|undefined;
+ let neighborhoodReady=false;
  const uniforms={
   textColors:{value:source.texture},meanColors:{value:source.texture},
   densitySuppression:{value:0},densityLevels:{value:new THREE.Vector2()},flatInk:{value:new THREE.Vector3()},
@@ -69,17 +70,21 @@ export function createImagePixelVariation(){
  return {
   source,
   render(renderer:THREE.WebGLRenderer,target:THREE.WebGLRenderTarget,suppression:number,radius:readonly [number,number],
-   flatInk:readonly [number,number,number],strength:number,contour:boolean,classifyOnly:boolean){
+   flatInk:readonly [number,number,number],strength:number,contour:boolean,classifyOnly:boolean,reuseInput=false){
    uniforms.densitySuppression.value=suppression;uniforms.inkStrength.value=strength;
    uniforms.flatInk.value.set(...flatInk);
    uniforms.contour.value=contour;uniforms.classifyOnly.value=classifyOnly;
+   if(!reuseInput)neighborhoodReady=false;
    if(suppression<1){
-    neighborhood??=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
-    neighborhood.setSize(target.width,target.height);
-    uniforms.meanColors.value=neighborhood.texture;
+    if(!neighborhoodReady){
+     neighborhood??=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
+     neighborhood.setSize(target.width,target.height);
+     uniforms.meanColors.value=neighborhood.texture;
+     quad.material=decode;renderer.setRenderTarget(neighborhood);quad.render(renderer);
+     neighborhoodReady=true;
+    }
     const maxLevel=Math.floor(Math.log2(Math.max(target.width,target.height)));
     uniforms.densityLevels.value.set(Math.min(maxLevel,1+Math.log2(radius[0])),Math.min(maxLevel,1+Math.log2(radius[1])));
-    quad.material=decode;renderer.setRenderTarget(neighborhood);quad.render(renderer);
    }
    quad.material=blend;renderer.setRenderTarget(target);quad.render(renderer);
   },

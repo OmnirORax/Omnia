@@ -181,6 +181,44 @@ test('documents and world labels share one static capture; only authored changes
   world?.release();useDocumentWallpaper(host);wallpaper.dispose();image.dispose();globalThis.document=previousDocument;globalThis.Image=previousImage;
  }
 });
+test('density edits reuse the packed source and its mipmaps until an input changes',{timeout:3000},async()=>{
+ const original={document:globalThis.document,Image:globalThis.Image};
+ const host={style:{setProperty(){},removeProperty(){}},toggleAttribute(){}};
+ globalThis.document={documentElement:{style:host.style}};
+ globalThis.Image=class{async decode(){}};
+ const {uniforms}=createWallpaperSampling(),texture=new T.Texture();
+ uniforms.image.value=texture;
+ let target=null,done=()=>{};
+ const draws=[];
+ const wallpaper=createDocumentWallpaper({
+  getRenderTarget:()=>target,setRenderTarget(value){target=value;},
+  render(mesh){const {uniforms,fragmentShader}=mesh.material;
+   draws.push(uniforms.imageInkColoredContour?'map':!uniforms.densitySuppression?'outline':
+    fragmentShader.includes('fill*ink.a')?'decode':'blend');
+  },async readRenderTargetPixelsAsync(){},
+ },uniforms,()=>done());
+ const palette={mode:'text',distribution:'pixels',colors:['#66aaff'],pixelContourV2:true,
+  pixelVariationMode:'density',pixelVariationDensitySuppression:.4,pixelWaitForIdle:false};
+ const capture=async action=>{
+  const ready=new Promise(resolve=>{done=resolve;});draws.length=0;action();await ready;
+  return draws.slice();
+ };
+ const apply=overrides=>capture(()=>useDocumentWallpaper(host,{...palette,...overrides}));
+ try{
+  wallpaper.resize(96,64);
+  const start=await apply({});
+  assert.ok(start.includes('outline'));assert.deepEqual(start.slice(-2),['decode','blend']);
+  assert.deepEqual(await apply({pixelVariationDensitySuppression:.5}),['blend']);
+  assert.deepEqual(await apply({pixelVariationDensityRadius:[3,17]}),['blend']);
+  assert.deepEqual(await capture(wallpaper.refresh),start,'a new scene source rebuilds both buffers');
+  assert.deepEqual(await apply({pixelVariationDensitySuppression:1}),['map','blend']);
+  assert.deepEqual(await apply({}),start,'the flat endpoint supplies different contour inputs');
+  assert.deepEqual(await apply({pixelContourV2:false,pixelContrast:false,pixelBrightness:1.2,pixelVariationDensitySuppression:1}),['map','blend']);
+  assert.deepEqual(await apply({pixelContourV2:false,pixelContrast:false,pixelBrightness:1.2}),['decode','blend'],
+   'a flat render invalidates mips left by an earlier source');
+ }finally{useDocumentWallpaper(host);wallpaper.dispose();texture.dispose();Object.assign(globalThis,original);}
+});
+
 test('document pixel offsets follow motion and scrolling in the layout pass without measuring the text again',()=>{
  const previous={window:globalThis.window,MutationObserver:globalThis.MutationObserver,document:globalThis.document,NodeFilter:globalThis.NodeFilter};
  const styles=()=>({values:new Map(),getPropertyValue(k){return this.values.get(k);},setProperty(k,v){this.values.set(k,v);},removeProperty(k){this.values.delete(k);}});
