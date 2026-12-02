@@ -6,7 +6,7 @@ import {readPaint,writePaint} from '../core/appearance.ts';
 import {motifSwatches} from './motifSwatches.ts';
 import {cropColorSettings,type MotifCandidate} from './colorCombo.ts';
 import {focusTheme,setThemeFocus,setMotifMembership} from './themeControls.ts';
-import {palettePaleAmount,paletteFillOpacity,imagePixelContrastFills,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,PIXEL_BRIGHTNESS_MAX,PIXEL_DENSITY_RADIUS_DEFAULT,PIXEL_DENSITY_SUPPRESSION_DEFAULT,type PaletteSettings} from '../properties/textPalette.ts';
+import {palettePaleAmount,paletteFillOpacity,imagePixelContrastFills,PALETTE_INKS,PALETTE_SCALE,PALETTE_SATURATION_MAX,PALETTE_PROGRESSIONS,PALETTE_DISTRIBUTION_AXES,PIXEL_GLOW_MODES,PIXEL_BRIGHTNESS_MAX,PIXEL_DENSITY_RADIUS_DEFAULT,PIXEL_DENSITY_SUPPRESSION_DEFAULT,type PaletteSettings} from '../properties/textPalette.ts';
 import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import type {Paint} from '../properties/visual.ts';
 import {configureAutoColors,setAutoColorsEnabled,autoColorKey,autoColorImage} from './autoColors.ts';
@@ -201,8 +201,8 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     idle.type='checkbox';idleRow.append('Wait for idle',idle);body.append(idleRow);paletteControls.push(idle);
     idle.onchange=()=>edit({pixelWaitForIdle:idle.checked});
     numberSync.push(()=>{idleRow.hidden=current().distribution!=='pixels';idle.checked=current().pixelWaitForIdle!==false;});
-    const glowMode=selectRow('Document glow',[['svg','SVG'],['mipmap','Mipmap (GPU)']],
-      ()=>current().pixelGlowMode??'svg',id=>edit({pixelGlowMode:id==='mipmap'?'mipmap':undefined}));
+    const glowMode=selectRow('Document glow',PIXEL_GLOW_MODES,
+      ()=>current().pixelGlowMode??'svg',id=>edit({pixelGlowMode:PIXEL_GLOW_MODES.find(([mode])=>mode!=='svg'&&mode===id)?.[0]}));
     numberSync.push(()=>{glowMode.hidden=current().distribution!=='pixels';});
     const contrastMode=()=>{
       const {pixelContourV2,pixelContrast}=current();

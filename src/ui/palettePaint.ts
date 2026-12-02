@@ -2,7 +2,7 @@ import {pixelColoredContourMaskTable,pixelContourEndpointTable,pixelContourOutli
 import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {isFocusPalette,focusPaletteCSS,focusPaletteGeometry,isImageField} from '../properties/focusPalette.ts';
 import {generatedTextPaletteCSS} from '../properties/generatedTextPalette.ts';
-import {textPaletteCSS,paletteInk,paletteFillOpacity,imagePixelContrastFills,imagePixelDensitySuppression,weightedPaletteRGB} from '../properties/textPalette.ts';
+import {textPaletteCSS,paletteInk,paletteFillOpacity,imagePixelContrastFills,imagePixelDensitySuppression,weightedPaletteRGB,type GpuPixelGlowMode} from '../properties/textPalette.ts';
 import {paletteRGB} from '../scene/palette.ts';
 import {textGlowLayers,TEXT_EMISSION_THRESHOLD,hasTextEmission} from '../properties/textGlow.ts';
 import {IMAGE_PIXEL_FILL_SPLIT,imagePixelFillTable} from '../properties/imagePixelContrast.ts';
@@ -254,12 +254,12 @@ function paletteFilter(batch=false){const id=`document-palette-${++sequence}`;le
   }return `url(#${id})`;
  },dispose(){svg?.remove();}};}
 /** Palette tiles and glow filters update only when their owning paint changes. */
-const mipmapPaints=new WeakMap<HTMLElement,ResolvedPaint>();
-export function documentMipmapPaint(frameHost:HTMLElement){return mipmapPaints.get(frameHost);}
-export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=host){const normal=paletteFilter(),ink=paletteFilter(),pixel=paletteFilter(),pending=paletteFilter(),batch=paletteFilter(true),sharp=paletteFilter();let enabled=false,batchPixelGlow=false,mipmapPixelGlow=false;return {
+const gpuGlowPaints=new WeakMap<HTMLElement,ResolvedPaint>();
+export function documentGpuGlowPaint(frameHost:HTMLElement){return gpuGlowPaints.get(frameHost);}
+export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=host){const normal=paletteFilter(),ink=paletteFilter(),pixel=paletteFilter(),pending=paletteFilter(),batch=paletteFilter(true),sharp=paletteFilter();let enabled=false,batchPixelGlow=false;let gpuPixelGlow:GpuPixelGlowMode|undefined;return {
  get enabled(){return enabled;},
  get batchPixelGlow(){return batchPixelGlow;},
- get mipmapPixelGlow(){return mipmapPixelGlow;},
+ get gpuPixelGlow(){return gpuPixelGlow;},
  render(paint:ResolvedPaint){
   const p=paint.palette,patterned=!!p&&p.colors.length>1;
   const pixels=inkEnabled&&p?.distribution==='pixels',debug=(patterned||pixels)&&!!p?.debugPattern;
@@ -267,17 +267,18 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
   const fullFill=fills.blackWhite&&fills.color;
   const outlined=!fullFill&&(paletteFillOpacity(p)<1||p?.pixelContourV2&&(p.pixelContrastStrength??1)>0);
   const emits=pixels&&!debug&&paletteGlowLayers(paint).length>0;
-  mipmapPixelGlow=emits&&!outlined&&p?.pixelGlowMode==='mipmap';
-  batchPixelGlow=emits&&p?.pixelGlowMode!=='mipmap'&&p?.pixelWaitForIdle===false&&fullFill&&canBoundBatchFilter();
-  if(!mipmapPixelGlow)mipmapPaints.delete(frameHost);
+  const mode=p?.pixelGlowMode??'svg';
+  gpuPixelGlow=emits&&!outlined&&mode!=='svg'?mode:undefined;
+  batchPixelGlow=emits&&mode==='svg'&&p?.pixelWaitForIdle===false&&fullFill&&canBoundBatchFilter();
+  if(!gpuPixelGlow)gpuGlowPaints.delete(frameHost);
   let presented=false;
   const presentPixels=pixels?()=>{
    if(presented)return;
    host.style.setProperty('--document-image-filter',debug?'none':pixel.render(paint,false,paletteFillOpacity(p),true));
    host.style.setProperty('--document-image-pending-filter',debug?'none':pending.render(paint,false,1,true,true));
    if(batchPixelGlow)host.style.setProperty('--document-image-batch-filter',batch.render(paint,false,1,true));
-   if(mipmapPixelGlow){
-    mipmapPaints.set(frameHost,paint);
+   if(gpuPixelGlow){
+    gpuGlowPaints.set(frameHost,paint);
     host.style.setProperty('--document-image-sharp-filter',sharp.render({...paint,glow:0},false,paletteFillOpacity(p),true));
    }
    host.toggleAttribute('data-pattern-debug',debug);
@@ -295,4 +296,4 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
    host.style.setProperty('--document-palette-filter',normal.render(paint,false,fill));
    host.style.setProperty('--document-ink-filter',inkEnabled&&!pixels&&patterned&&!isImageField(p)&&p.progression==='ink-serpentine'?ink.render(paint,true,fill):'none');
   }else{host.toggleAttribute('data-focus-theme',false);host.toggleAttribute('data-pattern-debug',false);for(const name of ['--document-palette-gradient','--document-palette-filter','--document-ink-filter'])host.style.removeProperty(name);}return changed;
- },dispose(){mipmapPaints.delete(frameHost);if(inkEnabled)useDocumentWallpaper(frameHost);normal.dispose();ink.dispose();pixel.dispose();pending.dispose();batch.dispose();sharp.dispose();}};}
+ },dispose(){gpuGlowPaints.delete(frameHost);if(inkEnabled)useDocumentWallpaper(frameHost);normal.dispose();ink.dispose();pixel.dispose();pending.dispose();batch.dispose();sharp.dispose();}};}

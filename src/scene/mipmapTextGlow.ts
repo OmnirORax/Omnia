@@ -65,11 +65,13 @@ precision highp sampler2D;
 uniform sampler2D uEmission;
 uniform vec3 uLod;
 uniform vec3 uOpacity;
+uniform bool uCoverageOnly;
 in vec2 vUv;
 out vec4 outColor;
 ${mipmapGlowGLSL}
 void main() {
-  outColor = sampleMipmapGlow(uEmission, vUv, uLod, uOpacity);
+  vec4 halo = sampleMipmapGlow(uEmission, vUv, uLod, uOpacity);
+  outColor = uCoverageOnly ? vec4(halo.a) : halo;
 }
 `;
 
@@ -141,6 +143,7 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
       uEmission: { value: emissionTarget.texture },
       uLod: { value: new THREE.Vector3() },
       uOpacity: { value: new THREE.Vector3() },
+      uCoverageOnly: { value: false },
     },
   });
   const scene = new THREE.Scene();
@@ -173,29 +176,46 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
     }
   }
 
+  function renderHalo(source: THREE.Texture, width: number, height: number, options: MipmapGlowOptions,
+    destination: THREE.WebGLRenderTarget|null) {
+    const { lod, opacity } = mipmapGlowParameters(options, width, height);
+    halo.uniforms.uEmission.value = source;
+    halo.uniforms.uLod.value.set(...lod);
+    halo.uniforms.uOpacity.value.set(...opacity);
+    halo.uniforms.uCoverageOnly.value = destination !== null;
+    draw(halo, destination);
+  }
+
+  function resizeTarget(target: THREE.WebGLRenderTarget, width: number, height: number) {
+    assertAlive();
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
+      throw new RangeError('Invalid mipmap glow target size');
+    }
+    const w = Math.ceil(width), h = Math.ceil(height);
+    if (w > renderer.capabilities.maxTextureSize || h > renderer.capabilities.maxTextureSize) {
+      throw new RangeError('Mipmap glow target exceeds GPU texture limit');
+    }
+    if (w !== target.width || h !== target.height) target.setSize(w, h);
+  }
+
   return {
-    emissionTarget,
     /** Include transparent padding; no reallocations on normal motion. */
     setSize(width: number, height: number) {
-      assertAlive();
-      if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
-        throw new RangeError('Invalid mipmap glow target size');
-      }
-      const w = Math.ceil(width), h = Math.ceil(height);
-      if (w > renderer.capabilities.maxTextureSize || h > renderer.capabilities.maxTextureSize) {
-        throw new RangeError('Mipmap glow target exceeds GPU texture limit');
-      }
-      if (w === emissionTarget.width && h === emissionTarget.height) return;
-      emissionTarget.setSize(w, h);
+      resizeTarget(emissionTarget, width, height);
     },
     renderEmission(material: THREE.RawShaderMaterial) {
       draw(material, emissionTarget);
     },
     renderToScreen(options: MipmapGlowOptions) {
-      const { lod, opacity } = mipmapGlowParameters(options, emissionTarget.width, emissionTarget.height);
-      halo.uniforms.uLod.value.set(...lod);
-      halo.uniforms.uOpacity.value.set(...opacity);
-      draw(halo, null);
+      renderHalo(emissionTarget.texture, emissionTarget.width, emissionTarget.height, options, null);
+    },
+    bakeCoverage(mask: THREE.CanvasTexture, destination: THREE.WebGLRenderTarget, options: MipmapGlowOptions) {
+      const { width, height } = mask.image;
+      resizeTarget(destination, width, height);
+      renderHalo(mask, width, height, options, destination);
+    },
+    renderColor(material: THREE.RawShaderMaterial) {
+      draw(material, null);
     },
     dispose() {
       if (disposed) return;
