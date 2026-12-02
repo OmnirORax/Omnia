@@ -2,7 +2,7 @@ import {pixelColoredContourMaskTable,pixelContourEndpointTable,pixelContourOutli
 import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {isFocusPalette,focusPaletteCSS,focusPaletteGeometry,isImageField} from '../properties/focusPalette.ts';
 import {generatedTextPaletteCSS} from '../properties/generatedTextPalette.ts';
-import {textPaletteCSS,paletteInk,paletteFillOpacity,imagePixelContrastFills} from '../properties/textPalette.ts';
+import {textPaletteCSS,paletteInk,paletteFillOpacity,imagePixelContrastFills,imagePixelDensitySuppression,weightedPaletteRGB} from '../properties/textPalette.ts';
 import {paletteRGB} from '../scene/palette.ts';
 import {textGlowLayers,TEXT_EMISSION_THRESHOLD,hasTextEmission} from '../properties/textGlow.ts';
 import {IMAGE_PIXEL_FILL_SPLIT,imagePixelFillTable} from '../properties/imagePixelContrast.ts';
@@ -34,7 +34,9 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
  render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false,pending=false){const p=paint.palette!,fills=imagePixelContrastFills(rawPixels&&!pending?p:undefined);
   const fullFill=fills.blackWhite&&fills.color,splitStyles=fills.blackWhite!==fills.color;
   if(fullFill)fill=1;
-  const fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=pending||fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),strength=paletteInk(p),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,contourStrength=contourV2&&!pending?p.pixelContrastStrength??1:0,hasContour=contourStrength>0&&!fullFill,hasFilled=contourStrength>0&&(fills.blackWhite||fills.color),contourWidth=hasContour?pixelContourValue('width',p.pixelContourTuning):1,outlined=fill<1||hasContour,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,pending,fills,contourStrength,contourWidth,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
+  const strength=paletteInk(p),suppression=rawPixels&&p.pixelContourV2?imagePixelDensitySuppression(p):0;
+  const flatEncoded=suppression===1?weightedPaletteRGB(p).map(c=>strength===1?c:IMAGE_PIXEL_FILL_SPLIT+(1-IMAGE_PIXEL_FILL_SPLIT)*c):undefined;
+  const fixedGlow=paint.fixedGlow?paint.glowColor:undefined,layers=pending||fixedGlow&&!hasTextEmission(fixedGlow)?[]:textGlowLayers(paint.glow??0,paint.glowSpread),black=!fixedGlow&&(p.distribution==='pixels'||p.colors.some(c=>!hasTextEmission(c))),contourV2=rawPixels&&p.distribution==='pixels'&&!!p.pixelContourV2,contourStrength=contourV2&&!pending?p.pixelContrastStrength??1:0,hasContour=contourStrength>0&&!fullFill,hasFilled=contourStrength>0&&(fills.blackWhite||fills.color),contourWidth=hasContour?pixelContourValue('width',p.pixelContourTuning):1,outlined=fill<1||hasContour,solidOutline=p.colors.length===1&&p.distribution!=='pixels'?paint.color??p.colors[0]:undefined,next=JSON.stringify([layers,strength,black,indexed,indexed?p.colors:undefined,fill,rawPixels,contourV2,pending,fills,contourStrength,contourWidth,suppression,flatEncoded,outlined?solidOutline:undefined,layers.length?fixedGlow:undefined]);if(!layers.length&&!indexed&&!outlined&&(!rawPixels||strength===1)&&!contourV2)return 'none';
   if(next!==key){key=next;if(!svg){svg=element('svg',{width:0,height:0,'aria-hidden':'true'}) as SVGSVGElement;svg.style.position='absolute';svg.style.pointerEvents='none';filter=element('filter',{id,x:'-50%',y:'-200%',width:'200%',height:'500%','color-interpolation-filters':'sRGB'});svg.append(filter);document.body.append(svg);}filter!.replaceChildren();let source='SourceGraphic';
    if(indexed){const colors=p.colors.map(paletteRGB),lookup=element('feComponentTransfer',{in:source,result:'paletteInk'});for(const [k,channel]of ['R','G','B'].entries())lookup.append(element(`feFunc${channel}`,{type:'discrete',tableValues:colors.map(c=>1-strength+c[k]/255*strength).join(' ')}));filter!.append(lookup);
     // Smooth the resolved colors, then restore the original glyph alpha exactly.
@@ -42,17 +44,21 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     filter!.append(element('feGaussianBlur',{in:'paletteInk',stdDeviation:.5,result:'softPaletteInk'}));
     filter!.append(element('feColorMatrix',{in:'softPaletteInk',type:'matrix',values:opaqueRGB,result:'opaquePaletteInk'}));
     filter!.append(element('feComposite',{in:'opaquePaletteInk',in2:'SourceGraphic',operator:'in',result:'smoothPaletteInk'}));source='smoothPaletteInk';}
+   function decodedInk(result:string,tableValues:string){
+    const unpack=element('feComponentTransfer',{in:source,result});
+    if(flatEncoded){
+     for(const [i,channel] of ['R','G','B'].entries())unpack.append(element(`feFunc${channel}`,{type:'linear',slope:0,intercept:flatEncoded[i]}));
+    }else unpack.append(element('feFuncR',{type:'table',tableValues}));
+    return unpack;
+   }
    if(contourV2&&pending){
-    const unpack=element('feComponentTransfer',{in:source,result:'cachedInk'});
-    unpack.append(element('feFuncR',{type:'table',tableValues:pixelContourPendingRedTable}));
-    filter!.append(unpack);source='cachedInk';
+    filter!.append(decodedInk('cachedInk',pixelContourPendingRedTable));source='cachedInk';
    }else if(contourV2){
     const mask=element('feComponentTransfer',{in:'contourMark',result:'contourMask'});
     mask.append(element('feFuncA',{type:'discrete',tableValues:'0 1'}));
     const endpoints=element('feComponentTransfer',{in:'contourEndpointRed',result:'contourEndpointInk'});
     for(const channel of ['R','G','B'])endpoints.append(element(`feFunc${channel}`,{type:'discrete',tableValues:pixelContourEndpointTable(strength)}));
-    const unpack=element('feComponentTransfer',{in:source,result:'contourOrdinaryInk'});
-    unpack.append(element('feFuncR',{type:'table',tableValues:pixelContourRedTable}));
+    const unpack=decodedInk('contourOrdinaryInk',pixelContourRedTable);
     filter!.append(
      element('feColorMatrix',{in:source,type:'matrix',values:'0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0',result:'contourMark'}),
      mask,
@@ -62,18 +68,22 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
     );
     let markedInk='contourEndpointInk';
     if(contourStrength>0){
-     const outline=element('feComponentTransfer',{in:source,result:'adjacentInk'});
-     outline.append(element('feFuncR',{type:'table',tableValues:pixelContourOutlineTable}));
-     filter!.append(outline);
-     if(contourStrength<1||splitStyles){
+     filter!.append(decodedInk('adjacentInk',pixelContourOutlineTable));
+     const mixNeutralInk=suppression<1&&(contourStrength<1||suppression>0);
+     if(mixNeutralInk||splitStyles){
       const colored=element('feComponentTransfer',{in:'contourMark',result:'coloredContourMask'});
       colored.append(element('feFuncA',{type:'discrete',tableValues:pixelColoredContourMaskTable}));
       filter!.append(colored);
      }
-     if(contourStrength<1){
+     if(suppression===1)markedInk='adjacentInk';
+     else if(mixNeutralInk){
+      const neutral=suppression>0?'filteredEndpointInk':'contourEndpointInk';
+      if(suppression>0)filter!.append(element('feComposite',{
+       in:'contourEndpointInk',in2:'adjacentInk',operator:'arithmetic',k2:1-suppression,k3:suppression,result:neutral,
+      }));
       filter!.append(
        element('feComposite',{in:'adjacentInk',in2:'coloredContourMask',operator:'in',result:'coloredContourInk'}),
-       element('feComposite',{in:'contourEndpointInk',in2:'coloredContourMask',operator:'out',result:'neutralContourInk'}),
+       element('feComposite',{in:neutral,in2:'coloredContourMask',operator:'out',result:'neutralContourInk'}),
        element('feComposite',{in:'coloredContourInk',in2:'neutralContourInk',operator:'arithmetic',k2:1,k3:1,result:'mixedContourInk'}),
       );
       markedInk='mixedContourInk';

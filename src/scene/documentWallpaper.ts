@@ -1,6 +1,6 @@
 import {createImagePixelOutline} from './imagePixelOutline.ts';
 import {createImagePixelVariation} from './imagePixelVariation.ts';
-import {paletteInk,PIXEL_DENSITY_RADIUS_DEFAULT,PIXEL_DENSITY_SUPPRESSION_DEFAULT,weightedPaletteRGB,type TextPalette} from '../properties/textPalette.ts';
+import {paletteInk,imagePixelDensitySuppression,PIXEL_DENSITY_RADIUS_DEFAULT,weightedPaletteRGB,type TextPalette} from '../properties/textPalette.ts';
 import {type MotifCopyMode,type MotifExtent,type MotifMask,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 import {acquireImagePixelInk,imagePixelInkGLSL,type ImagePixelInk} from '../properties/imagePixelInk.ts';
 import * as THREE from 'three';
@@ -12,7 +12,7 @@ import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;contrast:number;correctionSmoothness:number;densitySuppression:number;densityRadius:readonly [number,number];densityFlatInk?:readonly [number,number,number];densityContourStrength:number;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={key:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;contrast:number;correctionSmoothness:number;densitySuppression:number;densityRadius:readonly [number,number];densityFlatInk?:readonly [number,number,number];whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void};
 const frames=new Map<string,Frame>(),consumers=new Map<HTMLElement,WallpaperConsumer>();
 const listeners=new Set<()=>void>();
@@ -59,8 +59,8 @@ function retainWallpaperFrame(palette:TextPalette){
  const debug=!!palette.debugPattern,strength=debug?1:paletteInk(palette);
  const contourV2=!debug&&!!palette.pixelContourV2;
  const densityMode=palette.pixelVariationMode==='density';
- const densitySuppression=!debug&&densityMode?palette.pixelVariationDensitySuppression??PIXEL_DENSITY_SUPPRESSION_DEFAULT:0;
- const coloredContour=contourV2&&densitySuppression<1&&(palette.pixelContrastStrength??1)>0;
+ const densitySuppression=imagePixelDensitySuppression(palette);
+ const coloredContour=contourV2&&(palette.pixelContrastStrength??1)>0;
  const contourTuning=coloredContour?{
   triggerRatio:pixelContourValue('triggerRatio',palette.pixelContourTuning),
   hueTolerance:pixelContourValue('hueTolerance',palette.pixelContourTuning),
@@ -72,15 +72,14 @@ function retainWallpaperFrame(palette:TextPalette){
  const densityRadius=(densitySuppression>0&&densitySuppression<1?palette.pixelVariationDensityRadius:undefined)??PIXEL_DENSITY_RADIUS_DEFAULT;
  // Foreground and base share the main palette at the flat endpoint.
  const densityFlatInk=densitySuppression>0?weightedPaletteRGB(palette):undefined;
- const densityContourStrength=densitySuppression>0&&coloredContour?palette.pixelContrastStrength??1:0;
  const correctionSmoothness=!debug&&!densityMode&&(contrast>0||coloredContour)?palette.pixelCorrectionSmoothness??0:0;
  const whiteContrast=cropInk
   ?palette.motifCrop?.swatches?.includes('n0')!==false
   :palette.motifOverrides?.n0!==false&&palette.motifOverrides?.['#000000']!==false;
- const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contourV2,coloredContour,contourTuning,contrast,correctionSmoothness,densitySuppression,densityRadius,densityFlatInk,densityContourStrength,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const key=JSON.stringify([ink.key,scale,inverse,centered,layered,strength,debug,contourV2,coloredContour,contourTuning,contrast,correctionSmoothness,densitySuppression,densityRadius,densityFlatInk,whiteContrast,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  let frame=frames.get(key);
  if(frame)ink.release();
- else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,coloredContour,contourTuning,contrast,correctionSmoothness,densitySuppression,densityRadius,densityFlatInk,densityContourStrength,whiteContrast,motifs,copies,texture:{value:null},uses:0,immediateUses:0};frames.set(key,frame);}
+ else{frame={key,scale,inverse,centered,layered,extent,pitch,fit,ink,strength,debug,contourV2,coloredContour,contourTuning,contrast,correctionSmoothness,densitySuppression,densityRadius,densityFlatInk,whiteContrast,motifs,copies,texture:{value:null},uses:0,immediateUses:0};frames.set(key,frame);}
  const waitForIdle=palette.pixelWaitForIdle!==false;
  frame.uses++;
  if(!waitForIdle)frame.immediateUses++;
@@ -439,7 +438,8 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
       const variationPass=frame.densityFlatInk?(variation??=createImagePixelVariation()):undefined;
       variationPass?.source.setSize(w,h);
       const inkTarget=variationPass?.source??frame.target;
-      if(frame.coloredContour){
+      const classifyOnly=frame.coloredContour&&frame.densitySuppression===1;
+      if(frame.coloredContour&&!classifyOnly){
        outline??=createImagePixelOutline();
        outline.source.setSize(w,h);
        renderer.setRenderTarget(outline.source);quad.render(renderer);
@@ -448,7 +448,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
       }else{
        renderer.setRenderTarget(inkTarget);quad.render(renderer);
       }
-      if(variationPass&&frame.densityFlatInk)variationPass.render(renderer,frame.target,frame.densitySuppression,frame.densityRadius,frame.densityFlatInk,frame.strength,frame.contourV2,frame.densityContourStrength);
+      if(variationPass&&frame.densityFlatInk)variationPass.render(renderer,frame.target,frame.densitySuppression,frame.densityRadius,frame.densityFlatInk,frame.strength,frame.contourV2,classifyOnly);
      }finally{renderer.setRenderTarget(previous);}
      frame.revision=sourceRevision;
      frame.carrierMask=carrierMask;

@@ -64,6 +64,10 @@ export function imagePixelContrastFills(p?:PaletteSettings){
  const enabled=p?.distribution==='pixels'&&!!p.pixelContourV2;
  return {blackWhite:enabled&&p.pixelContourFullFill===true,color:enabled&&p.pixelContourColorFullFill!==false};
 }
+export function imagePixelDensitySuppression(p?:PaletteSettings){
+ return p?.distribution==='pixels'&&!p.debugPattern&&p.pixelVariationMode==='density'
+  ?p.pixelVariationDensitySuppression??PIXEL_DENSITY_SUPPRESSION_DEFAULT:0;
+}
 export const paletteFillOpacity=(p?:PaletteSettings)=>p?.fillOpacity??1;
 export const paletteSpread=(p:PaletteSettings)=>p.spread==='dense'?4:p.spread==='repeat'?2:1;
 export const paletteLayout=(p:PaletteSettings)=>PALETTE_LAYOUTS.findIndex(([id])=>id===(p.layout??'horizontal'));

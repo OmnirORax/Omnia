@@ -66,7 +66,7 @@ export function createImagePixelOutline(){
     ivec2 point=ivec2(gl_FragCoord.xy);
     vec4 colour=texelFetch(ink,point,0);
     if(colour.a>0.0){
-     bool colored=colour.a<.9;
+     bool colored=imagePixelHasColoredContour(colour);
      bool outlined=colored||needsImagePixelContour(colour.rgb);
      bool white=colour.r>.5;
      vec3 outline=vec3(0.0);

@@ -144,6 +144,20 @@ test('indexed glyph pixels resolve through a tiny palette lookup with glow deriv
    assert.ok(mixed.at(-1).children.some(node=>node.attrs.in==='filledInterior'));
    assert.equal(byResult('contrastGlowAdjusted').attrs.in2,'weightedContourMask','both styles keep their glow');
   }
+  const densityPalette={...pixelPalette,pixelContourV2:true,pixelVariationMode:'density',fillOpacity:1};
+  sink.render({palette:{...densityPalette,pixelVariationDensitySuppression:.4}});
+  const filtered=frameFilter().children;
+  assert.equal(filtered.find(node=>node.attrs.result==='contourEdges').attrs.in,'contourGlyphs');
+  assert.equal(filtered.find(node=>node.attrs.result==='neutralContourInk').attrs.in,'filteredEndpointInk');
+  assert.equal(filtered.find(node=>node.attrs.result==='filteredEndpointInk').attrs.k3,'0.4');
+  sink.render({palette:{...densityPalette,pixelVariationDensitySuppression:1}});
+  const flat=frameFilter().children;
+  assert.equal(flat.find(node=>node.attrs.result==='markedContourInk').attrs.in,'adjacentInk');
+  assert.equal(flat.find(node=>node.attrs.result==='outlineMask').attrs.in,'contourEdges');
+  const flatEncoding=name=>flat.find(node=>node.attrs.result===name).children.map(child=>child.attrs.intercept);
+  assert.deepEqual(flatEncoding('contourOrdinaryInk'),['1','0.125','0.125']);
+  assert.deepEqual(flatEncoding('adjacentInk'),flatEncoding('contourOrdinaryInk'));
+
   sink.render({palette:{...pixelPalette,pixelContourV2:true},glow:1,glowColor:'#00ffaa',fixedGlow:true});
   const fixed=frameFilter().children;
   assert.equal(fixed.find(node=>node.attrs.result==='blur0').attrs.in,'glowColor');

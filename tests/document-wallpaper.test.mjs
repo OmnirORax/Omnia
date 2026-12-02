@@ -13,7 +13,7 @@ test('documents and world labels share one static capture; only authored changes
  const style=new Map(),attributes=new Set(),host={toggleAttribute(name,on){if(on)attributes.add(name);else attributes.delete(name);},style:{
   setProperty(name,value){style.set(name,value);if(name==='--document-image-frame')publish();},removeProperty(name){style.delete(name);},
  }};
- let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,footprint,density,densityLevels,flatInk,meshShader,paints=0,publish,rendered;
+ let target=null,captures=0,draws=0,captured,ink,strength,whiteContrast,contrastEnabled,contourEnabled,coloredContour,thresholds,adjustment,footprint,density,densityLevels,flatInk,classifyOnly,meshShader,paints=0,publish,rendered;
  const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b']};
  const published=()=>new Promise(resolve=>{publish=resolve;});
  globalThis.document={documentElement:{style:{setProperty(name,value){style.set(name,value);},removeProperty(name){style.delete(name);}}}};
@@ -28,6 +28,7 @@ test('documents and world labels share one static capture; only authored changes
     density=variation.value;
     densityLevels=mesh.material.uniforms.densityLevels.value.toArray();
     flatInk=mesh.material.uniforms.flatInk.value.toArray();
+    classifyOnly=mesh.material.uniforms.classifyOnly.value;
     return;
    }
    if(mesh.material.uniforms.previousSeeds){
@@ -159,10 +160,12 @@ test('documents and world labels share one static capture; only authored changes
   assert.equal(draws,beforeDensity.draws+3);
   assert.equal(captures,beforeDensity.captures+1,'the intermediate passes share one document readback');
 
-  const flat=published();useDocumentWallpaper(host,{...variation,pixelVariationDensitySuppression:1});await flat;
+  const flat=published();useDocumentWallpaper(host,{...variation,pixelContourV2:true,pixelVariationDensitySuppression:1});await flat;
   assert.equal(density,1);
+  assert.equal(classifyOnly,true);
+  assert.equal(coloredContour,true);
   assert.deepEqual(flatInk,[18/255,52/255,123/255]);
-  assert.equal(draws,beforeDensity.draws+5,'the flat endpoint skips neighborhood decoding');
+  assert.equal(draws,beforeDensity.draws+5,'the flat endpoint keeps contour classes without resolving neighbors');
 
   const smooth=published();useDocumentWallpaper(host,{...variation,pixelVariationMode:'smooth'});await smooth;
   assert.deepEqual(footprint,[Math.sqrt(2160)/3840,Math.sqrt(2160)/2160]);

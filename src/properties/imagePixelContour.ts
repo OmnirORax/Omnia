@@ -28,6 +28,9 @@ export function validPixelContourTuning(value:unknown){
 }
 
 export const imagePixelContourGLSL=`
+ bool imagePixelHasColoredContour(vec4 sampleInk){
+  return sampleInk.a<.9;
+ }
  // Keep the existing endpoint treatment, including 8-bit rounding.
  bool needsImagePixelContour(vec3 ink){
   float low=min(ink.r,min(ink.g,ink.b));
@@ -90,6 +93,9 @@ export const pixelContourUnpackGLSL=`
  float imagePixelColoredContourMask(float red){
   return step(${coloredSplit},red)*(1.0-step(${whiteSplit},red));
  }
+ bool imagePixelHasWhiteContour(float red){
+  return red>=${whiteSplit};
+ }
  vec3 unpackImagePixelOutline(vec3 colour){
   float offset=colour.r<${coloredSplit}?${blackOffset}:colour.r<${whiteSplit}?${coloredOffset}:${whiteOffset};
   float scale=colour.r>=${coloredSplit}&&colour.r<${whiteSplit}?${coloredScale}:${endpointScale};
@@ -99,5 +105,11 @@ export const pixelContourUnpackGLSL=`
   if(imagePixelContourMask(colour.r)<.5)return vec3(min(1.0,colour.r/${inkScale}),colour.gb);
   if(imagePixelColoredContourMask(colour.r)>.5)return unpackImagePixelOutline(colour);
   return vec3(colour.r>=${whiteSplit}?1.0:strength==1.0?0.0:${IMAGE_PIXEL_FILL_SPLIT});
+ }
+ vec3 unpackFilteredImagePixelContour(vec3 colour,float strength,float suppression){
+  vec3 fill=unpackImagePixelContour(colour,strength);
+  if(suppression>0.0&&imagePixelContourMask(colour.r)>.5&&imagePixelColoredContourMask(colour.r)<.5)
+   fill=mix(fill,unpackImagePixelOutline(colour),suppression);
+  return fill;
  }
 `;

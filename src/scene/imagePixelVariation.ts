@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {decodeImagePixelFillGLSL,imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
-import {pixelContourPackGLSL,pixelContourUnpackGLSL} from '../properties/imagePixelContour.ts';
+import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourUnpackGLSL} from '../properties/imagePixelContour.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './pulse.ts';
 
 export function createImagePixelVariation(){
@@ -10,20 +10,20 @@ export function createImagePixelVariation(){
  const uniforms={
   textColors:{value:source.texture},meanColors:{value:source.texture},
   densitySuppression:{value:0},densityLevels:{value:new THREE.Vector2()},flatInk:{value:new THREE.Vector3()},
-  inkStrength:{value:1},contour:{value:false},contourStrength:{value:0},
+  inkStrength:{value:1},contour:{value:false},classifyOnly:{value:false},
  };
  const vertexShader='void main(){gl_Position=vec4(position.xy,1.0,1.0);}';
  const decode=new THREE.ShaderMaterial({
   uniforms,depthTest:false,depthWrite:false,toneMapped:false,vertexShader,
   fragmentShader:`${decodeImagePixelFillGLSL}${pixelContourUnpackGLSL}
    uniform sampler2D textColors;
-   uniform float inkStrength,contourStrength;
+   uniform float inkStrength;
    uniform bool contour;
    void main(){
     vec4 ink=texelFetch(textColors,ivec2(gl_FragCoord.xy),0);
-    vec3 fill=imagePixelFill(contour?unpackImagePixelContour(ink.rgb,inkStrength):ink.rgb,inkStrength);
-    if(contour&&imagePixelContourMask(ink.r)>.5)
-     fill=mix(fill,imagePixelFill(unpackImagePixelOutline(ink.rgb),inkStrength),contourStrength);
+    vec3 encoded=ink.rgb;
+    if(contour)encoded=imagePixelContourMask(ink.r)>.5?unpackImagePixelOutline(encoded):unpackImagePixelContour(encoded,inkStrength);
+    vec3 fill=imagePixelFill(encoded,inkStrength);
     // Mipmap averages divide by occupied area so transparent motif edges
     // neither darken the fill nor contribute another color.
     gl_FragColor=vec4(fill*ink.a,ink.a);
@@ -31,12 +31,12 @@ export function createImagePixelVariation(){
  });
  const blend=new THREE.ShaderMaterial({
   uniforms,depthTest:false,depthWrite:false,toneMapped:false,vertexShader,
-  fragmentShader:`${SCENE_COLOR_SPACE_GLSL}${imagePixelContrastGLSL}${pixelContourPackGLSL}
+  fragmentShader:`${SCENE_COLOR_SPACE_GLSL}${imagePixelContrastGLSL}${imagePixelContourGLSL}${pixelContourPackGLSL}${pixelContourUnpackGLSL}
    uniform sampler2D textColors,meanColors;
    uniform float densitySuppression,inkStrength;
    uniform vec2 densityLevels;
    uniform vec3 flatInk;
-   uniform bool contour;
+   uniform bool contour,classifyOnly;
    void main(){
     ivec2 point=ivec2(gl_FragCoord.xy);
     vec4 original=texelFetch(textColors,point,0);
@@ -54,18 +54,25 @@ export function createImagePixelVariation(){
      fill=fill*flatWeight+average*(densitySuppression-flatWeight)+local.rgb/local.a*(1.0-densitySuppression);
     }
     vec3 ink=encodeVisibleImagePixelFill(fill,inkStrength);
-    if(contour)ink=packImagePixelContour(ink,vec3(0.0),false,false,false);
-    gl_FragColor=vec4(ink,original.a);
+    if(contour){
+     // Keep the contour class separate from the filtered color. At the flat
+     // endpoint the prepass supplies the class directly, without a seed search.
+     bool colored=classifyOnly?imagePixelHasColoredContour(original):imagePixelColoredContourMask(original.r)>.5;
+     bool marked=classifyOnly?colored||needsImagePixelContour(original.rgb):imagePixelContourMask(original.r)>.5;
+     bool white=classifyOnly?original.r>.5:imagePixelHasWhiteContour(original.r);
+     ink=packImagePixelContour(ink,ink,marked,white,colored);
+    }
+    gl_FragColor=vec4(ink,classifyOnly?1.0:original.a);
    }`,
  });
  const quad=new FullScreenQuad(blend);
  return {
   source,
   render(renderer:THREE.WebGLRenderer,target:THREE.WebGLRenderTarget,suppression:number,radius:readonly [number,number],
-   flatInk:readonly [number,number,number],strength:number,contour:boolean,contourStrength:number){
+   flatInk:readonly [number,number,number],strength:number,contour:boolean,classifyOnly:boolean){
    uniforms.densitySuppression.value=suppression;uniforms.inkStrength.value=strength;
    uniforms.flatInk.value.set(...flatInk);
-   uniforms.contour.value=contour;uniforms.contourStrength.value=contourStrength;
+   uniforms.contour.value=contour;uniforms.classifyOnly.value=classifyOnly;
    if(suppression<1){
     neighborhood??=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
     neighborhood.setSize(target.width,target.height);
