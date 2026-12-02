@@ -1,4 +1,4 @@
-import {pixelContourPackGLSL} from '../properties/imagePixelContour.ts';
+import {imagePixelContourGLSL,pixelContourPackGLSL} from '../properties/imagePixelContour.ts';
 import {paletteInk,type TextPalette} from '../properties/textPalette.ts';
 import {type MotifCopyMode,type MotifExtent,type MotifMask,type MotifPoint,type MotifTuning,type PixelMotifs} from '../properties/pixelMotifs.ts';
 import {acquireImagePixelInk,imagePixelInkGLSL,type ImagePixelInk} from '../properties/imagePixelInk.ts';
@@ -207,7 +207,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      uniforms:{...uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},imagePixelInk,imagePixelSaturation,imagePixelAbsoluteSaturation,imagePixelBrightness,imagePixelScale,imagePixelInverse,imagePixelCentered,imagePixelLayered,imageTextBounds,imageInkStrength,imageInkDebug,imageInkWhiteContrast,imageInkContrast,imageInkContourV2,motifCount,motifSize,motifGridSize,motifPatches,motifRegion,hasMotifRegion,motifRepeat,motifPitch},
      depthTest:false,depthWrite:false,toneMapped:false,
      vertexShader:'varying vec2 screenUV; void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
-     fragmentShader:`${wallpaperSampleGLSL}${imagePixelInkGLSL}${imagePixelContrastGLSL}${pixelContourPackGLSL}
+     fragmentShader:`${wallpaperSampleGLSL}${imagePixelInkGLSL}${imagePixelContrastGLSL}${imagePixelContourGLSL}${pixelContourPackGLSL}
       uniform float imagePixelScale; uniform float imagePixelInverse;
       uniform bool imagePixelCentered, imagePixelLayered;
       uniform vec4 imageTextBounds;
@@ -284,11 +284,11 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
         if(mappedInPlace)background=sampled;
        }
        if(!imageInkDebug&&ink.a>0.0){
-        if(!mappedInPlace&&(imageInkContrast>0.0||imageInkContourV2)){
+        if(!mappedInPlace&&imageInkContrast>0.0){
          vec2 backdropUV=imagePixelCentered?mix(imageTextBounds.xy,imageTextBounds.zw,screenUV):screenUV;
          background=displayColour(sampleWallpaper(backdropUV));
         }
-        bool outlined=imageInkContourV2&&needsImagePixelContour(ink.rgb,imageInkStrength,background);
+        bool outlined=imageInkContourV2&&needsImagePixelContour(ink.rgb);
         ink.rgb=encodeImagePixelFill(ink.rgb,imageInkStrength,background,imageInkWhiteContrast,imageInkContrast);
         if(imageInkContourV2)ink.rgb=packImagePixelContour(ink.rgb,outlined);
        }

@@ -209,7 +209,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       });
     numberSync.push(()=>{
       contrast.hidden=contrastStrength.hidden=current().distribution!=='pixels';
-      contrastStrength.querySelector('input')!.disabled=!auto.checked||contrastMode()==='off';
+      contrastStrength.querySelector('input')!.disabled=!auto.checked||contrastMode()!=='v1';
     });
     numeric('Text fill %',()=>Math.round(paletteFillOpacity(current())*100),0,()=>100,n=>({fillOpacity:n/100}));
     const inverse=(label:string,key:'inverseDistribution'|'inverseOccupation',row?:HTMLElement)=>{const input=button('Inverse',()=>edit({[key]:!current()[key]}),row);input.className='theme-inverse';input.setAttribute('aria-label',`Inverse ${label}`);paletteControls.push(input);numberSync.push(()=>input.setAttribute('aria-pressed',String(!!current()[key])));};

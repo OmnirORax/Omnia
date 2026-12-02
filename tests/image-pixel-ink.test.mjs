@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acquireImagePixelInk,imagePixelInkGLSL} from '../src/properties/imagePixelInk.ts';
-import {imagePixelContrastGLSL,decodeImagePixelFillGLSL,imagePixelFillTable} from '../src/properties/imagePixelContrast.ts';
-import {imagePixelContourGLSL} from '../src/properties/imagePixelContour.ts';
+import {imagePixelContrastGLSL,decodeImagePixelFillGLSL,imagePixelFillTable,IMAGE_PIXEL_FILL_SPLIT} from '../src/properties/imagePixelContrast.ts';
+import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourUnpackGLSL,pixelContourInvertTable} from '../src/properties/imagePixelContour.ts';
 import {paletteColorTraits,colorHue} from '../src/scene/palette.ts';
 
 // Evaluate the shader's scalar transfer expressions against its real lookup texture.
@@ -296,41 +296,34 @@ test('bright low-contrast accents recover contrast when Pale shifts the RGB chan
   const saturation=(rgb)=>1-Math.min(...rgb)/Math.max(...rgb);
   assert.ok(saturation(result)<=saturation(fill),'the letter fill cannot become more saturated');
  }
- const detectBody=shader.match(/bool needsImagePixelContour\([^)]*\)\{([^}]*)\}/)[1]
-  .replace(/(?:const )?(?:float|vec3) /g,'let ')
-  .replace('(1.0-strength)+strength*ink','ink.map(c=>1-strength+strength*c)')
-  .replace('dot(linearColour(fill),weights)','luminance(fill)')
-  .replace('dot(linearColour(background),weights)','luminance(background)');
- const detect=Function('ink','strength','background','vec3','imagePixelContrastRatio','luminance',
-  'imageWhiteWeight','imageHighlightWeight','imagePixelHueContrast',detectBody);
- const marked=(ink,backdrop)=>detect(ink,.49,backdrop,(...v)=>v,contrast,luminance,
-  rgb=>smoothstep(.80,.84,Math.min(...rgb))*(1-smoothstep(.15,.26,Math.max(...rgb)-Math.min(...rgb))),
-  ([r,g,b])=>highlightWeight({r,g,b},Math.min,Math.max,smoothstep),
-  (a,b)=>{
-   const x=hue(a),y=hue(b);
-   const gap=Math.max(...x.channels.map((channel,i)=>Math.abs(channel-y.channels[i])));
-   return hueGate(gap,x.chroma,y.chroma,Math.min,smoothstep);
-  });
- assert.equal(marked([1,.95,.9],[1,.98,.95]),true,'marks the bright white region without relying on V1 darkening');
- assert.equal(marked([.05,.82,1],cyan),true,'marks near-matching cyan');
- assert.equal(marked([.05,.82,1],orange),false,'leaves readily distinguishable hue alone');
-
 });
 
-test('the contour gains saturation even for bright cyan, while preserving hue',()=>{
- const offsetExpression=imagePixelContourGLSL.match(/float offset=([^;]+);/)[1];
- const contourOffset=Function('low','mean','min',`return ${offsetExpression};`);
- const contour=rgb=>{
-  const low=Math.min(...rgb),mean=rgb.reduce((sum,c)=>sum+c,0)/3;
-  return rgb.map(c=>c-contourOffset(low,mean,Math.min));
- };
- const saturation=rgb=>1-Math.min(...rgb)/Math.max(...rgb);
- for(const ink of [[.45,.95,1],[1,.85,.55],[.94,.97,.99]]){
-  const edge=contour(ink);
-  assert.ok(saturation(edge)>saturation(ink));
-  assert.ok(Math.abs(colorHue(edge)-colorHue(ink))<1e-6);
-  assert.ok(edge.every(c=>c>=0&&c<=1));
+test('V2 inverts only black and white ink before Pale, regardless of backdrop',()=>{
+ const body=imagePixelContourGLSL.match(/bool needsImagePixelContour\([^)]*\)\{([^}]*)\}/)[1].replaceAll('float ','const ');
+ const marks=Function('ink','min','max',body);
+ const marked=rgb=>marks({r:rgb[0],g:rgb[1],b:rgb[2]},Math.min,Math.max);
+ const pack=Function('colour','outlined',pixelContourPackGLSL.match(/vec3 packImagePixelContour\([^)]*\)\{([^}]*)\}/)[1]);
+ const blackOutline=Function('encodedRed','step',pixelContourUnpackGLSL.match(/float blackImagePixelContour\([^)]*\)\{([^}]*)\}/)[1]);
+ const svgTable=pixelContourInvertTable.split(' ').map(Number);
+ const paletteInk=acquireImagePixelInk({mode:'text',distribution:'pixels',ink:'pale',
+  colors:['#000000','#ffffff','#00b9ff']});
+ try{
+  assert.deepEqual(shade(paletteInk,[.03,.03,.03]),[0,0,0]);
+  assert.deepEqual(shade(paletteInk,[.96,.97,.99]),[1,1,1]);
+  assert.equal(marked(shade(paletteInk,[.05,.82,1])),false);
+ }finally{paletteInk.release();}
+ for(const [ink,expectedOutline] of [[[0,0,0],1],[[1,1,1],0],[[1,1,254/255],0]]){
+  assert.equal(marked(ink),true);
+  for(const strength of [1,.49,.01]){
+   const encodedRed=strength===1?ink[0]:IMAGE_PIXEL_FILL_SPLIT+(1-IMAGE_PIXEL_FILL_SPLIT)*ink[0];
+   const packed=pack({r:encodedRed},true).r;
+   assert.ok(packed>=.5,'packed ink activates the hollow glyph');
+   assert.equal(svgTable[Math.min(svgTable.length-1,Math.floor(packed*svgTable.length))],expectedOutline);
+   assert.equal(1-blackOutline(packed,(edge,x)=>Number(x>=edge)),expectedOutline);
+  }
  }
- assert.deepEqual(contour([1,1,1]),[1,1,1]);
- assert.deepEqual(contour([0,.8,1]),[0,.8,1]);
+ for(const ink of [[.5,.5,.5],[.98,.98,.98],[.01,.01,.01],[.05,.82,1],[1,.95,.9],[.005,.003,.001]]){
+  assert.equal(marked(ink),false);
+  assert.ok(pack({r:1},false).r<.5,'other ink never activates the hollow glyph');
+ }
 });
