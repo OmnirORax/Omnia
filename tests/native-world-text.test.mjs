@@ -46,9 +46,11 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  assert.doesNotMatch(shader.fragmentShader,/\bhalo=0.0;/);
  assert.match(shader.fragmentShader,/textFillOpacity<1.0\|\|localContour/);
  assert.match(shader.fragmentShader,/localContrast=textPixelContourStrength>0.0&&marked>=.5/);
- const contourAlpha=shader.fragmentShader.match(/innerContour=(max\([^;]+);/)[1];
- const contourCoverage=new Function('clean','left','right','below','above','textPixelContourStrength',
-  'min','max',`return ${contourAlpha}`);
+ const innerEdge=shader.fragmentShader.match(/float imagePixelInnerEdge\([^)]*\)\{\s*return ([^;]+);/)[1];
+ const contourCore=shader.fragmentShader.match(/float core=([^;]+);/)[1];
+ const contourAlpha=shader.fragmentShader.match(/innerContour=(imagePixelInnerEdge\([^;]+);/)[1];
+ const contourCoverage=new Function('clean','left','right','below','above','textPixelContourStrength','min','max',
+  `const imagePixelInnerEdge=(coverage,core)=>${innerEdge}; const core=${contourCore}; return ${contourAlpha}`);
  const alpha=(clean,neighbors,strength=1)=>contourCoverage(clean,...neighbors,strength,Math.min,Math.max);
  assert.equal(alpha(0,[1,1,1,1]),0,'the contour cannot appear outside the glyph');
  assert.equal(alpha(.25,[0,1,.25,.25]),.25,'the original antialiased edge is retained');

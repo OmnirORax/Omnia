@@ -2,11 +2,11 @@ import type {EditorView} from '@codemirror/view';
 import {textSlices} from './textSlices.ts';
 import {observeDocumentViewport} from './documentViewport.ts';
 
-type PixelLayout={
+export type PixelLayout={
  point:{left:number;top:number};
  cuts:number[];
  wrapped:boolean;
- runs:{element:HTMLElement;x:number;y:number}[];
+ runs:{element:HTMLElement;x:number;y:number;width:number;height:number}[];
 };
 
 export function createDocumentPixelPainter(){
@@ -28,14 +28,15 @@ export function createDocumentPixelPainter(){
   element.style.removeProperty('--image-pixel-y');
  };
  return {
-  watch(view:EditorView,deferScroll=()=>false){
+  watch(view:EditorView,deferScroll=()=>false,onMotion?:()=>void,gpuOnly=false){
    if(activeView===view)return;
    stopPosition?.();
    activeView=view;
    // The live path only updates the common screen origin.
-   const refresh=()=>view.requestMeasure({
-    key:origin,read:origin,write:(point,view)=>{if(activeView===view)updateOrigin(view,point);},
-   });
+   const refresh=()=>{
+    if(!gpuOnly)view.requestMeasure({key:origin,read:origin,write:(point,view)=>{if(activeView===view)updateOrigin(view,point);}});
+    onMotion?.();
+   };
    stopPosition=observeDocumentViewport(view,refresh,()=>{if(!deferScroll())refresh();});
   },
   read(view:EditorView,splitWrapped=true):PixelLayout{
@@ -50,7 +51,7 @@ export function createDocumentPixelPainter(){
      continue;
     }
     const rect=rects[0];
-    if(rect)runs.push({element,x:point.left-rect.left,y:point.top-rect.top});
+    if(rect)runs.push({element,x:point.left-rect.left,y:point.top-rect.top,width:rect.width,height:rect.height});
    }
    return {point,cuts,runs,wrapped};
   },

@@ -1,7 +1,8 @@
+import {validImageV2Settings} from '../scene/imageV2Settings.ts';
 import {validTextPalette,validPaletteSettings,migratePaletteSettings,retirePaletteRework,type TextPalette} from './textPalette.ts';
 import {RETIRED_TEXT_CHANNELS,retireTextChannels} from './textChannels.ts';
 export {retireTextChannels} from './textChannels.ts';
-import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from './textGlow.ts';
+import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD,type FieldGlowTechnique} from './textGlow.ts';
 import {validateNodePaint,type NodePaint} from './nodeVisuals.ts';
 import {isImportedFont,importedFontFamily} from './importedFont.ts';
 import { property } from './pool.ts';
@@ -16,7 +17,7 @@ export const FONT_OPTIONS = [
   { id:'electric',label:'Rubik Glitch',family:"'Rubik Glitch', system-ui, sans-serif" },
 ] as const;
 export type Paint = { color?: string; brightness?:number; brightnessEnabled?:boolean; opacity?:number; glowColor?:string; translucency?: number; glow?: number; glowSpread?:number; font?: string; fontName?:string; fontSize?:number; palette?:TextPalette; embolden?: number };
-export type ResolvedPaint = Paint & { fixedGlow?: boolean };
+export type ResolvedPaint = Paint & { fixedGlow?: boolean; fieldGlowTechnique?:FieldGlowTechnique };
 export type PaintField=Exclude<keyof Paint,'palette'>;
 export type Appearance = { imageColors?:Record<string,import('../scene/autoColors.ts').AutoColorRule>; text?: Paint; background?: Paint; nodes?: NodePaint };
 export const color = property({key:'color',label:'Color',kind:'color'});
@@ -57,7 +58,7 @@ export function validatePaint(paint: Paint | undefined, text: boolean) {
 export function validateAppearance(value: Appearance | undefined) {
   if(value===undefined)return;
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid appearance.');
-  if(value.imageColors!==undefined){if(!value.imageColors||typeof value.imageColors!=='object'||Array.isArray(value.imageColors)||Object.keys(value.imageColors).length>1000)throw Error('Invalid image colour rules.');for(const [key,rule]of Object.entries(value.imageColors)){if(rule?.palette){retirePaletteRework(rule.palette);migratePaletteSettings(rule.palette);}if(rule?.palette&&['shuffle','random'].includes(rule.palette.pattern as string)){rule.palette.pattern='smooth';delete rule.palette.seed;}if(rule&&(rule as {mode?:string}).mode==='nodes')rule.mode='text';if(key.length>200||!rule||rule.mode!==undefined&&rule.mode!=='text'||rule.palette!==undefined&&(!rule.palette||typeof rule.palette!=='object'||Array.isArray(rule.palette)||!validPaletteSettings(rule.palette))||typeof rule.enabled!=='boolean'||rule.inherit!==undefined&&typeof rule.inherit!=='boolean'||!Array.isArray(rule.manual)||rule.manual.length>4||rule.manual.some(channel=>!['text','textGlow','node','nodeGlow'].includes(channel)))throw Error('Invalid image colour rule.');if(key!=='default'){try{const origin=JSON.parse(key);if(!Number.isFinite(origin.born)||!Array.isArray(origin.at)||origin.at.length!==3||origin.at.some((v:unknown)=>typeof v!=='number'||!Number.isFinite(v)))throw Error();}catch{throw Error('Invalid image colour target.');}}}}
+  if(value.imageColors!==undefined){if(!value.imageColors||typeof value.imageColors!=='object'||Array.isArray(value.imageColors)||Object.keys(value.imageColors).length>1000)throw Error('Invalid image colour rules.');for(const [key,rule]of Object.entries(value.imageColors)){if(rule?.palette){retirePaletteRework(rule.palette);migratePaletteSettings(rule.palette);}if(rule?.palette&&['shuffle','random'].includes(rule.palette.pattern as string)){rule.palette.pattern='smooth';delete rule.palette.seed;}if(rule&&(rule as {mode?:string}).mode==='nodes')rule.mode='text';if(key.length>200||!rule||rule.useImageV2!==undefined&&typeof rule.useImageV2!=='boolean'||rule.imageV2!==undefined&&!validImageV2Settings(rule.imageV2)||rule.mode!==undefined&&rule.mode!=='text'||rule.palette!==undefined&&(!rule.palette||typeof rule.palette!=='object'||Array.isArray(rule.palette)||!validPaletteSettings(rule.palette))||typeof rule.enabled!=='boolean'||rule.inherit!==undefined&&typeof rule.inherit!=='boolean'||!Array.isArray(rule.manual)||rule.manual.length>4||rule.manual.some(channel=>!['text','textGlow','node','nodeGlow'].includes(channel)))throw Error('Invalid image colour rule.');if(key!=='default'){try{const origin=JSON.parse(key);if(!Number.isFinite(origin.born)||!Array.isArray(origin.at)||origin.at.length!==3||origin.at.some((v:unknown)=>typeof v!=='number'||!Number.isFinite(v)))throw Error();}catch{throw Error('Invalid image colour target.');}}}}
   retireTextChannels(value.text);if(value.background){delete value.background.glow;delete value.background.glowColor;}validatePaint(value.text,true);validatePaint(value.background,false);validateNodePaint(value.nodes);
   delete (value as Appearance&{animations?:unknown}).animations;
 }

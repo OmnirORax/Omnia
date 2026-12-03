@@ -27,6 +27,12 @@ export function validPixelContourTuning(value:unknown){
  });
 }
 
+export const imagePixelInnerEdgeGLSL=`
+ float imagePixelInnerEdge(float coverage,float core){
+  return max(0.0,coverage-core);
+ }
+`;
+
 export const imagePixelContourGLSL=`
  bool imagePixelHasColoredContour(vec4 sampleInk){
   return sampleInk.a<.9;

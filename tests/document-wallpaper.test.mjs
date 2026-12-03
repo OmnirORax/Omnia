@@ -3,10 +3,37 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import {beginWallpaperSliderPreview,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from '../src/scene/documentWallpaper.ts';
 import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
+import {createDocumentColorComposite,createDocumentContour} from '../src/text/documentColorComposite.ts';
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {TEXT_QUIET_MS} from '../src/text/idleTextWork.ts';
 import {encodeMotifInk} from '../src/scene/motifMapper.ts';
+
+test('GPU color field contours retain only coverage inside the original document glyph',()=>{
+ const mask=new T.CanvasTexture({width:8,height:8});
+ let target=null,shader;
+ const contour=createDocumentContour({
+  getRenderTarget:()=>target,setRenderTarget:value=>{target=value;},
+  render:mesh=>{shader=mesh.material.fragmentShader;},
+ });
+ const composite=createDocumentColorComposite(mask,mask,contour.texture);
+ try{
+  contour.bake(mask,1);
+  const neighbor=shader.match(/float neighbor=([^;]+);/)[1];
+  const erode=shader.match(/coverage=(min\([^;]+);/)[1];
+  const ring=composite.material.fragmentShader.match(/ring=(imagePixelInnerEdge\([^;]+);/)[1];
+  const edge=composite.material.fragmentShader.match(/return (max\(0.0,coverage-core\));/)[1];
+  const coverage=new Function('cover','a','b','horizontal','amount','min','max','mix',`
+   const imagePixelInnerEdge=(coverage,core)=>${edge};
+   const neighbor=${neighbor},coverage=cover,interior=${erode};
+   return ${ring};
+  `);
+  const alpha=(center,left,right)=>coverage(center,{a:left},{a:right},true,1,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
+  assert.equal(alpha(0,0,1),0);
+  assert.equal(alpha(.25,0,1),.25);
+  assert.equal(alpha(1,1,1),0);
+ }finally{composite.material.dispose();contour.dispose();mask.dispose();}
+});
 
 test('documents and world labels share one static capture; only authored changes rebuild it',{timeout:5000},async()=>{
  const previousDocument=globalThis.document,previousImage=globalThis.Image;
@@ -644,5 +671,47 @@ test('live centered Image Pixels publishes a completed bitmap when motion invali
  }finally{
   visibleTextCenter.updateDocument(key);useDocumentWallpaper(host);wallpaper.dispose();
   uniforms.image.value.dispose();Object.assign(globalThis,previous);
+ }
+});
+
+test('world labels acquire the resolved V2 field without a bitmap readback', {timeout:5000}, async()=>{
+ const previousDocument=globalThis.document;
+ globalThis.document={documentElement:{style:{removeProperty(){}}}};
+ let target=null,output,draws=0,painted;
+ const renderer={
+  getRenderTarget:()=>target,
+  setRenderTarget(next){target=next;},
+  render(){
+   draws++;
+   if(target.textures.length===3)output=target;
+  },
+  async readRenderTargetPixelsAsync(){assert.fail('World color fields stay in the renderer');},
+ };
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>painted?.());
+ let first,second,legacy;
+ try{
+  wallpaper.resize(160,80);
+  const palette={mode:'text',distribution:'pixels',ink:'pale',colors:['#00ffff','#000000'],
+   pixelContourV2:true,pixelGlowMode:'field',pixelWaitForIdle:false};
+  const ready=new Promise(resolve=>{painted=resolve;});
+  first=acquireTextWallpaper(palette,true,true);
+  second=acquireTextWallpaper(palette,true,true);
+  legacy=acquireTextWallpaper(palette);
+  assert.equal(first.colorTextures,undefined);
+  await ready;
+  assert.ok(draws>1);
+  assert.equal(first.colorTextures,output.textures);
+  assert.equal(second.colorTextures,first.colorTextures);
+  assert.equal(legacy.colorTextures,undefined);
+  wallpaper.reset();
+  assert.equal(first.colorTextures,undefined);
+ }finally{
+  first?.release();
+  second?.release();
+  legacy?.release();
+  wallpaper.dispose();
+  globalThis.document=previousDocument;
  }
 });
