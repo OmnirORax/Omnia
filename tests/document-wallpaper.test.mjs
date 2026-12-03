@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import {beginWallpaperSliderPreview,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from '../src/scene/documentWallpaper.ts';
 import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
-import {createDocumentColorComposite,createDocumentContour,smallTextContourFloor} from '../src/text/documentColorComposite.ts';
+import {createDocumentColorComposite,createDocumentContour} from '../src/text/documentColorComposite.ts';
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {TEXT_QUIET_MS} from '../src/text/idleTextWork.ts';
@@ -21,22 +21,17 @@ test('GPU color field contours retain only coverage inside the original document
   contour.bake(mask,1);
   const neighbor=shader.match(/float neighbor=([^;]+);/)[1];
   const erode=shader.match(/coverage=(min\([^;]+);/)[1];
-  const ring=composite.material.fragmentShader.match(/ring=(min\([^;]+);/)[1];
+  const ring=composite.material.fragmentShader.match(/ring=(imagePixelInnerEdge\([^;]+);/)[1];
   const edge=composite.material.fragmentShader.match(/return (max\(0.0,coverage-core\));/)[1];
-  const coverage=new Function('cover','glyphMask','a','b','horizontal','amount','min','max','mix',`
+  const coverage=new Function('cover','a','b','horizontal','amount','min','max','mix',`
    const imagePixelInnerEdge=(coverage,core)=>${edge};
    const neighbor=${neighbor},coverage=cover,interior=${erode};
    return ${ring};
   `);
-  const alpha=(center,left,right,fontSize=22)=>coverage(center,{r:center*smallTextContourFloor(fontSize)},
-   {a:left},{a:right},true,1,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
+  const alpha=(center,left,right)=>coverage(center,{a:left},{a:right},true,1,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
   assert.equal(alpha(0,0,1),0);
   assert.equal(alpha(.25,0,1),.25);
   assert.equal(alpha(1,1,1),0);
-  assert.equal(alpha(1,1,1,13),.8,'body text retains ink in the stroke center');
-  assert.ok(alpha(1,1,1,18)>0&&alpha(1,1,1,18)<.8,'the floor tapers at intermediate sizes');
-  assert.equal(alpha(.25,0,1,13),.25,'body text retains the original antialiasing');
-  assert.equal(alpha(0,0,1,13),0,'readability does not extend the glyph');
  }finally{composite.material.dispose();contour.dispose();mask.dispose();}
 });
 
