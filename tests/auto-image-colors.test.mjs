@@ -229,6 +229,16 @@ test('Images V2 builds its own field and restores each generation’s palette se
  assert.equal(fitted.motifCopies,'uniform');
  assert.deepEqual(fitted.motifTuning,{pitch:80});
  assert.equal(store.world.appearance.imageColors.default.palette.motifFit,undefined);
+ store.change(world=>configureImageV2(world,undefined,{glowTechnique:'gaussian'}));
+ await controller.settle();
+ const gaussian=readPaint(store.world,'text');
+ assert.equal(gaussian.fieldGlowTechnique,'gaussian');
+ assert.deepEqual(gaussian.palette,fitted);
+ store.change(world=>configureImageV2(world,undefined,{glowTechnique:'mipmap'}));
+ await controller.settle();
+ assert.equal(readPaint(store.world,'text').fieldGlowTechnique,'mipmap');
+ assert.deepEqual(readPaint(store.world,'text').palette,fitted);
+ validateWorld(JSON.parse(JSON.stringify(store.world)));
  store.change(world=>configureImageV2(world,undefined,{},false));
  await controller.settle();
  assert.equal(readPaint(store.world,'text').palette,undefined);

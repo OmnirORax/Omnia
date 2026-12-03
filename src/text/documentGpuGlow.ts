@@ -1,3 +1,5 @@
+import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
+import type {FieldGlowTechnique} from '../properties/textGlow.ts';
 import type {EditorView} from '@codemirror/view';
 import * as THREE from 'three';
 import {decodeImagePixelFillGLSL,IMAGE_PIXEL_FILL_SPLIT} from '../properties/imagePixelContrast.ts';
@@ -197,6 +199,8 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
  const halo=cached?new THREE.WebGLRenderTarget(1,1,{format:field?THREE.RGBAFormat:THREE.RedFormat,depthBuffer:false}):undefined;
  const contourMask=field?createDocumentContour(renderer):undefined;
  const composite=contourMask?createDocumentColorComposite(mask,halo!.texture,contourMask.texture):undefined;
+ let gaussian:ReturnType<typeof createGaussianTextGlow>|undefined;
+ let bakedTechnique:FieldGlowTechnique|undefined;
  let bakedMaskVersion=-1,bakedGlow=0,bakedSpread=0,bakedContourVersion=-1;
  let viewportWidth=0,viewportHeight=0;
  const uniforms={
@@ -215,15 +219,21 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
    if(!halo)glow.setSize(width,height);
    viewportWidth=width;viewportHeight=height;
   },
-  render(options:MipmapGlowOptions){
+  render(options:MipmapGlowOptions,technique:FieldGlowTechnique='mipmap'){
    if(composite&&contourMask){
     if(composite.uniforms.hasContour.value&&bakedContourVersion!==mask.version){
      contourMask.bake(mask,options.pixelRatio??1);
      bakedContourVersion=mask.version;
     }
     if(composite.uniforms.hasGlow.value){
-     if(bakedMaskVersion!==mask.version||bakedSpread!==options.spread){
-      glow.bakeCoverage(mask,halo!,{...options,glow:1},true);
+     if(bakedMaskVersion!==mask.version||bakedSpread!==options.spread||bakedTechnique!==technique){
+      if(technique==='gaussian'){
+       gaussian??=createGaussianTextGlow(renderer);
+       gaussian.bake(mask,halo!,options.spread,options.pixelRatio??1);
+      }else{
+       glow.bakeCoverage(mask,halo!,{...options,glow:1},true);
+      }
+      bakedTechnique=technique;
       bakedMaskVersion=mask.version;bakedSpread=options.spread;
      }
     }
@@ -247,7 +257,7 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
   dispose(){
    renderer.domElement.removeEventListener('webglcontextlost',onLoss);
    renderer.domElement.remove();
-   composite?.material.dispose();contourMask?.dispose();halo?.dispose();glow.dispose();mask.dispose();material?.dispose();
+   gaussian?.dispose();composite?.material.dispose();contourMask?.dispose();halo?.dispose();glow.dispose();mask.dispose();material?.dispose();
    renderer.dispose();renderer.forceContextLoss();
   },
  };
@@ -402,7 +412,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
      uniforms.flatColor.value.set(...(strength===1?flat:flat.map(n=>split+(1-split)*n)) as [number,number,number]);
     }
    }
-   surface.render({glow:paint.glow??0,spread:paint.glowSpread??TEXT_GLOW_SPREAD.initial,pixelRatio:ratio});
+   surface.render({glow:paint.glow??0,spread:paint.glowSpread??TEXT_GLOW_SPREAD.initial,pixelRatio:ratio},paint.fieldGlowTechnique);
    if(marksDirty)publishMarks();
    if(!visible){
     frameHost.setAttribute(activeAttribute,'');

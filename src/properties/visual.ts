@@ -2,7 +2,7 @@ import {validImageV2Settings} from '../scene/imageV2Settings.ts';
 import {validTextPalette,validPaletteSettings,migratePaletteSettings,retirePaletteRework,type TextPalette} from './textPalette.ts';
 import {RETIRED_TEXT_CHANNELS,retireTextChannels} from './textChannels.ts';
 export {retireTextChannels} from './textChannels.ts';
-import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from './textGlow.ts';
+import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD,type FieldGlowTechnique} from './textGlow.ts';
 import {validateNodePaint,type NodePaint} from './nodeVisuals.ts';
 import {isImportedFont,importedFontFamily} from './importedFont.ts';
 import { property } from './pool.ts';
@@ -17,7 +17,7 @@ export const FONT_OPTIONS = [
   { id:'electric',label:'Rubik Glitch',family:"'Rubik Glitch', system-ui, sans-serif" },
 ] as const;
 export type Paint = { color?: string; brightness?:number; brightnessEnabled?:boolean; opacity?:number; glowColor?:string; translucency?: number; glow?: number; glowSpread?:number; font?: string; fontName?:string; fontSize?:number; palette?:TextPalette; embolden?: number };
-export type ResolvedPaint = Paint & { fixedGlow?: boolean };
+export type ResolvedPaint = Paint & { fixedGlow?: boolean; fieldGlowTechnique?:FieldGlowTechnique };
 export type PaintField=Exclude<keyof Paint,'palette'>;
 export type Appearance = { imageColors?:Record<string,import('../scene/autoColors.ts').AutoColorRule>; text?: Paint; background?: Paint; nodes?: NodePaint };
 export const color = property({key:'color',label:'Color',kind:'color'});

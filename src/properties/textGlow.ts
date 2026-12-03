@@ -1,3 +1,5 @@
+export const FIELD_GLOW_TECHNIQUES=[['gaussian','SVG-style Gaussian'],['mipmap','Mipmap (GPU)']] as const;
+export type FieldGlowTechnique=typeof FIELD_GLOW_TECHNIQUES[number][0];
 export const TEXT_EMISSION_THRESHOLD=1e-7;
 export const hasTextEmission=(color:string)=>!(/^(?:black|#000(?:[\da-f])?|#000000(?:[\da-f]{2})?)$/i.test(color.trim())||/^rgba?\(\s*0(?:\.0+)?%?(?:\s*,\s*|\s+)0(?:\.0+)?%?(?:\s*,\s*|\s+)0(?:\.0+)?%?(?:\s*[,/]\s*[\d.]+%?)?\s*\)$/i.test(color.trim()));
 /** Shared neon profile: strength changes coverage; spread changes width. */

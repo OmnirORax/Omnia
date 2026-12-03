@@ -11,7 +11,7 @@ import {readPaint,writePaint} from '../core/appearance.ts';
 import type {Origin,World} from '../core/model.ts';
 import {color,glowColor,glowSpread,type Paint} from '../properties/visual.ts';
 import {palettePaleAmount,PALETTE_SCALE,type PaletteSettings} from '../properties/textPalette.ts';
-import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
+import {FIELD_GLOW_TECHNIQUES,TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {field} from '../ui/fields.ts';
@@ -53,6 +53,14 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     subscriptions.push(()=>session.cancel());
     syncs.push(()=>{if(!session.editing)input.value=read();});
   }
+  const glowRow=document.createElement('label'),technique=document.createElement('select');
+  technique.setAttribute('aria-label','Glow mode');glowRow.append('Glow mode',technique);body.append(glowRow);
+  for(const [id,title] of FIELD_GLOW_TECHNIQUES)technique.add(new Option(title,id));
+  technique.onchange=()=>attempt(()=>{
+    const next=FIELD_GLOW_TECHNIQUES.find(([id])=>id===technique.value)?.[0];
+    if(next)update({glowTechnique:next});
+  });
+  syncs.push(()=>{technique.value=current().glowTechnique??'mipmap';});
   slider('Glow intensity %',0,100,()=>Math.round((paint().glow??0)*100/TEXT_GLOW_MAX),
     n=>writeText({glow:n*TEXT_GLOW_MAX/100}),{preview:n=>host.previewText?.(origin,n===undefined?undefined:{glow:n*TEXT_GLOW_MAX/100})});
   slider(glowSpread.label,TEXT_GLOW_SPREAD.min,TEXT_GLOW_SPREAD.max,
