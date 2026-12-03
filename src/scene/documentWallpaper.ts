@@ -65,7 +65,7 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const contourV2=!debug&&!!palette.pixelContourV2;
  const densityMode=palette.pixelVariationMode==='density';
  const densitySuppression=imagePixelDensitySuppression(palette);
- const coloredContour=contourV2&&(palette.pixelContrastStrength??1)>0;
+ const coloredContour=contourV2&&(palette.pixelContrastStrength??1)>0&&(!field||palette.pixelEndpointFlood!==false);
  const contourTuning=coloredContour?{
   triggerRatio:pixelContourValue('triggerRatio',palette.pixelContourTuning),
   hueTolerance:pixelContourValue('hueTolerance',palette.pixelContourTuning),

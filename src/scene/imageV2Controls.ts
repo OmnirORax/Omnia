@@ -36,6 +36,14 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     host.change(world=>configureImageV2(world,origin,delta,enabled));
   const syncs:(()=>void)[]=[];
   const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
+  function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void,mixed?:()=>boolean){
+    const row=document.createElement('label'),input=document.createElement('input');
+    input.type='checkbox';row.append(label,input);body.append(row);
+    input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();input.indeterminate=mixed?.()??false;});
+  }
+  const autoEnabled=()=>!!rule()?.useImageV2&&!!rule()?.enabled&&!rule()?.manual.includes('text');
+  const manualGlow=()=>autoEnabled()&&!!rule()?.manual.includes('textGlow');
+  checkbox('Auto image colors',()=>autoEnabled()&&!manualGlow(),on=>update({},on),manualGlow);
   function writeText(patch:Paint){
     host.change(world=>{
       if(!world.appearance?.imageColors?.[key]?.useImageV2)configureImageV2(world,origin);
@@ -93,13 +101,11 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     read:()=>current().scale??1,preview:n=>preview(n===undefined?undefined:{scale:n}),commit:n=>update({scale:n}),
     feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
   syncs.push(()=>{scale.value=String(current().scale??1);});
-  function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void,mixed?:()=>boolean){
-    const row=document.createElement('label'),input=document.createElement('input');
-    input.type='checkbox';row.append(label,input);body.append(row);
-    input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();input.indeterminate=mixed?.()??false;});
-  }
-  const autoEnabled=()=>!!rule()?.useImageV2&&!!rule()?.enabled&&!rule()?.manual.includes('text');
-  checkbox('Show pattern',()=>!!current().debugPattern,on=>update({debugPattern:on}));
+  checkbox('Black / white flood',()=>current().blackWhiteFlood!==false,on=>update({blackWhiteFlood:on}));
+  const showPattern=document.createElement('button');
+  showPattern.type='button';showPattern.textContent='Show pattern';body.append(showPattern);
+  showPattern.onclick=()=>attempt(()=>update({debugPattern:!current().debugPattern}));
+  syncs.push(()=>{showPattern.setAttribute('aria-pressed',String(!!current().debugPattern));});
   motifControls({
     body,current:()=>imageV2Palette(current()),edit:delta=>update(delta),image:()=>autoColorImage(host.read(),key),
     enabled:autoEnabled,slider(...args){const row=slider(...args);syncs.push(()=>{row.querySelector('input')!.disabled=!autoEnabled();});return row;},showThemePreview:preview,attempt,numberSync:syncs,subscriptions,
@@ -128,8 +134,6 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
       return row;
     },
   });
-  const manualGlow=()=>autoEnabled()&&!!rule()?.manual.includes('textGlow');
-  checkbox('Auto image colors',()=>autoEnabled()&&!manualGlow(),on=>update({},on),manualGlow);
   checkbox('Inverse occupation',()=>!!current().inverseOccupation,on=>update({inverseOccupation:on}));
   const candidates=()=>host.motifs?.(origin,imageV2Palette(current()))??[];
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{

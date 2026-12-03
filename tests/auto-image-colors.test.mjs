@@ -238,6 +238,13 @@ test('Images V2 builds its own field and restores each generation’s palette se
  await controller.settle();
  assert.equal(readPaint(store.world,'text').fieldGlowTechnique,'mipmap');
  assert.deepEqual(readPaint(store.world,'text').palette,fitted);
+ store.change(world=>configureImageV2(world,undefined,{blackWhiteFlood:false}));
+ await controller.settle();
+ assert.equal(readPaint(store.world,'text').palette.pixelEndpointFlood,false);
+ assert.equal(readPaint(store.world,'text').palette.pixelGlowMode,'field');
+ store.change(world=>configureImageV2(world,undefined,{blackWhiteFlood:true}));
+ await controller.settle();
+ assert.equal(readPaint(store.world,'text').palette.pixelEndpointFlood,true);
  validateWorld(JSON.parse(JSON.stringify(store.world)));
  store.change(world=>configureImageV2(world,undefined,{},false));
  await controller.settle();
