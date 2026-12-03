@@ -56,7 +56,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   motifFill:{value:null as THREE.Texture|null},motifContour:{value:null as THREE.Texture|null},motifGlow:{value:null as THREE.Texture|null},
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},motifBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
-  layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},
+  exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},
   glowOpacity:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
@@ -66,7 +66,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec4 surface,maskBounds,motifBounds;
   uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,glowOpacity;
-  uniform bool layered,fixedGlow,hasGlow,hasContour;
+  uniform bool exactCoverage,layered,fixedGlow,hasGlow,hasContour;
   in vec2 vUv;
   out vec4 outColor;
   ${imagePixelFieldContourGLSL}
@@ -78,8 +78,15 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    outColor=vec4(0.0);
    if(any(lessThan(glyph,vec2(0.0)))||any(greaterThanEqual(glyph,vec2(1.0))))return;
    vec2 geometry=flip(glyph);
-   float cover=textureLod(mask,geometry,0.0).a;
-   float ring=hasContour?max(0.0,texture(edges,geometry).r-cover):0.0;
+   ivec2 size=textureSize(mask,0);
+   ivec2 texel=clamp(ivec2(geometry*vec2(size)),ivec2(0),size-1);
+   // One source texel per physical pixel preserves the antialiasing already baked into the mask.
+   float cover=exactCoverage?texelFetch(mask,texel,0).a:textureLod(mask,geometry,0.0).a;
+   float ring=0.0;
+   if(hasContour){
+    float edge=exactCoverage?texelFetch(edges,texel,0).r:texture(edges,geometry).r;
+    ring=max(0.0,edge-cover);
+   }
    vec3 haloCover=hasGlow?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
    float haloAlpha=1.0-(1.0-haloCover.r)*(1.0-haloCover.g)*(1.0-haloCover.b);
    if(max(max(cover,ring),haloAlpha)<=0.0)return;

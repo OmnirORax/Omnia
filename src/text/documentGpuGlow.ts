@@ -99,12 +99,23 @@ function covers(mask:Bounds,position:Position){
  return position.x-PAD>=mask.x&&position.y-PAD>=mask.y&&
   position.x+position.width+PAD<=mask.x+mask.width&&position.y+position.height+PAD<=mask.y+mask.height;
 }
+function fieldMaskMargin(position:Position){
+ const ratio=Math.min(window.devicePixelRatio||1,2);
+ const width=position.width+2*PAD,height=position.height+2*PAD;
+ const pixelBudget=MAX_FIELD_COVERAGE_PIXELS/(ratio*ratio);
+ // Reduce overscan before reducing the resolution of visible text.
+ const areaRoom=(Math.sqrt((width-height)**2+4*pixelBudget)-width-height)/2;
+ const edgeRoom=MAX_SURFACE_EDGE/ratio-Math.max(width,height);
+ return Math.max(1,Math.min(SCROLL_MARGIN,Math.floor(Math.min(areaRoom,edgeRoom)/3)));
+}
 function readMask(position:Position,layout:PixelLayout,field:boolean,previous?:MaskLayout):MaskLayout{
- const keep=previous&&covers(previous,position)?previous:undefined;
- const x=keep?.x??Math.floor(position.x/SCROLL_MARGIN)*SCROLL_MARGIN-PAD-SCROLL_MARGIN;
- const y=keep?.y??Math.floor(position.y/SCROLL_MARGIN)*SCROLL_MARGIN-PAD-SCROLL_MARGIN;
- const width=keep?.width??position.width+2*PAD+3*SCROLL_MARGIN;
- const height=keep?.height??position.height+2*PAD+3*SCROLL_MARGIN;
+ const margin=field?fieldMaskMargin(position):SCROLL_MARGIN;
+ const maskWidth=position.width+2*PAD+3*margin,maskHeight=position.height+2*PAD+3*margin;
+ const keep=previous&&covers(previous,position)&&(!field||previous.width<=maskWidth&&previous.height<=maskHeight)?previous:undefined;
+ const x=keep?.x??Math.floor(position.x/margin)*margin-PAD-margin;
+ const y=keep?.y??Math.floor(position.y/margin)*margin-PAD-margin;
+ const width=keep?.width??maskWidth;
+ const height=keep?.height??maskHeight;
  const runs:GlyphRun[]=[];
  const local=(value:number)=>Math.round(value*64)/64;
  for(const run of layout.runs){
@@ -142,7 +153,7 @@ function sameMask(a:MaskLayout|undefined,b:MaskLayout){
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
  });
 }
-function rasterMask(canvas:HTMLCanvasElement,layout:MaskLayout,ratio:number){
+function rasterMask(canvas:HTMLCanvasElement,layout:MaskLayout,ratio:number,field:boolean){
  canvas.width=Math.ceil(layout.width*ratio);canvas.height=Math.ceil(layout.height*ratio);
  const ctx=canvas.getContext('2d');
  if(!ctx)return [];
@@ -169,7 +180,7 @@ function rasterMask(canvas:HTMLCanvasElement,layout:MaskLayout,ratio:number){
    configure(run);
    const x=run.x-layout.x+(run.direction==='rtl'?run.width:0),y=run.y-layout.y+baseline;
    ctx.fillText(run.text,x,y);
-   if(run.stroke>0){ctx.lineWidth=run.stroke*2;ctx.strokeText(run.text,x,y);}
+   if(run.stroke>0){ctx.lineWidth=run.stroke*(field?1:2);ctx.strokeText(run.text,x,y);}
   }
   drawn.push(first);
  };
@@ -364,7 +375,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
    const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,scrollX,scrollY,frameWidth,frameHeight,bounds,ratio,outputRatio]);
    if(visible&&lastKey===drawKey&&!paintChanged&&!colorFields?.rebuilt){if(marksDirty)publishMarks();return;}
    if(maskRatio!==ratio){
-    drawn=rasterMask(canvas,maskLayout,ratio);
+    drawn=rasterMask(canvas,maskLayout,ratio,field);
     mask.needsUpdate=true;
     maskRatio=ratio;
     marksDirty=true;
@@ -375,11 +386,19 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
    layer.style.left=`${scrollX}px`;layer.style.top=`${scrollY}px`;
    layer.style.width=`${width}px`;layer.style.height=`${height}px`;
    const output=renderer.domElement.style;
-   output.left=output.top=`-${PAD}px`;output.width=`${sizeX}px`;output.height=`${sizeY}px`;
+   // At native resolution, put the canvas on the browser's physical pixel grid.
+   const pixelAligned=field&&Math.abs(outputRatio-window.devicePixelRatio)<.00001;
+   const offsetX=pixelAligned?Math.round((screenX-PAD)*outputRatio)/outputRatio-(screenX-PAD):0;
+   const offsetY=pixelAligned?Math.round((screenY-PAD)*outputRatio)/outputRatio-(screenY-PAD):0;
+   const outputWidth=pixelAligned?pixelWidth/outputRatio:sizeX;
+   const outputHeight=pixelAligned?pixelHeight/outputRatio:sizeY;
+   output.left=`${offsetX-PAD}px`;output.top=`${offsetY-PAD}px`;
+   output.width=`${outputWidth}px`;output.height=`${outputHeight}px`;
    const coordinates=composite??uniforms;
-   coordinates.surface.value.set(screenX,screenY,width,height);
+   coordinates.surface.value.set(screenX+offsetX,screenY+offsetY,outputWidth-2*PAD,outputHeight-2*PAD);
    coordinates.padding.value.set(PAD,PAD);
-   coordinates.maskBounds.value.set(maskLayout.x-x,maskLayout.y-y,canvas.width/maskRatio,canvas.height/maskRatio);
+   coordinates.maskBounds.value.set(maskLayout.x-x-offsetX,maskLayout.y-y-offsetY,canvas.width/maskRatio,canvas.height/maskRatio);
+   if(composite)composite.exactCoverage.value=pixelAligned&&Math.abs(maskRatio-outputRatio)<.00001;
    coordinates.backdropSize.value.set(frameWidth,frameHeight);
    if(bounds){
     const viewportWidth=field?frameWidth:window.innerWidth,viewportHeight=field?frameHeight:window.innerHeight;
