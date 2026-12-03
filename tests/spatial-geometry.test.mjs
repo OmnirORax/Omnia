@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {packSpatialGeometry} from '../src/text/spatialGeometryBatch.ts';
+import {packSpatialGeometry,spatialPaintBounds} from '../src/text/spatialGeometryBatch.ts';
 
 test('spatial coverage shares local shapes and leaves blur padding between distinct tiles',()=>{
  const panel={width:98,height:53,border:1,radii:[6,6,6,6]};
@@ -37,4 +37,18 @@ test('shared coverage upload keeps its texture until the source size changes',as
   assert.equal(disposed,1);
   assert.equal(mask.texture.image,canvas);
  }finally{mask.dispose();}
+});
+
+test('border strips keep the Gaussian extent and exclude only the solid core',()=>{
+ const shape={width:98,height:53,border:1,radii:[6,6,6,6]};
+ const tile={x:0,y:0,w:132,h:87};
+ const edge=spatialPaintBounds(shape,tile,17,256,128,true,true);
+ assert.equal(edge.margin,17);
+ assert.deepEqual(edge.hole,[25/132,25/87,107/132,62/87]);
+ const fill=spatialPaintBounds(shape,tile,17,256,128,false,false);
+ assert.equal(fill.margin,2);
+ assert.deepEqual(fill.region,[15/256,15/128,102/256,57/128]);
+ assert.deepEqual(fill.hole,[0,0,0,0]);
+ const short=spatialPaintBounds({...shape,height:12},{...tile,h:46},17,256,128,true,true);
+ assert.deepEqual(short.hole,[0,0,0,0]);
 });
