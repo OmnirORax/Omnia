@@ -200,7 +200,7 @@ test('Images V2 builds its own field and restores each generation’s palette se
  }));
  await controller.settle();
  store.change(world=>{
-  configureImageV2(world,undefined,{paleAmount:.6,absolutePixelSaturation:.4},true);
+  configureImageV2(world,undefined,{paleAmount:.6,absolutePixelSaturation:.4,pixelContourTuning:{width:1.75}},true);
   writePaint(world,'text',[],{glowColor:'#123456'});
  });
  await controller.settle();
@@ -208,6 +208,10 @@ test('Images V2 builds its own field and restores each generation’s palette se
  assert.equal(v2.palette.pixelGlowMode,'field');
  assert.equal(v2.palette.paleAmount,.6);
  assert.equal(v2.palette.absolutePixelSaturation,.4);
+ assert.equal(v2.palette.pixelContourTuning.width,1.75);
+ const candidate=paintPreview(store.world,'text',[],{palette:{...v2.palette,pixelContourTuning:{width:.5}}});
+ assert.equal(readPaint(candidate,'text').palette.pixelContourTuning.width,.5);
+ assert.equal(readPaint(store.world,'text').palette.pixelContourTuning.width,1.75);
  assert.equal(v2.palette.pixelBrightness,1);
  assert.equal(v2.fixedGlow,true);
  assert.equal(v2.glowColor,'#123456');
@@ -217,9 +221,11 @@ test('Images V2 builds its own field and restores each generation’s palette se
  await controller.settle();
  assert.equal(readPaint(store.world,'text').palette.pixelBrightness,1.9);
  assert.equal(readPaint(store.world,'text').palette.pixelGlowMode,'mipmap');
+ assert.equal(readPaint(store.world,'text').palette.pixelContourTuning,undefined);
  store.change(world=>configureImageV2(world,undefined,{},true));
  await controller.settle();
  assert.equal(readPaint(store.world,'text').palette.paleAmount,.6);
+ assert.equal(readPaint(store.world,'text').palette.pixelContourTuning.width,1.75);
  assert.equal(readPaint(store.world,'text').fixedGlow,undefined);
  store.change(world=>configureImageV2(world,undefined,{centerImagePixels:true,motifFit:true,motifCopies:'uniform',motifTuning:{pitch:80}}));
  await controller.settle();

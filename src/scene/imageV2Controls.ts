@@ -11,6 +11,7 @@ import {readPaint,writePaint} from '../core/appearance.ts';
 import type {Origin,World} from '../core/model.ts';
 import {color,glowColor,glowSpread,type Paint} from '../properties/visual.ts';
 import {palettePaleAmount,PALETTE_SCALE,type PaletteSettings} from '../properties/textPalette.ts';
+import {PIXEL_CONTOUR_TUNING,pixelContourValue} from '../properties/imagePixelContour.ts';
 import {FIELD_GLOW_TECHNIQUES,TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
@@ -102,6 +103,18 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
   syncs.push(()=>{scale.value=String(current().scale??1);});
   checkbox('Black / white flood',()=>current().blackWhiteFlood!==false,on=>update({blackWhiteFlood:on}));
+  const {min,max,step}=PIXEL_CONTOUR_TUNING.width;
+  const contourSize=slider('Contour size',min,max,()=>pixelContourValue('width',current().pixelContourTuning),
+    width=>update({pixelContourTuning:{...current().pixelContourTuning,width}}),{
+      step,format:width=>`${width.toFixed(2)}×`,
+      preview:width=>{
+        const palette=width===undefined?undefined:paint().palette;
+        host.previewText?.(origin,palette&&width!==undefined?{
+          palette:{...palette,pixelContourTuning:{...palette.pixelContourTuning,width}},
+        }:undefined);
+      },
+    });
+  syncs.push(()=>{contourSize.querySelector('input')!.disabled=!autoEnabled();});
   const showPattern=document.createElement('button');
   showPattern.type='button';showPattern.textContent='Show pattern';body.append(showPattern);
   showPattern.onclick=()=>attempt(()=>update({debugPattern:!current().debugPattern}));
