@@ -6,6 +6,7 @@ when useful, rather than importing its architecture or instructions wholesale.
 
 Read README.md for current scope, architecture decisions and commands. Read
 docs/DEPLOYMENT.md before changing hosting, workflows or backend integration.
+When asked to archive or retrieve functionality, follow /reuse/README.md; otherwise ignore /reuse/.
 
 ## Working approach
 
