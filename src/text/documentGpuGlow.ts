@@ -233,9 +233,10 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
   },
   render(options:MipmapGlowOptions,technique:FieldGlowTechnique='mipmap',contourWidth=1){
    if(composite&&contourMask){
-    const radius=contourWidth*(options.pixelRatio??1);
+    const pixelRatio=options.pixelRatio??1;
+    const radius=contourWidth*pixelRatio;
     if(composite.uniforms.hasContour.value&&(bakedContourVersion!==mask.version||bakedContourRadius!==radius)){
-     contourMask.bake(mask,radius);
+     contourMask.bake(mask,radius,pixelRatio);
      bakedContourVersion=mask.version;
      bakedContourRadius=radius;
     }

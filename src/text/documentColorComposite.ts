@@ -29,15 +29,39 @@ void main(){
 }
 `;
 
+const contourCoreFragment=`
+precision highp float;
+uniform sampler2D core;
+uniform vec2 pixel;
+in vec2 vUv;
+out vec4 outColor;
+void main(){
+ float coverage=texture(core,vUv).r;
+ if(coverage>0.0){
+  vec2 dx=vec2(pixel.x,0.0),dy=vec2(0.0,pixel.y);
+  float left=texture(core,vUv-dx).r,right=texture(core,vUv+dx).r;
+  float below=texture(core,vUv-dy).r,above=texture(core,vUv+dy).r;
+  // A hollow needs room on both axes. Restore some ink in slits that would
+  // split a stroke, with no change to the original glyph coverage.
+  float support=min(max(left,right),max(below,above));
+  coverage=mix(coverage,min(coverage,support),.6);
+ }
+ outColor=vec4(coverage);
+}
+`;
+
 export function createDocumentContour(renderer:THREE.WebGLRenderer){
  const targets=[0,1].map(()=>new THREE.WebGLRenderTarget(1,1,{format:THREE.RedFormat,depthBuffer:false}));
  const uniforms={glyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},horizontal:{value:true}};
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:contourFragment});
+ const coreUniforms={core:{value:targets[1].texture},pixel:{value:new THREE.Vector2()}};
+ const coreMaterial=new THREE.RawShaderMaterial({...common,uniforms:coreUniforms,fragmentShader:contourCoreFragment});
  const quad=new FullScreenQuad(material);
- return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,radius:number){
+ return {texture:targets[0].texture,bake(mask:THREE.CanvasTexture,radius:number,pixelRatio:number){
   const {width,height}=mask.image;
   const previous=renderer.getRenderTarget();
   try{
+   quad.material=material;
    uniforms.radius.value=radius;
    for(let index=0;index<2;index++){
     targets[index].setSize(width,height);
@@ -46,8 +70,11 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
     uniforms.horizontal.value=index===0;
     renderer.setRenderTarget(targets[index]);quad.render(renderer);
    }
+   coreUniforms.pixel.value.set(pixelRatio/width,pixelRatio/height);
+   quad.material=coreMaterial;
+   renderer.setRenderTarget(targets[0]);quad.render(renderer);
   }finally{renderer.setRenderTarget(previous);}
- },dispose(){for(const target of targets)target.dispose();material.dispose();quad.dispose();}};
+ },dispose(){for(const target of targets)target.dispose();material.dispose();coreMaterial.dispose();quad.dispose();}};
 }
 
 export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE.Texture,core:THREE.Texture){
