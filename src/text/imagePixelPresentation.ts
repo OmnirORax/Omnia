@@ -6,7 +6,7 @@ export type PixelLayout={
  point:{left:number;top:number};
  cuts:number[];
  wrapped:boolean;
- runs:{element:HTMLElement;x:number;y:number;width:number;height:number}[];
+ runs:{element:HTMLElement;x:number;y:number;width:number;height:number;wrapped:boolean}[];
 };
 
 export function createDocumentPixelPainter(){
@@ -39,19 +39,21 @@ export function createDocumentPixelPainter(){
    };
    stopPosition=observeDocumentViewport(view,refresh,()=>{if(!deferScroll())refresh();});
   },
-  read(view:EditorView,splitWrapped=true):PixelLayout{
+  read(view:EditorView,splitWrapped=true,includeWrapped=false):PixelLayout{
    const point=origin(view),cuts:PixelLayout['cuts']=[],runs:PixelLayout['runs']=[];
    let wrapped=false;
    for(const element of view.contentDOM.querySelectorAll<HTMLElement>('.cm-image-palette')){
     const rects=element.getClientRects();
     if(rects.length>1){
      wrapped=true;
-     if(splitWrapped)for(const part of textSlices(element))cuts.push(view.posAtDOM(part.node,part.from),view.posAtDOM(part.node,part.to));
-     // A position based on the first row can clip every other row.
-     continue;
+     if(!includeWrapped){
+      if(splitWrapped)for(const part of textSlices(element))cuts.push(view.posAtDOM(part.node,part.from),view.posAtDOM(part.node,part.to));
+      continue;
+     }
     }
-    const rect=rects[0];
-    if(rect)runs.push({element,x:point.left-rect.left,y:point.top-rect.top,width:rect.width,height:rect.height});
+    // The GPU can measure visual rows without splitting CodeMirror’s text spans.
+    const rect=rects.length>1?element.getBoundingClientRect():rects[0];
+    if(rect)runs.push({element,x:point.left-rect.left,y:point.top-rect.top,width:rect.width,height:rect.height,wrapped:rects.length>1});
    }
    return {point,cuts,runs,wrapped};
   },

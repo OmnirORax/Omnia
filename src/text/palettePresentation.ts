@@ -66,23 +66,25 @@ export const documentPalette=ViewPlugin.fromClass(class{
    this.pixels.watch(view,this.deferPixelScroll,()=>{if(!this.queued)this.gpuGlow?.requestPosition();},this.gpuGlow?.mode==='field');
    view.requestMeasure({key:this,read:view=>{
     if(this.closed||this.scrollingPixels)return;
-    const splitWrapped=refinePixels||this.palette?.pixelWaitForIdle===false;
-    const layout=this.pixels.read(view,splitWrapped);
-    return {layout,splitWrapped,glow:this.gpuGlow?.read(layout)};
+    const field=this.gpuGlow?.mode==='field';
+    const splitWrapped=!field&&(refinePixels||this.palette?.pixelWaitForIdle===false);
+    const layout=this.pixels.read(view,splitWrapped,field);
+    return {layout,splitWrapped,field,glow:this.gpuGlow?.read(layout)};
    },write:measured=>{
     this.queued=false;
     if(this.closed||!this.enabled||!measured)return;
     if(!usesPixelCoordinates(this.palette)){this.measure(view,true);return;}
-    const {layout,splitWrapped,glow}=measured;
+    const {layout,splitWrapped,field,glow}=measured;
     if(this.gpuGlow?.mode!=='field')this.pixels.render(view,layout);
     this.gpuGlow?.update(glow);
     if(this.batchGlow)paintDocumentPixelGlowBatches(view.contentDOM);
+    if(field)return;
     if(layout.wrapped&&!splitWrapped&&this.palette?.pixelWaitForIdle!==false)this.pixelWork.request();
     if(!layout.cuts.length)return;
     const cuts=[...new Set([...this.cuts,...layout.cuts])].sort((a,b)=>a-b);
     if(cuts.length!==this.cuts.length){
      const doc=view.state.doc;
-     queueMicrotask(()=>{if(this.closed||!this.enabled)return;if(doc===view.state.doc&&usesPixelCoordinates(this.palette))view.dispatch({effects:setFieldCuts.of(cuts)});else this.measure(view,true);});
+     queueMicrotask(()=>{if(this.closed||!this.enabled)return;if(doc===view.state.doc&&usesPixelCoordinates(this.palette)&&this.gpuGlow?.mode!=='field')view.dispatch({effects:setFieldCuts.of(cuts)});else this.measure(view,true);});
     }
    }});
    return;
@@ -101,16 +103,17 @@ export const documentPalette=ViewPlugin.fromClass(class{
    this.glowBatches=this.batchGlow?documentPixelGlowBatches(update.view):noPixelGlowBatches;
   for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(useDocumentGpuGlow)){
    const view=update.view,host=view.dom.parentElement;
+   const field=this.gpuGlow?.mode==='field',nextField=!!host&&effect.value==='field';
+   if(field!==nextField){this.pixels.clear();this.cuts=[];changed=true;}
    if(effect.value&&host){
     if(this.gpuGlow?.mode===effect.value)this.gpuGlow.requestPosition();
     else{
-     if(this.gpuGlow?.mode==='field'||effect.value==='field')this.pixels.clear();
      this.gpuGlow?.dispose();
      this.gpuGlow=createDocumentGpuGlow(effect.value,view,host,()=>this.measure(view,false),()=>!this.scrollingPixels&&!this.editingPixels);
      paintChanged=maskChanged=true;
     }
    }else{
-    if(this.gpuGlow?.mode==='field'){this.pixels.clear();paintChanged=true;}
+    if(field)paintChanged=true;
     this.gpuGlow?.dispose();
     this.gpuGlow=undefined;
    }
@@ -144,7 +147,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
  destroy(){this.closed=true;this.gpuGlow?.dispose();this.pixelWork.dispose();this.center.dispose();this.pixels.clear();this.field.clear();this.ink.clear();this.stream.clear();this.rows=[];this.fontSet?.removeEventListener('loadingdone',this.onFont);}
  build(view:EditorView){if(!this.enabled)return Decoration.none;const ranges:ReturnType<typeof gradientMark.range>[]=[],glyphs=view.state.field(glyphField);
   const gradient=(from:number,to:number)=>{
-   if(!isImageField(this.palette)&&!usesPixelCoordinates(this.palette)){ranges.push(gradientMark.range(from,to));return;}
+   if(this.gpuGlow?.mode==='field'||!isImageField(this.palette)&&!usesPixelCoordinates(this.palette)){ranges.push(gradientMark.range(from,to));return;}
    const cuts=this.cuts;
    let low=0,high=cuts.length;
    while(low<high){

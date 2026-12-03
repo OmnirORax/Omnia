@@ -354,6 +354,12 @@ test('document pixel offsets follow motion and scrolling in the layout pass with
    };},
   };
   wrapped=true;
+  element.getBoundingClientRect=()=>({left:first.left,top:first.top,width:first.width,height:second.top+second.height-first.top});
+  const fieldLayout=painter.read(view,false,true);
+  assert.deepEqual(fieldLayout.cuts,[]);
+  assert.equal(fieldLayout.runs.length,1);
+  assert.equal(fieldLayout.runs[0].element,element);
+  assert.equal(fieldLayout.runs[0].wrapped,true);
   const layout=painter.read(view);
   assert.deepEqual(layout.cuts,[0,4,4,8]);
   painter.render(view,layout);

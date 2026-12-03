@@ -107,6 +107,32 @@ test('cached Image Pixels bind newly mounted spans during a held click and scrol
  }finally{plugin.destroy();globalThis.window=previousWindow;}
 });
 
+test('the GPU field measures wrapped text without scheduling editable span splits',async()=>{
+ const state=EditorState.create({doc:'a long wrapped paragraph',extensions:[glyphField.init(()=>[])]});
+ const measured=[];
+ const view={state,visibleRanges:[{from:0,to:state.doc.length}],requestMeasure:request=>measured.push(request),
+  dispatch(){assert.fail('GPU wrap points must stay out of editor state');}};
+ const plugin=documentPalette.create(view);
+ const gpuLayout={};
+ plugin.pixels.watch=()=>{};
+ plugin.pixels.read=(_view,splitWrapped,includeWrapped)=>{
+  assert.equal(splitWrapped,false);
+  assert.equal(includeWrapped,true);
+  return {point:{left:0,top:0},cuts:[0,8],runs:[],wrapped:true};
+ };
+ plugin.gpuGlow={mode:'field',read:()=>gpuLayout,
+  update:layout=>assert.equal(layout,gpuLayout),dispose(){}};
+ try{
+  plugin.palette={...palette,distribution:'pixels',pixelWaitForIdle:false};
+  plugin.enabled=true;
+  plugin.measure(view,true);
+  const [request]=measured;
+  request.write(request.read(view),view);
+  await Promise.resolve();
+  assert.deepEqual(plugin.cuts,[]);
+ }finally{plugin.destroy();}
+});
+
 test('typing keeps wrap cuts for untouched Image Pixels lines',()=>{
  const state=EditorState.create({doc:'first line\nsecond line\nthird line',extensions:[glyphField.init(()=>[])]});
  const view={state,visibleRanges:[{from:0,to:state.doc.length}],requestMeasure(){}},plugin=documentPalette.create(view);

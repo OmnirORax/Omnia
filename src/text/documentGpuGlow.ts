@@ -121,7 +121,7 @@ function readMask(position:Position,layout:PixelLayout,field:boolean,previous?:M
  for(const run of layout.runs){
   const left=local(-run.x),top=local(-run.y),{element}=run;
   if(left+run.width<x||left>x+width||top+run.height<y||top>y+height)continue;
-  const simple=element.childNodes.length===1&&element.firstChild?.nodeType===Node.TEXT_NODE;
+  const simple=!run.wrapped&&element.childNodes.length===1&&element.firstChild?.nodeType===Node.TEXT_NODE;
   if(!simple&&!field)continue;
   const parts=simple?[{text:element.textContent??'',rect:{left:left+layout.point.left,top:top+layout.point.top,width:run.width,height:run.height},node:element.firstChild!}]:
    textSlices(element);
@@ -289,7 +289,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
  layer.hidden=true;
  view.scrollDOM.prepend(layer);
  let surface:ReturnType<typeof createSurface>|undefined,closed=false,failed=false,visible=false;
- let maskLayout:MaskLayout|undefined,maskRatio=0,drawn:number[]=[],painted=new Set<HTMLElement>(),marksDirty=false;
+ let maskLayout:MaskLayout|undefined,measuredViewportWidth=0,maskRatio=0,drawn:number[]=[],painted=new Set<HTMLElement>(),marksDirty=false;
  let lastPaint:ReturnType<typeof documentGpuGlowPaint>,lastKey='';
  let fields:ReturnType<typeof createDocumentColorFields>|undefined;
  const fixedColor=new THREE.Color();
@@ -298,6 +298,10 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
  function suspend(){
   if(!visible)return;
   visible=false;layer.hidden=true;frameHost.removeAttribute(activeAttribute);
+ }
+ function invalidateMask(){
+  // Raster indices belong to the previous run list, even if the next bake is deferred.
+  maskRatio=0;drawn=[];lastKey='';marksDirty=true;
  }
  function fail(){
   failed=true;suspend();
@@ -353,7 +357,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
   }
   const {x,y,width,height,screenX,screenY,scrollX,scrollY}=position;
   const paintChanged=lastPaint!==paint;
-  if(!maskLayout||!covers(maskLayout,position)){
+  if(!maskLayout||field&&measuredViewportWidth!==width||!covers(maskLayout,position)){
    suspend();refreshLayout();return;
   }
   if(!maskLayout.runs.length){suspend();return;}
@@ -461,15 +465,20 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
    return position?{position,layout:readMask(position,layout,field,maskLayout)}:undefined;
   },
   update(measured:MeasuredGlow|undefined){
-   if(!measured){suspend();return;}
-   if(!sameMask(maskLayout,measured.layout)){maskRatio=0;lastKey='';marksDirty=true;}
-   else if(drawn.some(index=>!measured.layout.runs[index].element.hasAttribute('data-gpu-glow-glyph')||
-    maskLayout?.runs[index].element!==measured.layout.runs[index].element))marksDirty=true;
-   maskLayout=measured.layout;
-   render(measured.position);
+   if(!measured){maskLayout=undefined;invalidateMask();suspend();return;}
+   const {position,layout}=measured;
+   // CodeMirror can replace viewport spans between its measure read and write.
+   if(layout.runs.some(run=>!view.contentDOM.contains(run.element))){
+    maskLayout=undefined;invalidateMask();suspend();refreshLayout();return;
+   }
+   if(!sameMask(maskLayout,layout))invalidateMask();
+   else if(drawn.some(index=>!layout.runs[index].element.hasAttribute('data-gpu-glow-glyph')||
+    maskLayout?.runs[index].element!==layout.runs[index].element))marksDirty=true;
+   maskLayout=layout;measuredViewportWidth=position.width;
+   render(position);
   },
   requestPosition,suspend,
-  invalidateMask(){maskRatio=0;lastKey='';},
+  invalidateMask,
   dispose(){
    closed=true;observer.disconnect();stopCenter();suspend();
    for(const element of painted)element.removeAttribute('data-gpu-glow-glyph');
