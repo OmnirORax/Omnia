@@ -37,21 +37,16 @@ export function createIdleTextWork(job:Job){
   target=window;
   for(const event of events)target.addEventListener(event,listen,{capture:true,passive:true});
  }
- let closed=false,immediate:ReturnType<typeof setTimeout>|undefined;
+ let closed=false;
  const cancelIdle=()=>{
   jobs.delete(job);
   if(!jobs.size&&timer!==undefined){clearTimeout(timer);timer=undefined;}
  };
- const cancelImmediate=()=>{clearTimeout(immediate);immediate=undefined;};
- const cancel=()=>{cancelIdle();cancelImmediate();};
+ const cancel=cancelIdle;
  return {
-  request(waitForIdle=true){
+  request(){
    if(closed)return;
-   if(waitForIdle){cancelImmediate();jobs.set(job,performance.now()+TEXT_QUIET_MS);arm();}
-   else{
-    cancelIdle();
-    immediate??=setTimeout(()=>{immediate=undefined;job();},0);
-   }
+   jobs.set(job,performance.now()+TEXT_QUIET_MS);arm();
   },
   cancel,
   dispose(){

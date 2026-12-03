@@ -70,11 +70,6 @@ in vec2 vUv;
 out vec4 outColor;
 ${mipmapGlowGLSL}
 void main() {
-  if(uCoverageMode==2){
-    outColor=vec4(textureLod(uEmission,vUv,uLod.x).a,
-      textureLod(uEmission,vUv,uLod.y).a,textureLod(uEmission,vUv,uLod.z).a,1.0);
-    return;
-  }
   vec4 halo = sampleMipmapGlow(uEmission, vUv, uLod, uOpacity);
   outColor = uCoverageMode==1 ? vec4(halo.a) : halo;
 }
@@ -182,12 +177,12 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
   }
 
   function renderHalo(source: THREE.Texture, width: number, height: number, options: MipmapGlowOptions,
-    destination: THREE.WebGLRenderTarget|null, separated=false) {
+    destination: THREE.WebGLRenderTarget|null) {
     const { lod, opacity } = mipmapGlowParameters(options, width, height);
     halo.uniforms.uEmission.value = source;
     halo.uniforms.uLod.value.set(...lod);
     halo.uniforms.uOpacity.value.set(...opacity);
-    halo.uniforms.uCoverageMode.value = separated?2:destination===null?0:1;
+    halo.uniforms.uCoverageMode.value = destination===null?0:1;
     draw(halo, destination);
   }
 
@@ -214,10 +209,10 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
     renderToScreen(options: MipmapGlowOptions) {
       renderHalo(emissionTarget.texture, emissionTarget.width, emissionTarget.height, options, null);
     },
-    bakeCoverage(mask: THREE.CanvasTexture, destination: THREE.WebGLRenderTarget, options: MipmapGlowOptions, separated=false, scale=1) {
+    bakeCoverage(mask: THREE.CanvasTexture, destination: THREE.WebGLRenderTarget, options: MipmapGlowOptions, scale=1) {
       const { width, height } = mask.image;
       resizeTarget(destination, width*scale, height*scale);
-      renderHalo(mask, width, height, options, destination, separated);
+      renderHalo(mask, width, height, options, destination);
     },
     renderColor(material: THREE.RawShaderMaterial) {
       draw(material, null);
