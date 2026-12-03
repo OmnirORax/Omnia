@@ -82,7 +82,7 @@ void main(){
 `;
 
 type Bounds={x:number;y:number;width:number;height:number};
-type Position=Bounds&{screenX:number;screenY:number;scrollX:number;scrollY:number};
+type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
 type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
 type MaskLayout=Bounds&{runs:GlyphRun[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
@@ -93,7 +93,9 @@ function readPosition(view:EditorView,point:PixelLayout['point']):Position|undef
  const screenX=rect.left+scroller.clientLeft,screenY=rect.top+scroller.clientTop;
  const width=scroller.clientWidth,height=scroller.clientHeight;
  if(!width||!height)return;
- return {x:screenX-point.left,y:screenY-point.top,width,height,screenX,screenY,scrollX:scroller.scrollLeft,scrollY:scroller.scrollTop};
+ const editor=view.dom.getBoundingClientRect();
+ return {x:screenX-point.left,y:screenY-point.top,width,height,screenX,screenY,
+  layerX:screenX-editor.left-view.dom.clientLeft,layerY:screenY-editor.top-view.dom.clientTop};
 }
 function covers(mask:Bounds,position:Position){
  return position.x-PAD>=mask.x&&position.y-PAD>=mask.y&&
@@ -203,11 +205,16 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
  layer.append(renderer.domElement);
  renderer.domElement.addEventListener('webglcontextlost',onLoss);
  const glow=createMipmapTextGlow(renderer);
- const canvas=document.createElement('canvas'),mask=new THREE.CanvasTexture(canvas);
+ const canvas=document.createElement('canvas');
  const field=mode==='field',cached=mode==='cached'||field;
- mask.magFilter=THREE.LinearFilter;
- mask.minFilter=cached?THREE.LinearMipmapLinearFilter:THREE.LinearFilter;
- mask.generateMipmaps=cached;
+ const createMask=()=>{
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.magFilter=THREE.LinearFilter;
+  texture.minFilter=cached?THREE.LinearMipmapLinearFilter:THREE.LinearFilter;
+  texture.generateMipmaps=cached;
+  return texture;
+ };
+ let mask=createMask(),maskWidth=canvas.width,maskHeight=canvas.height;
  const halo=cached?new THREE.WebGLRenderTarget(1,1,{format:field?THREE.RGBAFormat:THREE.RedFormat,depthBuffer:false}):undefined;
  const contourMask=field?createDocumentContour(renderer):undefined;
  const composite=contourMask?createDocumentColorComposite(mask,halo!.texture,contourMask.texture):undefined;
@@ -224,7 +231,20 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
  const material=field?undefined:new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,
   fragmentShader:cached?cachedFragment:emissionFragment,uniforms:{...uniforms,halo:{value:halo?.texture??null}},
   blending:THREE.NoBlending,depthTest:false,depthWrite:false,toneMapped:false});
- return {renderer,canvas,mask,uniforms,composite:composite?.uniforms,
+ return {renderer,canvas,uniforms,composite:composite?.uniforms,
+  uploadMask(){
+   if(canvas.width===maskWidth&&canvas.height===maskHeight){
+    mask.needsUpdate=true;
+    return;
+   }
+   // WebGL texture storage keeps its original size even when its source canvas resizes.
+   mask.dispose();
+   mask=createMask();
+   uniforms.mask.value=mask;
+   if(composite)composite.uniforms.mask.value=mask;
+   maskWidth=canvas.width;maskHeight=canvas.height;
+   bakedMaskVersion=bakedContourVersion=-1;
+  },
   setSize(width:number,height:number){
    if(viewportWidth===width&&viewportHeight===height)return;
    renderer.setSize(width,height,false);
@@ -281,15 +301,19 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
 }
 
 export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,frameHost:HTMLElement,refreshLayout:()=>void,canRepaint:()=>boolean){
- const layer=document.createElement('div');
+ const overlay=document.createElement('div'),layer=document.createElement('div');
  const field=mode==='field';
  const activeAttribute=field?'data-document-color-field-active':'data-document-gpu-glow-active';
+ overlay.className='cm-document-gpu-overlay';
+ overlay.setAttribute('aria-hidden','true');
  layer.className='cm-document-gpu-glow';
- layer.setAttribute('aria-hidden','true');
  layer.hidden=true;
- view.scrollDOM.prepend(layer);
+ // A canvas positioned at scrollTop inside the scroller can keep the old scroll extent after reflow.
+ overlay.append(layer);
+ view.dom.prepend(overlay);
  let surface:ReturnType<typeof createSurface>|undefined,closed=false,failed=false,visible=false;
  let maskLayout:MaskLayout|undefined,measuredViewportWidth=0,maskRatio=0,drawn:number[]=[],painted=new Set<HTMLElement>(),marksDirty=false;
+ let renderedWidth=0,renderedHeight=0;
  let lastPaint:ReturnType<typeof documentGpuGlowPaint>,lastKey='';
  let fields:ReturnType<typeof createDocumentColorFields>|undefined;
  const fixedColor=new THREE.Color();
@@ -324,6 +348,13 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
  }
  const observer=new MutationObserver(requestPosition);
  observer.observe(frameHost,{attributes:true,attributeFilter:['style','data-scene-text-frame','data-scene-text-centered','data-scene-text-layered']});
+ const resizeObserver=new ResizeObserver(()=>{
+  const scroller=view.scrollDOM;
+  if(closed||failed||scroller.clientWidth===renderedWidth&&scroller.clientHeight===renderedHeight)return;
+  suspend();
+  refreshLayout();
+ });
+ resizeObserver.observe(view.scrollDOM);
  const stopCenter=visibleTextCenter.onRepaint(()=>{if(field?documentGpuGlowPaint(frameHost)?.palette?.centerImagePixels:frameHost.hasAttribute('data-scene-text-centered'))requestPosition();});
  function syncFrames(urls:readonly string[],encoded:boolean){
   if(slots.length===urls.length&&slots.every((slot,i)=>slot.url===urls[i]))return;
@@ -355,7 +386,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
    syncFrames(urls,frameHost.hasAttribute('data-scene-text-encoded'));
    if(!slots.every(slot=>slot.texture)){suspend();return;}
   }
-  const {x,y,width,height,screenX,screenY,scrollX,scrollY}=position;
+  const {x,y,width,height,screenX,screenY,layerX,layerY}=position;
   const paintChanged=lastPaint!==paint;
   if(!maskLayout||field&&measuredViewportWidth!==width||!covers(maskLayout,position)){
    suspend();refreshLayout();return;
@@ -363,7 +394,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
   if(!maskLayout.runs.length){suspend();return;}
   try{
    surface??=createSurface(mode,layer,fail);
-   const {renderer,canvas,mask,uniforms,composite}=surface;
+   const {renderer,canvas,uniforms,composite}=surface;
    if(field)fields??=createDocumentColorFields(renderer,frameHost,requestPosition);
    const spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
    const colorFields=fields?.update(!(paint.fixedGlow&&paint.glowColor)&&(paint.glow??0)>0?spread:0);
@@ -379,18 +410,18 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
    const edgeLimit=Math.min(MAX_SURFACE_EDGE,renderer.capabilities.maxTextureSize);
    const ratio=Math.min(deviceRatio,Math.sqrt(maskLimit/rasterArea),edgeLimit/Math.max(maskLayout.width,maskLayout.height));
    const outputRatio=field?Math.min(deviceRatio,Math.sqrt(maskLimit/(sizeX*sizeY)),edgeLimit/Math.max(sizeX,sizeY)):ratio;
-   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,scrollX,scrollY,frameWidth,frameHeight,bounds,ratio,outputRatio]);
+   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,layerX,layerY,frameWidth,frameHeight,bounds,ratio,outputRatio]);
    if(visible&&lastKey===drawKey&&!paintChanged&&!colorFields?.rebuilt){if(marksDirty)publishMarks();return;}
    if(maskRatio!==ratio){
     drawn=rasterMask(canvas,maskLayout,ratio,field);
-    mask.needsUpdate=true;
+    surface.uploadMask();
     maskRatio=ratio;
     marksDirty=true;
    }
    if(!drawn.length){suspend();return;}
    const pixelWidth=Math.max(1,Math.round(sizeX*outputRatio)),pixelHeight=Math.max(1,Math.round(sizeY*outputRatio));
    surface.setSize(pixelWidth,pixelHeight);
-   layer.style.left=`${scrollX}px`;layer.style.top=`${scrollY}px`;
+   layer.style.left=`${layerX}px`;layer.style.top=`${layerY}px`;
    layer.style.width=`${width}px`;layer.style.height=`${height}px`;
    const output=renderer.domElement.style;
    // At native resolution, put the canvas on the browser's physical pixel grid.
@@ -455,6 +486,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
     frameHost.setAttribute(activeAttribute,'');
     layer.hidden=false;visible=true;
    }
+   renderedWidth=width;renderedHeight=height;
    lastKey=drawKey;lastPaint=paint;
   }catch{fail();}
  }
@@ -480,10 +512,10 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
   requestPosition,suspend,
   invalidateMask,
   dispose(){
-   closed=true;observer.disconnect();stopCenter();suspend();
+   closed=true;observer.disconnect();resizeObserver.disconnect();stopCenter();suspend();
    for(const element of painted)element.removeAttribute('data-gpu-glow-glyph');
    for(const slot of slots)slot.texture?.dispose();
-   slots=[];fields?.dispose();surface?.dispose();layer.remove();
+   slots=[];fields?.dispose();surface?.dispose();overlay.remove();
   },
  };
 }
