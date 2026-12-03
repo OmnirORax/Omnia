@@ -1,3 +1,4 @@
+import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 import {imagePixelFieldContourGLSL} from '../scene/imagePixelColorField.ts';
 import {imagePixelInnerEdgeGLSL,PIXEL_CONTOUR_TUNING} from '../properties/imagePixelContour.ts';
 import {MAX_TEXT_CONTOUR_SCALE} from '../properties/embolden.ts';
@@ -77,8 +78,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   out vec4 outColor;
   ${imagePixelFieldContourGLSL}
   ${imagePixelInnerEdgeGLSL}
-  vec2 flip(vec2 uv){return vec2(uv.x,1.0-uv.y);}
-  vec4 over(vec4 top,vec4 bottom){return top+(1.0-top.a)*bottom;}
+  ${spatialCoverageCompositeGLSL}
   void main(){
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
    vec2 glyph=(panel-maskBounds.xy)/maskBounds.zw;
@@ -97,11 +97,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     outlineCoverage=mix(imagePixelInnerEdge(cover,interior),cover,.3);
    }
    vec3 haloCover=hasGlow?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
-   float haloAlpha=1.0-(1.0-haloCover.r)*(1.0-haloCover.g)*(1.0-haloCover.b);
+   float haloAlpha=spatialHaloAlpha(haloCover);
    if(max(cover,haloAlpha)<=0.0)return;
 
    vec2 screen=panel+surface.xy;
-   vec2 backdrop=flip(fract(screen/backdropSize));
+   vec2 backdrop=spatialFieldUV(screen,backdropSize);
    vec4 fill=texture(baseFill,backdrop);
    vec2 motif=(screen-motifBounds.xy)/motifBounds.zw;
    bool inside=layered&&all(greaterThanEqual(motif,vec2(0.0)))&&all(lessThan(motif,vec2(1.0)));

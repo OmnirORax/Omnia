@@ -1,3 +1,4 @@
+import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
 import type {FieldGlowTechnique} from '../properties/textGlow.ts';
 import type {EditorView} from '@codemirror/view';
@@ -146,14 +147,8 @@ function createSurface(layer:HTMLElement,onLoss:()=>void){
  renderer.domElement.addEventListener('webglcontextlost',onLoss);
  const glow=createMipmapTextGlow(renderer);
  const canvas=document.createElement('canvas');
- const createMask=()=>{
-  const texture=new THREE.CanvasTexture(canvas);
-  texture.magFilter=THREE.LinearFilter;
-  texture.minFilter=THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps=true;
-  return texture;
- };
- let mask=createMask(),maskWidth=canvas.width,maskHeight=canvas.height;
+ const coverage=createSpatialCoverageMask(canvas,true);
+ let mask=coverage.texture;
  const halo=new THREE.WebGLRenderTarget(1,1,{format:THREE.RGBAFormat,depthBuffer:false});
  const contourMask=createDocumentContour(renderer);
  const composite=createDocumentColorComposite(mask,halo.texture,contourMask.texture);
@@ -163,16 +158,12 @@ function createSurface(layer:HTMLElement,onLoss:()=>void){
  let viewportWidth=0,viewportHeight=0;
  return {renderer,canvas,composite:composite.uniforms,
   uploadMask(){
-   if(canvas.width===maskWidth&&canvas.height===maskHeight){
-    mask.needsUpdate=true;
-    return;
+   const next=coverage.upload();
+   if(next!==mask){
+    mask=next;
+    composite.uniforms.mask.value=mask;
+    bakedMaskVersion=bakedContourVersion=-1;
    }
-   // WebGL texture storage keeps its original size even when its source canvas resizes.
-   mask.dispose();
-   mask=createMask();
-   composite.uniforms.mask.value=mask;
-   maskWidth=canvas.width;maskHeight=canvas.height;
-   bakedMaskVersion=bakedContourVersion=-1;
   },
   setSize(width:number,height:number){
    if(viewportWidth===width&&viewportHeight===height)return;
@@ -208,7 +199,7 @@ function createSurface(layer:HTMLElement,onLoss:()=>void){
   dispose(){
    renderer.domElement.removeEventListener('webglcontextlost',onLoss);
    renderer.domElement.remove();
-   gaussian?.dispose();composite.material.dispose();contourMask.dispose();halo.dispose();glow.dispose();mask.dispose();
+   gaussian?.dispose();composite.material.dispose();contourMask.dispose();halo.dispose();glow.dispose();coverage.dispose();
    renderer.dispose();renderer.forceContextLoss();
   },
  };

@@ -1,37 +1,13 @@
 import './spatialChromeExperiment.css';
+import {colorOption,spatialChromePaintChannels} from './spatialChromePaint.ts';
 import {createSpatialFillSource} from './spatialFillSource.ts';
 import {spatialHaloMask} from './spatialHaloMask.ts';
-import {translucentOpacity} from '../properties/translucency.ts';
 import {hasTextEmission,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {nativeAppearance} from '../composer/runtime/historyBridge.ts';
-import {createValueResolver} from '../composer/runtime/appearance/resolve.ts';
-import {TARGETS} from '../composer/runtime/appearance/registry.ts';
-import {defaultSettings} from '../composer/runtime/workspaceActions.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 
 let sequence=0;
-const colorOption=(options:URLSearchParams,key:string)=>{
-  const value=options.get(key);
-  return value&&/^#[\da-f]{6}$/i.test(value)?value:'';
-};
 const colorImage=(color:string)=>color?`linear-gradient(${color},${color})`:'';
-
-const inheritedBase=defaultSettings().appearance;
-const contourTarget=TARGETS.find(target=>target.id==='ui.windows.contour')!;
-const buttonTarget=TARGETS.find(target=>target.id==='ui.buttons.background')!;
-let lastController:ReturnType<typeof nativeAppearance.getSnapshot>;
-let read:ReturnType<typeof createValueResolver>|undefined;
-function paintChannels(){
-  const controller=nativeAppearance.getSnapshot();
-  if(controller!==lastController){
-    lastController=controller;
-    read=controller?createValueResolver(inheritedBase,controller):undefined;
-  }
-  return [contourTarget,buttonTarget].map(target=>({
-    brightness:Number(read?.(target,'brightness')??1),
-    alpha:translucentOpacity(Number(read?.(target,'opacity')??1),Number(read?.(target,'translucency')??0)),
-  }));
-}
 
 export function spatialChromeExperiment(root:HTMLElement,paint:()=>ResolvedPaint){
   if(!CSS.supports('background-clip','border-area')||!CSS.supports('top','anchor(top)')||
@@ -66,7 +42,7 @@ export function spatialChromeExperiment(root:HTMLElement,paint:()=>ResolvedPaint
     const prefix=`[data-spatial-chrome="${id}"]`;
     root.toggleAttribute('data-spatial-border',!!(border||fillImage));
     root.toggleAttribute('data-spatial-button',!!(button||fillImage));
-    const [windowChannels,buttonChannels]=paintChannels();
+    const [windowChannels,buttonChannels]=spatialChromePaintChannels();
     const declarations=[`${prefix}{
       --spatial-border-image:${border||fillImage||'none'};
       --spatial-button-image:${button||fillImage||'none'};

@@ -514,7 +514,8 @@ let nodeSearchView:(ReturnType<typeof panel>&{setScope:(scope:NodeSearchScope)=>
 const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeSearchScope='names')=>{
  let timer:ReturnType<typeof setTimeout>|undefined,revision=0;
  let spatialTitle:ReturnType<typeof import('./ui/spatialTitleExperiment.ts')['spatialTitleExperiment']>;
- let spatialChrome:ReturnType<typeof import('./ui/spatialChromeExperiment.ts')['spatialChromeExperiment']>;
+ let spatialChrome:ReturnType<typeof import('./ui/spatialChromeExperiment.ts')['spatialChromeExperiment']>
+  |ReturnType<typeof import('./ui/spatialGpuChrome.ts')['spatialGpuChrome']>;
  const window=panel('Find nodes',()=>{
   clearTimeout(timer);revision++;stop();spatialTitle?.stop();spatialChrome?.stop();search.value='';nodeSearchScope='names';nodeSearchView=undefined;refresh();
  });
@@ -551,7 +552,11 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
  }
  const stop=store.subscribe(()=>{spatialTitle?.update();spatialChrome?.update();if(nodeSearchScope==='documents'&&search.value.trim())searchDocuments();});
  const experiments=new URLSearchParams(location.search);
- if(experiments.has('spatial-chrome')){
+ if(experiments.has('spatial-chrome')&&experiments.get('spatial-chrome')!=='css'){
+  void import('./ui/spatialGpuChrome.ts').then(({spatialGpuChrome})=>{
+   if(window.root.isConnected)spatialChrome=spatialGpuChrome(window.root,()=>worldTextPaint(store.world));
+  });
+ }else if(experiments.get('spatial-chrome')==='css'){
   void import('./ui/spatialChromeExperiment.ts').then(({spatialChromeExperiment})=>{
    if(window.root.isConnected)spatialChrome=spatialChromeExperiment(window.root,()=>worldTextPaint(store.world));
   });
