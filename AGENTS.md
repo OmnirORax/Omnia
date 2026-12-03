@@ -4,6 +4,8 @@ Work from the current active, open/unmerged PR's latest head, not stale `master`
 
 ## Working principles
 
+New visual elements must participate in the shared appearance and auto-color systems where applicable. Reuse existing bindings and rendering paths.
+
 - Challenge the framing: identify the underlying need, common rule behind recurring failures, and canonical owner before patching. Inspect closest related implementations, shared invariants and intended deltas.
 - One canonical, inheritable owner for reusable capabilities, behavior and appearance. Preserve shared behavior and resolved settings; derived representations store only explicit deltas. Reuse existing functions; extract local duplication implicated by the task before adding consumers. Consolidate relevant parallel implementations/registries; do not expand into unrelated refactors or speculative frameworks. Targets declare capabilities; selection, operations and contextual controls derive from them.
 - Seek the smallest evidence that distinguishes causes. Where verification is warranted, reproduce the actual failure and check its resolution, not an easier proxy. Consider the full lifecycle: enter, continue, reverse, cancel, complete, recover.

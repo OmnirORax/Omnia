@@ -1,4 +1,4 @@
-import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
+import {screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 
 /** Adapt the shared, screen-aligned scene fill to a DOM image consumer. */
@@ -13,9 +13,7 @@ export function createSpatialFillSource(publish:(image:string,glow:string)=>void
   observer.observe(host,{attributes:true,attributeFilter:['style']});
   return {
     update(palette?:TextPalette,glow=false){
-      if(palette?.debugPattern)palette=undefined;
-      const base=palette&&(palette.centerImagePixels||palette.pixelMotifs
-        ?{...palette,centerImagePixels:false,pixelMotifs:undefined,scale:1}:palette);
+      const base=screenSpatialPalette(palette);
       const key=base?JSON.stringify([base,glow]):'';
       if(key===subscription)return;
       subscription=key;

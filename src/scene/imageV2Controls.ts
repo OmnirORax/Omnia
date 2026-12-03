@@ -19,7 +19,7 @@ import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {field} from '../ui/fields.ts';
 
 type ImageV2Host={
- gpuWindowPaint?:boolean;
+
  read:()=>World;
  change:(edit:(world:World)=>void)=>void;
  subscribe:(listener:()=>void)=>()=>void;
@@ -46,7 +46,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
   }
   const autoEnabled=()=>!!rule()?.enabled&&!!rule()?.imageV2;
   checkbox('Auto image colors',autoEnabled,on=>update({},on));
-  const channels=[['text','text'],['textGlow','glow'],...(!origin&&host.gpuWindowPaint?[['border','window borders'],['background','window backgrounds'],['button','button surfaces']] as const:[])] as const;
+  const channels=[['text','text'],['textGlow','glow'],...(!origin?[['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const:[])] as const;
   for(const [channel,label] of channels)
     checkbox(`Auto ${label}`,()=>ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,origin,channel,on)),()=>!autoEnabled());
   function writeText(patch:Paint){

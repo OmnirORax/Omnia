@@ -1,6 +1,6 @@
 import './spatialGpuChrome.css';
-import * as THREE from 'three';
-import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
+import {acquireSpatialRenderer} from './spatialRenderer.ts';
+import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createSpatialGeometryBatch,type BoxCoverage,type DisplayInk,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
 import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
@@ -37,14 +37,8 @@ function shape(rect:DOMRect,style:CSSStyleDeclaration):(BoxCoverage&{uniform:boo
  const uniform=borders.every(border=>border===borders[0]);
  return {width:quantize(rect.width),height:quantize(rect.height),radii,border:uniform?borders[0]:0,uniform};
 }
-function spatialPalette(p?:TextPalette){
- if(!p||p.debugPattern)return;
- return p.centerImagePixels||p.pixelMotifs?{...p,centerImagePixels:false,pixelMotifs:undefined,scale:1}:p;
-}
 function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
- const renderer=new THREE.WebGLRenderer({alpha:true,antialias:false,premultipliedAlpha:true,depth:false,stencil:false});
- renderer.autoClear=false;
- renderer.debug.onShaderError=()=>{throw Error('Spatial geometry shader failed');};
+ const {renderer,release}=acquireSpatialRenderer(fail);
  const canvas=renderer.domElement;
 
  const fieldHost=document.createElement('span'),batch=createSpatialGeometryBatch(renderer);
@@ -75,7 +69,7 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
   entry.root.toggleAttribute('data-spatial-gpu-paint',!!active.length);
  }
  function fail(){failed=true;for(const entry of entries.values())presentPaint(entry,[]);}
- canvas.addEventListener('webglcontextlost',fail);
+
  function update(entry:Entry){entry.dirty=true;entry.position=true;schedule();}
  const owners=new WeakMap<Element,Entry>();
  const sizes=new ResizeObserver(records=>{for(const {target} of records){const entry=owners.get(target);if(entry)update(entry);}});
@@ -101,9 +95,12 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
   for(const element of entry.elements){
    if(element.closest(excluded))continue;
    const style=styleOf(element),box=element.getBoundingClientRect();
+   const nativeInk=element.getAttribute('data-spatial-native-ink');
+   if(nativeInk==='icon')continue;
+   const boxClip=nativeInk==='text'?style.backgroundClip.split(',').at(-1)?.trim():style.backgroundClip;
    if(style.visibility!=='visible'||style.appearance!=='none'&&element.matches(':is(input,textarea,select)')||
-    transform(style)||style.clipPath!=='none'||style.maskImage!=='none'||style.backgroundImage!=='none'||
-    style.backgroundClip!=='border-box'&&style.backgroundClip!=='padding-box'||style.mixBlendMode!=='normal'||style.filter!=='none'||style.backdropFilter!=='none')continue;
+    transform(style)||style.clipPath!=='none'||style.maskImage!=='none'||style.backgroundImage!=='none'&&nativeInk!=='text'||
+    boxClip!=='border-box'&&boxClip!=='padding-box'||style.mixBlendMode!=='normal'||style.filter!=='none'||style.backdropFilter!=='none')continue;
    const ancestors:HTMLElement[]=[];
    if(element!==entry.root){
     let supported=true;
@@ -124,8 +121,8 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
    const x=box.left-r.left,y=box.top-r.top;
    const background=style.getPropertyValue('--omnium-spatial-background').trim();
    const ink=parseInk(style.backgroundColor);
-   if((background==='background'||background==='button')&&ink&&(style.backgroundClip==='border-box'||coverage.uniform)&&element.style.getPropertyPriority('background-color')!=='important'){
-    const inset=style.backgroundClip==='padding-box'?coverage.border:0;
+   if((background==='background'||background==='button')&&ink&&(boxClip==='border-box'||coverage.uniform)&&element.style.getPropertyPriority('background-color')!=='important'){
+    const inset=boxClip==='padding-box'?coverage.border:0;
     const fillShape=inset?{...coverage,width:coverage.width-inset*2,height:coverage.height-inset*2,
      radii:coverage.radii.map(radius=>Math.max(0,radius-inset))}:coverage;
     if(fillShape.width>0&&fillShape.height>0)entry.local.push({element,ancestors,shape:fillShape,x:x+inset,y:y+inset,channel:background,alpha:ink[3],
@@ -146,7 +143,7 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
   frame=0;
   try{
    if(!entries.size)return;
-   const paint=readPaint(),{rule,palette:stored}=readSource(),palette=spatialPalette(stored);
+   const paint=readPaint(),{rule,palette:stored}=readSource(),palette=screenSpatialPalette(stored);
    const nextKey=JSON.stringify(palette)??'';
    if(nextKey!==fieldKey){
     fieldKey=nextKey;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
@@ -193,7 +190,7 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
     return;
    }
    if(width!==layout.width||height!==layout.height){
-    width=layout.width;height=layout.height;renderer.setSize(width,height,false);
+    width=layout.width;height=layout.height;
    }
    for(const [index,entry] of active.entries()){
     const r=entry.rect!,tile=layout.tiles[index];
@@ -206,6 +203,7 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
    batch.setField(field?.base[0],field?.base[2],field?.width??w,field?.height??h);
    const accepted=batch.setGeometry(paints,spread,paint.glow??0,geometryShapes);
    if(accepted&&active.length){
+    if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
     batch.render(width,height);
     const start=performance.now();
     for(const [index,entry] of active.entries()){
@@ -243,10 +241,13 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
    [...(style.sheet?.cssRules??[])].flatMap(rule=>rule instanceof CSSStyleRule&&
     (rule.style.getPropertyValue('--omnium-spatial-border')||rule.style.getPropertyValue('--omnium-spatial-background'))?[rule.selectorText]:[]));
   selectors=[candidateSelector,...scoped].join(',');
-  for(const root of document.querySelectorAll<HTMLElement>(windowSelector)){
+  for(const root of document.querySelectorAll<HTMLElement>(selectors)){
    if(!(root instanceof HTMLElement)||root.closest(excluded))continue;
    for(let owner:HTMLElement|null=root;owner&&owner!==document.body;owner=owner.parentElement){
-    if(getComputedStyle(owner).position==='fixed'){roots.add(owner);break;}
+    if(getComputedStyle(owner).position==='fixed'){
+     if(owner===root||root.matches(windowSelector))roots.add(owner);
+     break;
+    }
    }
   }
   for(const entry of entries.values())if(!roots.has(entry.root))remove(entry);
@@ -272,7 +273,10 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
    if(record.type==='childList'){
     const changed=[...record.addedNodes,...record.removedNodes].filter((node):node is Element=>
      node instanceof Element&&!node.classList.contains('spatial-gpu-window-paint'));
-    if(changed.some(node=>node.matches(windowSelector)||node.matches('style[data-appearance-registry]')||node.querySelector(windowSelector)))rediscover=true;
+    if(changed.some(node=>node instanceof HTMLElement&&entries.has(node)||
+     [...entries.keys()].some(root=>node.contains(root)&&!root.isConnected)||
+     node.matches(selectors)&&getComputedStyle(node).position==='fixed'||node.matches(windowSelector)||node.matches('style[data-appearance-registry]')||node.querySelector(windowSelector)))rediscover=true;
+    else if(!owner&&changed.some(node=>node.querySelector(selectors)))rediscover=true;
     else if(owner&&changed.some(node=>node.matches(selectors)||node.querySelector(selectors)))changedEntries.add(owner);
     else if(owner)update(owner);
    }else if(record.attributeName==='style'){
@@ -307,8 +311,8 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
    closed=true;cancelAnimationFrame(frame);observer.disconnect();sizes.disconnect();unsubscribe();
    for(const event of ['pointerover','pointerout','pointerdown','pointerup','focusin','focusout','scroll','input','change'])document.removeEventListener(event,interaction,true);
    for(const entry of entries.values())remove(entry);
-   window.removeEventListener('resize',onViewport);canvas.removeEventListener('webglcontextlost',fail);
-   colors.dispose();useDocumentWallpaper(fieldHost);batch.dispose();renderer.dispose();renderer.forceContextLoss();canvas.remove();
+   window.removeEventListener('resize',onViewport);
+   colors.dispose();useDocumentWallpaper(fieldHost);batch.dispose();release();
   },
  };
 }

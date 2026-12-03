@@ -1,3 +1,4 @@
+import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
 import type {FieldGlowTechnique} from '../properties/textGlow.ts';
@@ -140,11 +141,10 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
  return drawn;
 }
 function createSurface(layer:HTMLElement,onLoss:()=>void){
- const renderer=new THREE.WebGLRenderer({alpha:true,premultipliedAlpha:true,antialias:false,depth:false,stencil:false});
- renderer.autoClear=false;
- renderer.debug.onShaderError=()=>{throw Error('Document GPU glow shader failed');};
- layer.append(renderer.domElement);
- renderer.domElement.addEventListener('webglcontextlost',onLoss);
+ const output=document.createElement('canvas'),presentation=output.getContext('2d');
+ if(!presentation)throw Error('Document paint surface unavailable');
+ const {renderer,release}=acquireSpatialRenderer(onLoss);
+ layer.append(output);
  const glow=createMipmapTextGlow(renderer);
  const canvas=document.createElement('canvas');
  const coverage=createSpatialCoverageMask(canvas,true);
@@ -156,7 +156,7 @@ function createSurface(layer:HTMLElement,onLoss:()=>void){
  let bakedTechnique:FieldGlowTechnique|undefined;
  let bakedMaskVersion=-1,bakedSpread=0,bakedContourVersion=-1,bakedContourRadius=0;
  let viewportWidth=0,viewportHeight=0;
- return {renderer,canvas,composite:composite.uniforms,
+ return {renderer,canvas,output,composite:composite.uniforms,
   uploadMask(){
    const next=coverage.upload();
    if(next!==mask){
@@ -167,7 +167,7 @@ function createSurface(layer:HTMLElement,onLoss:()=>void){
   },
   setSize(width:number,height:number){
    if(viewportWidth===width&&viewportHeight===height)return;
-   renderer.setSize(width,height,false);
+   output.width=width;output.height=height;
    viewportWidth=width;viewportHeight=height;
   },
   render(options:MipmapGlowOptions,technique:FieldGlowTechnique='mipmap',contourWidth=1){
@@ -193,14 +193,16 @@ function createSurface(layer:HTMLElement,onLoss:()=>void){
       bakedMaskVersion=mask.version;bakedSpread=options.spread;
      }
     }
+    if(renderer.domElement.width!==viewportWidth||renderer.domElement.height!==viewportHeight)renderer.setSize(viewportWidth,viewportHeight,false);
     glow.renderColor(composite.material);
+    presentation.globalCompositeOperation='copy';
+    presentation.drawImage(renderer.domElement,0,0);
 
   },
   dispose(){
-   renderer.domElement.removeEventListener('webglcontextlost',onLoss);
-   renderer.domElement.remove();
+   output.remove();
    gaussian?.dispose();composite.material.dispose();contourMask.dispose();halo.dispose();glow.dispose();coverage.dispose();
-   renderer.dispose();renderer.forceContextLoss();
+   release();
   },
  };
 }
@@ -300,7 +302,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    surface.setSize(pixelWidth,pixelHeight);
    layer.style.left=`${layerX}px`;layer.style.top=`${layerY}px`;
    layer.style.width=`${width}px`;layer.style.height=`${height}px`;
-   const output=renderer.domElement.style;
+   const output=surface.output.style;
    // At native resolution, put the canvas on the browser's physical pixel grid.
    const pixelAligned=Math.abs(outputRatio-window.devicePixelRatio)<.00001;
    const offsetX=pixelAligned?Math.round((screenX-PAD)*outputRatio)/outputRatio-(screenX-PAD):0;

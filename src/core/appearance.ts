@@ -21,7 +21,10 @@ export function nodePaint(world:World,node?:Structure):NodePaint {
 /** Outgoing connections share their source's resolved visual channels. */
 export function connectorPaint(world:World,source:Structure,actual=inherited(source,world)) {
  const paint=nodePaint(world,actual);
- return {color:brightHex(paint.color!,paint.brightness!),opacity:translucentOpacity(paint.opacity!,paint.translucency),glow:paint.glow!,...(paint.glowColor?{glowColor:paint.glowColor}:{})};
+ const rule=world.appearance?.imageColors?.default;
+ const spatialAutomatic=!!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes('binders')&&!rule.manual.includes('nodes')&&
+  !(actual.colorOverride||actual.variantOf&&actual.overrides?.includes('color')||actual.color!==SPHERE_VISUAL_DEFAULTS.color);
+ return {...(spatialAutomatic?{spatialAutomatic,brightness:paint.brightness}:{}),color:brightHex(paint.color!,paint.brightness!),opacity:translucentOpacity(paint.opacity!,paint.translucency),glow:paint.glow!,...(paint.glowColor?{glowColor:paint.glowColor}:{})};
 }
 /** A fresh reader per render/preview pass avoids repeating inheritance per edge. */
 export function connectorPaintReader(world:World){
@@ -51,10 +54,11 @@ export function writePaint(world: World, target: VisualTarget, origins: readonly
    const manual=[...new Set([...rule.manual,...(patch.color!==undefined?['text' as const]:[]),...(patch.glowColor!==undefined?['textGlow' as const]:[])])];
    world.appearance={...world.appearance,imageColors:{...world.appearance!.imageColors,[key]:{...rule,manual}}};
   }
-  if(mode==='manual'&&target==='background'&&patch.color!==undefined){
+  const surface=target==='background'?'background':target==='nodeDefaults'?'nodes':undefined;
+  if(mode==='manual'&&surface&&patch.color!==undefined){
    const rule=world.appearance?.imageColors?.default;
-   if(rule?.enabled&&rule.imageV2&&!rule.manual.includes('background')){
-    world.appearance!.imageColors={...world.appearance!.imageColors,default:{...rule,manual:[...rule.manual,'background']}};
+   if(rule?.enabled&&rule.imageV2&&!rule.manual.includes(surface)){
+    world.appearance!.imageColors={...world.appearance!.imageColors,default:{...rule,manual:[...rule.manual,surface]}};
    }
   }
   const clearPalette=(origin?:Origin)=>{

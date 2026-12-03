@@ -115,9 +115,7 @@ const selection = createSelection<Target>((a, b) => isNode(a) && isNode(b) ? sam
 const selectedOrigins = () => selection.targets.filter(isNode);
 const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) };
 const store = createStore(storage,universalHistory);
-const experiments=new URLSearchParams(location.search);
-const gpuWindowPaint=experiments.has('spatial-chrome')&&experiments.get('spatial-chrome')!=='css';
-if(gpuWindowPaint)onNativeAppearanceEdit((before,after)=>{
+onNativeAppearanceEdit((before,after)=>{
  const rule=store.world.appearance?.imageColors?.default;
  if(!rule?.enabled||!rule.imageV2)return;
  const targets=new Map(TARGETS.map(target=>[target.id,target]));
@@ -132,10 +130,18 @@ if(gpuWindowPaint)onNativeAppearanceEdit((before,after)=>{
   world.appearance!.imageColors={...rules,default:{...rules.default,manual:[...manual]}};
  });
 });
-if(gpuWindowPaint)void import('./ui/spatialGpuChrome.ts').then(({spatialGpuChrome})=>{
- const chrome=spatialGpuChrome(()=>worldTextPaint(store.world),()=>({rule:store.world.appearance?.imageColors?.default,palette:store.world.appearance?.text?.palette}));
- if(chrome)store.subscribe(chrome.update);
-});
+const enableSpatialPaint=()=>{
+ if(!store.world.appearance?.imageColors?.default?.enabled)return;
+ stopSpatialStart();
+ void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts')]).then(([{spatialGpuChrome},{createSpatialNativeInk}])=>{
+  const source=()=>({rule:store.world.appearance?.imageColors?.default,palette:store.world.appearance?.text?.palette});
+  const chrome=spatialGpuChrome(()=>worldTextPaint(store.world),source),ink=createSpatialNativeInk();
+  const update=()=>{const {rule,palette}=source();ink.update(rule,palette);chrome?.update();};
+  store.subscribe(update);update();
+ });
+};
+const stopSpatialStart=store.subscribe(enableSpatialPaint);
+enableSpatialPaint();
 let disposeTools:(()=>void)|undefined;
 let message = '', menuPoint = { x: 20, y: 60 }, shown: Set<string> | undefined;
 let reloadForModule=false;
@@ -535,10 +541,8 @@ const searchSettings=defineMenu('search',()=>{
 let nodeSearchView:(ReturnType<typeof panel>&{setScope:(scope:NodeSearchScope)=>void;searchDocuments:()=>void;openFirst:()=>void})|undefined;
 const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeSearchScope='names')=>{
  let timer:ReturnType<typeof setTimeout>|undefined,revision=0;
- let spatialTitle:ReturnType<typeof import('./ui/spatialTitleExperiment.ts')['spatialTitleExperiment']>;
- let spatialChrome:ReturnType<typeof import('./ui/spatialChromeExperiment.ts')['spatialChromeExperiment']>;
  const window=panel('Find nodes',()=>{
-  clearTimeout(timer);revision++;stop();spatialTitle?.stop();spatialChrome?.stop();search.value='';nodeSearchScope='names';nodeSearchView=undefined;refresh();
+  clearTimeout(timer);revision++;stop();search.value='';nodeSearchScope='names';nodeSearchView=undefined;refresh();
  });
  const fields=document.createElement('div'),scope=document.createElement('select'),results=document.createElement('div'),status=document.createElement('output');
  fields.className='node-search-fields';scope.setAttribute('aria-label','Search scope');
@@ -571,17 +575,7 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
   search.placeholder=`${label}…`;search.setAttribute('aria-label',label);
   refresh();searchDocuments();
  }
- const stop=store.subscribe(()=>{spatialTitle?.update();spatialChrome?.update();if(nodeSearchScope==='documents'&&search.value.trim())searchDocuments();});
- if(experiments.get('spatial-chrome')==='css'){
-  void import('./ui/spatialChromeExperiment.ts').then(({spatialChromeExperiment})=>{
-   if(window.root.isConnected)spatialChrome=spatialChromeExperiment(window.root,()=>worldTextPaint(store.world));
-  });
- }
- if(experiments.has('spatial-title')){
-  void import('./ui/spatialTitleExperiment.ts').then(({spatialTitleExperiment})=>{
-   if(window.root.isConnected)spatialTitle=spatialTitleExperiment(window.root,()=>worldTextPaint(store.world));
-  });
- }
+ const stop=store.subscribe(()=>{if(nodeSearchScope==='documents'&&search.value.trim())searchDocuments();});
  scope.onchange=()=>{setScope(scope.value==='documents'?'documents':'names');search.focus();};
  nodeSearchView={...window,setScope,searchDocuments,openFirst:()=>results.querySelector('button')?.click()};
  setScope(initialScope);
@@ -616,7 +610,7 @@ let sceneView: ReturnType<typeof scenePanel> | undefined;
 function openScene(tab:SceneTab='image',restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openScene(tab,restore));return;}
   renderClose(); if (!view) return; sceneView?.close();
-  sceneView = scenePanel({gpuWindowPaint,motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => view.session.update(candidate, selectedOrigins()[0]), session: view.session, feedback },tab);
+  sceneView = scenePanel({motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => view.session.update(candidate, selectedOrigins()[0]), session: view.session, feedback },tab);
   viewHistory.adopt('scene',{kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
 }
 const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string}>();

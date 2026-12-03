@@ -41,3 +41,24 @@
  z-index:-1;
  pointer-events:none;
 }
+
+[data-spatial-native-ink] {
+ background-image:var(--omnium-native-spatial-field,none);
+ background-position:left top;
+ background-size:100vw 100vh;
+ background-attachment:fixed;
+ background-repeat:repeat;
+}
+[data-spatial-native-ink="text"] {
+ background-image:var(--omnium-native-spatial-field,none),linear-gradient(transparent,transparent);
+ background-clip:text,border-box;
+ -webkit-text-fill-color:var(--omnium-native-spatial-text,currentColor);
+}
+:root[data-spatial-native-field] {
+ --omnium-native-spatial-text:transparent;
+}
+@property --omnium-native-spatial-manual {
+ syntax:"*";
+ inherits:false;
+ initial-value:no;
+}

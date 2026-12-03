@@ -78,7 +78,11 @@ export function AppearanceStyles() {
       const baseId = target.instance?.base ?? target.id;
       const buttonSurface = baseId === "ui.buttons.background";
       const windowSurface = baseId === "ui.windows.background";
-      const spatial = spatialPaintChannel(target);
+      if(binding.text||icon){
+        declarations.push(`--omnium-native-spatial-manual:${values.color!==undefined?'yes':'no'}`);
+      }
+      const channel = spatialPaintChannel(target);
+      const spatial = channel==='icon'?undefined:channel;
       const box = spatial==='border'?'border':'background';
       if(spatial)declarations.push(`--omnium-spatial-${box}: ${spatial}`,`--omnium-spatial-${box}-brightness:${brightness}`);
       if ((!binding.text&&!(sharedUIDecoration(binding)&&binding.css==="border-color")) || ["color", "brightness", "opacity", "translucency"].some(custom) || legacyText) {

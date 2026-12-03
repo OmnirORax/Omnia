@@ -52,6 +52,7 @@ test('document glow bakes only when the emission field or spread changes',t=>{
  uniforms.image.value=new T.Texture();
  const wallpaper=createDocumentWallpaper(renderer,uniforms);
  const fields=createDocumentColorFields(renderer,host,()=>{});
+ const second=createDocumentColorFields(renderer,host,()=>{});
  const center={};
  try{
   wallpaper.resize(800,600);
@@ -69,6 +70,14 @@ test('document glow bakes only when the emission field or spread changes',t=>{
   assert.equal(on.baseGlow.magFilter,T.LinearFilter);
   assert.equal(on.base[0].magFilter,T.NearestFilter);
   assert.equal(on.base[1].magFilter,T.NearestFilter);
+  const shared=second.update(20);
+  assert.strictEqual(shared.base,on.base);
+  assert.strictEqual(shared.motif,on.motif);
+  assert.strictEqual(shared.baseGlow,on.baseGlow);
+  assert.strictEqual(shared.motifGlow,on.motifGlow);
+  assert.equal(glowPasses,4,'another consumer does not bake matching attachments');
+  second.dispose();
+
 
   visibleTextCenter.updateDocument(center,{left:.2,top:.2,right:.8,bottom:.8});
   const moved=fields.update(20);
