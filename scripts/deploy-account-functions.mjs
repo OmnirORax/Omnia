@@ -40,10 +40,22 @@ export async function deployAccountFunctions({token,mode='plan',fetcher=fetch}){
   // Verify the exact deployment receipt against independently retrieved metadata.
   const active=await metadata(name);
   if(result.slug!==name||active.slug!==name||active.id!==existing.id||result.id!==existing.id||active.status!=='ACTIVE'||active.verify_jwt!==false||active.import_map!==false||!Number.isSafeInteger(result.version)||result.version<=existing.version||active.version!==result.version||!(/^[a-f0-9]{64}$/i.test(result.ezbr_sha256??''))||active.ezbr_sha256!==result.ezbr_sha256)throw Error('site-draft deployment readback does not match the expected active version and authorization.');
+  // Request the same server-side source extraction used by Supabase CLI downloads.
+  // Matching the downloaded module to the regression-tested upload proves which
+  // validator is hosted; matching metadata alone cannot establish source parity.
+  const body=await fetcher(`${base}/${name}/body`,{headers:{...headers,Accept:'multipart/form-data'},signal:AbortSignal.timeout(30000)});
+  if(!body.ok)throw Error(`site-draft source readback unavailable (HTTP ${body.status}).`);
+  const formType=body.headers.get('content-type')??'';
+  if(!/^multipart\/form-data;/i.test(formType))throw Error('Unexpected site-draft source readback format.');
+  const downloaded=await body.formData();
+  const modules=[...downloaded.values()].filter(value=>value instanceof File);
+  if(modules.length!==1||!/(^|\/)index\.ts$/.test(modules[0].name)||await modules[0].text()!==code)throw Error('Deployed site-draft source differs from the tested upload bundle.');
+  const confirmed=await metadata(name);
+  if(confirmed.id!==active.id||confirmed.version!==active.version||confirmed.ezbr_sha256!==active.ezbr_sha256||confirmed.status!=='ACTIVE'||confirmed.verify_jwt!==false||confirmed.import_map!==false)throw Error('site-draft changed during source verification.');
   // Never send a valid identity or a draft payload in a production verification.
   const anonymous=await fetcher(`https://${ref}.supabase.co/functions/v1/site-draft`,{redirect:'manual',signal:AbortSignal.timeout(15000)});
   if(anonymous.status!==401||(await anonymous.json().catch(()=>null))?.error!=='Access session could not be verified. Reload this preview and retry.')throw Error('site-draft did not reject anonymous access as expected.');
-  deployed.push({name,version:active.version,verify_jwt:active.verify_jwt,source_sha256:createHash('sha256').update(code).digest('hex'),ezbr_sha256:active.ezbr_sha256,anonymous:'rejected'});
+  deployed.push({name,version:active.version,verify_jwt:active.verify_jwt,source_sha256:createHash('sha256').update(code).digest('hex'),ezbr_sha256:active.ezbr_sha256,source_readback:'matched',anonymous:'rejected'});
  }
  return {mode,deployed};
 }

@@ -5,12 +5,19 @@ import {checkedWorld} from '../src/core/transfer.ts';
 const id='existing-site-draft',digest='a'.repeat(64),base={slug:'site-draft',id,status:'ACTIVE',version:10,verify_jwt:false,import_map:false,ezbr_sha256:'b'.repeat(64)},updated={...base,version:11,ezbr_sha256:digest};
 const token='synthetic-deployment-token';
 const blocked='Access session could not be verified. Reload this preview and retry.';
-function mockDeployment({before=base,after=updated,anonymous=401}={}){
+function mockDeployment({before=base,after=updated,anonymous=401,downloadSource=source=>source,downloadStatus=200}={}){
  const calls=[];let source,reads=0;
  const fetcher=async(url,options)=>{
   calls.push({url,method:options.method??'GET'});
   if(url.endsWith('/functions/v1/site-draft')){assert.equal(options.headers,undefined);assert.equal(options.body,undefined);return Response.json({error:blocked},{status:anonymous});}
   assert.equal(options.headers.Authorization,'Bearer '+token);
+  if(url.endsWith('/functions/site-draft/body')){
+   assert.equal(options.headers.Accept,'multipart/form-data');
+   if(downloadStatus!==200)return new Response('',{status:downloadStatus});
+   const form=new FormData();form.append('metadata',JSON.stringify({entrypoint_path:'file:///src/index.ts'}));
+   form.append('file',new File([downloadSource(source)],'/src/index.ts',{type:'application/typescript'}));
+   return new Response(form);
+  }
   if(url.endsWith('/functions/site-draft'))return Response.json(reads++===0?before:after);
   const name=new URL(url).searchParams.get('slug');
   assert.equal(options.method,'POST');
@@ -38,7 +45,7 @@ test('exact site-draft upload bundle matches canonical validation and rejects un
  const mock=mockDeployment();
  const result=await deployAccountFunctions({token,mode:'apply',fetcher:mock.fetcher});
  assert.deepEqual(result.deployed.map(item=>item.name),['backend','account-workspace','site-draft']);
- assert.equal(result.deployed.at(-1).version,11);assert.equal(result.deployed.at(-1).ezbr_sha256,digest);assert.equal(result.deployed.at(-1).anonymous,'rejected');
+ assert.equal(result.deployed.at(-1).source_readback,'matched');assert.equal(result.deployed.at(-1).version,11);assert.equal(result.deployed.at(-1).ezbr_sha256,digest);assert.equal(result.deployed.at(-1).anonymous,'rejected');
  assert.equal(mock.calls[0].method,'GET');assert.match(mock.calls[0].url,/functions\/site-draft$/);
  assert.equal(mock.calls.at(-1).method,'GET');assert.match(mock.calls.at(-1).url,/functions\/v1\/site-draft$/);
  const original=globalThis.Deno,network=globalThis.fetch;let handler;
@@ -87,4 +94,12 @@ test('hosted verify mode compiles all three functions without applying deploymen
  assert.deepEqual(result.deployed.map(item=>[item.name,item.verified]),[['backend',true],['account-workspace',true],['site-draft',true]]);
  assert.ok(mock.calls.filter(call=>call.method==='POST').every(call=>new URL(call.url).searchParams.get('bundleOnly')==='1'));
  assert.equal(mock.calls.filter(call=>call.method==='GET').length,1);
+});
+
+test('deployment rejects stale or unavailable hosted source even when version metadata matches',async()=>{
+ for(const options of [{downloadSource:source=>source.replace('fontSize','obsoleteFontSize')},{downloadStatus:403}]){
+  const mock=mockDeployment(options);
+  await assert.rejects(deployAccountFunctions({token,mode:'apply',fetcher:mock.fetcher}),/source (differs|readback unavailable)/);
+  assert.ok(!mock.calls.some(call=>call.url.endsWith('/functions/v1/site-draft')));
+ }
 });
