@@ -130,3 +130,53 @@ test('world labels acquire the resolved V2 field without a bitmap readback', {ti
   globalThis.document=previousDocument;
  }
 });
+
+test('CSS consumers share fill and optional glow publications, and release the glow independently', {timeout:5000}, async t=>{
+ const previous={document:globalThis.document,Image:globalThis.Image};
+ const host=()=>{
+  const values=new Map();
+  return {toggleAttribute(){},style:{
+   setProperty(name,value){values.set(name,value);},removeProperty(name){values.delete(name);},
+   getPropertyValue(name){return values.get(name);},
+  }};
+ };
+ globalThis.document={documentElement:host()};
+ globalThis.Image=class{async decode(){}};
+ t.after(()=>Object.assign(globalThis,previous));
+ const first=host(),second=host();
+ const attachments=[];
+ let target=null,painted;
+ const renderer={
+  getRenderTarget:()=>target,
+  setRenderTarget(next){target=next;},
+  render(){},
+  async readRenderTargetPixelsAsync(_target,_x,_y,_w,_h,bytes,_face,index){
+   attachments.push(index);bytes.fill(255);
+  },
+ };
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>painted?.());
+ const palette={mode:'text',version:2,colors:['#00ffff']};
+ const fill='--document-image-frame',glow='--document-image-glow';
+ try{
+  wallpaper.resize(16,8);
+  const ready=new Promise(resolve=>{painted=resolve;});
+  useDocumentWallpaper(first,palette,undefined,'spatial-fill');
+  useDocumentWallpaper(second,palette,undefined,'spatial-glow');
+  await ready;
+  assert.deepEqual(attachments,[0,2]);
+  assert.equal(first.style.getPropertyValue(fill),second.style.getPropertyValue(fill));
+  assert.equal(first.style.getPropertyValue(glow),undefined);
+  const glowUrl=JSON.parse(second.style.getPropertyValue(glow).slice(4,-1));
+  assert.ok((await fetch(glowUrl)).ok);
+
+  useDocumentWallpaper(second,palette,undefined,'spatial-fill');
+  assert.equal(second.style.getPropertyValue(glow),undefined);
+  await assert.rejects(fetch(glowUrl));
+  assert.deepEqual(attachments,[0,2]);
+  assert.ok(first.style.getPropertyValue(fill));
+ }finally{
+  useDocumentWallpaper(first);useDocumentWallpaper(second);wallpaper.dispose();
+ }
+});
