@@ -1,6 +1,6 @@
 # Omnium V2
 
-Work from current `master`. V1 is obsolete; retrieve specific useful implementations from `archive/v1` or `v1-final`, not its architecture or instructions wholesale. Consult README.md for relevant intent/setup; verify current behavior and commands against code, package.json and workflows.
+Work from the current active, open/unmerged PR's latest head, not stale `master`. Check existing PRs before choosing a branch; if multiple are plausible, resolve which is active with the user. If none is active, use current `master` as the baseline. V1 is obsolete; retrieve specific useful implementations from `archive/v1` or `v1-final`, not its architecture or instructions wholesale. Consult README.md for relevant intent/setup; verify current behavior and commands against code, package.json and workflows.
 
 ## Working principles
 
@@ -30,4 +30,4 @@ Use Node 24 and `npm ci` when installing dependencies. For substantive code, def
 
 The user owns interactive/visual acceptance: target and fix suspects, no unsolicited browser suites, no ongoing permission inferred from a one-off check, no browser acceptance inferred from builds. The user owns project documentation; edit it or agent instructions only when requested.
 
-Push completed work once; open/update its PR, report actual working scope, verification and private Cloudflare preview status. Production deploys from `master`; merge/publish only with task-specific authorization. Never commit or bundle secrets, workspace data or local environment files. Preserve Cloudflare Access and Supabase authorization boundaries.
+Push completed work once to the active PR's existing branch; update that PR rather than creating another. Open a new PR only when the user explicitly requests one. If none is active and a new PR has not been authorized, prepare the change and ask before opening one. Report actual working scope, verification and private Cloudflare preview status. Production deploys from `master`; merge/publish only with task-specific authorization. Never commit or bundle secrets, workspace data or local environment files. Preserve Cloudflare Access and Supabase authorization boundaries.
