@@ -2,10 +2,12 @@ name: Account cloud backend
 on:
   pull_request:
     branches: [master]
-    paths: ['src/backend/**', 'src/core/**', 'supabase/**', 'scripts/*cloud*', 'scripts/*account-functions*', 'scripts/migration-sql.mjs', 'scripts/disposable-postgres.mjs', '.github/workflows/supabase-cloud.yml']
-  push:
-    branches: [master]
-    paths: ['src/**', 'supabase/**', 'scripts/*cloud*', 'scripts/*account-functions*', 'scripts/migration-sql.mjs', 'scripts/disposable-postgres.mjs', '.github/workflows/supabase-cloud.yml']
+    paths: ['src/**', 'supabase/**', 'scripts/*cloud*', 'scripts/*account-functions*', 'scripts/migration-sql.mjs', 'scripts/disposable-postgres.mjs', 'tests/draft-bundle.test.mjs', 'package.json', 'package-lock.json', '.github/workflows/supabase-cloud.yml', '.github/workflows/cloudflare-pages.yml']
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        default: plan
   workflow_dispatch:
     inputs:
       mode:
@@ -30,12 +32,10 @@ jobs:
       - run: npm ci
       - run: node scripts/test-cloud-db.mjs
       - run: node scripts/test-metrics-db.mjs
-      - run: node scripts/deploy-account-functions.mjs plan
-        env:
-          SUPABASE_ACCESS_TOKEN: build-only-no-network
+      - run: node --test tests/draft-bundle.test.mjs
   deploy:
     needs: database
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     environment: cloudflare-production
     steps:
@@ -49,8 +49,8 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          DEPLOY_MODE: ${{ github.event_name == 'push' && 'apply' || inputs.mode }}
+          DEPLOY_MODE: ${{ inputs.mode }}
       - run: node scripts/deploy-account-functions.mjs "$DEPLOY_MODE"
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          DEPLOY_MODE: ${{ github.event_name == 'push' && 'apply' || inputs.mode }}
+          DEPLOY_MODE: ${{ inputs.mode }}

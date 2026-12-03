@@ -35,12 +35,21 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
 
-  release:
+  backend:
     needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/supabase-cloud.yml
+    with:
+      mode: apply
+    secrets: inherit
+
+  release:
+    needs: [checks, backend]
     if: >-
+      always() && needs.checks.result == 'success' &&
       github.ref == 'refs/heads/master' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'push' && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'))
+      ((github.event_name == 'workflow_dispatch' && needs.backend.result == 'skipped') ||
+       (github.event_name == 'push' && needs.backend.result == 'success' && vars.CLOUDFLARE_DEPLOY_ENABLED == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
