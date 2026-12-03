@@ -1,0 +1,30 @@
+/* Each declaration substitutes one existing paint. The browser owns clipping
+   and aligns the image to the viewport even while the panel is dragged. */
+:root body .node-search-panel[data-spatial-border] {
+  --spatial-window-image: var(--spatial-border-image), var(--omnium-window-image, none);
+  background-image: var(--spatial-window-image);
+  background-attachment: fixed, scroll;
+  background-position: left top;
+  background-repeat: repeat, no-repeat;
+  background-size: var(--scene-text-frame-size, 100vw 100vh), auto;
+  background-clip: border-area, border-box;
+}
+
+:root body .node-search-panel[data-spatial-button] > header button {
+  --spatial-button-color: transparent;
+  --spatial-button-surface: -webkit-cross-fade(
+    linear-gradient(transparent, transparent),
+    var(--spatial-button-image),
+    var(--omnium-button-opacity, var(--spatial-native-button-opacity, 0%))
+  );
+  background-color: transparent;
+  background-image: var(--spatial-button-surface);
+  background-size: var(--scene-text-frame-size, 100vw 100vh);
+  background-position: left top;
+  background-attachment: fixed;
+  background-clip: padding-box;
+}
+
+:root body .node-search-panel[data-spatial-button] > header button:hover {
+  --spatial-native-button-opacity: var(--button-hover-opacity);
+}

@@ -1,4 +1,4 @@
-import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
+import {createSpatialFillSource} from './spatialFillSource.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 
 type NativeCanvas = HTMLCanvasElement & {requestPaint?:()=>void};
@@ -19,10 +19,9 @@ export function spatialTitleExperiment(root:HTMLElement,paint:()=>ResolvedPaint)
   const nativeOnly=options.get('spatial-title')==='native';
   const manualValue=nativeOnly?null:options.get('spatial-title-manual');
   const manual=manualValue&&/^#[\da-f]{6}$/i.test(manualValue)?manualValue:undefined;
-  const fieldHost=document.createElement('span');
   let field:HTMLImageElement|undefined,url='',placement='',closed=false;
   let frame=0,dirty=true,captures=0,composites=0,captureMs=0,compositeMs=0;
-  let subscription='',enabled=false;
+  let enabled=false;
   const maxEdge=2048;
   canvas.style.cssText='display:block;flex:none;pointer-events:none';
   canvas.setAttribute('content','drawable');
@@ -86,23 +85,19 @@ export function spatialTitleExperiment(root:HTMLElement,paint:()=>ResolvedPaint)
       captures++;captureMs+=performance.now()-start;dirty=true;compose();
     }catch{stop();}
   }
-  function updateField(){
-    queueMicrotask(()=>{
-      if(closed||!enabled)return;
-      const next=fieldHost.style.getPropertyValue('--document-image-frame').match(/^url\("(.*)"\)$/)?.[1]??'';
-      if(next===url)return;
-      url=next;
-      if(!url){field=undefined;dirty=true;schedule();return;}
-      const image=new Image();image.src=url;
-      void image.decode().then(()=>{
-        if(closed||!enabled||next!==url)return;
-        field=image;dirty=true;schedule();
-      }).catch(()=>{});
-    });
-  }
+  const source=createSpatialFillSource(cssImage=>{
+    if(closed||!enabled)return;
+    const next=cssImage.match(/^url\("(.*)"\)$/)?.[1]??'';
+    if(next===url)return;
+    url=next;
+    if(!url){field=undefined;dirty=true;schedule();return;}
+    const image=new Image();image.src=url;
+    void image.decode().then(()=>{
+      if(closed||!enabled||next!==url)return;
+      field=image;dirty=true;schedule();
+    }).catch(()=>{});
+  });
   const motion=new MutationObserver(schedule);
-  const fields=new MutationObserver(updateField);
-  fields.observe(fieldHost,{attributes:true});
   const resize=new ResizeObserver(schedule);
   function detach(){
     if(!enabled)return;
@@ -111,8 +106,8 @@ export function spatialTitleExperiment(root:HTMLElement,paint:()=>ResolvedPaint)
     canvas.removeEventListener('paint',onPaint);
     canvas.replaceWith(title!);
     title!.removeAttribute('drawable');
-    field=undefined;url='';subscription='';captures=0;placement='';
-    useDocumentWallpaper(fieldHost);
+    field=undefined;url='';captures=0;placement='';
+    source.update();
   }
   function update(){
     if(closed||!title)return;
@@ -134,15 +129,10 @@ export function spatialTitleExperiment(root:HTMLElement,paint:()=>ResolvedPaint)
       canvas.requestPaint!();
     }
     if(nativeOnly||manual||!palette)return;
-    // Use the screen-aligned base field. Text-centered motifs depend on different geometry.
-    const base=palette.centerImagePixels||palette.pixelMotifs
-      ?{...palette,centerImagePixels:false,pixelMotifs:undefined,scale:1}:palette;
-    const key=JSON.stringify(base);
-    if(key===subscription)return;
-    subscription=key;useDocumentWallpaper(fieldHost,base,updateField,'spatial-fill');
+    source.update(palette);
   }
   function stop(){
-    closed=true;detach();motion.disconnect();fields.disconnect();resize.disconnect();
+    closed=true;detach();motion.disconnect();source.stop();resize.disconnect();
     window.removeEventListener('resize',schedule);window.removeEventListener('scroll',schedule,true);
   }
   motion.observe(root,{attributes:true,attributeFilter:['style']});

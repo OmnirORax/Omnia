@@ -4,7 +4,7 @@
 body { margin: 0; overflow: hidden; }
 button, input { font: inherit; }
 button { color: inherit; background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
-button:hover { background: #ffffff0c; color: #fff; }
+button:hover { --button-hover-opacity: calc(12 / 255 * 100%); background: rgb(255 255 255 / var(--button-hover-opacity)); color: #fff; }
 button:disabled { opacity: .25; cursor: default; }
 button:focus-visible, input:focus-visible { outline: 1px solid #c4cb9b; outline-offset: 2px; }
 input { min-width: 0; color: #e8e9de; background: #ffffff06; border: 1px solid #ffffff10; border-radius: 4px; padding: 5px 7px; }
