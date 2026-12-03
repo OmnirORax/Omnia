@@ -6,20 +6,19 @@ import {readPaint,writePaint} from '../core/appearance.ts';
 import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
 import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
-export type AutoColorChannel='text'|'textGlow'|'node'|'nodeGlow';
-/** Legacy palette/mode fields remain readable for saved worlds; only useImageV2 rules execute. */
-export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];mode?:'text';palette?:PaletteSettings;useImageV2?:boolean;imageV2?:ImageV2Settings};
+export type AutoColorChannel='text'|'textGlow';
+export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];imageV2?:ImageV2Settings};
 export const autoColorKey=(origin?:Origin)=>origin?JSON.stringify(origin):'default';
 export function configureImageV2(world:World,origin:Origin|undefined,delta:ImageV2Settings={},enabled?:boolean){
  if(origin&&!locate(world,origin))throw Error('Image V2 destination no longer exists.');
  const key=autoColorKey(origin),previous=world.appearance?.imageColors?.[key];
- const switching=!previous?.useImageV2;
+ const switching=!previous?.imageV2;
  let manual=switching?[]:previous.manual;
  if(enabled===true)manual=manual.filter(channel=>channel!=='text'&&channel!=='textGlow');
  if(switching||enabled===false)writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{palette:undefined},'automatic');
  world.appearance??={};
  world.appearance.imageColors={...world.appearance.imageColors,[key]:{
-  ...previous,enabled:enabled??previous?.enabled??true,manual,useImageV2:true,imageV2:{...previous?.imageV2,...delta},
+  ...previous,enabled:enabled??previous?.enabled??true,manual,imageV2:{...previous?.imageV2,...delta},
  }};
 }
 const ruleSettings=(rule?:AutoColorRule)=>imageV2Palette(rule?.imageV2);
@@ -30,11 +29,11 @@ export const autoColorImage=(world:World,key:string)=>autoImageReader(world)(key
 export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)=>void)=>void;sample:(image:string)=>Promise<SceneSignal>;error:(error:unknown)=>void}){
  let closed=false,queue=Promise.resolve();const wanted=new Map<string,string>(),cache=new Map<string,Promise<ImageColorCombo>&{resolved?:ImageColorCombo}>(),listeners=new Set<()=>void>();
  function update(){if(closed)return;const world=host.read(),rules=world.appearance?.imageColors??{},imageFor=autoImageReader(world);
-  for(const key of wanted.keys())if(!rules[key]?.enabled||!rules[key]?.useImageV2)wanted.delete(key);
-  for(const [key,rule]of Object.entries(rules)){if(!rule.enabled||!rule.useImageV2)continue;const image=imageFor(key);if(!image){wanted.delete(key);continue;}const stamp=JSON.stringify([image,rule.manual,ruleSettings(rule),rule.useImageV2]);if(wanted.get(key)===stamp)continue;wanted.set(key,stamp);
+  for(const key of wanted.keys())if(!rules[key]?.enabled||!rules[key]?.imageV2)wanted.delete(key);
+  for(const [key,rule]of Object.entries(rules)){if(!rule.enabled||!rule.imageV2)continue;const image=imageFor(key);if(!image){wanted.delete(key);continue;}const stamp=JSON.stringify([image,rule.manual,ruleSettings(rule)]);if(wanted.get(key)===stamp)continue;wanted.set(key,stamp);
    queue=queue.then(async()=>{if(closed||wanted.get(key)!==stamp)return;try{
     let pending=cache.get(image);if(!pending){pending=host.sample(image).then(imageColorCombo);cache.set(image,pending);if(cache.size>32)cache.delete(cache.keys().next().value!);}const sampled=await pending;const result=pending as Promise<ImageColorCombo>&{resolved?:ImageColorCombo};if(result.resolved!==sampled){result.resolved=sampled;if(!closed)for(const listener of listeners)listener();}
-    const current=host.read(),active=current.appearance?.imageColors?.[key];if(closed||wanted.get(key)!==stamp||!active?.enabled||!active.useImageV2||autoColorImage(current,key)!==image)return;
+    const current=host.read(),active=current.appearance?.imageColors?.[key];if(closed||wanted.get(key)!==stamp||!active?.enabled||!active.imageV2||autoColorImage(current,key)!==image)return;
     const settings=ruleSettings(active),combo=matchedImageColors(sampled,settings,image??undefined);
     const origin=key==='default'?undefined:JSON.parse(key) as Origin;if(origin&&!locate(current,origin))return;
     const edits=active.manual.includes('text')?[]:[{target:origin?'nodeText' as const:'text' as const,field:'color' as const,value:combo.text}];

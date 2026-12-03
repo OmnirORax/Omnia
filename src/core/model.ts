@@ -1,3 +1,4 @@
+import {normalizeImagePalette} from './compatibility/imageColors.ts';
 import {validateOriginDirections,type OriginDirections} from './originDirections.ts';
 import {validateWorkspaceSession,type WorkspaceSession} from './workspaceSession.ts';
 import type {createOccupancy} from '../graph/occupancy.ts';
@@ -162,7 +163,7 @@ export function validateWorld(value: unknown): World {
       size+=new TextEncoder().encode(JSON.stringify([node.omnic,node.omnicDraft,node.omnicEdits,node.omnicHistory,node.catalog,node.lexiconWords])).length;if(size>3500000)throw Error('Definition library exceeds storage budget.');
     }
     if(node.orientation!==undefined){const q=node.orientation;if(!q||!['x','y','z','w'].every(key=>typeof q[key as 'x']==='number'&&Number.isFinite(q[key as 'x']))||Math.abs(Math.hypot(q.x,q.y,q.z,q.w)-1)>.001)throw Error('Invalid node orientation.');}
-    retireTextChannels(node.textAppearance);validatePaint(node.textAppearance,true);
+    normalizeImagePalette(node.textAppearance);retireTextChannels(node.textAppearance);validatePaint(node.textAppearance,true);
     if (node.text) validateNodeText(node.text, glyphs);
     validateVisual(node.visual, assets);
     for (const binding of node.parts) {

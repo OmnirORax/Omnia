@@ -1,6 +1,6 @@
 import {bindTextWallpaper} from '../textureGlow.ts';
 import {mergeVisibleTextBounds,visibleTextCenter,type ScreenTextBounds} from '../text/visibleTextCenter.ts';
-import {createIdleTextWork} from '../text/idleTextWork.ts';
+import {createTextWork} from '../text/textWork.ts';
 import * as T from 'three';
 export const WORLD_TEXT_LAYER=2;
 const uniforms={worldTextDepth:{value:null as T.DepthTexture|null},worldTextViewport:{value:new T.Vector2(1,1)},worldTextDepthEnabled:{value:0}};
@@ -20,7 +20,7 @@ export function nativeTextMaterial(material:T.MeshBasicMaterial){
 }
 export function withoutWorldText<Result>(camera:T.Camera,render:()=>Result):Result{const mask=camera.layers.mask;camera.layers.disable(WORLD_TEXT_LAYER);try{return render();}finally{camera.layers.mask=mask;}}
 export function observeWorldTextCenter(scene:T.Scene,camera:T.Camera){
- const work=createIdleTextWork(()=>{
+ const work=createTextWork(()=>{
   if(!visibleTextCenter.enabled)return;
   scene.updateMatrixWorld();camera.updateMatrixWorld();
   let visible:ScreenTextBounds|undefined;
@@ -41,7 +41,7 @@ export function observeWorldTextCenter(scene:T.Scene,camera:T.Camera){
   });
   visibleTextCenter.updateWorld(visible,regions);
  });
- const refresh=()=>{if(visibleTextCenter.enabled)work.request(visibleTextCenter.waitForIdle);else work.cancel();};
+ const refresh=()=>{if(visibleTextCenter.enabled)work.request();else work.cancel();};
  const stop=visibleTextCenter.onDemand(refresh);
  refresh();
  return {refresh,dispose(){stop();work.dispose();visibleTextCenter.updateWorld(undefined);}};

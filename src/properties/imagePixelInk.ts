@@ -4,14 +4,14 @@ import type {TextPalette} from './textPalette.ts';
 
 const HUES=360,TONES=256,WIDTH=HUES+TONES;
 const MOTIF_REPLACEMENT_ROW=4,MOTIF_FIELD_ROW=6;
-export type ImagePixelInk={key:string;texture:T.DataTexture;saturation:number;absoluteSaturation:number;brightness:number;release:()=>void};
+export type ImagePixelInk={key:string;texture:T.DataTexture;absoluteSaturation:number;release:()=>void};
 const inkLookup=(p:TextPalette)=>[p.pixelSources??p.colors,p.colors,!!p.inverseOccupation,p.inverseOccupation?p.weights:undefined,p.pixelMotifs?.owners,p.pixelMotifs?.fill];
-export const imagePixelInkKey=(p:TextPalette)=>JSON.stringify([...inkLookup(p),p.saturation??1,p.absolutePixelSaturation??-1,p.pixelBrightness??1]);
+export const imagePixelInkKey=(p:TextPalette)=>JSON.stringify([...inkLookup(p),p.absolutePixelSaturation??1]);
 const textures=new Map<string,{texture:T.DataTexture;uses:number}>();
 
 /** Resolve ink once per palette; retain the source beside it for continuous pixel detail. */
 export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
- const sources=p.pixelSources??p.colors,saturation=p.saturation??1;
+ const sources=p.pixelSources??p.colors;
  const owners=p.pixelMotifs?.owners,fill=p.pixelMotifs?.fill?.families;
  const textureKey=JSON.stringify(inkLookup(p)),key=imagePixelInkKey(p);
  let entry=textures.get(textureKey);
@@ -60,14 +60,12 @@ export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
  }
  entry.uses++;
  const owned=entry;
- return {key,texture:owned.texture,saturation,absoluteSaturation:p.absolutePixelSaturation??-1,brightness:p.pixelBrightness??1,release(){if(!--owned.uses){owned.texture.dispose();textures.delete(textureKey);}}};
+ return {key,texture:owned.texture,absoluteSaturation:p.absolutePixelSaturation??1,release(){if(!--owned.uses){owned.texture.dispose();textures.delete(textureKey);}}};
 }
 
 export const imagePixelInkGLSL=`
  uniform sampler2D imagePixelInk;
- uniform float imagePixelSaturation;
  uniform float imagePixelAbsoluteSaturation;
- uniform float imagePixelBrightness;
  int imagePixelSlot(vec3 rgb){
   float high=max(rgb.r,max(rgb.g,rgb.b)),low=min(rgb.r,min(rgb.g,rgb.b));
   float delta=high-low;
@@ -88,14 +86,10 @@ export const imagePixelInkGLSL=`
   vec3 hue=source.a>.75?(ink.rgb-vec3(inkLow))/max(inkHigh-inkLow,.00001):source.a>.25?(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001):(rgb-vec3(low))/max(delta,.00001);
   // The neutral replacement flag uses both the mapped hue and its saturation.
   bool useMappedSaturation=source.a>.75&&source.a<1.0;
-  float saturation=inkHigh>inkLow
-   ?(imagePixelAbsoluteSaturation>=0.0
-     ?(chromatic||useMappedSaturation?imagePixelAbsoluteSaturation:0.0)
-     :useMappedSaturation?(inkHigh-inkLow)/inkHigh:min(delta/max(high,.00001)*imagePixelSaturation,1.0))
-   :0.0;
-  if(imagePixelAbsoluteSaturation>=0.0&&delta<=.00001&&source.a<=.25)hue=(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001);
+  float saturation=inkHigh>inkLow&&(chromatic||useMappedSaturation)?imagePixelAbsoluteSaturation:0.0;
+  if(delta<=.00001&&source.a<=.25)hue=(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001);
   // Change the value first, then apply hue and saturation at that value.
-  float value=mix(inkHigh*min(imagePixelBrightness,1.0),1.0,max(0.0,imagePixelBrightness-1.0));
+  float value=inkHigh;
   return value*mix(vec3(1.0),hue,saturation);
  }
  vec3 mapImagePixel(vec3 rgb){

@@ -1,7 +1,7 @@
 import type {EditorView} from '@codemirror/view';
 import {observeDocumentViewport} from './documentViewport.ts';
 import {mergeVisibleTextBounds,visibleTextCenter,type ScreenTextBounds} from './visibleTextCenter.ts';
-import {createIdleTextWork} from './idleTextWork.ts';
+import {createTextWork} from './textWork.ts';
 
 const MAX_CARRIER_RUNS=384;
 function visibleDocumentText(view:EditorView){
@@ -45,13 +45,13 @@ function visibleDocumentText(view:EditorView){
 export function observeDocumentTextCenter(view:EditorView){
  const key={};
  let closed=false,stopViewport:(()=>void)|undefined;
- const work=createIdleTextWork(()=>{
+ const work=createTextWork(()=>{
   if(closed||!visibleTextCenter.enabled||!view.dom.isConnected)return;
   view.requestMeasure({key,read:view=>!closed&&visibleTextCenter.enabled?visibleDocumentText(view):undefined,write:extent=>{
    if(!closed)visibleTextCenter.updateDocument(key,extent?.bounds,extent?.regions);
   }});
  });
- const refresh=()=>{if(visibleTextCenter.enabled)work.request(visibleTextCenter.waitForIdle);};
+ const refresh=()=>{if(visibleTextCenter.enabled)work.request();};
  function demand(){
   if(visibleTextCenter.enabled){stopViewport??=observeDocumentViewport(view,refresh);refresh();}
   else {work.cancel();stopViewport?.();stopViewport=undefined;}

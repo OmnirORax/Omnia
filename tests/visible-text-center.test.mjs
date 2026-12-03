@@ -4,10 +4,9 @@ import * as T from 'three';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {observeDocumentTextCenter} from '../src/text/documentTextCenter.ts';
 import {bindWorldText,observeWorldTextCenter,WORLD_TEXT_LAYER} from '../src/world/textPass.ts';
-import {TEXT_QUIET_MS} from '../src/text/idleTextWork.ts';
 import {packedTextureGlow,updateTextureTextPalette} from '../src/textureGlow.ts';
 
-test('the shared text extent updates after input rests and never scans labels during rendering',async()=>{
+test('the V2 text extent stays live during input and never scans labels during rendering',async()=>{
  const originals={window:globalThis.window,document:globalThis.document,MutationObserver:globalThis.MutationObserver};
  const scroller=Object.assign(new EventTarget(),{getBoundingClientRect:()=>({left:25,top:20,right:80,bottom:62.5})});
  let rects=[{left:12.5,top:12.5,right:75,bottom:50}],measurements=0,scans=0;
@@ -27,7 +26,7 @@ test('the shared text extent updates after input rests and never scans labels du
  const traverse=scene.traverseVisible.bind(scene);
  scene.traverseVisible=callback=>{scans++;traverse(callback);};
  const reference=observeDocumentTextCenter(view),worldReference=observeWorldTextCenter(scene,camera),renderer={getDrawingBufferSize:size=>size.set(200,200)};
- const settle=()=>new Promise(resolve=>setTimeout(resolve,TEXT_QUIET_MS+35));
+ const settle=()=>new Promise(resolve=>setTimeout(resolve,20));
  try{
   packedTextureGlow(material);updateTextureTextPalette(material,{mode:'text',distribution:'pixels',centerImagePixels:true,colors:['#00ff00']});
   const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});
@@ -46,8 +45,8 @@ test('the shared text extent updates after input rests and never scans labels du
   scroller.dispatchEvent(new Event('scroll'));
   worldReference.refresh();
   await settle();
-  assert.equal(scans,1);assert.equal(measurements,1);
-  assert.deepEqual(visibleTextCenter.bounds,{left:.25,top:.2,right:1,bottom:1});
+  assert.equal(scans,2);assert.equal(measurements,2);
+  assert.deepEqual(visibleTextCenter.bounds,{left:.375,top:.75,right:1,bottom:1});
   window.dispatchEvent(pointer('pointerup'));
   await settle();
   assert.equal(scans,2);assert.equal(measurements,2);

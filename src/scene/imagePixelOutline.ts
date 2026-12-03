@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
-import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourValue,type PixelContourTuning} from '../properties/imagePixelContour.ts';
+import {imagePixelContourGLSL,pixelContourPackGLSL} from '../properties/imagePixelContour.ts';
 import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './pulse.ts';
 
@@ -20,7 +20,6 @@ export function createImagePixelOutline(){
  const source=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
  const seeds=[0,1].map(()=>new THREE.WebGLRenderTarget(1,1,{depthBuffer:false}));
  const ink={value:source.texture},previousSeeds={value:seeds[0].texture},jump={value:0},strength={value:1};
- const contourAdjustment={value:new THREE.Vector3()};
  const texelAspect={value:new THREE.Vector2(1,1)};
  const colourGLSL=SCENE_COLOR_SPACE_GLSL+imagePixelContrastGLSL+imagePixelContourGLSL;
  const vertexShader='void main(){gl_Position=vec4(position.xy,1.0,1.0);}';
@@ -57,27 +56,24 @@ export function createImagePixelOutline(){
    }`,
  });
  const pack=new THREE.ShaderMaterial({
-  uniforms:{ink,previousSeeds,strength,contourAdjustment},vertexShader,depthTest:false,depthWrite:false,toneMapped:false,
+  uniforms:{ink,previousSeeds,strength},vertexShader,depthTest:false,depthWrite:false,toneMapped:false,
   fragmentShader:`${colourGLSL}${seedGLSL}${pixelContourPackGLSL}
    uniform sampler2D ink, previousSeeds;
    uniform float strength;
-   uniform vec3 contourAdjustment;
    void main(){
     ivec2 point=ivec2(gl_FragCoord.xy);
     vec4 colour=texelFetch(ink,point,0);
     if(colour.a>0.0){
-     bool colored=imagePixelHasColoredContour(colour);
-     bool outlined=colored||needsImagePixelContour(colour.rgb);
+     bool outlined=needsImagePixelContour(colour.rgb);
      bool white=colour.r>.5;
      vec3 outline=vec3(0.0);
      if(outlined){
       ivec2 seed=decodeSeed(texelFetch(previousSeeds,point,0));
-      outline=seed.x<0?(colored?colour.rgb:vec3(white?0.0:1.0)):mix(vec3(1.0),texelFetch(ink,seed,0).rgb,strength);
-      if(colored&&imagePixelHueContrast(outline,colour.rgb)<contourAdjustment.z)
-       outline=readableContourColour(outline,clamp((colour.a-.25)*2.0,0.0,1.0),contourAdjustment.x,contourAdjustment.y);
+      outline=seed.x<0?vec3(white?0.0:1.0):mix(vec3(1.0),texelFetch(ink,seed,0).rgb,strength);
+
      }
      vec3 encoded=encodeVisibleImagePixelFill(mix(vec3(1.0),colour.rgb,strength),strength);
-     colour=vec4(packImagePixelContour(encoded,encodeVisibleImagePixelFill(outline,strength),outlined,white,colored),1.0);
+     colour=vec4(packImagePixelContour(encoded,encodeVisibleImagePixelFill(outline,strength),outlined,white),1.0);
     }
     gl_FragColor=colour;
    }`,
@@ -85,7 +81,7 @@ export function createImagePixelOutline(){
  const quad=new FullScreenQuad(spread);
  return {
   source,
-  render(renderer:THREE.WebGLRenderer,target:THREE.WebGLRenderTarget,inkStrength:number,aspectX:number,aspectY:number,tuning?:PixelContourTuning){
+  render(renderer:THREE.WebGLRenderer,target:THREE.WebGLRenderTarget,inkStrength:number,aspectX:number,aspectY:number){
    const {width,height}=target;
    texelAspect.value.set(aspectX,aspectY);
    for(const seed of seeds)seed.setSize(width,height);
@@ -106,7 +102,6 @@ export function createImagePixelOutline(){
    renderer.setRenderTarget(seeds[current]);quad.render(renderer);
    previousSeeds.value=seeds[current].texture;
    strength.value=inkStrength;
-   contourAdjustment.value.set(pixelContourValue('targetRatio',tuning),pixelContourValue('gain',tuning),pixelContourValue('hueTolerance',tuning));
    quad.material=pack;
    renderer.setRenderTarget(target);quad.render(renderer);
   },

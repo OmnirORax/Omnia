@@ -1,12 +1,4 @@
-/**
- * Experimental Image Pixels text glow, for Three.js r186 / WebGL2.
- * Suggested location: src/scene/mipmapTextGlow.ts
- *
- * Input: glyph-clipped, resolved emission in premultiplied RGBA, in the same
- * numerical sRGB space as the legacy SVG filter (NOT the encoded wallpaper).
- * Output: a premultiplied RGBA halo directly on the transparent canvas.
- * Three generates the mip chain at the end of the emission draw.
- */
+/** Cached V2 glyph coverage, sampled at the shared glow profile’s mip levels. */
 import * as THREE from 'three';
 import {textGlowLayers} from '../properties/textGlow.ts';
 
@@ -44,39 +36,16 @@ void main() {
 }
 `;
 
-// The texture and all intermediate values are premultiplied, so transparent
-// neighboring pixels cannot inject a black fringe or an unrelated RGB hue.
-const mipmapGlowGLSL = /* glsl */ `
-vec4 glowOver(vec4 top, vec4 bottom) {
-  return top + bottom * (1.0 - top.a);
-}
-vec4 sampleMipmapGlow(sampler2D emission, vec2 uv, vec3 lod, vec3 opacity) {
-  vec4 inner = textureLod(emission, uv, lod.x) * opacity.x;
-  vec4 middle = textureLod(emission, uv, lod.y) * opacity.y;
-  vec4 outer = textureLod(emission, uv, lod.z) * opacity.z;
-  // feMergeNode ordering in palettePaint.ts: inner, middle, outer.
-  return glowOver(outer, glowOver(middle, inner));
-}
-`;
-
 const haloFragment = /* glsl */ `
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D uEmission;
 uniform vec3 uLod;
-uniform vec3 uOpacity;
-uniform int uCoverageMode;
 in vec2 vUv;
 out vec4 outColor;
-${mipmapGlowGLSL}
 void main() {
-  if(uCoverageMode==2){
-    outColor=vec4(textureLod(uEmission,vUv,uLod.x).a,
-      textureLod(uEmission,vUv,uLod.y).a,textureLod(uEmission,vUv,uLod.z).a,1.0);
-    return;
-  }
-  vec4 halo = sampleMipmapGlow(uEmission, vUv, uLod, uOpacity);
-  outColor = uCoverageMode==1 ? vec4(halo.a) : halo;
+  outColor=vec4(textureLod(uEmission,vUv,uLod.x).a,
+    textureLod(uEmission,vUv,uLod.y).a,textureLod(uEmission,vUv,uLod.z).a,1.0);
 }
 `;
 
@@ -103,27 +72,7 @@ export function mipmapGlowParameters(
   return { lod, opacity };
 }
 
-function createEmissionTarget() {
-  const result = new THREE.WebGLRenderTarget(1, 1, {
-    format: THREE.RGBAFormat,
-    type: THREE.UnsignedByteType,
-    minFilter: THREE.LinearMipmapLinearFilter,
-    magFilter: THREE.LinearFilter,
-    wrapS: THREE.ClampToEdgeWrapping,
-    wrapT: THREE.ClampToEdgeWrapping,
-    depthBuffer: false,
-    stencilBuffer: false,
-    samples: 0,
-    generateMipmaps: true,
-  });
-  // Legacy feGaussianBlur is explicitly sRGB; do not silently linearize RGB.
-  result.texture.colorSpace = THREE.NoColorSpace;
-  result.texture.name = 'text-emission-mips';
-  return result;
-}
-
 export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
-  const emissionTarget = createEmissionTarget();
   const geometry = new THREE.BufferGeometry();
   // One oversized fullscreen triangle; no quad seam or redundant draw calls.
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([
@@ -145,10 +94,8 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
     ...common,
     fragmentShader: haloFragment,
     uniforms: {
-      uEmission: { value: emissionTarget.texture },
+      uEmission: { value: null as THREE.Texture|null },
       uLod: { value: new THREE.Vector3() },
-      uOpacity: { value: new THREE.Vector3() },
-      uCoverageMode: { value: 0 },
     },
   });
   const scene = new THREE.Scene();
@@ -181,16 +128,6 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
     }
   }
 
-  function renderHalo(source: THREE.Texture, width: number, height: number, options: MipmapGlowOptions,
-    destination: THREE.WebGLRenderTarget|null, separated=false) {
-    const { lod, opacity } = mipmapGlowParameters(options, width, height);
-    halo.uniforms.uEmission.value = source;
-    halo.uniforms.uLod.value.set(...lod);
-    halo.uniforms.uOpacity.value.set(...opacity);
-    halo.uniforms.uCoverageMode.value = separated?2:destination===null?0:1;
-    draw(halo, destination);
-  }
-
   function resizeTarget(target: THREE.WebGLRenderTarget, width: number, height: number) {
     assertAlive();
     if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
@@ -204,20 +141,12 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
   }
 
   return {
-    /** Include transparent padding; no reallocations on normal motion. */
-    setSize(width: number, height: number) {
-      resizeTarget(emissionTarget, width, height);
-    },
-    renderEmission(material: THREE.RawShaderMaterial) {
-      draw(material, emissionTarget);
-    },
-    renderToScreen(options: MipmapGlowOptions) {
-      renderHalo(emissionTarget.texture, emissionTarget.width, emissionTarget.height, options, null);
-    },
-    bakeCoverage(mask: THREE.CanvasTexture, destination: THREE.WebGLRenderTarget, options: MipmapGlowOptions, separated=false, scale=1) {
+    bakeCoverage(mask: THREE.CanvasTexture, destination: THREE.WebGLRenderTarget, options: MipmapGlowOptions, scale=1) {
       const { width, height } = mask.image;
       resizeTarget(destination, width*scale, height*scale);
-      renderHalo(mask, width, height, options, destination, separated);
+      const {lod}=mipmapGlowParameters(options,width,height);
+      halo.uniforms.uEmission.value=mask;halo.uniforms.uLod.value.set(...lod);
+      draw(halo,destination);
     },
     renderColor(material: THREE.RawShaderMaterial) {
       draw(material, null);
@@ -225,7 +154,6 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      emissionTarget.dispose();
       halo.dispose();
       geometry.dispose();
     },

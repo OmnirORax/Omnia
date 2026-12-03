@@ -1,4 +1,4 @@
-import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,batchDocumentPixelGlow,useDocumentGpuGlow} from './palettePresentation.ts';
+import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,useDocumentGpuGlow} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
 import {fontSizeScale,type ResolvedPaint} from '../properties/visual.ts';
 import {documentHistoryBindings} from './historyBindings.ts';
@@ -134,7 +134,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let previousLexicon=workspaceLexicon(read()),previousGlyphs=createGlyphPresentation(read());
   const paintSession=createDocumentPaintSession(applyDocumentPaint);
   let laidOutPalette='',laidOutTypography='';
-  let batchedGlow=false;
   let gpuGlow:typeof palettePaint.gpuPixelGlow;
   function refreshAppearance(){
     if(editor&&!failed&&!syncing){
@@ -158,17 +157,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     host.style.setProperty('--document-text-color',host.style.color);
     host.style.setProperty('--document-text-shadow',host.style.textShadow);
     host.style.setProperty('--visual-text-bold-stroke',`${emboldenStrokeEm(paint.embolden)}em currentColor`);
-    const palette=paint.palette&&(paint.palette.distribution==='pixels'||paint.palette.colors.length>1)?paint.palette:undefined;
+    const palette=paint.palette;
     const changed=palettePaint.render(paint);
     const paletteKey=JSON.stringify(palette)??'',typography=JSON.stringify([paint.font,paint.fontSize,paint.embolden,fontSize]);
     const effects=[];
     if(paletteKey!==laidOutPalette){laidOutPalette=paletteKey;effects.push(setDocumentPalette.of(palette));}
     if(typography!==laidOutTypography){laidOutTypography=typography;effects.push(setDocumentInkTypography.of(typography));editor?.requestMeasure();}
     if(changed)effects.push(showDocumentPalette.of(palettePaint.enabled));
-    if(batchedGlow!==palettePaint.batchPixelGlow){
-      batchedGlow=palettePaint.batchPixelGlow;
-      effects.push(batchDocumentPixelGlow.of(batchedGlow));
-    }
     if(gpuGlow||palettePaint.gpuPixelGlow){
       gpuGlow=palettePaint.gpuPixelGlow;
       effects.push(useDocumentGpuGlow.of(gpuGlow));

@@ -42,12 +42,12 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     input.type='checkbox';row.append(label,input);body.append(row);
     input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();input.indeterminate=mixed?.()??false;});
   }
-  const autoEnabled=()=>!!rule()?.useImageV2&&!!rule()?.enabled&&!rule()?.manual.includes('text');
+  const autoEnabled=()=>!!rule()?.imageV2&&!!rule()?.enabled&&!rule()?.manual.includes('text');
   const manualGlow=()=>autoEnabled()&&!!rule()?.manual.includes('textGlow');
   checkbox('Auto image colors',()=>autoEnabled()&&!manualGlow(),on=>update({},on),manualGlow);
   function writeText(patch:Paint){
     host.change(world=>{
-      if(!world.appearance?.imageColors?.[key]?.useImageV2)configureImageV2(world,origin);
+      if(!world.appearance?.imageColors?.[key]?.imageV2)configureImageV2(world,origin);
       writePaint(world,textTarget,origins,patch);
     });
   }
@@ -79,8 +79,8 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
   let previewPalette:Paint['palette'];
   const strip=document.createElement('div');strip.className='theme-pattern-preview';body.append(strip);
   function renderStrip(){
-    const palette=previewPalette??(rule()?.useImageV2?paint().palette:undefined);
-    const visible=!!current().debugPattern&&palette?.pixelGlowMode==='field';
+    const palette=previewPalette??(rule()?.imageV2?paint().palette:undefined);
+    const visible=!!current().debugPattern&&!!palette;
     strip.hidden=!visible;
     useDocumentWallpaper(strip,visible&&palette?{...palette,debugPattern:true}:undefined);
     strip.style.backgroundImage='var(--document-image-frame)';

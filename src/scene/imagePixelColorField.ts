@@ -19,9 +19,9 @@ export const colorFieldTextures=(width:number,height:number)=>new THREE.WebGLRen
 /** Resolve the packed palette, background contrast and separate glow ink once per image field. */
 export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
  const settings={
-  ink:{value:null as THREE.Texture|null},strength:{value:1},contrast:{value:1},v2:{value:false},
+  ink:{value:null as THREE.Texture|null},strength:{value:1},
   whiteContrast:{value:true},thresholds:{value:new THREE.Vector3()},outlineTuning:{value:new THREE.Vector2()},
-  bounds:{value:new THREE.Vector4()},footprint:{value:new THREE.Vector2()},
+  bounds:{value:new THREE.Vector4()},
  };
  const material=new THREE.ShaderMaterial({
   uniforms:{...uniforms,...settings,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0}},
@@ -31,10 +31,10 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
    ${wallpaperSampleGLSL}${imagePixelContrastGLSL}${imagePixelContourGLSL}
    ${decodeImagePixelFillGLSL}${pixelContourUnpackGLSL}
    uniform sampler2D ink;
-   uniform float strength,contrast;
-   uniform bool v2,whiteContrast;
+   uniform float strength;
+   uniform bool whiteContrast;
    uniform vec3 thresholds;
-   uniform vec2 outlineTuning,footprint;
+   uniform vec2 outlineTuning;
    uniform vec4 bounds;
    in vec2 screenUV;
    layout(location=0) out vec4 fillField;
@@ -43,25 +43,25 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
    void main(){
     vec4 packedInk=texelFetch(ink,ivec2(gl_FragCoord.xy),0);
     if(packedInk.a<=0.0){fillField=contourField=glowField=vec4(0.0);return;}
-    bool endpoint=v2&&imagePixelContourMask(packedInk.r)>.5;
-    vec3 encoded=v2?unpackImagePixelContour(packedInk.rgb,strength):packedInk.rgb;
+    bool endpoint=imagePixelContourMask(packedInk.r)>.5;
+    vec3 encoded=unpackImagePixelContour(packedInk.rgb,strength);
     vec3 adjacent=endpoint?unpackImagePixelOutline(packedInk.rgb):encoded;
     vec3 fill=imagePixelFill(encoded,strength);
     vec3 outline=imagePixelFill(adjacent,strength);
     vec3 glow=imagePixelGlow(adjacent,strength);
     bool outlined=endpoint;
-    if(contrast>0.0){
+    {
      vec2 uv=mix(bounds.xy,bounds.zw,screenUV);
-     vec3 background=footprint.x>0.0?sampleStaticWallpaperDisplay(uv,footprint):displayColour(sampleWallpaper(uv));
+     vec3 background=displayColour(sampleWallpaper(uv));
      float light=contourLight(background);
      float ratio=imagePixelContrastRatio(contourLight(fill),light);
      bool white=whiteContrast&&imageWhiteWeight(background)>.5&&imageWhiteWeight(glow)>.5;
      if(!endpoint&&(ratio<thresholds.x||white))
-      fill=readableContourColour(fill,light,thresholds.x,contrast);
+      fill=readableContourColour(fill,light,thresholds.x,1.0);
      if(endpoint)
       outline=readableContourColour(outline,light,outlineTuning.x,outlineTuning.y);
      // Keep the corrected fill when it already meets the contrast target.
-     else if(v2&&imagePixelContrastRatio(contourLight(fill),light)<thresholds.x-.01&&
+     else if(imagePixelContrastRatio(contourLight(fill),light)<thresholds.x-.01&&
              needsColoredImagePixelContour(glow,background,strength,thresholds)){
       outlined=true;
       outline=readableContourColour(fill,light,outlineTuning.x,outlineTuning.y);

@@ -5,9 +5,9 @@ import {build,createServer} from 'vite';
 import config from '../vite.config.mjs';
 
 // Probe the boundary itself; never inspect or execute snapshot implementations.
-const retired=fileURLToPath(new URL('../reuse/scene-image-auto-colors/src/scene/autoColors.ts',import.meta.url));
+const retired=fileURLToPath(new URL('../reuse/__boundary_probe__.ts',import.meta.url));
 test('production bundling rejects an archived implementation as an entry point',async()=>{
- await assert.rejects(build({configFile:false,plugins:config.plugins,logLevel:'silent',
+ await assert.rejects(build({configFile:false,plugins:[{name:'boundary-probe',resolveId(id){if(id===retired)return id;}},...config.plugins],logLevel:'silent',
   build:{write:false,rollupOptions:{input:retired}},
  }),/Inactive \/reuse\/ implementations cannot enter the active application/);
 });
@@ -19,7 +19,7 @@ test('the dev server refuses direct requests for archived code and manifests',as
  });
  try{
   await server.listen();const port=server.httpServer.address().port;
-  for(const path of ['/reuse/scene-image-auto-colors/package.json','/reuse/scene-image-auto-colors/src/scene/autoColors.ts']){
+  for(const path of ['/reuse/INDEX.md','/reuse/__boundary_probe__.ts']){
    assert.equal((await fetch(`http://127.0.0.1:${port}${path}`)).status,403);
   }
  }finally{await server.close();}
