@@ -4,21 +4,10 @@ import * as T from 'three';
 import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from '../src/scene/documentWallpaper.ts';
 import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
 import {createDocumentColorComposite,createDocumentContour} from '../src/text/documentColorComposite.ts';
-import {documentMaskFont} from '../src/text/documentGpuGlow.ts';
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {TEXT_QUIET_MS} from '../src/text/idleTextWork.ts';
 import {encodeMotifInk} from '../src/scene/motifMapper.ts';
-
-test('document glyph masks match CSS weight synthesis for a large heading',()=>{
- const heading={fontStyle:'normal',fontWeight:'700',fontSize:'22.1px',fontFamily:'"OmniumImported0", sans-serif',fontSynthesisWeight:'none'};
- const regular={family:'OmniumImported0',weight:'normal'};
- assert.equal(documentMaskFont(heading,[regular]),'normal 400 22.1px "OmniumImported0", sans-serif');
- assert.equal(documentMaskFont({...heading,fontSynthesisWeight:'auto'},[regular]),'normal 700 22.1px "OmniumImported0", sans-serif');
- assert.equal(documentMaskFont(heading,[regular,{...regular,weight:'bold'}]),'normal 700 22.1px "OmniumImported0", sans-serif');
- assert.equal(documentMaskFont(heading,[{...regular,weight:'300 800'}]),'normal 700 22.1px "OmniumImported0", sans-serif');
- assert.equal(documentMaskFont({...heading,fontFamily:'system-ui'},[regular]),'normal 700 22.1px system-ui');
-});
 
 test('GPU color field contours keep a faint stroke interior within the original glyph',()=>{
  const mask=new T.CanvasTexture({width:8,height:8});

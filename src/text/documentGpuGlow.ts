@@ -108,27 +108,6 @@ function fieldMaskMargin(position:Position){
  const edgeRoom=MAX_SURFACE_EDGE/ratio-Math.max(width,height);
  return Math.max(1,Math.min(SCROLL_MARGIN,Math.floor(Math.min(areaRoom,edgeRoom)/3)));
 }
-export function documentMaskFont(
- style:Pick<CSSStyleDeclaration,'fontStyle'|'fontWeight'|'fontSize'|'fontFamily'|'fontSynthesisWeight'>,
- faces:Iterable<Pick<FontFace,'family'|'weight'>>,
-){
- let weight=style.fontWeight;
- if(Number(weight)>500&&style.fontSynthesisWeight==='none'){
-  const familyName=(family:string)=>family.trim().replace(/^['"]|['"]$/g,'').toLowerCase();
-  const primary=familyName(style.fontFamily.split(',',1)[0]);
-  let heaviest=0;
-  for(const face of faces){
-   if(familyName(face.family)!==primary)continue;
-   const end=face.weight.trim().split(/\s+/).at(-1);
-   const faceWeight=end==='normal'?400:end==='bold'?700:Number(end);
-   if(Number.isFinite(faceWeight))heaviest=Math.max(heaviest,faceWeight);
-  }
-  // Canvas can synthesize bold for a regular-only web font even when CSS forbids it.
-  if(heaviest>0&&heaviest<=500)weight=String(heaviest);
- }
- return `${style.fontStyle} ${weight} ${style.fontSize} ${style.fontFamily}`;
-}
-
 function readMask(position:Position,layout:PixelLayout,field:boolean,previous?:MaskLayout):MaskLayout{
  const margin=field?fieldMaskMargin(position):SCROLL_MARGIN;
  const maskWidth=position.width+2*PAD+3*margin,maskHeight=position.height+2*PAD+3*margin;
@@ -157,7 +136,7 @@ function readMask(position:Position,layout:PixelLayout,field:boolean,previous?:M
     supported=false;break;
    }
    fragments.push({element,first:fragments.length===0,stroke,text,x:local(rect.left-layout.point.left),y:local(rect.top-layout.point.top),
-    width:rect.width,height:rect.height,font:documentMaskFont(style,document.fonts),
+    width:rect.width,height:rect.height,font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
     direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
     letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,
     wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing,
