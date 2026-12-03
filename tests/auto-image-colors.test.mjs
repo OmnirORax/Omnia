@@ -149,3 +149,39 @@ test('a retired rule cannot apply an in-flight V2 analysis or restart it',async(
  store.change(world=>{world.scene.image='another';});await controller.settle();
  assert.equal(calls(),1);controller.dispose();
 });
+
+test('appearance channels select paint sources independently without replacing authored paint or resampling',async()=>{
+ const {store,controller,calls}=fixture();
+ const {setAutoColorChannel,ruleAuto}=await import('../src/scene/autoColors.ts');
+ store.change(world=>{
+  writePaint(world,'text',[],{color:'#123456',glowColor:'#654321'});
+  configureImageV2(world,undefined,{},true);
+ });
+ await controller.settle();
+ const stored=store.world.appearance.text.palette;
+ assert.notEqual(readPaint(store.world,'text').color,'#123456');
+ store.change(world=>setAutoColorChannel(world,undefined,'text',false));
+ assert.equal(readPaint(store.world,'text').color,'#123456');
+ assert.deepEqual(readPaint(store.world,'text').fieldPalette,stored);
+ assert.equal(ruleAuto(store.world.appearance.imageColors.default,'textGlow'),true);
+ store.change(world=>{
+  setAutoColorChannel(world,undefined,'textGlow',false);
+  setAutoColorChannel(world,undefined,'border',false);
+ });
+ assert.equal(readPaint(store.world,'text').fixedGlow,true);
+ assert.equal(readPaint(store.world,'text').glowColor,'#654321');
+
+ store.change(world=>writePaint(world,'background',[],{color:'#335577'}));
+ assert.equal(ruleAuto(store.world.appearance.imageColors.default,'background'),false);
+ assert.equal(readPaint(store.world,'background').color,'#335577');
+ assert.equal(ruleAuto(store.world.appearance.imageColors.default,'button'),true);
+ store.change(world=>setAutoColorChannel(world,undefined,'text',true));
+ assert.equal(ruleAuto(store.world.appearance.imageColors.default,'textGlow'),false);
+ store.change(world=>configureImageV2(world,undefined,{},false));
+ await controller.settle();
+ assert.deepEqual(store.world.appearance.text.palette,stored);
+ assert.equal(readPaint(store.world,'text').color,'#123456');
+ assert.equal(calls(),1);
+ validateWorld(JSON.parse(JSON.stringify(store.world)));
+ controller.dispose();
+});

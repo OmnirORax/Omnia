@@ -256,10 +256,13 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   refreshLayout();
  });
  resizeObserver.observe(view.scrollDOM);
- const stopCenter=visibleTextCenter.onRepaint(()=>{if(documentGpuGlowPaint(frameHost)?.palette?.centerImagePixels)requestPosition();});
+ const stopCenter=visibleTextCenter.onRepaint(()=>{
+  const paint=documentGpuGlowPaint(frameHost);
+  if((paint?.palette??paint?.fieldPalette)?.centerImagePixels)requestPosition();
+ });
  function render(position?:Position){
   if(closed||failed||!position){suspend();return;}
-  const paint=documentGpuGlowPaint(frameHost),palette=paint?.palette;
+  const paint=documentGpuGlowPaint(frameHost),palette=paint?.palette??paint?.fieldPalette;
   if(!paint||!palette){suspend();return;}
   const {x,y,width,height,screenX,screenY,layerX,layerY}=position;
   const paintChanged=lastPaint!==paint;
@@ -319,6 +322,11 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    }
    else coordinates.motifBounds.value.set(0,0,frameWidth,frameHeight);
    if(paintChanged){
+    coordinates.manualFill.value=!!paint.fieldPalette;
+    if(paint.fieldPalette&&paint.color){
+     fixedColor.setStyle(paint.color,THREE.LinearSRGBColorSpace);
+     coordinates.manualFillColor.value.set(fixedColor.r,fixedColor.g,fixedColor.b);
+    }
     coordinates.fixedGlow.value=!!paint.fixedGlow&&!!paint.glowColor;
     if(coordinates.fixedGlow.value){
      fixedColor.setStyle(paint.glowColor!,THREE.LinearSRGBColorSpace);
@@ -333,7 +341,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.motifGlow.value=motifGlow;
     composite.layered.value=!!motif;
     if(paintChanged){
-     composite.hasContour.value=true;
+     composite.hasContour.value=!paint.fieldPalette;
      const layers=textGlowLayers(paint.glow??0,spread);
      composite.hasGlow.value=layers.length>0;
      if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);

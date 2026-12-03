@@ -157,8 +157,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     host.style.setProperty('--document-text-color',host.style.color);
     host.style.setProperty('--document-text-shadow',host.style.textShadow);
     host.style.setProperty('--visual-text-bold-stroke',`${emboldenStrokeEm(paint.embolden)}em currentColor`);
-    const palette=paint.palette;
     const changed=palettePaint.render(paint);
+    const palette=paint.palette??paint.fieldPalette??(palettePaint.enabled?paint.inactiveFieldPalette:undefined);
     const paletteKey=JSON.stringify(palette)??'',typography=JSON.stringify([paint.font,paint.fontSize,paint.embolden,fontSize]);
     const effects=[];
     if(paletteKey!==laidOutPalette){laidOutPalette=paletteKey;effects.push(setDocumentPalette.of(palette));}

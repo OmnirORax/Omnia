@@ -22,13 +22,13 @@ const scrollbarCSS=`
 }`;
 let palettePaint:ReturnType<typeof createPalettePaint>|undefined;
 let previous='',borderStyle:HTMLStyleElement|undefined;
-export function updateUIAppearance(appearance?: Appearance) {
-  const next=JSON.stringify(appearance??{});if(next===previous)return;previous=next;
+export function updateUIAppearance(appearance?: Appearance,text=appearance?.text) {
+  const next=JSON.stringify([appearance,text]);if(next===previous)return;previous=next;
   if(!borderStyle){borderStyle=document.createElement('style');borderStyle.dataset.textBorderPaint='';borderStyle.textContent=`:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge){border-color:${UI_DECORATION.color} !important;box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge):is([data-spatial-gpu-paint],[data-spatial-border]){border-color:transparent !important}:root[data-visual-text] :is(${UI_SURFACE_SELECTOR}):not(.panel-edge){box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text] :is(${UI_BORDER_SELECTOR},${UI_SURFACE_SELECTOR})[data-spatial-glow-replaced]{box-shadow:var(--omnium-custom-shadow,0 0 0 transparent) !important}:root[data-visual-text][data-focus-theme] :is(${UI_BORDER_SELECTOR}):where(.panel),:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):where(.panel[data-focus-theme]){border-color:transparent !important}${scrollbarCSS}`;document.head.append(borderStyle);}
   const root=document.documentElement.style;
   document.documentElement.toggleAttribute('data-visual-text',true);
   document.documentElement.toggleAttribute('data-visual-background',!!appearance?.background);
-  const text=appearance?.text;(palettePaint??=createPalettePaint(document.documentElement)).render({...text,glow:0});
+  (palettePaint??=createPalettePaint(document.documentElement)).render({...text,glow:0});
   root.setProperty('--visual-text-scale',String(fontSizeScale(text)));
   root.setProperty('--visual-text-bold-stroke',`${emboldenStrokeEm(text?.embolden ?? 0)}em currentColor`);
   for(const [name,value] of Object.entries(textStyle(text))) {

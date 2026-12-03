@@ -2,7 +2,7 @@ import {paintForm} from '../ui/visualControls.ts';
 import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
 import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
-import {autoColorImage,autoColorKey,configureImageV2} from './autoColors.ts';
+import {autoColorImage,autoColorKey,configureImageV2,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {motifMembershipDelta} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
@@ -19,6 +19,7 @@ import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {field} from '../ui/fields.ts';
 
 type ImageV2Host={
+ gpuWindowPaint?:boolean;
  read:()=>World;
  change:(edit:(world:World)=>void)=>void;
  subscribe:(listener:()=>void)=>()=>void;
@@ -38,14 +39,16 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     host.change(world=>configureImageV2(world,origin,delta,enabled));
   const syncs:(()=>void)[]=[];
   const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
-  function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void,mixed?:()=>boolean){
+  function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void,disabled?:()=>boolean){
     const row=document.createElement('label'),input=document.createElement('input');
     input.type='checkbox';row.append(label,input);body.append(row);
-    input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();input.indeterminate=mixed?.()??false;});
+    input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();input.disabled=disabled?.()??false;});
   }
-  const autoEnabled=()=>!!rule()?.imageV2&&!!rule()?.enabled&&!rule()?.manual.includes('text');
-  const manualGlow=()=>autoEnabled()&&!!rule()?.manual.includes('textGlow');
-  checkbox('Auto image colors',()=>autoEnabled()&&!manualGlow(),on=>update({},on),manualGlow);
+  const autoEnabled=()=>!!rule()?.enabled&&!!rule()?.imageV2;
+  checkbox('Auto image colors',autoEnabled,on=>update({},on));
+  const channels=[['text','text'],['textGlow','glow'],...(!origin&&host.gpuWindowPaint?[['border','window borders'],['background','window backgrounds'],['button','button surfaces']] as const:[])] as const;
+  for(const [channel,label] of channels)
+    checkbox(`Auto ${label}`,()=>ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,origin,channel,on)),()=>!autoEnabled());
   function writeText(patch:Paint){
     host.change(world=>{
       if(!world.appearance?.imageColors?.[key]?.imageV2)configureImageV2(world,origin);

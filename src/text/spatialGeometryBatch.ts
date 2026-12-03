@@ -9,6 +9,7 @@ export type DisplayInk=readonly [number,number,number,number];
 export type GeometryPaint={
  shape:BoxCoverage;x:number;y:number;ink?:DisplayInk;glowInk?:DisplayInk;
  alpha:number;brightness:number;ring?:boolean;glow?:boolean;
+ offset?:readonly [number,number];
  clip?:readonly [number,number,number,number];
 };
 const key=({width,height,radii,border}:BoxCoverage)=>[width,height,...radii,border].join(',');
@@ -75,7 +76,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
   vertexShader:`
    precision highp float;
    in vec3 position;
-   in vec4 hole;
+   in vec4 hole,placement;
    in vec4 box,region,fillColor,glowColor,options,clipRect;
    uniform vec2 viewport;
    out vec2 screen,uv;
@@ -95,7 +96,8 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
     screen=box.xy+point*box.zw;
     uv=region.xy+point*region.zw;
     fillInk=fillColor;glowInk=glowColor;settings=options;clip=clipRect;
-    gl_Position=vec4(screen.x/viewport.x*2.0-1.0,1.0-screen.y/viewport.y*2.0,0.0,1.0);
+    vec2 outputPoint=screen+placement.xy;
+    gl_Position=vec4(outputPoint.x/viewport.x*2.0-1.0,1.0-outputPoint.y/viewport.y*2.0,0.0,1.0);
    }`,
   fragmentShader:`
    precision highp float;
@@ -133,7 +135,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
  });
  const scene=new THREE.Scene(),camera=new THREE.Camera();
  const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;scene.add(mesh);
- const names=['box','region','fillColor','glowColor','options','clipRect','hole'] as const;
+ const names=['box','region','fillColor','glowColor','options','clipRect','hole','placement'] as const;
  let capacity=0,atlas:ReturnType<typeof packSpatialGeometry>,atlasKey='',pad=1,bakes=0;
  let previousShapes:readonly BoxCoverage[]|undefined,previousSpread=-1,count=0;
  const changed=new Set<typeof names[number]>();
@@ -215,6 +217,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
      set('hole',i,...box.hole);
      set('region',i,...box.region);
     }
+    set('placement',i,item.offset?.[0]??0,item.offset?.[1]??0,0,0);
     set('clipRect',i,...(item.clip??[-1e5,-1e5,1e5,1e5]));
     set('fillColor',i,...(item.ink??[0,0,0,-1]));
     set('glowColor',i,...(item.glowInk??[0,0,0,-1]));

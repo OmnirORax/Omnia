@@ -26,7 +26,7 @@ import {installBrowserShortcutGuard,browserShortcutsEnabled,enableBrowserShortcu
 import {viewHistory,type ViewSpec} from './ui/viewHistory.ts';
 import {loadEditorModule} from './ui/moduleLoader.ts';
 import {sameValue} from './core/equality.ts';
-import {updateNativeLayout} from './composer/runtime/historyBridge.ts';
+import {updateNativeLayout,onNativeAppearanceEdit} from './composer/runtime/historyBridge.ts';
 import {windowDrag} from './ui/windowDrag';
 import {CAMERA_ACTIONS} from './world/cameraHUD.ts';
 import {NODE_VISUAL_PROPERTIES} from './properties/nodeVisuals.ts';
@@ -114,6 +114,22 @@ const selection = createSelection<Target>((a, b) => isNode(a) && isNode(b) ? sam
 const selectedOrigins = () => selection.targets.filter(isNode);
 const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) };
 const store = createStore(storage,universalHistory);
+const experiments=new URLSearchParams(location.search);
+const gpuWindowPaint=experiments.has('spatial-chrome')&&experiments.get('spatial-chrome')!=='css';
+if(gpuWindowPaint)onNativeAppearanceEdit((before,after)=>{
+ const rule=store.world.appearance?.imageColors?.default;
+ if(!rule?.enabled||!rule.imageV2)return;
+ const targets={'ui.windows.contour':'border','ui.windows.background':'background','ui.buttons.background':'button'} as const;
+ const manual=new Set(rule.manual);
+ for(const [id,values] of Object.entries(after.values)){
+  const channel=targets[id as keyof typeof targets];
+  if(channel&&typeof values.color==='string'&&values.color!==before?.values[id]?.color)manual.add(channel);
+ }
+ if(manual.size!==rule.manual.length)store.change(world=>{
+  const rules=world.appearance!.imageColors!;
+  world.appearance!.imageColors={...rules,default:{...rules.default,manual:[...manual]}};
+ });
+});
 let disposeTools:(()=>void)|undefined;
 let message = '', menuPoint = { x: 20, y: 60 }, shown: Set<string> | undefined;
 let reloadForModule=false;
@@ -125,7 +141,7 @@ const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 window.addEventListener(SYSTEM_MESSAGE,event=>feedback((event as CustomEvent<string>).detail));
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
-function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;updateUIAppearance(store.world.appearance);for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
+function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
 function close(){if(viewHistory.rendering){renderClose();return;}viewHistory.hideMenu();}
 const menuFactories=new Map<string,(args:unknown[])=>void>();
 function defineMenu<Args extends unknown[]>(kind:string,render:(...args:Args)=>void,atCursor=false,dismissOnOutside=true){
@@ -175,12 +191,12 @@ function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint
  showAppearancePreview(view?.previewPaint(target,origins,patch,mode)??store.world);
 }
 function showAppearancePreview(candidate:World){
- updateUIAppearance(candidate.appearance);for(const document of documents.values())document?.previewAppearance(candidate);
+ updateUIAppearance(candidate.appearance,worldTextPaint(candidate));for(const document of documents.values())document?.previewAppearance(candidate);
 }
 function refresh(reason?:'document') {
   refreshContextActions();
   requestFormSync();
-  updateUIAppearance(store.world.appearance);
+  updateUIAppearance(store.world.appearance,worldTextPaint(store.world));
   for (const document of documents.values()) document?.refreshAppearance();
   const query = nodeSearchScope==='names'?search.value.trim().toLocaleLowerCase():'';
   const atlas=visibleInAtlas(store.world);
@@ -551,10 +567,9 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
   refresh();searchDocuments();
  }
  const stop=store.subscribe(()=>{spatialTitle?.update();spatialChrome?.update();if(nodeSearchScope==='documents'&&search.value.trim())searchDocuments();});
- const experiments=new URLSearchParams(location.search);
- if(experiments.has('spatial-chrome')&&experiments.get('spatial-chrome')!=='css'){
+ if(gpuWindowPaint){
   void import('./ui/spatialGpuChrome.ts').then(({spatialGpuChrome})=>{
-   if(window.root.isConnected)spatialChrome=spatialGpuChrome(window.root,()=>worldTextPaint(store.world));
+   if(window.root.isConnected)spatialChrome=spatialGpuChrome(window.root,()=>worldTextPaint(store.world),()=>({rule:store.world.appearance?.imageColors?.default,palette:store.world.appearance?.text?.palette}));
   });
  }else if(experiments.get('spatial-chrome')==='css'){
   void import('./ui/spatialChromeExperiment.ts').then(({spatialChromeExperiment})=>{
@@ -600,7 +615,7 @@ let sceneView: ReturnType<typeof scenePanel> | undefined;
 function openScene(tab:SceneTab='image',restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openScene(tab,restore));return;}
   renderClose(); if (!view) return; sceneView?.close();
-  sceneView = scenePanel({motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => view.session.update(candidate, selectedOrigins()[0]), session: view.session, feedback },tab);
+  sceneView = scenePanel({gpuWindowPaint,motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => view.session.update(candidate, selectedOrigins()[0]), session: view.session, feedback },tab);
   viewHistory.adopt('scene',{kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
 }
 const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string}>();
