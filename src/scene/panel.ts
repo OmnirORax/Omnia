@@ -201,9 +201,6 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     idle.type='checkbox';idleRow.append('Wait for idle',idle);body.append(idleRow);paletteControls.push(idle);
     idle.onchange=()=>edit({pixelWaitForIdle:idle.checked});
     numberSync.push(()=>{idleRow.hidden=current().distribution!=='pixels';idle.checked=current().pixelWaitForIdle!==false;});
-    const glowMode=selectRow('Document rendering',PIXEL_GLOW_MODES,
-      ()=>current().pixelGlowMode??'svg',id=>edit({pixelGlowMode:PIXEL_GLOW_MODES.find(([mode])=>mode!=='svg'&&mode===id)?.[0]}));
-    numberSync.push(()=>{glowMode.hidden=current().distribution!=='pixels';});
     const contrastMode=()=>{
       const {pixelContourV2,pixelContrast}=current();
       return pixelContourV2?'v2':pixelContrast===false?'off':'v1';
@@ -272,6 +269,8 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     numberSync.push(()=>{textFill.querySelector('input')!.disabled=!auto.checked||allContrastFilled();});
     const inverse=(label:string,key:'inverseDistribution'|'inverseOccupation',row?:HTMLElement)=>{const input=button('Inverse',()=>edit({[key]:!current()[key]}),row);input.className='theme-inverse';input.setAttribute('aria-label',`Inverse ${label}`);paletteControls.push(input);numberSync.push(()=>input.setAttribute('aria-pressed',String(!!current()[key])));};
     inverse('distribution','inverseDistribution',select('distribution','Distribution',FOCUS_DISTRIBUTIONS));
+    selectRow('Image Pixels renderer',PIXEL_GLOW_MODES,
+      ()=>current().pixelGlowMode??'svg',id=>edit({pixelGlowMode:PIXEL_GLOW_MODES.find(([mode])=>mode!=='svg'&&mode===id)?.[0]}));
     const occupation=document.createElement('label');occupation.append('% occupation');body.append(occupation);inverse('occupation','inverseOccupation',occupation);
     const direction=select('distributionAxis','Distribution direction',PALETTE_DISTRIBUTION_AXES);
     const progression=select('progression','Progression',PALETTE_PROGRESSIONS);numberSync.push(()=>{direction.hidden=progression.hidden=isImageField(resolved());});
