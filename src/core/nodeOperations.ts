@@ -1,3 +1,4 @@
+import {indexHierarchy} from './hierarchy.ts';
 import {createRelationNode} from './relationNode.ts';
 import {createOccupancy} from '../graph/occupancy.ts';
 import { addStructure, bind, locate, sameOrigin, type Origin, type Structure, type Vec3, type World } from './model.ts';
@@ -25,8 +26,8 @@ export function adoptNodes(world: World, origins: readonly Origin[], owner: Orig
 }
 
 export function branch(world: World, roots: readonly Origin[]) {
-  const values = [...roots]; let added = true;
-  while (added) { added = false; for (const node of world.nodes) if (node.parent && values.some(origin => sameOrigin(origin, node.parent!)) && !values.some(origin => sameOrigin(origin, node.origin))) { values.push(node.origin); added = true; } }
+  const {children}=indexHierarchy(world,true),values=[...roots],seen=new Set(roots.map(address));
+  for(let i=0;i<values.length;i++)for(const node of children.get(address(values[i]))??[]){const id=address(node.origin);if(!seen.has(id)){seen.add(id);values.push(node.origin);}}
   return values;
 }
 export function copyNode(world: World, source: Structure, position: Vec3, occupied?:ReturnType<typeof createOccupancy>) {
@@ -102,10 +103,4 @@ export function toggleChildLevel(world:World,origin:Origin){
  root.collapsed=false;for(const child of children)child.collapsed=true;
 }
 
-export function hierarchyScope(world:World,roots:readonly Origin[],nextOnly=false){
- const eligible=world.nodes.filter(n=>!n.hidden&&!n.variantOf),byId=new Map(eligible.map(n=>[address(n.origin),n])),start=roots.length?roots.map(id=>byId.get(address(id))).filter((n):n is Structure=>!!n):eligible.filter(n=>!n.parent||!byId.has(address(n.parent)));
- const children=new Map<string,Structure[]>();for(const n of eligible)if(n.parent){const id=address(n.parent),list=children.get(id)??[];list.push(n);children.set(id,list);}const result=[...start],seen=new Set(start.map(n=>address(n.origin)));for(let i=0;i<result.length;i++){if(nextOnly&&i>=start.length)break;for(const child of children.get(address(result[i].origin))??[])if(!seen.has(address(child.origin))){seen.add(address(child.origin));result.push(child);}}return {roots:start,nodes:result,children};
-}
-export function toggleHierarchies(world:World,roots:readonly Origin[],nextOnly=false){const scope=hierarchyScope(world,roots,nextOnly),parents=(nextOnly?scope.roots:scope.nodes).filter(n=>scope.children.has(address(n.origin))),collapse=parents.length>0&&parents.every(n=>!n.collapsed);for(const n of parents)n.collapsed=collapse;if(nextOnly&&!collapse)for(const root of scope.roots)for(const child of scope.children.get(address(root.origin))??[])child.collapsed=true;return scope.nodes.map(n=>n.origin);}
-
-export function hierarchyAction(world:World,roots:readonly Origin[],nextOnly=false,contentOnly=false){return contentOnly?hierarchyScope(world,roots,nextOnly).nodes.map(node=>node.origin):toggleHierarchies(world,roots,nextOnly);}
+export {hierarchyScope,toggleHierarchies,hierarchyAction} from './hierarchy.ts';

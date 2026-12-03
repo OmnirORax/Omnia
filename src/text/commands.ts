@@ -17,7 +17,15 @@ export function linePrefix(transform: (line: string, index: number) => { remove:
       const line = state.doc.line(n), { remove, prefix } = transform(line.text, i);
       return { from: line.from, to: line.from + remove, insert: literal(prefix) };
     });
-    dispatch(sourceTransaction(state, edits)); return true;
+    const changes=state.changes(edits.map(edit=>({from:edit.from,to:edit.to,insert:edit.insert.text})));
+    const prefixes=new Map(edits.map(edit=>[edit.from,edit]));
+    const ranges=state.selection.ranges.map(range=>{
+      if(!range.empty)return range.map(changes);
+      const prefix=prefixes.get(state.doc.lineAt(range.head).from);
+      const at=prefix&&range.head<=prefix.to?changes.mapPos(prefix.from,-1)+prefix.insert.text.length:changes.mapPos(range.head,1);
+      return EditorSelection.cursor(at);
+    });
+    dispatch(sourceTransaction(state, edits,ranges)); return true;
   };
 }
 export const heading = (level: number) => linePrefix(line => ({ remove: /^#{1,6}\s+/.exec(line)?.[0].length ?? 0, prefix: level ? '#'.repeat(level) + ' ' : '' }));
@@ -57,19 +65,52 @@ export const wrap = (mark: string, end = mark): StateCommand => ({ state, dispat
   }
   dispatch(sourceTransaction(state, edits, destinations)); return true;
 };
-export const codeBlock = wrap('```\n', '\n```');
-export const capitalizeSentence: StateCommand = ({ state, dispatch }) => {
-  const edits: Edit[] = []; const seen = new Set<string>();
-  for (const range of state.selection.ranges) {
-    const word = range.empty ? state.wordAt(range.head) : null;
-    const line = state.doc.lineAt(range.head), from = word?.from ?? (range.empty ? line.from : range.from), to = word?.to ?? (range.empty ? line.to : range.to);
-    const source = state.sliceDoc(from, to), starts = /(^[ \t]*(?:(?:[-+*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?|[.!?:]\s*)([\p{L}])/gmu;
-    for (const match of source.matchAll(starts)) {
-      const at = from + match.index! + match[1].length, text = match[2], key = `${at}:${at+text.length}`;
-      if (!seen.has(key)) { seen.add(key); edits.push({ from: at, to: at + text.length, insert: literal(text.toLocaleUpperCase()) }); }
+/** Case edits retain carets inside words, including Unicode length changes. */
+function caseSelection(state:EditorState,edits:readonly Edit[],prefix:(edit:Edit,text:string)=>string){
+ const changes=state.changes(edits.map(edit=>({from:edit.from,to:edit.to,insert:edit.insert.text})));
+ return state.selection.ranges.map(range=>{
+  if(range.empty){const edit=edits.find(edit=>range.head>edit.from&&range.head<edit.to),at=edit?changes.mapPos(edit.from,-1)+prefix(edit,state.sliceDoc(edit.from,range.head)).length:changes.mapPos(range.head,1);return {anchor:at,head:at};}
+  const from=changes.mapPos(range.from,-1),to=changes.mapPos(range.to,1);return range.anchor<=range.head?{anchor:from,head:to}:{anchor:to,head:from};
+ });
+}
+/** Uppercase highlighted text or words at carets, preserving glyph references. */
+export const uppercaseSelection: StateCommand = ({state,dispatch})=>{
+  const edits:Edit[]=[];
+  const targets=state.selection.ranges.flatMap(range=>{if(!range.empty)return [range];const word=state.wordAt(range.head);return word?[word]:[];});
+  if(!targets.length)return true;
+  for(const range of EditorSelection.create(targets).ranges){
+    for(const match of state.sliceDoc(range.from,range.to).matchAll(/\p{L}+/gu)){
+      const text=match[0].toLocaleUpperCase();if(text===match[0])continue;
+      const from=range.from+match.index!;edits.push({from,to:from+match[0].length,insert:literal(text)});
     }
   }
-  edits.sort((a,b) => a.from-b.from); dispatch(sourceTransaction(state, edits)); return true;
+  if(edits.length){
+    dispatch(sourceTransaction(state,edits,caseSelection(state,edits,(_edit,text)=>text.toLocaleUpperCase())));
+  }
+  return true;
+};
+export const codeBlock = wrap('```\n', '\n```');
+function sentenceWord(word:string,capital:boolean){
+ const text=word.toLocaleLowerCase();if(!capital||!text)return text;
+ const first=String.fromCodePoint(text.codePointAt(0)!);return first.toLocaleUpperCase()+text.slice(first.length);
+}
+/** Sentence case keeps punctuation, task markers and glyph references intact. */
+export const capitalizeSentence: StateCommand = ({ state, dispatch }) => {
+  const edits: Edit[] = [],capitalStarts=new Set<number>();
+  const targets=EditorSelection.create(state.selection.ranges.map(range=>{const line=state.doc.lineAt(range.head);return range.empty?EditorSelection.range(line.from,line.to):range;})).ranges;
+  for (const {from,to} of targets) {
+    const source=state.sliceDoc(from,to),starts=/(^(?:\[[ xX]\]|[\p{P}\p{S}\p{N}\t ])*|[.!?:](?:\[[ xX]\]|[\p{P}\p{S}\t ])*)(\p{L})/gmu;
+    const capitals=new Set<number>(),prefixes:{from:number;to:number}[]=[];
+    for(const match of source.matchAll(starts)){const at=match.index!+match[1].length;capitals.add(at);capitalStarts.add(from+at);prefixes.push({from:match.index!,to:at});}
+    let prefix=0;
+    for(const match of source.matchAll(/\p{L}[\p{L}\p{M}]*/gu)){
+      const at=match.index!,word=match[0];while(prefix<prefixes.length&&prefixes[prefix].to<=at)prefix++;
+      if(prefix<prefixes.length&&at>=prefixes[prefix].from&&at<prefixes[prefix].to)continue;
+      const text=sentenceWord(word,capitals.has(at));
+      if(text!==word)edits.push({from:from+at,to:from+at+word.length,insert:literal(text)});
+    }
+  }
+  if(edits.length)dispatch(sourceTransaction(state,edits,caseSelection(state,edits,(edit,text)=>sentenceWord(text,capitalStarts.has(edit.from)))));return true;
 };
 /** Remove selected document lines without expanding to surrounding paragraphs. */
 export const deleteLines: StateCommand = ({state,dispatch})=>{

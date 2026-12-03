@@ -1,0 +1,50 @@
+import {build} from 'esbuild';
+import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';import {resolve} from 'node:path';
+const ref='tqjjcabekjjmmspttbli';
+const base=`https://api.supabase.com/v1/projects/${ref}/functions`;
+const functions=['backend','account-workspace','site-draft'];
+const imports={'@supabase/supabase-js':'npm:@supabase/supabase-js@2.118.0',three:'npm:three@0.186.1'};
+export async function buildAccountFunction(name){
+ if(!functions.includes(name))throw Error('Unknown cloud function.');
+ const output=await build({entryPoints:[`supabase/functions/${name}/index.ts`],bundle:true,write:false,platform:'neutral',format:'esm',target:'es2023',external:name==='site-draft'?[]:Object.keys(imports),metafile:true,logLevel:'silent'});
+ if(output.outputFiles.length!==1||name==='site-draft'&&Object.values(output.metafile.outputs).some(file=>file.imports.length))throw Error('Expected one self-contained draft service module.');
+ return output.outputFiles[0].text;
+}
+export async function deployAccountFunctions({token,mode='plan',fetcher=fetch}){
+ if(!token)throw Error('SUPABASE_ACCESS_TOKEN is missing.');if(!['plan','verify','apply'].includes(mode))throw Error('Choose plan, verify or apply.');
+ const bundled=[];
+ for(const name of functions)bundled.push({name,code:await buildAccountFunction(name)});
+ if(mode==='plan')return {mode,functions:bundled.map(({name,code})=>({name,bytes:Buffer.byteLength(code)}))};
+ const headers={Authorization:`Bearer ${token}`};
+ const metadata=async name=>{
+  const response=await fetcher(`${base}/${name}`,{headers,signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Error(`Function ${name} metadata unavailable (HTTP ${response.status}).`);
+  return response.json();
+ };
+ // This existing Access-authenticated function must not be recreated or silently
+ // switched to Supabase JWT verification. Preflight before any function writes.
+ const existing=await metadata('site-draft');
+ if(existing.slug!=='site-draft'||existing.status!=='ACTIVE'||existing.verify_jwt!==false||existing.import_map!==false||!existing.id||!Number.isSafeInteger(existing.version))throw Error('Unexpected site-draft configuration; deployment stopped.');
+ const deployed=[];
+ for(const {name,code} of bundled){
+  const draft=name==='site-draft',form=new FormData();
+  form.append('metadata',JSON.stringify({name,entrypoint_path:'index.ts',...(!draft?{import_map_path:'deno.json'}:{}),verify_jwt:false}));
+  form.append('file',new File([code],'index.ts',{type:'application/typescript'}));
+  if(!draft)form.append('file',new File([JSON.stringify({imports})],'deno.json',{type:'application/json'}));
+  const response=await fetcher(`${base}/deploy?slug=${name}${mode==='verify'?'&bundleOnly=1':''}`,{method:'POST',headers,body:form,signal:AbortSignal.timeout(180000)});
+  if(!response.ok)throw Error(`Function ${name} deployment failed (HTTP ${response.status}).`);
+  if(mode==='verify'){await response.arrayBuffer();deployed.push({name,verified:true});continue;}
+  const result=await response.json();if(result.status!=='ACTIVE')throw Error(`Function ${name} is not active.`);
+  if(!draft){deployed.push({name,version:result.version});continue;}
+  // Verify the exact deployment receipt against independently retrieved metadata.
+  const active=await metadata(name);
+  if(result.slug!==name||active.slug!==name||active.id!==existing.id||result.id!==existing.id||active.status!=='ACTIVE'||active.verify_jwt!==false||active.import_map!==false||!Number.isSafeInteger(result.version)||result.version<=existing.version||active.version!==result.version||!(/^[a-f0-9]{64}$/i.test(result.ezbr_sha256??''))||active.ezbr_sha256!==result.ezbr_sha256)throw Error('site-draft deployment readback does not match the expected active version and authorization.');
+  // Never send a valid identity or a draft payload in a production verification.
+  const anonymous=await fetcher(`https://${ref}.supabase.co/functions/v1/site-draft`,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+  if(anonymous.status!==401||(await anonymous.json().catch(()=>null))?.error!=='Access session could not be verified. Reload this preview and retry.')throw Error('site-draft did not reject anonymous access as expected.');
+  deployed.push({name,version:active.version,verify_jwt:active.verify_jwt,source_sha256:createHash('sha256').update(code).digest('hex'),ezbr_sha256:active.ezbr_sha256,anonymous:'rejected'});
+ }
+ return {mode,deployed};
+}
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){try{console.log(JSON.stringify(await deployAccountFunctions({token:process.env.SUPABASE_ACCESS_TOKEN,mode:process.argv[2]??'plan'})));}catch(error){console.error(error.message);process.exitCode=1;}}

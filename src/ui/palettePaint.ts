@@ -1,0 +1,23 @@
+import {useDocumentWallpaper} from '../scene/documentWallpaper.ts';
+import type {ResolvedPaint} from '../properties/visual.ts';
+const gpuGlowPaints=new WeakMap<HTMLElement,ResolvedPaint>();
+export function documentGpuGlowPaint(frameHost:HTMLElement){return gpuGlowPaints.get(frameHost);}
+export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=host){
+ let enabled=false,gpuPixelGlow:'field'|undefined;
+ return {
+  get enabled(){return enabled;},
+  get gpuPixelGlow(){return gpuPixelGlow;},
+  render(paint:ResolvedPaint){
+   const p=paint.palette,pixels=inkEnabled&&!!p,debug=pixels&&!!p.debugPattern;
+   const colorField=pixels&&!debug;
+   gpuPixelGlow=colorField?'field':undefined;
+   if(colorField)gpuGlowPaints.set(frameHost,paint);else gpuGlowPaints.delete(frameHost);
+   host.toggleAttribute('data-document-image-pixels',pixels);
+   host.toggleAttribute('data-pattern-debug',debug);
+   if(inkEnabled)useDocumentWallpaper(frameHost,pixels?p:undefined);
+   const changed=pixels!==enabled;enabled=pixels;
+   return changed;
+  },
+  dispose(){gpuGlowPaints.delete(frameHost);if(inkEnabled)useDocumentWallpaper(frameHost);},
+ };
+}

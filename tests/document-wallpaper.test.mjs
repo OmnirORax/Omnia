@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from '../src/scene/documentWallpaper.ts';
+import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
+import {createDocumentColorComposite,createDocumentContour} from '../src/text/documentColorComposite.ts';
+import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
+import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
+import {encodeMotifInk} from '../src/scene/motifMapper.ts';
+
+test('GPU color field contours keep a faint stroke interior within the original glyph',()=>{
+ const mask=new T.CanvasTexture({width:8,height:8});
+ let target=null,shader;
+ const contour=createDocumentContour({
+  getRenderTarget:()=>target,setRenderTarget:value=>{target=value;},
+  render:mesh=>{shader=mesh.material.fragmentShader;},
+ });
+ const composite=createDocumentColorComposite(mask,mask,contour.texture);
+ try{
+  contour.bake(mask,1);
+  const neighbor=shader.match(/float neighbor=([^;]+);/)[1];
+  const erode=shader.match(/coverage=(min\([^;]+);/)[1];
+  const outline=composite.material.fragmentShader.match(/outlineCoverage=(mix\([^;]+);/)[1];
+  const edge=composite.material.fragmentShader.match(/return (max\(0.0,coverage-core\));/)[1];
+  const coverage=new Function('cover','a','b','horizontal','amount','min','max','mix',`
+   const imagePixelInnerEdge=(coverage,core)=>${edge};
+   const neighbor=${neighbor},coverage=cover,interior=${erode};
+   return ${outline};
+  `);
+  const alpha=(center,left,right,amount=1)=>coverage(center,{a:left},{a:right},true,amount,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
+  assert.equal(alpha(0,0,1),0,'gaps and letter openings stay transparent');
+  assert.equal(alpha(.25,0,1),.25,'the original antialiasing is preserved');
+  assert.equal(alpha(1,1,1),.3,'partial interior ink is consistent across the stroke');
+  assert.ok(alpha(1,1,0,.8)<alpha(1,1,0,1),'contour width still controls edge coverage');
+ }finally{composite.material.dispose();contour.dispose();mask.dispose();}
+});
+
+test('document glow bakes only when the emission field or spread changes',t=>{
+ const previousDocument=globalThis.document;
+ globalThis.document={documentElement:{style:{setProperty(){},removeProperty(){}}}};
+ t.after(()=>{globalThis.document=previousDocument;});
+ const host={toggleAttribute(){},style:{setProperty(){},removeProperty(){}}};
+ const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b'],centerImagePixels:true};
+ let target=null,glowPasses=0;
+ const renderer={
+  capabilities:{maxTextureSize:4096},
+  getRenderTarget:()=>target,
+  setRenderTarget:next=>{target=next;},
+  render(mesh){if(mesh.material.uniforms.colorField?.value)glowPasses++;},
+ };
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ const wallpaper=createDocumentWallpaper(renderer,uniforms);
+ const fields=createDocumentColorFields(renderer,host,()=>{});
+ const center={};
+ try{
+  wallpaper.resize(800,600);
+  useDocumentWallpaper(host,palette);
+  visibleTextCenter.updateDocument(center,{left:.1,top:.1,right:.7,bottom:.7});
+  const off=fields.update(0);
+  assert.equal(off.baseGlow,null);
+  assert.equal(glowPasses,0);
+  const on=fields.update(20);
+  assert.equal(glowPasses,4);
+  assert.deepEqual(on.base,off.base);
+  assert.deepEqual(on.motif,off.motif);
+  assert.notEqual(on.baseGlow,on.base[2]);
+  assert.notEqual(on.motifGlow,on.baseGlow);
+  assert.equal(on.baseGlow.magFilter,T.LinearFilter);
+  assert.equal(on.base[0].magFilter,T.NearestFilter);
+  assert.equal(on.base[1].magFilter,T.NearestFilter);
+
+  visibleTextCenter.updateDocument(center,{left:.2,top:.2,right:.8,bottom:.8});
+  const moved=fields.update(20);
+  assert.equal(moved.motifGlow,on.motifGlow);
+  assert.equal(glowPasses,4);
+
+  fields.update(0);
+  fields.update(20);
+  assert.equal(glowPasses,4,'re-enabling the same spread reuses cached emission');
+  fields.update(8);
+  assert.equal(glowPasses,8);
+  wallpaper.refresh();
+  fields.update(8);
+  assert.equal(glowPasses,12);
+  assert.equal(target,null);
+ }finally{
+  visibleTextCenter.updateDocument(center);
+  fields.dispose();useDocumentWallpaper(host);wallpaper.dispose();
+ }
+});
+
+test('world labels acquire the resolved V2 field without a bitmap readback', {timeout:5000}, async()=>{
+ const previousDocument=globalThis.document;
+ globalThis.document={documentElement:{style:{removeProperty(){}}}};
+ let target=null,output,draws=0,painted;
+ const renderer={
+  getRenderTarget:()=>target,
+  setRenderTarget(next){target=next;},
+  render(){
+   draws++;
+   if(target.textures.length===3)output=target;
+  },
+  async readRenderTargetPixelsAsync(){assert.fail('World color fields stay in the renderer');},
+ };
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>painted?.());
+ let first,second,legacy;
+ try{
+  wallpaper.resize(160,80);
+  const palette={mode:'text',distribution:'pixels',ink:'pale',colors:['#00ffff','#000000'],
+   pixelContourV2:true,pixelGlowMode:'field',pixelWaitForIdle:false};
+  const ready=new Promise(resolve=>{painted=resolve;});
+  first=acquireTextWallpaper(palette,true);
+  second=acquireTextWallpaper(palette,true);
+  assert.equal(first.colorTextures,undefined);
+  await ready;
+  assert.ok(draws>1);
+  assert.equal(first.colorTextures,output.textures);
+  assert.equal(second.colorTextures,first.colorTextures);
+
+  wallpaper.reset();
+  assert.equal(first.colorTextures,undefined);
+ }finally{
+  first?.release();
+  second?.release();
+  legacy?.release();
+  wallpaper.dispose();
+  globalThis.document=previousDocument;
+ }
+});

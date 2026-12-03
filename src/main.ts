@@ -1,24 +1,27 @@
+import {createAutoColors} from './scene/autoColors.ts';
+import {selectedDocumentText} from './text/export.ts';
 import {bindColorSession} from './ui/colorSession.ts';
 import {SYSTEM_MESSAGE} from './ui/systemMessage.ts';
-import {DEFAULT_ORIGIN_DIRECTIONS,type OriginDirections} from './core/originDirections.ts';
+import {DEFAULT_ORIGIN_DIRECTIONS,planarOriginDirections,originSides,sideAxes,toggleOriginSide,type OriginDirections} from './core/originDirections.ts';
 import {ARROW_NUDGES} from './world/axisNudge.ts';
 import {selectionLatch} from './ui/selectionLatch.ts';
 import {capturingShortcut} from './ui/shortcuts.ts';
 import {installPointerBindings,pointerActivation} from './ui/pointerBindings.ts';
 import {nativeLayout,nativeAppearance} from './composer/runtime/historyBridge.ts';
 import {navigationState} from './ui/navigationState.ts';
-import {releaseShortcuts,installReleaseShortcuts} from './ui/releaseShortcuts';
+import {releaseShortcuts,installReleaseShortcuts,createHeldCommands} from './ui/releaseShortcuts';
 import {reconnectBinder} from './core/connections';
 import {WORLD_GESTURES,DOCUMENT_GESTURES} from './ui/gestureShortcuts';
-import {shortcuts,installShortcutCapture,normalizeShortcut,shortcutEvent,worldBinding,worldShortcutId,matchesShortcut,type ShortcutDefinition} from './ui/shortcuts';
+import {shortcuts,assignAvailableDefault,installShortcutCapture,normalizeShortcut,shortcutEvent,worldBinding,worldShortcutId,matchesShortcut,type ShortcutDefinition} from './ui/shortcuts';
 import {shortcutWindow} from './ui/shortcutWindow';
 import {selectionCenter,applyGroupTargets} from './core/groupPlacement';
 import {controlShortcutDefinitions,registerControlShortcutCatalog,shortcutContextFor,assignedShortcuts,installContextActions,registerContextActions,refreshContextActions} from './ui/contextActions';
-import {aimFrame,axisCenter,activeWorldAxes,createAxis,toggleWorldAxis,shiftAxisOrigin,setSpatialOrigin,slotNode} from './core/axes.ts';
+import {aimFrame,aimFramePoint,axisCenter,activeWorldAxes,createAxis,shiftAxisOrigin,setSpatialOrigin,slotNode} from './core/axes.ts';
 import {parseBrush,brushShape,SINGLE_BRUSH,type Brush} from './core/brush.ts';
 import {handleContentViewShortcut} from './ui/contentViewShortcut.ts';
 import {createImmersiveMode,handleImmersiveShortcut,type KeyboardLock} from './ui/immersiveMode.ts';
 import {createSettingsCatalog} from './ui/settingsCatalog.ts';
+import {createPerformanceOverlay} from './ui/performanceOverlay.ts';
 import {installBrowserShortcutGuard,browserShortcutsEnabled,enableBrowserShortcuts} from './ui/browserShortcuts.ts';
 import {viewHistory,type ViewSpec} from './ui/viewHistory.ts';
 import {loadEditorModule} from './ui/moduleLoader.ts';
@@ -45,7 +48,7 @@ import {createDraftSync,type Marker} from './cloud/sync.ts';
 import {createDraftClient} from './cloud/client.ts';
 import {panel} from './ui/panel.ts';
 import {readPaint,writePaint,resolveNodeSettings,type VisualTarget} from './core/appearance.ts';
-import {visualProperties,type Paint} from './properties/visual.ts';
+import {visualProperties,type Paint,type PaintField} from './properties/visual.ts';
 import vfxFunction from './scene/vfx.function.ts';
 import {definitions as audioDefinitions} from './scene/audioControls.ts';
 import {defaultScene} from './scene/state.ts';
@@ -69,7 +72,13 @@ import { field } from './ui/fields.ts';
 import { liveForm,flushLiveForms } from './ui/liveForm.ts';
 
 try{shortcuts.initialize(localStorage);}catch{/* Session-only bindings when storage is unavailable. */}
+// An active numeric session gets its inputs before scene and shortcut routing.
+installValueDrag();
 installPointerBindings(()=>view?.inputContext==='rotate'?'world':view?.inputContext??'world');
+const hierarchyCommands=createHeldCommands(releaseShortcuts,()=>[
+ {binding:worldBinding('V'),run:command=>attempt(()=>view?.toggleHierarchy(command==='next',true))},
+ {binding:worldBinding('Shift+V'),run:command=>attempt(()=>view?.toggleHierarchy(command==='next',false,true))},
+],()=>[{id:'all',binding:worldBinding('Q')},{id:'next',binding:worldBinding('Shift+Q')}]);
 installReleaseShortcuts(event=>{
  if(capturingShortcut())return false;
  if(/^(Control|Shift|Alt|Meta|AltGraph)$/.test(event.key)||event.isComposing)return false;
@@ -80,6 +89,7 @@ installReleaseShortcuts(event=>{
  if(editor&&(event.ctrlKey||event.metaKey)&&!event.altKey&&/^[cxv]$/i.test(event.key))return false;
  if(editor&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&/^(Arrow|Home|End|Page)/.test(event.key))return false;
  if(editor&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key!=='Escape'&&!/^F\d+$/.test(event.key)&&!Object.values(shortcuts.getSnapshot().Document??{}).some(binding=>!!binding&&binding===shortcutEvent(event,'Document')))return false;
+ if(!typing&&!element?.closest('[data-input-owner]')&&hierarchyCommands.match(event))return true;
  if(!typing&&!element?.closest('[data-input-owner]')&&Object.keys(ARROW_NUDGES).some(key=>matchesShortcut(event,worldBinding(key))))return false;
  if(!typing&&/^\d$/.test(event.key))return true;
  if(view?.selectingRange&&!typing&&matchesShortcut({...event,key:event.key,ctrlKey:false,metaKey:false,altKey:false,shiftKey:false} as KeyboardEvent,worldBinding('V')))return true;
@@ -87,14 +97,16 @@ installReleaseShortcuts(event=>{
  if(omnic&&!typing&&event.key.length===1&&event.key!==' ')return true;
  const keys=[...(!editor&&!omnic?worldShortcutActions(true).map(action=>({key:action.key??'',category:'Omnium' as const})):[]),...assignedShortcuts().filter(action=>editor?action.context==='Document':omnic?action.context==='Omnic':action.context==='Omnium').map(action=>({key:action.key,category:action.context==='Document'?'Document' as const:'Omnium' as const})),...(!editor?['V','Esc','.','F11','Ctrl+Z','Ctrl+Y','Ctrl+Shift+Z','Enter']:['F11']).map(key=>({key:worldBinding(key),category:'Omnium' as const}))];
  return keys.some(action=>matchesShortcut(event,action.key,action.category));
-},event=>(matchesShortcut(event,worldBinding('Q'))||matchesShortcut(event,worldBinding('Shift+Q')))&&releaseShortcuts.held(worldBinding('V'))?[worldBinding('V')]:[]);
+},event=>{const chord=hierarchyCommands.match(event);return chord?[chord.prefix]:[];},event=>{const chord=hierarchyCommands.match(event);if(chord)return {release:chord.run,cancel:()=>{}};const element=event.target instanceof Element?event.target:undefined;if(!matchesShortcut(event,originShortcutBinding())||element?.closest('input,textarea,select,[contenteditable],[data-input-owner],.cm-editor')||element&&shortcutContextFor(element)==='Omnic')return;return view?.beginOriginSet()??{release:()=>feedback('Point inside the world to set its origin.'),cancel:()=>{}};});
 installShortcutCapture();
 installPrimaryClickGate();
 installBrowserShortcutGuard();
-installValueDrag();
 installCursorTracking();
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const tools = element('tools'), status = element('status'), search = document.createElement('input');
+const performanceOverlay = createPerformanceOverlay(element('performance-overlay'));
+type NodeSearchScope='names'|'documents';
+let nodeSearchScope:NodeSearchScope='names';
 search.id='find';search.type='search';search.placeholder='Find nodes…';search.setAttribute('aria-label','Find nodes');search.autocomplete='off';
 type Target = Origin | Edge;
 const isNode = (target: Target): target is Origin => 'born' in target;
@@ -127,13 +139,14 @@ const view = (() => {
     return createWorld(element('world'), {
       toggleAllContent(){store.change(world=>{world.settings??={latticeScale:1,names:'selection'};world.settings.names=world.settings.names==='all'?'selection':'all';});},
       cameraChanged:state=>store.setCamera(state),
+      placeOrigin(plan){attempt(()=>store.change(world=>{const reference=view!.reference,directions=planarOriginDirections(reference.directions,activeWorldAxes(reference)),frame=setSpatialOrigin(world,plan.anchor,plan.position,plan.right,plan.up,'camera');frame.directions=structuredClone(directions);frame.activeAxes=sideAxes(directions.sides!);delete frame.packing;if(plan.aim)aimFramePoint(world,frame.id,plan.aim);}));},
       originChord(){if(pointerActivation()==='gesture:origin-rotation'){releaseShortcuts.consume(originShortcutBinding());return true;}const binding=originShortcutBinding();if(!releaseShortcuts.held(binding))return false;releaseShortcuts.consume(binding);return true;},
       committedSelection:()=>selection.committed.filter(isNode),
       hover(origin,edge){selection.hover(edge??origin);return selectedOrigins();},
       pick, picking: () => selection.requesting,
       range(origins, extend) { if (!selection.requesting) { selection.hover(undefined);selection.set(extend ? [...selection.committed.filter(isNode), ...origins] : origins);followSelectionOrigin();refresh(); } },
       clear() { if (selection.requesting) return; viewHistory.hideMenu(true); selection.clear(); refresh(); },
-      menu(origin, point, position, edge) { if (selection.requesting) {if(edge)selection.cancel();else return;} message = ''; if(edge)selection.set([edge]);else if(origin)selection.set(selection.has(origin)?selectedOrigins():[origin]);else if(selection.committed.length<2)selection.clear(); menuPoint = point; refresh(); context(position,origin,edge); },
+      menu(origin, point, edge) { if (selection.requesting) {if(edge)selection.cancel();else return;} message = ''; if(edge)selection.set([edge]);else if(origin)selection.set(selection.has(origin)?selectedOrigins():[origin]);else if(selection.committed.length<2)selection.clear(); menuPoint = point; refresh(); context(undefined,origin,edge); },
       navigationSettings:()=>openNavigation(),
       rotateCommit(nodes,frame){store.change(world=>{if(nodes.size){applyGroupTargets(world,new Map([...nodes].map(([id,n])=>[id,n.position])));for(const node of world.nodes){const next=nodes.get(key(node.origin));if(next)node.orientation={...next.orientation};}}if(frame){const found=world.axes?.find(f=>f.id===frame.id);if(!found&&frame.id==='@user'){const basis=view!.frameBasis();const created=setSpatialOrigin(world,undefined,frame.state.origin,basis.right,basis.up);Object.assign(created,frame.state,{directed:true});}else if(!found)throw Error('The frame was removed.');else Object.assign(found,frame.state,{directed:true});}});},
       transform(origins,rotation,pivot,layout){store.change(world=>transformNodes(world,origins,rotation,pivot,layout));},
@@ -146,10 +159,8 @@ const view = (() => {
       selectionOrigin(ids,position){assignOrigin(ids[0],position);},
       nodeOrigin(origin){assignOrigin(origin,locate(store.world,origin)!.position);},
       origin(id,position){const frame=store.world.axes?.find(frame=>frame.id===id)??view?.reference;if(frame)assignOrigin(frame.ends[0],position);},
-      aimOrigin(target){aimOrigin(target);},
       axis(first,second,up){store.change(world=>{createAxis(world,first,second,up);});selection.clear();refresh();},
       slot(origins,axis,point){store.change(world=>{slotNode(view!.operationWorld(world),origins[0],axis,point,origins);});},
-      toggleWorldAxis(id,axis){if(view?.toggleReferenceAxis(id,axis))return;store.change(world=>toggleWorldAxis(world,id,axis));},
       focusAxis(id){selection.clear();store.change(world=>{world.activeAxis=id;});},
       connect(origin){connectNode(origin);},
       hierarchy(origins,nextOnly=false,contentOnly=false){if(contentOnly)return hierarchyAction(store.world,origins,nextOnly,true);let affected:Origin[]=[];store.change(world=>{affected=hierarchyAction(world,origins,nextOnly);});return affected;},
@@ -160,16 +171,18 @@ const view = (() => {
   } catch { status.textContent = 'The 3D renderer could not start. WebGL is required; your saved world is preserved.'; return undefined; }
 })();
 
-function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint){
- const candidate=view?.previewPaint(target,origins,patch)??store.world;updateUIAppearance(candidate.appearance);
- for(const document of documents.values())document?.previewAppearance(candidate);
+function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint,mode:'manual'|'automatic'='manual'){
+ showAppearancePreview(view?.previewPaint(target,origins,patch,mode)??store.world);
+}
+function showAppearancePreview(candidate:World){
+ updateUIAppearance(candidate.appearance);for(const document of documents.values())document?.previewAppearance(candidate);
 }
 function refresh(reason?:'document') {
   refreshContextActions();
   requestFormSync();
   updateUIAppearance(store.world.appearance);
   for (const document of documents.values()) document?.refreshAppearance();
-  const query = search.value.trim().toLocaleLowerCase();
+  const query = nodeSearchScope==='names'?search.value.trim().toLocaleLowerCase():'';
   const atlas=visibleInAtlas(store.world);
   shown = query ? new Set(store.world.nodes.filter(node => node.label.toLocaleLowerCase().includes(query)).map(node => key(node.origin))) : atlas;
   if(atlas&&shown)shown=new Set([...shown].filter(id=>atlas.has(id)));
@@ -209,8 +222,12 @@ function positionMenu() {
     tools.style.top = `${Math.max(8, Math.min(menuPoint.y, innerHeight - tools.offsetHeight - 8))}px`;
   });
 }
-function button(label: string, action: () => void, parent = tools) {
-  const b = document.createElement('button'); b.textContent = label; b.onclick = () => attempt(action); parent.append(b); return b;
+function shortcutCaption(control:HTMLElement,label:string,defaultKey?:string){
+ if(defaultKey){control.dataset.shortcutLabel=label;control.dataset.worldShortcut=defaultKey;}
+ const binding=defaultKey?(worldBinding(defaultKey)||(!normalizeShortcut(defaultKey)?defaultKey:'')):'';control.textContent=binding?`${label} (${binding})`:label;
+}
+function button(label: string, action: () => void, parent = tools, defaultKey?:string) {
+  const b = document.createElement('button'); shortcutCaption(b,label,defaultKey); b.onclick = () => attempt(action); parent.append(b); return b;
 }
 const editCapability=defineMenu('capability',(capabilityKey: string)=>{
   const origins = [...selectedOrigins()], first = locate(store.world, origins[0]); if (!first) return;
@@ -239,10 +256,12 @@ const editCapability=defineMenu('capability',(capabilityKey: string)=>{
   watchFields(form,inputs.map((input,index)=>({input,read:()=>{const node=locate(store.world,origins[0]);if(!node)return undefined;if(capabilityKey==='move'&&origins.length>1)return node.position[index]-start[index];return capabilities(resolveNodeSettings(store.world,inherited(node,store.world))).find(c=>c.key===capabilityKey)?.properties[index].read();}})));
   tools.append(form); positionMenu(); inputs[0].focus(); if (inputs[0].type === 'text') inputs[0].select();
 });
-function changeOriginDirections(next:OriginDirections){store.change(world=>{const frame=view?.reference;if(!frame)return;const saved=world.axes?.find(f=>f.id===frame.id);if(saved)saved.directions=structuredClone(next);else world.userDirections=structuredClone(next);});}
-const openOriginDirections=defineMenu('origin-directions',()=>{if(!view)return;open('Origin directions');const host=document.createElement('div');tools.append(host);void loadEditor(()=>import('./ui/originDirections.tsx')).then(({mountOriginDirections})=>{if(!host.isConnected)return;disposeTools=mountOriginDirections(host,()=>view!.reference,store.subscribe,changeOriginDirections,()=>store.world);positionMenu();}).catch(error=>feedback(String(error)));positionMenu();},false,false);
+function toggleOriginAxis(axis:number,sign?:1|-1){const frame=view?.reference;if(!frame)return;changeOriginDirections(toggleOriginSide(frame.directions??DEFAULT_ORIGIN_DIRECTIONS,activeWorldAxes(frame),axis,sign));}
+function changeOriginDirections(next:OriginDirections){store.change(world=>{const frame=view?.reference;if(!frame)return;const saved=world.axes?.find(f=>f.id===frame.id);if(saved){saved.directions=structuredClone(next);saved.activeAxes=sideAxes(next.sides??[]);}else world.userDirections=structuredClone(next);});}
+const openOriginDirections=defineMenu('origin-directions',()=>{if(!view)return;open('Origin directions');const host=document.createElement('div');tools.append(host);void loadEditor(()=>import('./ui/originDirections.tsx')).then(({mountOriginDirections})=>{if(!host.isConnected)return;disposeTools=mountOriginDirections(host,()=>view!.reference,store.subscribe,changeOriginDirections,()=>store.world,(axis,sign)=>attempt(()=>toggleOriginAxis(axis,sign)));positionMenu();}).catch(error=>feedback(String(error)));positionMenu();},false,false);
 function toggleOriginSymmetry(){if(!view)return;const directions=view.reference.directions??DEFAULT_ORIGIN_DIRECTIONS;changeOriginDirections({...directions,symmetry:!directions.symmetry});openOriginDirections();}
 function editLabel(){
+ selection.commitTargets();
  const edge=selection.targets.find((target):target is Edge=>!isNode(target));if(edge){edgeContext(edge);const input=tools.querySelector<HTMLInputElement>('form input[type=text]');input?.focus();input?.select();return;}
  const hovered=view?.hoveredOrigin;view?.cancel();
  if(hovered&&selectedOrigins().length<2&&!selection.has(hovered))pick(hovered);
@@ -277,7 +296,7 @@ function relationFrame(origin?:Origin){
 function enterNodePerspective(origin:Origin){
  const relation=relationFrame(origin);if(!view||!relation)return;view.enterNode(origin,relation.id);
 }
-function aimOrigin(target?:Origin){let id=store.world.activeAxis;if(!id&&view){const reference=view.reference,basis=view.frameBasis();store.change(world=>{const frame=setSpatialOrigin(world,undefined,axisCenter(world,reference),basis.right,basis.up);frame.activeAxes=[...activeWorldAxes(reference)];});id=store.world.activeAxis;}if(!id)return;const aim=(node:Origin)=>store.change(world=>aimFrame(world,id!,node));if(target){attempt(()=>aim(target));return;}requestNode(aim);}
+function aimOrigin(target?:Origin|Vec3){const point=target??view?.originAimPoint();let id=store.world.activeAxis;if(!id&&view){const reference=view.reference,basis=view.frameBasis();store.change(world=>{const frame=setSpatialOrigin(world,undefined,axisCenter(world,reference),basis.right,basis.up);frame.directions=structuredClone(reference.directions);frame.activeAxes=[...activeWorldAxes(reference)];});id=store.world.activeAxis;}if(!id)return;if(point){store.change(world=>Array.isArray(point)?aimFramePoint(world,id!,point as Vec3):aimFrame(world,id!,point));return;}requestNode(node=>store.change(world=>aimFrame(world,id!,node)));}
 
 const openBrush=defineMenu('brush',()=>{
  open('Brush');let unit:Brush|undefined=store.world.brush?.unit;
@@ -340,25 +359,26 @@ function openLibrary(restore?:ViewSpec){renderClose();if(library?.root.isConnect
  void loadEditor(()=>import('./omnic/library.ts')).then(({libraryPanel})=>{if(epoch!==documentEpoch||restore&&!viewHistory.wants(restore))return;viewHistory.perform(()=>{const spec=restore??viewHistory.reserve({kind:'library'});library=libraryPanel({read:()=>store.world,change:store.change,open:origin=>openComposer(origin),focus:origin=>{pick(origin);view?.focus([origin],true);},feedback,subscribe:store.subscribe},`window:${spec.instance}`);viewHistory.adopt('library',spec,library,restore);},actionId);}).catch(error=>{viewHistory.failed(restore,error);feedback(String(error));}).finally(()=>{openingLibrary=false;});
 }
 
-const context=defineMenu('context',(_position: Vec3,origin?:Origin,edge?:Edge)=>{
+// The unused first argument keeps saved context-menu view descriptors readable.
+const context=defineMenu('context',(_position: Vec3|undefined,origin?:Origin,edge?:Edge)=>{
   if (edge) { edgeContext(edge); return; }
   open(origin ? `${selectedOrigins().length} selected` : 'Omnium');
-  if (!origin) { button('Create structure (W)', () => {close();view?.toggleCreation();}); button('Omnic',()=>openComposer(undefined)); button('Library · Atlas',openLibrary); button('👁', appearance).setAttribute('aria-label', 'Appearance'); return; }
+  if (!origin) { button('Create structure', () => {close();view?.toggleCreation();},tools,'W'); button('Omnic',()=>openComposer(undefined)); button('Library · Atlas',openLibrary); button('👁', appearance).setAttribute('aria-label', 'Appearance'); return; }
   const node = selectedNodes(store.world)[0]; if (!node) return;
-  for (const capability of capabilities(node).filter(c => !['color','carrier','move'].includes(c.key))) button(capability.key==='label'?'Label (L)':capability.label, () => editCapability(capability.key));
+  for (const capability of capabilities(node).filter(c => !['color','carrier','move'].includes(c.key))) button(capability.label, () => editCapability(capability.key),tools,capability.key==='label'?'L':undefined);
   button('👁', appearance).setAttribute('aria-label', 'Appearance');
   for (const capability of capabilities(node).filter(c => ['color','carrier'].includes(c.key))) {
     const shortcut = button(`👁 ${capability.label}`, () => editCapability(capability.key)); shortcut.dataset.searchOnly = 'true'; shortcut.dataset.keywords = capability.properties.map(p => p.property.label).join(' ');
   }
   if (selectedOrigins().length === 1) { const shortcut = button('👁 Visual', visuals); shortcut.dataset.searchOnly = 'true'; shortcut.dataset.keywords = 'image SVG GLB character size text'; }
-  if (selectedOrigins().length === 1) { button('Omnic',()=>openComposer(selectedOrigins()[0])); button('Library · Atlas',openLibrary); button('Composition', parts); button('Document (D)', openDocument); button('Node tools…', nodeTools); }
+  if (selectedOrigins().length === 1) { button('Omnic',()=>openComposer(selectedOrigins()[0])); button('Library · Atlas',openLibrary); button('Composition', parts); button('Document', openDocument,tools,'D'); button('Node tools…', nodeTools); }
   button('Include…', chooseReference);
   button(node.invariant ? '⚬ Release invariant' : '⚬ Activate invariant', () => {
     if(!node.invariant&&!node.parts.length&&!node.omnic&&!node.omnicEdits){openComposer(node.origin);return;}
     store.change(world => { for (const target of selectedNodes(world)) setInvariant(world, target, !node.invariant); }); close();
   });
   for (const [name, action] of [['Scene', openScene], ['World', worldControls]] as const) { const shortcut = button(`👁 ${name}`, action); shortcut.dataset.searchOnly = 'true'; }
-  button('Position User (P)', () => {focusSelection();close();});
+  button('Position User', () => {focusSelection();close();},tools,'P');
   if(relationFrame(selectedOrigins()[0]))button('View from node',()=>{enterNodePerspective(selectedOrigins()[0]);close();});
 });
 const immersive=createImmersiveMode({
@@ -373,17 +393,18 @@ document.addEventListener('fullscreenchange',()=>immersive.fullscreenChanged());
 window.addEventListener('pagehide',()=>{void immersive.leave().catch(()=>{});});
 // Capture F11 before local handlers; locked Escape keeps its normal app handlers.
 window.addEventListener('keydown',event=>{if(immersive.supported&&!browserShortcutsEnabled())handleImmersiveShortcut(event,()=>immersiveAction().run(),worldBinding('F11'));},true);
-window.addEventListener('keydown',event=>{if(immersive.phase==='active'&&event.code==='F4'&&(event.ctrlKey||event.metaKey)&&!browserShortcutsEnabled()){event.preventDefault();event.stopImmediatePropagation();}},true);
 const settingsCatalog=createSettingsCatalog<SearchSetting>();
 const worldSettings=settingsCatalog.define('world',()=>[
     {label:'Lattice scale',keywords:'world lattice',definition:{key:'latticeScale',label:'Lattice scale',kind:'number' as const,min:1e-9},read:()=>store.world.settings?.latticeScale??1,write:(world:World,value:string|number|boolean)=>{world.settings??={latticeScale:1,names:'expanded'};world.settings.latticeScale=Number(value);}},
     {label:'Content view',keywords:'world names labels glyph contents visibility contour expansion all on off focused selection v shortcut',definition:{key:'names',label:'Content view',kind:'toggle'},read:()=>store.world.settings?.names==='all',write:(world:World,value:Value)=>{world.settings??={latticeScale:1,names:'expanded'};world.settings.names=value?'all':'selection';}},
     {label:'Browser shortcuts',keywords:'world browser chrome keyboard shortcuts',definition:{key:'browserShortcuts',label:'Browser shortcuts',kind:'toggle'},read:browserShortcutsEnabled,set:value=>{enableBrowserShortcuts(Boolean(value));if(value)void immersive.leave().catch(error=>feedback(error.message));}},
+    {label:'Performance overlay',keywords:'world fps frame time interval monitor stats latency',definition:{key:'performanceOverlay',label:'Performance overlay',kind:'toggle'},read:performanceOverlay.enabled,set:value=>performanceOverlay.setEnabled(Boolean(value))},
 ]);
 
-function hierarchyShortcut(nextOnly=false){const content=releaseShortcuts.held(worldBinding('V'));if(content)releaseShortcuts.consume(worldBinding('V'));view?.toggleHierarchy(nextOnly,content);}
+function hierarchyShortcut(nextOnly=false){view?.toggleHierarchy(nextOnly);}
 window.addEventListener('keydown',event=>{
  const target=event.target,typing=target instanceof Element&&!!target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],.cm-editor,[data-input-owner]');
+ if(!typing&&matchesShortcut(event,worldBinding('Shift+V'))){event.preventDefault();event.stopImmediatePropagation();if(!event.repeat)attempt(()=>view?.toggleHierarchyIsolation());return;}
  handleContentViewShortcut(event,typing,()=>attempt(()=>view?.toggleContentView()),worldBinding('V'),view?.selectingRange);
 },true);
 const historySettings=settingsCatalog.define('history',()=>[
@@ -398,7 +419,7 @@ function searchSettingsEntries(){
   let nodeWorld=store.world,nodeCapabilities=selected?capabilities(resolveNodeSettings(store.world,inherited(selected,store.world))):[];
   const readNode=(key:string,index:number)=>{if(nodeWorld!==store.world){nodeWorld=store.world;const node=locate(nodeWorld,origins[0]);nodeCapabilities=node?capabilities(resolveNodeSettings(nodeWorld,inherited(node,nodeWorld))):[];}return nodeCapabilities.find(c=>c.key===key)?.properties[index].read();};
   const nodeEntries=selected?nodeCapabilities.flatMap(capability=>capability.properties.map((binding,index)=>({label:`${capability.label} · ${binding.property.label}`,keywords:'selected node',definition:binding.property,read:()=>readNode(capability.key,index),write:(world:World,value:string|number|boolean)=>{if(capability.key==='move'){const first=locate(world,origins[0]);if(first){const delta:Vec3=[0,0,0];delta[index]=Number(value)-first.position[index];translate(world,origins,delta);}return;}for(const origin of origins){const node=locate(world,origin);if(!node)continue;const target=capabilities(node).find(item=>item.key===capability.key);if(!target)continue;target.properties[index].write(String(value));if(node.variantOf)node.overrides=[...new Set([...(node.overrides??[]),binding.property.key])];}}}))):[];
-  const visualEntries=(['nodeDefaults','text','background',...(origins.length?['nodeText' as const,'nodes' as const]:[])] as const).flatMap(target=>(target==='nodeDefaults'||target==='nodes'?NODE_VISUAL_PROPERTIES.map(p=>({...p,key:p.id})):visualProperties(target==='text'||target==='nodeText')).map(definition=>({label:`${target} · ${definition.label}`,keywords:`eye appearance visuals ${target==='nodeDefaults'?'global nodes sphere body':''}`,definition,preview:(value:Value|undefined)=>previewPaint(target,origins,value===undefined?undefined:{[definition.key]:value}),read:()=>readPaint(store.world,target,origins[0])[definition.key as keyof Paint]!,write:(world:World,value:string|number|boolean)=>writePaint(world,target,origins,{[definition.key]:value})})));
+  const visualEntries=(['nodeDefaults','text','background',...(origins.length?['nodeText' as const,'nodes' as const]:[])] as const).flatMap(target=>(target==='nodeDefaults'||target==='nodes'?NODE_VISUAL_PROPERTIES.map(p=>({...p,key:p.id})):visualProperties(target==='text'||target==='nodeText',readPaint(store.world,target,origins[0]))).map(definition=>({label:`${target} · ${definition.label}`,keywords:`eye appearance visuals ${target==='nodeDefaults'?'global nodes sphere body':''}`,definition,preview:(value:Value|undefined)=>previewPaint(target,origins,value===undefined?undefined:{[definition.key]:value}),read:()=>readPaint(store.world,target,origins[0])[definition.key as PaintField]!,write:(world:World,value:string|number|boolean)=>writePaint(world,target,origins,{[definition.key]:value})})));
   const entries:SearchSetting[]=[
     ...nodeEntries,...visualEntries,
 
@@ -410,18 +431,19 @@ function searchSettingsEntries(){
   return entries;
 }
 type SearchSetting={label:string;keywords:string;definition:Property;read:()=>Value|undefined;write?:(world:World,value:Value)=>void;set?:(value:Value)=>void;preview?:(value:Value|undefined)=>void};
-type SearchAction={label:string;keywords:string;run:()=>void;available?:boolean};
+type SearchAction={label:string;key?:string;keywords:string;run:()=>void;available?:boolean};
 function spaceActions():SearchAction[]{
  const relation=relationFrame(),frame=view?.reference,active=!!store.world.activeAxis;
  return [
- {label:'Face origin toward node (Alt+Right click)',keywords:'world origin axes direction aim face align',run:aimOrigin,available:active},
- {label:'Brush (Shift+X)',keywords:'world paint cube sphere geometry recursive unit',run:openBrush},
- {label:'Coordinates (C)',keywords:'world cursor brush coordinates xy xyz readout labels',run:()=>view?.toggleCoordinates()},
- {label:'Position User (P)',keywords:'world camera node axis reference origin focus align',run:focusSelection,available:true},
+ {label:'Face origin toward position',key:'Ctrl+X',keywords:'world origin axes direction aim face align',run:aimOrigin,available:active},
+ {label:'Brush',key:'Shift+X',keywords:'world paint cube sphere geometry recursive unit',run:openBrush},
+ {label:view?.hierarchyIsolated?'Show all hierarchies':'Hide nodes outside active hierarchy',key:'Shift+V',keywords:'isolate hierarchy visibility hide show branch',run:()=>view?.toggleHierarchyIsolation()},
+ {label:'Coordinates',key:'C',keywords:'world cursor brush coordinates xy xyz readout labels',run:()=>view?.toggleCoordinates()},
+ {label:'Position User',key:'P',keywords:'world camera node axis reference origin focus align',run:focusSelection,available:true},
  {label:'View from first node',keywords:'world camera perspective occupy endpoint depth z',run:()=>{if(relation)enterNodePerspective(relation.ends[0]);},available:!!relation},
  {label:'View from second node',keywords:'world camera perspective occupy endpoint depth z',run:()=>{if(relation?.ends[1])enterNodePerspective(relation.ends[1]);},available:!!relation},
  {label:'Return to user view',keywords:'world camera perspective user leave node',run:()=>view?.leaveNode(),available:!!view?.inNodeView},
- ...(frame?[0,1,2].map(axis=>({label:`${activeWorldAxes(frame).includes(axis)?'✓ ':''}${'XYZ'[axis]} axis`,keywords:'world active axes plane line volume constrain',run:()=>{if(!view?.toggleReferenceAxis(frame.id,axis))store.change(world=>toggleWorldAxis(world,frame.id,axis));}})):[]),
+ ...(frame?[0,1].map(axis=>({label:`${sideAxes(originSides(frame.directions,activeWorldAxes(frame))).includes(axis)?'✓ ':''}${'XYZ'[axis]} axis`,keywords:'world active axes plane line volume constrain',run:()=>toggleOriginAxis(axis)})):[]),
  ...([{label:`Selection depth · ${view?.selectionDepth??8}`,keywords:'selection volume box depth',run:()=>{const value=prompt('Selection depth',String(view?.selectionDepth??8));if(value!==null)view?.setSelectionDepth(Number(value));}}]),
  {label:'Shift origin…',keywords:'world plane origin elevation level offset xyz',available:active,run:()=>{const value=prompt('Origin shift: X Y Z','0 0 0');if(value===null)return;const offset=value.trim().split(/[ ,]+/).map(Number);if(offset.length!==3||offset.some(n=>!Number.isSafeInteger(n)))throw Error('Use three whole numbers.');store.change(world=>shiftAxisOrigin(world,world.activeAxis!,offset as Vec3));}},
  {label:'Origin directions',keywords:'origin axes symmetry half unit dial placement',run:openOriginDirections},
@@ -439,14 +461,17 @@ const openShortcuts=defineMenu('shortcuts',()=>{
  defaults=doc.documentShortcutCatalog();omnicDefaults=()=>features.FEATURE_ACTIONS.filter(action=>!action.id.startsWith('document.')&&!action.id.startsWith('world.')).flatMap(action=>{const key=normalizeShortcut(workspace.shortcutBinding(action.id,{})),current=normalizeShortcut(workspace.shortcutBinding(action.id,shortcuts.getSnapshot().Omnic??{}));return key||current?[{category:'Omnic' as const,id:action.id,label:action.label,defaultKey:key??'',currentKey:current??'',scope:action.scope}]:[];});ready=true;
  if(root.isConnected)window.refresh();}).catch(error=>feedback(String(error)));
 });
+function openAccount(){void import('./backend/panel.ts').then(module=>module.openAccountPanel()).catch(error=>feedback(String(error)));}
 function searchActions():SearchAction[]{return [
+ {label:'Account / Cloud',keywords:'account login sign in sign out cloud permissions members',run:openAccount},
+ ...['Score tracker','Questboard','Leaderboard'].map(tab=>({label:`♾️ · ${tab}`,keywords:`infinity ∞ metrics timer score quests stars leaderboard ${tab}`,run:()=>{void import('./metrics/panel.ts').then(module=>module.openInfinityPanel(tab,openAccount)).catch(error=>feedback(String(error)));}})),
  {label:'Shortcuts',keywords:'keyboard shortcuts hotkeys keybindings controls bindings',run:openShortcuts},
  immersiveAction(),
  ...spaceActions(),
- ...SCENE_TABS.map(([tab,label])=>({label:`Scene · ${label}`,keywords:`scene ${tab} ${tab==='audio'?'system audio sound connect code import':tab==='image'?'wallpaper background import paste download library':tab==='normalization'?'normalization correction thresholds':''}`,run:()=>openScene(tab)})),
+ ...SCENE_TABS.map(([tab,label])=>({label:`Scene · ${label}`,keywords:`scene ${tab} ${tab==='audio'?'system audio sound connect code import':tab==='image'?'ui text font size bold typography images wallpaper background import paste download library private cloud files upload pixels color field glow palette theme colors':tab==='normalization'?'normalization correction thresholds':tab==='prompt'?'cloud generate generation history':''}`,run:()=>openScene(tab)})),
  ...VISUAL_TARGETS.map(([target,label])=>({label:`Visuals · ${label}`,keywords:`eye appearance visuals ${target==='nodeDefaults'?'global node sphere body':target==='text'?'font import typeface':target==='background'?'background ui surfaces':''}`,run:()=>openVisualSettings(target,[...selectedOrigins()],label),available:(target!=='nodes'&&target!=='nodeText')||!!selectedOrigins().length})),
  ...CAMERA_ACTIONS.map(([id,label])=>({label:`Camera · ${label}`,keywords:`camera navigation ${id}`,run:()=>view?.camera(id)})),
- {label:'Workspace · import / export / restore',keywords:'workspace file json backup download upload everything',run:openWorkspace},
+ {label:'Workspace · import / export / restore',keywords:'workspace file json backup download upload everything cloud private shared draft save load',run:openWorkspace},
  {label:'Omnic composer',keywords:'node object composition create edit',run:()=>openComposer(selectedOrigins()[0])},
  {label:'Library · Atlas',keywords:'library atlas objects presets',run:openLibrary},
  {label:'Appearance · Visuals',keywords:'eye visuals colour color text nodes sphere body backgrounds font typeface',run:appearance},
@@ -456,8 +481,9 @@ function searchActions():SearchAction[]{return [
  {label:'History',keywords:'history undo redo scope steps',run:openHistory},
  {label:'Undo',keywords:'undo history mb4 ctrl z control z',run:()=>travelHistory('undo')},
  {label:'Redo',keywords:'redo history mb5 ctrl y control y',run:()=>travelHistory('redo')},
- {label:'Create structure (W)',keywords:'add new node structure',run:()=>view?.toggleCreation(),available:!!view},
- {label:'Document (D)',keywords:'node document text notes writing',run:openDocument,available:!!selectedOrigins().length},
+ {label:'Create structure',key:'W',keywords:'add new node structure',run:()=>view?.toggleCreation(),available:!!view},
+ {label:'Document',key:'D',keywords:'node document text notes writing',run:openDocument,available:!!selectedOrigins().length},
+ {label:'Find in node documents',key:'Ctrl+S',keywords:'search world text content notes',run:()=>openNodeSearch('documents')},
  {label:'Composition',keywords:'node parts include references invariants',run:parts,available:!!selectedOrigins().length},
  {label:'Node tools',keywords:'node child parent copy variants attach detach hide connect remove',run:nodeTools,available:!!selectedOrigins().length},
  {label:'Node visual',keywords:'import image svg glb character object mesh show text size',run:visuals,available:!!selectedOrigins().length},
@@ -473,7 +499,7 @@ function searchRenderer(results:HTMLElement){
  return(query:string)=>{
   const settings=settingsCatalog.all().map(item=>({item,index:searchIndex(item)})),actions=searchActions().map(item=>({item,index:searchIndex(item)}));
   results.replaceChildren();if(!query.trim())return;let count=0;
-  for(const {item,index}of actions)if(searchMatches(index,query)){const control=document.createElement('button');control.type='button';control.textContent=item.label;control.disabled=item.available===false;control.onclick=()=>attempt(item.run);if(item.keywords.includes('keyboard lock'))control.dataset.immersiveMode='';results.append(control);count++;}
+  for(const {item,index}of actions)if(searchMatches(index,query)){const control=document.createElement('button');control.type='button';shortcutCaption(control,item.label,item.key);control.disabled=item.available===false;control.onclick=()=>attempt(item.run);if(item.keywords.includes('keyboard lock'))control.dataset.immersiveMode='';results.append(control);count++;}
   for(const {item,index}of settings)if(searchMatches(index,query)){
    appendSetting(results,item,item.label);count++;
   }
@@ -484,29 +510,67 @@ function searchRenderer(results:HTMLElement){
 const searchSettings=defineMenu('search',()=>{
  const results=document.createElement('div');results.className='settings-search-results';const render=searchRenderer(results),input=open('Search',render,true);tools.append(results);if(input.value)render(input.value);input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();results.querySelector<HTMLElement>('input,select,button:not(:disabled)')?.focus();}});positionMenu();input.focus();
 },true);
-let nodeSearchView:ReturnType<typeof panel>|undefined;
-const createNodeSearch=viewHistory.defineWindow('nodeSearch',()=>{
- const window=panel('Find nodes',()=>{search.value='';nodeSearchView=undefined;refresh();});
- nodeSearchView=window;window.root.classList.add('node-search-panel');window.body.append(search);
+let nodeSearchView:(ReturnType<typeof panel>&{setScope:(scope:NodeSearchScope)=>void;searchDocuments:()=>void;openFirst:()=>void})|undefined;
+const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeSearchScope='names')=>{
+ let timer:ReturnType<typeof setTimeout>|undefined,revision=0;
+ const window=panel('Find nodes',()=>{
+  clearTimeout(timer);revision++;stop();search.value='';nodeSearchScope='names';nodeSearchView=undefined;refresh();
+ });
+ const fields=document.createElement('div'),scope=document.createElement('select'),results=document.createElement('div'),status=document.createElement('output');
+ fields.className='node-search-fields';scope.setAttribute('aria-label','Search scope');
+ scope.append(new Option('Names','names'),new Option('Documents','documents'));
+ results.className='node-search-results';status.hidden=true;
+ fields.append(search,scope);window.body.append(fields,results,status);window.root.classList.add('node-search-panel');
+ function searchDocuments(){
+  clearTimeout(timer);
+  const request=++revision,query=search.value.trim();
+  results.replaceChildren();status.hidden=true;
+  if(nodeSearchScope!=='documents'||!query)return;
+  timer=setTimeout(async()=>{
+   try{
+    const {searchNodeDocuments}=await import('./text/worldSearch.ts');
+    if(request!==revision)return;
+    const {matches,truncated}=searchNodeDocuments(store.world,query);
+    for(const {origin,label,snippet}of matches){
+     const button=document.createElement('button'),title=document.createElement('strong'),excerpt=document.createElement('span');
+     button.type='button';title.textContent=label;excerpt.textContent=snippet;button.append(title,excerpt);
+     button.onclick=()=>openDocument(origin,undefined,query);results.append(button);
+    }
+    status.textContent=truncated?`Showing the first ${matches.length} matching documents`:matches.length?'':'No matching documents';
+    status.hidden=!status.textContent;
+   }catch(error){if(request===revision)feedback(String(error));}
+  },120);
+ }
+ function setScope(next:NodeSearchScope){
+  nodeSearchScope=next;scope.value=next;
+  const label=next==='documents'?'Find in node documents':'Find nodes';
+  search.placeholder=`${label}…`;search.setAttribute('aria-label',label);
+  refresh();searchDocuments();
+ }
+ const stop=store.subscribe(()=>{if(nodeSearchScope==='documents'&&search.value.trim())searchDocuments();});
+ scope.onchange=()=>{setScope(scope.value==='documents'?'documents':'names');search.focus();};
+ nodeSearchView={...window,setScope,searchDocuments,openFirst:()=>results.querySelector('button')?.click()};
+ setScope(initialScope);
  requestAnimationFrame(()=>{if(search.isConnected){search.focus();search.select();}});
  return window;
 });
-function openNodeSearch(){
+function openNodeSearch(scope?:NodeSearchScope){
  view?.cancel();close();
- if(nodeSearchView?.root.isConnected){search.focus();search.select();return;}
- createNodeSearch();
+ if(nodeSearchView?.root.isConnected){if(scope&&scope!==nodeSearchScope)nodeSearchView.setScope(scope);search.focus();search.select();return;}
+ createNodeSearch(scope);
 }
+function clearNodeSearch(){search.value='';nodeSearchView?.searchDocuments();}
 window.addEventListener('keydown',event=>{
  if(capturingShortcut()||event.isComposing||event.defaultPrevented||!matchesShortcut(event,worldBinding('Ctrl+S')))return;
  event.preventDefault();event.stopImmediatePropagation();if(!event.repeat)runWorldAction(worldShortcutId('Ctrl+S'));
 },true);
-let draftControl:HTMLButtonElement|undefined;
+let draftControl:HTMLElement|undefined;
 let saveSharedDraft:(()=>Promise<void>)|undefined;
 let workspaceView: ReturnType<typeof workspacePanel> | undefined;
 function openWorkspace(restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openWorkspace(restore));return;}
   renderClose(); if (workspaceView?.root.isConnected) { close();workspaceView.root.focus(); return; }
-  workspaceView = workspacePanel({ omnic:()=>openComposer(),atlas:openLibrary,draft:draftControl, selected: () => selectedOrigins().map(origin => JSON.stringify(origin)), read: () => store.world, replace: world => { store.replace(world); selection.clear(); search.value = ''; refresh(); }, recover: () => { store.recover(); selection.clear(); search.value = ''; refresh(); }, beforeReplace: () => {
+  workspaceView = workspacePanel({ account:openAccount, omnic:()=>openComposer(),atlas:openLibrary,draft:draftControl, selected: () => selectedOrigins().map(origin => JSON.stringify(origin)), read: () => store.world, replace: world => { store.replace(world); selection.clear(); clearNodeSearch(); refresh(); }, recover: () => { store.recover(); selection.clear(); clearNodeSearch(); refresh(); }, beforeReplace: () => {
     for(const composer of composers.values())composer.close(); library?.close();
     documentEpoch++; view?.cancel(); close(); selection.cancel(); sceneView?.close();
     for (const document of documents.values()) document?.close();
@@ -518,20 +582,21 @@ let sceneView: ReturnType<typeof scenePanel> | undefined;
 function openScene(tab:SceneTab='image',restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openScene(tab,restore));return;}
   renderClose(); if (!view) return; sceneView?.close();
-  sceneView = scenePanel({ subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => view.session.update(candidate, selectedOrigins()[0]), session: view.session, feedback },tab);
+  sceneView = scenePanel({motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => view.session.update(candidate, selectedOrigins()[0]), session: view.session, feedback },tab);
   viewHistory.adopt('scene',{kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
 }
-const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Set<string>();
+const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string}>();
 let documentEpoch = 0;
-function openDocument(requested?:Origin,restore?:ViewSpec) {
+function openDocument(requested?:Origin,restore?:ViewSpec,query?:string) {
   const origin = requested??selectedOrigins()[0]; if (!origin) return; renderClose();
   const id = key(origin), existing = documents.get(id);
-  if (existing?.root.isConnected) { close();existing.root.querySelector<HTMLElement>('.cm-content')?.focus(); return; }
-  if (openingDocuments.has(id)) return;
-  openingDocuments.add(id); const epoch = documentEpoch,actionId=universalHistory.currentActionId;
+  if (existing?.root.isConnected) { close();if(query)existing.revealSearchMatch(query);else existing.root.querySelector<HTMLElement>('.cm-content')?.focus();return; }
+  const pending=openingDocuments.get(id);
+  if(pending){if(query)pending.query=query;return;}
+  const opening={query};openingDocuments.set(id,opening);const epoch = documentEpoch,actionId=universalHistory.currentActionId;
   void loadEditor(()=>import('./text/editor.ts')).then(({ editDocument }) => {
     if (epoch !== documentEpoch || !locate(store.world, origin)||restore&&!viewHistory.wants(restore)) return;
-    viewHistory.perform(()=>{const document=editDocument(origin, () => store.world, text => store.changeDocument(origin,text,`document:${id}`), feedback, () => documents.delete(id));documents.set(id,document);if(document)viewHistory.adopt(`document:${id}`,{kind:'document',args:[origin]},document,restore);},actionId);
+    viewHistory.perform(()=>{const document=editDocument(origin, () => store.world, text => store.changeDocument(origin,text,`document:${id}`), feedback, () => documents.delete(id));documents.set(id,document);if(document){viewHistory.adopt(`document:${id}`,{kind:'document',args:[origin]},document,restore);if(opening.query)document.revealSearchMatch(opening.query);}},actionId);
   }).catch(error => {viewHistory.failed(restore,error);feedback(error instanceof Error ? error.message : String(error));}).finally(() => openingDocuments.delete(id));
 }
 
@@ -559,7 +624,7 @@ const openVisualSettings=defineMenu('visualSettings',(target:VisualTarget,origin
  if(target==='nodes'||target==='nodeDefaults'){
   const root=document.createElement('div');root.className='node-body-editor';tools.append(root);
   void loadEditor(()=>import('./ui/nodeVisuals.tsx')).then(({nodeVisualEditor})=>{if(!root.isConnected)return;disposeTools=nodeVisualEditor(root,{read:()=>store.world,subscribe:store.subscribe,change:store.change,error:feedback,preview:patch=>previewPaint(target,origins,patch)},target,origins);positionMenu();}).catch(error=>feedback(String(error)));
- }else tools.append(paintForm(target,origins,()=>store.world,(edit,group)=>store.change(edit,group),feedback,patch=>previewPaint(target,origins,patch)));positionMenu();
+ }else{const editor=paintForm(target,origins,()=>store.world,(edit,group)=>store.change(edit,group),feedback,patch=>previewPaint(target,origins,patch));tools.append(editor.root);disposeTools=editor.dispose;}positionMenu();
 });
 const appearance=defineMenu('appearance',()=>{
   open('👁');
@@ -590,12 +655,12 @@ const openNavigation=defineMenu('navigation',()=>{
   for(const [id,label]of [['zoom100','100%'],['cameraOrigin','Origin'],['front','Front'],['all','Fit all'],['back','Back']]as const)button(label,()=>view?.camera(id));positionMenu();
 });
 const worldControls=defineMenu('world',()=>{
-  open('World');for(const action of spaceActions())if(action.available!==false)button(action.label,action.run);
+  open('World');for(const action of spaceActions())if(action.available!==false)button(action.label,action.run,tools,action.key);
   for(const item of worldSettings())appendSetting(tools,item);
   const immersion=immersiveAction(),immersiveButton=button(immersion.label,immersion.run);immersiveButton.disabled=immersion.available===false;immersiveButton.dataset.immersiveMode='';
   button('History',openHistory);
   button('Camera & rotation',openNavigation);
-  button('Show all nodes', () => { store.change(world => { for (const node of world.nodes) {node.hidden=false;node.collapsed=false;} });search.value='';close();refresh(); });
+  button('Show all nodes', () => { store.change(world => { for (const node of world.nodes) {node.hidden=false;node.collapsed=false;} });clearNodeSearch();close();refresh(); });
   button('Fit all', () => { view?.focus(store.world.nodes.map(node => node.origin),true);close(); });positionMenu();
 });
 const visuals=defineMenu('visualAsset',()=>{
@@ -629,7 +694,7 @@ const edgeContext=defineMenu('edge',(edge: Edge)=>{
   }else if(edge.kind==='part')button('Reconnect target…',()=>requestNode(target=>store.change(world=>{locate(world,edge.owner)!.parts[edge.index]=bind(locate(world,target)!,'follow',world);})));
   if(edge.kind==='child')button('Reconnect parent…',()=>reconnectEdge(edge));
   if(edge.kind==='variant')button('Reconnect template…',()=>reconnectEdge(edge));
-  button('Remove (Del)',remove);positionMenu();
+  button('Remove',remove,tools,'Delete');positionMenu();
 });
 element('workspace').onclick = ()=>openWorkspace();
 function travelHistory(direction:'undo'|'redo'){
@@ -637,8 +702,12 @@ function travelHistory(direction:'undo'|'redo'){
   if(editing)field.blur();flushLiveForms();view?.cancel();selection.cancel();travelGlobalHistory(direction);
   if(editing&&field.isConnected)field.focus({preventScroll:true});refresh();
 }
-search.oninput = () => { close(); refresh(); };
-search.onkeydown = event => { if (event.key === 'Enter' && shown && !selection.requesting) { selection.set(store.world.nodes.filter(node => shown!.has(key(node.origin))).map(node => node.origin)); search.blur(); refresh(); } };
+search.oninput = () => { if(nodeSearchScope==='documents')nodeSearchView?.searchDocuments();else {close();refresh();} };
+search.onkeydown = event => {
+ if(event.key!=='Enter'||event.isComposing)return;
+ if(nodeSearchScope==='documents'){event.preventDefault();nodeSearchView?.openFirst();return;}
+ if(shown&&!selection.requesting){selection.set(store.world.nodes.filter(node=>shown!.has(key(node.origin))).map(node=>node.origin));search.blur();refresh();}
+};
 tools.addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); });
 window.addEventListener('keydown',event=>{
   if(!matchesShortcut(event,worldBinding('Esc'))||event.defaultPrevented)return;
@@ -655,10 +724,19 @@ window.addEventListener('keydown',event=>{
   event.preventDefault();event.stopImmediatePropagation();message='';refresh();
 },true);
 function originShortcutBinding(){return shortcuts.get({category:'Omnium',id:worldShortcutId('O'),label:'Set origin',defaultKey:'X'});}
-function runWorldAction(id:string):void{attempt(()=>worldShortcutActions(true).find(action=>action.id===id)?.execute());}
+function runWorldAction(id:string):void{if(id!==worldShortcutId('O'))releaseShortcuts.consume(originShortcutBinding());attempt(()=>worldShortcutActions(true).find(action=>action.id===id)?.execute());}
+async function copySelectedDocuments(){
+ try{
+  flushLiveForms();const origins=selection.committed.filter(isNode),text=selectedDocumentText(store.world,origins);
+  if(!navigator.clipboard?.writeText)throw Error('Clipboard writing is unavailable in this browser.');
+  await navigator.clipboard.writeText(text);feedback(`Copied ${origins.length} node document${origins.length===1?'':'s'} in hierarchy order.`);
+ }catch(error){feedback(error instanceof Error?error.message:String(error));}
+}
+
 function worldShortcutActions(includeUnavailable=false){return [
- ...spaceActions().filter(action=>includeUnavailable||action.available!==false).map(action=>{const match=/^(.*?) \(([^)]+)\)$/.exec(action.label);return {label:match?.[1]??action.label,key:match?.[2],run:action.run};}),
+ ...spaceActions().filter(action=>includeUnavailable||action.available!==false).map(action=>({label:action.label,key:action.key,run:action.run})),
  {id:worldShortcutId('O'),label:'Set origin',gesture:undefined,key:'X',run:()=>view?.pickOrigin()},
+ {label:'Copy selected node documents',key:'Ctrl+Shift+C',run:()=>{void copySelectedDocuments();}},
  {label:'Toggle origin symmetry',key:'+',run:toggleOriginSymmetry},
  {label:'Expand/collapse hierarchy',key:'Q',run:()=>hierarchyShortcut()},
  {label:'Expand/collapse next level',key:'Shift+Q',run:()=>hierarchyShortcut(true)},
@@ -684,7 +762,7 @@ registerControlShortcutCatalog(()=>worldShortcutActions(true).map(action=>({cate
 registerContextActions({label:'Omnium',owns:element=>!!element.closest('#world,header'),read:()=>{
  const mode=view?.inputContext;
  if(mode==='rotate')return [{label:'Confirm rotation',key:'MB3',run:()=>view?.confirmRotation()},{label:'Aim at node',key:'MB3 on node'},{label:'Rotate preview',key:'Move mouse'},{label:'Step settings · math dial',key:'Shift'},{label:'Cancel',key:'Esc',run:()=>view?.cancel()}];
- if(mode==='align')return [{label:'Rotate alignment axis',key:'Right drag'},{label:'Toggle axes',key:'Hold left + sweep'},{label:`Gap ${view?.alignmentGap??0} (0 = adjacent)`,key:'0–9'},{label:'Face origin toward node',key:'Alt + right click',run:aimOrigin},{label:'Apply alignment',key:'Enter'},{label:'Cancel',key:'Esc',run:()=>view?.cancel()}];
+ if(mode==='align')return [{label:'Rotate alignment axis',key:'Right drag'},{label:`Gap ${view?.alignmentGap??0} (0 = adjacent)`,key:'0–9'},{label:'Face origin toward node',key:worldBinding('Ctrl+X'),run:aimOrigin},{label:'Apply alignment',key:'Enter'},{label:'Cancel',key:'Esc',run:()=>view?.cancel()}];
  if(mode==='origin')return [{label:'Choose origin slot',key:'Click'},{label:'Cancel origin picker',key:'X / Esc'}];
  if(mode==='axis-first'||mode==='axis-second')return [{label:mode==='axis-first'?'Choose first axis node':'Choose second axis node',key:'Click'},{label:'Cancel axis picker',key:'Esc'}];
  if(mode==='create')return [{label:'Expand/collapse hierarchy',key:worldBinding('Q')},{label:'Pick up / place',key:'Click'},{label:'Rotate camera',key:'Shift + right drag'},{label:'Place nodes',key:'Click'},{label:'Paint nodes',key:'W, then Alt'},{label:'Toggle painting',key:'W, then Alt'},{label:'Exit creation',key:'W / Esc',run:()=>view?.toggleCreation()}];
@@ -714,18 +792,26 @@ viewHistory.menuRenderer(spec=>{
 });
 viewHistory.factory('workspace',spec=>openWorkspace(spec));
 viewHistory.factory('library',spec=>openLibrary(spec));
-viewHistory.factory('scene',spec=>openScene((spec.args as SceneTab[])[0],spec));
+viewHistory.factory('scene',spec=>openScene((spec.args as string[])[0]==='imageV2'?'image':(spec.args as SceneTab[])[0],spec));
 viewHistory.factory('document',spec=>openDocument((spec.args as Origin[])[0],spec));
 viewHistory.factory('composer',spec=>openComposer((spec.args as Origin[])[0],spec));
 installHistoryBindings({undo:()=>travelHistory('undo'),redo:()=>travelHistory('redo'),configure:openHistory,flush:flushLiveForms});
-shortcuts.subscribe(()=>{refreshContextActions();element('empty').querySelector('span')!.textContent=worldBinding('W')||'Create nodes';for(const control of document.querySelectorAll<HTMLButtonElement>('[data-immersive-mode]'))control.textContent=immersiveLabel();});
+shortcuts.subscribe(()=>{for(const control of document.querySelectorAll<HTMLElement>('[data-world-shortcut]'))shortcutCaption(control,control.dataset.shortcutLabel!,control.dataset.worldShortcut);refreshContextActions();element('empty').querySelector('span')!.textContent=worldBinding('W')||'Create nodes';for(const control of document.querySelectorAll<HTMLButtonElement>('[data-immersive-mode]'))control.textContent=immersiveLabel();});
 element('empty').querySelector('span')!.textContent=worldBinding('W')||'Create nodes';
 refresh();
 
+// The catalog reads the renderer reference; reserve new defaults only after refresh.
+{const actions=worldShortcutActions(true),catalog=[...actions.map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...controlShortcutDefinitions()];
+ for(const [key,candidates,message] of [
+ ['Ctrl+X',['Ctrl+X'],'Ctrl+X is already assigned; bind Aim origin in Shortcuts.'],
+ ['Shift+V',['Shift+V','Ctrl+V','Alt+V'],'Assign Hide nodes outside active hierarchy in Shortcuts.'],
+ ] as const){const definition=catalog.find(item=>item.id===worldShortcutId(key));if(definition&&shortcuts.getSnapshot().Omnium?.[definition.id]===undefined&&!assignAvailableDefault(shortcuts,definition,candidates,catalog))feedback(message);}
+}
+
+
 // Builds share one draft; production retains its published starting state.
 if(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.dev'||location.hostname.endsWith('.omnia-web-bae.pages.dev')){
- const api=createDraftClient(),indicator=document.createElement('button');indicator.type='button';indicator.setAttribute('aria-label','Shared draft');draftControl=indicator;
- let draftView:ReturnType<typeof panel>|undefined;
+ const api=createDraftClient(),indicator=document.createElement('button');indicator.type='button';indicator.setAttribute('aria-label','Shared draft');const draftRoot=document.createElement('div'),draftDetails=document.createElement('div');draftDetails.hidden=true;draftRoot.append(indicator,draftDetails);draftControl=draftRoot;
  let issue='',hasLocal=true;try{hasLocal=!!(localStorage.getItem('omnium.v2.world.3')??localStorage.getItem('omnium.v2.world.2')??localStorage.getItem('omnium.v2.world.1'));}catch{/* Preserve recovery mode. */}
  const sync=createDraftSync({
   read:()=>store.world,hasLocal,autoLoad:location.hostname.endsWith('.omnia-web-bae.pages.dev'),
@@ -738,14 +824,13 @@ if(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.
  saveSharedDraft=sync.save;
  store.subscribe(sync.changed);store.subscribeCamera(sync.changed);
  function renderDraftDetails(){
-  const view=draftView;if(!view?.root.isConnected)return;
-  const output=document.createElement('output');output.setAttribute('aria-live','polite');output.textContent=issue||sync.phase;view.body.replaceChildren(output);
+  const output=document.createElement('output');output.setAttribute('aria-live','polite');output.textContent=issue||sync.phase;draftDetails.replaceChildren(output);
   if(sync.phase==='Loading'||sync.phase==='Saving')return;
-  if(sync.phase==='Failed'){const retry=document.createElement('button');retry.textContent='Retry';retry.onclick=()=>{void sync.load();};view.body.append(retry);return;}
-  for(const [label,choice] of [['Pull','remote'],['Push','local']] as const){const button=document.createElement('button');button.textContent=label;button.onclick=()=>{void sync.load(choice);};view.body.append(button);}
+  if(sync.phase==='Failed'){const retry=document.createElement('button');retry.textContent='Retry';retry.onclick=()=>{void sync.load();};draftDetails.append(retry);return;}
+  for(const [label,choice] of [['Pull','remote'],['Push','local']] as const){const button=document.createElement('button');button.textContent=label;button.onclick=()=>{void sync.load(choice);};draftDetails.append(button);}
  }
- const openDraft=viewHistory.defineWindow('sharedDraft',()=>{const view=panel('Shared draft');draftView=view;renderDraftDetails();return view;});
- indicator.onclick=()=>{if(draftView?.root.isConnected){draftView.root.focus();return;}openDraft();};
+ viewHistory.factory('sharedDraft',()=>{openWorkspace();draftDetails.hidden=false;});
+ indicator.onclick=()=>{draftDetails.hidden=!draftDetails.hidden;renderDraftDetails();};
  window.addEventListener('online',()=>{if(sync.phase==='Failed')void sync.load();});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)void sync.save();});
  void sync.load().finally(restoreWorkspaceSession);
@@ -762,3 +847,6 @@ function restoreWorkspaceSession(){
 }
 store.subscribeReplace(restoreWorkspaceSession);
 if(!(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.dev'||location.hostname.endsWith('.omnia-web-bae.pages.dev')))restoreWorkspaceSession();
+
+const autoImageColors=createAutoColors({read:()=>store.world,change:edit=>store.change(edit),sample:async image=>{const [{localSceneBlob},{sceneSourceSample}]=await Promise.all([import('./scene/library.ts'),import('./scene/normalizationCache.ts')]);return await sceneSourceSample(await localSceneBlob(image));},error:error=>feedback(String(error))});
+store.subscribe(autoImageColors.update);autoImageColors.update();

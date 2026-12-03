@@ -116,3 +116,30 @@ test('retired brightness switch cannot change cached label or character ink or t
  const ink=object.children.find(child=>child.userData.isLabel);assert.ok(ink);assert.equal(ink.material.color.getHexString(),'204060');
  const after=snapshot();object.userData.setAppearance({textPaint:paint});assert.equal(ink.material.color.getHexString(),'204060');assert.deepEqual(snapshot(),after);disposeVisual(object);
 });
+
+ test('font size updates scale reversibly without rerasterizing labels',()=>{
+ const mesh=label('Size',{fontSize:12}),original=mesh.scale.clone(),texture=mesh.material.map,version=texture.version,before=snapshot();
+ for(const fontSize of [24,18,18,6,12]){updateLabelPaint(mesh,{fontSize});assert.ok(mesh.scale.distanceTo(original.clone().multiplyScalar(fontSize/12))<1e-9);}
+ assert.equal(mesh.material.map,texture);assert.equal(texture.version,version);assert.deepEqual(snapshot(),before);
+ assert.equal(labelGeometryKey({fontSize:12}),labelGeometryKey({fontSize:24}));disposeLabel(mesh);
+});
+
+test('document and world adapters receive identical text and glow through the shared setter',async()=>{
+ const {setDOMTextPaint}=await import('../src/ui/appearance.ts'),{imageColorCombo}=await import('../src/scene/colorCombo.ts');
+ const combo=imageColorCombo(new Uint8ClampedArray([10,30,200,255,10,30,200,255,255,120,20,255,180,30,200,255]));
+ const mesh=label('Shared setter'),doc={color:'',fontFamily:'',textShadow:''},shader={uniforms:{},fragmentShader:'#include <map_fragment>\n#include <logdepthbuf_fragment>'};mesh.material.onBeforeCompile(shader,{});
+ try{for(const paint of [{color:combo.text,glowColor:combo.textGlow,glow:1.4,glowSpread:8},{color:'#22aa66',glow:1,glowSpread:3},{color:'#0044ff',glowColor:'#ff7700',glow:2,glowSpread:10},{}]){
+  const assigned=setDOMTextPaint(doc,paint);updateLabelPaint(mesh,paint);
+  assert.equal(mesh.material.color.getHexString(),doc.color.slice(1,7));assert.equal(shader.uniforms.glowInkColor.value.getHexString(),assigned.glowColor.slice(1));
+  assert.equal(mesh.userData.labelPaint.glow,assigned.glow);assert.equal(mesh.userData.labelPaint.glowSpread,assigned.glowSpread);
+  if(assigned.glow)assert.ok(doc.textShadow.includes(assigned.glowColor+'ff'));else assert.equal(doc.textShadow,'none');
+ }}finally{disposeLabel(mesh);}
+});
+
+test('V2 field updates preserve world-label raster caches',()=>{
+ const mesh=label('Field',{color:'#ffbfbf',glow:.5}),before=snapshot(),map=mesh.material.map,version=map.version;
+ const palette={version:2,mode:'text',colors:['#ff0000','#0000ff']};
+ for(const paleAmount of [0,.5,.99])updateLabelPaint(mesh,{palette:{...palette,paleAmount},glow:.5});
+ assert.equal(mesh.material.map,map);assert.equal(map.version,version);assert.deepEqual(snapshot(),before);
+ updateLabelPaint(mesh,{color:'#ffbfbf',glow:.5});disposeLabel(mesh);
+});

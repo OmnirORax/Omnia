@@ -1,0 +1,34 @@
+import {PALETTE_FAMILIES} from '../scene/palette.ts';
+import {validPixelContourTuning,type PixelContourTuning} from './imagePixelContour.ts';
+import {MOTIF_COPY_MODES,MOTIF_EXTENTS,MOTIF_GROUPINGS,validMotifCrop,validMotifTuning,validPixelMotifs,type MotifCopyMode,type MotifCrop,type MotifExtent,type MotifGrouping,type MotifTuning,type PixelMotifs} from './pixelMotifs.ts';
+const PALETTE_COLOR_LIMIT=PALETTE_FAMILIES.length;
+export const PALETTE_SCALE={min:.01,max:4096,step:.01} as const;
+export type PaletteSettings={pixelEndpointFlood?:boolean;pixelContourTuning?:PixelContourTuning;repeatMotifs?:boolean;centerImagePixels?:boolean;motifFit?:boolean;motifCrop?:MotifCrop;motifCopies?:MotifCopyMode;motifExtent?:MotifExtent;motifGrouping?:MotifGrouping;motifTuning?:MotifTuning;paleAmount?:number;debugPattern?:boolean;motifOverrides?:Readonly<Record<string,boolean>>;inverseOccupation?:boolean;scale?:number;absolutePixelSaturation?:number};
+export type TextPalette=PaletteSettings&{version:2;pixelMotifs?:PixelMotifs;mode:'text';colors:readonly string[];pixelSources?:readonly string[];weights?:readonly number[];strength?:number};
+const settingKeys=['pixelEndpointFlood','pixelContourTuning','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','paleAmount','debugPattern','motifOverrides','inverseOccupation','scale','absolutePixelSaturation'];
+const derivedKeys=['version','pixelMotifs','mode','colors','pixelSources','weights','strength'];
+export function validPaletteSettings(p:PaletteSettings){return !!p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).every(key=>settingKeys.includes(key))&&validPaletteValues(p);}
+function validPaletteValues(p:PaletteSettings){
+ return validPixelContourTuning(p.pixelContourTuning)&&
+  (p.pixelEndpointFlood===undefined||typeof p.pixelEndpointFlood==='boolean')&&
+  (p.absolutePixelSaturation===undefined||Number.isFinite(p.absolutePixelSaturation)&&p.absolutePixelSaturation>=0&&p.absolutePixelSaturation<=1)&&
+  ['motifFit','repeatMotifs','centerImagePixels','debugPattern','inverseOccupation'].every(key=>p[key as 'motifFit']===undefined||typeof p[key as 'motifFit']==='boolean')&&
+  (p.motifGrouping===undefined||MOTIF_GROUPINGS.some(([id])=>id===p.motifGrouping))&&validMotifTuning(p.motifTuning)&&
+  (p.motifExtent===undefined||MOTIF_EXTENTS.some(([id])=>id===p.motifExtent))&&
+  (p.motifCopies===undefined||MOTIF_COPY_MODES.some(([id])=>id===p.motifCopies))&&
+  (p.motifCrop===undefined||validMotifCrop(p.motifCrop))&&
+  (p.paleAmount===undefined||Number.isFinite(p.paleAmount)&&p.paleAmount>=0&&p.paleAmount<=.99)&&
+  (p.motifOverrides===undefined||!!p.motifOverrides&&typeof p.motifOverrides==='object'&&!Array.isArray(p.motifOverrides)&&Object.entries(p.motifOverrides).length<=PALETTE_FAMILIES.length&&Object.entries(p.motifOverrides).every(([key,value])=>/^(?:h[0-7]|n[0-2])$/.test(key)&&typeof value==='boolean'))&&
+  (p.scale===undefined||Number.isFinite(p.scale)&&p.scale>=PALETTE_SCALE.min&&p.scale<=PALETTE_SCALE.max);
+}
+export function validTextPalette(value:unknown):value is TextPalette{
+ const p=value as TextPalette;
+ return !!p&&typeof p==='object'&&!Array.isArray(p)&&p.version===2&&p.mode==='text'&&Object.keys(p).every(key=>settingKeys.includes(key)||derivedKeys.includes(key))&&
+  (p.pixelMotifs===undefined||validPixelMotifs(p.pixelMotifs,p.colors?.length??0))&&
+  (p.strength===undefined||Number.isFinite(p.strength)&&p.strength>=.01&&p.strength<=1)&&validPaletteValues(p)&&
+  Array.isArray(p.colors)&&p.colors.length>0&&p.colors.length<=PALETTE_COLOR_LIMIT&&p.colors.every(c=>typeof c==='string'&&/^#[\da-f]{6}$/i.test(c))&&
+  (p.pixelSources===undefined||Array.isArray(p.pixelSources)&&p.pixelSources.length===p.colors.length&&p.pixelSources.every(c=>typeof c==='string'&&/^#[\da-f]{6}$/i.test(c)))&&
+  (p.weights===undefined||Array.isArray(p.weights)&&p.weights.length===p.colors.length&&p.weights.every(w=>Number.isFinite(w)&&w>0&&w<=1));
+}
+export const paletteInk=(p:PaletteSettings)=>Math.min(1-palettePaleAmount(p),(p as TextPalette).strength??1);
+export const palettePaleAmount=(p:PaletteSettings)=>p.paleAmount??.75;

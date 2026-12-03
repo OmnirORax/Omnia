@@ -3,7 +3,33 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   base: './',
+  optimizeDeps: { entries: ['index.html'] },
+  server: {
+    watch: { ignored: ['**/reuse/**'] },
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/reuse/**'] },
+  },
   plugins: [{
+    name: 'inactive-reuse-boundary',
+    enforce: 'pre',
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        let path;
+        try { path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname); }
+        catch { return next(); }
+        if (path.replaceAll('\\', '/').split('/').includes('reuse')) {
+          response.statusCode = 403;
+          response.end('Inactive /reuse/ implementations are not served.');
+          return;
+        }
+        next();
+      });
+    },
+    load(id) {
+      if (id.replaceAll('\\', '/').split('/').includes('reuse')) {
+        this.error('Inactive /reuse/ implementations cannot enter the active application.');
+      }
+    },
+  }, {
     name: 'source-provenance',
     generateBundle() {
       const source = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();

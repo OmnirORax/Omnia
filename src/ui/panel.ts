@@ -1,5 +1,5 @@
 import {VIEW_CLOSE,VIEW_GEOMETRY} from './viewHistory.ts';
-import {windowDrag} from './windowDrag';
+import {windowDrag} from './windowDrag.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
@@ -12,9 +12,10 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   const point = placement==='cursor'?openingPoint:undefined;
   const root = document.createElement('section'); root.className = 'panel'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', title);
   root.dataset.inputOwner = '';
+  root.addEventListener('scroll',()=>root.style.setProperty('--panel-scroll-y',`${root.scrollTop}px`),{passive:true});
   const heading = document.createElement('header'), caption = document.createElement('span'), body = document.createElement('div');
   if(chrome==='edge'){root.classList.add('edge-panel');heading.classList.add('panel-edge');}
-  caption.textContent = title; body.className = 'panel-body';
+  const titleText=document.createTextNode(title),titleDetail=document.createTextNode('');caption.append(titleText,titleDetail); body.className = 'panel-body';
   let stopHistory:(()=>void)|undefined;
   const recordGeometry=(before:string)=>{if(root.dataset.historyWindow){root.dispatchEvent(new Event(VIEW_GEOMETRY));return;}stopHistory??=universalHistory.register(owner,{read:()=>root.style.cssText,write:value=>{root.style.cssText=value;}});universalHistory.record(owner,before,root.style.cssText,['ui'],['omnium',owner]);};
   let stopWindow=()=>{};
@@ -50,5 +51,5 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   });
   windowDrag(root,heading,recordGeometry);
 
-  return { root, body, close: dispose, setTitle(next:string){if(next===title)return;title=next;caption.textContent=next;root.setAttribute('aria-label',next);}, show(){if(!root.isConnected){document.body.append(root);stopWindow=registerWindow(root,dispose);}} };
+  return { root, body, close: dispose, setTitle(next:string){if(next===title)return;title=next;titleText.data=next;root.setAttribute('aria-label',next);}, setTitleDetail(text:string){const next=text?` ${text}`:'';if(titleDetail.data!==next)titleDetail.data=next;}, show(){if(!root.isConnected){document.body.append(root);stopWindow=registerWindow(root,dispose);}} };
 }
