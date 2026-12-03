@@ -29,39 +29,15 @@ void main(){
 }
 `;
 
-const contourCoreFragment=`
-precision highp float;
-uniform sampler2D core;
-uniform vec2 pixel;
-in vec2 vUv;
-out vec4 outColor;
-void main(){
- float coverage=texture(core,vUv).r;
- if(coverage>0.0){
-  vec2 dx=vec2(pixel.x,0.0),dy=vec2(0.0,pixel.y);
-  float left=texture(core,vUv-dx).r,right=texture(core,vUv+dx).r;
-  float below=texture(core,vUv-dy).r,above=texture(core,vUv+dy).r;
-  // A hollow needs room on both axes. Restore some ink in slits that would
-  // split a stroke, with no change to the original glyph coverage.
-  float support=min(max(left,right),max(below,above));
-  coverage=mix(coverage,min(coverage,support),.6);
- }
- outColor=vec4(coverage);
-}
-`;
-
 export function createDocumentContour(renderer:THREE.WebGLRenderer){
  const targets=[0,1].map(()=>new THREE.WebGLRenderTarget(1,1,{format:THREE.RedFormat,depthBuffer:false}));
  const uniforms={glyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},horizontal:{value:true}};
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:contourFragment});
- const coreUniforms={core:{value:targets[1].texture},pixel:{value:new THREE.Vector2()}};
- const coreMaterial=new THREE.RawShaderMaterial({...common,uniforms:coreUniforms,fragmentShader:contourCoreFragment});
  const quad=new FullScreenQuad(material);
- return {texture:targets[0].texture,bake(mask:THREE.CanvasTexture,radius:number,pixelRatio:number){
+ return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,radius:number){
   const {width,height}=mask.image;
   const previous=renderer.getRenderTarget();
   try{
-   quad.material=material;
    uniforms.radius.value=radius;
    for(let index=0;index<2;index++){
     targets[index].setSize(width,height);
@@ -70,11 +46,8 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
     uniforms.horizontal.value=index===0;
     renderer.setRenderTarget(targets[index]);quad.render(renderer);
    }
-   coreUniforms.pixel.value.set(pixelRatio/width,pixelRatio/height);
-   quad.material=coreMaterial;
-   renderer.setRenderTarget(targets[0]);quad.render(renderer);
   }finally{renderer.setRenderTarget(previous);}
- },dispose(){for(const target of targets)target.dispose();material.dispose();coreMaterial.dispose();quad.dispose();}};
+ },dispose(){for(const target of targets)target.dispose();material.dispose();quad.dispose();}};
 }
 
 export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE.Texture,core:THREE.Texture){
@@ -111,10 +84,12 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    ivec2 texel=clamp(ivec2(geometry*vec2(size)),ivec2(0),size-1);
    // One source texel per physical pixel preserves the antialiasing already baked into the mask.
    float cover=exactCoverage?texelFetch(mask,texel,0).a:textureLod(mask,geometry,0.0).a;
-   float ring=0.0;
+   float outlineCoverage=0.0;
    if(hasContour){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
-    ring=imagePixelInnerEdge(cover,interior);
+    // Keep a faint impression of the original stroke beneath the contour.
+    // Using the same coverage ramp throughout the glyph avoids local spikes.
+    outlineCoverage=mix(imagePixelInnerEdge(cover,interior),cover,.3);
    }
    vec3 haloCover=hasGlow?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
    float haloAlpha=1.0-(1.0-haloCover.r)*(1.0-haloCover.g)*(1.0-haloCover.b);
@@ -135,7 +110,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     outColor=vec4(ink.rgb,1.0)*haloAlpha*ink.a*imagePixelFieldHalo(outline,cover);
    }
    outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,cover),outColor);
-   if(ring>0.0&&imagePixelFieldHasContour(outline))outColor=over(vec4(outline.rgb,1.0)*ring,outColor);
+   if(outlineCoverage>0.0&&imagePixelFieldHasContour(outline))outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);
   }
  `});
  return {material,uniforms};

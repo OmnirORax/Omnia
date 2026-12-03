@@ -9,52 +9,30 @@ import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {TEXT_QUIET_MS} from '../src/text/idleTextWork.ts';
 import {encodeMotifInk} from '../src/scene/motifMapper.ts';
 
-test('GPU color field contours preserve thin joins and stay inside the original glyph',()=>{
+test('GPU color field contours keep a faint stroke interior within the original glyph',()=>{
  const mask=new T.CanvasTexture({width:8,height:8});
- let target=null;
- const passes=[];
+ let target=null,shader;
  const contour=createDocumentContour({
   getRenderTarget:()=>target,setRenderTarget:value=>{target=value;},
-  render:mesh=>{passes.push({target,shader:mesh.material.fragmentShader,
-   source:mesh.material.uniforms.core?.value,pixel:mesh.material.uniforms.pixel?.value.toArray()});},
+  render:mesh=>{shader=mesh.material.fragmentShader;},
  });
  const composite=createDocumentColorComposite(mask,mask,contour.texture);
  try{
-  contour.bake(mask,1,1);
-  const [horizontalPass,verticalPass,corePass]=passes;
-  assert.equal(corePass.source,verticalPass.target.texture);
-  assert.equal(corePass.target,horizontalPass.target);
-  assert.equal(corePass.target.texture,contour.texture);
-  assert.deepEqual(corePass.pixel,[1/8,1/8]);
-  assert.equal(target,null);
-  const {shader}=horizontalPass;
+  contour.bake(mask,1);
   const neighbor=shader.match(/float neighbor=([^;]+);/)[1];
   const erode=shader.match(/coverage=(min\([^;]+);/)[1];
-  const ring=composite.material.fragmentShader.match(/ring=(imagePixelInnerEdge\([^;]+);/)[1];
+  const outline=composite.material.fragmentShader.match(/outlineCoverage=(mix\([^;]+);/)[1];
   const edge=composite.material.fragmentShader.match(/return (max\(0.0,coverage-core\));/)[1];
   const coverage=new Function('cover','a','b','horizontal','amount','min','max','mix',`
    const imagePixelInnerEdge=(coverage,core)=>${edge};
    const neighbor=${neighbor},coverage=cover,interior=${erode};
-   return ${ring};
+   return ${outline};
   `);
-  const alpha=(center,left,right)=>coverage(center,{a:left},{a:right},true,1,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
-  assert.equal(alpha(0,0,1),0);
-  assert.equal(alpha(.25,0,1),.25);
-  assert.equal(alpha(1,1,1),0);
-
-  const support=corePass.shader.match(/float support=([^;]+);/)[1];
-  const softCore=corePass.shader.match(/coverage=(mix\([^;]+);/)[1];
-  const restoredCoverage=new Function('cover','coverage','left','right','below','above','min','max','mix',`
-   const support=${support},interior=${softCore};
-   const imagePixelInnerEdge=(coverage,core)=>${edge};
-   return ${ring};
-  `);
-  const outline=(cover,core,neighbors)=>restoredCoverage(cover,core,...neighbors,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
-  assert.equal(outline(1,1,[1,1,0,0]),.6,'a horizontal slit retains ink');
-  assert.equal(outline(1,1,[0,0,1,1]),.6,'a vertical slit retains ink');
-  assert.equal(outline(1,1,[1,1,1,1]),0,'the center of a broad hollow remains clear');
-  assert.ok(outline(1,.4,[1,1,0,0])>outline(1,.8,[1,1,0,0]),'the width still affects a narrow stroke');
-  assert.equal(outline(0,0,[1,1,1,1]),0,'real letter openings remain clear');
+  const alpha=(center,left,right,amount=1)=>coverage(center,{a:left},{a:right},true,amount,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
+  assert.equal(alpha(0,0,1),0,'gaps and letter openings stay transparent');
+  assert.equal(alpha(.25,0,1),.25,'the original antialiasing is preserved');
+  assert.equal(alpha(1,1,1),.3,'partial interior ink is consistent across the stroke');
+  assert.ok(alpha(1,1,0,.8)<alpha(1,1,0,1),'contour width still controls edge coverage');
  }finally{composite.material.dispose();contour.dispose();mask.dispose();}
 });
 
