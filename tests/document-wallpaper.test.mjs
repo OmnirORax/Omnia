@@ -646,3 +646,45 @@ test('live centered Image Pixels publishes a completed bitmap when motion invali
   uniforms.image.value.dispose();Object.assign(globalThis,previous);
  }
 });
+
+test('world labels acquire the resolved V2 field without a bitmap readback', {timeout:5000}, async()=>{
+ const previousDocument=globalThis.document;
+ globalThis.document={documentElement:{style:{removeProperty(){}}}};
+ let target=null,output,draws=0,painted;
+ const renderer={
+  getRenderTarget:()=>target,
+  setRenderTarget(next){target=next;},
+  render(){
+   draws++;
+   if(target.textures.length===3)output=target;
+  },
+  async readRenderTargetPixelsAsync(){assert.fail('World color fields stay in the renderer');},
+ };
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>painted?.());
+ let first,second,legacy;
+ try{
+  wallpaper.resize(160,80);
+  const palette={mode:'text',distribution:'pixels',ink:'pale',colors:['#00ffff','#000000'],
+   pixelContourV2:true,pixelGlowMode:'field',pixelWaitForIdle:false};
+  const ready=new Promise(resolve=>{painted=resolve;});
+  first=acquireTextWallpaper(palette,true,true);
+  second=acquireTextWallpaper(palette,true,true);
+  legacy=acquireTextWallpaper(palette);
+  assert.equal(first.colorTextures,undefined);
+  await ready;
+  assert.ok(draws>1);
+  assert.equal(first.colorTextures,output.textures);
+  assert.equal(second.colorTextures,first.colorTextures);
+  assert.equal(legacy.colorTextures,undefined);
+  wallpaper.reset();
+  assert.equal(first.colorTextures,undefined);
+ }finally{
+  first?.release();
+  second?.release();
+  legacy?.release();
+  wallpaper.dispose();
+  globalThis.document=previousDocument;
+ }
+});

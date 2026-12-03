@@ -2,6 +2,61 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {EditorState} from '@codemirror/state';
 import {documentPalette,showDocumentPalette,createDocumentPalettePaint} from '../src/text/palettePresentation.ts';
 import {glyphField,toSource} from '../src/text/source.ts';
+import {documentPixelGlowBatches,paintDocumentPixelGlowBatches} from '../src/text/documentPixelGlow.ts';
+import {mipmapGlowParameters,sigmaToMipmapLod} from '../src/scene/mipmapTextGlow.ts';
+import {textGlowLayers} from '../src/properties/textGlow.ts';
+import {validPaletteSettings} from '../src/properties/textPalette.ts';
+
+test('mipmap glow shares SVG layer opacity and scales the footprint in target pixels',()=>{
+ const glow=1.5,spread=6;
+ const css=mipmapGlowParameters({glow,spread},640,480);
+ const half=mipmapGlowParameters({glow,spread,pixelRatio:.5},320,240);
+ const layers=textGlowLayers(glow,spread);
+ assert.deepEqual(css.opacity,layers.map(layer=>layer.opacity));
+ assert.deepEqual(half.opacity,css.opacity);
+ assert.deepEqual(half.lod,layers.map(layer=>sigmaToMipmapLod(layer.blur*.25,8)));
+ assert.ok(half.lod.every((lod,index)=>lod<css.lod[index]));
+ assert.deepEqual(mipmapGlowParameters({glow:0,spread},640,480).opacity,[0,0,0]);
+ assert.deepEqual(mipmapGlowParameters({glow,spread},1,1).lod,[0,0,0]);
+});
+
+test('Image Pixels accepts either glow mode and preserves saves predating the selector',()=>{
+ assert.equal(validPaletteSettings({distribution:'pixels'}),true);
+ assert.equal(validPaletteSettings({distribution:'pixels',pixelGlowMode:'svg'}),true);
+ assert.equal(validPaletteSettings({distribution:'pixels',pixelGlowMode:'mipmap'}),true);
+ assert.equal(validPaletteSettings({distribution:'pixels',pixelGlowMode:'unknown'}),false);
+});
+
+test('pixel glow batches use stable line boundaries without nesting adjacent groups',()=>{
+ const {doc}=EditorState.create({doc:Array.from({length:22},(_,index)=>`Row ${index}`).join('\n')});
+ const ranges=(from,to)=>{
+  const batches=documentPixelGlowBatches({state:{doc},viewport:{from,to}}),result=[];
+  for(let range=batches.iter();range.value;range.next())result.push([range.from,range.to]);
+  return result;
+ };
+ const expected=[[doc.line(7).from,doc.line(12).to],[doc.line(13).from,doc.line(18).to]];
+ assert.deepEqual(ranges(doc.line(8).from,doc.line(13).to),expected);
+ assert.deepEqual(ranges(doc.line(10).from,doc.line(18).to),expected);
+});
+
+test('pixel glow batches yield to unpositioned fragments and native editor content',()=>{
+ const span=(positioned=true)=>({
+  nodeType:1,tagName:'SPAN',className:'cm-image-palette',childElementCount:0,hasAttribute:()=>positioned,
+ });
+ const line=(...childNodes)=>({className:'cm-line',childNodes});
+ const group={children:[line(span()),line(span())],toggleAttribute(_name,value){this.batched=value;}};
+ const update=()=>paintDocumentPixelGlowBatches({querySelectorAll:()=>[group]});
+ update();assert.equal(group.batched,true);
+ group.children[1]=line(span(false));
+ update();assert.equal(group.batched,false);
+ group.children[1]=line(span(),{...span(),className:'cm-native-emoji'});
+ update();assert.equal(group.batched,false);
+ group.children[1]=line(span(),{nodeType:3,textContent:'unpainted'});
+ update();assert.equal(group.batched,false);
+ group.children[1]=line(span());
+ update();assert.equal(group.batched,true);
+});
+
 test('document gradients decorate visible text runs, exclude glyphs, and disappear outside within-text mode',()=>{
  const source=toSource({version:1,content:['abc ',{glyph:'x',word:'glyph'},' def\nsecond line\nhidden']});let state=EditorState.create({doc:source.text,extensions:[glyphField.init(()=>source.glyphs)]});const view={state,visibleRanges:[{from:0,to:state.doc.line(2).to}]},plugin=documentPalette.create(view),tr=state.update({effects:showDocumentPalette.of(true)});view.state=tr.state;plugin.update({view,transactions:[tr],docChanged:false,viewportChanged:false});const spans=[];plugin.decorations.between(0,view.state.doc.length,(from,to)=>spans.push([from,to]));assert.equal(spans.length,3);assert.ok(spans.every(([from,to])=>to<=view.visibleRanges[0].to&&!(from<=4&&to>4)));
  const off=view.state.update({effects:showDocumentPalette.of(false)});view.state=off.state;plugin.update({view,transactions:[off]});assert.equal(plugin.decorations.size,0);
