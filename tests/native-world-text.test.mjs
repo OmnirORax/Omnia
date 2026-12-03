@@ -54,7 +54,7 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  assert.equal(alpha(.25,[0,1,.25,.25]),.25,'the original antialiased edge is retained');
  assert.equal(alpha(1,[1,1,1,1]),0,'the interior is hollow');
  assert.equal(alpha(.5,[0,1,.5,.5],.4),.2,'partial contrast scales the inner edge');
- assert.match(shader.fragmentShader,/if\(innerContour>0.0\)glyphInk\+=linearColour\(contourColour\)\*innerContour/);
+ assert.match(shader.fragmentShader,/if\(innerContour>0.0\)\s+diffuseColor.rgb=\(ink\*inkCoverage\+linearColour\(contourColour\)\*innerContour/);
  const frameUniform=shader.uniforms.imagePixelFrame;
  updateTextureTextPalette(material,{...palette,fillOpacity:0,pixelContourV2:true,pixelContourFullFill:true,pixelContrastStrength:.4});
  assert.equal(shader.uniforms.textPixelContourFullFill.value,true);

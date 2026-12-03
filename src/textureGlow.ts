@@ -167,9 +167,10 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     if(${imagePixels?'imagePixelFrameReady<=.5&&':''}textPaletteCount>1&&inkCoverage+halo>0.0){vec3 hue=paletteGlow(vMapUv,coverage);ink=paletteLinear(mix(vec3(1.0),hue,textPaletteInk));if(!textFixedGlow)glow=paletteLinear(hue);}
     halo*=step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b)));
     float total=inkCoverage+halo${imagePixels?'+innerContour':''};
-    vec3 glyphInk=ink*inkCoverage;
-    ${imagePixels?'if(innerContour>0.0)glyphInk+=linearColour(contourColour)*innerContour;':''}
-    diffuseColor.rgb=(glyphInk+glow*halo)/max(total,.00001);
+    ${imagePixels?`if(innerContour>0.0)
+     diffuseColor.rgb=(ink*inkCoverage+linearColour(contourColour)*innerContour+glow*halo)/max(total,.00001);
+    else`:''}
+    diffuseColor.rgb=(ink*inkCoverage+glow*halo)/max(total,.00001);
     diffuseColor.a*=total;
     if(textPatternDebug&&(textPaletteCount>1${imagePixels?'||imagePixelFrameReady>.5':''})){diffuseColor.rgb=${imagePixels?'imagePixelFrameReady>.5?linearColour(pixelHue):':''}paletteLinear(paletteGlow(vMapUv,coverage));diffuseColor.a=max(diffuseColor.a,0.4*opacity)${imagePixels?'*pixelCoverage':''};}
    `:'diffuseColor.a*=coverage.r;';
