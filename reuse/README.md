@@ -19,7 +19,9 @@ The system is the historical context; the capability is the unit of retrieval; t
 
 ## Capability index
 
-Maintain `/reuse/INDEX.md` as a compact human-browsable catalog: one addressable entry per independently reusable capability, not per system alone or per trivial helper. Use the original feature name, a short description of what it does, and the actual retained file and function (or group of files). Record the original commit and paths as provenance per system or capability. Index retired capabilities separately from active shared functionality so the catalog does not misrepresent what was retired.
+Maintain `/reuse/INDEX.md` as a compact human-browsable catalog: one addressable entry per independently reusable retired capability, not per system alone or per trivial helper. Use the original feature name, a short description of what it does, and the actual retained file and function (or group of files). Record the original commit and paths as provenance per system or capability.
+
+Index exclusively what was discarded from canon. If a capability partially survives, preserve and index only its discarded functional delta, not the surviving capability itself. Surviving functionality may be copied only where necessary to support a retired solution; it must not receive an index entry. Compare against the current active implementation to establish this distinction.
 
 Example:
 
