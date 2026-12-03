@@ -44,7 +44,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
  private editingPixels=false;
  private scrollingPixels=false;
  private deferPixelScroll=()=>{
-  if(this.palette?.pixelWaitForIdle===false)return false;
+  if(this.gpuGlow?.mode==='field'||this.palette?.pixelWaitForIdle===false)return false;
   this.scrollingPixels=true;
   this.gpuGlow?.suspend();
   this.pixelWork.request();
@@ -63,7 +63,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
  }
  measure(view:EditorView,rebuild:boolean,refinePixels=false){this.dirty ||= rebuild;const progression=this.palette?.progression;if(this.closed||!usesPixelCoordinates(this.palette)&&!isImageField(this.palette)&&!['ink-serpentine','start-end'].includes(progression??'')||!this.enabled||this.queued||typeof view.requestMeasure!=='function')return;this.queued=true;
   if(usesPixelCoordinates(this.palette)){
-   this.pixels.watch(view,this.deferPixelScroll,()=>{if(!this.queued)this.gpuGlow?.requestPosition();});
+   this.pixels.watch(view,this.deferPixelScroll,()=>{if(!this.queued)this.gpuGlow?.requestPosition();},this.gpuGlow?.mode==='field');
    view.requestMeasure({key:this,read:view=>{
     if(this.closed||this.scrollingPixels)return;
     const splitWrapped=refinePixels||this.palette?.pixelWaitForIdle===false;
@@ -74,7 +74,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
     if(this.closed||!this.enabled||!measured)return;
     if(!usesPixelCoordinates(this.palette)){this.measure(view,true);return;}
     const {layout,splitWrapped,glow}=measured;
-    this.pixels.render(view,layout);
+    if(this.gpuGlow?.mode!=='field')this.pixels.render(view,layout);
     this.gpuGlow?.update(glow);
     if(this.batchGlow)paintDocumentPixelGlowBatches(view.contentDOM);
     if(layout.wrapped&&!splitWrapped&&this.palette?.pixelWaitForIdle!==false)this.pixelWork.request();
@@ -91,7 +91,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
   if(progression==='start-end'){view.requestMeasure({key:this,read:view=>this.closed?undefined:this.stream.read(view),write:data=>{this.queued=false;if(data&&!this.closed&&this.palette?.progression==='start-end'&&!isImageField(this.palette)){this.field.clear();this.ink.clear();this.stream.render(data,this.palette);}else if(!this.closed)this.measure(view,true);}});return;}
   view.requestMeasure({key:this,read:view=>{if(this.closed)return [];if(this.dirty){this.rows=readInkRows(view.dom);this.dirty=false;}return this.rows;},write:rows=>{this.queued=false;if(!this.closed&&this.palette?.progression==='ink-serpentine'&&!isImageField(this.palette)){this.field.clear();this.stream.clear();this.ink.render(rows,this.palette);}else if(!this.closed)this.measure(view,true);}});}
 
- update(update:ViewUpdate){let changed=false,paintChanged=false;if(update.docChanged)this.cuts=usesPixelCoordinates(this.palette)&&this.cuts.length?remapPixelCuts(this.cuts,update):[];for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setFieldCuts)){this.cuts=effect.value;changed=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setDocumentInkTypography)&&this.typography!==effect.value){this.typography=effect.value;this.dirty=true;paintChanged=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setDocumentPalette)){if(isImageField(this.palette)!==isImageField(effect.value))changed=true;if(usesPixelCoordinates(this.palette)!==usesPixelCoordinates(effect.value)){changed=true;this.cuts=[];}this.palette=effect.value;paintChanged=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(showDocumentPalette)){this.enabled=effect.value;changed=true;}
+ update(update:ViewUpdate){let changed=false,paintChanged=false,maskChanged=false;if(update.docChanged)this.cuts=usesPixelCoordinates(this.palette)&&this.cuts.length?remapPixelCuts(this.cuts,update):[];for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setFieldCuts)){this.cuts=effect.value;changed=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setDocumentInkTypography)&&this.typography!==effect.value){this.typography=effect.value;this.dirty=true;paintChanged=maskChanged=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(setDocumentPalette)){if(isImageField(this.palette)!==isImageField(effect.value))changed=true;if(usesPixelCoordinates(this.palette)!==usesPixelCoordinates(effect.value)){changed=true;this.cuts=[];}this.palette=effect.value;paintChanged=true;}for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(showDocumentPalette)){this.enabled=effect.value;changed=true;}
   let batchChanged=false;
   for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(batchDocumentPixelGlow)){
    this.batchGlow=effect.value;
@@ -104,11 +104,13 @@ export const documentPalette=ViewPlugin.fromClass(class{
    if(effect.value&&host){
     if(this.gpuGlow?.mode===effect.value)this.gpuGlow.requestPosition();
     else{
+     if(this.gpuGlow?.mode==='field'||effect.value==='field')this.pixels.clear();
      this.gpuGlow?.dispose();
      this.gpuGlow=createDocumentGpuGlow(effect.value,view,host,()=>this.measure(view,false),()=>!this.scrollingPixels&&!this.editingPixels);
-     paintChanged=true;
+     paintChanged=maskChanged=true;
     }
    }else{
+    if(this.gpuGlow?.mode==='field'){this.pixels.clear();paintChanged=true;}
     this.gpuGlow?.dispose();
     this.gpuGlow=undefined;
    }
@@ -130,7 +132,8 @@ export const documentPalette=ViewPlugin.fromClass(class{
     this.pixelWork.request();
    }else if(!this.scrollingPixels&&(paintChanged||redraw)&&(!this.editingPixels||update.viewportMoved||update.selectionSet||update.focusChanged)){
     // Clicks can position existing rows without splitting wrapped spans.
-    this.measure(update.view,!!redraw);
+    if(this.gpuGlow?.mode==='field'&&!redraw&&!maskChanged)this.gpuGlow.requestPosition();
+    else this.measure(update.view,!!redraw);
    }
   }else if(this.enabled&&(isImageField(this.palette)||['ink-serpentine','start-end'].includes(this.palette?.progression??''))){
    if(paintChanged||redraw)this.measure(update.view,!!redraw);

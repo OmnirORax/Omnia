@@ -69,6 +69,7 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
       finally{material.uniforms.worldLayer.value=null;material.uniforms.compositeWorld.value=0;}
     },
     configure(value:SceneVfx){
+      const previous=settings;
       settings=normalizeSceneVfx(value);configureSceneAudioResponse(settings);
       for(const {key} of WAVE_CONTROLS)material.uniforms[key].value=settings[key];
       for(const key of ['pulseTintLow','pulseTintHigh','imageTint'] as const){
@@ -76,7 +77,9 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
         material.uniforms[key].value.set(rgb.r,rgb.g,rgb.b);
       }
       uniforms.imageTintEnabled.value=Number(settings.imageTintEnabled);
-      documentWallpaper.refresh();
+      if(previous.pulseTintLow!==settings.pulseTintLow||previous.imageTintEnabled!==settings.imageTintEnabled||
+         settings.imageTintEnabled&&previous.imageTint!==settings.imageTint)
+        documentWallpaper.refresh();
       material.uniforms.waves.value=reduced.matches?0:Number(settings.waves);
 
 

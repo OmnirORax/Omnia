@@ -2,13 +2,16 @@ import type {EditorView} from '@codemirror/view';
 import * as THREE from 'three';
 import {decodeImagePixelFillGLSL,IMAGE_PIXEL_FILL_SPLIT} from '../properties/imagePixelContrast.ts';
 import {pixelContourUnpackGLSL} from '../properties/imagePixelContour.ts';
-import {imagePixelDensitySuppression,paletteInk,weightedPaletteRGB,type GpuPixelGlowMode} from '../properties/textPalette.ts';
-import {TEXT_EMISSION_THRESHOLD,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
-import {documentWallpaperBitmaps} from '../scene/documentWallpaper.ts';
+import {imagePixelContrastFills,imagePixelDensitySuppression,paletteFillOpacity,paletteInk,weightedPaletteRGB,type GpuPixelGlowMode} from '../properties/textPalette.ts';
+import {TEXT_EMISSION_THRESHOLD,TEXT_GLOW_SPREAD,textGlowLayers} from '../properties/textGlow.ts';
+import {createDocumentColorFields,documentWallpaperBitmaps} from '../scene/documentWallpaper.ts';
 import {createMipmapTextGlow,mipmapGlowPadding,mipmapGlowVertex,type MipmapGlowOptions} from '../scene/mipmapTextGlow.ts';
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
+import {createDocumentColorComposite,createDocumentContour} from './documentColorComposite.ts';
+import {pixelContourValue} from '../properties/imagePixelContour.ts';
+import {textSlices} from './textSlices.ts';
 
 const PAD=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
 const SCROLL_MARGIN=128;
@@ -78,7 +81,7 @@ void main(){
 
 type Bounds={x:number;y:number;width:number;height:number};
 type Position=Bounds&{screenX:number;screenY:number;scrollX:number;scrollY:number};
-type GlyphRun=Bounds&{element:HTMLElement;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
+type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
 type MaskLayout=Bounds&{runs:GlyphRun[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
 
@@ -94,34 +97,46 @@ function covers(mask:Bounds,position:Position){
  return position.x-PAD>=mask.x&&position.y-PAD>=mask.y&&
   position.x+position.width+PAD<=mask.x+mask.width&&position.y+position.height+PAD<=mask.y+mask.height;
 }
-function readMask(position:Position,layout:PixelLayout,previous?:MaskLayout):MaskLayout{
+function readMask(position:Position,layout:PixelLayout,field:boolean,previous?:MaskLayout):MaskLayout{
  const keep=previous&&covers(previous,position)?previous:undefined;
  const x=keep?.x??Math.floor(position.x/SCROLL_MARGIN)*SCROLL_MARGIN-PAD-SCROLL_MARGIN;
  const y=keep?.y??Math.floor(position.y/SCROLL_MARGIN)*SCROLL_MARGIN-PAD-SCROLL_MARGIN;
  const width=keep?.width??position.width+2*PAD+3*SCROLL_MARGIN;
  const height=keep?.height??position.height+2*PAD+3*SCROLL_MARGIN;
  const runs:GlyphRun[]=[];
+ const local=(value:number)=>Math.round(value*64)/64;
  for(const run of layout.runs){
-  const left=-run.x,top=-run.y,{element}=run;
+  const left=local(-run.x),top=local(-run.y),{element}=run;
   if(left+run.width<x||left>x+width||top+run.height<y||top>y+height)continue;
-  const text=element.textContent??'';
-  if(element.childNodes.length!==1||element.firstChild?.nodeType!==3||!text.trim()||text.includes('\t'))continue;
-  const style=getComputedStyle(element);
-  if(style.textTransform!=='none'||style.fontVariantCaps!=='normal'||style.fontFeatureSettings!=='normal'||
-     style.fontVariationSettings!=='normal'||parseFloat(style.webkitTextStrokeWidth)>0)continue;
-  runs.push({element,text,x:left,y:top,width:run.width,height:run.height,
-   font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
-   direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
-   letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,
-   wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing,
-  });
+  const simple=element.childNodes.length===1&&element.firstChild?.nodeType===Node.TEXT_NODE;
+  if(!simple&&!field)continue;
+  const parts=simple?[{text:element.textContent??'',rect:{left:left+layout.point.left,top:top+layout.point.top,width:run.width,height:run.height},node:element.firstChild!}]:
+   textSlices(element);
+  const fragments:GlyphRun[]=[];
+  let supported=true;
+  for(const {text,rect,node} of parts){
+   if(!text.trim())continue;
+   const style=getComputedStyle(node.parentElement!);
+   const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
+   if(text.includes('\t')||style.textTransform!=='none'||style.fontVariantCaps!=='normal'||style.fontFeatureSettings!=='normal'||
+      style.fontVariationSettings!=='normal'||!field&&stroke>0){
+    supported=false;break;
+   }
+   fragments.push({element,first:fragments.length===0,stroke,text,x:local(rect.left-layout.point.left),y:local(rect.top-layout.point.top),
+    width:rect.width,height:rect.height,font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+    direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
+    letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,
+    wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing,
+   });
+  }
+  if(supported)runs.push(...fragments);
  }
  return {x,y,width,height,runs};
 }
 function sameMask(a:MaskLayout|undefined,b:MaskLayout){
  return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
-  return old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
+  return old.first===next.first&&old.stroke===next.stroke&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
  });
 }
@@ -130,21 +145,42 @@ function rasterMask(canvas:HTMLCanvasElement,layout:MaskLayout,ratio:number){
  const ctx=canvas.getContext('2d');
  if(!ctx)return [];
  ctx.scale(ratio,ratio);
- ctx.fillStyle='#fff';
+ ctx.fillStyle=ctx.strokeStyle='#fff';
+ ctx.lineJoin='round';
  const drawn:number[]=[];
- for(const [index,run] of layout.runs.entries()){
+ let configured:GlyphRun|undefined;
+ const configure=(run:GlyphRun)=>{
+  if(configured===run)return;
+  configured=run;
   ctx.font=run.font;
   ctx.direction=run.direction;
   ctx.textAlign=run.direction==='rtl'?'right':'left';
   ctx.fontKerning=run.kerning;
   ctx.letterSpacing=run.letterSpacing;
   ctx.wordSpacing=run.wordSpacing;
+ };
+ let pending:{run:GlyphRun;baseline:number}[]=[];
+ let first=0,supported=true;
+ const flush=()=>{
+  if(!pending.length||!supported)return;
+  for(const {run,baseline} of pending){
+   configure(run);
+   const x=run.x-layout.x+(run.direction==='rtl'?run.width:0),y=run.y-layout.y+baseline;
+   ctx.fillText(run.text,x,y);
+   if(run.stroke>0){ctx.lineWidth=run.stroke*2;ctx.strokeText(run.text,x,y);}
+  }
+  drawn.push(first);
+ };
+ for(const [index,run] of layout.runs.entries()){
+  if(run.first){flush();first=index;pending=[];supported=true;}
+  if(!supported)continue;
+  configure(run);
   const metrics=ctx.measureText(run.text);
-  // Canvas shaping can differ from DOM layout. Keep the SVG halo when it does.
-  if(Math.abs(metrics.width-run.width)>Math.max(1.5,run.width*.015))continue;
-  ctx.fillText(run.text,run.x-layout.x+(run.direction==='rtl'?run.width:0),run.y-layout.y+metrics.fontBoundingBoxAscent);
-  drawn.push(index);
+  // Only conceal an element after every visible run passes the shaping check.
+  supported=Math.abs(metrics.width-run.width)<=Math.max(1.5,run.width*.015);
+  if(supported)pending.push({run,baseline:metrics.fontBoundingBoxAscent});
  }
+ flush();
  return drawn;
 }
 function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
@@ -155,12 +191,14 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
  renderer.domElement.addEventListener('webglcontextlost',onLoss);
  const glow=createMipmapTextGlow(renderer);
  const canvas=document.createElement('canvas'),mask=new THREE.CanvasTexture(canvas);
- const cached=mode==='cached';
+ const field=mode==='field',cached=mode==='cached'||field;
  mask.magFilter=THREE.LinearFilter;
  mask.minFilter=cached?THREE.LinearMipmapLinearFilter:THREE.LinearFilter;
  mask.generateMipmaps=cached;
- const halo=cached?new THREE.WebGLRenderTarget(1,1,{format:THREE.RedFormat,depthBuffer:false}):undefined;
- let bakedMaskVersion=-1,bakedGlow=0,bakedSpread=0;
+ const halo=cached?new THREE.WebGLRenderTarget(1,1,{format:field?THREE.RGBAFormat:THREE.RedFormat,depthBuffer:false}):undefined;
+ const contourMask=field?createDocumentContour(renderer):undefined;
+ const composite=contourMask?createDocumentColorComposite(mask,halo!.texture,contourMask.texture):undefined;
+ let bakedMaskVersion=-1,bakedGlow=0,bakedSpread=0,bakedContourVersion=-1,bakedWidth=0;
  let viewportWidth=0,viewportHeight=0;
  const uniforms={
   mask:{value:mask},backdrop:{value:null as THREE.Texture|null},motif:{value:null as THREE.Texture|null},
@@ -168,17 +206,31 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},flatColor:{value:new THREE.Vector3()},
   strength:{value:1},contrast:{value:0},suppression:{value:0},fixedGlow:{value:false},contour:{value:false},layered:{value:false},
  };
- const material=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,
+ const material=field?undefined:new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,
   fragmentShader:cached?cachedFragment:emissionFragment,uniforms:{...uniforms,halo:{value:halo?.texture??null}},
   blending:THREE.NoBlending,depthTest:false,depthWrite:false,toneMapped:false});
- return {renderer,canvas,mask,uniforms,
+ return {renderer,canvas,mask,uniforms,composite:composite?.uniforms,
   setSize(width:number,height:number){
    if(viewportWidth===width&&viewportHeight===height)return;
    renderer.setSize(width,height,false);
    if(!halo)glow.setSize(width,height);
    viewportWidth=width;viewportHeight=height;
   },
-  render(options:MipmapGlowOptions){
+  render(options:MipmapGlowOptions,contourWidth:number){
+   if(composite&&contourMask){
+    if(composite.uniforms.hasContour.value&&(bakedContourVersion!==mask.version||bakedWidth!==contourWidth)){
+     contourMask.bake(mask,contourWidth*options.pixelRatio!);
+     bakedContourVersion=mask.version;bakedWidth=contourWidth;
+    }
+    if(composite.uniforms.hasGlow.value){
+     if(bakedMaskVersion!==mask.version||bakedSpread!==options.spread){
+      glow.bakeCoverage(mask,halo!,{...options,glow:1},true);
+      bakedMaskVersion=mask.version;bakedSpread=options.spread;
+     }
+    }
+    glow.renderColor(composite.material);
+    return;
+   }
    if(halo){
     // Position, image frames and ink settings only affect the final draw.
     if(bakedMaskVersion!==mask.version||bakedGlow!==options.glow||bakedSpread!==options.spread){
@@ -187,16 +239,16 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
      bakedGlow=options.glow;
      bakedSpread=options.spread;
     }
-    glow.renderColor(material);
+    glow.renderColor(material!);
    }else{
-    glow.renderEmission(material);
+    glow.renderEmission(material!);
     glow.renderToScreen(options);
    }
   },
   dispose(){
    renderer.domElement.removeEventListener('webglcontextlost',onLoss);
    renderer.domElement.remove();
-   halo?.dispose();glow.dispose();mask.dispose();material.dispose();
+   composite?.material.dispose();contourMask?.dispose();halo?.dispose();glow.dispose();mask.dispose();material?.dispose();
    renderer.dispose();renderer.forceContextLoss();
   },
  };
@@ -204,6 +256,8 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
 
 export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,frameHost:HTMLElement,refreshLayout:()=>void,canRepaint:()=>boolean){
  const layer=document.createElement('div');
+ const field=mode==='field';
+ const activeAttribute=field?'data-document-color-field-active':'data-document-gpu-glow-active';
  layer.className='cm-document-gpu-glow';
  layer.setAttribute('aria-hidden','true');
  layer.hidden=true;
@@ -211,23 +265,24 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
  let surface:ReturnType<typeof createSurface>|undefined,closed=false,failed=false,visible=false;
  let maskLayout:MaskLayout|undefined,maskRatio=0,drawn:number[]=[],painted=new Set<HTMLElement>(),marksDirty=false;
  let lastPaint:ReturnType<typeof documentGpuGlowPaint>,lastKey='';
+ let fields:ReturnType<typeof createDocumentColorFields>|undefined;
  const fixedColor=new THREE.Color();
  let slots:{url:string;texture?:THREE.Texture}[]=[];
  const key={};
  function suspend(){
   if(!visible)return;
-  visible=false;layer.hidden=true;frameHost.removeAttribute('data-document-gpu-glow-active');
+  visible=false;layer.hidden=true;frameHost.removeAttribute(activeAttribute);
  }
  function fail(){
   failed=true;suspend();
   for(const slot of slots)slot.texture?.dispose();
   slots=[];
-  surface?.dispose();surface=undefined;
+  fields?.dispose();fields=undefined;surface?.dispose();surface=undefined;
  }
  function publishMarks(){
   const next=new Set(drawn.map(index=>maskLayout!.runs[index].element));
   for(const old of painted)if(!next.has(old))old.removeAttribute('data-gpu-glow-glyph');
-  for(const element of next)if(!painted.has(element))element.setAttribute('data-gpu-glow-glyph','');
+  for(const element of next)if(!element.hasAttribute('data-gpu-glow-glyph'))element.setAttribute('data-gpu-glow-glyph','');
   painted=next;marksDirty=false;
  }
  function requestPosition(){
@@ -239,7 +294,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
  }
  const observer=new MutationObserver(requestPosition);
  observer.observe(frameHost,{attributes:true,attributeFilter:['style','data-scene-text-frame','data-scene-text-centered','data-scene-text-layered']});
- const stopCenter=visibleTextCenter.onRepaint(()=>{if(frameHost.hasAttribute('data-scene-text-centered'))requestPosition();});
+ const stopCenter=visibleTextCenter.onRepaint(()=>{if(field?documentGpuGlowPaint(frameHost)?.palette?.centerImagePixels:frameHost.hasAttribute('data-scene-text-centered'))requestPosition();});
  function syncFrames(urls:readonly string[],encoded:boolean){
   if(slots.length===urls.length&&slots.every((slot,i)=>slot.url===urls[i]))return;
   for(const slot of slots)slot.texture?.dispose();
@@ -262,28 +317,35 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
  }
  function render(position?:Position){
   if(closed||failed||!position){suspend();return;}
-  const paint=documentGpuGlowPaint(frameHost),palette=paint?.palette,urls=documentWallpaperBitmaps(frameHost);
-  if(!paint||!palette||!urls?.length){suspend();return;}
-  syncFrames(urls,frameHost.hasAttribute('data-scene-text-encoded'));
-  if(!slots.every(slot=>slot.texture)){suspend();return;}
+  const paint=documentGpuGlowPaint(frameHost),palette=paint?.palette;
+  if(!paint||!palette){suspend();return;}
+  if(!field){
+   const urls=documentWallpaperBitmaps(frameHost);
+   if(!urls?.length){suspend();return;}
+   syncFrames(urls,frameHost.hasAttribute('data-scene-text-encoded'));
+   if(!slots.every(slot=>slot.texture)){suspend();return;}
+  }
   const {x,y,width,height,screenX,screenY,scrollX,scrollY}=position;
+  const paintChanged=lastPaint!==paint;
   if(!maskLayout||!covers(maskLayout,position)){
    suspend();refreshLayout();return;
   }
   if(!maskLayout.runs.length){suspend();return;}
-  const frameSize=document.documentElement.style.getPropertyValue('--scene-text-frame-size').split(' ').map(value=>parseFloat(value));
-  const [frameWidth,frameHeight]=frameSize;
-  if(!(frameWidth>0&&frameHeight>0)){suspend();return;}
-  const centered=frameHost.hasAttribute('data-scene-text-centered');
-  const bounds=centered?visibleTextCenter.bounds:undefined;
-  const sizeX=width+2*PAD,sizeY=height+2*PAD;
-  const rasterArea=mode==='cached'?maskLayout.width*maskLayout.height:sizeX*sizeY;
-  const ratio=Math.min(1,Math.sqrt(MAX_SURFACE_PIXELS/rasterArea),MAX_SURFACE_EDGE/Math.max(maskLayout.width,maskLayout.height));
-  const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,scrollX,scrollY,frameWidth,frameHeight,bounds]);
-  if(visible&&lastKey===drawKey&&lastPaint===paint){if(marksDirty)publishMarks();return;}
   try{
    surface??=createSurface(mode,layer,fail);
-   const {renderer,canvas,mask,uniforms}=surface;
+   const {renderer,canvas,mask,uniforms,composite}=surface;
+   if(field)fields??=createDocumentColorFields(renderer,frameHost,requestPosition);
+   const colorFields=fields?.update();
+   if(field&&!colorFields){suspend();return;}
+   const [frameWidth,frameHeight]=colorFields?[colorFields.width,colorFields.height]:document.documentElement.style
+    .getPropertyValue('--scene-text-frame-size').split(' ').map(value=>parseFloat(value));
+   if(!(frameWidth>0&&frameHeight>0)){suspend();return;}
+   const bounds=field?colorFields?.bounds:frameHost.hasAttribute('data-scene-text-centered')?visibleTextCenter.bounds:undefined;
+   const sizeX=width+2*PAD,sizeY=height+2*PAD;
+   const rasterArea=field||mode==='cached'?maskLayout.width*maskLayout.height:sizeX*sizeY;
+   const ratio=Math.min(1,Math.sqrt(MAX_SURFACE_PIXELS/rasterArea),MAX_SURFACE_EDGE/Math.max(maskLayout.width,maskLayout.height));
+   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,scrollX,scrollY,frameWidth,frameHeight,bounds]);
+   if(visible&&lastKey===drawKey&&!paintChanged&&!colorFields?.rebuilt){if(marksDirty)publishMarks();return;}
    if(maskRatio!==ratio){
     drawn=rasterMask(canvas,maskLayout,ratio);
     mask.needsUpdate=true;
@@ -297,35 +359,59 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
    layer.style.width=`${width}px`;layer.style.height=`${height}px`;
    const output=renderer.domElement.style;
    output.left=output.top=`-${PAD}px`;output.width=`${sizeX}px`;output.height=`${sizeY}px`;
-   uniforms.surface.value.set(screenX,screenY,width,height);
-   uniforms.padding.value.set(PAD,PAD);
-   uniforms.maskBounds.value.set(maskLayout.x-x,maskLayout.y-y,canvas.width/maskRatio,canvas.height/maskRatio);
-   uniforms.backdrop.value=(slots[1]??slots[0]).texture!;
-   uniforms.motif.value=slots[0].texture!;
-   uniforms.layered.value=slots.length>1;
-   uniforms.backdropSize.value.set(frameWidth,frameHeight);
-   if(bounds)uniforms.motifBounds.value.set(bounds.left*window.innerWidth,bounds.top*window.innerHeight,
-    (bounds.right-bounds.left)*window.innerWidth,(bounds.bottom-bounds.top)*window.innerHeight);
-   else uniforms.motifBounds.value.set(0,0,frameWidth,frameHeight);
-   const strength=paletteInk(palette),suppression=imagePixelDensitySuppression(palette);
-   uniforms.strength.value=strength;
-   uniforms.contour.value=!!palette.pixelContourV2;
-   uniforms.contrast.value=palette.pixelContrastStrength??1;
-   uniforms.suppression.value=suppression;
-   uniforms.fixedGlow.value=!!paint.fixedGlow&&!!paint.glowColor;
-   if(uniforms.fixedGlow.value){
-    fixedColor.setStyle(paint.glowColor!,THREE.LinearSRGBColorSpace);
-    uniforms.fixedColor.value.set(fixedColor.r,fixedColor.g,fixedColor.b);
+   const coordinates=composite??uniforms;
+   coordinates.surface.value.set(screenX,screenY,width,height);
+   coordinates.padding.value.set(PAD,PAD);
+   coordinates.maskBounds.value.set(maskLayout.x-x,maskLayout.y-y,canvas.width/maskRatio,canvas.height/maskRatio);
+   coordinates.backdropSize.value.set(frameWidth,frameHeight);
+   if(bounds){
+    const viewportWidth=field?frameWidth:window.innerWidth,viewportHeight=field?frameHeight:window.innerHeight;
+    coordinates.motifBounds.value.set(bounds.left*viewportWidth,bounds.top*viewportHeight,
+     (bounds.right-bounds.left)*viewportWidth,(bounds.bottom-bounds.top)*viewportHeight);
    }
-   if(suppression===1){
-    const flat=weightedPaletteRGB(palette);
-    const split=IMAGE_PIXEL_FILL_SPLIT;
-    uniforms.flatColor.value.set(...(strength===1?flat:flat.map(n=>split+(1-split)*n)) as [number,number,number]);
+   else coordinates.motifBounds.value.set(0,0,frameWidth,frameHeight);
+   if(paintChanged){
+    coordinates.fixedGlow.value=!!paint.fixedGlow&&!!paint.glowColor;
+    if(coordinates.fixedGlow.value){
+     fixedColor.setStyle(paint.glowColor!,THREE.LinearSRGBColorSpace);
+     coordinates.fixedColor.value.set(fixedColor.r,fixedColor.g,fixedColor.b);
+    }
    }
-   surface.render({glow:paint.glow??0,spread:paint.glowSpread??TEXT_GLOW_SPREAD.initial,pixelRatio:ratio});
+   if(composite&&colorFields){
+    const {base,motif}=colorFields;
+    [composite.baseFill.value,composite.baseContour.value,composite.baseGlow.value]=base;
+    [composite.motifFill.value,composite.motifContour.value,composite.motifGlow.value]=motif??base;
+    composite.layered.value=!!motif;
+    if(paintChanged){
+     const fills=imagePixelContrastFills(palette);
+     composite.fullFill.value.set(Number(fills.blackWhite),Number(fills.color));
+     composite.fillOpacity.value=paletteFillOpacity(palette);
+     composite.contrast.value=palette.pixelContourV2?palette.pixelContrastStrength??1:0;
+     composite.hasContour.value=composite.fillOpacity.value<1||composite.contrast.value>0&&(!fills.blackWhite||!fills.color);
+     const layers=textGlowLayers(paint.glow??0,paint.glowSpread??TEXT_GLOW_SPREAD.initial);
+     composite.hasGlow.value=layers.length>0;
+     if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
+    }
+   }else{
+    uniforms.backdrop.value=(slots[1]??slots[0]).texture!;
+    uniforms.motif.value=slots[0].texture!;
+    uniforms.layered.value=slots.length>1;
+    const strength=paletteInk(palette),suppression=imagePixelDensitySuppression(palette);
+    uniforms.strength.value=strength;
+    uniforms.contour.value=!!palette.pixelContourV2;
+    uniforms.contrast.value=palette.pixelContrastStrength??1;
+    uniforms.suppression.value=suppression;
+    if(suppression===1){
+     const flat=weightedPaletteRGB(palette);
+     const split=IMAGE_PIXEL_FILL_SPLIT;
+     uniforms.flatColor.value.set(...(strength===1?flat:flat.map(n=>split+(1-split)*n)) as [number,number,number]);
+    }
+   }
+   surface.render({glow:paint.glow??0,spread:paint.glowSpread??TEXT_GLOW_SPREAD.initial,pixelRatio:ratio},
+    field&&palette.pixelContourV2?pixelContourValue('width',palette.pixelContourTuning):1);
    if(marksDirty)publishMarks();
    if(!visible){
-    frameHost.setAttribute('data-document-gpu-glow-active','');
+    frameHost.setAttribute(activeAttribute,'');
     layer.hidden=false;visible=true;
    }
    lastKey=drawKey;lastPaint=paint;
@@ -335,12 +421,13 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
   mode,
   read(layout:PixelLayout){
    const position=failed?undefined:readPosition(view,layout.point);
-   return position?{position,layout:readMask(position,layout,maskLayout)}:undefined;
+   return position?{position,layout:readMask(position,layout,field,maskLayout)}:undefined;
   },
   update(measured:MeasuredGlow|undefined){
    if(!measured){suspend();return;}
    if(!sameMask(maskLayout,measured.layout)){maskRatio=0;lastKey='';marksDirty=true;}
-   else if(maskLayout?.runs.some((run,index)=>run.element!==measured.layout.runs[index].element))marksDirty=true;
+   else if(drawn.some(index=>!measured.layout.runs[index].element.hasAttribute('data-gpu-glow-glyph')||
+    maskLayout?.runs[index].element!==measured.layout.runs[index].element))marksDirty=true;
    maskLayout=measured.layout;
    render(measured.position);
   },
@@ -350,7 +437,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
    closed=true;observer.disconnect();stopCenter();suspend();
    for(const element of painted)element.removeAttribute('data-gpu-glow-glyph');
    for(const slot of slots)slot.texture?.dispose();
-   slots=[];surface?.dispose();layer.remove();
+   slots=[];fields?.dispose();surface?.dispose();layer.remove();
   },
  };
 }

@@ -189,6 +189,17 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 }
 .cm-document-gpu-glow{position:absolute;z-index:-1;overflow:hidden;pointer-events:none}
 .cm-document-gpu-glow canvas{position:absolute;max-width:none;max-height:none;display:block}
+[data-document-image-pixels] [data-document-color-field-active] .cm-image-palette[data-gpu-glow-glyph]{
+  background-image:none;
+  -webkit-text-fill-color:transparent;
+  -webkit-text-stroke-color:transparent;
+  text-shadow:none;
+  filter:none;
+}
+[data-document-color-field-active] [data-gpu-glow-glyph] *{
+  -webkit-text-stroke-color:transparent;
+}
+
 [data-document-image-pixels] [data-scene-text-frame][data-document-gpu-glow-active] .cm-image-palette[data-image-pixel-position][data-gpu-glow-glyph]{
   filter:var(--document-image-sharp-filter,none);
 }

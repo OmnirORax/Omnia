@@ -28,13 +28,13 @@ export function createDocumentPixelPainter(){
   element.style.removeProperty('--image-pixel-y');
  };
  return {
-  watch(view:EditorView,deferScroll=()=>false,onMotion?:()=>void){
+  watch(view:EditorView,deferScroll=()=>false,onMotion?:()=>void,gpuOnly=false){
    if(activeView===view)return;
    stopPosition?.();
    activeView=view;
    // The live path only updates the common screen origin.
    const refresh=()=>{
-    view.requestMeasure({key:origin,read:origin,write:(point,view)=>{if(activeView===view)updateOrigin(view,point);}});
+    if(!gpuOnly)view.requestMeasure({key:origin,read:origin,write:(point,view)=>{if(activeView===view)updateOrigin(view,point);}});
     onMotion?.();
    };
    stopPosition=observeDocumentViewport(view,refresh,()=>{if(!deferScroll())refresh();});

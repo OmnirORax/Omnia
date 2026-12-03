@@ -268,11 +268,13 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
   const outlined=!fullFill&&(paletteFillOpacity(p)<1||p?.pixelContourV2&&(p.pixelContrastStrength??1)>0);
   const emits=pixels&&!debug&&paletteGlowLayers(paint).length>0;
   const mode=p?.pixelGlowMode??'svg';
-  gpuPixelGlow=emits&&!outlined&&mode!=='svg'?mode:undefined;
+  const colorField=pixels&&!debug&&mode==='field';
+  gpuPixelGlow=colorField?'field':emits&&!outlined&&mode!=='svg'&&mode!=='field'?mode:undefined;
   batchPixelGlow=emits&&mode==='svg'&&p?.pixelWaitForIdle===false&&fullFill&&canBoundBatchFilter();
-  if(!gpuPixelGlow)gpuGlowPaints.delete(frameHost);
+  if(colorField)gpuGlowPaints.set(frameHost,paint);
+  else if(!gpuPixelGlow)gpuGlowPaints.delete(frameHost);
   let presented=false;
-  const presentPixels=pixels?()=>{
+  const presentPixels=pixels&&!colorField?()=>{
    if(presented)return;
    host.style.setProperty('--document-image-filter',debug?'none':pixel.render(paint,false,paletteFillOpacity(p),true));
    host.style.setProperty('--document-image-pending-filter',debug?'none':pending.render(paint,false,1,true,true));
@@ -285,15 +287,15 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
    presented=true;
   }:undefined;
   host.toggleAttribute('data-document-image-pixels',pixels);
-  if(inkEnabled)useDocumentWallpaper(frameHost,pixels?p:undefined,presentPixels);
+  if(inkEnabled)useDocumentWallpaper(frameHost,pixels?p:undefined,presentPixels,colorField);
   const fill=inkEnabled&&!debug?paletteFillOpacity(p):1;
   const active=patterned||pixels||fill<1,changed=active!==enabled;enabled=active;
   if(active&&p){
    const focus=patterned&&isFocusPalette(p),geometry=focus?focusPaletteGeometry(p):undefined;
-   host.toggleAttribute('data-focus-theme',focus);if(!pixels)host.toggleAttribute('data-pattern-debug',debug);
+   host.toggleAttribute('data-focus-theme',focus);if(!pixels||colorField)host.toggleAttribute('data-pattern-debug',debug);
    host.style.setProperty('--document-palette-size',geometry?.size??'100% 100%');host.style.setProperty('--document-palette-repeat',geometry?.repeat??'no-repeat');
-   host.style.setProperty('--document-palette-gradient',!patterned?'linear-gradient(currentColor,currentColor)':focus?focusPaletteCSS(p):p.pattern==='generated'?generatedTextPaletteCSS(p):textPaletteCSS(p));
-   host.style.setProperty('--document-palette-filter',normal.render(paint,false,fill));
+   host.style.setProperty('--document-palette-gradient',colorField?'none':!patterned?'linear-gradient(currentColor,currentColor)':focus?focusPaletteCSS(p):p.pattern==='generated'?generatedTextPaletteCSS(p):textPaletteCSS(p));
+   host.style.setProperty('--document-palette-filter',colorField?'none':normal.render(paint,false,fill));
    host.style.setProperty('--document-ink-filter',inkEnabled&&!pixels&&patterned&&!isImageField(p)&&p.progression==='ink-serpentine'?ink.render(paint,true,fill):'none');
   }else{host.toggleAttribute('data-focus-theme',false);host.toggleAttribute('data-pattern-debug',false);for(const name of ['--document-palette-gradient','--document-palette-filter','--document-ink-filter'])host.style.removeProperty(name);}return changed;
  },dispose(){gpuGlowPaints.delete(frameHost);if(inkEnabled)useDocumentWallpaper(frameHost);normal.dispose();ink.dispose();pixel.dispose();pending.dispose();batch.dispose();sharp.dispose();}};}
