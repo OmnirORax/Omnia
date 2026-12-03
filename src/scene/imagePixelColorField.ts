@@ -5,6 +5,13 @@ import {imagePixelContourGLSL,pixelContourUnpackGLSL} from '../properties/imageP
 import {TEXT_EMISSION_THRESHOLD} from '../properties/textGlow.ts';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
 
+// A marked region reveals the original background inside the glyph boundary.
+export const imagePixelFieldContourGLSL=`
+ bool imagePixelFieldHasContour(vec4 region){return region.a>0.0;}
+ float imagePixelFieldFill(vec4 region,float coverage){return imagePixelFieldHasContour(region)?0.0:coverage;}
+ float imagePixelFieldHalo(vec4 region,float coverage){return imagePixelFieldHasContour(region)?1.0-coverage:1.0;}
+`;
+
 export const colorFieldTextures=(width:number,height:number)=>new THREE.WebGLRenderTarget(width,height,{
  count:3,depthBuffer:false,magFilter:THREE.NearestFilter,minFilter:THREE.NearestFilter,
 });
@@ -49,11 +56,13 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
      float light=contourLight(background);
      float ratio=imagePixelContrastRatio(contourLight(fill),light);
      bool white=whiteContrast&&imageWhiteWeight(background)>.5&&imageWhiteWeight(glow)>.5;
-     if(ratio<thresholds.x||white)
+     if(!endpoint&&(ratio<thresholds.x||white))
       fill=readableContourColour(fill,light,thresholds.x,contrast);
      if(endpoint)
       outline=readableContourColour(outline,light,outlineTuning.x,outlineTuning.y);
-     else if(v2&&needsColoredImagePixelContour(glow,background,strength,thresholds)){
+     // Keep the corrected fill when it already meets the contrast target.
+     else if(v2&&imagePixelContrastRatio(contourLight(fill),light)<thresholds.x-.01&&
+             needsColoredImagePixelContour(glow,background,strength,thresholds)){
       outlined=true;
       outline=readableContourColour(fill,light,outlineTuning.x,outlineTuning.y);
      }

@@ -1,3 +1,4 @@
+import {imagePixelFieldContourGLSL} from '../scene/imagePixelColorField.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
@@ -68,6 +69,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform bool layered,fixedGlow,hasGlow,hasContour;
   in vec2 vUv;
   out vec4 outColor;
+  ${imagePixelFieldContourGLSL}
   vec2 flip(vec2 uv){return vec2(uv.x,1.0-uv.y);}
   vec4 over(vec4 top,vec4 bottom){return top+(1.0-top.a)*bottom;}
   void main(){
@@ -91,15 +93,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    bool useMotif=inside&&texture(motifFill,motif).a>0.0;
    if(useMotif)fill=texture(motifFill,motif);
 
+   vec4 outline=hasContour?(useMotif?texture(motifContour,motif):texture(baseContour,backdrop)):vec4(0.0);
    if(haloAlpha>0.0){
     vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
-    outColor=vec4(ink.rgb,1.0)*haloAlpha*ink.a;
+    outColor=vec4(ink.rgb,1.0)*haloAlpha*ink.a*imagePixelFieldHalo(outline,cover);
    }
-   outColor=over(vec4(fill.rgb,1.0)*cover,outColor);
-   if(ring>0.0){
-    vec4 outline=useMotif?texture(motifContour,motif):texture(baseContour,backdrop);
-    if(outline.a>0.0)outColor=over(vec4(outline.rgb,1.0)*ring,outColor);
-   }
+   outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,cover),outColor);
+   if(ring>0.0&&imagePixelFieldHasContour(outline))outColor=over(vec4(outline.rgb,1.0)*ring,outColor);
   }
  `});
  return {material,uniforms};

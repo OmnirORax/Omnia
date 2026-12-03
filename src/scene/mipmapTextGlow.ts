@@ -214,9 +214,9 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
     renderToScreen(options: MipmapGlowOptions) {
       renderHalo(emissionTarget.texture, emissionTarget.width, emissionTarget.height, options, null);
     },
-    bakeCoverage(mask: THREE.CanvasTexture, destination: THREE.WebGLRenderTarget, options: MipmapGlowOptions, separated=false) {
+    bakeCoverage(mask: THREE.CanvasTexture, destination: THREE.WebGLRenderTarget, options: MipmapGlowOptions, separated=false, scale=1) {
       const { width, height } = mask.image;
-      resizeTarget(destination, width, height);
+      resizeTarget(destination, width*scale, height*scale);
       renderHalo(mask, width, height, options, destination, separated);
     },
     renderColor(material: THREE.RawShaderMaterial) {

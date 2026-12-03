@@ -18,6 +18,7 @@ const PAD=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
 const SCROLL_MARGIN=128;
 const MAX_SURFACE_PIXELS=1_048_576;
 const MAX_SURFACE_EDGE=4096;
+const MAX_FIELD_COVERAGE_PIXELS=4_194_304;
 
 const glowInkGLSL=`
 precision highp float;
@@ -227,11 +228,14 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
     }
     if(composite.uniforms.hasGlow.value){
      if(bakedMaskVersion!==mask.version||bakedSpread!==options.spread||bakedTechnique!==technique){
+      const pixelRatio=options.pixelRatio??1;
+      const {width,height}=mask.image;
+      const haloScale=Math.min(1,1/pixelRatio,Math.sqrt(MAX_SURFACE_PIXELS/(width*height)));
       if(technique==='gaussian'){
        gaussian??=createGaussianTextGlow(renderer);
-       gaussian.bake(mask,halo!,options.spread,options.pixelRatio??1);
+       gaussian.bake(mask,halo!,options.spread,pixelRatio,haloScale);
       }else{
-       glow.bakeCoverage(mask,halo!,{...options,glow:1},true);
+       glow.bakeCoverage(mask,halo!,{...options,glow:1},true,haloScale);
       }
       bakedTechnique=technique;
       bakedMaskVersion=mask.version;bakedSpread=options.spread;
@@ -352,8 +356,12 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
    const bounds=field?colorFields?.bounds:frameHost.hasAttribute('data-scene-text-centered')?visibleTextCenter.bounds:undefined;
    const sizeX=width+2*PAD,sizeY=height+2*PAD;
    const rasterArea=field||mode==='cached'?maskLayout.width*maskLayout.height:sizeX*sizeY;
-   const ratio=Math.min(1,Math.sqrt(MAX_SURFACE_PIXELS/rasterArea),MAX_SURFACE_EDGE/Math.max(maskLayout.width,maskLayout.height));
-   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,scrollX,scrollY,frameWidth,frameHeight,bounds]);
+   const deviceRatio=field?Math.min(window.devicePixelRatio||1,2):1;
+   const maskLimit=field?MAX_FIELD_COVERAGE_PIXELS:MAX_SURFACE_PIXELS;
+   const edgeLimit=Math.min(MAX_SURFACE_EDGE,renderer.capabilities.maxTextureSize);
+   const ratio=Math.min(deviceRatio,Math.sqrt(maskLimit/rasterArea),edgeLimit/Math.max(maskLayout.width,maskLayout.height));
+   const outputRatio=field?Math.min(deviceRatio,Math.sqrt(maskLimit/(sizeX*sizeY)),edgeLimit/Math.max(sizeX,sizeY)):ratio;
+   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,scrollX,scrollY,frameWidth,frameHeight,bounds,ratio,outputRatio]);
    if(visible&&lastKey===drawKey&&!paintChanged&&!colorFields?.rebuilt){if(marksDirty)publishMarks();return;}
    if(maskRatio!==ratio){
     drawn=rasterMask(canvas,maskLayout,ratio);
@@ -362,7 +370,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
     marksDirty=true;
    }
    if(!drawn.length){suspend();return;}
-   const pixelWidth=Math.max(1,Math.floor(sizeX*ratio)),pixelHeight=Math.max(1,Math.floor(sizeY*ratio));
+   const pixelWidth=Math.max(1,Math.round(sizeX*outputRatio)),pixelHeight=Math.max(1,Math.round(sizeY*outputRatio));
    surface.setSize(pixelWidth,pixelHeight);
    layer.style.left=`${scrollX}px`;layer.style.top=`${scrollY}px`;
    layer.style.width=`${width}px`;layer.style.height=`${height}px`;

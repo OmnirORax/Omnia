@@ -10,7 +10,7 @@ export function createGaussianTextGlow(renderer:THREE.WebGLRenderer){
  const scratch=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
  const weights=Array.from({length:radiusLimit+1},()=>new THREE.Vector3());
  const uniforms={source:{value:scratch.texture},stepUV:{value:new THREE.Vector2()},
-  weights:{value:weights},radius:{value:0},horizontal:{value:true}};
+  weights:{value:weights},radius:{value:0},horizontal:{value:true},sourceLod:{value:0}};
  const material=new THREE.RawShaderMaterial({
   uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,
   fragmentShader:`
@@ -20,10 +20,11 @@ export function createGaussianTextGlow(renderer:THREE.WebGLRenderer){
    uniform vec3 weights[${radiusLimit+1}];
    uniform int radius;
    uniform bool horizontal;
+   uniform float sourceLod;
    in vec2 vUv;
    out vec4 outColor;
    vec3 readCoverage(vec2 uv){
-    vec4 coverage=textureLod(source,uv,0.0);
+    vec4 coverage=textureLod(source,uv,sourceLod);
     return horizontal?vec3(coverage.a):coverage.rgb;
    }
    void main(){
@@ -37,9 +38,9 @@ export function createGaussianTextGlow(renderer:THREE.WebGLRenderer){
    }`,
  });
  const quad=new FullScreenQuad(material);
- return {bake(mask:THREE.CanvasTexture,target:THREE.WebGLRenderTarget,spread:number,pixelRatio:number){
-  const {width,height}=mask.image;
-  const sigma=textGlowLayers(1,spread).map(layer=>layer.blur*.5*pixelRatio);
+ return {bake(mask:THREE.CanvasTexture,target:THREE.WebGLRenderTarget,spread:number,pixelRatio:number,scale=1){
+  const width=Math.ceil(mask.image.width*scale),height=Math.ceil(mask.image.height*scale);
+  const sigma=textGlowLayers(1,spread).map(layer=>layer.blur*.5*pixelRatio*scale);
   const radii=sigma.map(n=>Math.min(radiusLimit,Math.ceil(3*n)));
   const radius=Math.max(...radii);
   const normalization=new THREE.Vector3();
@@ -54,9 +55,9 @@ export function createGaussianTextGlow(renderer:THREE.WebGLRenderer){
   scratch.setSize(width,height);target.setSize(width,height);
   const previous=renderer.getRenderTarget();
   try{
-   uniforms.source.value=mask;uniforms.stepUV.value.set(1/width,0);uniforms.horizontal.value=true;
+   uniforms.source.value=mask;uniforms.stepUV.value.set(1/width,0);uniforms.horizontal.value=true;uniforms.sourceLod.value=Math.log2(1/scale);
    renderer.setRenderTarget(scratch);quad.render(renderer);
-   uniforms.source.value=scratch.texture;uniforms.stepUV.value.set(0,1/height);uniforms.horizontal.value=false;
+   uniforms.source.value=scratch.texture;uniforms.stepUV.value.set(0,1/height);uniforms.horizontal.value=false;uniforms.sourceLod.value=0;
    renderer.setRenderTarget(target);quad.render(renderer);
   }finally{renderer.setRenderTarget(previous);}
  },dispose(){scratch.dispose();material.dispose();quad.dispose();}};
