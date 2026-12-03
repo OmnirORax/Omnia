@@ -2,7 +2,7 @@ import type {EditorView} from '@codemirror/view';
 import * as THREE from 'three';
 import {decodeImagePixelFillGLSL,IMAGE_PIXEL_FILL_SPLIT} from '../properties/imagePixelContrast.ts';
 import {pixelContourUnpackGLSL} from '../properties/imagePixelContour.ts';
-import {imagePixelContrastFills,imagePixelDensitySuppression,paletteFillOpacity,paletteInk,weightedPaletteRGB,type GpuPixelGlowMode} from '../properties/textPalette.ts';
+import {imagePixelDensitySuppression,paletteInk,weightedPaletteRGB,type GpuPixelGlowMode} from '../properties/textPalette.ts';
 import {TEXT_EMISSION_THRESHOLD,TEXT_GLOW_SPREAD,textGlowLayers} from '../properties/textGlow.ts';
 import {createDocumentColorFields,documentWallpaperBitmaps} from '../scene/documentWallpaper.ts';
 import {createMipmapTextGlow,mipmapGlowPadding,mipmapGlowVertex,type MipmapGlowOptions} from '../scene/mipmapTextGlow.ts';
@@ -10,7 +10,6 @@ import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
 import {createDocumentColorComposite,createDocumentContour} from './documentColorComposite.ts';
-import {pixelContourValue} from '../properties/imagePixelContour.ts';
 import {textSlices} from './textSlices.ts';
 
 const PAD=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
@@ -198,7 +197,7 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
  const halo=cached?new THREE.WebGLRenderTarget(1,1,{format:field?THREE.RGBAFormat:THREE.RedFormat,depthBuffer:false}):undefined;
  const contourMask=field?createDocumentContour(renderer):undefined;
  const composite=contourMask?createDocumentColorComposite(mask,halo!.texture,contourMask.texture):undefined;
- let bakedMaskVersion=-1,bakedGlow=0,bakedSpread=0,bakedContourVersion=-1,bakedWidth=0;
+ let bakedMaskVersion=-1,bakedGlow=0,bakedSpread=0,bakedContourVersion=-1;
  let viewportWidth=0,viewportHeight=0;
  const uniforms={
   mask:{value:mask},backdrop:{value:null as THREE.Texture|null},motif:{value:null as THREE.Texture|null},
@@ -216,11 +215,11 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
    if(!halo)glow.setSize(width,height);
    viewportWidth=width;viewportHeight=height;
   },
-  render(options:MipmapGlowOptions,contourWidth:number){
+  render(options:MipmapGlowOptions){
    if(composite&&contourMask){
-    if(composite.uniforms.hasContour.value&&(bakedContourVersion!==mask.version||bakedWidth!==contourWidth)){
-     contourMask.bake(mask,contourWidth*options.pixelRatio!);
-     bakedContourVersion=mask.version;bakedWidth=contourWidth;
+    if(composite.uniforms.hasContour.value&&bakedContourVersion!==mask.version){
+     contourMask.bake(mask,options.pixelRatio??1);
+     bakedContourVersion=mask.version;
     }
     if(composite.uniforms.hasGlow.value){
      if(bakedMaskVersion!==mask.version||bakedSpread!==options.spread){
@@ -383,11 +382,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
     [composite.motifFill.value,composite.motifContour.value,composite.motifGlow.value]=motif??base;
     composite.layered.value=!!motif;
     if(paintChanged){
-     const fills=imagePixelContrastFills(palette);
-     composite.fullFill.value.set(Number(fills.blackWhite),Number(fills.color));
-     composite.fillOpacity.value=paletteFillOpacity(palette);
-     composite.contrast.value=palette.pixelContourV2?palette.pixelContrastStrength??1:0;
-     composite.hasContour.value=composite.fillOpacity.value<1||composite.contrast.value>0&&(!fills.blackWhite||!fills.color);
+     composite.hasContour.value=!!palette.pixelContourV2;
      const layers=textGlowLayers(paint.glow??0,paint.glowSpread??TEXT_GLOW_SPREAD.initial);
      composite.hasGlow.value=layers.length>0;
      if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
@@ -407,8 +402,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
      uniforms.flatColor.value.set(...(strength===1?flat:flat.map(n=>split+(1-split)*n)) as [number,number,number]);
     }
    }
-   surface.render({glow:paint.glow??0,spread:paint.glowSpread??TEXT_GLOW_SPREAD.initial,pixelRatio:ratio},
-    field&&palette.pixelContourV2?pixelContourValue('width',palette.pixelContourTuning):1);
+   surface.render({glow:paint.glow??0,spread:paint.glowSpread??TEXT_GLOW_SPREAD.initial,pixelRatio:ratio});
    if(marksDirty)publishMarks();
    if(!visible){
     frameHost.setAttribute(activeAttribute,'');

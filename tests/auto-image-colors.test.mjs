@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createAutoColors,configureAutoColors,setAutoColorsEnabled} from '../src/scene/autoColors.ts';
+import {createAutoColors,configureAutoColors,configureImageV2,setAutoColorsEnabled} from '../src/scene/autoColors.ts';
 import {imageColorCombo,imageTextPalette} from '../src/scene/colorCombo.ts';
 import {colorHue,paletteRGB} from '../src/scene/palette.ts';
 import {createStore} from '../src/core/store.ts';import {readPaint,writePaint,paintPreview} from '../src/core/appearance.ts';import {validateWorld,addStructure} from '../src/core/model.ts';
@@ -190,4 +190,36 @@ test('Pale amount changes fill while keeping the same resolved image-pixel glow 
  const pale=imageTextPalette(source.source,{...settings,paleAmount:.99});
  assert.deepEqual(plain.map(entry=>entry.textGlow),pale.map(entry=>entry.textGlow));
  assert.notDeepEqual(plain.map(entry=>entry.text),pale.map(entry=>entry.text));
+});
+
+test('Images V2 builds its own field and restores each generation’s palette settings',async()=>{
+ const {store,controller,errors}=fixture();
+ store.change(world=>configureAutoColors(world,undefined,true,false,{
+  distribution:'pixels',pixelGlowMode:'mipmap',pixelBrightness:1.9,centerImagePixels:true,
+  pixelContrast:false,pixelVariationMode:'density',absolutePixelSaturation:.1,paleAmount:.8,
+ }));
+ await controller.settle();
+ store.change(world=>configureImageV2(world,undefined,{paleAmount:.6,absolutePixelSaturation:.4},true,'manual'));
+ await controller.settle();
+ const v2=readPaint(store.world,'text');
+ assert.equal(v2.palette.pixelGlowMode,'field');
+ assert.equal(v2.palette.paleAmount,.6);
+ assert.equal(v2.palette.absolutePixelSaturation,.4);
+ assert.equal(v2.palette.pixelBrightness,1);
+ assert.equal(v2.fixedGlow,true);
+ for(const key of ['centerImagePixels','pixelContrast','pixelVariationMode'])assert.equal(v2.palette[key],undefined);
+ validateWorld(JSON.parse(JSON.stringify(store.world)));
+ store.change(world=>configureAutoColors(world,undefined,true));
+ await controller.settle();
+ assert.equal(readPaint(store.world,'text').palette.pixelBrightness,1.9);
+ assert.equal(readPaint(store.world,'text').palette.pixelGlowMode,'mipmap');
+ store.change(world=>configureImageV2(world,undefined,{},true,'image'));
+ await controller.settle();
+ assert.equal(readPaint(store.world,'text').palette.paleAmount,.6);
+ assert.equal(readPaint(store.world,'text').fixedGlow,undefined);
+ store.change(world=>configureImageV2(world,undefined,{},false));
+ await controller.settle();
+ assert.equal(readPaint(store.world,'text').palette,undefined);
+ assert.deepEqual(errors,[]);
+ controller.dispose();
 });

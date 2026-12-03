@@ -56,16 +56,15 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},motifBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
   layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},
-  glowOpacity:{value:new THREE.Vector3()},fillOpacity:{value:1},contrast:{value:1},fullFill:{value:new THREE.Vector2()},
+  glowOpacity:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
   precision highp sampler2D;
   uniform sampler2D mask,halo,edges,baseFill,baseContour,baseGlow,motifFill,motifContour,motifGlow;
   uniform vec4 surface,maskBounds,motifBounds;
-  uniform vec2 backdropSize,padding,fullFill;
+  uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,glowOpacity;
-  uniform float fillOpacity,contrast;
   uniform bool layered,fixedGlow,hasGlow,hasContour;
   in vec2 vUv;
   out vec4 outColor;
@@ -96,19 +95,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
     outColor=vec4(ink.rgb,1.0)*haloAlpha*ink.a;
    }
-   vec4 outline=vec4(fill.rgb,0.0);
-   if(hasContour||cover>0.0)
-    outline=useMotif?texture(motifContour,motif):texture(baseContour,backdrop);
-   bool marked=outline.a>0.0&&contrast>0.0;
-   bool solid=outline.a>.75?fullFill.y>.5:fullFill.x>.5;
-   float inner=fillOpacity;
-   if(marked){
-    inner*=solid?1.0:1.0-contrast;
-    if(solid&&outline.a<.75)fill.rgb=mix(fill.rgb,outline.rgb,contrast);
+   outColor=over(vec4(fill.rgb,1.0)*cover,outColor);
+   if(ring>0.0){
+    vec4 outline=useMotif?texture(motifContour,motif):texture(baseContour,backdrop);
+    if(outline.a>0.0)outColor=over(vec4(outline.rgb,1.0)*ring,outColor);
    }
-   outColor=over(vec4(fill.rgb,1.0)*cover*inner,outColor);
-   float edge=max(1.0-fillOpacity,marked&&!solid?contrast:0.0);
-   outColor=over(vec4(marked?outline.rgb:fill.rgb,1.0)*ring*edge,outColor);
   }
  `});
  return {material,uniforms};

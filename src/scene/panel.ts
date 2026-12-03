@@ -1,5 +1,7 @@
+import {imageV2Controls} from './imageV2Controls.ts';
+import {sceneSlider} from './sceneSlider.ts';
 import {PIXEL_CONTOUR_TUNING,pixelContourParameters,pixelContourValue} from '../properties/imagePixelContour.ts';
-import {beginWallpaperSliderPreview,useDocumentWallpaper} from './documentWallpaper.ts';
+import {useDocumentWallpaper} from './documentWallpaper.ts';
 import {focusPaletteCSS,isImageField,FOCUS_DISTRIBUTIONS} from '../properties/focusPalette.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 import {readPaint,writePaint} from '../core/appearance.ts';
@@ -38,7 +40,7 @@ import { locate, sameOrigin, type Origin, type World } from '../core/model.ts';
 import type { createSceneSession } from './session.ts';
 
 type Host = { motifs?:(origin?:Origin,settings?:PaletteSettings)=>readonly MotifCandidate[];subscribeMotifs?:(listener:()=>void)=>()=>void; previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined; previewText?:(origin:Origin|undefined,patch?:Paint)=>void; account?:()=>void; subscribe:(listener:()=>void)=>()=>void; read: () => World; selected: () => readonly Origin[]; change: (edit: (world: World) => void, group?: string) => void; preview: (world: World) => void; session: ReturnType<typeof createSceneSession>; feedback: (text: string) => void };
-export const SCENE_TABS=[['image','Image'],['waves','Waves'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Prompt']]as const;
+export const SCENE_TABS=[['image','Image'],['imageV2','Images V2'],['waves','Waves'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Prompt']]as const;
 export type SceneTab=typeof SCENE_TABS[number][0];
 export function scenePanel(host: Host,initialTab:SceneTab='image') {
   let live = true, imageVersion=0;let storage:SceneStorage=localSceneStorage,accountImages=false;const materialized=new Map<string,string>(),generationRetry:import('../backend/sceneGenerationControls.ts').GenerationRetry={}; let target: Origin | undefined = host.selected()[0];
@@ -86,7 +88,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       for (const item of clipboard) { const type = item.types.find(type => ['image/png','image/jpeg','image/webp'].includes(type)); if (type) { if(library===storage)await receive(new File([await item.getType(type)], 'Pasted scene', { type }), captured, previous); return; } }
       throw Error('No image found on the clipboard.');
     }).disabled=!library.writable();
-    const autoRow=document.createElement('label'),auto=document.createElement('input');auto.type='checkbox';auto.checked=!!host.read().appearance?.imageColors?.[autoColorKey(target)]?.enabled;autoRow.append(document.createTextNode('Auto image colors'),auto);body.append(autoRow);
+    const autoRow=document.createElement('label'),auto=document.createElement('input');auto.type='checkbox';const rule=host.read().appearance?.imageColors?.[autoColorKey(target)];auto.checked=!!rule?.enabled&&!rule.useImageV2;autoRow.append(document.createTextNode('Auto image colors'),auto);body.append(autoRow);
     const paletteControls:(HTMLSelectElement|HTMLInputElement|HTMLButtonElement)[]=[],numberSync:(()=>void)[]=[];
     const current=()=>host.read().appearance?.imageColors?.[autoColorKey(target)]?.palette??{};
     const textPaint=()=>readPaint(host.read(),target?'nodeText':'text',target);
@@ -133,37 +135,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       previewPalette=host.previewTheme?.(target,delta?manual(delta):undefined)?.palette;
       if(live&&version===imageVersion)renderStrip();
     }
-    function slider(label:string,min:number,max:number|(()=>number),read:()=>number,commit:(n:number)=>void,options:{
-      format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;
-    }={}){
-      const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1}=options;
-      const row=document.createElement('label'),input=document.createElement('input'),value=document.createElement('output');
-      row.className='scene-slider';input.type='range';input.min=String(min);input.step=String(step);
-      input.setAttribute('aria-label',label);row.append(label,input,value);parent.append(row);
-      if(parent===body)paletteControls.push(input);
-      const display=(n:number)=>{value.value=format(n);input.setAttribute('aria-valuetext',value.value);};
-      let active=false,pending=0,lastSent=-Infinity,timer:ReturnType<typeof setTimeout>|undefined,releaseBitmap:(()=>void)|undefined;
-      const sync=()=>{if(!active){const n=read();input.max=String(typeof max==='number'?max:max());input.value=String(n);display(n);}};
-      const finish=()=>{
-        if(!active)return;
-        active=false;clearTimeout(timer);timer=undefined;lastSent=-Infinity;
-        releaseBitmap?.();releaseBitmap=undefined;preview?.();
-      };
-      const cancel=()=>{finish();sync();};
-      function show(){timer=undefined;if(active){lastSent=performance.now();preview?.(pending);}}
-      input.oninput=()=>{
-        pending=input.valueAsNumber;display(pending);
-        if(!preview)return;
-        if(!active){active=true;if(bitmap&&current().distribution==='pixels')releaseBitmap=beginWallpaperSliderPreview();}
-        const delay=110-(performance.now()-lastSent);
-        if(timer===undefined){if(delay<=0)show();else timer=setTimeout(show,delay);}
-      };
-      input.onchange=()=>attempt(()=>{const n=input.valueAsNumber;try{finish();if(n!==read())commit(n);}finally{sync();}});
-      input.onpointercancel=input.onblur=cancel;
-      input.onpointerup=()=>setTimeout(cancel,0);
-      subscriptions.push(finish);numberSync.push(sync);
-      return row;
-    }
+    const slider=sceneSlider(body,subscriptions,attempt,numberSync,input=>paletteControls.push(input),()=>current().distribution==='pixels');
     select('ink','Ink mode',[PALETTE_INKS[1],PALETTE_INKS[0]]);
     const pale=numeric('Pale %',()=>Math.round(palettePaleAmount(current())*100),0,()=>99,n=>({paleAmount:n/100}));
     numberSync.push(()=>{pale.hidden=(current().ink??'color')!=='pale';});
@@ -269,14 +241,14 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     numberSync.push(()=>{textFill.querySelector('input')!.disabled=!auto.checked||allContrastFilled();});
     const inverse=(label:string,key:'inverseDistribution'|'inverseOccupation',row?:HTMLElement)=>{const input=button('Inverse',()=>edit({[key]:!current()[key]}),row);input.className='theme-inverse';input.setAttribute('aria-label',`Inverse ${label}`);paletteControls.push(input);numberSync.push(()=>input.setAttribute('aria-pressed',String(!!current()[key])));};
     inverse('distribution','inverseDistribution',select('distribution','Distribution',FOCUS_DISTRIBUTIONS));
-    selectRow('Image Pixels renderer',PIXEL_GLOW_MODES,
-      ()=>current().pixelGlowMode??'svg',id=>edit({pixelGlowMode:PIXEL_GLOW_MODES.find(([mode])=>mode!=='svg'&&mode===id)?.[0]}));
+    selectRow('Document glow',PIXEL_GLOW_MODES.filter(([mode])=>mode!=='field'),
+      ()=>current().pixelGlowMode==='field'?'svg':current().pixelGlowMode??'svg',id=>edit({pixelGlowMode:PIXEL_GLOW_MODES.find(([mode])=>mode!=='svg'&&mode!=='field'&&mode===id)?.[0]}));
     const occupation=document.createElement('label');occupation.append('% occupation');body.append(occupation);inverse('occupation','inverseOccupation',occupation);
     const direction=select('distributionAxis','Distribution direction',PALETTE_DISTRIBUTION_AXES);
     const progression=select('progression','Progression',PALETTE_PROGRESSIONS);numberSync.push(()=>{direction.hidden=progression.hidden=isImageField(resolved());});
     const debug=button('Show pattern',()=>edit({debugPattern:!current().debugPattern}));paletteControls.push(debug);numberSync.push(()=>{debug.setAttribute('aria-pressed',String(!!current().debugPattern));});
     const strip=document.createElement('div');strip.className='theme-pattern-preview';strip.dataset.uiPaintOwner='geometry';body.append(strip);
-    function renderStrip(){const p=previewPalette??resolved();strip.hidden=!current().debugPattern||!p;const pixels=!strip.hidden&&p?.distribution==='pixels';useDocumentWallpaper(strip,pixels?p:undefined);if(!strip.hidden&&p){strip.style.backgroundImage=pixels?'var(--document-image-frame)':focusPaletteCSS(p,true);strip.style.height=pixels||isImageField(p)?'96px':'18px';}}
+    function renderStrip(){const p=previewPalette??resolved();strip.hidden=!auto.checked||!current().debugPattern||!p;const pixels=!strip.hidden&&p?.distribution==='pixels';useDocumentWallpaper(strip,pixels?p:undefined);if(!strip.hidden&&p){strip.style.backgroundImage=pixels?'var(--document-image-frame)':focusPaletteCSS(p,true);strip.style.height=pixels||isImageField(p)?'96px':'18px';}}
     numberSync.push(renderStrip);
     subscriptions.push(()=>useDocumentWallpaper(strip));
     const motifRow=document.createElement('div');body.append(motifRow);
@@ -338,7 +310,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       if(cropSource&&(motifRow.hidden||crop.hidden||!auto.checked||cropSource!==image||shapePicker&&lasso.hidden))cancelCrop();
     });
     numeric('Scale ×',()=>current().scale??1,PALETTE_SCALE.min,()=>PALETTE_SCALE.max,n=>({scale:n}),PALETTE_SCALE.step);
-    function syncTheme(){auto.checked=!!host.read().appearance?.imageColors?.[autoColorKey(target)]?.enabled;for(const input of paletteControls)input.disabled=!auto.checked;for(const sync of numberSync)sync();swatches.render(host.motifs?.(target)??[],!auto.checked);}
+    function syncTheme(){const rule=host.read().appearance?.imageColors?.[autoColorKey(target)];auto.checked=!!rule?.enabled&&!rule.useImageV2;for(const input of paletteControls)input.disabled=!auto.checked;for(const sync of numberSync)sync();swatches.render(host.motifs?.(target)??[],!auto.checked);}
     button('Restore auto colors',()=>{host.change(world=>configureAutoColors(world,target,true,true,{motifOverrides:undefined}));syncTheme();});
     if(host.subscribeMotifs)subscriptions.push(host.subscribeMotifs(syncTheme));
     syncTheme();let lastTheme='';subscriptions.push(host.subscribe(()=>{const world=host.read(),key=autoColorKey(target),paint=textPaint(),next=JSON.stringify([world.appearance?.imageColors?.[key],paint.palette,paint.color,paint.glowColor,paint.glow,paint.glowSpread,autoColorImage(world,key)]);if(next!==lastTheme){lastTheme=next;syncTheme();}}));
@@ -423,7 +395,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const statusUpdate = () => { output.textContent = sceneAudioSnapshot().status; };
     const unsubscribe = subscribeSceneAudio(() => { if (!output.isConnected) unsubscribe(); else statusUpdate(); }); subscriptions.push(unsubscribe); statusUpdate();
   }
-  const show=(tab:SceneTab)=>{view.root.dispatchEvent(new CustomEvent(VIEW_ROUTE,{detail:[tab]}));if(tab==='image')attempt(images);else if(tab==='audio')audio();else controls(tab);};
+  const show=(tab:SceneTab)=>{view.root.dispatchEvent(new CustomEvent(VIEW_ROUTE,{detail:[tab]}));if(tab==='image')attempt(images);else if(tab==='imageV2'){clear();imageV2Controls(host,body,target,subscriptions,attempt);}else if(tab==='audio')audio();else controls(tab);};
   for(const [tab,label]of SCENE_TABS)button(label,()=>show(tab),navigation);
   show(initialTab);return {...view,themeTarget:()=>target};
 }

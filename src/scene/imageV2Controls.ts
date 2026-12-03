@@ -1,0 +1,109 @@
+import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
+import {autoColorKey,configureImageV2} from './autoColors.ts';
+import {motifMembershipDelta} from './themeControls.ts';
+import type {MotifCandidate} from './colorCombo.ts';
+import {motifSwatches} from './motifSwatches.ts';
+import {sceneSlider} from './sceneSlider.ts';
+import {useDocumentWallpaper} from './documentWallpaper.ts';
+import {readPaint,writePaint} from '../core/appearance.ts';
+import type {Origin,World} from '../core/model.ts';
+import {color,glowColor,glowSpread,type Paint} from '../properties/visual.ts';
+import {palettePaleAmount,PALETTE_SCALE,type PaletteSettings} from '../properties/textPalette.ts';
+import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
+import {bindColorSession} from '../ui/colorSession.ts';
+import {bindOperationValueControl} from '../ui/operationValueControl.ts';
+import {field} from '../ui/fields.ts';
+
+type ImageV2Host={
+ read:()=>World;
+ change:(edit:(world:World)=>void)=>void;
+ subscribe:(listener:()=>void)=>()=>void;
+ motifs?:(origin?:Origin,settings?:PaletteSettings)=>readonly MotifCandidate[];
+ subscribeMotifs?:(listener:()=>void)=>()=>void;
+ previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined;
+ previewText?:(origin:Origin|undefined,patch?:Paint)=>void;
+ feedback:(text:string)=>void;
+};
+
+export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|undefined,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void){
+  const origin=target,key=autoColorKey(origin),textTarget=origin?'nodeText':'text',origins=origin?[origin]:[];
+  const rule=()=>host.read().appearance?.imageColors?.[key];
+  const current=()=>rule()?.imageV2??{};
+  const paint=()=>readPaint(host.read(),textTarget,origin);
+  const update=(delta:ImageV2Settings={},enabled?:boolean,mode?:'image'|'manual')=>
+    host.change(world=>configureImageV2(world,origin,delta,enabled,mode));
+  const syncs:(()=>void)[]=[];
+  const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
+  function writeText(patch:Paint){
+    host.change(world=>{
+      if(!world.appearance?.imageColors?.[key]?.useImageV2)configureImageV2(world,origin);
+      writePaint(world,textTarget,origins,patch);
+    });
+  }
+  for(const [key,definition] of [['color',{...color,label:'Text color'}],['glowColor',glowColor]] as const){
+    const read=()=>paint()[key]!;
+    const {row,input}=field(definition,read());body.append(row);
+    if(!(input instanceof HTMLInputElement))continue;
+    const session=bindColorSession(input,{
+      read,preview:value=>host.previewText?.(origin,{[key]:value}),cancel:()=>host.previewText?.(origin),
+      commit:value=>attempt(()=>{try{writeText({[key]:value});}finally{host.previewText?.(origin);}}),
+    });
+    subscriptions.push(()=>session.cancel());
+    syncs.push(()=>{if(!session.editing)input.value=read();});
+  }
+  const glowRow=document.createElement('label'),mode=document.createElement('select');
+  glowRow.append('Glow mode',mode);mode.setAttribute('aria-label','Glow mode');body.append(glowRow);
+  mode.add(new Option('Image color','image'));mode.add(new Option('Manual color','manual'));
+  mode.onchange=()=>attempt(()=>update({},undefined,mode.value==='manual'?'manual':'image'));
+  syncs.push(()=>{mode.value=rule()?.useImageV2&&rule()?.manual.includes('textGlow')?'manual':'image';});
+  slider('Glow intensity %',0,100,()=>Math.round((paint().glow??0)*100/TEXT_GLOW_MAX),
+    n=>writeText({glow:n*TEXT_GLOW_MAX/100}),{preview:n=>host.previewText?.(origin,n===undefined?undefined:{glow:n*TEXT_GLOW_MAX/100})});
+  slider(glowSpread.label,TEXT_GLOW_SPREAD.min,TEXT_GLOW_SPREAD.max,
+    ()=>paint().glowSpread??TEXT_GLOW_SPREAD.initial,n=>writeText({glowSpread:n}),{
+      step:TEXT_GLOW_SPREAD.step,preview:n=>host.previewText?.(origin,n===undefined?undefined:{glowSpread:n}),
+    });
+  let previewPalette:Paint['palette'];
+  const strip=document.createElement('div');strip.className='theme-pattern-preview';body.append(strip);
+  function renderStrip(){
+    const palette=previewPalette??(rule()?.useImageV2?paint().palette:undefined);
+    const visible=!!current().debugPattern&&palette?.pixelGlowMode==='field';
+    strip.hidden=!visible;
+    useDocumentWallpaper(strip,visible&&palette?{...palette,debugPattern:true}:undefined);
+    strip.style.backgroundImage='var(--document-image-frame)';
+    strip.style.height='96px';
+  }
+  function preview(delta?:ImageV2Settings){
+    previewPalette=host.previewTheme?.(origin,delta&&imageV2Palette({...current(),...delta}))?.palette;
+    renderStrip();
+  }
+  slider('Pale %',0,99,()=>Math.round(palettePaleAmount(current())*100),n=>update({paleAmount:n/100}),{
+    preview:n=>preview(n===undefined?undefined:{paleAmount:n/100}),bitmap:true,
+  });
+  slider('Saturation %',0,100,()=>Math.round((current().absolutePixelSaturation??1)*100),n=>update({absolutePixelSaturation:n/100}),{
+    preview:n=>preview(n===undefined?undefined:{absolutePixelSaturation:n/100}),bitmap:true,
+  });
+  const scaleRow=document.createElement('label'),scale=document.createElement('input');
+  scale.type='button';scale.setAttribute('aria-label','Scale ×');scaleRow.append('Scale ×',scale);body.append(scaleRow);
+  subscriptions.push(bindOperationValueControl(scale,{label:'Scale ×',...PALETTE_SCALE,integer:false,
+    read:()=>current().scale??1,preview:n=>preview(n===undefined?undefined:{scale:n}),commit:n=>update({scale:n}),
+    feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
+  syncs.push(()=>{scale.value=String(current().scale??1);});
+  function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void){
+    const row=document.createElement('label'),input=document.createElement('input');
+    input.type='checkbox';row.append(label,input);body.append(row);
+    input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();});
+  }
+  checkbox('Show pattern',()=>!!current().debugPattern,on=>update({debugPattern:on}));
+  checkbox('Auto image colors',()=>!!rule()?.useImageV2&&!!rule()?.enabled&&!rule()?.manual.includes('text'),on=>update({},on));
+  checkbox('Inverse occupation',()=>!!current().inverseOccupation,on=>update({inverseOccupation:on}));
+  const candidates=()=>host.motifs?.(origin,imageV2Palette(current()))??[];
+  const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
+    const delta=motifMembershipDelta(candidate.id,enabled,candidates());
+    if(delta)update({motifOverrides:{...current().motifOverrides,...delta}});
+  }));
+  body.append(swatches.root);
+  const sync=()=>{for(const update of syncs)update();swatches.render(candidates());renderStrip();};
+  subscriptions.push(()=>useDocumentWallpaper(strip),host.subscribe(sync));
+  if(host.subscribeMotifs)subscriptions.push(host.subscribeMotifs(sync));
+  sync();
+}

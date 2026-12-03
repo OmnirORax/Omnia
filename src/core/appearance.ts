@@ -80,6 +80,7 @@ export function paintPreview(world:World,target:VisualTarget,origins:readonly Or
 }
 export function worldTextPaint(world:World):ResolvedPaint{
  const paint=resolvedTextPaint(world.appearance?.text),rule=world.appearance?.imageColors?.default;
+ if(rule?.useImageV2&&(!rule.enabled||paint.palette?.pixelGlowMode!=='field'))delete paint.palette;
  return rule?.enabled&&rule.manual.includes('textGlow')?{...paint,fixedGlow:true}:paint;
 }
 function resolvedNodeTextPaint(world:World,actual?:Structure,lookup:(origin:Origin)=>Structure|undefined=origin=>locate(world,origin)){
@@ -93,6 +94,7 @@ function resolvedNodeTextPaint(world:World,actual?:Structure,lookup:(origin:Orig
   if(!blocked)for(const [field,channel]of [['color','text'],['glowColor','textGlow']] as const)if(!manual.has(channel)){const value=world.appearance?.text?.[field];if(value!==undefined)paint[field]=value;}
  }
  if(!rules?.default?.enabled&&local?.palette===undefined&&(local?.color!==undefined||local?.glowColor!==undefined))paint.palette=undefined;
+ if(rule?.useImageV2)paint.palette=rule.enabled&&local?.palette?.pixelGlowMode==='field'?local.palette:undefined;
  return fixedGlow?{...resolvedTextPaint(paint),fixedGlow}:resolvedTextPaint(paint);
 }
 export function nodeTextPaint(world:World,actual:Structure,lookup?:(origin:Origin)=>Structure|undefined){return resolvedNodeTextPaint(world,actual,lookup);}
