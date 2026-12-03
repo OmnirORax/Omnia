@@ -1,3 +1,4 @@
+import {paintForm} from '../ui/visualControls.ts';
 import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
 import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
@@ -62,6 +63,8 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     subscriptions.push(()=>session.cancel());
     syncs.push(()=>{if(!session.editing)input.value=read();});
   }
+  const typography=paintForm(textTarget,origins,host.read,host.change,host.feedback,patch=>host.previewText?.(origin,patch),undefined,['font','fontSize','embolden']);
+  body.append(typography.root);subscriptions.push(()=>typography.dispose());
   const glowRow=document.createElement('label'),technique=document.createElement('select');
   technique.setAttribute('aria-label','Glow mode');glowRow.append('Glow mode',technique);body.append(glowRow);
   for(const [id,title] of FIELD_GLOW_TECHNIQUES)technique.add(new Option(title,id));

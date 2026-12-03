@@ -8,10 +8,10 @@ import { visualProperties, glowSpread, FONT_SIZE, type Paint,type PaintField } f
 import { field } from './fields.ts';
 import { liveForm } from './liveForm.ts';
 
-export function paintForm(target: VisualTarget, origins: readonly Origin[], read:()=>World, change:(edit:(world:World)=>void,group?:string)=>void, feedback:(message:string)=>void,preview?:(patch?:Paint)=>void,loadDial=()=>import('./operationMathDial.tsx')) {
+export function paintForm(target: VisualTarget, origins: readonly Origin[], read:()=>World, change:(edit:(world:World)=>void,group?:string)=>void, feedback:(message:string)=>void,preview?:(patch?:Paint)=>void,loadDial=()=>import('./operationMathDial.tsx'),fields?:readonly PaintField[]) {
   let disposed=false;
   const form=document.createElement('form'),initial=readPaint(read(),target,origins[0]);
-  const inputs=visualProperties(target==='nodeText'||target==='text',initial).filter(definition=>definition!==glowSpread).map(definition=>{
+  const inputs=visualProperties(target==='nodeText'||target==='text',initial).filter(definition=>definition!==glowSpread&&(!fields||fields.includes(definition.key as PaintField))).map(definition=>{
     const key=definition.key as PaintField,entry=field(definition,initial[key]!);form.append(entry.row);return {key,entry,previous:entry.value()};
   });
   const sizeInput=inputs.find(input=>input.key==='fontSize');
@@ -34,7 +34,7 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
       for(const input of inputs){input.entry.input.value=String(paint[input.key]);input.previous=input.entry.value();}
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
   };
-  if(target==='text'||target==='nodeText'){
+  if((target==='text'||target==='nodeText')&&inputs.some(input=>input.key==='font')){
     const button=document.createElement('button');button.type='button';button.textContent='Import font';
     button.onclick=()=>{const input=document.createElement('input');input.type='file';input.accept='.woff,.woff2,.ttf,.otf';input.onchange=async()=>{
       if(!input.files?.[0])return;
@@ -44,6 +44,6 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
     };input.click();};form.append(button);
   }
   const stopFields=watchFields(form,inputs.map(input=>({input:input.entry.input,read:()=>{const paint=readPaint(read(),target,origins[0]);if(input.key==='font'&&isImportedFont(String(paint.font))){let option=Array.from((input.entry.input as HTMLSelectElement).options).find(option=>option.value===paint.font);if(!option){option=document.createElement('option');option.value=paint.font!;input.entry.input.append(option);}option.textContent=paint.fontName??'Imported font';}return paint[input.key];},onSync:()=>{input.previous=input.entry.value();}})));
-  form.append(reset);
+  if(!fields)form.append(reset);
   return {root:form,dispose(){if(disposed)return;disposed=true;stopValue?.();stopLive();stopFields();}};
 }
