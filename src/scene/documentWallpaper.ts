@@ -121,9 +121,10 @@ function syncDocumentFrame(host:HTMLElement,consumer?:WallpaperConsumer,updateBi
  if(incompleteLayer)setDocumentFrame(host,base,false,undefined);
  else setDocumentFrame(host,motif,ink.centered,base);
 }
-export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette,present?:()=>void){
- const gpuOnly=!!palette&&!palette.debugPattern;
- const previous=consumers.get(host),next=palette&&acquireTextWallpaper(palette);
+export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette,present?:()=>void,source:'document'|'spatial-fill'='document'){
+ const spatial=source==='spatial-fill';
+ const gpuOnly=!!palette&&!palette.debugPattern&&!spatial;
+ const previous=consumers.get(host),next=palette&&acquireTextWallpaper(palette,spatial);
  if(!!previous?.gpuOnly===gpuOnly&&previous?.ink.key===next?.key&&previous?.ink.baseKey===next?.baseKey){
   next?.release();
   if(previous){previous.present=present;if(present)syncDocumentFrame(host,previous,false);}
@@ -523,16 +524,17 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
     const w=preview&&frame.target?frame.target.width:Math.max(1,Math.floor(width*scale));
     const h=preview&&frame.target?frame.target.height:Math.max(1,Math.floor(height*scale));
     const rebuild=painter.render(frame,w,h,sourceImage,sourceRevision,aspect,bounds,textCarrier);
-    const hosts=frame.field?[]:[...consumers].filter(([, {ink,gpuOnly}])=>!gpuOnly&&(ink.key===frame.key||ink.baseKey===frame.key));
+    const hosts=[...consumers].filter(([, {ink,gpuOnly}])=>!gpuOnly&&(ink.key===frame.key||ink.baseKey===frame.key));
     if(hosts.length&&(rebuild||!frame.url)){
-     const target=frame.target!;
+     const target=frame.fieldTarget??frame.target!;
+     const stillCurrent=()=>current(frame)&&(frame.fieldTarget??frame.target)===target;
      const bytes=new Uint8Array(w*h*4);
      await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes);
-     if(!current(frame)||frame.target!==target)return;
+     if(!stillCurrent())return;
      for(let at=0;at<bytes.length;at+=4){const r=bytes[at];bytes[at]=bytes[at+2];bytes[at+2]=r;}
      nextUrl=URL.createObjectURL(wallpaperBitmap(w,h,bytes,frame.layered));
      const image=new Image();image.src=nextUrl;await image.decode();
-     if(!current(frame)||frame.target!==target)return;
+     if(!stillCurrent())return;
      document.documentElement.style.setProperty('--scene-text-frame-size',`${width}px ${height}px`);
      const previous=frame.url;frame.url=nextUrl;nextUrl=undefined;
      for(const [host] of hosts){const consumer=consumers.get(host);if(consumer)syncDocumentFrame(host,consumer);}

@@ -47,7 +47,7 @@ import type {libraryPanel} from './omnic/library.ts';
 import {createDraftSync,type Marker} from './cloud/sync.ts';
 import {createDraftClient} from './cloud/client.ts';
 import {panel} from './ui/panel.ts';
-import {readPaint,writePaint,resolveNodeSettings,type VisualTarget} from './core/appearance.ts';
+import {readPaint,writePaint,resolveNodeSettings,worldTextPaint,type VisualTarget} from './core/appearance.ts';
 import {visualProperties,type Paint,type PaintField} from './properties/visual.ts';
 import vfxFunction from './scene/vfx.function.ts';
 import {definitions as audioDefinitions} from './scene/audioControls.ts';
@@ -513,8 +513,9 @@ const searchSettings=defineMenu('search',()=>{
 let nodeSearchView:(ReturnType<typeof panel>&{setScope:(scope:NodeSearchScope)=>void;searchDocuments:()=>void;openFirst:()=>void})|undefined;
 const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeSearchScope='names')=>{
  let timer:ReturnType<typeof setTimeout>|undefined,revision=0;
+ let spatialTitle:ReturnType<typeof import('./ui/spatialTitleExperiment.ts')['spatialTitleExperiment']>;
  const window=panel('Find nodes',()=>{
-  clearTimeout(timer);revision++;stop();search.value='';nodeSearchScope='names';nodeSearchView=undefined;refresh();
+  clearTimeout(timer);revision++;stop();spatialTitle?.stop();search.value='';nodeSearchScope='names';nodeSearchView=undefined;refresh();
  });
  const fields=document.createElement('div'),scope=document.createElement('select'),results=document.createElement('div'),status=document.createElement('output');
  fields.className='node-search-fields';scope.setAttribute('aria-label','Search scope');
@@ -547,7 +548,12 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
   search.placeholder=`${label}…`;search.setAttribute('aria-label',label);
   refresh();searchDocuments();
  }
- const stop=store.subscribe(()=>{if(nodeSearchScope==='documents'&&search.value.trim())searchDocuments();});
+ const stop=store.subscribe(()=>{spatialTitle?.update();if(nodeSearchScope==='documents'&&search.value.trim())searchDocuments();});
+ if(new URLSearchParams(location.search).has('spatial-title')){
+  void import('./ui/spatialTitleExperiment.ts').then(({spatialTitleExperiment})=>{
+   if(window.root.isConnected)spatialTitle=spatialTitleExperiment(window.root,()=>worldTextPaint(store.world));
+  });
+ }
  scope.onchange=()=>{setScope(scope.value==='documents'?'documents':'names');search.focus();};
  nodeSearchView={...window,setScope,searchDocuments,openFirst:()=>results.querySelector('button')?.click()};
  setScope(initialScope);
