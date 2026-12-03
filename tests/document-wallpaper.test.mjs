@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {beginWallpaperSliderPreview,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from '../src/scene/documentWallpaper.ts';
+import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from '../src/scene/documentWallpaper.ts';
 import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
 import {createDocumentColorComposite,createDocumentContour} from '../src/text/documentColorComposite.ts';
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
@@ -34,6 +34,63 @@ test('GPU color field contours keep a faint stroke interior within the original 
   assert.equal(alpha(1,1,1),.3,'partial interior ink is consistent across the stroke');
   assert.ok(alpha(1,1,0,.8)<alpha(1,1,0,1),'contour width still controls edge coverage');
  }finally{composite.material.dispose();contour.dispose();mask.dispose();}
+});
+
+test('document glow bakes only when the emission field or spread changes',t=>{
+ const previousDocument=globalThis.document;
+ globalThis.document={documentElement:{style:{setProperty(){},removeProperty(){}}}};
+ t.after(()=>{globalThis.document=previousDocument;});
+ const host={toggleAttribute(){},style:{setProperty(){},removeProperty(){}}};
+ const palette={mode:'text',distribution:'pixels',ink:'color',saturation:1,colors:['#12347b'],centerImagePixels:true};
+ let target=null,glowPasses=0;
+ const renderer={
+  capabilities:{maxTextureSize:4096},
+  getRenderTarget:()=>target,
+  setRenderTarget:next=>{target=next;},
+  render(mesh){if(mesh.material.uniforms.colorField?.value)glowPasses++;},
+ };
+ const {uniforms}=createWallpaperSampling();
+ uniforms.image.value=new T.Texture();
+ const wallpaper=createDocumentWallpaper(renderer,uniforms);
+ const fields=createDocumentColorFields(renderer,host,()=>{});
+ const center={};
+ try{
+  wallpaper.resize(800,600);
+  useDocumentWallpaper(host,palette,undefined,true);
+  visibleTextCenter.updateDocument(center,{left:.1,top:.1,right:.7,bottom:.7});
+  const off=fields.update(0);
+  assert.equal(off.baseGlow,null);
+  assert.equal(glowPasses,0);
+  const on=fields.update(20);
+  assert.equal(glowPasses,4);
+  assert.deepEqual(on.base,off.base);
+  assert.deepEqual(on.motif,off.motif);
+  assert.notEqual(on.baseGlow,on.base[2]);
+  assert.notEqual(on.motifGlow,on.baseGlow);
+  assert.equal(on.baseGlow.magFilter,T.LinearFilter);
+  assert.equal(on.base[0].magFilter,T.NearestFilter);
+  assert.equal(on.base[1].magFilter,T.NearestFilter);
+
+  visibleTextCenter.updateDocument(center,{left:.2,top:.2,right:.8,bottom:.8});
+  const moved=fields.update(20);
+  assert.equal(moved.motifGlow,on.motifGlow);
+  assert.equal(glowPasses,4);
+  useDocumentWallpaper(host,{...palette,pixelContrastStrength:.5},undefined,true);
+  fields.update(20);
+  assert.equal(glowPasses,4,'a contrast-only edit changes fill and contour');
+  fields.update(0);
+  fields.update(20);
+  assert.equal(glowPasses,4,'re-enabling the same spread reuses cached emission');
+  fields.update(8);
+  assert.equal(glowPasses,8);
+  wallpaper.refresh();
+  fields.update(8);
+  assert.equal(glowPasses,12);
+  assert.equal(target,null);
+ }finally{
+  visibleTextCenter.updateDocument(center);
+  fields.dispose();useDocumentWallpaper(host);wallpaper.dispose();
+ }
 });
 
 test('documents and world labels share one static capture; only authored changes rebuild it',{timeout:5000},async()=>{

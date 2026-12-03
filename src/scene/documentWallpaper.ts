@@ -1,4 +1,5 @@
 import {colorFieldTextures,createImagePixelColorField} from './imagePixelColorField.ts';
+import {createGaussianTextGlow} from './gaussianTextGlow.ts';
 import {createImagePixelOutline} from './imagePixelOutline.ts';
 import {createImagePixelVariation} from './imagePixelVariation.ts';
 import {paletteInk,imagePixelDensitySuppression,PIXEL_DENSITY_RADIUS_DEFAULT,weightedPaletteRGB,type TextPalette} from '../properties/textPalette.ts';
@@ -13,7 +14,7 @@ import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createIdleTextWork} from '../text/idleTextWork.ts';
 
-type Frame={field:boolean;fieldKey?:string;outlineAspect?:number;fieldTarget?:THREE.WebGLRenderTarget;key:string;sourceKey:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;contrast:number;correctionSmoothness:number;densitySuppression:number;densityRadius:readonly [number,number];densityFlatInk?:readonly [number,number,number];whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
+type Frame={field:boolean;fieldKey?:string;emissionRevision?:number;outlineAspect?:number;fieldTarget?:THREE.WebGLRenderTarget;key:string;sourceKey:string;scale:number;inverse:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;contourV2:boolean;coloredContour:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;contrast:number;correctionSmoothness:number;densitySuppression:number;densityRadius:readonly [number,number];densityFlatInk?:readonly [number,number,number];whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;immediateUses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string};
 type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void;gpuOnly:boolean};
 const frames=new Map<string,Frame>(),fieldFrames=new Map<string,Frame>(),consumers=new Map<HTMLElement,WallpaperConsumer>();
 const listeners=new Set<()=>void>();
@@ -431,6 +432,7 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
     else field.bounds.value.set(0,0,1,1);
     colorField.render(renderer,frame.fieldTarget);
     frame.fieldKey=frame.key;
+    if(rebuild)frame.emissionRevision=(frame.emissionRevision??0)+1;
   }
   frame.bounds=bounds;
   return rebuild||rebuildField;
@@ -452,20 +454,43 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
  let source:ColorFieldSource|undefined,painter:ReturnType<typeof createWallpaperFramePainter>|undefined;
  let previousWidth=0,previousHeight=0,previousLayered=false;
  const cached=new Map<'base'|'motif',Frame>();
+ let gaussian:ReturnType<typeof createGaussianTextGlow>|undefined;
+ type GlowField={target:THREE.WebGLRenderTarget;spread?:number;revision?:number;motifRevision?:number;width?:number;height?:number};
+ let baseGlow:GlowField|undefined,motifGlow:GlowField|undefined;
+ function glowField(cachedGlow:GlowField|undefined,frame:Frame,spread:number,width:number,height:number,repeat:boolean,motif?:Frame){
+  const glow=cachedGlow??{target:new THREE.WebGLRenderTarget(1,1,{depthBuffer:false,
+   wrapS:repeat?THREE.RepeatWrapping:THREE.ClampToEdgeWrapping,wrapT:repeat?THREE.RepeatWrapping:THREE.ClampToEdgeWrapping})};
+  if(glow.spread!==spread||glow.revision!==frame.emissionRevision||glow.motifRevision!==motif?.emissionRevision||
+     glow.width!==width||glow.height!==height){
+   gaussian??=createGaussianTextGlow(renderer);
+   const motifTextures=motif?.fieldTarget?.textures;
+   gaussian.bakeColor(frame.fieldTarget!,glow.target,spread,width,height,repeat,
+    motifTextures?{ink:motifTextures[2],coverage:motifTextures[0]}:undefined);
+   glow.spread=spread;glow.revision=frame.emissionRevision;glow.motifRevision=motif?.emissionRevision;
+   glow.width=width;glow.height=height;
+  }
+  return glow;
+ }
+ function releaseGlow(){
+  baseGlow?.target.dispose();motifGlow?.target.dispose();
+  baseGlow=motifGlow=undefined;
+  gaussian?.dispose();gaussian=undefined;
+ }
  const release=(frame:Frame)=>{frame.target?.dispose();frame.fieldTarget?.dispose();};
  colorFieldListeners.add(changed);
  return {
-  update(){
+  update(glowSpread:number){
    const current=colorFieldSource,consumer=consumers.get(host);
    if(!consumer?.gpuOnly||!current?.uniforms.image.value)return;
    if(source!==current){
     for(const frame of cached.values())release(frame);
-    cached.clear();painter?.dispose();
+    cached.clear();painter?.dispose();releaseGlow();
     painter=createWallpaperFramePainter(renderer,current.uniforms);source=current;
    }
-   const {key,baseKey}=consumer.ink;
+   const {key,baseKey,centered}=consumer.ink;
    const oldMotif=cached.get('motif');
    if(!baseKey&&oldMotif){release(oldMotif);cached.delete('motif');}
+   if((!baseKey||!centered)&&motifGlow){motifGlow.target.dispose();motifGlow=undefined;}
    const bounds=visibleTextCenter.bounds,{width,height,revision,image,uniforms}=current;
    const aspect=Number(Math.max(.0001,(bounds.right-bounds.left)*width/
     (Math.max(1,(bounds.bottom-bounds.top)*height)*uniforms.imageAspect.value)).toPrecision(4));
@@ -479,7 +504,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
     let frame=cached.get(layer);
     if(frame?.key!==id){
      const previous=frame;
-     frame={...description,target:previous?.target,fieldTarget:previous?.fieldTarget};
+     frame={...description,target:previous?.target,fieldTarget:previous?.fieldTarget,emissionRevision:previous?.emissionRevision};
      if(previous&&previous.sourceKey===frame.sourceKey&&previous.densitySuppression===frame.densitySuppression&&
         previous.densityRadius[0]===frame.densityRadius[0]&&previous.densityRadius[1]===frame.densityRadius[1]&&
         String(previous.densityFlatInk)===String(frame.densityFlatInk)){
@@ -492,17 +517,25 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
     const h=preview&&sameSize&&frame.target?frame.target.height:Math.max(1,Math.floor(height*scale));
     rebuilt=painter!.render(frame,w,h,
      width,height,image,revision,frame.fit?aspect:0,bounds,frame.copies?.carrier?visibleTextCenter.carrierMask:undefined)||rebuilt;
-    return frame.fieldTarget!.textures;
+    return frame;
    };
    const motif=baseKey?render(key,'motif'):undefined;
    const base=render(baseKey??key,'base');
+   if(glowSpread>0){
+    // Crops in the same coordinate space can bleed across their selection edge.
+    // Centered motifs move in their own space, so their emission is cached there.
+    baseGlow=glowField(baseGlow,base,glowSpread,width,height,true,centered?undefined:motif);
+    if(centered&&motif)motifGlow=glowField(motifGlow,motif,glowSpread,width,height,false);
+   }
    previousWidth=width;previousHeight=height;previousLayered=!!baseKey;
-   return {base,motif,width,height,bounds:consumer.ink.centered?bounds:undefined,rebuilt};
+   return {base:base.fieldTarget!.textures,motif:motif?.fieldTarget!.textures,
+    baseGlow:baseGlow?.target.texture??null,motifGlow:(motifGlow??baseGlow)?.target.texture??null,
+    width,height,bounds:centered?bounds:undefined,rebuilt};
   },
   dispose(){
    colorFieldListeners.delete(changed);
    for(const frame of cached.values())release(frame);
-   cached.clear();painter?.dispose();
+   cached.clear();painter?.dispose();releaseGlow();
   },
  };
 }

@@ -361,7 +361,8 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
    surface??=createSurface(mode,layer,fail);
    const {renderer,canvas,mask,uniforms,composite}=surface;
    if(field)fields??=createDocumentColorFields(renderer,frameHost,requestPosition);
-   const colorFields=fields?.update();
+   const spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
+   const colorFields=fields?.update(!(paint.fixedGlow&&paint.glowColor)&&(paint.glow??0)>0?spread:0);
    if(field&&!colorFields){suspend();return;}
    const [frameWidth,frameHeight]=colorFields?[colorFields.width,colorFields.height]:document.documentElement.style
     .getPropertyValue('--scene-text-frame-size').split(' ').map(value=>parseFloat(value));
@@ -416,13 +417,15 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
     }
    }
    if(composite&&colorFields){
-    const {base,motif}=colorFields;
-    [composite.baseFill.value,composite.baseContour.value,composite.baseGlow.value]=base;
-    [composite.motifFill.value,composite.motifContour.value,composite.motifGlow.value]=motif??base;
+    const {base,motif,baseGlow,motifGlow}=colorFields;
+    [composite.baseFill.value,composite.baseContour.value]=base;
+    [composite.motifFill.value,composite.motifContour.value]=motif??base;
+    composite.baseGlow.value=baseGlow;
+    composite.motifGlow.value=motifGlow;
     composite.layered.value=!!motif;
     if(paintChanged){
      composite.hasContour.value=!!palette.pixelContourV2;
-     const layers=textGlowLayers(paint.glow??0,paint.glowSpread??TEXT_GLOW_SPREAD.initial);
+     const layers=textGlowLayers(paint.glow??0,spread);
      composite.hasGlow.value=layers.length>0;
      if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
     }
@@ -441,7 +444,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
      uniforms.flatColor.value.set(...(strength===1?flat:flat.map(n=>split+(1-split)*n)) as [number,number,number]);
     }
    }
-   surface.render({glow:paint.glow??0,spread:paint.glowSpread??TEXT_GLOW_SPREAD.initial,pixelRatio:ratio},
+   surface.render({glow:paint.glow??0,spread,pixelRatio:ratio},
     paint.fieldGlowTechnique,field?pixelContourValue('width',palette.pixelContourTuning):1);
    if(marksDirty)publishMarks();
    if(!visible){

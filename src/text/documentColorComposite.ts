@@ -107,7 +107,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec4 outline=hasContour?(useMotif?texture(motifContour,motif):texture(baseContour,backdrop)):vec4(0.0);
    if(haloAlpha>0.0){
     vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
-    outColor=vec4(ink.rgb,1.0)*haloAlpha*ink.a*imagePixelFieldHalo(outline,cover);
+    outColor=ink*haloAlpha*imagePixelFieldHalo(outline,cover);
    }
    outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,cover),outColor);
    if(outlineCoverage>0.0&&imagePixelFieldHasContour(outline))outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);
