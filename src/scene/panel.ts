@@ -1,3 +1,4 @@
+import {motifControls} from './motifControls.ts';
 import {imageV2Controls} from './imageV2Controls.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {PIXEL_CONTOUR_TUNING,pixelContourParameters,pixelContourValue} from '../properties/imagePixelContour.ts';
@@ -12,8 +13,6 @@ import {palettePaleAmount,paletteFillOpacity,imagePixelContrastFills,PALETTE_INK
 import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import type {Paint} from '../properties/visual.ts';
 import {configureAutoColors,setAutoColorsEnabled,autoColorKey,autoColorImage} from './autoColors.ts';
-import {openMotifCropPicker,type MotifPickerMode} from './motifCropPicker.ts';
-import {MOTIF_COPY_MODES,MOTIF_EXTENTS,MOTIF_GROUPINGS,MOTIF_TUNING,type MotifTuning} from '../properties/pixelMotifs.ts';
 import {imageTrash} from './imageTrash.ts';
 import {localSceneStorage,type SceneStorage,type SceneImage} from './storage.ts';
 import {watchFields} from '../ui/formState.ts';
@@ -32,7 +31,7 @@ import { defaultScene, type SceneSettings } from './state.ts';
 import { NORMALIZATION_FIELDS, normalizationProperty, editNormalization } from './normalization.ts';
 import { WAVE_CONTROLS, WAVE_PRESETS, serializeSceneVfx } from './vfx.ts';
 import { readWavePresets, appendWavePreset } from './wavePresets.ts';
-import { importLocalScene, downloadScene, localSceneBlob, saveCopiedPrompt, type ScenePromptSnapshot } from './library.ts';
+import { importLocalScene, downloadScene, saveCopiedPrompt, type ScenePromptSnapshot } from './library.ts';
 import { sceneAudioSnapshot, subscribeSceneAudio, toggleSceneSystemAudio, forgetSceneSystemAudio } from './audio.ts';
 import { readSystemAudioPreference } from './systemAudioPreference.ts';
 import { resolveScenePrompt } from './contracts.ts';
@@ -251,63 +250,9 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     function renderStrip(){const p=previewPalette??resolved();strip.hidden=!auto.checked||!current().debugPattern||!p;const pixels=!strip.hidden&&p?.distribution==='pixels';useDocumentWallpaper(strip,pixels?p:undefined);if(!strip.hidden&&p){strip.style.backgroundImage=pixels?'var(--document-image-frame)':focusPaletteCSS(p,true);strip.style.height=pixels||isImageField(p)?'96px':'18px';}}
     numberSync.push(renderStrip);
     subscriptions.push(()=>useDocumentWallpaper(strip));
-    const motifRow=document.createElement('div');body.append(motifRow);
-    const repeat=button('Repeat motifs',()=>edit({repeatMotifs:!current().repeatMotifs,centerImagePixels:undefined,motifFit:undefined}),motifRow);
-    const centered=button('Center on text',()=>edit({centerImagePixels:!current().centerImagePixels||!!current().motifFit,repeatMotifs:undefined,motifFit:undefined}),motifRow);
-    const fitted=button('Fit motifs',()=>{
-      const active=!!(current().centerImagePixels&&current().motifFit);
-      edit({centerImagePixels:!active,repeatMotifs:undefined,motifFit:active?undefined:true});
-    },motifRow);
-    repeat.className=centered.className=fitted.className='theme-inverse';
-    const cropping=()=>!!(current().repeatMotifs||current().centerImagePixels);
-    let cropRevision=0,closeCrop:(()=>void)|undefined,cropSource:string|undefined;
-    let shapePicker=false;
-    const cancelCrop=()=>{cropRevision++;closeCrop?.();closeCrop=undefined;cropSource=undefined;shapePicker=false;};
-    subscriptions.push(cancelCrop);
-    const pickRegion=async(mode:MotifPickerMode)=>{
-      const image=autoColorImage(host.read(),autoColorKey(target));if(!image)return;
-      cancelCrop();cropSource=image;shapePicker=mode!=='crop';const revision=cropRevision;
-      const active=()=>live&&version===imageVersion&&revision===cropRevision&&image===autoColorImage(host.read(),autoColorKey(target))&&current().distribution==='pixels'&&cropping()&&(mode==='crop'||!!current().centerImagePixels);
-      const saved=current().motifCrop,previous=saved?.image===image?saved:undefined;
-      const close=await openMotifCropPicker(await localSceneBlob(image),previous,active,
-        selection=>attempt(()=>edit({motifCrop:{...selection,image}})),()=>{if(revision===cropRevision){closeCrop=undefined;cropSource=undefined;}},mode,{
-          candidates:ids=>host.motifs?.(target,cropColorSettings(current(),ids))??[],
-          subscribe:host.subscribeMotifs,feedback:host.feedback,
-        });
-      if(revision===cropRevision)closeCrop=close;else close?.();
-    };
-    const crop=button('Pick crop',()=>pickRegion('crop'),motifRow);
-    const lasso=button('Lasso',()=>pickRegion('lasso'),motifRow);
-    const wand=button('Magic wand',()=>pickRegion('wand'),motifRow);
-    const automatic=button('Auto crop',()=>{cancelCrop();edit({motifCrop:undefined});},motifRow);
-    const copies=select('motifCopies','Motif copies',MOTIF_COPY_MODES);
-    const grouping=select('motifGrouping','Boundary grouping',MOTIF_GROUPINGS);
-    const extent=select('motifExtent','Motif extent',MOTIF_EXTENTS);
-    const tune=(key:keyof MotifTuning,n:number):PaletteSettings=>({motifTuning:{...current().motifTuning,[key]:n}});
-    const tuningValue=(key:keyof MotifTuning)=>current().motifTuning?.[key]??MOTIF_TUNING[key].initial;
-    function motifSlider(key:Exclude<keyof MotifTuning,'limit'>){
-      const {label,min,max}=MOTIF_TUNING[key];
-      return slider(label,min,max,()=>tuningValue(key),n=>edit(tune(key,n)),{
-        format:n=>key==='uniform'&&!n?'Auto':String(n),
-        preview:n=>showThemePreview(n===undefined?undefined:tune(key,n)),bitmap:true,
-      });
-    }
-    const copySliders=[motifSlider('spacing'),motifSlider('detail')];
-    const copyLimit=numeric(MOTIF_TUNING.limit.label,()=>tuningValue('limit'),0,()=>MOTIF_TUNING.limit.max,n=>tune('limit',n));
-    const uniform=motifSlider('uniform'),pitch=motifSlider('pitch');
-    paletteControls.push(repeat,centered,fitted,crop,lasso,wand,automatic);
-    numberSync.push(()=>{
-      const {distribution,repeatMotifs,motifCrop,centerImagePixels,motifFit}=current(),image=autoColorImage(host.read(),autoColorKey(target));
-      motifRow.hidden=distribution!=='pixels';repeat.setAttribute('aria-pressed',String(!!repeatMotifs));
-      centered.setAttribute('aria-pressed',String(!!centerImagePixels&&!motifFit));
-      fitted.setAttribute('aria-pressed',String(!!centerImagePixels&&!!motifFit));
-      crop.hidden=!cropping()||!image;lasso.hidden=wand.hidden=crop.hidden||!centerImagePixels;
-      copies.hidden=extent.hidden=grouping.hidden=motifRow.hidden||!centerImagePixels;automatic.hidden=crop.hidden||motifCrop?.image!==image;
-      for(const row of copySliders)row.hidden=copies.hidden;
-      copyLimit.hidden=copies.hidden||!!motifFit;
-      uniform.hidden=copies.hidden||current().motifCopies!=='uniform';
-      pitch.hidden=extent.hidden||!current().motifExtent||current().motifExtent==='finite';
-      if(cropSource&&(motifRow.hidden||crop.hidden||!auto.checked||cropSource!==image||shapePicker&&lasso.hidden))cancelCrop();
+    motifControls({body,current,edit,image:()=>autoColorImage(host.read(),autoColorKey(target)),enabled:()=>auto.checked,
+      button,select,numeric,slider,showThemePreview,attempt,register:(...controls)=>paletteControls.push(...controls),numberSync,subscriptions,
+      candidates:ids=>host.motifs?.(target,cropColorSettings(current(),ids))??[],subscribe:host.subscribeMotifs,feedback:host.feedback,
     });
     numeric('Scale ×',()=>current().scale??1,PALETTE_SCALE.min,()=>PALETTE_SCALE.max,n=>({scale:n}),PALETTE_SCALE.step);
     function syncTheme(){const rule=host.read().appearance?.imageColors?.[autoColorKey(target)];auto.checked=!!rule?.enabled&&!rule.useImageV2;for(const input of paletteControls)input.disabled=!auto.checked;for(const sync of numberSync)sync();swatches.render(host.motifs?.(target)??[],!auto.checked);}

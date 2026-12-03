@@ -199,7 +199,10 @@ test('Images V2 builds its own field and restores each generation’s palette se
   pixelContrast:false,pixelVariationMode:'density',absolutePixelSaturation:.1,paleAmount:.8,
  }));
  await controller.settle();
- store.change(world=>configureImageV2(world,undefined,{paleAmount:.6,absolutePixelSaturation:.4},true,'manual'));
+ store.change(world=>{
+  configureImageV2(world,undefined,{paleAmount:.6,absolutePixelSaturation:.4},true);
+  writePaint(world,'text',[],{glowColor:'#123456'});
+ });
  await controller.settle();
  const v2=readPaint(store.world,'text');
  assert.equal(v2.palette.pixelGlowMode,'field');
@@ -207,16 +210,25 @@ test('Images V2 builds its own field and restores each generation’s palette se
  assert.equal(v2.palette.absolutePixelSaturation,.4);
  assert.equal(v2.palette.pixelBrightness,1);
  assert.equal(v2.fixedGlow,true);
+ assert.equal(v2.glowColor,'#123456');
  for(const key of ['centerImagePixels','pixelContrast','pixelVariationMode'])assert.equal(v2.palette[key],undefined);
  validateWorld(JSON.parse(JSON.stringify(store.world)));
  store.change(world=>configureAutoColors(world,undefined,true));
  await controller.settle();
  assert.equal(readPaint(store.world,'text').palette.pixelBrightness,1.9);
  assert.equal(readPaint(store.world,'text').palette.pixelGlowMode,'mipmap');
- store.change(world=>configureImageV2(world,undefined,{},true,'image'));
+ store.change(world=>configureImageV2(world,undefined,{},true));
  await controller.settle();
  assert.equal(readPaint(store.world,'text').palette.paleAmount,.6);
  assert.equal(readPaint(store.world,'text').fixedGlow,undefined);
+ store.change(world=>configureImageV2(world,undefined,{centerImagePixels:true,motifFit:true,motifCopies:'uniform',motifTuning:{pitch:80}}));
+ await controller.settle();
+ const fitted=readPaint(store.world,'text').palette;
+ assert.equal(fitted.centerImagePixels,true);
+ assert.equal(fitted.motifFit,true);
+ assert.equal(fitted.motifCopies,'uniform');
+ assert.deepEqual(fitted.motifTuning,{pitch:80});
+ assert.equal(store.world.appearance.imageColors.default.palette.motifFit,undefined);
  store.change(world=>configureImageV2(world,undefined,{},false));
  await controller.settle();
  assert.equal(readPaint(store.world,'text').palette,undefined);

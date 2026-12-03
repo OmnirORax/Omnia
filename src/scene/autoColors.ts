@@ -25,13 +25,12 @@ export function configureAutoColors(world:World,origin:Origin|undefined,enabled:
 export function setAutoColorsEnabled(world:World,origin:Origin|undefined,enabled:boolean){
  configureAutoColors(world,origin,enabled,enabled);
 }
-export function configureImageV2(world:World,origin:Origin|undefined,delta:ImageV2Settings={},enabled?:boolean,glowMode?:'image'|'manual'){
+export function configureImageV2(world:World,origin:Origin|undefined,delta:ImageV2Settings={},enabled?:boolean){
  if(origin&&!locate(world,origin))throw Error('Image V2 destination no longer exists.');
  const key=autoColorKey(origin),previous=world.appearance?.imageColors?.[key];
  const switching=!previous?.useImageV2;
  let manual=switching?[]:previous.manual;
- if(enabled===true)manual=manual.filter(channel=>channel!=='text');
- if(glowMode)manual=glowMode==='image'?manual.filter(channel=>channel!=='textGlow'):[...new Set([...manual,'textGlow' as const])];
+ if(enabled===true)manual=manual.filter(channel=>channel!=='text'&&channel!=='textGlow');
  if(switching||enabled===false)writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{palette:undefined},'automatic');
  world.appearance??={};
  world.appearance.imageColors={...world.appearance.imageColors,[key]:{

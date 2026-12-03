@@ -1,5 +1,7 @@
+import {motifControls} from './motifControls.ts';
+import {cropColorSettings} from './colorCombo.ts';
 import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
-import {autoColorKey,configureImageV2} from './autoColors.ts';
+import {autoColorImage,autoColorKey,configureImageV2} from './autoColors.ts';
 import {motifMembershipDelta} from './themeControls.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
@@ -25,13 +27,13 @@ type ImageV2Host={
  feedback:(text:string)=>void;
 };
 
-export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|undefined,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void){
+export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|undefined,subscriptions:(()=>void)[],attempt:(action:()=>void|Promise<void>)=>void){
   const origin=target,key=autoColorKey(origin),textTarget=origin?'nodeText':'text',origins=origin?[origin]:[];
   const rule=()=>host.read().appearance?.imageColors?.[key];
   const current=()=>rule()?.imageV2??{};
   const paint=()=>readPaint(host.read(),textTarget,origin);
-  const update=(delta:ImageV2Settings={},enabled?:boolean,mode?:'image'|'manual')=>
-    host.change(world=>configureImageV2(world,origin,delta,enabled,mode));
+  const update=(delta:ImageV2Settings={},enabled?:boolean)=>
+    host.change(world=>configureImageV2(world,origin,delta,enabled));
   const syncs:(()=>void)[]=[];
   const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
   function writeText(patch:Paint){
@@ -51,11 +53,6 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     subscriptions.push(()=>session.cancel());
     syncs.push(()=>{if(!session.editing)input.value=read();});
   }
-  const glowRow=document.createElement('label'),mode=document.createElement('select');
-  glowRow.append('Glow mode',mode);mode.setAttribute('aria-label','Glow mode');body.append(glowRow);
-  mode.add(new Option('Image color','image'));mode.add(new Option('Manual color','manual'));
-  mode.onchange=()=>attempt(()=>update({},undefined,mode.value==='manual'?'manual':'image'));
-  syncs.push(()=>{mode.value=rule()?.useImageV2&&rule()?.manual.includes('textGlow')?'manual':'image';});
   slider('Glow intensity %',0,100,()=>Math.round((paint().glow??0)*100/TEXT_GLOW_MAX),
     n=>writeText({glow:n*TEXT_GLOW_MAX/100}),{preview:n=>host.previewText?.(origin,n===undefined?undefined:{glow:n*TEXT_GLOW_MAX/100})});
   slider(glowSpread.label,TEXT_GLOW_SPREAD.min,TEXT_GLOW_SPREAD.max,
@@ -88,13 +85,43 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     read:()=>current().scale??1,preview:n=>preview(n===undefined?undefined:{scale:n}),commit:n=>update({scale:n}),
     feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
   syncs.push(()=>{scale.value=String(current().scale??1);});
-  function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void){
+  function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void,mixed?:()=>boolean){
     const row=document.createElement('label'),input=document.createElement('input');
     input.type='checkbox';row.append(label,input);body.append(row);
-    input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();});
+    input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();input.indeterminate=mixed?.()??false;});
   }
+  const autoEnabled=()=>!!rule()?.useImageV2&&!!rule()?.enabled&&!rule()?.manual.includes('text');
   checkbox('Show pattern',()=>!!current().debugPattern,on=>update({debugPattern:on}));
-  checkbox('Auto image colors',()=>!!rule()?.useImageV2&&!!rule()?.enabled&&!rule()?.manual.includes('text'),on=>update({},on));
+  motifControls({
+    body,current:()=>imageV2Palette(current()),edit:delta=>update(delta),image:()=>autoColorImage(host.read(),key),
+    enabled:autoEnabled,slider(...args){const row=slider(...args);syncs.push(()=>{row.querySelector('input')!.disabled=!autoEnabled();});return row;},showThemePreview:preview,attempt,numberSync:syncs,subscriptions,
+    candidates:ids=>host.motifs?.(origin,cropColorSettings(imageV2Palette(current()),ids))??[],
+    subscribe:host.subscribeMotifs,feedback:host.feedback,
+    register:(...controls)=>syncs.push(()=>{for(const control of controls)control.disabled=!autoEnabled();}),
+    button(label,action,parent=body){
+      const control=document.createElement('button');control.textContent=label;
+      control.onclick=()=>attempt(action);parent.append(control);return control;
+    },
+    select(field,label,options){
+      const row=document.createElement('label'),input=document.createElement('select');
+      for(const [id,title] of options)input.add(new Option(title,id));
+      input.setAttribute('aria-label',label);row.append(label,input);body.append(row);
+      input.onchange=()=>attempt(()=>update({[field]:input.value}));
+      syncs.push(()=>{input.value=current()[field]??options[0][0];input.disabled=!autoEnabled();});
+      return row;
+    },
+    numeric(label,read,min,max,write){
+      const row=document.createElement('label'),input=document.createElement('input');
+      input.type='button';input.setAttribute('aria-label',label);row.append(label,input);body.append(row);
+      subscriptions.push(bindOperationValueControl(input,{label,min,get max(){return max();},integer:true,step:1,read,
+        preview:n=>preview(n===undefined?undefined:write(n)),commit:n=>update(write(n)),feedback:host.feedback,
+        loadDial:()=>import('../ui/operationMathDial.tsx')}));
+      syncs.push(()=>{input.value=String(read());input.disabled=!autoEnabled();});
+      return row;
+    },
+  });
+  const manualGlow=()=>autoEnabled()&&!!rule()?.manual.includes('textGlow');
+  checkbox('Auto image colors',()=>autoEnabled()&&!manualGlow(),on=>update({},on),manualGlow);
   checkbox('Inverse occupation',()=>!!current().inverseOccupation,on=>update({inverseOccupation:on}));
   const candidates=()=>host.motifs?.(origin,imageV2Palette(current()))??[];
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
