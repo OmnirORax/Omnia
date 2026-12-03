@@ -1,7 +1,7 @@
 import {createPalettePaint} from './palettePaint.ts';
 import {setTextPaint} from '../properties/textPaint.ts';
 import {textGlowShadow} from '../properties/textGlow.ts';
-import {UI_BORDER_SELECTOR,UI_SURFACE_SELECTOR,UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
+import {TARGETS,UI_BORDER_SELECTOR,UI_SURFACE_SELECTOR,UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import { BACKGROUND_DEFAULTS, renderedTextPaint, fontFamily,fontSizeScale, paintColor, type Appearance, type Paint } from '../properties/visual.ts';
 import { emboldenStrokeEm } from '../properties/embolden.ts';
 
@@ -21,10 +21,17 @@ const scrollbarCSS=`
  :root[data-visual-text] ::-webkit-scrollbar-thumb{background:var(--document-text-color,var(--visual-text-color));box-shadow:var(--document-text-shadow,var(--visual-text-textShadow));border-radius:6px}
 }`;
 let palettePaint:ReturnType<typeof createPalettePaint>|undefined;
+const buttonSurface=TARGETS.find(target=>target.id==='ui.buttons.background')!.binding!.selector!;
 let previous='',borderStyle:HTMLStyleElement|undefined;
 export function updateUIAppearance(appearance?: Appearance,text=appearance?.text) {
   const next=JSON.stringify([appearance,text]);if(next===previous)return;previous=next;
-  if(!borderStyle){borderStyle=document.createElement('style');borderStyle.dataset.textBorderPaint='';borderStyle.textContent=`:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge){border-color:${UI_DECORATION.color} !important;box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge):is([data-spatial-gpu-paint],[data-spatial-border]){border-color:transparent !important}:root[data-visual-text] :is(${UI_SURFACE_SELECTOR}):not(.panel-edge){box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text] :is(${UI_BORDER_SELECTOR},${UI_SURFACE_SELECTOR})[data-spatial-glow-replaced]{box-shadow:var(--omnium-custom-shadow,0 0 0 transparent) !important}:root[data-visual-text][data-focus-theme] :is(${UI_BORDER_SELECTOR}):where(.panel),:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):where(.panel[data-focus-theme]){border-color:transparent !important}${scrollbarCSS}`;document.head.append(borderStyle);}
+  if(!borderStyle){borderStyle=document.createElement('style');borderStyle.dataset.textBorderPaint='';borderStyle.textContent=`
+@layer omnium-native-spatial {
+ :where(${UI_BORDER_SELECTOR}):not(.panel-edge){--omnium-spatial-border:border}
+ :where(${UI_SURFACE_SELECTOR}):not(.panel-edge){--omnium-spatial-background:background}
+ :where(${buttonSurface}):not(.panel-edge){--omnium-spatial-background:button}
+}
+:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge){border-color:var(--omnium-spatial-hide-border,${UI_DECORATION.color}) !important;box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge)[data-spatial-border]{border-color:transparent !important}:root[data-visual-text] :is(${UI_SURFACE_SELECTOR}):not(.panel-edge){box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text] :is(${UI_BORDER_SELECTOR},${UI_SURFACE_SELECTOR})[data-spatial-glow-replaced]{box-shadow:var(--omnium-custom-shadow,0 0 0 transparent) !important}:root[data-visual-text][data-focus-theme] :is(${UI_BORDER_SELECTOR}):where(.panel),:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):where(.panel[data-focus-theme]){border-color:transparent !important}${scrollbarCSS}`;document.head.append(borderStyle);}
   const root=document.documentElement.style;
   document.documentElement.toggleAttribute('data-visual-text',true);
   document.documentElement.toggleAttribute('data-visual-background',!!appearance?.background);

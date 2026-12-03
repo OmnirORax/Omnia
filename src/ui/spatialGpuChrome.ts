@@ -2,42 +2,46 @@ import './spatialGpuChrome.css';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createSpatialGeometryBatch,type BoxCoverage,type DisplayInk,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
-import {hasTextEmission,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
+import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {nativeAppearance} from '../composer/runtime/historyBridge.ts';
-import {spatialChromePaintChannels} from './spatialChromePaint.ts';
+import {TARGETS,UI_BORDER_SELECTOR,UI_SURFACE_SELECTOR} from '../composer/runtime/appearance/registry.ts';
 import {createWindowPaintSurface,packWindowPaint} from './spatialPresentation.ts';
 import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
 
-type LocalBox=GeometryPaint&{button?:HTMLButtonElement;channel:'background'|'border'|'button'};
+type LocalBox=GeometryPaint&{element:HTMLElement;channel:'background'|'border'|'button';ancestors?:HTMLElement[];glowOnly?:boolean};
 type ColorSource={rule?:AutoColorRule;palette?:TextPalette};
 type Entry={
- root:HTMLElement;header:HTMLElement;controls:HTMLButtonElement[];paint:()=>ResolvedPaint;
- presentation:ReturnType<typeof createWindowPaintSurface>;rect?:DOMRect;local:LocalBox[];dirty:boolean;position:boolean;supported:boolean;
- hovered?:HTMLButtonElement;hoverAlpha:number;
+ root:HTMLElement;elements:HTMLElement[];
+ presentation:ReturnType<typeof createWindowPaintSurface>;rect?:DOMRect;local:LocalBox[];dirty:boolean;position:boolean;
+ active:LocalBox[];
 };
-const clear:DisplayInk=[0,0,0,0];
+const windowSelector=TARGETS.find(target=>target.id==='ui.windows.background')!.binding!.selector!;
+const candidateSelector=`:is(${UI_BORDER_SELECTOR},${UI_SURFACE_SELECTOR})`;
+const positionalStyle=(value:string)=>value.split(';').map(part=>part.trim()).filter(part=>part&&!/^(left|right|top|bottom|z-index):/.test(part)).join(';');
+const excluded='[data-spatial-exclude],[data-ui-paint-owner],.panel-edge,.floating-window.is-collapsed > .floating-window-content,.function-frame.collapsed > .ui-frame-root';
+const boxAttr=(channel:LocalBox['channel'])=>channel==='border'?'data-spatial-gpu-border':'data-spatial-gpu-background';
 const px=(v:string)=>/^\d+(?:\.\d+)?px$/.test(v)?parseFloat(v):NaN;
 const quantize=(n:number)=>Math.round(n*64)/64;
 function parseInk(value:string):DisplayInk|undefined{
  if(/^#[\da-f]{6}$/i.test(value))return [...(value.slice(1).match(/../g)!.map(v=>parseInt(v,16)/255) as [number,number,number]),1];
- if(value==='transparent')return clear;
+ if(value==='transparent')return [0,0,0,0];
  const match=value.match(/^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/);
  return match?[Number(match[1])/255,Number(match[2])/255,Number(match[3])/255,Number(match[4]??1)]:undefined;
 }
-function shape(rect:DOMRect,style:CSSStyleDeclaration):BoxCoverage|undefined{
+function shape(rect:DOMRect,style:CSSStyleDeclaration):(BoxCoverage&{uniform:boolean})|undefined{
  const radii=[style.borderTopLeftRadius,style.borderTopRightRadius,style.borderBottomRightRadius,style.borderBottomLeftRadius].map(px);
  const borders=[style.borderTopWidth,style.borderRightWidth,style.borderBottomWidth,style.borderLeftWidth].map(px);
- if(radii.some(n=>!Number.isFinite(n))||borders.some(n=>n!==borders[0])||!(rect.width>0&&rect.height>0))return;
- return {width:quantize(rect.width),height:quantize(rect.height),radii,border:borders[0]};
+ if(radii.some(n=>!Number.isFinite(n))||!(rect.width>0&&rect.height>0))return;
+ const uniform=borders.every(border=>border===borders[0]);
+ return {width:quantize(rect.width),height:quantize(rect.height),radii,border:uniform?borders[0]:0,uniform};
 }
 function spatialPalette(p?:TextPalette){
  if(!p||p.debugPattern)return;
  return p.centerImagePixels||p.pixelMotifs?{...p,centerImagePixels:false,pixelMotifs:undefined,scale:1}:p;
 }
-let shared:ReturnType<typeof createLayer>|undefined;
-function createLayer(readSource:()=>ColorSource){
+function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
  const renderer=new THREE.WebGLRenderer({alpha:true,antialias:false,premultipliedAlpha:true,depth:false,stencil:false});
  renderer.autoClear=false;
  renderer.debug.onShaderError=()=>{throw Error('Spatial geometry shader failed');};
@@ -54,84 +58,95 @@ function createLayer(readSource:()=>ColorSource){
  const metrics={get draws(){return batch.metrics.draws;},get bakes(){return batch.metrics.bakes;},get measurements(){return measurements;},get presentationMs(){return presentationMs;}};
  const colors=createDocumentColorFields(renderer,fieldHost,()=>{fieldDirty=true;schedule();});
  function schedule(){if(!frame&&!closed&&!failed)frame=requestAnimationFrame(render);}
- function native(entry:Entry,active:boolean){
-  entry.presentation.canvas.hidden=!active;
-  entry.root.toggleAttribute('data-spatial-gpu-paint',active);
-  entry.root.toggleAttribute('data-spatial-glow-replaced',active);
-  for(const button of entry.controls)button.toggleAttribute('data-spatial-glow-replaced',active&&!button.hasAttribute('data-spatial-exclude'));
- }
- function fail(){failed=true;canvas.hidden=true;for(const entry of entries.values())native(entry,false);}
- canvas.addEventListener('webglcontextlost',fail);
- function update(entry:Entry){
-  entry.dirty=true;entry.position=true;schedule();
- }
- const sizes=new ResizeObserver(records=>{
-  for(const {target} of records){
-   const entry=entries.get(target)??entries.get(target.closest('.node-search-panel')!);
-   if(entry)update(entry);
-  }
- });
- const changes=new MutationObserver(records=>{
-  for(const {target,attributeName} of records){
-   const element=target as Element;
-   const entry=entries.get(element);
-   if(entry){
-    entry.position=true;
-    if(attributeName!=='style')entry.dirty=true;
-   }else if(element.hasAttribute('data-spatial-gpu-control')){
-    const owner=entries.get(element.closest('.node-search-panel')!);
-    if(owner)owner.dirty=true;
+ function presentPaint(entry:Entry,active:LocalBox[]){
+  if(entry.active.length!==active.length||entry.active.some((box,index)=>
+   box.element!==active[index].element||box.channel!==active[index].channel||box.glow!==active[index].glow||box.glowOnly!==active[index].glowOnly)){
+   for(const box of entry.active){
+    if(!box.glowOnly)box.element.removeAttribute(boxAttr(box.channel));
+    if(box.glow) box.element.removeAttribute('data-spatial-glow-replaced');
    }
+   for(const box of active){
+    if(!box.glowOnly)box.element.setAttribute(boxAttr(box.channel),'');
+    if(box.glow)box.element.setAttribute('data-spatial-glow-replaced','');
+   }
+   entry.active=active;
   }
-  schedule();
- });
- function onViewport(){
-  for(const entry of entries.values())update(entry);
+  entry.presentation.canvas.hidden=!active.length;
+  entry.root.toggleAttribute('data-spatial-gpu-paint',!!active.length);
  }
+ function fail(){failed=true;for(const entry of entries.values())presentPaint(entry,[]);}
+ canvas.addEventListener('webglcontextlost',fail);
+ function update(entry:Entry){entry.dirty=true;entry.position=true;schedule();}
+ const owners=new WeakMap<Element,Entry>();
+ const sizes=new ResizeObserver(records=>{for(const {target} of records){const entry=owners.get(target);if(entry)update(entry);}});
+ function onViewport(){for(const entry of entries.values())update(entry);schedule();}
  const unsubscribe=nativeAppearance.subscribe(onViewport);
  window.addEventListener('resize',onViewport);
+ function transform(style:CSSStyleDeclaration){
+  return style.transform!=='none'||style.translate!=='none'||style.rotate!=='none'||style.scale!=='none'||style.perspective!=='none';
+ }
  function measure(entry:Entry){
-  measurements++;geometryDirty=true;entry.dirty=false;entry.local=[];entry.supported=false;
+  measurements++;geometryDirty=true;entry.dirty=false;entry.local=[];
   const r=entry.rect!;
-  if(!entry.root.isConnected||entry.root.hidden||entry.root.hasAttribute('data-spatial-exclude')||entry.root.scrollTop||entry.root.scrollLeft)return;
-  const style=getComputedStyle(entry.root);
-  if(style.transform!=='none'||style.translate!=='none'||style.rotate!=='none'||style.scale!=='none')return;
-  const surface=shape(r,style),background=parseInk(style.backgroundColor);
-  const headerStyle=getComputedStyle(entry.header),headerBackground=parseInk(headerStyle.backgroundColor);
-  const header=entry.header.getBoundingClientRect();
-  if(!surface||!background||!headerBackground||style.backgroundImage!=='none'||headerStyle.backgroundImage!=='none')return;
-  const border=surface.border,windowShape=surface;
-  const [windowChannels,buttonChannels,backgroundChannels]=spatialChromePaintChannels();
-  const paint=entry.paint(),fixedGlow=paint.glowColor||'';
-  const glowInk=fixedGlow?(hasTextEmission(fixedGlow)?parseInk(fixedGlow):clear):undefined;
-  const glow=(paint.glow??0)>0;
-  const backgroundInk=parseInk(backgroundChannels.color);
-  const surfaceInk:DisplayInk=backgroundInk?[backgroundInk[0],backgroundInk[1],backgroundInk[2],background[3]]:background;
-  entry.local.push({shape:windowShape,x:0,y:0,ink:surfaceInk,channel:'background',alpha:backgroundChannels.alpha,brightness:backgroundChannels.brightness});
-  const headerShape:BoxCoverage={
-   width:quantize(header.width),height:quantize(header.height),border:0,
-   radii:[Math.max(0,surface.radii[0]-border),Math.max(0,surface.radii[1]-border),0,0],
-  };
-  entry.local.push({shape:headerShape,x:header.x-r.x,y:header.y-r.y,ink:headerBackground,channel:'background',alpha:1,brightness:1});
-  entry.local.push({shape:surface,x:0,y:0,ink:parseInk(windowChannels.color)??parseInk(style.borderTopColor),channel:'border',alpha:windowChannels.alpha,brightness:windowChannels.brightness,ring:true,glow,glowInk});
-  for(const button of entry.controls){
-   if(button.hasAttribute('data-spatial-exclude'))continue;
-   const box=button.getBoundingClientRect(),buttonStyle=getComputedStyle(button),buttonShape=shape(box,buttonStyle);
-   if(!buttonShape||buttonShape.border||buttonStyle.backgroundImage!=='none')return;
-   const opacity=Number(buttonStyle.opacity);
-   entry.local.push({
-    shape:buttonShape,x:box.x-r.x,y:box.y-r.y,ink:parseInk(buttonChannels.color)??[1,1,1,1],channel:'button',
-    alpha:buttonChannels.alpha*opacity,brightness:buttonChannels.brightness,glow,glowInk,button,
-   });
+  if(!entry.root.isConnected||entry.root.closest(excluded)||entry.root.scrollTop||entry.root.scrollLeft)return;
+  for(let parent:HTMLElement|null=entry.root;parent;parent=parent.parentElement){
+   const style=getComputedStyle(parent);
+   if(parent===entry.root&&style.position!=='fixed'||transform(style)||style.filter!=='none'||style.backdropFilter!=='none'||style.contain!=='none')return;
   }
-  entry.supported=true;
+  const styles=new Map<Element,CSSStyleDeclaration>();
+  const styleOf=(element:Element)=>{
+   let style=styles.get(element);if(!style){style=getComputedStyle(element);styles.set(element,style);}return style;
+  };
+  const fills=new Set<HTMLElement>();
+  for(const element of entry.elements){
+   if(element.closest(excluded))continue;
+   const style=styleOf(element),box=element.getBoundingClientRect();
+   if(style.visibility!=='visible'||style.appearance!=='none'&&element.matches(':is(input,textarea,select)')||
+    transform(style)||style.clipPath!=='none'||style.maskImage!=='none'||style.backgroundImage!=='none'||
+    style.backgroundClip!=='border-box'&&style.backgroundClip!=='padding-box'||style.mixBlendMode!=='normal'||style.filter!=='none'||style.backdropFilter!=='none')continue;
+   const ancestors:HTMLElement[]=[];
+   if(element!==entry.root){
+    let supported=true;
+    for(let parent:HTMLElement|null=element;parent&&parent!==entry.root;parent=parent.parentElement){
+     const layer=styleOf(parent);
+     if(parent!==element&&fills.has(parent)&&parseInk(layer.backgroundColor)?.[3])ancestors.push(parent);
+     if(layer.opacity!=='1'||layer.zIndex!=='auto'||layer.isolation!=='auto'||layer.position==='fixed'||transform(layer)||
+      layer.filter!=='none'||layer.backdropFilter!=='none'||layer.clipPath!=='none'||layer.maskImage!=='none'||layer.mixBlendMode!=='normal'||
+      (parent!==element&&(layer.overflowX!=='visible'||layer.overflowY!=='visible'||layer.backgroundImage!=='none'||
+       (!fills.has(parent)&&parseInk(layer.backgroundColor)?.[3]!==0)))){
+      supported=false;break;
+     }
+    }
+    if(!supported||box.left<r.left||box.top<r.top||box.right>r.right||box.bottom>r.bottom)continue;
+   }
+   const coverage=shape(box,style);
+   if(!coverage)continue;
+   const x=box.left-r.left,y=box.top-r.top;
+   const background=style.getPropertyValue('--omnium-spatial-background').trim();
+   const ink=parseInk(style.backgroundColor);
+   if((background==='background'||background==='button')&&ink&&(style.backgroundClip==='border-box'||coverage.uniform)&&element.style.getPropertyPriority('background-color')!=='important'){
+    const inset=style.backgroundClip==='padding-box'?coverage.border:0;
+    const fillShape=inset?{...coverage,width:coverage.width-inset*2,height:coverage.height-inset*2,
+     radii:coverage.radii.map(radius=>Math.max(0,radius-inset))}:coverage;
+    if(fillShape.width>0&&fillShape.height>0)entry.local.push({element,ancestors,shape:fillShape,x:x+inset,y:y+inset,channel:background,alpha:ink[3],
+     brightness:Number(style.getPropertyValue('--omnium-spatial-background-brightness')||1)});
+    fills.add(element);
+   }
+   const border=style.getPropertyValue('--omnium-spatial-border').trim();
+   const outline=parseInk(style.borderTopColor);
+   const uniform=['Top','Right','Bottom','Left'].every(side=>style.getPropertyValue(`border-${side.toLowerCase()}-style`)==='solid'&&
+    style.getPropertyValue(`border-${side.toLowerCase()}-color`)===style.borderTopColor);
+   if(border==='border'&&coverage.border>0&&uniform&&outline&&style.borderImageSource==='none'&&
+    !['border','border-color','border-top-color','border-left-color','border-bottom-color','border-right-color'].some(key=>element.style.getPropertyPriority(key)==='important'))
+    entry.local.push({element,ancestors,shape:coverage,x,y,channel:'border',alpha:outline[3],ring:true,
+     brightness:Number(style.getPropertyValue('--omnium-spatial-border-brightness')||1)});
+  }
  }
  function render(){
   frame=0;
   try{
-   const first=entries.values().next().value as Entry|undefined;
-   if(!first)return;
-   const paint=first.paint(),{rule,palette:stored}=readSource(),palette=spatialPalette(stored);
+   if(!entries.size)return;
+   const paint=readPaint(),{rule,palette:stored}=readSource(),palette=spatialPalette(stored);
    const nextKey=JSON.stringify(palette)??'';
    if(nextKey!==fieldKey){
     fieldKey=nextKey;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
@@ -140,7 +155,6 @@ function createLayer(readSource:()=>ColorSource){
    const w=innerWidth,h=innerHeight;
    const spread=(paint.glow??0)>0?paint.glowSpread??TEXT_GLOW_SPREAD.initial:0;
    const pad=spread>0?Math.ceil(spread*2.4)+2:2;
-   const auto=(channel:Parameters<typeof ruleAuto>[1])=>!!field&&ruleAuto(rule,channel);
    const canPaint=!!field&&!!rule?.enabled;
    const all=[...entries.values()];
    for(const entry of all){
@@ -149,12 +163,25 @@ function createLayer(readSource:()=>ColorSource){
      if(!entry.rect||r.width!==entry.rect.width||r.height!==entry.rect.height)entry.dirty=true;
      entry.rect=r;entry.position=false;
     }
-    if(entry.dirty)native(entry,false);
+    if(entry.dirty)presentPaint(entry,[]);
    }
    for(const entry of all)if(entry.dirty)measure(entry);
    if(geometryDirty){geometryShapes=all.flatMap(e=>e.local.map(p=>p.shape));geometryDirty=false;}
    const paints:GeometryPaint[]=[];
-   const active=all.filter(entry=>canPaint&&entry.supported);
+   const selections=new Map<Entry,LocalBox[]>();
+   if(canPaint)for(const entry of all){
+    const boxes:LocalBox[]=[],painted=new Set<Element>();
+    for(const box of entry.local){
+     const auto=ruleAuto(rule,box.channel);
+     const glow=box.channel==='border'&&ruleAuto(rule,'textGlow')&&(paint.glow??0)>0;
+     if(!(auto&&box.alpha)&&!glow)continue;
+     if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
+     boxes.push(glow?{...box,alpha:auto?box.alpha:0,glow,glowOnly:!auto}:box);
+     if(box.channel!=='border')painted.add(box.element);
+    }
+    if(boxes.length)selections.set(entry,boxes);
+   }
+   const active=[...selections.keys()];
    const sizes=active.map(({rect:r})=>({width:Math.ceil(r!.width)+2*pad,height:Math.ceil(r!.height)+2*pad}));
    const signature=sizes.map(s=>`${s.width}:${s.height}`).join(',');
    if(signature!==layoutKey||!layout){
@@ -162,23 +189,18 @@ function createLayer(readSource:()=>ColorSource){
     layout=packWindowPaint(sizes,Math.min(4096,renderer.capabilities.maxTextureSize));
    }
    if(!layout||layout.width*layout.height>4_194_304){
-    for(const entry of all)native(entry,false);
+    for(const entry of all)presentPaint(entry,[]);
     return;
    }
    if(width!==layout.width||height!==layout.height){
     width=layout.width;height=layout.height;renderer.setSize(width,height,false);
    }
-   const visible=new Set(active);
    for(const [index,entry] of active.entries()){
     const r=entry.rect!,tile=layout.tiles[index];
     const offset=[tile.x+pad-r.left,tile.y+pad-r.top] as const;
     const tileClip=[r.left-pad,r.top-pad,r.left-pad+tile.width,r.top-pad+tile.height] as const;
-    for(const local of entry.local){
-     const alpha=local.button?local.alpha*(local.button===entry.hovered?entry.hoverAlpha:0)
-      :local.channel==='background'&&auto('background')?local.alpha*(local.ink?.[3]??1):local.alpha;
-     const clip=local.button?[r.left,r.top,r.right,r.bottom] as const:tileClip;
-     paints.push({...local,x:r.left+local.x,y:r.top+local.y,alpha,clip,offset,
-      ink:auto(local.channel)?undefined:local.ink,glowInk:auto('textGlow')?undefined:local.glowInk});
+    for(const local of selections.get(entry)!){
+     paints.push({...local,x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
    batch.setField(field?.base[0],field?.base[2],field?.width??w,field?.height??h);
@@ -192,59 +214,105 @@ function createLayer(readSource:()=>ColorSource){
     }
     presentationMs+=performance.now()-start;
    }
-   for(const entry of all)native(entry,accepted&&visible.has(entry));
+   for(const entry of all)presentPaint(entry,accepted?selections.get(entry)??[]:[]);
   }catch{fail();}
  }
+ function remove(entry:Entry){
+  presentPaint(entry,[]);entries.delete(entry.root);geometryDirty=true;
+  for(const element of entry.elements){owners.delete(element);sizes.unobserve(element);}
+  entry.presentation.canvas.remove();
+ }
+ let selectors=candidateSelector;
+ function refreshEntry(entry:Entry){
+  const {root}=entry;
+  const elements=[root,...root.querySelectorAll<HTMLElement>(selectors)].filter(element=>{
+   if(!(element instanceof HTMLElement))return false;
+   for(let ancestor:HTMLElement|null=element;ancestor&&ancestor!==root;ancestor=ancestor.parentElement)if(entries.has(ancestor))return false;
+   return true;
+  });
+  for(const old of entry.elements)if(!elements.includes(old)&&owners.get(old)===entry){
+   owners.delete(old);sizes.unobserve(old);
+  }
+  entry.elements=elements;
+  for(const element of elements){owners.set(element,entry);sizes.observe(element);}
+  update(entry);
+ }
+ function discover(){
+  const roots=new Set<HTMLElement>();
+  const scoped=[...document.querySelectorAll<HTMLStyleElement>('style[data-appearance-registry]')].flatMap(style=>
+   [...(style.sheet?.cssRules??[])].flatMap(rule=>rule instanceof CSSStyleRule&&
+    (rule.style.getPropertyValue('--omnium-spatial-border')||rule.style.getPropertyValue('--omnium-spatial-background'))?[rule.selectorText]:[]));
+  selectors=[candidateSelector,...scoped].join(',');
+  for(const root of document.querySelectorAll<HTMLElement>(windowSelector)){
+   if(!(root instanceof HTMLElement)||root.closest(excluded))continue;
+   for(let owner:HTMLElement|null=root;owner&&owner!==document.body;owner=owner.parentElement){
+    if(getComputedStyle(owner).position==='fixed'){roots.add(owner);break;}
+   }
+  }
+  for(const entry of entries.values())if(!roots.has(entry.root))remove(entry);
+  for(const root of roots)if(!entries.has(root)){
+   entries.set(root,{root,elements:[],presentation:createWindowPaintSurface(root),local:[],active:[],dirty:true,position:true});
+  }
+  for(const entry of entries.values())refreshEntry(entry);
+ }
+ function ownerOf(target:Element){
+  for(let element:Element|null=target;element;element=element.parentElement){
+   const entry=owners.get(element);
+   if(entry)return entry;
+  }
+ }
+ const observer=new MutationObserver(records=>{
+  let rediscover=false;
+  const changedEntries=new Set<Entry>();
+  for(const record of records){
+   const target=record.target;
+   if(!(target instanceof HTMLElement)||target.classList.contains('spatial-gpu-window-paint'))continue;
+   const owner=ownerOf(target);
+   if(target.matches('style[data-appearance-registry]')){rediscover=true;continue;}
+   if(record.type==='childList'){
+    const changed=[...record.addedNodes,...record.removedNodes].filter((node):node is Element=>
+     node instanceof Element&&!node.classList.contains('spatial-gpu-window-paint'));
+    if(changed.some(node=>node.matches(windowSelector)||node.matches('style[data-appearance-registry]')||node.querySelector(windowSelector)))rediscover=true;
+    else if(owner&&changed.some(node=>node.matches(selectors)||node.querySelector(selectors)))changedEntries.add(owner);
+    else if(owner)update(owner);
+   }else if(record.attributeName==='style'){
+    if(owner&&target===owner.root&&positionalStyle(record.oldValue??'')===positionalStyle(target.style.cssText)){
+     owner.position=true;schedule();
+    }else if(owner)update(owner);
+    else if(target===document.documentElement||target===document.body)onViewport();
+    else if(target.matches(windowSelector))rediscover=true;
+   }else if(target===owner?.root||target.matches(windowSelector)||target.querySelector(windowSelector)||target===document.documentElement)rediscover=true;
+   else if(owner)changedEntries.add(owner);
+  }
+  if(rediscover)discover();
+  else for(const entry of changedEntries)refreshEntry(entry);
+ });
+ const interaction=(event:Event)=>{
+  for(const target of [event.target,event instanceof MouseEvent?event.relatedTarget:null]){
+   if(target instanceof Element){const entry=ownerOf(target);if(entry)update(entry);}
+  }
+ };
  return {
   metrics,
-  add(root:HTMLElement,header:HTMLElement,controls:HTMLButtonElement[],paint:()=>ResolvedPaint){
-   const entry:Entry={root,header,controls,paint,presentation:createWindowPaintSurface(root),local:[],dirty:true,position:true,supported:false,hoverAlpha:0};
-   entries.set(root,entry);
-   changes.observe(root,{attributes:true,attributeFilter:['style','class','hidden','data-spatial-exclude']});
-   for(const button of controls)changes.observe(button,{attributes:true,attributeFilter:['data-spatial-exclude','disabled']});for(const element of [root,header,...controls])sizes.observe(element);
-   for(const button of controls)button.dataset.spatialGpuControl='';
-   const hover=(event:PointerEvent)=>{
-    const target=event.type==='pointerout'?event.relatedTarget:event.target;
-    const button=target instanceof Element?target.closest('button'):null;
-    const next=controls.find(control=>control===button);
-    if(next===entry.hovered)return;
-    entry.hovered=next;
-    const opacity=next?getComputedStyle(next).getPropertyValue('--button-hover-opacity'):'';
-    const match=opacity.match(/calc\(\s*([\d.]+)\s*\/\s*([\d.]+)\s*\*\s*100%\s*\)/);
-    entry.hoverAlpha=match?Number(match[1])/Number(match[2]):(parseFloat(opacity)||0)/100;
-    schedule();
-   };
-   const scroll=()=>update(entry);
-   root.addEventListener('pointerover',hover);root.addEventListener('pointerout',hover);
-   root.addEventListener('scroll',scroll);
-   schedule();
-   return {metrics,update:()=>update(entry),stop(){
-    root.removeEventListener('pointerover',hover);root.removeEventListener('pointerout',hover);
-    root.removeEventListener('scroll',scroll);
-    for(const element of [root,header,...controls])sizes.unobserve(element);
-    for(const button of controls)delete button.dataset.spatialGpuControl;
-    native(entry,false);entries.delete(root);geometryDirty=true;
-    entry.presentation.canvas.remove();
-    changes.disconnect();
-    for(const other of entries.values()){
-     changes.observe(other.root,{attributes:true,attributeFilter:['style','class','hidden','data-spatial-exclude']});
-     for(const button of other.controls)changes.observe(button,{attributes:true,attributeFilter:['data-spatial-exclude','disabled']});
-    }
-    if(entries.size){schedule();return;}
-    closed=true;cancelAnimationFrame(frame);sizes.disconnect();changes.disconnect();unsubscribe();
-    window.removeEventListener('resize',onViewport);canvas.removeEventListener('webglcontextlost',fail);
-    colors.dispose();useDocumentWallpaper(fieldHost);batch.dispose();renderer.dispose();renderer.forceContextLoss();canvas.remove();
-    shared=undefined;
-   }};
+  start(){
+   discover();
+   observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeOldValue:true,attributeFilter:[
+    'style','class','hidden','disabled','type','aria-expanded','data-omnium-theme',
+    'data-spatial-exclude','data-ui-paint-owner','data-ui-function','data-ui-resident-root','data-ui-proxy-for',
+   ]});
+   for(const event of ['pointerover','pointerout','pointerdown','pointerup','focusin','focusout','scroll','input','change'])document.addEventListener(event,interaction,true);
+  },
+  update:onViewport,
+  stop(){
+   closed=true;cancelAnimationFrame(frame);observer.disconnect();sizes.disconnect();unsubscribe();
+   for(const event of ['pointerover','pointerout','pointerdown','pointerup','focusin','focusout','scroll','input','change'])document.removeEventListener(event,interaction,true);
+   for(const entry of entries.values())remove(entry);
+   window.removeEventListener('resize',onViewport);canvas.removeEventListener('webglcontextlost',fail);
+   colors.dispose();useDocumentWallpaper(fieldHost);batch.dispose();renderer.dispose();renderer.forceContextLoss();canvas.remove();
   },
  };
 }
 
-export function spatialGpuChrome(root:HTMLElement,paint:()=>ResolvedPaint,source:()=>ColorSource){
- const header=root.querySelector<HTMLElement>(':scope > header');
- if(!header)return;
- try{
-  shared??=createLayer(source);
-  return shared.add(root,header,[...header.querySelectorAll('button')],paint);
- }catch{return;}
+export function spatialGpuChrome(paint:()=>ResolvedPaint,source:()=>ColorSource){
+ try{const layer=createLayer(source,paint);layer.start();return layer;}catch{return;}
 }

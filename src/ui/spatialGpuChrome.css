@@ -1,7 +1,38 @@
-:root[data-visual-text] body .node-search-panel[data-spatial-gpu-paint],
-:root[data-visual-text] body .node-search-panel[data-spatial-gpu-paint] > header,
-:root[data-visual-text] body .node-search-panel[data-spatial-gpu-paint] [data-spatial-gpu-control]:not([data-spatial-exclude]) {
+@property --omnium-spatial-background {
+ syntax: "*";
+ inherits: false;
+ initial-value: none;
+}
+@property --omnium-spatial-border {
+ syntax: "*";
+ inherits: false;
+ initial-value: none;
+}
+@property --omnium-spatial-background-brightness {
+ syntax: "<number>";
+ inherits: false;
+ initial-value: 1;
+}
+@property --omnium-spatial-border-brightness {
+ syntax: "<number>";
+ inherits: false;
+ initial-value: 1;
+}
+@property --omnium-spatial-hide-background {
+ syntax: "*";
+ inherits: false;
+}
+@property --omnium-spatial-hide-border {
+ syntax: "*";
+ inherits: false;
+}
+[data-spatial-gpu-background] {
+ --omnium-spatial-hide-background:transparent;
  background-color:transparent !important;
+}
+[data-spatial-gpu-border] {
+ --omnium-spatial-hide-border:transparent;
+ border-color:transparent !important;
 }
 
 /* Fixed descendants escape the panel scroll clip while staying in its stacking context. */

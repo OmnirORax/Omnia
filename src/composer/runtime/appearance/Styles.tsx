@@ -10,7 +10,7 @@ import { tint } from "./resolve";
 import { brightHex } from "./resolve";
 import { ScopedTextAppearance } from "./ScopedTextAppearance";
 import { partSelector, scopeDepth } from "./partScope";
-import { TARGETS,sharedUIDecoration,UI_DECORATION } from "./registry";
+import { TARGETS,spatialPaintChannel,sharedUIDecoration,UI_DECORATION } from "./registry";
 
 /** Renderer adapter: styling bindings are declared alongside registered targets. */
 export function AppearanceStyles() {
@@ -78,13 +78,16 @@ export function AppearanceStyles() {
       const baseId = target.instance?.base ?? target.id;
       const buttonSurface = baseId === "ui.buttons.background";
       const windowSurface = baseId === "ui.windows.background";
+      const spatial = spatialPaintChannel(target);
+      const box = spatial==='border'?'border':'background';
+      if(spatial)declarations.push(`--omnium-spatial-${box}: ${spatial}`,`--omnium-spatial-${box}-brightness:${brightness}`);
       if ((!binding.text&&!(sharedUIDecoration(binding)&&binding.css==="border-color")) || ["color", "brightness", "opacity", "translucency"].some(custom) || legacyText) {
         const ink = binding.text ? color : tint(color, brightness, opacity);
         const source = buttonSurface ? `var(--spatial-button-color,${ink})` : ink;
-        declarations.push(`${binding.css}:${source} !important`);
+        declarations.push(`${binding.css}:${spatial?`var(--omnium-spatial-hide-${box},${source})`:source} !important`);
       }
       if (buttonSurface) declarations.push(`--omnium-button-opacity:${opacity * 100}%`);
-      if(sharedUIDecoration(binding)&&binding.css==='border-color')declarations.push(`border-color:${UI_DECORATION.color} !important`);
+      if(sharedUIDecoration(binding)&&binding.css==='border-color')declarations.push(`border-color:var(--omnium-spatial-hide-border,${UI_DECORATION.color}) !important`);
       if (icon) {
         declarations.push("-webkit-text-fill-color:currentColor !important", "-webkit-text-stroke:0 !important", "text-shadow:none !important", "font-family:system-ui !important", "letter-spacing:normal !important",
           `filter:saturate(${Number(get("saturation"))})${glow > 0 ? ` drop-shadow(0 0 ${glow * 8}px ${glowColor})` : ""} !important`);

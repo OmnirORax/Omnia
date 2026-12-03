@@ -56,6 +56,7 @@ import {NORMALIZATION_FIELDS,normalizationProperty,editNormalization} from './sc
 import './style.css';
 import { installPrimaryClickGate } from './ui/primaryClick.ts';
 import { paintForm } from './ui/visualControls.ts';
+import { TARGETS,spatialPaintChannel } from './composer/runtime/appearance/registry.ts';
 import { updateUIAppearance } from './ui/appearance.ts';
 import { bind, locate, resolve, sameOrigin, setInvariant, type Binding, type Origin, type Vec3, type World } from './core/model.ts';
 import { capabilities, translate } from './core/capabilities.ts';
@@ -119,16 +120,21 @@ const gpuWindowPaint=experiments.has('spatial-chrome')&&experiments.get('spatial
 if(gpuWindowPaint)onNativeAppearanceEdit((before,after)=>{
  const rule=store.world.appearance?.imageColors?.default;
  if(!rule?.enabled||!rule.imageV2)return;
- const targets={'ui.windows.contour':'border','ui.windows.background':'background','ui.buttons.background':'button'} as const;
+ const targets=new Map(TARGETS.map(target=>[target.id,target]));
  const manual=new Set(rule.manual);
  for(const [id,values] of Object.entries(after.values)){
-  const channel=targets[id as keyof typeof targets];
+  const target=targets.get(id);
+  const channel=target&&spatialPaintChannel(target);
   if(channel&&typeof values.color==='string'&&values.color!==before?.values[id]?.color)manual.add(channel);
  }
  if(manual.size!==rule.manual.length)store.change(world=>{
   const rules=world.appearance!.imageColors!;
   world.appearance!.imageColors={...rules,default:{...rules.default,manual:[...manual]}};
  });
+});
+if(gpuWindowPaint)void import('./ui/spatialGpuChrome.ts').then(({spatialGpuChrome})=>{
+ const chrome=spatialGpuChrome(()=>worldTextPaint(store.world),()=>({rule:store.world.appearance?.imageColors?.default,palette:store.world.appearance?.text?.palette}));
+ if(chrome)store.subscribe(chrome.update);
 });
 let disposeTools:(()=>void)|undefined;
 let message = '', menuPoint = { x: 20, y: 60 }, shown: Set<string> | undefined;
@@ -530,8 +536,7 @@ let nodeSearchView:(ReturnType<typeof panel>&{setScope:(scope:NodeSearchScope)=>
 const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeSearchScope='names')=>{
  let timer:ReturnType<typeof setTimeout>|undefined,revision=0;
  let spatialTitle:ReturnType<typeof import('./ui/spatialTitleExperiment.ts')['spatialTitleExperiment']>;
- let spatialChrome:ReturnType<typeof import('./ui/spatialChromeExperiment.ts')['spatialChromeExperiment']>
-  |ReturnType<typeof import('./ui/spatialGpuChrome.ts')['spatialGpuChrome']>;
+ let spatialChrome:ReturnType<typeof import('./ui/spatialChromeExperiment.ts')['spatialChromeExperiment']>;
  const window=panel('Find nodes',()=>{
   clearTimeout(timer);revision++;stop();spatialTitle?.stop();spatialChrome?.stop();search.value='';nodeSearchScope='names';nodeSearchView=undefined;refresh();
  });
@@ -567,11 +572,7 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
   refresh();searchDocuments();
  }
  const stop=store.subscribe(()=>{spatialTitle?.update();spatialChrome?.update();if(nodeSearchScope==='documents'&&search.value.trim())searchDocuments();});
- if(gpuWindowPaint){
-  void import('./ui/spatialGpuChrome.ts').then(({spatialGpuChrome})=>{
-   if(window.root.isConnected)spatialChrome=spatialGpuChrome(window.root,()=>worldTextPaint(store.world),()=>({rule:store.world.appearance?.imageColors?.default,palette:store.world.appearance?.text?.palette}));
-  });
- }else if(experiments.get('spatial-chrome')==='css'){
+ if(experiments.get('spatial-chrome')==='css'){
   void import('./ui/spatialChromeExperiment.ts').then(({spatialChromeExperiment})=>{
    if(window.root.isConnected)spatialChrome=spatialChromeExperiment(window.root,()=>worldTextPaint(store.world));
   });

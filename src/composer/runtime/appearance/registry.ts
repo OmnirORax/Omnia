@@ -144,7 +144,7 @@ part("ui.windows.dividers", "ui.windows", "Dividers / separators", {
 });
 branch("ui.headers", "ui", "Frame handles / headers");
 part("ui.headers.background", "ui.headers", "Background", {
-  selector: ".ui-frame-handle,.entity-menu-header,[data-ui-inline-handle],.ui-dock-tab-strip",
+  selector: ".panel > header,.ui-frame-handle,.entity-menu-header,[data-ui-inline-handle],.ui-dock-tab-strip",
   css: "background-color",
   legacy: "headerBackground",
 });
@@ -445,6 +445,11 @@ export const TARGETS: readonly RegisteredTarget[] = groupVisualRoles(entries);
 export const UI_BORDER_SELECTOR=[...new Set(['.panel','#tools','.context-actions','body>header','#status','.panel>header','input','textarea','select','button',...TARGETS.flatMap(target=>target.binding?.css==='border-color'&&target.binding.selector?[target.binding.selector]:[])])].join(',');
 export const UI_SURFACE_SELECTOR=[...new Set(TARGETS.flatMap(target=>target.binding?.css==='background-color'&&target.binding.selector?[target.binding.selector]:[]))].join(',');
 const baseTargets = new Map(TARGETS.map(target => [target.id, target]));
+export function spatialPaintChannel(target: RegisteredTarget) {
+  if(target.binding?.css==='border-color')return 'border';
+  if(target.binding?.css==='background-color')return (target.instance?.base??target.id)==='ui.buttons.background'?'button':'background';
+}
+
 const LEGACY_FIELD_BRANCHES = Object.fromEntries(
   ["single", "multi", "search", "number", "select"].map(kind => [
     `ui.fields.${kind}`, [`ui.fields.${kind}.background`, `ui.fields.${kind}.contour`],
