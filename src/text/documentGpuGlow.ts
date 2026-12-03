@@ -11,7 +11,7 @@ import {createMipmapTextGlow,mipmapGlowPadding,mipmapGlowVertex,type MipmapGlowO
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
-import {createDocumentColorComposite,createDocumentContour} from './documentColorComposite.ts';
+import {createDocumentColorComposite,createDocumentContour,smallTextContourFloor} from './documentColorComposite.ts';
 import {textSlices} from './textSlices.ts';
 
 const PAD=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
@@ -83,7 +83,7 @@ void main(){
 
 type Bounds={x:number;y:number;width:number;height:number};
 type Position=Bounds&{screenX:number;screenY:number;scrollX:number;scrollY:number};
-type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
+type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;text:string;font:string;contourFloor:number;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
 type MaskLayout=Bounds&{runs:GlyphRun[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
 
@@ -137,6 +137,7 @@ function readMask(position:Position,layout:PixelLayout,field:boolean,previous?:M
    }
    fragments.push({element,first:fragments.length===0,stroke,text,x:local(rect.left-layout.point.left),y:local(rect.top-layout.point.top),
     width:rect.width,height:rect.height,font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+    contourFloor:field?Math.round(smallTextContourFloor(parseFloat(style.fontSize))*255):0,
     direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
     letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,
     wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing,
@@ -179,6 +180,7 @@ function rasterMask(canvas:HTMLCanvasElement,layout:MaskLayout,ratio:number,fiel
   for(const {run,baseline} of pending){
    configure(run);
    const x=run.x-layout.x+(run.direction==='rtl'?run.width:0),y=run.y-layout.y+baseline;
+   if(field)ctx.fillStyle=ctx.strokeStyle=`rgb(${run.contourFloor},0,0)`;
    ctx.fillText(run.text,x,y);
    if(run.stroke>0){ctx.lineWidth=run.stroke*(field?1:2);ctx.strokeText(run.text,x,y);}
   }
@@ -205,6 +207,7 @@ function createSurface(mode:GpuPixelGlowMode,layer:HTMLElement,onLoss:()=>void){
  const glow=createMipmapTextGlow(renderer);
  const canvas=document.createElement('canvas'),mask=new THREE.CanvasTexture(canvas);
  const field=mode==='field',cached=mode==='cached'||field;
+ mask.premultiplyAlpha=field;
  mask.magFilter=THREE.LinearFilter;
  mask.minFilter=cached?THREE.LinearMipmapLinearFilter:THREE.LinearFilter;
  mask.generateMipmaps=cached;

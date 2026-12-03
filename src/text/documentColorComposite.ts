@@ -6,6 +6,12 @@ import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 
 const common={glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false};
 
+export function smallTextContourFloor(fontSize:number){
+ // Keep body text readable and taper the retained ink before heading sizes.
+ const small=Math.min(1,Math.max(0,(22-fontSize)/9));
+ return .8*small*small*(3-2*small);
+}
+
 const contourFragment=`
 precision highp float;
 uniform sampler2D glyphs;
@@ -83,11 +89,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    ivec2 size=textureSize(mask,0);
    ivec2 texel=clamp(ivec2(geometry*vec2(size)),ivec2(0),size-1);
    // One source texel per physical pixel preserves the antialiasing already baked into the mask.
-   float cover=exactCoverage?texelFetch(mask,texel,0).a:textureLod(mask,geometry,0.0).a;
+   vec4 glyphMask=exactCoverage?texelFetch(mask,texel,0):textureLod(mask,geometry,0.0);
+   float cover=glyphMask.a;
    float ring=0.0;
    if(hasContour){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
-    ring=imagePixelInnerEdge(cover,interior);
+    // The mask's premultiplied red channel carries the minimum ink for small text.
+    ring=min(cover,max(imagePixelInnerEdge(cover,interior),glyphMask.r));
    }
    vec3 haloCover=hasGlow?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
    float haloAlpha=1.0-(1.0-haloCover.r)*(1.0-haloCover.g)*(1.0-haloCover.b);
