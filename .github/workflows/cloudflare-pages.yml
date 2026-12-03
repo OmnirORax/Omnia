@@ -3,8 +3,10 @@ name: Cloudflare Pages
 on:
   pull_request:
     branches: [master]
+    paths-ignore: ['reuse/**']
   push:
     branches: [master]
+    paths-ignore: ['reuse/**']
   workflow_dispatch:
 
 permissions:

@@ -5,7 +5,7 @@ import {comboPalette,imageColorCombo,matchedImageColors} from '../src/scene/colo
 import {migratePaletteSettings,validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
 import {acquireImagePixelInk} from '../src/properties/imagePixelInk.ts';
 import {emptyWorld} from '../src/core/model.ts';
-import {configureAutoColors,createAutoColors} from '../src/scene/autoColors.ts';
+import {configureImageV2,createAutoColors} from '../src/scene/autoColors.ts';
 import {readPaint} from '../src/core/appearance.ts';
 import {buildPixelMotifs} from '../src/scene/pixelMotifs.ts';
 import {encodeMotifInk,layoutMotifField,packMotifCopies} from '../src/scene/motifMapper.ts';
@@ -226,11 +226,11 @@ test('a single surviving accent fills the whole motif and manual crops are speci
 test('automatic colors apply and persist the bounded layout through the normal text paint path',async()=>{
  const world=emptyWorld(),controller=createAutoColors({read:()=>world,change:edit=>edit(world),sample:async()=>sample(),error:error=>{throw error;}});
  try{
-  configureAutoColors(world,undefined,true,false,settings);controller.update();await controller.settle();
+  configureImageV2(world,undefined,settings,true);controller.update();await controller.settle();
   const paint=readPaint(world,'text'),restored=JSON.parse(JSON.stringify(paint.palette));
   assert.equal(restored.pixelMotifs.patches.length,2);
   assert.ok(validTextPalette(restored));
-  configureAutoColors(world,undefined,true,false,{repeatMotifs:false});controller.update();await controller.settle();
+  configureImageV2(world,undefined,{repeatMotifs:false});controller.update();await controller.settle();
   assert.equal(readPaint(world,'text').palette.pixelMotifs,undefined);
  }finally{controller.dispose();}
 });

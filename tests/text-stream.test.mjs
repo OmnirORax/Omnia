@@ -7,14 +7,13 @@ import {imageColorCombo,matchedImageColors,comboPalette,motifCandidates} from '.
 import {validTextPalette} from '../src/properties/textPalette.ts';
 import {focusPattern} from '../src/properties/focusPalette.ts';
 import {emptyWorld,validateWorld} from '../src/core/model.ts';
-import {setThemeInclusions,setMotifMembership} from '../src/scene/themeControls.ts';
 import {packedTextureGlow,updateTextureTextPalette} from '../src/textureGlow.ts';
 import {configureTextureInkRows} from '../src/textureInkProgression.ts';
 const colors=['#ff0000','#ff8800','#ffff00','#00ff00','#00ffff','#0000ff','#8800ff','#ff00aa','#000000','#888888','#ffffff'];
-test('all eleven detected families can participate; ninth inclusion and membership survive persistence',()=>{
+test('all eleven detected families participate in shared rendering and survive persistence',()=>{
  const source=imageColorCombo(new Uint8ClampedArray(Array.from({length:110},(_,i)=>[...colors[i%11].slice(1).match(/../g).map(c=>parseInt(c,16)),255]).flat()));
  const overrides=Object.fromEntries(motifCandidates(source.source).map(c=>[c.id,true]));const combo=matchedImageColors(source,{distribution:'image',motifOverrides:overrides});assert.equal(combo.textPalette.length,11);assert.equal(combo.textAvailable,11);assert.equal(validTextPalette(comboPalette(combo)),true);assert.equal(new Set(focusPattern(comboPalette(combo,{distribution:'image'})).indices).size,11);
- const world=emptyWorld();setThemeInclusions(world,undefined,colors);setMotifMembership(world,undefined,'#ffffff',true,colors.map(id=>({id,enabled:true})));world.appearance.text={palette:comboPalette(combo,{distribution:'image',progression:'start-end',debugPattern:true})};const copy=JSON.parse(JSON.stringify(world));validateWorld(copy);assert.equal(copy.appearance.imageColors.default.palette.included.length,11);assert.equal(copy.appearance.text.palette.colors.length,11);
+ const world=emptyWorld();world.appearance={};world.appearance.text={palette:comboPalette(combo,{distribution:'image',progression:'start-end',debugPattern:true})};const copy=JSON.parse(JSON.stringify(world));validateWorld(copy);assert.equal(copy.appearance.text.palette.colors.length,11);
 });
 test('whole-document stream crosses paragraphs without blank-row distance or viewport resets',()=>{
  const text='ab\n\n   \ncd\nef',flow=textStream(text,s=>s.length*10);assert.equal(flow.total,60);assert.equal(flow.position(0),0);assert.equal(flow.position(text.indexOf('cd')),20);assert.equal(flow.position(text.indexOf('ef')),40);assert.equal(flow.position(text.length),60);assert.equal(flow.position(5),20);

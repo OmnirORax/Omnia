@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist-preview/
+.cache/
+.yarn/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+work/
+.DS_Store
+
+supabase/.temp/

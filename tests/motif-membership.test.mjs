@@ -3,8 +3,9 @@ import {extractScenePalette,sampleSceneGrid} from '../src/scene/palette.ts';
 import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette} from '../src/scene/colorCombo.ts';
 import {focusPattern,focusPeriod} from '../src/properties/focusPalette.ts';
 import {validPaletteSettings} from '../src/properties/textPalette.ts';
-import {createAutoColors,configureAutoColors} from '../src/scene/autoColors.ts';
-import {setMotifMembership,setThemeFocus} from '../src/scene/themeControls.ts';
+import {createAutoColors,configureImageV2} from '../src/scene/autoColors.ts';
+import {motifMembershipDelta} from '../src/scene/motifMembership.ts';
+const setMotifMembership=(world,origin,id,selection,candidates)=>{const delta=motifMembershipDelta(id,selection,candidates);if(delta)configureImageV2(world,origin,{motifOverrides:{...world.appearance?.imageColors?.[origin?JSON.stringify(origin):'default']?.imageV2?.motifOverrides,...delta}});};
 import {createStore} from '../src/core/store.ts';
 import {readPaint} from '../src/core/appearance.ts';
 import {validateWorld} from '../src/core/model.ts';
@@ -36,14 +37,13 @@ test('spatial sampling retains dimensions, bounded storage and the source byte g
 });
 test('membership edits persist as deltas, retain inherited rendering and reuse cached spatial evidence',async()=>{
  const store=createStore({getItem:()=>null,setItem(){}});let samples=0,notifications=0;const errors=[],auto=createAutoColors({read:()=>store.world,change:edit=>store.change(edit),sample:async()=>{samples++;return accentImage();},error:e=>errors.push(e)}),stop=auto.subscribe(()=>notifications++);store.subscribe(auto.update);
- store.change(w=>configureAutoColors(w,undefined,true));await auto.settle();let candidates=auto.motifs(store.world);assert.equal(candidates[0].occupation,1);assert.equal(notifications,1);
+ store.change(w=>configureImageV2(w,undefined,{},true));await auto.settle();let candidates=auto.motifs(store.world);assert.equal(candidates[0].occupation,1);assert.equal(notifications,1);
  store.change(w=>setMotifMembership(w,undefined,'h5',true,candidates));await auto.settle();candidates=auto.motifs(store.world);assert.equal(candidates.filter(c=>c.enabled).length,2);assert.equal(samples,1);assert.ok(readPaint(store.world,'text').palette.weights.some(n=>n>.98));
- store.change(w=>setThemeFocus(w,undefined,{inverseOccupation:true,inverseDistribution:true,distribution:'growing',scale:2}));await auto.settle();const p=readPaint(store.world,'text').palette;assert.equal(p.inverseOccupation,true);assert.equal(p.inverseDistribution,true);assert.equal(p.distribution,'growing');assert.equal(p.scale,2);assert.equal(samples,1);
- const saved=JSON.parse(JSON.stringify(store.world));validateWorld(saved);assert.deepEqual(saved.appearance.imageColors.default.palette.motifOverrides,{h5:true});assert.deepEqual(errors,[]);
+ store.change(w=>configureImageV2(w,undefined,{inverseOccupation:true,scale:2}));await auto.settle();const p=readPaint(store.world,'text').palette;assert.equal(p.inverseOccupation,true);assert.equal(p.distribution,'pixels');assert.equal(p.scale,2);assert.equal(samples,1);
+ const saved=JSON.parse(JSON.stringify(store.world));validateWorld(saved);assert.deepEqual(saved.appearance.imageColors.default.imageV2.motifOverrides,{h5:true});assert.deepEqual(errors,[]);
  store.change(w=>setMotifMembership(w,undefined,'h5',false,auto.motifs(store.world)));await auto.settle();assert.equal(auto.motifs(store.world).find(c=>c.id==='h5').enabled,false);assert.throws(()=>store.change(w=>setMotifMembership(w,undefined,'h0',false,auto.motifs(store.world))),/at least one/);stop();auto.dispose();
 });
-test('retired selectors migrate without losing existing ink, scale, direction or manual channels',()=>{
- const store=createStore({getItem:()=>null,setItem(){}});store.change(w=>configureAutoColors(w,undefined,true,false,{selection:'rare',top:1,distribution:'mirrored',scale:7,ink:'pale',distributionAxis:'vertical'}));const p=store.world.appearance.imageColors.default.palette;assert.equal(p.selection,undefined);assert.equal(p.top,undefined);assert.equal(p.distribution,'balanced');assert.equal(p.ink,'pale');assert.equal(p.scale,7);assert.equal(p.distributionAxis,'vertical');
+test('shared palette membership validates bounded deltas',()=>{
  for(const bad of [{motifOverrides:{h0:'yes'}},{motifOverrides:['h0']},{motifOverrides:{alien:true}},{inverseOccupation:'yes'},{inverseDistribution:1}])assert.equal(validPaletteSettings(bad),false);
 });
 
