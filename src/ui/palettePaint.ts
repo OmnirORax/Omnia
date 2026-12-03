@@ -120,13 +120,20 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
      for(const channel of ['R','G','B'])display.append(element(`feFunc${channel}`,{type:'table',tableValues}));
      filter!.append(display);adjacent='visibleAdjacentInk';
     }
-    if(hasContour)filter!.append(
-     element('feComposite',{in:adjacent,in2:contourRegion,operator:'in',result:'contourGlyphs'}),
-     element('feMorphology',{in:'contourGlyphs',operator:'dilate',radius:contourWidth,result:'contourEdges'}),
-     // Extend the color with a blur and reconstruct its coverage from the edge.
-     element('feGaussianBlur',{in:'contourGlyphs',stdDeviation:contourWidth,result:'adjacentEdgeInk'}),
-     element('feColorMatrix',{in:'adjacentEdgeInk',type:'matrix',values:opaqueRGB,result:'adjacentEdgeColor'}),
-    );
+    if(hasContour){
+     // Find the edge before masking by image region so color transitions cannot cut a new edge.
+     const edgeMask=contourWidth<1?'thinContourEdges':'contourEdges';
+     filter!.append(
+      element('feMorphology',{in:'SourceAlpha',operator:'erode',radius:Math.max(1,contourWidth),result:'contourCore'}),
+      element('feComposite',{in:'SourceAlpha',in2:'contourCore',operator:'arithmetic',k2:1,k3:-1,result:'contourEdges'}),
+     );
+     if(contourWidth<1)filter!.append(alphaTransfer('contourEdges',edgeMask,contourWidth));
+     filter!.append(
+      element('feComposite',{in:edgeMask,in2:hollowMask,operator:'in',result:'contourEdgeMask'}),
+      element('feColorMatrix',{in:adjacent,type:'matrix',values:opaqueRGB,result:'adjacentEdgeColor'}),
+      element('feComposite',{in:'adjacentEdgeColor',in2:'contourEdgeMask',operator:'in',result:'automaticOutline'}),
+     );
+    }
    }
    const usesRawGlow=!fixedGlow&&layers.length>0;
    const rawInk=rawPixels&&strength<1&&usesRawGlow?'pixelGlow':source;
@@ -174,22 +181,20 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
      merge.setAttribute('result','textHalo');
      filter!.append(merge,element('feComposite',{in:'textHalo',in2:'SourceAlpha',operator:'out',result:'outerHalo'}));
     }
-    let expanded='contourEdges';
     if(fill<1){
-     expanded='expanded';
      let manualGlyphs='SourceAlpha';
      if(filledInterior){
       manualGlyphs='manualGlyphs';
       filter!.append(element('feComposite',{in:'SourceAlpha',in2:filledRegion,operator:'out',result:manualGlyphs}));
      }
-     filter!.append(element('feMorphology',{in:manualGlyphs,operator:'dilate',radius:1,result:expanded}));
-     if(contourWidth>1){
-      filter!.append(element('feComposite',{in:'contourEdges',in2:expanded,operator:'over',result:'expandedContour'}));
-      expanded='expandedContour';
+     if(hasContour){
+      filter!.append(element('feComposite',{in:manualGlyphs,in2:hollowMask,operator:'out',result:'manualContourGlyphs'}));
+      manualGlyphs='manualContourGlyphs';
      }
-    }
-    filter!.append(element('feComposite',{in:expanded,in2:'SourceAlpha',operator:'arithmetic',k2:1,k3:-1,result:'outlineMask'}));
-    if(fill<1){
+     filter!.append(
+      element('feMorphology',{in:manualGlyphs,operator:'dilate',radius:1,result:'expanded'}),
+      element('feComposite',{in:'expanded',in2:'SourceAlpha',operator:'arithmetic',k2:1,k3:-1,result:'outlineMask'}),
+     );
      if(solidOutline!==undefined){
       filter!.append(element('feFlood',{'flood-color':solidOutline,result:'outlineColor'}));
      }else{
@@ -199,35 +204,26 @@ function paletteFilter(){const id=`document-palette-${++sequence}`;let svg:SVGSV
        element('feColorMatrix',{in:'edgeInk',type:'matrix',values:opaqueRGB,result:'outlineColor'}),
       );
      }
+     filter!.append(element('feComposite',{in:'outlineColor',in2:'outlineMask',operator:'in',result:'outline'}));
     }
-    let outlineColor='outlineColor';
-    if(hasContour){
-     if(fill===1)outlineColor='adjacentEdgeColor';
-     else{
-      // Replace the manual outline's color only where a marked glyph edge reaches it.
-      const edgeMask=contourStrength===1?'contourEdges':'weightedContourEdges';
-      if(contourStrength<1)filter!.append(alphaTransfer('contourEdges',edgeMask,contourStrength));
-      filter!.append(
-       element('feComposite',{in:'adjacentEdgeColor',in2:edgeMask,operator:'in',result:'adjacentColoredEdges'}),
-       element('feComposite',{in:'adjacentColoredEdges',in2:'outlineColor',operator:'over',result:'mixedEdgeColor'}),
-      );
-      outlineColor='mixedEdgeColor';
-     }
-    }
-    filter!.append(element('feComposite',{in:outlineColor,in2:'outlineMask',operator:'in',result:'outline'}));
-    const outline=fill===1&&contourStrength<1?'weightedOutline':'outline';
-    if(outline==='weightedOutline')filter!.append(alphaTransfer('outline',outline,contourStrength));
     const result=element('feMerge',{});if(layers.length)result.append(element('feMergeNode',{in:'outerHalo'}));
+    let glyphInk=hasContour?'automaticOutline':undefined;
     if(fill>0){
      if(hasContour){
       filter!.append(element('feComposite',{in:source,in2:hollowMask,operator:'out',result:'unmaskedInterior'}));
       source='unmaskedInterior';
      }
      filter!.append(alphaTransfer(source,'interior',fill));
-     result.append(element('feMergeNode',{in:'interior'}));
+     if(hasContour){
+      // These are complementary coverage weights, including on antialiased pixels.
+      filter!.append(element('feComposite',{in:'interior',in2:'automaticOutline',operator:'arithmetic',k2:1,k3:1,result:'contouredInterior'}));
+      glyphInk='contouredInterior';
+     }else glyphInk='interior';
     }
     if(filledInterior)result.append(element('feMergeNode',{in:filledInterior}));
-    result.append(element('feMergeNode',{in:outline}));filter!.append(result);
+    if(glyphInk)result.append(element('feMergeNode',{in:glyphInk}));
+    if(fill<1)result.append(element('feMergeNode',{in:'outline'}));
+    filter!.append(result);
    }else if(layers.length){merge.append(element('feMergeNode',{in:source}));filter!.append(merge);}
   }return `url(#${id})`;
  },dispose(){svg?.remove();}};}

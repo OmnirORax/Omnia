@@ -46,8 +46,15 @@ test('Image pixels samples the shared static frame without live wallpaper unifor
  assert.doesNotMatch(shader.fragmentShader,/\bhalo=0.0;/);
  assert.match(shader.fragmentShader,/textFillOpacity<1.0\|\|localContour/);
  assert.match(shader.fragmentShader,/localContrast=textPixelContourStrength>0.0&&marked>=.5/);
- assert.match(shader.fragmentShader,/if\(localContour&&outline>0.0\)/);
- assert.match(shader.fragmentShader,/vec3 contour=linearColour\(contourColour\)/);
+ const contourAlpha=shader.fragmentShader.match(/innerContour=(max\([^;]+);/)[1];
+ const contourCoverage=new Function('clean','left','right','below','above','textPixelContourStrength',
+  'min','max',`return ${contourAlpha}`);
+ const alpha=(clean,neighbors,strength=1)=>contourCoverage(clean,...neighbors,strength,Math.min,Math.max);
+ assert.equal(alpha(0,[1,1,1,1]),0,'the contour cannot appear outside the glyph');
+ assert.equal(alpha(.25,[0,1,.25,.25]),.25,'the original antialiased edge is retained');
+ assert.equal(alpha(1,[1,1,1,1]),0,'the interior is hollow');
+ assert.equal(alpha(.5,[0,1,.5,.5],.4),.2,'partial contrast scales the inner edge');
+ assert.match(shader.fragmentShader,/if\(innerContour>0.0\)glyphInk\+=linearColour\(contourColour\)\*innerContour/);
  const frameUniform=shader.uniforms.imagePixelFrame;
  updateTextureTextPalette(material,{...palette,fillOpacity:0,pixelContourV2:true,pixelContourFullFill:true,pixelContrastStrength:.4});
  assert.equal(shader.uniforms.textPixelContourFullFill.value,true);

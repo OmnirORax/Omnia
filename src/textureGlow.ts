@@ -146,31 +146,30 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
      ink=linearColour(visibleInk);
     }`:''}
     float outline=0.0,fill=1.0;
+    ${imagePixels?'float innerContour=0.0;':''}
     if((textFillOpacity<1.0${imagePixels?'||localContour':''})&&!textPatternDebug${imagePixels?'&&!localFullFill':''}){
-     // Dilate the existing coverage at its filtered resolution, then keep only the new edge.
-     ${imagePixels?'float width=localContour?max(textFillOpacity<1.0?1.0:0.0,textPixelContourWidth):1.0;':''}
+     ${imagePixels?'float width=localContour?textPixelContourWidth:1.0;':''}
      vec2 radius=1.5${imagePixels?'*width':''}/vec2(textureSize(map,0));
      vec2 dx=vec2(radius.x,0.0),dy=vec2(0.0,radius.y);
-     float horizontal=max(texture2D(map,vMapUv-dx,-0.5).r,texture2D(map,vMapUv+dx,-0.5).r);
-     float vertical=max(texture2D(map,vMapUv-dy,-0.5).r,texture2D(map,vMapUv+dy,-0.5).r);
-     outline=max(0.0,max(horizontal,vertical)-clean);
+     float left=texture2D(map,vMapUv-dx,-0.5).r,right=texture2D(map,vMapUv+dx,-0.5).r;
+     float below=texture2D(map,vMapUv-dy,-0.5).r,above=texture2D(map,vMapUv+dy,-0.5).r;
+     if(textFillOpacity<1.0)outline=max(0.0,max(max(left,right),max(below,above))-clean);
      fill=textFillOpacity;
      ${imagePixels?`if(localContour){
+      // Remove the eroded core from the original filtered glyph coverage.
+      innerContour=max(0.0,clean-min(min(left,right),min(below,above)))*textPixelContourStrength;
       fill*=1.0-textPixelContourStrength;
-      if(textFillOpacity==1.0)outline*=textPixelContourStrength;
+      outline*=1.0-textPixelContourStrength;
      }`:''}
      halo=min(halo,1.0-clean-outline);
     }
     float inkCoverage=clean*fill+outline;
     if(${imagePixels?'imagePixelFrameReady<=.5&&':''}textPaletteCount>1&&inkCoverage+halo>0.0){vec3 hue=paletteGlow(vMapUv,coverage);ink=paletteLinear(mix(vec3(1.0),hue,textPaletteInk));if(!textFixedGlow)glow=paletteLinear(hue);}
     halo*=step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b)));
-    float total=inkCoverage+halo;
-    ${imagePixels?`if(localContour&&outline>0.0){
-     if(textFillOpacity<1.0)contourColour=mix(displayColour(ink),contourColour,textPixelContourStrength);
-     vec3 contour=linearColour(contourColour);
-     diffuseColor.rgb=(ink*(clean*fill)+contour*outline+glow*halo)/max(total,.00001);
-    }else`:''}
-    diffuseColor.rgb=(ink*inkCoverage+glow*halo)/max(total,.00001);
+    float total=inkCoverage+halo${imagePixels?'+innerContour':''};
+    vec3 glyphInk=ink*inkCoverage;
+    ${imagePixels?'if(innerContour>0.0)glyphInk+=linearColour(contourColour)*innerContour;':''}
+    diffuseColor.rgb=(glyphInk+glow*halo)/max(total,.00001);
     diffuseColor.a*=total;
     if(textPatternDebug&&(textPaletteCount>1${imagePixels?'||imagePixelFrameReady>.5':''})){diffuseColor.rgb=${imagePixels?'imagePixelFrameReady>.5?linearColour(pixelHue):':''}paletteLinear(paletteGlow(vMapUv,coverage));diffuseColor.a=max(diffuseColor.a,0.4*opacity)${imagePixels?'*pixelCoverage':''};}
    `:'diffuseColor.a*=coverage.r;';
@@ -184,6 +183,6 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     ${coverage}
     #endif
    `);
-  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v35.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
+  };target.customProgramCacheKey=()=>target===material?`omnium.packed-text-glow.base.v36.${Number(state.imagePixels)}`:'omnium.packed-text-glow.mask.v3';
  });
 }
