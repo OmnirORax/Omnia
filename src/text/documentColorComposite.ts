@@ -1,5 +1,6 @@
 import {imagePixelFieldContourGLSL} from '../scene/imagePixelColorField.ts';
 import {imagePixelInnerEdgeGLSL,PIXEL_CONTOUR_TUNING} from '../properties/imagePixelContour.ts';
+import {MAX_TEXT_CONTOUR_SCALE} from '../properties/embolden.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
@@ -9,6 +10,7 @@ const common={glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:fa
 const contourFragment=`
 precision highp float;
 uniform sampler2D glyphs;
+uniform sampler2D weights;
 uniform vec2 axis;
 uniform float radius;
 uniform bool horizontal;
@@ -16,8 +18,10 @@ in vec2 vUv;
 out vec4 outColor;
 void main(){
  float coverage=horizontal?textureLod(glyphs,vUv,0.0).a:texture(glyphs,vUv).r;
- for(int i=1;i<=${2*PIXEL_CONTOUR_TUNING.width.max};i++){
-  float amount=clamp(radius-float(i)+1.0,0.0,1.0);
+ if(coverage<=0.0){outColor=vec4(0.0);return;}
+ float weightedRadius=radius*clamp(textureLod(weights,vUv,0.0).r*${MAX_TEXT_CONTOUR_SCALE}.0,1.0,${MAX_TEXT_CONTOUR_SCALE}.0);
+ for(int i=1;i<=${2*PIXEL_CONTOUR_TUNING.width.max*MAX_TEXT_CONTOUR_SCALE};i++){
+  float amount=clamp(weightedRadius-float(i)+1.0,0.0,1.0);
   if(amount<=0.0)break;
   vec2 step=axis*float(i);
   vec4 a=textureLod(glyphs,vUv-step,0.0);
@@ -31,7 +35,7 @@ void main(){
 
 export function createDocumentContour(renderer:THREE.WebGLRenderer){
  const targets=[0,1].map(()=>new THREE.WebGLRenderTarget(1,1,{format:THREE.RedFormat,depthBuffer:false}));
- const uniforms={glyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},horizontal:{value:true}};
+ const uniforms={glyphs:{value:null as THREE.Texture|null},weights:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},horizontal:{value:true}};
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:contourFragment});
  const quad=new FullScreenQuad(material);
  return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,radius:number){
@@ -39,6 +43,7 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
   const previous=renderer.getRenderTarget();
   try{
    uniforms.radius.value=radius;
+   uniforms.weights.value=mask;
    for(let index=0;index<2;index++){
     targets[index].setSize(width,height);
     uniforms.glyphs.value=index===0?mask:targets[0].texture;

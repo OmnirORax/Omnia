@@ -1,12 +1,14 @@
 import type {EditorView} from '@codemirror/view';
 import {textSlices} from './textSlices.ts';
 import {observeDocumentViewport} from './documentViewport.ts';
+import {textContourScale} from '../properties/embolden.ts';
+import {documentContourFilters} from '../ui/palettePaint.ts';
 
 export type PixelLayout={
  point:{left:number;top:number};
  cuts:number[];
  wrapped:boolean;
- runs:{element:HTMLElement;x:number;y:number;width:number;height:number;wrapped:boolean}[];
+ runs:{element:HTMLElement;x:number;y:number;width:number;height:number;wrapped:boolean;contourScale?:number}[];
 };
 
 export function createDocumentPixelPainter(){
@@ -26,6 +28,7 @@ export function createDocumentPixelPainter(){
   element.removeAttribute('data-image-pixel-position');
   element.style.removeProperty('--image-pixel-x');
   element.style.removeProperty('--image-pixel-y');
+  element.style.removeProperty('--document-image-filter');
  };
  return {
   watch(view:EditorView,deferScroll=()=>false,onMotion?:()=>void,gpuOnly=false){
@@ -42,6 +45,7 @@ export function createDocumentPixelPainter(){
   read(view:EditorView,splitWrapped=true,includeWrapped=false):PixelLayout{
    const point=origin(view),cuts:PixelLayout['cuts']=[],runs:PixelLayout['runs']=[];
    let wrapped=false;
+   const weighted=!includeWrapped&&!!documentContourFilters(view.dom);
    for(const element of view.contentDOM.querySelectorAll<HTMLElement>('.cm-image-palette')){
     const rects=element.getClientRects();
     if(rects.length>1){
@@ -53,18 +57,37 @@ export function createDocumentPixelPainter(){
     }
     // The GPU can measure visual rows without splitting CodeMirror’s text spans.
     const rect=rects.length>1?element.getBoundingClientRect():rects[0];
-    if(rect)runs.push({element,x:point.left-rect.left,y:point.top-rect.top,width:rect.width,height:rect.height,wrapped:rects.length>1});
+    let contourScale:number|undefined;
+    if(weighted){
+     const node=element.firstChild;
+     const parts=element.childNodes.length===1&&node?.nodeType===3?
+      [{node,from:0,to:node.textContent?.length??0}]:[...textSlices(element)];
+     for(const part of parts){
+      const style=getComputedStyle(part.node.parentElement!);
+      const scale=textContourScale(parseFloat(style.fontWeight)||400,parseFloat(style.webkitTextStrokeWidth)||0,parseFloat(style.fontSize));
+      if(contourScale===undefined)contourScale=scale;
+      else if(scale!==contourScale){
+       // A filter belongs to a run: split mixed normal/bold spans at their text boundaries.
+       for(const slice of parts)cuts.push(view.posAtDOM(slice.node,slice.from),view.posAtDOM(slice.node,slice.to));
+       break;
+      }
+     }
+    }
+    if(rect)runs.push({element,x:point.left-rect.left,y:point.top-rect.top,width:rect.width,height:rect.height,wrapped:rects.length>1,contourScale});
    }
    return {point,cuts,runs,wrapped};
   },
   render(view:EditorView,{point,runs}:PixelLayout){
    updateOrigin(view,point);
    const next=new Set<HTMLElement>();
-   for(const {element,x,y} of runs){
+   const filters=documentContourFilters(view.dom);
+   for(const {element,x,y,contourScale} of runs){
     const left=`${x}px`,top=`${y}px`;
     if(element.style.getPropertyValue('--image-pixel-x')!==left)element.style.setProperty('--image-pixel-x',left);
     if(element.style.getPropertyValue('--image-pixel-y')!==top)element.style.setProperty('--image-pixel-y',top);
     if(!element.hasAttribute('data-image-pixel-position'))element.setAttribute('data-image-pixel-position','');
+    if(filters&&contourScale!==undefined)element.style.setProperty('--document-image-filter',filters(contourScale));
+    else element.style.removeProperty('--document-image-filter');
     next.add(element);
    }
    for(const element of painted)if(!next.has(element))unpaint(element);

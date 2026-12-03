@@ -13,6 +13,7 @@ import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
 import {createDocumentColorComposite,createDocumentContour} from './documentColorComposite.ts';
 import {textSlices} from './textSlices.ts';
+import {MAX_TEXT_CONTOUR_SCALE,textContourScale} from '../properties/embolden.ts';
 
 const PAD=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
 const SCROLL_MARGIN=128;
@@ -83,7 +84,7 @@ void main(){
 
 type Bounds={x:number;y:number;width:number;height:number};
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
-type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
+type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourScale:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
 type MaskLayout=Bounds&{runs:GlyphRun[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
 
@@ -137,7 +138,7 @@ function readMask(position:Position,layout:PixelLayout,field:boolean,previous?:M
       style.fontVariationSettings!=='normal'||!field&&stroke>0){
     supported=false;break;
    }
-   fragments.push({element,first:fragments.length===0,stroke,text,x:local(rect.left-layout.point.left),y:local(rect.top-layout.point.top),
+   fragments.push({element,first:fragments.length===0,stroke,contourScale:textContourScale(parseFloat(style.fontWeight)||400,stroke,parseFloat(style.fontSize)),text,x:local(rect.left-layout.point.left),y:local(rect.top-layout.point.top),
     width:rect.width,height:rect.height,font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
     direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
     letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,
@@ -151,11 +152,11 @@ function readMask(position:Position,layout:PixelLayout,field:boolean,previous?:M
 function sameMask(a:MaskLayout|undefined,b:MaskLayout){
  return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
-  return old.first===next.first&&old.stroke===next.stroke&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
+  return old.first===next.first&&old.stroke===next.stroke&&old.contourScale===next.contourScale&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
  });
 }
-function rasterMask(canvas:HTMLCanvasElement,layout:MaskLayout,ratio:number,field:boolean){
+export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayout,ratio:number,field:boolean){
  canvas.width=Math.ceil(layout.width*ratio);canvas.height=Math.ceil(layout.height*ratio);
  const ctx=canvas.getContext('2d');
  if(!ctx)return [];
@@ -173,6 +174,9 @@ function rasterMask(canvas:HTMLCanvasElement,layout:MaskLayout,ratio:number,fiel
   ctx.fontKerning=run.kerning;
   ctx.letterSpacing=run.letterSpacing;
   ctx.wordSpacing=run.wordSpacing;
+  // Alpha remains the original glyph coverage; red carries its contour scale.
+  // Glow paths consume alpha only, so they retain their existing mask.
+  ctx.fillStyle=ctx.strokeStyle=field?`rgb(${Math.round(255*run.contourScale/MAX_TEXT_CONTOUR_SCALE)} 255 255)`:'#fff';
  };
  let pending:{run:GlyphRun;baseline:number}[]=[];
  let first=0,supported=true;
@@ -413,7 +417,7 @@ export function createDocumentGpuGlow(mode:GpuPixelGlowMode,view:EditorView,fram
    const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,layerX,layerY,frameWidth,frameHeight,bounds,ratio,outputRatio]);
    if(visible&&lastKey===drawKey&&!paintChanged&&!colorFields?.rebuilt){if(marksDirty)publishMarks();return;}
    if(maskRatio!==ratio){
-    drawn=rasterMask(canvas,maskLayout,ratio,field);
+    drawn=rasterDocumentGlyphMask(canvas,maskLayout,ratio,field);
     surface.uploadMask();
     maskRatio=ratio;
     marksDirty=true;

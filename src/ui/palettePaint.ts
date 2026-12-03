@@ -7,6 +7,7 @@ import {paletteRGB} from '../scene/palette.ts';
 import {textGlowLayers,TEXT_EMISSION_THRESHOLD,hasTextEmission} from '../properties/textGlow.ts';
 import {IMAGE_PIXEL_FILL_SPLIT,imagePixelFillTable} from '../properties/imagePixelContrast.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
+import {MAX_TEXT_CONTOUR_SCALE} from '../properties/embolden.ts';
 let sequence=0;
 const opaqueRGB='1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1';
 const element=(name:string,attributes:Record<string,string|number>)=>{const node=document.createElementNS('http://www.w3.org/2000/svg',name);for(const [key,value]of Object.entries(attributes))node.setAttribute(key,String(value));return node;};
@@ -41,7 +42,7 @@ function canBoundBatchFilter(){
  return supportsBatchRegion;
 }
 /** The same filter profile handles ordinary ink, palette indices and live image pixels. */
-function paletteFilter(batch=false){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
+function paletteFilter(batch=false,contourScale=1){const id=`document-palette-${++sequence}`;let svg:SVGSVGElement|undefined,filter:SVGElement|undefined,key='';return {
  render(paint:ResolvedPaint,indexed=false,fill=1,rawPixels=false,pending=false){const p=paint.palette!,fills=imagePixelContrastFills(rawPixels&&!pending?p:undefined);
   const fullFill=fills.blackWhite&&fills.color,splitStyles=fills.blackWhite!==fills.color;
   if(fullFill)fill=1;
@@ -146,7 +147,7 @@ function paletteFilter(batch=false){const id=`document-palette-${++sequence}`;le
      // Find the edge before masking by image region so color transitions cannot cut a new edge.
      const edgeMask=contourWidth<1?'thinContourEdges':'contourEdges';
      filter!.append(
-      element('feMorphology',{in:'SourceAlpha',operator:'erode',radius:Math.max(1,contourWidth),result:'contourCore'}),
+      element('feMorphology',{in:'SourceAlpha',operator:'erode',radius:Math.max(1,contourWidth)*contourScale,result:'contourCore'}),
       element('feComposite',{in:'SourceAlpha',in2:'contourCore',operator:'arithmetic',k2:1,k3:-1,result:'contourEdges'}),
      );
      if(contourWidth<1)filter!.append(alphaTransfer('contourEdges',edgeMask,contourWidth));
@@ -251,8 +252,14 @@ function paletteFilter(batch=false){const id=`document-palette-${++sequence}`;le
  },dispose(){svg?.remove();}};}
 /** Palette tiles and glow filters update only when their owning paint changes. */
 const gpuGlowPaints=new WeakMap<HTMLElement,ResolvedPaint>();
+const contourFilters=new WeakMap<HTMLElement,(scale:number)=>string>();
+export function documentContourFilters(element:HTMLElement){
+ for(let host:HTMLElement|null=element;host;host=host.parentElement){
+  const filters=contourFilters.get(host);if(filters)return filters;
+ }
+}
 export function documentGpuGlowPaint(frameHost:HTMLElement){return gpuGlowPaints.get(frameHost);}
-export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=host){const normal=paletteFilter(),ink=paletteFilter(),pixel=paletteFilter(),pending=paletteFilter(),batch=paletteFilter(true),sharp=paletteFilter();let enabled=false,batchPixelGlow=false;let gpuPixelGlow:GpuPixelGlowMode|undefined;return {
+export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=host){const normal=paletteFilter(),ink=paletteFilter(),pixel=paletteFilter(),pending=paletteFilter(),batch=paletteFilter(true),sharp=paletteFilter(),weighted=new Map<number,ReturnType<typeof paletteFilter>>();let enabled=false,batchPixelGlow=false;let gpuPixelGlow:GpuPixelGlowMode|undefined;return {
  get enabled(){return enabled;},
  get batchPixelGlow(){return batchPixelGlow;},
  get gpuPixelGlow(){return gpuPixelGlow;},
@@ -265,6 +272,18 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
   const emits=pixels&&!debug&&paletteGlowLayers(paint).length>0;
   const mode=p?.pixelGlowMode??'svg';
   const colorField=pixels&&!debug&&mode==='field';
+  if(pixels&&!colorField&&!debug&&p.pixelContourV2&&!fullFill){
+   const resolve=(scale:number)=>{
+    // At most 33 shared filters per document, created only for weights in use.
+    const key=Math.round(Math.max(1,Math.min(MAX_TEXT_CONTOUR_SCALE,scale))*16)/16;
+    if(key===1)return pixel.render(paint,false,paletteFillOpacity(p),true);
+    let filter=weighted.get(key);
+    if(!filter){filter=paletteFilter(false,key);weighted.set(key,filter);}
+    return filter.render(paint,false,paletteFillOpacity(p),true);
+   };
+   contourFilters.set(frameHost,resolve);
+   for(const filter of weighted.values())filter.render(paint,false,paletteFillOpacity(p),true);
+  }else contourFilters.delete(frameHost);
   gpuPixelGlow=colorField?'field':emits&&!outlined&&mode!=='svg'&&mode!=='field'?mode:undefined;
   batchPixelGlow=emits&&mode==='svg'&&p?.pixelWaitForIdle===false&&fullFill&&canBoundBatchFilter();
   if(colorField)gpuGlowPaints.set(frameHost,paint);
@@ -294,4 +313,4 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
    host.style.setProperty('--document-palette-filter',colorField?'none':normal.render(paint,false,fill));
    host.style.setProperty('--document-ink-filter',inkEnabled&&!pixels&&patterned&&!isImageField(p)&&p.progression==='ink-serpentine'?ink.render(paint,true,fill):'none');
   }else{host.toggleAttribute('data-focus-theme',false);host.toggleAttribute('data-pattern-debug',false);for(const name of ['--document-palette-gradient','--document-palette-filter','--document-ink-filter'])host.style.removeProperty(name);}return changed;
- },dispose(){gpuGlowPaints.delete(frameHost);if(inkEnabled)useDocumentWallpaper(frameHost);normal.dispose();ink.dispose();pixel.dispose();pending.dispose();batch.dispose();sharp.dispose();}};}
+ },dispose(){gpuGlowPaints.delete(frameHost);contourFilters.delete(frameHost);for(const filter of weighted.values())filter.dispose();if(inkEnabled)useDocumentWallpaper(frameHost);normal.dispose();ink.dispose();pixel.dispose();pending.dispose();batch.dispose();sharp.dispose();}};}
