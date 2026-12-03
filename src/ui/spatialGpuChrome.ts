@@ -15,11 +15,15 @@ type ColorSource={rule?:AutoColorRule;palette?:TextPalette};
 type Entry={
  root:HTMLElement;elements:HTMLElement[];
  presentation:ReturnType<typeof createWindowPaintSurface>;rect?:DOMRect;local:LocalBox[];dirty:boolean;position:boolean;
- active:LocalBox[];
+ active:LocalBox[];localOrigin?:{left:number;top:number};
 };
 const windowSelector=TARGETS.find(target=>target.id==='ui.windows.background')!.binding!.selector!;
 const candidateSelector=`:is(${UI_BORDER_SELECTOR},${UI_SURFACE_SELECTOR})`;
-const positionalStyle=(value:string)=>value.split(';').map(part=>part.trim()).filter(part=>part&&!/^(left|right|top|bottom|z-index):/.test(part)).join(';');
+const inlineTranslation=/^transform:\s*translate\(\s*-?(?:\d*\.)?\d+px,\s*-?(?:\d*\.)?\d+px\)$/;
+const positionalStyle=(value:string)=>value.split(';').map(part=>part.trim()).filter(part=>part&&!/^(left|right|top|bottom|z-index):/.test(part))
+ .map(part=>inlineTranslation.test(part)?'transform:translate':part).join(';');
+const translationMatrix=/^matrix\(1, 0, 0, 1, -?(?:\d*\.)?\d+, -?(?:\d*\.)?\d+\)$/;
+const backdropHasEffect=(value:string)=>value!=='none'&&value!=='blur(0px)';
 const excluded='[data-spatial-exclude],[data-ui-paint-owner],.panel-edge,.floating-window.is-collapsed > .floating-window-content,.function-frame.collapsed > .ui-frame-root';
 const boxAttr=(channel:LocalBox['channel'])=>channel==='border'?'data-spatial-gpu-border':'data-spatial-gpu-background';
 const px=(v:string)=>/^\d+(?:\.\d+)?px$/.test(v)?parseFloat(v):NaN;
@@ -76,16 +80,24 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
  function onViewport(){for(const entry of entries.values())update(entry);schedule();}
  const unsubscribe=nativeAppearance.subscribe(onViewport);
  window.addEventListener('resize',onViewport);
- function transform(style:CSSStyleDeclaration){
-  return style.transform!=='none'||style.translate!=='none'||style.rotate!=='none'||style.scale!=='none'||style.perspective!=='none';
+ function transform(style:CSSStyleDeclaration,allowTranslation=false){
+  return style.translate!=='none'||style.rotate!=='none'||style.scale!=='none'||style.perspective!=='none'||
+   style.transform!=='none'&&!(allowTranslation&&translationMatrix.test(style.transform));
  }
  function measure(entry:Entry){
-  measurements++;geometryDirty=true;entry.dirty=false;entry.local=[];
+  measurements++;geometryDirty=true;entry.dirty=false;entry.local=[];entry.localOrigin=undefined;
   const r=entry.rect!;
   if(!entry.root.isConnected||entry.root.closest(excluded)||entry.root.scrollTop||entry.root.scrollLeft)return;
   for(let parent:HTMLElement|null=entry.root;parent;parent=parent.parentElement){
-   const style=getComputedStyle(parent);
-   if(parent===entry.root&&style.position!=='fixed'||transform(style)||style.filter!=='none'||style.backdropFilter!=='none'||style.contain!=='none')return;
+   const style=getComputedStyle(parent),root=parent===entry.root;
+   if(root&&style.position!=='fixed'||transform(style,root)||style.filter!=='none'||style.contain!=='none')return;
+   if(!root&&style.backdropFilter!=='none'||root&&backdropHasEffect(style.backdropFilter))return;
+   if(root&&(style.transform!=='none'||style.backdropFilter!=='none')){
+    // A translated or filtered root contains its fixed canvas in its padding box.
+    // Clipping there would cut off the field layer's border and outer halo.
+    if(style.overflowX!=='visible'||style.overflowY!=='visible')return;
+    entry.localOrigin={left:parseFloat(style.borderLeftWidth),top:parseFloat(style.borderTopWidth)};
+   }
   }
   const styles=new Map<Element,CSSStyleDeclaration>();
   const styleOf=(element:Element)=>{
@@ -99,8 +111,8 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
    if(nativeInk==='icon')continue;
    const boxClip=nativeInk==='text'?style.backgroundClip.split(',').at(-1)?.trim():style.backgroundClip;
    if(style.visibility!=='visible'||style.appearance!=='none'&&element.matches(':is(input,textarea,select)')||
-    transform(style)||style.clipPath!=='none'||style.maskImage!=='none'||style.backgroundImage!=='none'&&nativeInk!=='text'||
-    boxClip!=='border-box'&&boxClip!=='padding-box'||style.mixBlendMode!=='normal'||style.filter!=='none'||style.backdropFilter!=='none')continue;
+    transform(style,element===entry.root)||style.clipPath!=='none'||style.maskImage!=='none'||style.backgroundImage!=='none'&&nativeInk!=='text'||
+    boxClip!=='border-box'&&boxClip!=='padding-box'||style.mixBlendMode!=='normal'||style.filter!=='none'||backdropHasEffect(style.backdropFilter))continue;
    const ancestors:HTMLElement[]=[];
    if(element!==entry.root){
     let supported=true;
@@ -108,7 +120,7 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
      const layer=styleOf(parent);
      if(parent!==element&&fills.has(parent)&&parseInk(layer.backgroundColor)?.[3])ancestors.push(parent);
      if(layer.opacity!=='1'||layer.zIndex!=='auto'||layer.isolation!=='auto'||layer.position==='fixed'||transform(layer)||
-      layer.filter!=='none'||layer.backdropFilter!=='none'||layer.clipPath!=='none'||layer.maskImage!=='none'||layer.mixBlendMode!=='normal'||
+      layer.filter!=='none'||backdropHasEffect(layer.backdropFilter)||layer.clipPath!=='none'||layer.maskImage!=='none'||layer.mixBlendMode!=='normal'||
       (parent!==element&&(layer.overflowX!=='visible'||layer.overflowY!=='visible'||layer.backgroundImage!=='none'||
        (!fills.has(parent)&&parseInk(layer.backgroundColor)?.[3]!==0)))){
       supported=false;break;
@@ -208,7 +220,8 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
     const start=performance.now();
     for(const [index,entry] of active.entries()){
      const r=entry.rect!;
-     entry.presentation.present(canvas,layout.tiles[index],r.left-pad,r.top-pad);
+     const origin=entry.localOrigin;
+     entry.presentation.present(canvas,layout.tiles[index],(origin?-origin.left:r.left)-pad,(origin?-origin.top:r.top)-pad);
     }
     presentationMs+=performance.now()-start;
    }

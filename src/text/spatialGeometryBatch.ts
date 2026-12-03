@@ -144,6 +144,9 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
  const metrics={draws:0,get bakes(){return bakes;}};
  function attributes(size:number){
   if(size<=capacity)return;
+  // Three caches the instance limit and buffer bindings on first draw.
+  // Release those bindings before growing; keep the coverage atlas intact.
+  if(capacity)geometry.dispose();
   capacity=2**Math.ceil(Math.log2(size));
   boundSlots.length=0;
   for(const name of names)geometry.setAttribute(name,new THREE.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(THREE.DynamicDrawUsage));

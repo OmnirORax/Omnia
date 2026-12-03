@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {packSpatialGeometry,spatialPaintBounds} from '../src/text/spatialGeometryBatch.ts';
+import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds} from '../src/text/spatialGeometryBatch.ts';
 
 test('spatial coverage shares local shapes and leaves blur padding between distinct tiles',()=>{
  const panel={width:98,height:53,border:1,radii:[6,6,6,6]};
@@ -51,4 +51,32 @@ test('border strips keep the Gaussian extent and exclude only the solid core',()
  assert.deepEqual(fill.hole,[0,0,0,0]);
  const short=spatialPaintBounds({...shape,height:12},{...tile,h:46},17,256,128,true,true);
  assert.deepEqual(short.hole,[0,0,0,0]);
+});
+
+test('growing the instanced batch releases its original draw limit without rebaking coverage',t=>{
+ const original=globalThis.document;
+ globalThis.document={createElement:()=>({width:300,height:150,getContext:()=>({beginPath(){},roundRect(){},fill(){}})})};
+ t.after(()=>{globalThis.document=original;});
+ let cachedLimit,draws=[];
+ const renderer={
+  clear(){},
+  render(scene){
+   const geometry=scene.children[0].geometry;
+   if(cachedLimit===undefined){
+    cachedLimit=geometry.getAttribute('box').count;
+    geometry.addEventListener('dispose',()=>{cachedLimit=undefined;});
+   }
+   draws.push(Math.min(geometry.instanceCount,cachedLimit));
+  },
+ };
+ const batch=createSpatialGeometryBatch(renderer);
+ t.after(()=>batch.dispose());
+ const shape={width:98,height:53,border:1,radii:[6,6,6,6]};
+ const shapes=[shape],paint={shape,x:0,y:0,alpha:1,brightness:1};
+ assert.equal(batch.setGeometry([paint],0,0,shapes),true);
+ batch.render(500,500);
+ assert.equal(batch.setGeometry([paint,{...paint,x:100},{...paint,x:200}],0,0,shapes),true);
+ batch.render(500,500);
+ assert.deepEqual(draws,[1,3]);
+ assert.equal(batch.metrics.bakes,1);
 });
