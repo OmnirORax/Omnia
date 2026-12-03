@@ -22,6 +22,7 @@ Read the applicable files before working on these topics, including changes outs
 - Numeric/count controls, math dial, snapping, symmetry refinement, direction/axis selection: `.agents/math-and-axis.md`.
 - Source-backed structural editing through Omnic: `.agents/structural-editing.md`.
 - Hosting, workflows, backend, auth or persistence integration: `.agents/infrastructure.md` and `docs/DEPLOYMENT.md` (verify historical claims against current state).
+- User-requested retirement, archiving or retrieval: `reuse/README.md`; otherwise ignore `/reuse/`.
 - Consult `docs/PERFORMANCE.md` when revisiting a listed performance trade-off.
 
 ## Delivery

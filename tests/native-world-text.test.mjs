@@ -10,73 +10,26 @@ test('native text pass uses output pixels, graph depth and restores renderer sta
  renderWorldText(renderer,scene,camera,depth);assert.equal(draws,1);assert.equal(camera.layers.mask,mask);assert.equal(scene.background,background);assert.equal(renderer.autoClear,true);assert.equal(shader.uniforms.worldTextDepthEnabled.value,0);
  renderer.render=()=>{throw Error('gpu failure');};assert.throws(()=>renderWorldText(renderer,scene,camera,depth));assert.equal(camera.layers.mask,mask);assert.equal(scene.background,background);assert.equal(shader.uniforms.worldTextDepthEnabled.value,0);depth.dispose();material.dispose();
 });
-test('Image pixels samples the shared static frame without live wallpaper uniforms',()=>{
- const scene=new T.Scene(),camera=new T.PerspectiveCamera(),depth=new T.DepthTexture(),material=new T.MeshBasicMaterial();
- packedTextureGlow(material);
+test('V2 world labels use the shared color field and keep inward glyph coverage',()=>{
+ const material=new T.MeshBasicMaterial();packedTextureGlow(material);
  const defaultKey=material.customProgramCacheKey();
- const palette={mode:'text',distribution:'pixels',ink:'pale',pixelSources:['#a15555','#3366bb'],colors:['#ff0000','#0000ff']};
- updateTextureTextPalette(material,palette);assert.notEqual(material.customProgramCacheKey(),defaultKey);
+ const palette={version:2,mode:'text',pixelSources:['#a15555','#3366bb'],colors:['#ff0000','#0000ff']};
+ updateTextureTextPalette(material,palette);
+ assert.notEqual(material.customProgramCacheKey(),defaultKey);
  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});
-  assert.equal(shader.uniforms.imagePixelCentered.value,false);
-  assert.ok(shader.fragmentShader.includes('vec2 screenUV=gl_FragCoord.xy/wallpaperViewport'));
-  assert.ok(shader.fragmentShader.includes('texture2D(imagePixelFrame,pixelUV)'));
-  assert.match(shader.fragmentShader,/baseEncoded=imagePixelLayered&&!textPatternDebug\?texture2D\(imagePixelBaseFrame,screenUV\)\.rgb:motifEncoded/);
-  assert.match(shader.fragmentShader,/pixelHue=mix\(baseEncoded,motifEncoded,pixelCoverage\)/);
-  assert.match(shader.fragmentShader,/diffuseColor\.a\*=total;/);
-  assert.doesNotMatch(shader.fragmentShader,/diffuseColor\.a\*=pixelCoverage/);
  assert.ok(!shader.fragmentShader.includes(wallpaperSampleGLSL));
  assert.equal(shader.uniforms.imagePixelFrameReady.value,0);
- assert.equal(shader.uniforms.textPaletteInk.value,.25);
- updateTextureTextPalette(material,{...palette,paleAmount:.5});assert.equal(shader.uniforms.textPaletteInk.value,.5);
- for(const progression of ['ink-serpentine','start-end']){
-  updateTextureTextPalette(material,{...palette,progression,distributionAxis:'vertical'});
-  assert.equal(shader.uniforms.textInkScan.value,0);
-  assert.equal(shader.uniforms.textStream.value,0);
- }
- updateTextureTextPalette(material,{...palette,fillOpacity:.5,pixelContourV2:true});
- assert.equal(shader.uniforms.textPixelContourV2.value,true);
- assert.equal(shader.uniforms.textPixelContourFullFill.value,false);
- assert.equal(shader.uniforms.textPixelContourColorFullFill.value,true);
- updateTextureTextPalette(material,{...palette,fillOpacity:.5,pixelContourV2:true,pixelContrastStrength:.4,pixelContourTuning:{width:2.25}});
- assert.equal(shader.uniforms.textPixelContourStrength.value,.4);
+ const edge=shader.fragmentShader.match(/float imagePixelInnerEdge\([^)]*\)\{\s*return ([^;]+);/)[1];
+ const core=shader.fragmentShader.match(/float core=([^;]+);/)[1];
+ const inner=shader.fragmentShader.match(/innerContour=(imagePixelInnerEdge\([^;]+);/)[1];
+ const coverage=new Function('clean','left','right','below','above','min','max',`const imagePixelInnerEdge=(coverage,core)=>${edge}; const core=${core}; return ${inner}`);
+ const alpha=(clean,neighbors)=>coverage(clean,...neighbors,Math.min,Math.max);
+ assert.equal(alpha(0,[1,1,1,1]),0);assert.equal(alpha(.25,[0,1,.25,.25]),.25);assert.equal(alpha(1,[1,1,1,1]),0);
+ updateTextureTextPalette(material,{...palette,pixelContourTuning:{width:2.25}},true);
  assert.equal(shader.uniforms.textPixelContourWidth.value,2.25);
-
- assert.equal(shader.uniforms.textFillOpacity.value,.5);
- assert.match(shader.fragmentShader,/fill\*=1.0-textPixelContourStrength/);
- assert.doesNotMatch(shader.fragmentShader,/\bhalo=0.0;/);
- assert.match(shader.fragmentShader,/textFillOpacity<1.0\|\|localContour/);
- assert.match(shader.fragmentShader,/localContrast=textPixelContourStrength>0.0&&marked>=.5/);
- assert.match(shader.fragmentShader,/if\(localContour&&outline>0.0\)/);
- assert.match(shader.fragmentShader,/vec3 contour=linearColour\(contourColour\)/);
- const frameUniform=shader.uniforms.imagePixelFrame;
- updateTextureTextPalette(material,{...palette,fillOpacity:0,pixelContourV2:true,pixelContourFullFill:true,pixelContrastStrength:.4});
- assert.equal(shader.uniforms.textPixelContourFullFill.value,true);
- assert.equal(shader.uniforms.textFillOpacity.value,1);
- assert.match(shader.fragmentShader,/localFullFill=colored>=marked\*\.5\?textPixelContourColorFullFill:textPixelContourFullFill/);
- assert.match(shader.fragmentShader,/localContour=!localFullFill/);
- updateTextureTextPalette(material,{...palette,fillOpacity:.5,pixelContourV2:true,pixelContourFullFill:true,pixelContourColorFullFill:false});
- assert.equal(shader.uniforms.textPixelContourFullFill.value,true);
- assert.equal(shader.uniforms.textPixelContourColorFullFill.value,false);
- assert.equal(shader.uniforms.textFillOpacity.value,.5);
- assert.match(shader.fragmentShader,/visibleInk=mix\(visibleInk,contourColour,textPixelContourStrength\)/);
-
- updateTextureTextPalette(material,{...palette,ink:'color'});assert.equal(shader.uniforms.textPaletteInk.value,1);
- assert.equal(shader.uniforms.textPixelContourFullFill.value,false);
- assert.equal(shader.uniforms.imagePixelFrame,frameUniform);
- updateTextureTextPalette(material,{...palette,ink:'color'},true);
  assert.equal(shader.uniforms.textFixedGlow.value,true);
- assert.equal(shader.uniforms.imagePixelFrame,frameUniform);
- assert.match(shader.fragmentShader,/if\(!textFixedGlow\)\{\s*vec3 glowColour=imagePixelGlow\(pixelHue,textPaletteInk\)/);
- assert.match(shader.fragmentShader,/if\(localContrast\)glowColour=mix\(glowColour,contourColour,textPixelContourStrength\)/);
- updateTextureTextPalette(material,{...palette,ink:'color'});
- assert.equal(shader.uniforms.textFixedGlow.value,false);
- let draws=0;
- const renderer={autoClear:true,setRenderTarget(){},clearDepth(){},getDrawingBufferSize:size=>size.set(1280,720),render(){
-  draws++;assert.deepEqual(shader.uniforms.wallpaperViewport.value.toArray(),[1280,720]);
- }};
- renderWorldText(renderer,scene,camera,depth);assert.equal(draws,1);
- updateTextureTextPalette(material,{mode:'text',distribution:'growing',colors:['#222222']});assert.equal(material.customProgramCacheKey(),defaultKey);
- material.dispose();depth.dispose();
+ updateTextureTextPalette(material);assert.equal(material.customProgramCacheKey(),defaultKey);
+ material.dispose();
 });
 test('budgeted graph pass excludes native labels and restores camera layers on failure',()=>{const camera=new T.PerspectiveCamera();camera.layers.enable(WORLD_TEXT_LAYER);const initial=camera.layers.mask;assert.throws(()=>withoutWorldText(camera,()=>{assert.equal(camera.layers.isEnabled(WORLD_TEXT_LAYER),false);assert.equal(camera.layers.isEnabled(0),true);throw Error('fail');}));assert.equal(camera.layers.mask,initial);});
 test('native depth hook retains the existing coverage shader and logarithmic depth conversion',()=>{const material=new T.MeshBasicMaterial();packedTextureGlow(material);nativeTextMaterial(material);const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});assert.ok(shader.fragmentShader.includes('float clean=coverage.r'));assert.ok(shader.fragmentShader.includes('USE_LOGARITHMIC_DEPTH_BUFFER'));assert.ok(shader.fragmentShader.includes('log2(vFragDepth)*logDepthBufFC*.5'));assert.ok(shader.fragmentShader.includes('texture2D(worldTextDepth'));assert.ok(shader.fragmentShader.includes('#include <colorspace_fragment>'));material.dispose();});

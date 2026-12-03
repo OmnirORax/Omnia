@@ -24,6 +24,7 @@
     "resolveJsonModule": true,
     "skipLibCheck": true
   },
+  "exclude": ["reuse/**"],
   "include": [
     "src",
     "functions"

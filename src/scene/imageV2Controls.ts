@@ -1,8 +1,9 @@
+import {paintForm} from '../ui/visualControls.ts';
 import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
 import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
 import {autoColorImage,autoColorKey,configureImageV2} from './autoColors.ts';
-import {motifMembershipDelta} from './themeControls.ts';
+import {motifMembershipDelta} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -11,6 +12,7 @@ import {readPaint,writePaint} from '../core/appearance.ts';
 import type {Origin,World} from '../core/model.ts';
 import {color,glowColor,glowSpread,type Paint} from '../properties/visual.ts';
 import {palettePaleAmount,PALETTE_SCALE,type PaletteSettings} from '../properties/textPalette.ts';
+import {PIXEL_CONTOUR_TUNING,pixelContourValue} from '../properties/imagePixelContour.ts';
 import {FIELD_GLOW_TECHNIQUES,TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
@@ -41,12 +43,12 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     input.type='checkbox';row.append(label,input);body.append(row);
     input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();input.indeterminate=mixed?.()??false;});
   }
-  const autoEnabled=()=>!!rule()?.useImageV2&&!!rule()?.enabled&&!rule()?.manual.includes('text');
+  const autoEnabled=()=>!!rule()?.imageV2&&!!rule()?.enabled&&!rule()?.manual.includes('text');
   const manualGlow=()=>autoEnabled()&&!!rule()?.manual.includes('textGlow');
   checkbox('Auto image colors',()=>autoEnabled()&&!manualGlow(),on=>update({},on),manualGlow);
   function writeText(patch:Paint){
     host.change(world=>{
-      if(!world.appearance?.imageColors?.[key]?.useImageV2)configureImageV2(world,origin);
+      if(!world.appearance?.imageColors?.[key]?.imageV2)configureImageV2(world,origin);
       writePaint(world,textTarget,origins,patch);
     });
   }
@@ -61,6 +63,8 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     subscriptions.push(()=>session.cancel());
     syncs.push(()=>{if(!session.editing)input.value=read();});
   }
+  const typography=paintForm(textTarget,origins,host.read,host.change,host.feedback,patch=>host.previewText?.(origin,patch),undefined,['font','fontSize','embolden']);
+  body.append(typography.root);subscriptions.push(()=>typography.dispose());
   const glowRow=document.createElement('label'),technique=document.createElement('select');
   technique.setAttribute('aria-label','Glow mode');glowRow.append('Glow mode',technique);body.append(glowRow);
   for(const [id,title] of FIELD_GLOW_TECHNIQUES)technique.add(new Option(title,id));
@@ -78,8 +82,8 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
   let previewPalette:Paint['palette'];
   const strip=document.createElement('div');strip.className='theme-pattern-preview';body.append(strip);
   function renderStrip(){
-    const palette=previewPalette??(rule()?.useImageV2?paint().palette:undefined);
-    const visible=!!current().debugPattern&&palette?.pixelGlowMode==='field';
+    const palette=previewPalette??(rule()?.imageV2?paint().palette:undefined);
+    const visible=!!current().debugPattern&&!!palette;
     strip.hidden=!visible;
     useDocumentWallpaper(strip,visible&&palette?{...palette,debugPattern:true}:undefined);
     strip.style.backgroundImage='var(--document-image-frame)';
@@ -102,6 +106,18 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
   syncs.push(()=>{scale.value=String(current().scale??1);});
   checkbox('Black / white flood',()=>current().blackWhiteFlood!==false,on=>update({blackWhiteFlood:on}));
+  const {min,max,step}=PIXEL_CONTOUR_TUNING.width;
+  const contourSize=slider('Contour size',min,max,()=>pixelContourValue('width',current().pixelContourTuning),
+    width=>update({pixelContourTuning:{...current().pixelContourTuning,width}}),{
+      step,format:width=>`${width.toFixed(2)}×`,
+      preview:width=>{
+        const palette=width===undefined?undefined:paint().palette;
+        host.previewText?.(origin,palette&&width!==undefined?{
+          palette:{...palette,pixelContourTuning:{...palette.pixelContourTuning,width}},
+        }:undefined);
+      },
+    });
+  syncs.push(()=>{contourSize.querySelector('input')!.disabled=!autoEnabled();});
   const showPattern=document.createElement('button');
   showPattern.type='button';showPattern.textContent='Show pattern';body.append(showPattern);
   showPattern.onclick=()=>attempt(()=>update({debugPattern:!current().debugPattern}));

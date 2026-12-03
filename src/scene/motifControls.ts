@@ -9,7 +9,7 @@ type MotifChoice='motifCopies'|'motifGrouping'|'motifExtent';
 
 export function motifControls({body,current,edit,image:readImage,enabled,button,select,numeric,slider,showThemePreview,attempt,register,numberSync,subscriptions,candidates,subscribe,feedback}:{
  body:HTMLElement;
- current:()=>MotifSettings&Pick<PaletteSettings,'distribution'>;
+ current:()=>MotifSettings;
  edit:(delta:MotifSettings)=>void;
  image:()=>string|null;
  enabled:()=>boolean;
@@ -42,7 +42,7 @@ export function motifControls({body,current,edit,image:readImage,enabled,button,
   const pickRegion=async(mode:MotifPickerMode)=>{
     const image=readImage();if(!image)return;
     cancelCrop();cropSource=image;shapePicker=mode!=='crop';const revision=cropRevision;
-    const active=()=>revision===cropRevision&&image===readImage()&&current().distribution==='pixels'&&cropping()&&(mode==='crop'||!!current().centerImagePixels);
+    const active=()=>revision===cropRevision&&image===readImage()&&cropping()&&(mode==='crop'||!!current().centerImagePixels);
     const saved=current().motifCrop,previous=saved?.image===image?saved:undefined;
     const close=await openMotifCropPicker(await localSceneBlob(image),previous,active,
       selection=>attempt(()=>edit({motifCrop:{...selection,image}})),()=>{if(revision===cropRevision){closeCrop=undefined;cropSource=undefined;}},mode,{
@@ -72,8 +72,8 @@ export function motifControls({body,current,edit,image:readImage,enabled,button,
   const uniform=motifSlider('uniform'),pitch=motifSlider('pitch');
   register(repeat,centered,fitted,crop,lasso,wand,automatic);
   numberSync.push(()=>{
-    const {distribution,repeatMotifs,motifCrop,centerImagePixels,motifFit}=current(),image=readImage();
-    motifRow.hidden=distribution!=='pixels';repeat.setAttribute('aria-pressed',String(!!repeatMotifs));
+    const {repeatMotifs,motifCrop,centerImagePixels,motifFit}=current(),image=readImage();
+    repeat.setAttribute('aria-pressed',String(!!repeatMotifs));
     centered.setAttribute('aria-pressed',String(!!centerImagePixels&&!motifFit));
     fitted.setAttribute('aria-pressed',String(!!centerImagePixels&&!!motifFit));
     crop.hidden=!cropping()||!image;lasso.hidden=wand.hidden=crop.hidden||!centerImagePixels;

@@ -3,7 +3,7 @@ import {panel} from '../ui/panel.ts';
 import {rasterMotifSelection} from './motifMapper.ts';
 import {selectMotifWand} from './motifWand.ts';
 import {motifSwatches} from './motifSwatches.ts';
-import {motifMembershipDelta} from './themeControls.ts';
+import {motifMembershipDelta} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 
 export type MotifPickerMode='crop'|'lasso'|'wand';

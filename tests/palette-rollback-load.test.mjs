@@ -1,23 +1,44 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {emptyWorld,addStructure,validateWorld} from '../src/core/model.ts';
-import {createStore} from '../src/core/store.ts';
-import {createAutoColors} from '../src/scene/autoColors.ts';
-const colors=['#ff0000','#ff8800','#ffff00','#00ff00','#00ffff','#0000ff','#8800ff','#ff00ff','#000000'];
-const settings=()=>({motif:true,motifSelection:{'0':true,'8':false},inverseDistribution:true,inverseOccupation:true,scale:.5,ink:'pale',saturation:.8,included:['#ff0000','#0000ff']});
-const cache=()=>({...settings(),mode:'text',colors,weights:colors.map(()=>1/9),strength:.25,available:11,motifField:{cells:'0'.repeat(256),frequency:.2,orientation:0,blend:false},motifSwatches:[]});
-function fixture(withCache=true){const world=emptyWorld(),node=addStructure(world,[0,0,0],1);node.label='Keep this node';node.text={version:1,content:['Keep my **document**\n\nAnd its spacing.']};world.appearance={imageColors:{default:{enabled:true,manual:[],mode:'text',palette:settings()},[JSON.stringify(node.origin)]:{enabled:true,manual:['text'],mode:'text',palette:settings()}},text:{color:'#ffdddd',glowColor:'#ff0000',glow:.8,font:'serif',fontSize:18,...(withCache?{palette:cache()}:{})}};node.textAppearance={color:'#abcdef',glowColor:'#123456',glow:1.2,glowSpread:8,font:'mono',fontSize:16,...(withCache?{palette:cache()}:{})};return world;}
-const retired=['motif','motifSelection','inverseDistribution','inverseOccupation','motifField','motifSwatches'];
-test('a rework save with fractional scale loads without entering paused-save recovery',()=>{
- const original=JSON.stringify(fixture(false)),saved=new Map([['omnium.v2.world.2',original]]),writes=[],store=createStore({getItem:k=>saved.get(k)??null,setItem:(k,v)=>{writes.push(k);saved.set(k,v);}});assert.equal(store.message,'');assert.equal(store.world.nodes.length,1);assert.equal(store.world.appearance.imageColors.default.palette.scale,1);assert.deepEqual(writes,[]);assert.equal(saved.get('omnium.v2.world.2'),original);
- store.change(w=>{w.nodes[0].label='Saved again';});assert.equal(store.message,'');assert.equal(writes.length,1);const loaded=createStore({getItem:k=>saved.get(k)??null,setItem(){}});assert.equal(loaded.message,'');assert.equal(loaded.world.nodes[0].label,'Saved again');
+import {createAutoColors,configureImageV2} from '../src/scene/autoColors.ts';
+import {imageV2Palette} from '../src/scene/imageV2Settings.ts';
+import {imageColorCombo,comboPalette} from '../src/scene/colorCombo.ts';
+const pixels=new Uint8ClampedArray([255,0,0,255,0,0,255,255]);
+function fixture(){const world=emptyWorld(),node=addStructure(world,[0,0,0],1);node.text={version:1,content:['Keep **all** document content.']};node.textAppearance={color:'#abcdef',glowColor:'#123456',font:'mono',glow:1.2};world.appearance={text:{color:'#fedcba',glow:.8},imageColors:{default:{enabled:true,manual:['nodeGlow'],mode:'text',palette:{distribution:'pixels',pixelVariationMode:'density'}}}};return world;}
+test('legacy rules and caches are discarded at load without changing documents or manual paint',async()=>{
+ const input=fixture(),before=structuredClone(input),world=validateWorld(input);let samples=0;
+ const auto=createAutoColors({read:()=>world,change:fn=>fn(world),sample:async()=>{samples++;return pixels;},error:error=>{throw error;}});
+ try{
+  auto.update();await auto.settle();assert.equal(samples,0);
+  assert.deepEqual(world.nodes,before.nodes);assert.deepEqual(world.appearance.text,before.appearance.text);
+  assert.deepEqual(world.appearance.imageColors.default,{enabled:false,manual:[]});
+  configureImageV2(world,undefined,{},true);auto.update();await auto.settle();
+  assert.equal(samples,1);assert.equal(world.appearance.text.palette.version,2);assert.deepEqual(world.nodes,before.nodes);
+ }finally{auto.dispose();}
 });
-test('global and node rework caches are retired while documents, manual channels and supported settings survive',()=>{
- const original=fixture(),world=validateWorld(structuredClone(original));assert.deepEqual(world.nodes[0].text,original.nodes[0].text);assert.deepEqual(world.nodes[0].origin,original.nodes[0].origin);assert.deepEqual(world.scene,original.scene);const {palette:_node,...nodePaint}=original.nodes[0].textAppearance,{palette:_global,...globalPaint}=original.appearance.text;assert.deepEqual(world.nodes[0].textAppearance,nodePaint);assert.deepEqual(world.appearance.text,globalPaint);
- for(const rule of Object.values(world.appearance.imageColors)){assert.equal(rule.palette.scale,1);assert.equal(rule.palette.ink,'pale');assert.equal(rule.palette.saturation,.8);assert.deepEqual(rule.palette.included,['#ff0000','#0000ff']);for(const key of retired)assert.equal(rule.palette[key],undefined);}assert.deepEqual(world.appearance.imageColors[JSON.stringify(world.nodes[0].origin)].manual,['text']);assert.equal(original.appearance.text.palette.available,11);assert.deepEqual(validateWorld(structuredClone(world)),world);
+test('previous V2 saves keep their settings and rendered cache while removing V1 fields',()=>{
+ const world=fixture(),settings={paleAmount:.4,absolutePixelSaturation:.6,centerImagePixels:true,pixelContourTuning:{width:1.75}};
+ const canonical=comboPalette(imageColorCombo(pixels),imageV2Palette(settings));
+ const old={...canonical,distribution:'pixels',ink:'pale',pixelGlowMode:'field',pixelContourV2:true,pixelBrightness:1,pixelWaitForIdle:false};delete old.version;
+ world.appearance.imageColors.default={enabled:true,useImageV2:true,manual:['textGlow'],imageV2:settings,palette:{distribution:'growing'}};
+ world.appearance.text.palette=old;
+ const restored=validateWorld(world);
+ assert.deepEqual(restored.appearance.imageColors.default,{enabled:true,manual:['textGlow'],imageV2:settings});
+ assert.deepEqual(restored.appearance.text.palette,canonical);
+ assert.deepEqual(validateWorld(structuredClone(restored)),restored);
 });
-test('ordinary invalid settings and malformed authoring data still fail validation',()=>{
- for(const scale of [.009,-1,NaN,5000]){const w=fixture(false);w.appearance.imageColors.default.palette.scale=scale;assert.throws(()=>validateWorld(w),/Invalid image colour rule/);}const unmarked=fixture(false);delete unmarked.appearance.imageColors.default.palette.motif;assert.equal(validateWorld(unmarked).appearance.imageColors.default.palette.scale,.5);const bad=fixture();bad.nodes[0].textAppearance.fontSize=-1;assert.throws(()=>validateWorld(bad),/Invalid visual properties/);const invalid=fixture();invalid.appearance.imageColors.default.palette.included=['not a color'];assert.throws(()=>validateWorld(invalid),/Invalid image colour rule/);
+test('legacy palette caches never reach active rendering; malformed V2 values still fail',()=>{
+ const world=fixture();world.appearance.text.palette={mode:'text',colors:['#ff0000'],distribution:'balanced'};
+ world.nodes[0].textAppearance.palette={mode:'text',colors:['#0000ff'],pattern:'bands'};
+ const restored=validateWorld(world);assert.equal(restored.appearance.text.palette,undefined);assert.equal(restored.nodes[0].textAppearance.palette,undefined);
+ for(const bad of [{paleAmount:1},{absolutePixelSaturation:NaN},{pixelContourTuning:{width:0}},{included:['#ff0000']}]){
+  const w=fixture();w.appearance.imageColors.default={enabled:true,manual:[],imageV2:bad};assert.throws(()=>validateWorld(w));
+ }
 });
-test('automatic colors rebuild retired caches through the existing controller without changing document content',async()=>{
- const original=fixture(),json=JSON.stringify(original),store=createStore({getItem:k=>k==='omnium.v2.world.2'?json:null,setItem(){}}),errors=[],controller=createAutoColors({read:()=>store.world,change:fn=>store.change(fn),sample:async()=>new Uint8ClampedArray([255,0,0,255,255,0,0,255,0,0,255,255]),error:e=>errors.push(e)});assert.equal(store.message,'');store.subscribe(controller.update);controller.update();await controller.settle();assert.deepEqual(errors,[]);assert.equal(store.message,'');assert.ok(store.world.appearance.text.palette);assert.equal(store.world.appearance.text.palette.motif,undefined);assert.equal(store.world.nodes[0].textAppearance.color,'#abcdef');assert.deepEqual(store.world.nodes[0].text,original.nodes[0].text);validateWorld(structuredClone(store.world));controller.dispose();
+
+test('retiring a V1 rule retains its previously authored inactive V2 settings',()=>{
+ const world=fixture(),settings={scale:2,paleAmount:.3};
+ world.appearance.imageColors.default={enabled:true,useImageV2:false,manual:['text','node'],imageV2:settings,palette:{distribution:'growing'}};
+ const saved=validateWorld(world);
+ assert.deepEqual(saved.appearance.imageColors.default,{enabled:false,manual:['text'],imageV2:settings});
 });

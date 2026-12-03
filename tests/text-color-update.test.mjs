@@ -136,14 +136,10 @@ test('document and world adapters receive identical text and glow through the sh
  }}finally{disposeLabel(mesh);}
 });
 
-test('spatial palette changes update shared shader uniforms without text rasterization or texture uploads',()=>{
- const mesh=label('Gradient',{color:'#ffbfbf',glowColor:'#ff0000',glow:.5}),before=snapshot(),map=mesh.material.map,version=map.version;
- updateLabelPaint(mesh,{color:'#ffbfbf',glowColor:'#ff0000',glow:.5,palette:{mode:'text',colors:['#ff0000','#0000ff','#00ff00']}});
- const shader={uniforms:{},vertexShader:'',fragmentShader:'#include <map_fragment>'};mesh.material.onBeforeCompile(shader,{});assert.ok(shader.uniforms.textPaletteCount.value>3);assert.equal(shader.uniforms.textPaletteStops.value[0].x,1);assert.match(shader.fragmentShader,/paletteGlow\(vMapUv,coverage\)/);
+test('V2 field updates preserve world-label raster caches',()=>{
+ const mesh=label('Field',{color:'#ffbfbf',glow:.5}),before=snapshot(),map=mesh.material.map,version=map.version;
+ const palette={version:2,mode:'text',colors:['#ff0000','#0000ff']};
+ for(const paleAmount of [0,.5,.99])updateLabelPaint(mesh,{palette:{...palette,paleAmount},glow:.5});
  assert.equal(mesh.material.map,map);assert.equal(map.version,version);assert.deepEqual(snapshot(),before);
- updateLabelPaint(mesh,{color:'#ffbfbf',glow:.5});assert.equal(shader.uniforms.textPaletteCount.value,0);disposeLabel(mesh);
-});
-test('generated patterns share one GPU texture and release it after its final label owner',()=>{
- const a=label('A'),b=label('B'),palette={mode:'text',colors:['#ff0000','#000000'],pattern:'generated',seed:42,ink:'color'};
- updateLabelPaint(a,{palette});updateLabelPaint(b,{palette});const shader=mesh=>{const s={uniforms:{},vertexShader:'',fragmentShader:'#include <map_fragment>'};mesh.material.onBeforeCompile(s,{});return s;},sa=shader(a),sb=shader(b),texture=sa.uniforms.textPalettePattern.value;assert.equal(texture,sb.uniforms.textPalettePattern.value);assert.equal(sa.uniforms.textPaletteGenerated.value,1);assert.equal(sa.uniforms.textPaletteInk.value,1);let disposals=0;texture.addEventListener('dispose',()=>disposals++);disposeLabel(a);assert.equal(disposals,0);disposeLabel(b);assert.equal(disposals,1);
+ updateLabelPaint(mesh,{color:'#ffbfbf',glow:.5});disposeLabel(mesh);
 });

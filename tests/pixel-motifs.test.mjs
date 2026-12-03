@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PALETTE_FAMILIES} from '../src/scene/palette.ts';
 import {comboPalette,imageColorCombo,matchedImageColors} from '../src/scene/colorCombo.ts';
-import {migratePaletteSettings,validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
+import {validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
 import {acquireImagePixelInk} from '../src/properties/imagePixelInk.ts';
 import {emptyWorld} from '../src/core/model.ts';
-import {configureAutoColors,createAutoColors} from '../src/scene/autoColors.ts';
+import {configureImageV2,createAutoColors} from '../src/scene/autoColors.ts';
 import {readPaint} from '../src/core/appearance.ts';
 import {buildPixelMotifs} from '../src/scene/pixelMotifs.ts';
 import {encodeMotifInk,layoutMotifField,packMotifCopies} from '../src/scene/motifMapper.ts';
@@ -21,7 +21,7 @@ function sample(){
  }
  return {pixels,width,height};
 }
-const settings={distribution:'pixels',repeatMotifs:true,ink:'pale',motifOverrides:{h0:false,h3:true,h5:true}};
+const settings={repeatMotifs:true,motifOverrides:{h0:false,h3:true,h5:true}};
 const family=id=>PALETTE_FAMILIES.indexOf(id);
 
 test('neighboring accents stay in one unscaled source patch and distant shapes stay separate',()=>{
@@ -139,7 +139,7 @@ test('whole carrier only fits copies on occupied regions of the shared text boun
  const motif={...layout,inkMask:encodeMotifInk(layout,ring)};
  const bounds={left:0,top:0,right:1,bottom:1},strip={...bounds,bottom:.25};
  const carrier=(regions,scale=1,extent='finite')=>layoutMotifField(motif,{
-  screen:rasterTextCarrier(bounds,regions),mode:'adaptive',tuning:{spacing:0},scale,inverse:false,extent,
+  screen:rasterTextCarrier(bounds,regions),mode:'adaptive',tuning:{spacing:0},scale,extent,
  });
  const unrestricted=packMotifCopies(layout,ring,'adaptive',{spacing:0});
  const restricted=carrier([strip]);
@@ -154,7 +154,7 @@ test('proportional fit leaves open space for copies of a dense wide crop',()=>{
  const primary={source:[0,0,.8,.08],x:0,y:0};
  const layout={size:[.8,.08],patches:[primary]};
  const motif={...layout,inkMask:encodeMotifInk(layout,()=>true)};
- const options={mode:'adaptive',tuning:{spacing:0},scale:1,inverse:false,extent:'finite'};
+ const options={mode:'adaptive',tuning:{spacing:0},scale:1,extent:'finite'};
  const centered=layoutMotifField(motif,options);
  assert.deepEqual(centered.patches,[primary],'legacy centering still fills both axes');
  // A square text field over a 2:1 image uses twice as many normalized source
@@ -164,20 +164,6 @@ test('proportional fit leaves open space for copies of a dense wide crop',()=>{
  assert.equal(fitted.patches[0].y+primary.source[3]/2,.8);
  assert.ok(fitted.patches.length>1);
  assert.ok(fitted.patches.slice(1).every(patch=>patch.y+patch.scale*.08<=.76||patch.y>=.84));
-});
-
-test('saved demo controls retire without dropping swatches, crop or remaining placement settings',()=>{
- const legacy={...settings,repeatMotifs:false,centerImagePixels:true,motifCopies:'original',
-  motifCrop:{image:'scene-a',rect:[0,0,.5,1]},motifTuning:{floor:150,tolerance:5,offset:50,pitch:40}};
- migratePaletteSettings(legacy);
- assert.equal(legacy.motifCopies,'adaptive');
- assert.deepEqual(legacy.motifTuning,{pitch:40,limit:0});
- assert.equal(legacy.motifOverrides,settings.motifOverrides);
- assert.ok(validPaletteSettings(legacy));
- assert.equal(validPaletteSettings({...legacy,motifTuning:{limit:8}}),false);
- const result=matchedImageColors(imageColorCombo(sample()),legacy,'scene-a');
- assert.equal(result.textPixelMotifs.patches.length,1);
- assert.ok(result.textPixelMotifs.patches[0].source[0]<.5);
 });
 
 test('the motif lookup preserves enabled pixels and gives adjacent colors the removed pixels',()=>{
@@ -226,11 +212,11 @@ test('a single surviving accent fills the whole motif and manual crops are speci
 test('automatic colors apply and persist the bounded layout through the normal text paint path',async()=>{
  const world=emptyWorld(),controller=createAutoColors({read:()=>world,change:edit=>edit(world),sample:async()=>sample(),error:error=>{throw error;}});
  try{
-  configureAutoColors(world,undefined,true,false,settings);controller.update();await controller.settle();
+  configureImageV2(world,undefined,settings,true);controller.update();await controller.settle();
   const paint=readPaint(world,'text'),restored=JSON.parse(JSON.stringify(paint.palette));
   assert.equal(restored.pixelMotifs.patches.length,2);
   assert.ok(validTextPalette(restored));
-  configureAutoColors(world,undefined,true,false,{repeatMotifs:false});controller.update();await controller.settle();
+  configureImageV2(world,undefined,{repeatMotifs:false});controller.update();await controller.settle();
   assert.equal(readPaint(world,'text').palette.pixelMotifs,undefined);
  }finally{controller.dispose();}
 });

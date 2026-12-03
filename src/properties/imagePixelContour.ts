@@ -12,7 +12,6 @@ export const PIXEL_CONTOUR_TUNING={
 } as const;
 type PixelContourParameter=keyof typeof PIXEL_CONTOUR_TUNING;
 export type PixelContourTuning=Partial<Record<PixelContourParameter,number>>;
-export const pixelContourParameters=Object.keys(PIXEL_CONTOUR_TUNING) as PixelContourParameter[];
 
 export function pixelContourValue(key:PixelContourParameter,tuning?:PixelContourTuning){
  return tuning?.[key]??PIXEL_CONTOUR_TUNING[key].initial;
@@ -27,10 +26,13 @@ export function validPixelContourTuning(value:unknown){
  });
 }
 
-export const imagePixelContourGLSL=`
- bool imagePixelHasColoredContour(vec4 sampleInk){
-  return sampleInk.a<.9;
+export const imagePixelInnerEdgeGLSL=`
+ float imagePixelInnerEdge(float coverage,float core){
+  return max(0.0,coverage-core);
  }
+`;
+
+export const imagePixelContourGLSL=`
  // Keep the existing endpoint treatment, including 8-bit rounding.
  bool needsImagePixelContour(vec3 ink){
   float low=min(ink.r,min(ink.g,ink.b));
@@ -60,29 +62,13 @@ export const imagePixelContourGLSL=`
  }
 `;
 
-// Red carries the contour mask and identifies endpoint and colored regions.
-// Marked texels carry the encoded adjacent ink. For colored contours that
-// ink also provides the translucent interior at partial contour strengths.
+// Packed endpoint tags retain the original V2 prepass encoding.
 const inkScale=3/8,maskSplit=1/2;
-const blackOffset=36/64,coloredOffset=46/64,whiteOffset=56/64,endpointScale=8/64,coloredScale=6/64;
-const coloredSplit=45/64,whiteSplit=54/64;
-const colored=(red:number)=>red>=coloredSplit&&red<whiteSplit;
-export const pixelContourRedTable='0 0.3333333333 0.6666666667 1 1 1 1 1 1';
-const contourOutlineRed=(red:number)=>{
- const [offset,scale]=red<coloredSplit?[blackOffset,endpointScale]:red<whiteSplit?[coloredOffset,coloredScale]:[whiteOffset,endpointScale];
- return Math.max(0,Math.min(1,(red-offset)/scale));
-};
-export const pixelContourOutlineTable=Array.from({length:65},(_,i)=>contourOutlineRed(i/64)).join(' ');
-const pendingRed=(red:number)=>red<maskSplit?Math.min(1,red/inkScale):contourOutlineRed(red);
-export const pixelContourPendingRedTable=Array.from({length:65},(_,i)=>pendingRed(i/64)).join(' ');
-export const pixelColoredContourMaskTable=Array.from({length:64},(_,i)=>Number(colored(i/64))).join(' ');
-export const pixelContourEndpointTable=(strength:number)=>
- Array.from({length:64},(_,i)=>i>=whiteSplit*64?1:strength===1?0:IMAGE_PIXEL_FILL_SPLIT).join(' ');
-
+const blackOffset=36/64,whiteOffset=56/64,endpointScale=8/64;
+const whiteSplit=54/64;
 export const pixelContourPackGLSL=`
- vec3 packImagePixelContour(vec3 ink,vec3 outline,bool outlined,bool white,bool colored){
+ vec3 packImagePixelContour(vec3 ink,vec3 outline,bool outlined,bool white){
   if(!outlined)return vec3(ink.r*${inkScale},ink.gb);
-  if(colored)return vec3(outline.r*${coloredScale}+${coloredOffset},outline.gb);
   return vec3(outline.r*${endpointScale}+(white?${whiteOffset}:${blackOffset}),outline.gb);
  }
 `;
@@ -90,26 +76,13 @@ export const pixelContourUnpackGLSL=`
  float imagePixelContourMask(float red){
   return step(${maskSplit},red);
  }
- float imagePixelColoredContourMask(float red){
-  return step(${coloredSplit},red)*(1.0-step(${whiteSplit},red));
- }
- bool imagePixelHasWhiteContour(float red){
-  return red>=${whiteSplit};
- }
  vec3 unpackImagePixelOutline(vec3 colour){
-  float offset=colour.r<${coloredSplit}?${blackOffset}:colour.r<${whiteSplit}?${coloredOffset}:${whiteOffset};
-  float scale=colour.r>=${coloredSplit}&&colour.r<${whiteSplit}?${coloredScale}:${endpointScale};
+  float offset=colour.r<${whiteSplit}?${blackOffset}:${whiteOffset};
+  float scale=${endpointScale};
   return vec3(clamp((colour.r-offset)/scale,0.0,1.0),colour.gb);
  }
  vec3 unpackImagePixelContour(vec3 colour,float strength){
   if(imagePixelContourMask(colour.r)<.5)return vec3(min(1.0,colour.r/${inkScale}),colour.gb);
-  if(imagePixelColoredContourMask(colour.r)>.5)return unpackImagePixelOutline(colour);
   return vec3(colour.r>=${whiteSplit}?1.0:strength==1.0?0.0:${IMAGE_PIXEL_FILL_SPLIT});
- }
- vec3 unpackFilteredImagePixelContour(vec3 colour,float strength,float suppression){
-  vec3 fill=unpackImagePixelContour(colour,strength);
-  if(suppression>0.0&&imagePixelContourMask(colour.r)>.5&&imagePixelColoredContourMask(colour.r)<.5)
-   fill=mix(fill,unpackImagePixelOutline(colour),suppression);
-  return fill;
  }
 `;
