@@ -11,6 +11,7 @@ Work from the current active, open/unmerged PR's latest head, not stale `master`
 - Keep UI compact, neatly arranged and task-relevant: minimal space/text, no tooltips/descriptions or controls for nonexistent capabilities. Bound pointer/frame work; avoid unrelated updates, discovery and persistence in hot paths.
 
 ## Performance
+NEVER: just to solve a task implement unwarranted peformance affecting solutions/costly workarounds, explore efficient ones that have minimal computational cost and if can't find > consult & explore solutions on how to proceed. 
 
 Assess before implementation and at delivery. Disclose potentially non-negligible runtime, memory, storage, network or startup costs (including material uncertainty) before introducing them and summarize remaining costs at delivery. State execution frequency, bounds/caching, whole-application significance, conditions for noticeable cost, and measured vs code-based evidence. Caching is not free; subsystem-relative increases need not be significant overall. Check the disclosure threshold at delivery; omit negligible costs and unsupported zero-cost claims.
 
@@ -31,4 +32,4 @@ Use Node 24 and `npm ci` when installing dependencies. For substantive code, def
 
 The user owns interactive/visual acceptance: target and fix suspects, no unsolicited browser suites, no ongoing permission inferred from a one-off check, no browser acceptance inferred from builds. The user owns project documentation; edit it or agent instructions only when requested.
 
-Push completed work once to the active PR's existing branch; update that PR rather than creating another. Open a new PR only when the user explicitly requests one. If none is active and a new PR has not been authorized, prepare the change and ask before opening one. Report actual working scope, verification and private Cloudflare preview status. Production deploys from `master`; merge/publish only with task-specific authorization. Never commit or bundle secrets, workspace data or local environment files. Preserve Cloudflare Access and Supabase authorization boundaries.
+Push completed work once to the active PR's existing branch; update that PR rather than creating another. Open a new PR only when the user explicitly requests one. If none is active and a new PR has not been authorized, prepare the change and ask before opening one. Report actual working scope, verification and private Cloudflare preview status. 
