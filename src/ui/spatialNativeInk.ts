@@ -18,35 +18,92 @@ export function createSpatialNativeInk(){
   else root.style.removeProperty('--omnium-native-spatial-field');
  });
  const painted=new Set<HTMLElement>();
- let currentRule:AutoColorRule|undefined,palette:TextPalette|undefined,frame=0;
+ const captionOwners=new Map<HTMLElement,HTMLElement>();
+ const placements=new Map<HTMLElement,readonly [number,number]>();
+ const pending=new Set<HTMLElement>();
+ const inline='span,strong,small,em,b,i,code';
+ let currentRule:AutoColorRule|undefined,palette:TextPalette|undefined,frame=0,placementFrame=0;
+ function align(){
+  placementFrame=0;
+  // Collect geometry before writing styles to avoid repeated layouts.
+  const positions=[...pending].filter(element=>painted.has(element)&&element.isConnected).map(element=>{
+   const {left,top}=element.getBoundingClientRect();return {element,left,top};
+  });
+  pending.clear();
+  for(const {element,left,top} of positions){
+   const previous=placements.get(element);
+   if(previous?.[0]===left&&previous[1]===top)continue;
+   placements.set(element,[left,top]);
+   element.style.setProperty('--omnium-native-spatial-x',`${-left}px`);
+   element.style.setProperty('--omnium-native-spatial-y',`${-top}px`);
+  }
+ }
+ function requestAlignment(target?:Element){
+  for(const element of painted)if(!target||target!==element&&target.contains(element))pending.add(element);
+  if(pending.size&&!placementFrame)placementFrame=requestAnimationFrame(align);
+ }
+ const scroll=(event:Event)=>requestAlignment(event.target instanceof Element?event.target:undefined);
+ const resize=()=>requestAlignment();
+ const sizes=new ResizeObserver(()=>requestAlignment());
  function refresh(){
   frame=0;
   const text=ruleAuto(currentRule,'text'),icons=ruleAuto(currentRule,'icon');
-  const next=new Set<HTMLElement>();
-  if(palette&&!palette.debugPattern&&(text||icons))for(const element of document.querySelectorAll<HTMLElement>(candidates)){
-   if(!(element instanceof HTMLElement)||element.closest(nativeContent))continue;
-   const icon=!!iconMask&&element.matches(iconMask);
-   if(icon?!icons:!text||element.children.length!==0||!element.textContent?.trim()||colorGlyph.test(element.textContent))continue;
+  const next=new Set<HTMLElement>(),textOwners=new Set<HTMLElement>();
+  function enroll(element:HTMLElement,icon=false){
    const style=getComputedStyle(element);
    if(style.getPropertyValue('--omnium-native-spatial-manual').trim()==='yes'||
-    !painted.has(element)&&style.backgroundImage!=='none'||icon&&style.maskImage==='none')continue;
+    !painted.has(element)&&style.backgroundImage!=='none'||icon&&style.maskImage==='none')return;
    const ink=icon?style.backgroundColor:style.color;
-   if(!/^rgb\(\s*\d+,\s*\d+,\s*\d+\)$/.test(ink))continue;
+   if(!/^rgb\(\s*\d+,\s*\d+,\s*\d+\)$/.test(ink))return;
    next.add(element);element.setAttribute('data-spatial-native-ink',icon?'icon':'text');
+   if(!painted.has(element))sizes.observe(element);
   }
-  for(const old of painted)if(!next.has(old))old.removeAttribute('data-spatial-native-ink');
+  function inkText(element:HTMLElement){
+   if(element.closest(nativeContent)||getComputedStyle(element).getPropertyValue('--omnium-native-spatial-manual').trim()==='yes')return;
+   textOwners.add(element);
+   if(!element.children.length){
+    if(element.textContent?.trim()&&!colorGlyph.test(element.textContent))enroll(element);
+    return;
+   }
+   for(const node of [...element.childNodes]){
+    if(node instanceof HTMLElement&&node.matches(inline)&&!node.matches(candidates))inkText(node);
+    if(!(node instanceof Text)||!node.data.trim()||colorGlyph.test(node.data))continue;
+    const caption=document.createElement('span');
+    node.replaceWith(caption);caption.append(node);
+    captionOwners.set(caption,element);
+    enroll(caption);
+   }
+  }
+  if(palette&&!palette.debugPattern&&(text||icons))for(const element of document.querySelectorAll<HTMLElement>(candidates)){
+   if(!(element instanceof HTMLElement)||element.closest(nativeContent))continue;
+   if(iconMask&&element.matches(iconMask)){if(icons)enroll(element,true);}
+   else if(text)inkText(element);
+  }
+  for(const old of painted)if(!next.has(old)){
+   old.removeAttribute('data-spatial-native-ink');
+   old.style.removeProperty('--omnium-native-spatial-x');old.style.removeProperty('--omnium-native-spatial-y');
+   sizes.unobserve(old);placements.delete(old);
+  }
+  for(const [caption,owner] of captionOwners)if(!textOwners.has(owner)||caption.parentElement!==owner){
+   captionOwners.delete(caption);
+   if(caption.parentElement===owner)caption.replaceWith(...caption.childNodes);
+  }
   painted.clear();for(const element of next)painted.add(element);
+  requestAlignment();
   source.update(next.size?palette:undefined);
  }
  const schedule=()=>{if(!frame)frame=requestAnimationFrame(refresh);};
  const observer=new MutationObserver(records=>{
-  if(records.some(({target,addedNodes,removedNodes,type})=>{
+  for(const {target,addedNodes,removedNodes,type,attributeName} of records){
    const element=target instanceof Element?target:target.parentElement;
-   if(!element||element.closest('#world,.cm-editor,.spatial-gpu-window-paint'))return false;
-   if(type!=='childList'||element.closest(candidates))return true;
-   return [...addedNodes,...removedNodes].some(node=>
-    node instanceof Element&&(node.matches(candidates)||!!node.querySelector(candidates)));
-  }))schedule();
+   if(!element||element.closest('#world,.cm-editor,.spatial-gpu-window-paint'))continue;
+   if(attributeName==='style'){
+    if(!(element instanceof HTMLElement)||!painted.has(element))requestAlignment(element);
+    continue;
+   }
+   if(type!=='childList'||element.closest(candidates)||[...addedNodes,...removedNodes].some(node=>
+    node instanceof Element&&(node.matches(candidates)||!!node.querySelector(candidates))))schedule();
+  }
  });
  let observing=false;
  return {
@@ -54,9 +111,13 @@ export function createSpatialNativeInk(){
    currentRule=rule;palette=value;
    const enabled=!!value&&(ruleAuto(rule,'text')||ruleAuto(rule,'icon'));
    if(enabled&&!observing){
-    observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','data-spatial-exclude','data-ui-paint-owner']});
+    observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['style','class','data-spatial-exclude','data-ui-paint-owner']});
+    document.addEventListener('scroll',scroll,{capture:true,passive:true});
+    window.addEventListener('resize',resize);
     observing=true;
-   }else if(!enabled&&observing){observer.disconnect();observing=false;}
+   }else if(!enabled&&observing){observer.disconnect();
+    document.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',resize);
+    observing=false;}
    schedule();
   },
  };

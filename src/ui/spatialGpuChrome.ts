@@ -293,6 +293,11 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
     else if(owner&&changed.some(node=>node.matches(selectors)||node.querySelector(selectors)))changedEntries.add(owner);
     else if(owner)update(owner);
    }else if(record.attributeName==='style'){
+    // Screen offsets only move the native glyph image, never the GPU box geometry.
+    if(target.hasAttribute('data-spatial-native-ink')){
+     const withoutInkOffset=(style:string)=>style.replace(/--omnium-native-spatial-[xy]:[^;]*;?/g,'').trim();
+     if(withoutInkOffset(record.oldValue??'')===withoutInkOffset(target.style.cssText))continue;
+    }
     if(owner&&target===owner.root&&positionalStyle(record.oldValue??'')===positionalStyle(target.style.cssText)){
      owner.position=true;schedule();
     }else if(owner)update(owner);

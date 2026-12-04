@@ -44,9 +44,10 @@
 
 [data-spatial-native-ink] {
  background-image:var(--omnium-native-spatial-field,none);
- background-position:left top;
+ background-position:var(--omnium-native-spatial-x,0px) var(--omnium-native-spatial-y,0px);
+ background-origin:border-box;
  background-size:100vw 100vh;
- background-attachment:fixed;
+ background-attachment:scroll;
  background-repeat:repeat;
 }
 [data-spatial-native-ink="text"] {
