@@ -105,6 +105,11 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     read:()=>current().scale??1,preview:n=>preview(n===undefined?undefined:{scale:n}),commit:n=>update({scale:n}),
     feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
   syncs.push(()=>{scale.value=String(current().scale??1);});
+  checkbox('Contrast correction',()=>current().diagnosticContrast!==false,on=>update({diagnosticContrast:on}));
+  checkbox('Contour assignment',()=>current().diagnosticContour!==false,on=>update({diagnosticContour:on}));
+  checkbox('Palette classification',()=>current().diagnosticClassification!==false,on=>update({diagnosticClassification:on}));
+  checkbox('Linear decoded fill',()=>!!current().diagnosticLinear,on=>update({diagnosticLinear:on}));
+  checkbox('Native viewport resolution',()=>!!current().diagnosticNative,on=>update({diagnosticNative:on}));
   checkbox('Black / white flood',()=>current().blackWhiteFlood!==false,on=>update({blackWhiteFlood:on}));
   const {min,max,step}=PIXEL_CONTOUR_TUNING.width;
   const contourSize=slider('Contour size',min,max,()=>pixelContourValue('width',current().pixelContourTuning),
