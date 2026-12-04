@@ -18,7 +18,7 @@ export function createSpatialNativeInk(){
   else root.style.removeProperty('--omnium-native-spatial-field');
  });
  const painted=new Set<HTMLElement>();
- const captionOwners=new Map<HTMLElement,HTMLElement>();
+ const runs=new Map<HTMLElement,{owner:HTMLElement;ink:HTMLElement}>();
  const placements=new Map<HTMLElement,readonly [number,number]>();
  const pending=new Set<HTMLElement>();
  const inline='span,strong,small,em,b,i,code';
@@ -61,17 +61,22 @@ export function createSpatialNativeInk(){
   function inkText(element:HTMLElement){
    if(element.closest(nativeContent)||getComputedStyle(element).getPropertyValue('--omnium-native-spatial-manual').trim()==='yes')return;
    textOwners.add(element);
-   if(!element.children.length){
-    if(element.textContent?.trim()&&!colorGlyph.test(element.textContent))enroll(element);
-    return;
-   }
    for(const node of [...element.childNodes]){
-    if(node instanceof HTMLElement&&node.matches(inline)&&!node.matches(candidates))inkText(node);
+    if(node instanceof HTMLElement){
+     const existing=runs.get(node);
+     if(existing){
+      const value=existing.ink.textContent??'';
+      if(node.dataset.spatialTextRun!==value)node.dataset.spatialTextRun=value;
+      if(value.trim()&&!colorGlyph.test(value))enroll(existing.ink);
+     }else if(node.matches(inline)&&!node.matches(candidates))inkText(node);
+     continue;
+    }
     if(!(node instanceof Text)||!node.data.trim()||colorGlyph.test(node.data))continue;
-    const caption=document.createElement('span');
-    node.replaceWith(caption);caption.append(node);
-    captionOwners.set(caption,element);
-    enroll(caption);
+    const run=document.createElement('span'),ink=document.createElement('span');
+    run.dataset.spatialTextRun=node.data;
+    node.replaceWith(run);run.append(ink);ink.append(node);
+    runs.set(run,{owner:element,ink});
+    enroll(ink);
    }
   }
   if(palette&&!palette.debugPattern&&(text||icons))for(const element of document.querySelectorAll<HTMLElement>(candidates)){
@@ -84,9 +89,9 @@ export function createSpatialNativeInk(){
    old.style.removeProperty('--omnium-native-spatial-x');old.style.removeProperty('--omnium-native-spatial-y');
    sizes.unobserve(old);placements.delete(old);
   }
-  for(const [caption,owner] of captionOwners)if(!textOwners.has(owner)||caption.parentElement!==owner){
-   captionOwners.delete(caption);
-   if(caption.parentElement===owner)caption.replaceWith(...caption.childNodes);
+  for(const [run,{owner,ink}] of runs)if(!textOwners.has(owner)||run.parentElement!==owner){
+   runs.delete(run);
+   if(run.parentElement===owner)run.replaceWith(...ink.childNodes);
   }
   painted.clear();for(const element of next)painted.add(element);
   requestAlignment();
