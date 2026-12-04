@@ -33,10 +33,12 @@ export function createGaussianTextGlow(renderer:THREE.WebGLRenderer){
     if(colorField&&horizontal){
      vec4 ink=layered&&textureLod(motifCoverage,uv,0.0).a>0.0
       ?textureLod(motifInk,uv,0.0):textureLod(source,uv,0.0);
-     // Normalize value before averaging so darkness does not weight hue mixing.
-     // Black has no hue or saturation: use neutral white emission, not a missing seed.
+     // Remove the achromatic component, then normalize chroma before averaging.
+     // Exact neutrals have no hue: retain neutral white emission.
      float peak=max(ink.r,max(ink.g,ink.b));
-     vec3 emission=peak>0.0?ink.rgb/peak:vec3(1.0);
+     float floorValue=min(ink.r,min(ink.g,ink.b));
+     float chroma=peak-floorValue;
+     vec3 emission=chroma>0.0?(ink.rgb-vec3(floorValue))/chroma:vec3(1.0);
      return vec4(emission*ink.a,ink.a);
     }
     vec4 sampleValue=textureLod(source,uv,sourceLod);
