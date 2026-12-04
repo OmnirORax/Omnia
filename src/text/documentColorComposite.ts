@@ -67,22 +67,22 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
 
 export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE.Texture,core:THREE.Texture){
  const uniforms={
-  mask:{value:mask},halo:{value:halo},core:{value:core},
+  mask:{value:mask},halo:{value:halo},core:{value:core},filledMask:{value:null as THREE.Texture|null},
   baseFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},baseGlow:{value:null as THREE.Texture|null},
   motifFill:{value:null as THREE.Texture|null},motifContour:{value:null as THREE.Texture|null},motifGlow:{value:null as THREE.Texture|null},
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},motifBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
-  exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},
+  exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
   precision highp sampler2D;
-  uniform sampler2D mask,halo,core,baseFill,baseContour,baseGlow,motifFill,motifContour,motifGlow;
+  uniform sampler2D mask,halo,core,filledMask,baseFill,baseContour,baseGlow,motifFill,motifContour,motifGlow;
   uniform vec4 surface,maskBounds,motifBounds;
   uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,glowOpacity,manualFillColor;
-  uniform bool exactCoverage,layered,fixedGlow,hasGlow,hasContour,manualFill;
+  uniform bool exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill;
   in vec2 vUv;
   out vec4 outColor;
   ${imagePixelFieldContourGLSL}
@@ -101,6 +101,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    float nativeCover=glyphMask.r;
    float extraBold=(1.0-nativeCover)*min(glyphMask.b,${MAX_EMBOLDEN_STROKE_OPACITY});
    float cover=nativeCover+extraBold;
+   float fillCoverage=nativeCover;
+   if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0;
    if(hasContour){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
@@ -108,7 +110,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    }
    vec3 haloCover=hasGlow?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
    float haloAlpha=spatialHaloAlpha(haloCover);
-   if(max(cover,haloAlpha)<=0.0)return;
+   if(max(max(cover,fillCoverage),haloAlpha)<=0.0)return;
 
    vec2 screen=panel+surface.xy;
    vec2 backdrop=spatialFieldUV(screen,backdropSize);
@@ -122,16 +124,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(manualFill)fill=vec4(manualFillColor,1.0);
    vec4 outline=hasContour?(useMotif?texture(motifContour,motif):texture(baseContour,backdrop)):vec4(0.0);
    bool contoured=imagePixelFieldHasContour(outline);
-   float fillCoverage=nativeCover+extraBold/${MAX_EMBOLDEN_STROKE_OPACITY};
-   if(!contoured&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){
-    // Keep an opening where native ink faces itself across a narrow gap.
-    vec2 step=1.0/vec2(size);
-    vec2 dx=vec2(step.x,0.0),dy=vec2(0.0,step.y);
-    float acrossX=min(textureLod(mask,geometry-dx,0.0).r,textureLod(mask,geometry+dx,0.0).r);
-    float acrossY=min(textureLod(mask,geometry-dy,0.0).r,textureLod(mask,geometry+dy,0.0).r);
-    float gap=smoothstep(.1,.25,max(acrossX,acrossY));
-    fillCoverage=mix(fillCoverage,min(fillCoverage,max(nativeCover,.45)),gap);
-   }
    if(haloAlpha>0.0){
     vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
     // Keep the halo from obscuring small gaps around hollow glyphs.

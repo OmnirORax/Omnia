@@ -4,20 +4,23 @@ import {rasterDocumentGlyphMask} from '../src/text/documentGpuGlow.ts';
 import {createDocumentContour,documentContourBoldWeight} from '../src/text/documentColorComposite.ts';
 
 test('glyph masks keep the native fill and additional bold in separate channels',()=>{
- const draws=[];
- const ctx={globalAlpha:1,scale(){},measureText:()=>({width:20,fontBoundingBoxAscent:12}),
-  fillText(text,x,y){draws.push({text,x,y,alpha:this.globalAlpha,font:this.font,color:this.fillStyle});},
-  strokeText(text){draws.push({text,stroke:this.lineWidth,alpha:this.globalAlpha,color:this.strokeStyle});}};
- const canvas={getContext:()=>ctx};
- const normal={element:{},first:true,stroke:0,strokeOpacity:0,contourBoldWeight:documentContourBoldWeight(400,0),text:'plain',font:'400 16px serif',x:0,y:0,width:20,height:16,direction:'ltr',kerning:'auto',letterSpacing:'0px',wordSpacing:'0px'};
+ const draws=[],filledDraws=[];
+ const painter=log=>({globalAlpha:1,scale(){},measureText:()=>({width:20,fontBoundingBoxAscent:12}),
+  fillText(text,x,y){log.push({text,x,y,alpha:this.globalAlpha,font:this.font,color:this.fillStyle});},
+  strokeText(text){log.push({text,stroke:this.lineWidth,alpha:this.globalAlpha,color:this.strokeStyle});}});
+ const ctx=painter(draws),filled=painter(filledDraws);
+ const canvas={getContext:()=>ctx},filledCanvas={getContext:()=>filled};
+ const normal={element:{},first:true,stroke:0,contourStroke:.64,strokeOpacity:0,contourBoldWeight:documentContourBoldWeight(400,0),text:'plain',font:'400 16px serif',x:0,y:0,width:20,height:16,direction:'ltr',kerning:'auto',letterSpacing:'0px',wordSpacing:'0px'};
  const bold={...normal,first:false,contourBoldWeight:documentContourBoldWeight(700,0),text:'bold',font:'700 16px serif',x:20};
- const stronger={...bold,stroke:.64,strokeOpacity:.01,contourBoldWeight:documentContourBoldWeight(700,.01),text:'stronger',x:40};
+ const stronger={...bold,stroke:1.44,strokeOpacity:.4,contourBoldWeight:documentContourBoldWeight(700,.4),text:'stronger',x:40};
  const layout={x:0,y:0,width:100,height:20,runs:[normal,bold,stronger]};
- assert.deepEqual(rasterDocumentGlyphMask(canvas,layout,2),[0]);
+ assert.deepEqual(rasterDocumentGlyphMask(canvas,layout,2,filledCanvas),[0]);
  assert.deepEqual(draws.map(d=>d.text),['plain','bold','bold','stronger','stronger','stronger']);
- assert.deepEqual(draws.map(d=>d.alpha),[1,1,bold.contourBoldWeight,.01,1,stronger.contourBoldWeight]);
+ assert.deepEqual(draws.map(d=>d.alpha),[1,1,bold.contourBoldWeight,.4,1,stronger.contourBoldWeight]);
  assert.deepEqual(draws.map(d=>d.color),['#f00','#f00','#0f0','#00f','#f00','#0f0']);
  assert.equal(draws[1].font,bold.font);assert.equal(draws[3].stroke,.64);
+ assert.deepEqual(filledDraws.map(d=>d.alpha),[1,1,1,1]);
+ assert.equal(filledDraws[3].stroke,1.44);
  assert.equal(canvas.width,200);assert.equal(canvas.height,40);
 
 });

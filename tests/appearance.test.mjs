@@ -7,7 +7,7 @@ import { childNode,copyNode,detachNode } from '../src/core/nodeOperations.ts';
 import { createStore } from '../src/core/store.ts';
 import { parseWorkspaceFile } from '../src/core/transfer.ts';
 import { visualProperties,paintColor } from '../src/properties/visual.ts';
-import { emboldenStrokeOpacity } from '../src/properties/embolden.ts';
+import { emboldenStrokeEm,emboldenStrokeOpacity } from '../src/properties/embolden.ts';
 import { textStyle } from '../src/ui/appearance.ts';
 
 test('connectors share source node defaults, overrides and inherited visual channels',()=>{
@@ -82,6 +82,9 @@ test('invalid paint values cannot be committed or imported',()=>{
 });
 
 test('forced boldness is an independent reusable text property',()=>{
+  assert.equal(emboldenStrokeEm(0),0);
+  assert.equal(emboldenStrokeEm(5),.0517);
+  assert.equal(emboldenStrokeEm(10),.09);
   assert.equal(emboldenStrokeOpacity(0),0);
   assert.equal(emboldenStrokeOpacity(.25),.01);
   assert.equal(emboldenStrokeOpacity(10),.4);

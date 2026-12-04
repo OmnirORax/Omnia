@@ -9,7 +9,7 @@ import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {encodeMotifInk} from '../src/scene/motifMapper.ts';
 
-test('GPU glyphs use full bold stroke coverage for fills and soft edges for contours',()=>{
+test('GPU glyph contours retain antialiasing and leave the glyph core transparent',()=>{
  const mask=new T.CanvasTexture({width:8,height:8});
  let target=null,shader;
  const contour=createDocumentContour({
@@ -22,8 +22,6 @@ test('GPU glyphs use full bold stroke coverage for fills and soft edges for cont
   const neighbor=shader.match(/float neighbor=([^;]+);/)[1];
   const erode=shader.match(/coverage=(min\([^;]+);/)[1];
   const outline=composite.material.fragmentShader.match(/outlineCoverage=(imagePixelInnerEdge\([^;]+);/)[1];
-  const fill=composite.material.fragmentShader.match(/float fillCoverage=([^;]+);/)[1];
-  const guardedFill=composite.material.fragmentShader.match(/fillCoverage=(mix\([^;]+);/)[1];
   const edge=composite.material.fragmentShader.match(/return (max\(0.0,coverage-core\));/)[1];
   const coverage=new Function('nativeCover','extraBold','a','b','amount','min','max','mix',`
    const imagePixelInnerEdge=(coverage,core)=>${edge};
@@ -31,13 +29,6 @@ test('GPU glyphs use full bold stroke coverage for fills and soft edges for cont
    return ${outline};
   `);
   const alpha=(center,left,right,amount=1,extraBold=0)=>coverage(center,extraBold,{r:left},{r:right},amount,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
-  const fillAlpha=new Function('nativeCover','extraBold',`return ${fill};`);
-  assert.equal(fillAlpha(0,0),0,'unpainted pixels stay empty');
-  assert.equal(fillAlpha(0,.2),.5,'intermediate strength partially covers the new stroke');
-  assert.equal(fillAlpha(0,.4),1,'maximum strength can create new fully covered fill pixels');
-  assert.equal(fillAlpha(1,0),1,'the original solid fill stays opaque');
-  const protectGap=new Function('fillCoverage','nativeCover','gap','min','max','mix',`return ${guardedFill};`);
-  assert.equal(protectGap(1,0,1,Math.min,Math.max,(_,b)=>b),.45,'narrow openings stay below half coverage');
   assert.equal(alpha(0,0,1),0,'gaps and letter openings stay transparent');
   assert.equal(alpha(.25,0,1),.25,'the original antialiasing is preserved');
   assert.equal(alpha(1,1,1),0,'the wallpaper shows through the center of the stroke');
