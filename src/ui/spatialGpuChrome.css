@@ -3,11 +3,6 @@
  inherits: false;
  initial-value: none;
 }
-@property --omnium-spatial-border {
- syntax: "*";
- inherits: false;
- initial-value: none;
-}
 @property --omnium-spatial-background-brightness {
  syntax: "<number>";
  inherits: false;
@@ -26,13 +21,17 @@
  syntax: "*";
  inherits: false;
 }
-[data-spatial-gpu-background] {
+:root:not([data-spatial-measuring]) [data-spatial-gpu-background] {
  --omnium-spatial-hide-background:transparent;
  background-color:transparent !important;
 }
-[data-spatial-gpu-border] {
+:root:not([data-spatial-measuring]) [data-spatial-gpu-border] {
  --omnium-spatial-hide-border:transparent;
  border-color:transparent !important;
+}
+
+:root:not([data-spatial-measuring])[data-visual-text] [data-spatial-glow-replaced] {
+ box-shadow:var(--omnium-custom-shadow,0 0 0 transparent) !important;
 }
 
 /* Fixed descendants escape the panel scroll clip while staying in its stacking context. */
@@ -42,7 +41,7 @@
  pointer-events:none;
 }
 
-[data-spatial-native-ink] {
+:root:not([data-spatial-measuring]) [data-spatial-native-ink] {
  background-image:var(--omnium-native-spatial-field,none);
  background-position:var(--omnium-native-spatial-x,0px) var(--omnium-native-spatial-y,0px);
  background-origin:border-box;
@@ -50,10 +49,16 @@
  background-attachment:scroll;
  background-repeat:repeat;
 }
-[data-spatial-gpu-glyph] {
+:root:not([data-spatial-measuring]) [data-spatial-gpu-glyph] {
  -webkit-text-fill-color:transparent !important;
  -webkit-text-stroke-color:transparent !important;
  text-shadow:none !important;
+}
+/* Control contents remain visible when their parent owns the surrounding caption. */
+:where(:root:not([data-spatial-measuring]) [data-spatial-gpu-glyph] > :is(input,textarea,select)) {
+ -webkit-text-fill-color:currentColor;
+ -webkit-text-stroke-color:currentColor;
+ text-shadow:var(--visual-text-textShadow,none);
 }
 .spatial-ui-glyph-paint {
  position:absolute;

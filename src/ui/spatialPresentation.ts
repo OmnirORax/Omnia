@@ -17,6 +17,7 @@ export function packWindowPaint(sizes:readonly {width:number;height:number}[],li
 export function createWindowPaintSurface(root:HTMLElement){
  const canvas=document.createElement('canvas');
  canvas.className='spatial-gpu-window-paint';
+ canvas.setAttribute('data-spatial-presentation','');
  canvas.setAttribute('aria-hidden','true');
  canvas.hidden=true;
  const ctx=canvas.getContext('2d');

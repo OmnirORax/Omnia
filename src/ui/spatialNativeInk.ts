@@ -1,39 +1,32 @@
-import {TARGETS} from '../composer/runtime/appearance/registry.ts';
 import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {createSpatialUiGlyphs} from './spatialUiGlyphs.ts';
 import {screenSpatialPalette} from '../scene/documentWallpaper.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import {createSpatialFillSource} from './spatialFillSource.ts';
+import {nativeArtwork,spatialOutput,type createSpatialPaintDiscovery,type PaintReporter} from './spatialPaintDiscovery.ts';
 
-const textSelectors=TARGETS.flatMap(target=>target.binding?.text&&target.binding.selector&&!target.binding.selector.includes('::')?[target.binding.selector]:[]);
-const iconMask=TARGETS.find(target=>target.id==='symbols.ui')?.binding?.animation?.selector?.split(',').find(selector=>selector.trim()==='.appearance-icon-mask');
-const candidates=[...textSelectors,...(iconMask?[iconMask]:[])].join(',');
-const nativeContent='[contenteditable],.cm-editor,[data-spatial-exclude],[data-ui-paint-owner],input,textarea,select';
-const colorGlyph=/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3\uFE0F]/u;
-
-/** Discover paint owners from the existing text and icon bindings. */
-export function createSpatialNativeInk(){
+export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const root=document.documentElement;
  const source=createSpatialFillSource(image=>{
   root.toggleAttribute('data-spatial-native-field',!!image);
   if(image)root.style.setProperty('--omnium-native-spatial-field',image);
   else root.style.removeProperty('--omnium-native-spatial-field');
  });
- const painted=new Set<HTMLElement>();
- const runs=new Map<HTMLElement,{owner:HTMLElement;ink:HTMLElement}>();
+ const icons=new Set<HTMLElement>();
  const placements=new Map<HTMLElement,readonly [number,number]>();
  const pending=new Set<HTMLElement>();
- const inline='span,strong,small,em,b,i,code';
- let currentRule:AutoColorRule|undefined,palette:TextPalette|undefined,frame=0,placementFrame=0;
+ const manualText=new Set<Element>(),manualSymbols=new Set<Element>();
+ const symbolReason=new Map<Element,string>(),textReason=new Map<Element,string>();
+ let currentRule:AutoColorRule|undefined,palette:TextPalette|undefined,placementFrame=0;
  let paint:ResolvedPaint={},paletteKey='';
  const glyphs=createSpatialUiGlyphs(()=>requestAlignment(),()=>{glyphs.invalidate();requestAlignment();});
  const autoText=()=>ruleAuto(currentRule,'text'),autoGlow=()=>ruleAuto(currentRule,'textGlow');
- const textEnabled=()=>!!currentRule?.enabled&&!!currentRule.imageV2;
+ const enabled=()=>!!currentRule?.enabled&&!!currentRule.imageV2&&!!palette;
+
  function align(){
   placementFrame=0;
-  // Collect geometry before writing styles to avoid repeated layouts.
-  const positions=[...pending].filter(element=>painted.has(element)&&element.isConnected).map(element=>{
+  const positions=[...pending].filter(element=>icons.has(element)&&element.isConnected).map(element=>{
    const {left,top}=element.getBoundingClientRect();return {element,left,top};
   });
   pending.clear();
@@ -47,106 +40,84 @@ export function createSpatialNativeInk(){
   glyphs.render(paint,autoText(),autoGlow());
  }
  function requestAlignment(target?:Element){
-  for(const element of painted)if(!target||target!==element&&target.contains(element))pending.add(element);
+  for(const element of icons)if(!target||target.contains(element))pending.add(element);
   if(!placementFrame)placementFrame=requestAnimationFrame(align);
  }
- const scroll=(event:Event)=>requestAlignment(event.target instanceof Element?event.target:undefined);
- const resize=()=>{glyphs.invalidate();requestAlignment();};
- const fonts=()=>{glyphs.invalidate(true);requestAlignment();};
  const sizes=new ResizeObserver(()=>requestAlignment());
+ const scroll=(event:Event)=>requestAlignment(event.target instanceof Element?event.target:undefined);
+ document.addEventListener('scroll',scroll,{capture:true,passive:true});
+ window.addEventListener('resize',()=>{glyphs.invalidate();requestAlignment();});
+ document.fonts.addEventListener('loadingdone',()=>{glyphs.invalidate(true);requestAlignment();});
+ discovery.onPlacement(requestAlignment);
+ discovery.subscribe(refresh);
+
  function refresh(){
-  frame=0;
-  const text=textEnabled(),icons=ruleAuto(currentRule,'icon');
-  const next=new Set<HTMLElement>(),textOwners=new Set<HTMLElement>(),glyphRuns:HTMLElement[]=[];
-  function enrollIcon(element:HTMLElement){
-   const style=getComputedStyle(element);
-   if(style.getPropertyValue('--omnium-native-spatial-manual').trim()==='yes'||
-    !painted.has(element)&&style.backgroundImage!=='none'||style.maskImage==='none')return;
-   const ink=style.backgroundColor;
-   if(!/^rgb\(\s*\d+,\s*\d+,\s*\d+\)$/.test(ink))return;
-   next.add(element);element.setAttribute('data-spatial-native-ink','icon');
-   if(!painted.has(element))sizes.observe(element);
-  }
-  function inkText(element:HTMLElement){
-   if(element.closest(nativeContent)||getComputedStyle(element).getPropertyValue('--omnium-native-spatial-manual').trim()==='yes')return;
-   textOwners.add(element);
-   for(const node of [...element.childNodes]){
-    if(node instanceof HTMLElement){
-     const existing=runs.get(node);
-     if(existing){
-      const value=existing.ink.textContent??'';
-      if(value.trim()&&!colorGlyph.test(value))glyphRuns.push(existing.ink);
-     }else if(node.matches(inline)&&!node.matches(candidates))inkText(node);
-     continue;
+  const nextIcons=new Set<HTMLElement>(),glyphRuns:HTMLElement[]=[];
+  manualText.clear();manualSymbols.clear();symbolReason.clear();textReason.clear();
+  if(enabled())for(const entry of discovery.snapshot.elements){
+   const {element,text,parts,maskedSymbol,manualInk,solidSymbol,nativeShadow}=entry;
+   if(!(element instanceof HTMLElement))continue;
+   if(!parts.some(part=>!part.reason))continue;
+   if(maskedSymbol&&parts.some(part=>part.source==='CSS mask'&&!part.reason)){
+    if(manualInk)manualSymbols.add(element);
+    else if(ruleAuto(currentRule,'icon')){
+     if(!solidSymbol)
+      symbolReason.set(element,'The mask is painted by an image, translucent ink or a color format the icon path cannot preserve.');
+     else nextIcons.add(element);
     }
-    if(!(node instanceof Text)||!node.data.trim()||colorGlyph.test(node.data))continue;
-    const run=document.createElement('span'),ink=document.createElement('span');
-    run.setAttribute('data-spatial-text-run','');
-    node.replaceWith(run);run.append(ink);ink.append(node);
-    runs.set(run,{owner:element,ink});
-    glyphRuns.push(ink);
    }
-  }
-  if(palette&&!palette.debugPattern&&(text||icons))for(const element of document.querySelectorAll<HTMLElement>(candidates)){
-   if(!(element instanceof HTMLElement)||element.closest(nativeContent))continue;
-   if(iconMask&&element.matches(iconMask)){if(icons)enrollIcon(element);}
-   else if(text)inkText(element);
-  }
-  for(const old of painted)if(!next.has(old)){
-   old.removeAttribute('data-spatial-native-ink');
-   old.style.removeProperty('--omnium-native-spatial-x');old.style.removeProperty('--omnium-native-spatial-y');
-   sizes.unobserve(old);placements.delete(old);
-  }
-  for(const [run,{owner,ink}] of runs)if(!textOwners.has(owner)||run.parentElement!==owner){
-   runs.delete(run);
-   if(run.parentElement===owner)run.replaceWith(...ink.childNodes);
-  }
-  painted.clear();for(const element of next)painted.add(element);
-  requestAlignment();
-  source.update(next.size?palette:undefined);
-  if(glyphRuns.length){
-   glyphs.enroll(glyphRuns);
-   glyphs.update(palette);
-  }else glyphs.clear();
- }
- const schedule=()=>{if(!frame)frame=requestAnimationFrame(refresh);};
- const observer=new MutationObserver(records=>{
-  for(const {target,addedNodes,removedNodes,type,attributeName,oldValue} of records){
-   const element=target instanceof Element?target:target.parentElement;
-   if(!element||element.closest('#world,.cm-editor,.spatial-gpu-window-paint,.spatial-ui-glyph-paint'))continue;
-   if(type==='childList'&&addedNodes.length+removedNodes.length&&[...addedNodes,...removedNodes].every(node=>
-    node instanceof Element&&node.matches('.spatial-ui-glyph-paint,.spatial-gpu-window-paint')))continue;
-   if(attributeName==='style'){
-    if(!(element instanceof HTMLElement)||painted.has(element))continue;
-    const geometry=(css:string)=>css.split(';').map(part=>part.trim()).filter(part=>
-     part&&!/^(left|right|top|bottom|z-index):/.test(part))
-     .map(part=>/^transform:\s*translate\(/.test(part)?'transform:translate':part).join(';');
-    if(geometry(oldValue??'')!==geometry(element.style.cssText))schedule();
-    else requestAlignment(element);
+   if(!parts.some(part=>part.source==='DOM glyphs'&&!part.reason))continue;
+   if(manualInk){manualText.add(element);continue;}
+   if(nativeShadow){
+    textReason.set(element,'The text uses a native shadow setting the shared glyph layer cannot preserve.');
     continue;
    }
-   if(element.matches('style[data-appearance-registry]')||type!=='childList'||element.closest(candidates)||[...addedNodes,...removedNodes].some(node=>
-    node instanceof Element&&(node.matches(candidates)||!!node.querySelector(candidates))))schedule();
+   if(text.some(node=>nativeArtwork.test(node.data))){
+    textReason.set(element,'The text contains native multicolor glyphs.');
+    continue;
+   }
+   // Hiding direct glyphs must not suppress a child's independent native paint.
+   // Native fields keep their own ink; arbitrary mixed child paint stays native.
+   if([...element.children].some(child=>!spatialOutput(child)&&!child.matches('br,wbr,input,select,textarea,img,svg,[hidden]'))){
+    textReason.set(element,'This mixed inline content has no independently replaceable native text run.');
+    continue;
+   }
+   glyphRuns.push(element);
   }
- });
- let observing=false;
- return {
+  for(const element of icons)if(!nextIcons.has(element)){
+   element.removeAttribute('data-spatial-native-ink');
+   element.style.removeProperty('--omnium-native-spatial-x');element.style.removeProperty('--omnium-native-spatial-y');
+   sizes.unobserve(element);placements.delete(element);
+  }
+  for(const element of nextIcons)if(!icons.has(element)){element.setAttribute('data-spatial-native-ink','icon');sizes.observe(element);}
+  icons.clear();for(const element of nextIcons)icons.add(element);
+  source.update(icons.size?palette:undefined);
+  if(glyphRuns.length){glyphs.enroll(glyphRuns,discovery.snapshot.changed);glyphs.update(palette);}
+  else glyphs.clear();
+  requestAlignment();
+ }
+ const report:PaintReporter=({element},part)=>{
+  if(part.source==='CSS mask'){
+   if(!ruleAuto(currentRule,'icon')||manualSymbols.has(element))return {status:'manual',reason:'Auto icons is off or this symbol has explicit ink.'};
+   if(icons.has(element as HTMLElement)&&root.hasAttribute('data-spatial-native-field'))return {status:'automatic',reason:'Native CSS mask samples the shared field.'};
+   return {status:'unsupported',reason:symbolReason.get(element)??'The symbol color field is unavailable.'};
+  }
+  if(part.source!=='DOM glyphs'&&part.source!=='text-shadow')return;
+  const glow=part.source==='text-shadow';
+  if(!(glow?autoGlow():autoText())||manualText.has(element))return {status:'manual',reason:'This text paint channel is off or explicitly overridden.'};
+  if(element.hasAttribute('data-spatial-gpu-glyph')&&(!glow||glyphs.glowApplied))
+   return {status:'automatic',reason:'Shared GPU glyph compositor.'};
+  return {status:'unsupported',reason:textReason.get(element)??(glow&&!glyphs.glowApplied?'The native shadow has no compatible resolved text glow profile.':
+   (element instanceof HTMLElement?glyphs.reason(element):undefined)??'Glyph coverage or color field is unavailable.')};
+ };
+ return {report,
   update(rule:AutoColorRule|undefined,value:TextPalette|undefined,appearance:ResolvedPaint){
-   const before=[textEnabled(),ruleAuto(currentRule,'icon'),paletteKey,paint.font,paint.fontSize,paint.embolden];
+   const before=[enabled(),ruleAuto(currentRule,'icon'),paletteKey,paint.font,paint.fontSize,paint.embolden];
    currentRule=rule;paint=appearance;
    const screen=screenSpatialPalette(value),key=JSON.stringify(screen)??'';
    if(key!==paletteKey){paletteKey=key;palette=screen;}
-   const enabled=!!palette&&!palette.debugPattern&&(textEnabled()||ruleAuto(rule,'icon'));
-   if(enabled&&!observing){
-    observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeOldValue:true,attributeFilter:['style','class','hidden','data-omnium-theme','data-spatial-exclude','data-ui-paint-owner']});
-    document.addEventListener('scroll',scroll,{capture:true,passive:true});
-    window.addEventListener('resize',resize);document.fonts.addEventListener('loadingdone',fonts);
-    observing=true;
-   }else if(!enabled&&observing){observer.disconnect();
-    document.removeEventListener('scroll',scroll,true);window.removeEventListener('resize',resize);document.fonts.removeEventListener('loadingdone',fonts);
-    observing=false;}
-   const after=[textEnabled(),ruleAuto(rule,'icon'),paletteKey,paint.font,paint.fontSize,paint.embolden];
-   if(before.some((value,i)=>value!==after[i]))schedule();
+   const after=[enabled(),ruleAuto(rule,'icon'),paletteKey,paint.font,paint.fontSize,paint.embolden];
+   if(before.some((item,i)=>item!==after[i]))refresh();
    else requestAlignment();
   },
  };

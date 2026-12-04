@@ -84,7 +84,10 @@ export function AppearanceStyles() {
       const channel = spatialPaintChannel(target);
       const spatial = channel==='icon'?undefined:channel;
       const box = spatial==='border'?'border':'background';
-      if(spatial)declarations.push(`--omnium-spatial-${box}: ${spatial}`,`--omnium-spatial-${box}-brightness:${brightness}`);
+      if(spatial){
+        if(spatial!=='border')declarations.push(`--omnium-spatial-background:${spatial}`);
+        declarations.push(`--omnium-spatial-${box}-brightness:${brightness}`);
+      }
       if ((!binding.text&&!(sharedUIDecoration(binding)&&binding.css==="border-color")) || ["color", "brightness", "opacity", "translucency"].some(custom) || legacyText) {
         const ink = binding.text ? color : tint(color, brightness, opacity);
         const source = buttonSurface ? `var(--spatial-button-color,${ink})` : ink;

@@ -132,13 +132,21 @@ onNativeAppearanceEdit((before,after)=>{
 });
 let updateSpatialInk:((world:World)=>void)|undefined;
 const enableSpatialPaint=()=>{
- if(!store.world.appearance?.imageColors?.default?.enabled)return;
+ if(!import.meta.env.DEV&&!store.world.appearance?.imageColors?.default?.enabled)return;
  stopSpatialStart();
- void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts')]).then(([{spatialGpuChrome},{createSpatialNativeInk}])=>{
+ void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts'),import('./ui/spatialPaintDiscovery.ts')])
+ .then(([{spatialGpuChrome},{createSpatialNativeInk},{createSpatialPaintDiscovery}])=>{
   const source=()=>({rule:store.world.appearance?.imageColors?.default,palette:store.world.appearance?.text?.palette});
-  const chrome=spatialGpuChrome(()=>worldTextPaint(store.world),source),ink=createSpatialNativeInk();
+  const discovery=createSpatialPaintDiscovery();
+  const chrome=spatialGpuChrome(()=>worldTextPaint(store.world),source,discovery),ink=createSpatialNativeInk(discovery);
+  if(import.meta.env.DEV)void import('./ui/spatialPaintAudit.ts').then(({installSpatialPaintAudit})=>
+   installSpatialPaintAudit(discovery,chrome?[ink.report,chrome.report]:[ink.report]));
   updateSpatialInk=world=>ink.update(world.appearance?.imageColors?.default,world.appearance?.text?.palette,worldTextPaint(world));
-  const update=()=>{updateSpatialInk?.(store.world);chrome?.update();};
+  const update=()=>{
+   updateSpatialInk?.(store.world);chrome?.update();
+   if(import.meta.env.DEV||source().rule?.enabled)discovery.start();
+   else discovery.stop();
+  };
   store.subscribe(update);update();
  });
 };
