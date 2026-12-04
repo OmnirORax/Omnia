@@ -133,6 +133,12 @@ test('world labels acquire the resolved V2 field without a bitmap readback', {ti
   assert.equal(first.colorTextures,output.textures);
   assert.equal(second.colorTextures,first.colorTextures);
 
+  spatialPaint.apply(body,true);
+  const surfaceShader={uniforms:{},fragmentShader:'#include <color_fragment>'};
+  body.onBeforeCompile(surfaceShader,renderer);
+  assert.strictEqual(surfaceShader.uniforms.spatialWorldField.value,output.textures[2]);
+  assert.match(surfaceShader.fragmentShader,/diffuseColor.rgb=linearColour\(fieldSample.rgb\)\*spatialWorldWeight/);
+
   spatialPaint.applyGlow(body,true);
   paintWorldSpatialEmission(body,mask,.4);
   const shader={uniforms:{},fragmentShader:'#include <color_fragment>'};
@@ -188,7 +194,7 @@ test('CSS consumers share fill and optional glow publications, and release the g
   useDocumentWallpaper(first,palette,undefined,'spatial-fill');
   useDocumentWallpaper(second,palette,undefined,'spatial-glow');
   await ready;
-  assert.deepEqual(attachments,[0,2]);
+  assert.deepEqual(attachments,[2]);
   assert.equal(first.style.getPropertyValue(fill),second.style.getPropertyValue(fill));
   assert.equal(first.style.getPropertyValue(glow),undefined);
   const glowUrl=JSON.parse(second.style.getPropertyValue(glow).slice(4,-1));
@@ -197,7 +203,7 @@ test('CSS consumers share fill and optional glow publications, and release the g
   useDocumentWallpaper(second,palette,undefined,'spatial-fill');
   assert.equal(second.style.getPropertyValue(glow),undefined);
   await assert.rejects(fetch(glowUrl));
-  assert.deepEqual(attachments,[0,2]);
+  assert.deepEqual(attachments,[2]);
   assert.ok(first.style.getPropertyValue(fill));
  }finally{
   useDocumentWallpaper(first);useDocumentWallpaper(second);wallpaper.dispose();

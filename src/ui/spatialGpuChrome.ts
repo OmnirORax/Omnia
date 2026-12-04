@@ -212,7 +212,7 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
      paints.push({...local,x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
-   batch.setField(field?.base[0],field?.base[2],field?.width??w,field?.height??h);
+   batch.setField(field?.base[2],field?.base[2],field?.width??w,field?.height??h);
    const accepted=batch.setGeometry(paints,spread,paint.glow??0,geometryShapes);
    if(accepted&&active.length){
     if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);

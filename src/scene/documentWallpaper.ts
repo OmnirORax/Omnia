@@ -578,14 +578,17 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      const stillCurrent=()=>current(frame)&&(frame.fieldTarget??frame.target)===target;
      const submitted=performance.now();
      const channels=[...(fill?['url'] as const:[]),...(glow?['glowUrl'] as const:[])];
+     const bytes=new Uint8Array(w*h*4);
+     const readStart=performance.now();
+     // Native screen paint uses unpaled ink, including the endpoint flood's
+     // borrowed colors. Both bitmap variants come from this same attachment.
+     try{await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes,undefined,frame.field?2:0);}
+     catch{if(stillCurrent())frame.fieldKey=undefined;continue;}
+     if(!stillCurrent())return;
+     const readEnd=performance.now();
+     for(let at=0;at<bytes.length;at+=4){const r=bytes[at];bytes[at]=bytes[at+2];bytes[at+2]=r;}
      const bitmaps=await Promise.allSettled(channels.map(async channel=>{
-      const bytes=new Uint8Array(w*h*4);
-      const readStart=performance.now();
-      await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes,undefined,channel==='glowUrl'?2:0);
-      if(!stillCurrent())return;
-      const readEnd=performance.now();
-      for(let at=0;at<bytes.length;at+=4){const r=bytes[at];bytes[at]=bytes[at+2];bytes[at+2]=r;}
-      const url=URL.createObjectURL(wallpaperBitmap(w,h,bytes,channel==='glowUrl'||frame.layered));
+      const url=URL.createObjectURL(wallpaperBitmap(w,h,bytes,channel==='glowUrl'||(!frame.field&&frame.layered)));
       pendingUrls.add(url);
       const image=new Image();image.src=url;await image.decode();
       return {channel,url,readMs:readEnd-readStart,decodeMs:performance.now()-readEnd};

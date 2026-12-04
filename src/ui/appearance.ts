@@ -38,10 +38,11 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   (palettePaint??=createPalettePaint(document.documentElement)).render({...text,glow:0});
   root.setProperty('--visual-text-scale',String(fontSizeScale(text)));
   setEmboldenStroke(root,text?.embolden);
-  for(const [name,value] of Object.entries(textStyle(text))) {
+  const nativeText={...renderedTextPaint(text,false),palette:undefined,fieldPalette:undefined};
+  for(const [name,value] of Object.entries(textStyle(nativeText))) {
     root.setProperty(`--visual-text-${name}`,value);
   }
-  const border=textBorderStyle(text);root.setProperty('--visual-text-border-color',border.borderColor);root.setProperty('--visual-text-border-shadow',border.boxShadow);
+  const border=textBorderStyle(nativeText);root.setProperty('--visual-text-border-color',border.borderColor);root.setProperty('--visual-text-border-shadow',border.boxShadow);
   const background=appearance?.background;
   const paint={...BACKGROUND_DEFAULTS,...background};
   root.setProperty('--visual-background',background?paintColor(paint):'');

@@ -56,7 +56,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     });
   }
   for(const [key,definition] of [['color',{...color,label:'Text color'}],['glowColor',glowColor]] as const){
-    const read=()=>renderedTextPaint(paint())[key];
+    const read=()=>renderedTextPaint(paint(),!!origin)[key];
     const {row,input}=field(definition,read());body.append(row);
     if(!(input instanceof HTMLInputElement))continue;
     const session=bindColorSession(input,{

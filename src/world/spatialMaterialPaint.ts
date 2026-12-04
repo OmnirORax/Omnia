@@ -39,7 +39,7 @@ uniform vec2 spatialWorldViewport;
 `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
 if(spatialWorldReady>.5 && spatialWorldWeight>=0.0){
  vec4 fieldSample=texture2D(spatialWorldField,gl_FragCoord.xy/spatialWorldViewport);
- diffuseColor.rgb=${isEmission?'linearColour(fieldSample.rgb)*fieldSample.a*spatialWorldWeight':'mix(diffuseColor.rgb,linearColour(fieldSample.rgb)*spatialWorldWeight,fieldSample.a)'};
+ diffuseColor.rgb=${isEmission?'linearColour(fieldSample.rgb)*fieldSample.a*spatialWorldWeight':'linearColour(fieldSample.rgb)*spatialWorldWeight'};
 }`);
  };
  material.customProgramCacheKey=()=>programKey+(isEmission?'|world-spatial-emission':'|world-spatial-fill');
@@ -50,7 +50,7 @@ if(spatialWorldReady>.5 && spatialWorldWeight>=0.0){
 export function createWorldSpatialPaint(){
  let frame:ReturnType<typeof acquireTextWallpaper>|undefined,key='';
  const materials=new WeakMap<Material,{value:number}>();
- const field={get value(){return frame?.colorTextures?.[0]??empty;}};
+ const field={get value(){return frame?.colorTextures?.[2]??empty;}};
  const ready={get value(){return frame?.colorTextures?1:0;}};
  const glowField={get value(){return frame?.colorTextures?.[2]??empty;}};
  const glow={field:glowField,ready};

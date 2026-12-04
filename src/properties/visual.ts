@@ -69,9 +69,9 @@ export function automaticTextColor(palette:TextPalette|undefined){
  return first?paletteHex(paletteRGB(first).map(channel=>255*(1-strength)+channel*strength)):undefined;
 }
 /** Native text and geometry use a palette color where they cannot sample a field. */
-export function renderedTextPaint(paint:ResolvedPaint={}){
+export function renderedTextPaint(paint:ResolvedPaint={},pale=true){
  const resolved=resolvedTextPaint(paint),field=paint.palette??paint.fieldPalette;
  if(field?.version!==2||field.debugPattern)return resolved;
- return {...resolved,color:automaticTextColor(paint.palette)??resolved.color,
+ return {...resolved,color:(pale?automaticTextColor(paint.palette):paint.palette?.colors[0])??resolved.color,
   glowColor:(!paint.fixedGlow?field.colors[0]:undefined)??resolved.glowColor};
 }
