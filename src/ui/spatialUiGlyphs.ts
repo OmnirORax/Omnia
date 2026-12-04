@@ -15,7 +15,7 @@ const pixelLimit=4_194_304;
 const translation=/^matrix\(1, 0, 0, 1, -?[\d.]+, -?[\d.]+\)$/;
 const hidden='data-spatial-gpu-glyph';
 type Pane={
- owner:HTMLElement;elements:HTMLElement[];clipped:boolean;dirty:boolean;
+ owner:HTMLElement;elements:Set<HTMLElement>;clipped:boolean;dirty:boolean;
  surface?:ReturnType<typeof createGlyphPaintSurface>;mask?:MaskLayout;drawn:HTMLElement[];
  ratio?:number;key?:string;active:HTMLElement[];
 };
@@ -26,11 +26,16 @@ function origin(owner:HTMLElement){
 }
 
 /** UI glyphs share the document paint pipeline, with one native presentation per paint/scroll owner. */
-export function createSpatialUiGlyphs(schedule:()=>void,invalidate:()=>void){
+export function createSpatialUiGlyphs(schedule:()=>void){
  const panes=new Map<HTMLElement,Pane>();
  const reasons=new WeakMap<HTMLElement,string>();
  let glowApplied=false;
- const sizes=new ResizeObserver(invalidate);
+ const membership=new WeakMap<HTMLElement,Pane>();
+ const sizes=new ResizeObserver(records=>{
+  for(const {target} of records){const pane=panes.get(target as HTMLElement);if(pane)pane.dirty=true;}
+  schedule();
+ });
+ let measurements=0,rasters=0;
  const fieldHost=document.createElement('span'),ink=new THREE.Color();
  let fields:ReturnType<typeof createDocumentColorFields>|undefined;
  let palette:TextPalette|undefined,failed=false,revision=0;
@@ -58,50 +63,46 @@ export function createSpatialUiGlyphs(schedule:()=>void,invalidate:()=>void){
  }
  function changed(){spreadKey=-1;revision++;schedule();}
 
- function enroll(elements:HTMLElement[],changed:ReadonlySet<Element>){
-  const groups=new Map<HTMLElement,{elements:HTMLElement[];clipped:boolean}>();
-  const styles=new Map<HTMLElement,CSSStyleDeclaration>();
-  const styleOf=(element:HTMLElement)=>{
-   let style=styles.get(element);if(!style){style=getComputedStyle(element);styles.set(element,style);}return style;
-  };
-  for(const element of elements){
-   let owner=document.body,clipped=false,supported=true;
-   reasons.delete(element);
-   for(let p:HTMLElement|null=element;p&&p!==document.body;p=p.parentElement){
-    const style=styleOf(p);
-    if(style.visibility!=='visible'||style.transform!=='none'&&!translation.test(style.transform)||
-     style.rotate!=='none'||style.scale!=='none'||style.clipPath!=='none'||style.maskImage!=='none'){
-     supported=false;break;
-    }
-    const clips=style.overflowX!=='visible'||style.overflowY!=='visible';
-    const layer=style.position==='fixed'||style.position==='sticky'||style.zIndex!=='auto'||style.opacity!=='1'||style.isolation==='isolate'||
-     style.transform!=='none'||style.filter!=='none'||style.backdropFilter!=='none';
-    if(clips||layer){
-     if(style.position==='static'&&style.transform==='none'&&style.filter==='none'&&style.backdropFilter==='none'){supported=false;break;}
-     owner=p;clipped=clips;break;
-    }
+ function withdraw(element:HTMLElement){
+  const pane=membership.get(element);
+  if(!pane)return;
+  membership.delete(element);pane.elements.delete(element);pane.dirty=true;
+  element.removeAttribute(hidden);
+  if(!pane.elements.size)remove(pane);
+ }
+ function enroll(element:HTMLElement,geometry:boolean){
+  const current=membership.get(element);
+  if(current&&!geometry)return;
+  let owner=document.body,clipped=false;
+  for(let p:HTMLElement|null=element;p&&p!==document.body;p=p.parentElement){
+   const style=getComputedStyle(p);
+   const clips=style.overflowX!=='visible'||style.overflowY!=='visible';
+   const layer=style.position==='fixed'||style.position==='sticky'||style.zIndex!=='auto'||style.opacity!=='1'||style.isolation==='isolate'||
+    style.transform!=='none'||style.filter!=='none'||style.backdropFilter!=='none';
+   if(style.visibility!=='visible'||style.transform!=='none'&&!translation.test(style.transform)||
+    style.rotate!=='none'||style.scale!=='none'||style.clipPath!=='none'||style.maskImage!=='none'||
+    (clips||layer)&&style.position==='static'&&style.transform==='none'&&style.filter==='none'&&style.backdropFilter==='none'){
+    withdraw(element);
+    reasons.set(element,'A transform, clip or static scroll owner prevents a native glyph presentation.');
+    return;
    }
-   if(!supported){reasons.set(element,'A transform, clip or static scroll owner prevents a native glyph presentation.');continue;}
-   let group=groups.get(owner);
-   if(!group){group={elements:[],clipped};groups.set(owner,group);}
-   group.elements.push(element);
+   if(clips||layer){owner=p;clipped=clips;break;}
   }
-  for(const pane of panes.values())if(!groups.has(pane.owner))remove(pane);
-  for(const [owner,group] of groups){
-   const pane=panes.get(owner);
-   if(pane){
-    if(group.clipped!==pane.clipped||group.elements.length!==pane.elements.length||
-     group.elements.some((element,i)=>element!==pane.elements[i]||changed.has(element)||!!element.parentElement&&changed.has(element.parentElement))){
-     Object.assign(pane,group,{dirty:true});
-    }
-   }
-   else{panes.set(owner,{owner,...group,dirty:true,drawn:[],active:[]});sizes.observe(owner);}
+  if(current?.owner===owner){current.clipped=clipped;current.dirty=true;return;}
+  withdraw(element);
+  let pane=panes.get(owner);
+  if(!pane){
+   pane={owner,clipped,elements:new Set(),dirty:true,drawn:[],active:[]};
+   panes.set(owner,pane);sizes.observe(owner);
   }
+  membership.set(element,pane);pane.elements.add(element);pane.dirty=true;
  }
  function measure(pane:Pane,x:number,y:number,embolden:number){
+  measurements++;
   const runs:GlyphRun[]=[];
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
-  for(const element of pane.elements){
+  const ordered=[...pane.elements].sort((a,b)=>a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
+  for(const element of ordered){
    reasons.delete(element);
    const style=getComputedStyle(element),parts:GlyphRun[]=[];
    if(style.visibility!=='visible'||style.display==='none')continue;
@@ -168,6 +169,7 @@ export function createSpatialUiGlyphs(schedule:()=>void,invalidate:()=>void){
     const right=Math.min(mask.x+mask.width,pane.clipped?scrollX+owner.clientWidth:Math.ceil(scrollX+innerWidth-x));
     const bottom=Math.min(mask.y+mask.height,pane.clipped?scrollY+owner.clientHeight:Math.ceil(scrollY+innerHeight-y));
     if(pane.ratio!==ratio){
+     rasters++;
      pane.drawn=surface.rasterize(mask,ratio).map(index=>mask.runs[index].element);
      const drawn=new Set(pane.drawn);
      for(const run of mask.runs)if(run.first&&!drawn.has(run.element))
@@ -212,7 +214,14 @@ export function createSpatialUiGlyphs(schedule:()=>void,invalidate:()=>void){
    }
   }catch{fail();}
  }
- return {enroll,render,get glowApplied(){return glowApplied;},
+ return {enroll,withdraw,render,
+  invalidateNear(element:HTMLElement){
+   for(let p:HTMLElement|null=element;p;p=p.parentElement){
+    const pane=panes.get(p);
+    if(pane){pane.dirty=true;break;}
+   }
+  },
+  get metrics(){return {measurements,rasters};},get glowApplied(){return glowApplied;},
   reason(element:HTMLElement){return failed?'The shared GPU glyph renderer failed.':reasons.get(element);},
   update(value:TextPalette|undefined){
    if(palette===value)return;
@@ -227,7 +236,10 @@ export function createSpatialUiGlyphs(schedule:()=>void,invalidate:()=>void){
    }
   },
   clear(){
-   for(const pane of panes.values())remove(pane);
+   for(const pane of panes.values()){
+    for(const element of pane.elements)membership.delete(element);
+    remove(pane);
+   }
    fields?.dispose();fields=undefined;field=undefined;spreadKey=-1;
    if(palette){palette=undefined;useDocumentWallpaper(fieldHost);}
   },

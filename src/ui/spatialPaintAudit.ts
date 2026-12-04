@@ -1,13 +1,13 @@
 import {spatialOutput,type createSpatialPaintDiscovery,type PaintKind,type PaintReporter} from './spatialPaintDiscovery.ts';
 
 type CoverageRow={element:Element;kind:PaintKind;source:string;status:'automatic'|'manual'|'excluded'|'unsupported';reason:string};
-type AuditWindow=Window&{omniumSpatialPaintAudit?: (scope?:Element)=>{components:CoverageRow[];unhandled:CoverageRow[];discovery:{scans:number;visited:number}}};
+type AuditWindow=Window&{omniumSpatialPaintAudit?: (scope?:Element)=>{components:CoverageRow[];unhandled:CoverageRow[];discovery:ReturnType<typeof createSpatialPaintDiscovery>['metrics'];rendering?:object}};
 
 /** Call omniumSpatialPaintAudit() from the Vite dev console, optionally passing an element. */
-export function installSpatialPaintAudit(discovery:ReturnType<typeof createSpatialPaintDiscovery>,reporters:PaintReporter[]){
+export function installSpatialPaintAudit(discovery:ReturnType<typeof createSpatialPaintDiscovery>,reporters:PaintReporter[],rendering?:()=>object){
  (window as AuditWindow).omniumSpatialPaintAudit=(scope=document.documentElement)=>{
   const components:CoverageRow[]=[];
-  for(const entry of discovery.snapshot.elements)if(scope.contains(entry.element)){
+  for(const entry of discovery.elements)if(scope.contains(entry.element)){
    for(const part of entry.parts){
     const decision=part.reason?{status:part.excluded?'excluded' as const:'unsupported' as const,reason:part.reason}:
      reporters.map(report=>report(entry,part)).find(Boolean)??{status:'unsupported' as const,reason:'No shared paint adapter is available.'};
@@ -35,6 +35,6 @@ export function installSpatialPaintAudit(discovery:ReturnType<typeof createSpati
   walk(scope);
   const unhandled=components.filter(row=>row.status==='unsupported');
   console.table(unhandled.map(({element,kind,source,status,reason})=>({element,kind,source,status,reason})));
-  return {components,unhandled,discovery:discovery.metrics};
+  return {components,unhandled,discovery:discovery.metrics,rendering:rendering?.()};
  };
 }

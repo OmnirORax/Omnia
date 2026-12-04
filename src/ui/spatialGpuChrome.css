@@ -21,16 +21,16 @@
  syntax: "*";
  inherits: false;
 }
-:root:not([data-spatial-measuring]) [data-spatial-gpu-background] {
+:root [data-spatial-gpu-background]:not([data-spatial-native-read]) {
  --omnium-spatial-hide-background:transparent;
  background-color:transparent !important;
 }
-:root:not([data-spatial-measuring]) [data-spatial-gpu-border] {
+:root [data-spatial-gpu-border]:not([data-spatial-native-read]) {
  --omnium-spatial-hide-border:transparent;
  border-color:transparent !important;
 }
 
-:root:not([data-spatial-measuring])[data-visual-text] [data-spatial-glow-replaced] {
+:root[data-visual-text] [data-spatial-glow-replaced]:not([data-spatial-native-read]) {
  box-shadow:var(--omnium-custom-shadow,0 0 0 transparent) !important;
 }
 
@@ -41,7 +41,7 @@
  pointer-events:none;
 }
 
-:root:not([data-spatial-measuring]) [data-spatial-native-ink] {
+:root [data-spatial-native-ink]:not([data-spatial-native-read]) {
  background-image:var(--omnium-native-spatial-field,none);
  background-position:var(--omnium-native-spatial-x,0px) var(--omnium-native-spatial-y,0px);
  background-origin:border-box;
@@ -49,13 +49,13 @@
  background-attachment:scroll;
  background-repeat:repeat;
 }
-:root:not([data-spatial-measuring]) [data-spatial-gpu-glyph] {
+:root [data-spatial-gpu-glyph]:not([data-spatial-native-read]) {
  -webkit-text-fill-color:transparent !important;
  -webkit-text-stroke-color:transparent !important;
  text-shadow:none !important;
 }
 /* Control contents remain visible when their parent owns the surrounding caption. */
-:where(:root:not([data-spatial-measuring]) [data-spatial-gpu-glyph] > :is(input,textarea,select)) {
+:where([data-spatial-gpu-glyph]:not([data-spatial-native-read]) > :is(input,textarea,select)) {
  -webkit-text-fill-color:currentColor;
  -webkit-text-stroke-color:currentColor;
  text-shadow:var(--visual-text-textShadow,none);

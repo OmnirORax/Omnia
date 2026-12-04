@@ -140,7 +140,7 @@ const enableSpatialPaint=()=>{
   const discovery=createSpatialPaintDiscovery();
   const chrome=spatialGpuChrome(()=>worldTextPaint(store.world),source,discovery),ink=createSpatialNativeInk(discovery);
   if(import.meta.env.DEV)void import('./ui/spatialPaintAudit.ts').then(({installSpatialPaintAudit})=>
-   installSpatialPaintAudit(discovery,chrome?[ink.report,chrome.report]:[ink.report]));
+   installSpatialPaintAudit(discovery,chrome?[ink.report,chrome.report]:[ink.report],()=>({glyph:ink.metrics,box:chrome?.metrics})));
   updateSpatialInk=world=>ink.update(world.appearance?.imageColors?.default,world.appearance?.text?.palette,worldTextPaint(world));
   const update=()=>{
    updateSpatialInk?.(store.world);chrome?.update();
