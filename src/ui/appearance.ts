@@ -3,7 +3,7 @@ import {setTextPaint} from '../properties/textPaint.ts';
 import {textGlowShadow} from '../properties/textGlow.ts';
 import {TARGETS,UI_BORDER_SELECTOR,UI_SURFACE_SELECTOR,UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
 import { BACKGROUND_DEFAULTS, renderedTextPaint, fontFamily,fontSizeScale, paintColor, type Appearance, type Paint } from '../properties/visual.ts';
-import { emboldenStrokeEm } from '../properties/embolden.ts';
+import { setEmboldenStroke } from '../properties/embolden.ts';
 
 export function setDOMTextPaint(target:{color:string;fontFamily:string;textShadow:string},paint:Paint={}){
  const value=setTextPaint({setColor:color=>{target.color=paintColor({color});},setGlow:(color,strength,spread)=>{target.textShadow=textGlowShadow(strength,paintColor({color}),spread);}},paint);
@@ -37,7 +37,7 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   document.documentElement.toggleAttribute('data-visual-background',!!appearance?.background);
   (palettePaint??=createPalettePaint(document.documentElement)).render({...text,glow:0});
   root.setProperty('--visual-text-scale',String(fontSizeScale(text)));
-  root.setProperty('--visual-text-bold-stroke',`${emboldenStrokeEm(text?.embolden ?? 0)}em currentColor`);
+  setEmboldenStroke(root,text?.embolden);
   for(const [name,value] of Object.entries(textStyle(text))) {
     root.setProperty(`--visual-text-${name}`,value);
   }

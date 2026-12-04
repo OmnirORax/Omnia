@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 
 /** Cache the upload independently of the producer of Canvas2D coverage. */
-export function createSpatialCoverageMask(canvas:HTMLCanvasElement,mipmaps=false){
+export function createSpatialCoverageMask(canvas:HTMLCanvasElement,mipmaps=false,premultiplyAlpha=false){
  function create(){
   const texture=new THREE.CanvasTexture(canvas);
+  texture.premultiplyAlpha=premultiplyAlpha;
   texture.magFilter=THREE.LinearFilter;
   texture.minFilter=mipmaps?THREE.LinearMipmapLinearFilter:THREE.LinearFilter;
   texture.generateMipmaps=mipmaps;

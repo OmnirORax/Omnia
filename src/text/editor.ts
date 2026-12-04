@@ -22,7 +22,7 @@ import { tags } from '@lezer/highlight';
 import { closeSearchPanel, getSearchQuery, openSearchPanel, search, searchKeymap, SearchQuery, setSearchQuery } from '@codemirror/search';
 import { readPaint } from '../core/appearance.ts';
 import { setDOMTextPaint } from '../ui/appearance.ts';
-import { emboldenStrokeEm } from '../properties/embolden.ts';
+import { setEmboldenStroke } from '../properties/embolden.ts';
 import { panel } from '../ui/panel.ts';
 import { TEXT_CLIPBOARD } from './dom.ts';
 import { normalizeText, plainNodeText, validateNodeText, type NodeText, type TextPart } from './model.ts';
@@ -99,7 +99,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     EditorView.clickAddsSelectionRange.of(event => event.altKey), documentMouseSelection(), drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}), EditorView.lineWrapping, scrollPastEnd(),
     markdown({ extensions:[Strikethrough,TaskList],addKeymap:false }), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,
     syntaxHighlighting(HighlightStyle.define([
-      { tag:tags.strong,fontWeight:'bold',fontSynthesis:'weight',WebkitTextStroke:'var(--visual-text-bold-stroke, 0em currentColor)' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
+      { tag:tags.strong,fontWeight:'bold',fontSynthesis:'weight',WebkitTextStroke:'var(--visual-text-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
       { tag:tags.monospace,fontFamily:'ui-monospace, monospace',backgroundColor:'#ffffff08' },
       { tag:tags.heading1,fontSize:'1.7em',fontWeight:'bold' }, { tag:tags.heading2,fontSize:'1.5em',fontWeight:'bold' },
       { tag:tags.heading3,fontSize:'1.3em',fontWeight:'bold' }, { tag:tags.heading4,fontSize:'1.15em',fontWeight:'bold' },
@@ -156,7 +156,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     host.style.fontSize=`${fontSize*fontSizeScale(paint)}px`;
     host.style.setProperty('--document-text-color',host.style.color);
     host.style.setProperty('--document-text-shadow',host.style.textShadow);
-    host.style.setProperty('--visual-text-bold-stroke',`${emboldenStrokeEm(paint.embolden)}em currentColor`);
+    setEmboldenStroke(host.style,paint.embolden);
     const changed=palettePaint.render(paint);
     const palette=paint.palette??paint.fieldPalette??(palettePaint.enabled?paint.inactiveFieldPalette:undefined);
     const paletteKey=JSON.stringify(palette)??'',typography=JSON.stringify([paint.font,paint.fontSize,paint.embolden,fontSize]);

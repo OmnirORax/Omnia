@@ -13,7 +13,6 @@ import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
 import {createDocumentColorComposite,createDocumentContour} from './documentColorComposite.ts';
 import {textSlices} from './textSlices.ts';
-import {MAX_TEXT_CONTOUR_SCALE,textContourScale} from '../properties/embolden.ts';
 
 const PAD=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
 const SCROLL_MARGIN=128;
@@ -23,7 +22,7 @@ const MAX_FIELD_COVERAGE_PIXELS=4_194_304;
 
 type Bounds={x:number;y:number;width:number;height:number};
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
-type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourScale:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
+type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;strokeOpacity:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
 type MaskLayout=Bounds&{runs:GlyphRun[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
 
@@ -72,11 +71,12 @@ function readMask(position:Position,layout:PixelLayout,previous?:MaskLayout):Mas
    if(!text.trim())continue;
    const style=getComputedStyle(node.parentElement!);
    const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
+   const strokeOpacity=stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
    if(text.includes('\t')||style.textTransform!=='none'||style.fontVariantCaps!=='normal'||style.fontFeatureSettings!=='normal'||
       style.fontVariationSettings!=='normal'){
     supported=false;break;
    }
-   fragments.push({element,first:fragments.length===0,stroke,contourScale:textContourScale(parseFloat(style.fontWeight)||400,stroke,parseFloat(style.fontSize)),text,x:local(rect.left-layout.point.left),y:local(rect.top-layout.point.top),
+   fragments.push({element,first:fragments.length===0,stroke,strokeOpacity,text,x:local(rect.left-layout.point.left),y:local(rect.top-layout.point.top),
     width:rect.width,height:rect.height,font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
     direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
     letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,
@@ -90,7 +90,7 @@ function readMask(position:Position,layout:PixelLayout,previous?:MaskLayout):Mas
 function sameMask(a:MaskLayout|undefined,b:MaskLayout){
  return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
-  return old.first===next.first&&old.stroke===next.stroke&&old.contourScale===next.contourScale&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
+  return old.first===next.first&&old.stroke===next.stroke&&old.strokeOpacity===next.strokeOpacity&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
  });
 }
@@ -99,7 +99,10 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
  const ctx=canvas.getContext('2d');
  if(!ctx)return [];
  ctx.scale(ratio,ratio);
- ctx.fillStyle=ctx.strokeStyle='#fff';
+ // Add coverage in separate premultiplied channels so bold cannot move the native contour.
+ ctx.globalCompositeOperation='lighter';
+ ctx.fillStyle='#f00';
+ ctx.strokeStyle='#00f';
  ctx.lineJoin='round';
  const drawn:number[]=[];
  let configured:GlyphRun|undefined;
@@ -112,9 +115,6 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
   ctx.fontKerning=run.kerning;
   ctx.letterSpacing=run.letterSpacing;
   ctx.wordSpacing=run.wordSpacing;
-  // Alpha remains the original glyph coverage; red carries its contour scale.
-  // Glow paths consume alpha only, so they retain their existing mask.
-  ctx.fillStyle=ctx.strokeStyle=`rgb(${Math.round(255*run.contourScale/MAX_TEXT_CONTOUR_SCALE)} 255 255)`;
  };
  let pending:{run:GlyphRun;baseline:number}[]=[];
  let first=0,supported=true;
@@ -123,8 +123,13 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
   for(const {run,baseline} of pending){
    configure(run);
    const x=run.x-layout.x+(run.direction==='rtl'?run.width:0),y=run.y-layout.y+baseline;
+   if(run.strokeOpacity>0){
+    ctx.globalAlpha=run.strokeOpacity;
+    ctx.lineWidth=run.stroke;
+    ctx.strokeText(run.text,x,y);
+    ctx.globalAlpha=1;
+   }
    ctx.fillText(run.text,x,y);
-   if(run.stroke>0){ctx.lineWidth=run.stroke;ctx.strokeText(run.text,x,y);}
   }
   drawn.push(first);
  };
@@ -147,7 +152,7 @@ function createSurface(layer:HTMLElement,onLoss:()=>void){
  layer.append(output);
  const glow=createMipmapTextGlow(renderer);
  const canvas=document.createElement('canvas');
- const coverage=createSpatialCoverageMask(canvas,true);
+ const coverage=createSpatialCoverageMask(canvas,true,true);
  let mask=coverage.texture;
  const halo=new THREE.WebGLRenderTarget(1,1,{format:THREE.RGBAFormat,depthBuffer:false});
  const contourMask=createDocumentContour(renderer);

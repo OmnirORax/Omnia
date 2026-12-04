@@ -22,15 +22,16 @@ test('GPU color field contours keep glyph interiors transparent',()=>{
   const erode=shader.match(/coverage=(min\([^;]+);/)[1];
   const outline=composite.material.fragmentShader.match(/outlineCoverage=(imagePixelInnerEdge\([^;]+);/)[1];
   const edge=composite.material.fragmentShader.match(/return (max\(0.0,coverage-core\));/)[1];
-  const coverage=new Function('cover','a','b','horizontal','amount','min','max','mix',`
+  const coverage=new Function('nativeCover','extraBold','a','b','amount','min','max','mix',`
    const imagePixelInnerEdge=(coverage,core)=>${edge};
-   const neighbor=${neighbor},coverage=cover,interior=${erode};
+   const neighbor=${neighbor},coverage=nativeCover,interior=${erode};
    return ${outline};
   `);
-  const alpha=(center,left,right,amount=1)=>coverage(center,{a:left},{a:right},true,amount,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
+  const alpha=(center,left,right,amount=1,extraBold=0)=>coverage(center,extraBold,{r:left},{r:right},amount,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
   assert.equal(alpha(0,0,1),0,'gaps and letter openings stay transparent');
   assert.equal(alpha(.25,0,1),.25,'the original antialiasing is preserved');
   assert.equal(alpha(1,1,1),0,'the wallpaper shows through the center of the stroke');
+  assert.equal(alpha(0,0,1,1,.01),.01,'additional bold begins as a soft edge');
   assert.ok(alpha(1,1,0,.8)<alpha(1,1,0,1),'contour width still controls edge coverage');
  }finally{composite.material.dispose();contour.dispose();mask.dispose();}
 });
