@@ -210,3 +210,19 @@ test('selective document contrast is opt-in and retains the legacy Pale setting 
  assert.equal(validPaletteSettings({selectiveContrastRatio:NaN}),false);
  assert.equal(validPaletteSettings({selectiveShadow:1.1}),false);
 });
+
+test('Image Pixels diagnostics survive validation and remain independent',async()=>{
+ const {store,controller}=fixture();
+ const switches={diagnosticContrast:false,diagnosticContour:false,diagnosticClassification:false,diagnosticLinear:true,diagnosticNative:true};
+ store.change(world=>configureImageV2(world,undefined,switches,true));
+ await controller.settle();
+ const palette=readPaint(store.world,'text').palette;
+ for(const [key,value] of Object.entries(switches))assert.equal(palette[key],value);
+ validateWorld(JSON.parse(JSON.stringify(store.world)));
+ store.change(world=>configureImageV2(world,undefined,{diagnosticContour:true}));
+ await controller.settle();
+ const next=readPaint(store.world,'text').palette;
+ assert.equal(next.diagnosticContour,true);
+ for(const key of ['diagnosticContrast','diagnosticClassification','diagnosticLinear','diagnosticNative'])assert.equal(next[key],switches[key]);
+ controller.dispose();
+});

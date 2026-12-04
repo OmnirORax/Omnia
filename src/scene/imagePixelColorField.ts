@@ -20,7 +20,7 @@ export const colorFieldTextures=(width:number,height:number)=>new THREE.WebGLRen
 export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
  const settings={
   ink:{value:null as THREE.Texture|null},strength:{value:1},
-  whiteContrast:{value:true},thresholds:{value:new THREE.Vector3()},outlineTuning:{value:new THREE.Vector2()},
+  whiteContrast:{value:true},contrast:{value:true},contour:{value:true},thresholds:{value:new THREE.Vector3()},outlineTuning:{value:new THREE.Vector2()},
   bounds:{value:new THREE.Vector4()},selectiveRatio:{value:0},selectiveStrength:{value:1},viewportSize:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.ShaderMaterial({
@@ -33,7 +33,7 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
    uniform sampler2D ink;
    uniform float strength,selectiveRatio,selectiveStrength;
    uniform vec2 viewportSize;
-   uniform bool whiteContrast;
+   uniform bool whiteContrast,contrast,contour;
    uniform vec3 thresholds;
    uniform vec2 outlineTuning;
    uniform vec4 bounds;
@@ -73,19 +73,19 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
      float light=contourLight(background);
      float ratio=imagePixelContrastRatio(contourLight(fill),light);
      bool white=whiteContrast&&imageWhiteWeight(background)>.5&&imageWhiteWeight(glow)>.5;
-     if(!endpoint&&(ratio<thresholds.x||white))
+     if(contrast&&!endpoint&&(ratio<thresholds.x||white))
       fill=readableContourColour(fill,light,thresholds.x,1.0);
-     if(endpoint)
+     if(contrast&&endpoint)
       outline=readableContourColour(outline,light,outlineTuning.x,outlineTuning.y);
      // Keep the corrected fill when it already meets the contrast target.
-     else if(imagePixelContrastRatio(contourLight(fill),light)<thresholds.x-.01&&
+     else if(contour&&!endpoint&&imagePixelContrastRatio(contourLight(fill),light)<thresholds.x-.01&&
              needsColoredImagePixelContour(glow,background,strength,thresholds)){
       outlined=true;
-      outline=readableContourColour(outline,light,outlineTuning.x,outlineTuning.y);
+      if(contrast)outline=readableContourColour(outline,light,outlineTuning.x,outlineTuning.y);
      }
     }
     fillField=vec4(fill,packedInk.a);
-    contourField=vec4(outline,endpoint?.5:float(outlined));
+    contourField=vec4(outline,contour?(endpoint?.5:float(outlined)):0.0);
     glowField=vec4(glow,step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b))));
    }`,
  });
