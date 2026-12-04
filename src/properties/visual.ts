@@ -1,3 +1,4 @@
+import {paletteHex,paletteRGB} from '../scene/palette.ts';
 import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from '../scene/autoColorChannels.ts';
 import {normalizeImageColorRule,normalizeImagePalette} from '../core/compatibility/imageColors.ts';
 import {validImageV2Settings} from '../scene/imageV2Settings.ts';
@@ -63,4 +64,14 @@ export function validateAppearance(value: Appearance | undefined) {
 
 /** The same resolved text ink is used by DOM and world labels; authored colors stay intact. */
 export function resolvedTextPaint(paint:Paint={}){const style={...TEXT_DEFAULTS,...paint};retireTextChannels(style);return {...style,glowColor:style.glowColor??style.color};}
-export const renderedTextPaint=resolvedTextPaint;
+export function automaticTextColor(palette:TextPalette|undefined){
+ const first=palette?.colors[0],strength=palette?.strength??1;
+ return first?paletteHex(paletteRGB(first).map(channel=>255*(1-strength)+channel*strength)):undefined;
+}
+/** Native text and geometry use a palette color where they cannot sample a field. */
+export function renderedTextPaint(paint:ResolvedPaint={}){
+ const resolved=resolvedTextPaint(paint),field=paint.palette??paint.fieldPalette;
+ if(field?.version!==2||field.debugPattern)return resolved;
+ return {...resolved,color:automaticTextColor(paint.palette)??resolved.color,
+  glowColor:(!paint.fixedGlow?field.colors[0]:undefined)??resolved.glowColor};
+}

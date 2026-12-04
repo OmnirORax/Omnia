@@ -10,7 +10,7 @@ import {sceneSlider} from './sceneSlider.ts';
 import {useDocumentWallpaper} from './documentWallpaper.ts';
 import {readPaint,writePaint} from '../core/appearance.ts';
 import type {Origin,World} from '../core/model.ts';
-import {color,glowColor,glowSpread,type Paint} from '../properties/visual.ts';
+import {renderedTextPaint,color,glowColor,glowSpread,type Paint} from '../properties/visual.ts';
 import {palettePaleAmount,PALETTE_SCALE,type PaletteSettings} from '../properties/textPalette.ts';
 import {PIXEL_CONTOUR_TUNING,pixelContourValue} from '../properties/imagePixelContour.ts';
 import {FIELD_GLOW_TECHNIQUES,TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
@@ -56,7 +56,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     });
   }
   for(const [key,definition] of [['color',{...color,label:'Text color'}],['glowColor',glowColor]] as const){
-    const read=()=>paint()[key]!;
+    const read=()=>renderedTextPaint(paint())[key];
     const {row,input}=field(definition,read());body.append(row);
     if(!(input instanceof HTMLInputElement))continue;
     const session=bindColorSession(input,{

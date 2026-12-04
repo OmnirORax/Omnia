@@ -1,3 +1,4 @@
+import {ruleAuto} from '../scene/autoColors.ts';
 import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,useDocumentGpuGlow} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
 import {fontSizeScale,paintColor,type ResolvedPaint} from '../properties/visual.ts';
@@ -158,7 +159,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const color=brightHex(node.color!,node.brightness??1);
     host.style.setProperty('--document-highlight-fill',paintColor({...node,color}));
     host.style.setProperty('--document-highlight-edge',paintColor({color,opacity:node.opacity}));
-    host.style.setProperty('--document-highlight-glow',textGlowShadow(node.glow??0,paintColor({color:node.glowColor??color,opacity:node.opacity})));
+    const rule=world.appearance?.imageColors?.default,palette=world.appearance?.text?.palette;
+    const autoGlow=ruleAuto(rule,'textGlow')&&!palette?.debugPattern?palette?.colors[0]:undefined;
+    host.style.setProperty('--document-highlight-glow',textGlowShadow(node.glow??0,paintColor({color:autoGlow??node.glowColor??color,opacity:node.opacity})));
     paintSession.render(readPaint(world,'nodeText',origin));
   }
   function applyDocumentPaint(paint:ResolvedPaint){

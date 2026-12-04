@@ -3,11 +3,9 @@ import {brightHex} from '../composer/runtime/appearance/resolve.ts';
 import { locate, type Origin, type World, type Structure } from './model.ts';
 import { inherited,createInheritanceReader } from './lattice.ts';
 import { capabilities } from './capabilities.ts';
-import { BACKGROUND_DEFAULTS, resolvedTextPaint, validatePaint, type ResolvedPaint } from '../properties/visual.ts';
+import { BACKGROUND_DEFAULTS, automaticTextColor, resolvedTextPaint, validatePaint, type ResolvedPaint } from '../properties/visual.ts';
 import { SPHERE_VISUAL_DEFAULTS } from '../properties/sphereVisualDefaults.ts';
 import {translucentOpacity} from '../properties/translucency.ts';
-import {paletteHex,paletteRGB} from '../scene/palette.ts';
-import type {TextPalette} from '../properties/textPalette.ts';
 
 export type VisualTarget = 'nodeDefaults' | 'nodes' | 'nodeText' | 'text' | 'background';
 /** Resolve defaults once in the existing node update; author values remain untouched. */
@@ -94,10 +92,6 @@ export function paintPreview(world:World,target:VisualTarget,origins:readonly Or
  const selected=new Set(origins.map(origin=>JSON.stringify(origin))),local=target==='nodes'||target==='nodeText';
  const candidate={...world,appearance:{...world.appearance},nodes:local?world.nodes.map(node=>selected.has(JSON.stringify(node.origin))?{...node}:node):world.nodes};
  writePaint(candidate,target,origins,patch,mode);return candidate;
-}
-function automaticTextColor(palette:TextPalette|undefined){
- const first=palette?.colors[0],strength=palette?.strength??1;
- return first?paletteHex(paletteRGB(first).map(channel=>255*(1-strength)+channel*strength)):undefined;
 }
 export function worldTextPaint(world:World):ResolvedPaint{
  const authored=world.appearance?.text,rule=world.appearance?.imageColors?.default;

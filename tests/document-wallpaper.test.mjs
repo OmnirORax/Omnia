@@ -1,3 +1,4 @@
+import {createWorldSpatialPaint,paintWorldSpatialEmission} from "../src/world/spatialMaterialPaint.ts";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
@@ -125,12 +126,14 @@ test('world labels acquire the resolved V2 field without a bitmap readback', {ti
  const {uniforms}=createWallpaperSampling();
  uniforms.image.value=new T.Texture();
  const wallpaper=createDocumentWallpaper(renderer,uniforms,()=>painted?.());
- let first,second,legacy;
+ let first,second;
+ const spatialPaint=createWorldSpatialPaint(),body=new T.MeshBasicMaterial(),mask=new T.MeshBasicMaterial();
  try{
   wallpaper.resize(160,80);
   const palette={mode:'text',distribution:'pixels',ink:'pale',colors:['#00ffff','#000000'],
    pixelContourV2:true,pixelGlowMode:'field',pixelWaitForIdle:false};
   const ready=new Promise(resolve=>{painted=resolve;});
+  spatialPaint.update(palette);
   first=acquireTextWallpaper(palette,true);
   second=acquireTextWallpaper(palette,true);
   assert.equal(first.colorTextures,undefined);
@@ -139,12 +142,22 @@ test('world labels acquire the resolved V2 field without a bitmap readback', {ti
   assert.equal(first.colorTextures,output.textures);
   assert.equal(second.colorTextures,first.colorTextures);
 
+  spatialPaint.applyGlow(body,true);
+  paintWorldSpatialEmission(body,mask,.4);
+  const shader={uniforms:{},fragmentShader:'#include <color_fragment>'};
+  mask.onBeforeCompile(shader,renderer);
+  assert.strictEqual(shader.uniforms.spatialWorldField.value,output.textures[2]);
+  assert.equal(shader.uniforms.spatialWorldWeight.value,.4);
+  assert.match(shader.fragmentShader,/fieldSample\.a\*spatialWorldWeight/);
+  spatialPaint.applyGlow(body,false);
+  paintWorldSpatialEmission(body,mask,.4);
+  assert.equal(shader.uniforms.spatialWorldReady.value,0,'manual glow returns to the original mask color');
   wallpaper.reset();
   assert.equal(first.colorTextures,undefined);
  }finally{
   first?.release();
   second?.release();
-  legacy?.release();
+  spatialPaint.update();body.dispose();mask.dispose();
   wallpaper.dispose();
   globalThis.document=previousDocument;
  }
