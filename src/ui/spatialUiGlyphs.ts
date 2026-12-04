@@ -189,7 +189,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      pending.delete(pane);
     }
     if(!field){show(pane,[]);continue;}
-    const edge=Math.min(4096,renderer.capabilities.maxTextureSize);
+        const edge=Math.min(4096,renderer.capabilities.maxTextureSize);
     const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(pixelLimit/(mask.width*mask.height)),edge/Math.max(mask.width,mask.height));
     const left=Math.max(mask.x,pane.clipped?scrollX:Math.floor(scrollX-x));
     const top=Math.max(mask.y,pane.clipped?scrollY:Math.floor(scrollY-y));
@@ -232,6 +232,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      ink.setStyle(paint.glowColor??paint.color??'#eeeee8',THREE.LinearSRGBColorSpace);
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
+    composite.glowAboveFill.value=!!palette?.glowAboveFill;
     composite.hasContour.value=autoText;
     const layers=textGlowLayers(glow,spread);
     composite.hasGlow.value=!!layers.length;
