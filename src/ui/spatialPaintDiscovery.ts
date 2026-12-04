@@ -241,7 +241,10 @@ export function createSpatialPaintDiscovery(){
     for(const sibling of target.children)if(!spatialOutput(sibling)&&!structural.has(sibling))invalidateElement(sibling);
     continue;
    }
-   if(record.type==='characterData'){invalidateElement(target,true);continue;}
+   if(record.type==='characterData'){
+    if(record.oldValue!==record.target.nodeValue)invalidateElement(target,true);
+    continue;
+   }
    if(attribute==='style'&&target instanceof HTMLElement){
     const before=withoutOutputStyles(record.oldValue??''),after=withoutOutputStyles(target.style.cssText);
     if(before===after)continue;
@@ -276,7 +279,7 @@ export function createSpatialPaintDiscovery(){
   start(){
    if(enabled)return;
    enabled=true;
-   observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeOldValue:true});
+   observer.observe(root,{subtree:true,childList:true,characterData:true,characterDataOldValue:true,attributes:true,attributeOldValue:true});
    for(const event of interactions)document.addEventListener(event,onInteraction,true);
    window.addEventListener('resize',onViewport);
    unsubscribeAppearance=nativeAppearance.subscribe(onViewport);

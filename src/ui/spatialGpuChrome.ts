@@ -1,4 +1,5 @@
 import './spatialGpuChrome.css';
+import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createSpatialGeometryBatch,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
@@ -6,16 +7,15 @@ import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
-import {createWindowPaintSurface,packWindowPaint} from './spatialPresentation.ts';
+import {createSpatialPlacementIndex,createWindowPaintSurface,packWindowPaint} from './spatialPresentation.ts';
 import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
 
 type LocalBox=GeometryPaint&{element:HTMLElement;channel:'background'|'border'|'button';ancestors?:HTMLElement[];glowOnly?:boolean};
-type ColorSource={rule?:AutoColorRule;palette?:TextPalette};
 type Entry={
  root:HTMLElement;elements:Set<HTMLElement>;ordered:HTMLElement[];orderDirty:boolean;
  rects:Map<HTMLElement,DOMRect>;boxes:Map<HTMLElement,LocalBox[]>;paintDirty:Set<HTMLElement>;
  presentation:ReturnType<typeof createWindowPaintSurface>;rect?:DOMRect;local:LocalBox[];dirty:boolean;position:boolean;
- active:LocalBox[];localOrigin?:{left:number;top:number};
+ active:LocalBox[];outputKey?:readonly number[];localOrigin?:{left:number;top:number};
 };
 const translationMatrix=/^matrix\(1, 0, 0, 1, -?(?:\d*\.)?\d+, -?(?:\d*\.)?\d+\)$/;
 const backdropHasEffect=(value:string)=>value!=='none'&&value!=='blur(0px)';
@@ -29,24 +29,31 @@ function shape(rect:DOMRect,style:CSSStyleDeclaration):(BoxCoverage&{uniform:boo
  const uniform=borders.every(border=>border===borders[0]);
  return {width:quantize(rect.width),height:quantize(rect.height),radii,border:uniform?borders[0]:0,uniform};
 }
-function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,discovery:ReturnType<typeof createSpatialPaintDiscovery>){
+function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const {renderer,release}=acquireSpatialRenderer(fail);
  const canvas=renderer.domElement;
 
  const fieldHost=document.createElement('span'),batch=createSpatialGeometryBatch(renderer);
- const entries=new Map<Element,Entry>();
+ const entries=new Map<Element,Entry>(),pending=new Set<Entry>();
+ const placement=createSpatialPlacementIndex();
+ let rule:AutoColorRule|undefined,palette:TextPalette|undefined;
+ let fill={background:false,button:false,border:false},autoGlow=false,glow=0,spread=0;
  const elementPaint=new Map<HTMLElement,{background?:'background'|'button';contour:boolean;managedGlow:boolean}>();
  const geometryReason=new WeakMap<Element,string>();
  let failureReason='The spatial field is unavailable.';
  let field:ReturnType<ReturnType<typeof createDocumentColorFields>['update']>;
- let frame=0,fieldDirty=true,fieldKey='',closed=false,failed=false;
+ let frame=0,fieldDirty=true,closed=false,failed=false;
  let width=0,height=0,measurements=0,paintUpdates=0,geometryDirty=true;
  let geometryShapes:BoxCoverage[]=[];
  let layout:ReturnType<typeof packWindowPaint>,layoutKey='';
- let presentationMs=0;
- const metrics={get draws(){return batch.metrics.draws;},get bakes(){return batch.metrics.bakes;},get measurements(){return measurements;},get paintUpdates(){return paintUpdates;},get presentationMs(){return presentationMs;}};
- const colors=createDocumentColorFields(renderer,fieldHost,()=>{fieldDirty=true;schedule();});
- function schedule(){if(!frame&&!closed&&!failed)frame=requestAnimationFrame(render);}
+ let presentationMs=0,frames=0,visits=0,copies=0;
+ const metrics={get draws(){return batch.metrics.draws;},get bakes(){return batch.metrics.bakes;},get measurements(){return measurements;},get paintUpdates(){return paintUpdates;},get presentationMs(){return presentationMs;},get frames(){return frames;},get visits(){return visits;},get copies(){return copies;}};
+ const colors=createDocumentColorFields(renderer,fieldHost,()=>{fieldDirty=true;schedule();},true);
+ function schedule(){
+  if(!frame&&!closed&&!failed&&(pending.size||fieldDirty&&entries.size))frame=requestAnimationFrame(render);
+ }
+ function enqueue(entry:Entry){pending.add(entry);schedule();}
+ function reposition(entry:Entry){entry.position=true;enqueue(entry);}
  function presentPaint(entry:Entry,active:LocalBox[]){
   if(entry.active.length!==active.length||entry.active.some((box,index)=>
    box.element!==active[index].element||box.channel!==active[index].channel||box.glow!==active[index].glow||box.glowOnly!==active[index].glowOnly)){
@@ -58,17 +65,17 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,disc
     if(!box.glowOnly)box.element.setAttribute(boxAttr(box.channel),'');
     if(box.glow)box.element.setAttribute('data-spatial-glow-replaced','');
    }
-   entry.active=active;
   }
+  entry.active=active;
   entry.presentation.canvas.hidden=!active.length;
   entry.root.toggleAttribute('data-spatial-gpu-paint',!!active.length);
  }
  function fail(){failed=true;failureReason='The shared GPU renderer failed.';for(const entry of entries.values())presentPaint(entry,[]);}
 
- function update(entry:Entry){entry.dirty=true;entry.position=true;schedule();}
+ function update(entry:Entry){entry.dirty=true;reposition(entry);}
  const owners=new WeakMap<Element,Entry>();
  const sizes=new ResizeObserver(records=>{for(const {target} of records){const entry=owners.get(target);if(entry)update(entry);}});
- function onViewport(){for(const entry of entries.values())update(entry);schedule();}
+ function onViewport(){for(const entry of entries.values())update(entry);}
  window.addEventListener('resize',onViewport);
  function transform(style:CSSStyleDeclaration,allowTranslation=false){
   return style.translate!=='none'||style.rotate!=='none'||style.scale!=='none'||style.perspective!=='none'||
@@ -77,6 +84,7 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,disc
  function measure(entry:Entry){
   const geometry=entry.dirty;
   if(geometry){
+   placement.track(entry.root);
    measurements++;geometryDirty=true;entry.dirty=false;entry.local=[];entry.localOrigin=undefined;
    entry.rects.clear();entry.boxes.clear();
   }else paintUpdates+=entry.paintDirty.size;
@@ -174,51 +182,74 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,disc
   entry.paintDirty.clear();
   entry.local=entry.ordered.flatMap(element=>entry.boxes.get(element)??[]);
  }
+ function select(entry:Entry){
+  const boxes:LocalBox[]=[],painted=new Set<Element>();
+  const scrollX=entry.root.scrollLeft,scrollY=entry.root.scrollTop,r=entry.rect!;
+  for(const box of entry.local){
+   if(box.element!==entry.root){
+    const local=entry.rects.get(box.element)!;
+    if(local.left-scrollX<0||local.top-scrollY<0||local.right-scrollX>r.width||local.bottom-scrollY>r.height)continue;
+   }
+   const auto=fill[box.channel];
+   const halo=box.channel==='border'&&elementPaint.get(box.element)?.managedGlow&&autoGlow&&glow>0;
+   if(!(auto&&box.alpha)&&!halo)continue;
+   if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
+   const x=box.x-(box.element===entry.root?0:scrollX),y=box.y-(box.element===entry.root?0:scrollY);
+   boxes.push({...box,x,y,alpha:auto?box.alpha:0,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
+   if(box.channel!=='border')painted.add(box.element);
+  }
+  return boxes;
+ }
+ function sameBoxes(previous:LocalBox[],next:LocalBox[]){
+  return previous.length===next.length&&previous.every((a,i)=>{
+   const b=next[i];
+   return a.element===b.element&&a.channel===b.channel&&a.x===b.x&&a.y===b.y&&a.alpha===b.alpha&&
+    a.brightness===b.brightness&&a.glow===b.glow&&a.glowOnly===b.glowOnly&&a.ring===b.ring&&sameValue(a.shape,b.shape);
+  });
+ }
  function render(){
   frame=0;
+  if(!entries.size)return;
+  frames++;
   try{
-   if(!entries.size)return;
-   const paint=readPaint(),{rule,palette:stored}=readSource(),palette=screenSpatialPalette(stored);
-   const nextKey=JSON.stringify(palette)??'';
-   if(nextKey!==fieldKey){
-    fieldKey=nextKey;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
+   let fieldChanged=false;
+   if(fieldDirty){
+    fieldDirty=false;
+    const previous=field;
+    field=colors.update(0);
+    fieldChanged=!!field?.rebuilt||field?.base[2]!==previous?.base[2]||field?.width!==previous?.width||field?.height!==previous?.height;
+    if(fieldChanged)for(const entry of entries.values())pending.add(entry);
    }
-   if(fieldDirty){fieldDirty=false;field=colors.update(0);}
-   const w=innerWidth,h=innerHeight;
-   const spread=(paint.glow??0)>0?paint.glowSpread??TEXT_GLOW_SPREAD.initial:0;
+   const canPaint=!!field;
    const pad=spread>0?Math.ceil(spread*2.4)+2:2;
-   const canPaint=!!field&&!!rule?.enabled;
    failureReason=canPaint?'This paint could not be presented with its native stacking order.':'The spatial field is unavailable.';
-   const all=[...entries.values()];
-   for(const entry of all){
+   const changed=[...pending];pending.clear();
+   const selections=new Map<Entry,LocalBox[]>();
+   const outputKeys=new Map<Entry,readonly number[]>();
+   for(const entry of changed){
+    visits++;
     if(entry.position||!entry.rect){
      const r=entry.root.getBoundingClientRect();
      if(!entry.rect||r.width!==entry.rect.width||r.height!==entry.rect.height)entry.dirty=true;
      entry.rect=r;entry.position=false;
     }
-   }
-   for(const entry of all)if(entry.dirty||entry.paintDirty.size)measure(entry);
-   if(geometryDirty){geometryShapes=all.flatMap(e=>e.local.map(p=>p.shape));geometryDirty=false;}
-   const paints:GeometryPaint[]=[];
-   const selections=new Map<Entry,LocalBox[]>();
-   if(canPaint)for(const entry of all){
-    const boxes:LocalBox[]=[],painted=new Set<Element>();
-    const scrollX=entry.root.scrollLeft,scrollY=entry.root.scrollTop,r=entry.rect!;
-    for(const box of entry.local){
-     if(box.element!==entry.root){
-      const local=entry.rects.get(box.element)!;
-      if(local.left-scrollX<0||local.top-scrollY<0||local.right-scrollX>r.width||local.bottom-scrollY>r.height)continue;
-     }
-     const auto=ruleAuto(rule,box.channel);
-     const glow=box.channel==='border'&&elementPaint.get(box.element)?.managedGlow&&ruleAuto(rule,'textGlow')&&(paint.glow??0)>0;
-     if(!(auto&&box.alpha)&&!glow)continue;
-     if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
-     const x=box.x-(box.element===entry.root?0:scrollX),y=box.y-(box.element===entry.root?0:scrollY);
-     boxes.push({...box,x,y,alpha:auto?box.alpha:0,glow,glowOnly:glow&&(!auto||!box.alpha)});
-     if(box.channel!=='border')painted.add(box.element);
+    if(entry.dirty||entry.paintDirty.size)measure(entry);
+    const boxes=canPaint?select(entry):[];
+    if(!boxes.length){
+     if(entry.active.length)presentPaint(entry,[]);
+     entry.outputKey=undefined;
+     continue;
     }
-    if(boxes.length)selections.set(entry,boxes);
+    const {left,top,width,height}=entry.rect!,origin=entry.localOrigin;
+    const key=[left,top,width,height,origin?.left??Infinity,origin?.top??Infinity,
+     ...(boxes.some(box=>box.glow)?[glow,spread]:[])];
+    if(!fieldChanged&&sameValue(key,entry.outputKey)&&sameBoxes(entry.active,boxes))continue;
+    selections.set(entry,boxes);outputKeys.set(entry,key);
    }
+   if(!selections.size)return;
+   // The coverage atlas is shared by every group. The presentation atlas contains
+   // just the outputs being replaced in this frame, so clean canvases stay intact.
+   if(geometryDirty){geometryShapes=[...entries.values()].flatMap(e=>e.local.map(p=>p.shape));geometryDirty=false;}
    const active=[...selections.keys()];
    const sizes=active.map(({rect:r})=>({width:Math.ceil(r!.width)+2*pad,height:Math.ceil(r!.height)+2*pad}));
    const signature=sizes.map(s=>`${s.width}:${s.height}`).join(',');
@@ -228,12 +259,11 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,disc
    }
    if(!layout||layout.width*layout.height>4_194_304){
     failureReason='The box presentation atlas exceeded its size budget.';
-    for(const entry of all)presentPaint(entry,[]);
+    for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
     return;
    }
-   if(width!==layout.width||height!==layout.height){
-    width=layout.width;height=layout.height;
-   }
+   width=layout.width;height=layout.height;
+   const paints:GeometryPaint[]=[];
    for(const [index,entry] of active.entries()){
     const r=entry.rect!,tile=layout.tiles[index];
     const offset=[tile.x+pad-r.left,tile.y+pad-r.top] as const;
@@ -242,25 +272,45 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,disc
      paints.push({...local,x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
-   batch.setField(field?.base[2],field?.base[2],field?.width??w,field?.height??h);
-   const accepted=batch.setGeometry(paints,spread,paint.glow??0,geometryShapes);
-   if(!accepted)failureReason='The box coverage atlas exceeded its size budget.';
-   if(accepted&&active.length){
-    if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
-    batch.render(width,height);
-    const start=performance.now();
-    for(const [index,entry] of active.entries()){
-     const r=entry.rect!;
-     const origin=entry.localOrigin;
-     entry.presentation.present(canvas,layout.tiles[index],(origin?-origin.left:r.left)-pad,(origin?-origin.top:r.top)-pad);
-    }
-    presentationMs+=performance.now()-start;
+   batch.setField(field?.base[2],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
+   if(!batch.setGeometry(paints,spread,glow,geometryShapes)){
+    failureReason='The box coverage atlas exceeded its size budget.';
+    for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
+    return;
    }
-   for(const entry of all)presentPaint(entry,accepted?selections.get(entry)??[]:[]);
+   if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
+   batch.render(width,height);
+   const start=performance.now();
+   for(const [index,entry] of active.entries()){
+    const r=entry.rect!,origin=entry.localOrigin;
+    entry.presentation.present(canvas,layout.tiles[index],(origin?-origin.left:r.left)-pad,(origin?-origin.top:r.top)-pad);
+    copies++;
+    entry.outputKey=outputKeys.get(entry);
+    presentPaint(entry,selections.get(entry)!);
+   }
+   presentationMs+=performance.now()-start;
   }catch{fail();}
  }
+ function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,paint:ResolvedPaint){
+  rule=nextRule;
+  const next=rule?.enabled?screenSpatialPalette(value):undefined;
+  if(!sameValue(next,palette)){
+   palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
+  }
+  const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border')};
+  const nextAutoGlow=ruleAuto(rule,'textGlow'),nextGlow=nextAutoGlow?paint.glow??0:0;
+  // Retain the current halo mask when only the automatic glow toggle changes.
+  const nextSpread=(paint.glow??0)>0?paint.glowSpread??TEXT_GLOW_SPREAD.initial:0;
+  const glowChanged=nextGlow!==glow||nextSpread!==spread&&nextGlow>0;
+  if(!sameValue(nextFill,fill)||glowChanged){
+   for(const entry of entries.values())if(entry.local.some(box=>nextFill[box.channel]!==fill[box.channel]||
+    glowChanged&&box.channel==='border'&&elementPaint.get(box.element)?.managedGlow))pending.add(entry);
+  }
+  fill=nextFill;autoGlow=nextAutoGlow;glow=nextGlow;spread=nextSpread;
+  schedule();
+ }
  function remove(entry:Entry){
-  presentPaint(entry,[]);entries.delete(entry.root);geometryDirty=true;
+  presentPaint(entry,[]);entries.delete(entry.root);placement.remove(entry.root);pending.delete(entry);geometryDirty=true;
   for(const element of [entry.root,...entry.elements])if(owners.get(element)===entry){owners.delete(element);sizes.unobserve(element);}
   entry.presentation.canvas.remove();
  }
@@ -275,6 +325,10 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,disc
    const glow=!!paint?.managedGlow&&paint.parts.some(part=>part.source==='box-shadow'&&!part.reason);
    const next=owner&&(fill||contour||glow)?owner:undefined;
    if(before&&before.root!==next){
+    if(before.active.some(box=>box.element===element)){
+     presentPaint(before,before.active.filter(box=>box.element!==element));
+     before.outputKey=undefined;
+    }
     before.elements.delete(element);before.rects.delete(element);before.boxes.delete(element);
     before.orderDirty=true;membership.delete(element);elementPaint.delete(element);
     if(element!==before.root){owners.delete(element);sizes.unobserve(element);}
@@ -303,7 +357,7 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,disc
      // An ancestor losing its fill changes which descendants can share the layer.
      for(const child of group.elements)if(element.contains(child))group.paintDirty.add(child);
     }
-    schedule();
+    enqueue(group);
    }
   }
  }
@@ -313,12 +367,17 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,disc
    if(entry)return entry;
   }
  }
+ function positionWithin(target:Element,scrolling=false){
+  for(const root of placement.within(target)){
+   const entry=entries.get(root)!;
+   if(scrolling&&root===target)enqueue(entry);else reposition(entry);
+  }
+ }
  const scroll=(event:Event)=>{
-  if(event.target instanceof Element&&ownerOf(event.target))schedule();
+  if(event.target instanceof Element)positionWithin(event.target,true);
  };
  const report:PaintReporter=({element,owner,background,managedGlow},part)=>{
   if(!['background-color','border','box-shadow'].includes(part.source))return;
-  const {rule}=readSource();
   const channel=part.source==='background-color'?background??'background':part.source==='border'?'border':'textGlow';
   if(!ruleAuto(rule,channel))return {status:'manual',reason:`Auto ${channel} is off.`};
   const marker=part.source==='background-color'?'data-spatial-gpu-background':part.source==='border'?'data-spatial-gpu-border':'data-spatial-glow-replaced';
@@ -333,13 +392,13 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,disc
  };
  const unsubscribe=discovery.subscribe(discover);
  const stopPlacement=discovery.onPlacement(target=>{
-  for(const entry of entries.values())if(target===entry.root||target.contains(entry.root)){entry.position=true;schedule();}
+  positionWithin(target);
   const owner=ownerOf(target);if(owner&&owner.root!==target)update(owner);
  });
  return {
   metrics,report,
   start(){document.addEventListener('scroll',scroll,true);},
-  update:schedule,
+  update:updateAppearance,
   stop(){
    closed=true;cancelAnimationFrame(frame);sizes.disconnect();unsubscribe();stopPlacement();
    document.removeEventListener('scroll',scroll,true);
@@ -350,6 +409,6 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint,disc
  };
 }
 
-export function spatialGpuChrome(paint:()=>ResolvedPaint,source:()=>ColorSource,discovery:ReturnType<typeof createSpatialPaintDiscovery>){
- try{const layer=createLayer(source,paint,discovery);layer.start();return layer;}catch{return;}
+export function spatialGpuChrome(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
+ try{const layer=createLayer(discovery);layer.start();return layer;}catch{return;}
 }

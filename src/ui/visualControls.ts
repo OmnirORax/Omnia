@@ -43,7 +43,7 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
       }catch(error){feedback(error instanceof Error?error.message:String(error));}
     };input.click();};form.append(button);
   }
-  const stopFields=watchFields(form,inputs.map(input=>({input:input.entry.input,read:()=>{const paint=readPaint(read(),target,origins[0]);if(input.key==='font'&&isImportedFont(String(paint.font))){let option=Array.from((input.entry.input as HTMLSelectElement).options).find(option=>option.value===paint.font);if(!option){option=document.createElement('option');option.value=paint.font!;input.entry.input.append(option);}option.textContent=paint.fontName??'Imported font';}return paint[input.key];},onSync:()=>{input.previous=input.entry.value();}})));
+  const stopFields=watchFields(form,inputs.map(input=>({input:input.entry.input,read:()=>{const paint=readPaint(read(),target,origins[0]);if(input.key==='font'&&isImportedFont(String(paint.font))){let option=Array.from((input.entry.input as HTMLSelectElement).options).find(option=>option.value===paint.font);if(!option){option=document.createElement('option');option.value=paint.font!;input.entry.input.append(option);}const name=paint.fontName??'Imported font';if(option.textContent!==name)option.textContent=name;}return paint[input.key];},onSync:()=>{input.previous=input.entry.value();}})));
   if(!fields)form.append(reset);
   return {root:form,dispose(){if(disposed)return;disposed=true;stopValue?.();stopLive();stopFields();}};
 }

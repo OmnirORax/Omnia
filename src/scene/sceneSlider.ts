@@ -9,7 +9,11 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
     row.className='scene-slider';input.type='range';input.min=String(min);input.step=String(step);
     input.setAttribute('aria-label',label);row.append(label,input,value);parent.append(row);
     if(parent===body)register(input);
-    const display=(n:number)=>{value.value=format(n);input.setAttribute('aria-valuetext',value.value);};
+    const display=(n:number)=>{
+      const text=format(n);
+      if(value.value!==text)value.value=text;
+      if(input.getAttribute('aria-valuetext')!==text)input.setAttribute('aria-valuetext',text);
+    };
     let active=false,pending=0,lastSent=-Infinity,timer:ReturnType<typeof setTimeout>|undefined,releaseBitmap:(()=>void)|undefined;
     const sync=()=>{if(!active){const n=read();input.max=String(typeof max==='number'?max:max());input.value=String(n);display(n);}};
     const finish=()=>{

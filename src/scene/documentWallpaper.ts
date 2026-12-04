@@ -371,8 +371,8 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
 
 type ColorFieldSource={uniforms:WallpaperSampleUniforms;width:number;height:number;revision:number;image?:string};
 let colorFieldSource:ColorFieldSource|undefined;
-const colorFieldListeners=new Set<()=>void>();
-const notifyColorFields=()=>{for(const listener of colorFieldListeners)listener();};
+const colorFieldListeners=new Set<(carrierOnly:boolean)=>void>();
+const notifyColorFields=(carrierOnly=false)=>{for(const listener of colorFieldListeners)listener(carrierOnly);};
 
 type SharedField={frame:Frame;users:number};
 type GlowField={target:THREE.WebGLRenderTarget;key:string;users:number;revision?:number;motifRevision?:number};
@@ -395,7 +395,7 @@ function createRendererFields(renderer:THREE.WebGLRenderer,source:ColorFieldSour
 }
 
 /** Lease fields by renderer, palette coordinates, and output dimensions. */
-export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTMLElement,changed:()=>void){
+export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTMLElement,changed:()=>void,screenOnly=false){
  let shared:ReturnType<typeof createRendererFields>|undefined;
  let previousWidth=0,previousHeight=0,previousLayered=false;
  const seen=new Map<'base'|'motif',{frame:Frame;revision?:number}>();
@@ -422,7 +422,8 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
   }
   shared=undefined;
  }
- colorFieldListeners.add(changed);
+ const fieldChanged=(carrierOnly:boolean)=>{if(!carrierOnly||!screenOnly)changed();};
+ colorFieldListeners.add(fieldChanged);
  return {
   update(glowSpread:number){
    const current=colorFieldSource,consumer=consumers.get(host);
@@ -488,7 +489,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    previousWidth=width;previousHeight=height;previousLayered=!!baseKey;
    return {base:base.fieldTarget!.textures,motif:motif?.fieldTarget!.textures,baseGlow,motifGlow,width,height,bounds:centered?bounds:undefined,rebuilt};
   },
-  dispose(){colorFieldListeners.delete(changed);detach();},
+  dispose(){colorFieldListeners.delete(fieldChanged);detach();},
  };
 }
 
@@ -546,7 +547,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
   if([...frames.values()].some(frame=>frame.fit&&frame.fitAspect!==aspect||
    frame.centered&&!frame.debug&&frame.bounds!==visibleTextCenter.bounds))invalidate();
  });
- const stopCarrier=visibleTextCenter.onCarrier(()=>{invalidate();notifyColorFields();});
+ const stopCarrier=visibleTextCenter.onCarrier(()=>{invalidate();notifyColorFields(true);});
  async function capture(){
   if(!available())return;
   const active=[...frames.values()];

@@ -136,15 +136,30 @@ const enableSpatialPaint=()=>{
  stopSpatialStart();
  void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts'),import('./ui/spatialPaintDiscovery.ts')])
  .then(([{spatialGpuChrome},{createSpatialNativeInk},{createSpatialPaintDiscovery}])=>{
-  const source=()=>({rule:store.world.appearance?.imageColors?.default,palette:store.world.appearance?.text?.palette});
+  const inputs=(world:World)=>[world.appearance?.imageColors?.default,world.appearance?.text] as const;
   const discovery=createSpatialPaintDiscovery();
-  const chrome=spatialGpuChrome(()=>worldTextPaint(store.world),source,discovery),ink=createSpatialNativeInk(discovery);
+  const chrome=spatialGpuChrome(discovery),ink=createSpatialNativeInk(discovery);
   if(import.meta.env.DEV)void import('./ui/spatialPaintAudit.ts').then(({installSpatialPaintAudit})=>
    installSpatialPaintAudit(discovery,chrome?[ink.report,chrome.report]:[ink.report],()=>({glyph:ink.metrics,box:chrome?.metrics})));
-  updateSpatialInk=world=>ink.update(world.appearance?.imageColors?.default,world.appearance?.text?.palette,worldTextPaint(world));
+  let inkInputs:ReturnType<typeof inputs>|undefined,committedInputs:ReturnType<typeof inputs>|undefined;
+  updateSpatialInk=world=>{
+   const next=inputs(world);
+   if(sameValue(next,inkInputs))return;
+   inkInputs=next;
+   ink.update(next[0],next[1]?.palette,worldTextPaint(world));
+  };
   const update=()=>{
-   updateSpatialInk?.(store.world);chrome?.update();
-   if(import.meta.env.DEV||source().rule?.enabled)discovery.start();
+   const world=store.world,next=inputs(world),[rule,text]=next;
+   if(sameValue(next,committedInputs)){
+    if(inkInputs!==committedInputs)updateSpatialInk?.(world);
+    inkInputs=committedInputs;
+    return;
+   }
+   inkInputs=committedInputs=next;
+   const paint=worldTextPaint(world);
+   ink.update(rule,text?.palette,paint);
+   chrome?.update(rule,text?.palette,paint);
+   if(import.meta.env.DEV||rule?.enabled)discovery.start();
    else discovery.stop();
   };
   store.subscribe(update);update();

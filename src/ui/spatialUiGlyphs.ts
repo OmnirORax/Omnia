@@ -7,6 +7,7 @@ import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
 import {pixelContourValue} from '../properties/imagePixelContour.ts';
 import {hasTextEmission,TEXT_GLOW_SPREAD,textGlowLayers} from '../properties/textGlow.ts';
 import {mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
+import {createSpatialPlacementIndex} from './spatialPresentation.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 
@@ -27,20 +28,19 @@ function origin(owner:HTMLElement){
 
 /** UI glyphs share the document paint pipeline, with one native presentation per paint/scroll owner. */
 export function createSpatialUiGlyphs(schedule:()=>void){
- const panes=new Map<HTMLElement,Pane>();
+ const panes=new Map<HTMLElement,Pane>(),pending=new Set<Pane>();
+ const placement=createSpatialPlacementIndex();
  const reasons=new WeakMap<HTMLElement,string>();
- let glowApplied=false;
  const membership=new WeakMap<HTMLElement,Pane>();
  const sizes=new ResizeObserver(records=>{
-  for(const {target} of records){const pane=panes.get(target as HTMLElement);if(pane)pane.dirty=true;}
-  schedule();
+  for(const {target} of records){const pane=panes.get(target as HTMLElement);if(pane)enqueue(pane,true);}
  });
- let measurements=0,rasters=0;
+ let measurements=0,rasters=0,frames=0,visits=0,copies=0;
  const fieldHost=document.createElement('span'),ink=new THREE.Color();
  let fields:ReturnType<typeof createDocumentColorFields>|undefined;
  let palette:TextPalette|undefined,failed=false,revision=0;
  let field:ReturnType<NonNullable<typeof fields>['update']>;
- let spreadKey=-1;
+ let spreadKey=-1,fieldDirty=true;
 
  function show(pane:Pane,elements:HTMLElement[]){
   if(pane.active!==elements){
@@ -53,7 +53,8 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  }
  function remove(pane:Pane){
   show(pane,[]);
-  sizes.unobserve(pane.owner);pane.surface?.dispose();panes.delete(pane.owner);
+  sizes.unobserve(pane.owner);pane.surface?.dispose();panes.delete(pane.owner);placement.remove(pane.owner);pending.delete(pane);
+  for(const element of pane.elements)membership.delete(element);
  }
  function fail(){
   failed=true;
@@ -61,14 +62,32 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   fields?.dispose();fields=undefined;
   useDocumentWallpaper(fieldHost);
  }
- function changed(){spreadKey=-1;revision++;schedule();}
+ function changed(){fieldDirty=true;if(fields&&panes.size)schedule();}
+ function enqueue(pane:Pane,geometry=false){pane.dirty||=geometry;pending.add(pane);schedule();}
+ function repositionWithin(target:Element){
+  for(const owner of placement.within(target))enqueue(panes.get(owner)!);
+ }
+ function updateField(glowSpread:number){
+  fieldDirty=false;spreadKey=glowSpread;
+  const previous=field;
+  field=fields?.update(glowSpread);
+  if(field?.rebuilt||field?.base[2]!==previous?.base[2]||field?.baseGlow!==previous?.baseGlow||
+   field?.width!==previous?.width||field?.height!==previous?.height){
+   revision++;
+   for(const pane of panes.values())pending.add(pane);
+  }
+ }
 
  function withdraw(element:HTMLElement){
   const pane=membership.get(element);
   if(!pane)return;
-  membership.delete(element);pane.elements.delete(element);pane.dirty=true;
+  membership.delete(element);pane.elements.delete(element);
+  if(pane.active.includes(element)){
+   pane.active=pane.active.filter(child=>child!==element);pane.key=undefined;
+  }
   element.removeAttribute(hidden);
   if(!pane.elements.size)remove(pane);
+  else enqueue(pane,true);
  }
  function enroll(element:HTMLElement,geometry:boolean){
   const current=membership.get(element);
@@ -88,14 +107,15 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    }
    if(clips||layer){owner=p;clipped=clips;break;}
   }
-  if(current?.owner===owner){current.clipped=clipped;current.dirty=true;return;}
+  placement.track(owner);
+  if(current?.owner===owner){current.clipped=clipped;enqueue(current,true);return;}
   withdraw(element);
   let pane=panes.get(owner);
   if(!pane){
    pane={owner,clipped,elements:new Set(),dirty:true,drawn:[],active:[]};
    panes.set(owner,pane);sizes.observe(owner);
   }
-  membership.set(element,pane);pane.elements.add(element);pane.dirty=true;
+  membership.set(element,pane);pane.elements.add(element);enqueue(pane,true);
  }
  function measure(pane:Pane,x:number,y:number,embolden:number){
   measurements++;
@@ -133,16 +153,21 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   }
  }
  function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean){
-  glowApplied=false;
-  if(failed)return;
+  if(failed||!panes.size||!pending.size&&(!fields||!fieldDirty))return;
+  frames++;
   if(!autoText&&(!autoGlow||!(paint.glow??0))){
-   for(const pane of panes.values())if(pane.active.length)show(pane,[]);
+   for(const pane of pending)if(pane.active.length)show(pane,[]);
+   pending.clear();fieldDirty=false;
    return;
   }
   const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?paint.glow??0:0,spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
   const width=pixelContourValue('width',palette?.pixelContourTuning);
+  const fieldSpread=autoGlow&&glow>0?spread:0;
   try{
-   for(const pane of panes.values()){
+   if(fields&&(fieldDirty||spreadKey!==fieldSpread))updateField(fieldSpread);
+   // A first surface initializes the field for the remaining queued groups.
+   for(const pane of pending){
+    pending.delete(pane);visits++;
     const {owner}=pane;
     if(!owner.isConnected){remove(pane);continue;}
     const {x,y}=origin(owner),scrollX=owner===document.body?0:owner.scrollLeft,scrollY=owner===document.body?0:owner.scrollTop;
@@ -158,9 +183,11 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      pane.surface.output.setAttribute('aria-hidden','true');
     }
     const {surface}=pane,{renderer,composite,output,canvas}=surface;
-    fields??=createDocumentColorFields(renderer,fieldHost,changed);
-    const fieldSpread=autoGlow&&glow>0?spread:0;
-    if(spreadKey!==fieldSpread){spreadKey=fieldSpread;field=fields.update(fieldSpread);}
+    if(!fields){
+     fields=createDocumentColorFields(renderer,fieldHost,changed,true);
+     updateField(fieldSpread);
+     pending.delete(pane);
+    }
     if(!field){show(pane,[]);continue;}
     const edge=Math.min(4096,renderer.capabilities.maxTextureSize);
     const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(pixelLimit/(mask.width*mask.height)),edge/Math.max(mask.width,mask.height));
@@ -180,7 +207,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     const screenX=x-scrollX+left,screenY=y-scrollY+top;
     const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
      autoText?null:paint.color,autoGlow?null:paint.glowColor]);
-    if(key===pane.key&&!output.hidden){glowApplied||=composite.hasGlow.value;continue;}
+    if(key===pane.key&&!output.hidden)continue;
     pane.key=key;
     output.style.left=`${left}px`;output.style.top=`${top}px`;
     output.style.width=`${right-left}px`;output.style.height=`${bottom-top}px`;
@@ -207,10 +234,10 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     }
     composite.hasContour.value=autoText;
     const layers=textGlowLayers(glow,spread);
-    composite.hasGlow.value=!!layers.length;glowApplied||=composite.hasGlow.value;
+    composite.hasGlow.value=!!layers.length;
     if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
     surface.render({glow,spread,pixelRatio:ratio},paint.fieldGlowTechnique,width);
-    show(pane,pane.drawn);
+    copies++;show(pane,pane.drawn);
    }
   }catch{fail();}
  }
@@ -218,10 +245,14 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   invalidateNear(element:HTMLElement){
    for(let p:HTMLElement|null=element;p;p=p.parentElement){
     const pane=panes.get(p);
-    if(pane){pane.dirty=true;break;}
+    if(pane){enqueue(pane,true);break;}
    }
+   repositionWithin(element);
   },
-  get metrics(){return {measurements,rasters};},get glowApplied(){return glowApplied;},
+  repositionWithin,
+  invalidatePaint(){for(const pane of panes.values())enqueue(pane);},
+  get metrics(){return {measurements,rasters,frames,visits,copies};},
+  glowApplied(element:Element){return membership.get(element as HTMLElement)?.surface?.composite.hasGlow.value??false;},
   reason(element:HTMLElement){return failed?'The shared GPU glyph renderer failed.':reasons.get(element);},
   update(value:TextPalette|undefined){
    if(palette===value)return;
@@ -231,15 +262,12 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   },
   invalidate(fontLoaded=false){
    for(const pane of panes.values()){
-    pane.dirty=true;
+    enqueue(pane,true);
     if(fontLoaded)pane.ratio=undefined;
    }
   },
   clear(){
-   for(const pane of panes.values()){
-    for(const element of pane.elements)membership.delete(element);
-    remove(pane);
-   }
+   for(const pane of panes.values())remove(pane);
    fields?.dispose();fields=undefined;field=undefined;spreadKey=-1;
    if(palette){palette=undefined;useDocumentWallpaper(fieldHost);}
   },

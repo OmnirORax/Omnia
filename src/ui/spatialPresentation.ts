@@ -36,3 +36,34 @@ export function createWindowPaintSurface(root:HTMLElement){
   },
  };
 }
+
+/** Index presentation owners by their DOM scopes. Placement never walks the window's content. */
+export function createSpatialPlacementIndex(){
+ const scopes=new WeakMap<Element,Set<HTMLElement>>();
+ const paths=new Map<HTMLElement,Element[]>();
+ function remove(owner:HTMLElement){
+  for(const scope of paths.get(owner)??[]){
+   const members=scopes.get(scope)!;
+   members.delete(owner);
+   if(!members.size)scopes.delete(scope);
+  }
+  paths.delete(owner);
+ }
+ return {
+  track(owner:HTMLElement){
+   const path:Element[]=[];
+   for(let scope:Element|null=owner;scope;scope=scope.parentElement)path.push(scope);
+   const previous=paths.get(owner);
+   if(previous?.length===path.length&&path.every((scope,i)=>scope===previous[i]))return;
+   remove(owner);
+   paths.set(owner,path);
+   for(const scope of path){
+    let members=scopes.get(scope);
+    if(!members){members=new Set();scopes.set(scope,members);}
+    members.add(owner);
+   }
+  },
+  remove,
+  within(scope:Element){return scopes.get(scope)??[];},
+ };
+}
