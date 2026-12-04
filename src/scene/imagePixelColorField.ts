@@ -21,7 +21,7 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
  const settings={
   ink:{value:null as THREE.Texture|null},strength:{value:1},
   whiteContrast:{value:true},thresholds:{value:new THREE.Vector3()},outlineTuning:{value:new THREE.Vector2()},
-  bounds:{value:new THREE.Vector4()},selectiveRatio:{value:0},viewportSize:{value:new THREE.Vector2(1,1)},
+  bounds:{value:new THREE.Vector4()},selectiveRatio:{value:0},selectiveStrength:{value:1},viewportSize:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.ShaderMaterial({
   uniforms:{...uniforms,...settings,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0}},
@@ -31,7 +31,7 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
    ${wallpaperSampleGLSL}${imagePixelContrastGLSL}${imagePixelContourGLSL}
    ${decodeImagePixelFillGLSL}${pixelContourUnpackGLSL}${selectiveImagePixelContrastGLSL}
    uniform sampler2D ink;
-   uniform float strength,selectiveRatio;
+   uniform float strength,selectiveRatio,selectiveStrength;
    uniform vec2 viewportSize;
    uniform bool whiteContrast;
    uniform vec3 thresholds;
@@ -55,11 +55,12 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
      // luminance estimate without another full-screen blur or render target.
      float localLight=contourLight(sampleStaticWallpaperDisplay(uv,vec2(${SELECTIVE_CONTRAST.referenceFootprint})/viewportSize));
      vec3 lifted,halo;
-     selectiveImagePixelColours(glow,localLight,selectiveRatio,lifted,halo);
+     float shadowNeed;
+     selectiveImagePixelColours(glow,localLight,selectiveRatio,selectiveStrength,lifted,halo,shadowNeed);
      fillField=vec4(lifted,packedInk.a);
      // Reuse the otherwise idle contour RGB for the inner readability shadow.
-     // Alpha stays zero: this is not a hollow glyph contour.
-     contourField=vec4(halo,0.0);
+     // In selective mode alpha represents shadow need, never a hollow contour.
+     contourField=vec4(halo,shadowNeed);
      // Preserve the actual inherited luminous ink for the existing color blur.
      glowField=vec4(glow,step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b))));
      return;

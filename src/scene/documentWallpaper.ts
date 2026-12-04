@@ -13,7 +13,7 @@ import {imagePixelContrastGLSL,SELECTIVE_CONTRAST} from '../properties/imagePixe
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createTextWork} from '../text/textWork.ts';
 
-type Frame={selectiveRatio:number;field:boolean;fieldKey?:string;emissionRevision?:number;outlineAspect?:number;fieldTarget?:THREE.WebGLRenderTarget;key:string;sourceKey:string;scale:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;endpointFlood:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string;glowUrl?:string};
+type Frame={selectiveRatio:number;selectiveStrength:number;field:boolean;fieldKey?:string;emissionRevision?:number;outlineAspect?:number;fieldTarget?:THREE.WebGLRenderTarget;key:string;sourceKey:string;scale:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;endpointFlood:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string;glowUrl?:string};
 type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void;gpuOnly:boolean;spatialGlow:boolean};
 const frames=new Map<string,Frame>(),fieldFrames=new Map<string,Frame>(),consumers=new Map<HTMLElement,WallpaperConsumer>();
 const listeners=new Set<()=>void>();
@@ -60,6 +60,7 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const debug=!!palette.debugPattern;
  // UI/world consumers use unpaled decorative ink. Restrict the experimental filter to document glyphs.
  const selectiveRatio=field&&!worldField&&palette.selectiveContrast?(palette.selectiveContrastRatio??SELECTIVE_CONTRAST.initial):0;
+ const selectiveStrength=selectiveRatio>0?paletteInk(palette):1;
  const strength=debug||selectiveRatio>0?1:paletteInk(palette);
  const endpointFlood=!debug&&palette.pixelEndpointFlood!==false;
  const contourTuning=endpointFlood?{
@@ -73,10 +74,10 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
   ?palette.motifCrop?.swatches?.includes('n0')!==false
   :palette.motifOverrides?.n0!==false;
  const sourceKey=JSON.stringify([ink.key,scale,centered,layered,strength,debug,endpointFlood,field?null:[contourTuning,whiteContrast],motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
- const key=(worldField?'world-field|':'')+sourceKey+'|'+JSON.stringify(field?[contourTuning,whiteContrast,selectiveRatio]:null);
+ const key=(worldField?'world-field|':'')+sourceKey+'|'+JSON.stringify(field?[contourTuning,whiteContrast,selectiveRatio,selectiveStrength]:null);
  let frame=cache.get(key);
  if(frame)ink.release();
- else{frame={selectiveRatio,field,key,sourceKey,scale,centered,layered,extent,pitch,fit,ink,strength,debug,endpointFlood,contourTuning,whiteContrast,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
+ else{frame={selectiveRatio,selectiveStrength,field,key,sourceKey,scale,centered,layered,extent,pitch,fit,ink,strength,debug,endpointFlood,contourTuning,whiteContrast,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
  frame.uses++;
  const owned=frame;
  const notify=()=>{
@@ -97,8 +98,8 @@ export function screenSpatialPalette(palette?:TextPalette){
  if(!palette||palette.debugPattern)return;
  const base=palette.centerImagePixels||palette.pixelMotifs
   ?{...palette,centerImagePixels:false,pixelMotifs:undefined,scale:1}:palette;
- if(base.selectiveContrast===undefined&&base.selectiveContrastRatio===undefined)return base;
- const {selectiveContrast:_,selectiveContrastRatio:__,...screen}=base;
+ if(base.selectiveContrast===undefined&&base.selectiveContrastRatio===undefined&&base.selectiveShadow===undefined)return base;
+ const {selectiveContrast:_,selectiveContrastRatio:__,selectiveShadow:___,...screen}=base;
  return screen;
 }
 /** Centered motifs and ordinary Image Pixels use the same frame cache. */
@@ -359,6 +360,7 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
     field.strength.value=frame.strength;
     field.whiteContrast.value=frame.whiteContrast;
     field.selectiveRatio.value=frame.selectiveRatio;
+    field.selectiveStrength.value=frame.selectiveStrength;
     field.viewportSize.value.set(viewportWidth,viewportHeight);
     field.thresholds.value.set(pixelContourValue('triggerRatio',frame.contourTuning),pixelContourValue('hueTolerance',frame.contourTuning),pixelContourValue('minimumChroma',frame.contourTuning));
     field.outlineTuning.value.set(pixelContourValue('targetRatio',frame.contourTuning),pixelContourValue('gain',frame.contourTuning));

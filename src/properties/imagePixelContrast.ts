@@ -43,16 +43,24 @@ export const imagePixelContrastGLSL=`
 // Input is the unpaled inherited ink (including a borrowed endpoint color).
 // Never reverse correction polarity: fill can only lighten; halo can only darken.
 export const selectiveImagePixelContrastGLSL=`
- void selectiveImagePixelColours(vec3 inherited,float backdropLight,float ratio,out vec3 fill,out vec3 halo){
-  vec3 ink=linearColour(inherited);
+ void selectiveImagePixelColours(vec3 inherited,float backdropLight,float ratio,float fillStrength,out vec3 fill,out vec3 halo,out float shadowNeed){
+  vec3 original=linearColour(inherited);
+  float originalLight=dot(original,vec3(.2126,.7152,.0722));
+  vec3 ink=linearColour(mix(vec3(1.0),inherited,fillStrength));
   float light=dot(ink,vec3(.2126,.7152,.0722));
   float floorLight=max(.05*(ratio-1.0),min(${SELECTIVE_CONTRAST.maximumFloor},
    ${SELECTIVE_CONTRAST.backgroundRatio}.0*((1.0-${SELECTIVE_CONTRAST.referenceEdgeCoverage})*backdropLight+.05)-.05));
   float lift=clamp((floorLight-light)/max(1.0-light,.00001),0.0,1.0);
   vec3 lifted=mix(ink,vec3(1.0),lift);
-  float targetHalo=max(0.0,(mix(light,1.0,lift)+.05)/ratio-.05);
+  float fillLight=mix(light,1.0,lift);
+  float targetHalo=max(0.0,(fillLight+.05)/ratio-.05);
+  vec3 shadow=original*min(1.0,targetHalo/max(originalLight,.00001));
   fill=displayColour(lifted);
-  halo=displayColour(ink*min(1.0,targetHalo/max(light,.00001)));
+  halo=displayColour(shadow);
+  // Only darken the local background when the filled glyph needs it.
+  float acceptable=(fillLight+.05)/${SELECTIVE_CONTRAST.backgroundRatio}.0-.05;
+  float shadowLight=dot(shadow,vec3(.2126,.7152,.0722));
+  shadowNeed=clamp((backdropLight-acceptable)/max(backdropLight-shadowLight,.00001),0.0,1.0);
  }
 `;
 

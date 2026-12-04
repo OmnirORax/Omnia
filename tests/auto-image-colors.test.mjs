@@ -193,9 +193,13 @@ test('selective document contrast is opt-in and retains the legacy Pale setting 
  const {store,controller,calls}=fixture();
  store.change(world=>configureImageV2(world,undefined,{paleAmount:.5},true));await controller.settle();
  assert.equal(readPaint(store.world,'text').palette.selectiveContrast,undefined);
- store.change(world=>configureImageV2(world,undefined,{selectiveContrast:true,selectiveContrastRatio:4.5}));await controller.settle();
+ store.change(world=>configureImageV2(world,undefined,{selectiveContrast:true,selectiveContrastRatio:4.5,selectiveShadow:.7}));await controller.settle();
  const active=readPaint(store.world,'text').palette;
- assert.equal(active.selectiveContrast,true);assert.equal(active.selectiveContrastRatio,4.5);assert.equal(active.paleAmount,.5);
+ assert.equal(active.selectiveContrast,true);assert.equal(active.selectiveContrastRatio,4.5);assert.equal(active.paleAmount,.5);assert.equal(active.selectiveShadow,.7);
+ store.change(world=>configureImageV2(world,undefined,{paleAmount:0,selectiveShadow:0}));await controller.settle();
+ assert.equal(readPaint(store.world,'text').palette.paleAmount,0);
+ assert.equal(readPaint(store.world,'text').palette.selectiveShadow,0);
+ store.change(world=>configureImageV2(world,undefined,{paleAmount:.5}));await controller.settle();
  validateWorld(JSON.parse(JSON.stringify(store.world)));
  store.change(world=>configureImageV2(world,undefined,{selectiveContrast:false}));await controller.settle();
  const reversed=readPaint(store.world,'text').palette;
@@ -204,4 +208,5 @@ test('selective document contrast is opt-in and retains the legacy Pale setting 
  assert.equal(validImageV2Settings({selectiveContrast:true,selectiveContrastRatio:7}),true);
  assert.equal(validImageV2Settings({selectiveContrast:true,selectiveContrastRatio:8}),false);
  assert.equal(validPaletteSettings({selectiveContrastRatio:NaN}),false);
+ assert.equal(validPaletteSettings({selectiveShadow:1.1}),false);
 });

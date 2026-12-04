@@ -73,7 +73,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},motifBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
-  documentBoldStroke:{value:false},selectiveHalo:{value:false},
+  documentBoldStroke:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
@@ -83,7 +83,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec4 surface,maskBounds,motifBounds;
   uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,glowOpacity,manualFillColor;
-  uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke,selectiveHalo;
+  uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
+  uniform float shadowOpacity,shadowLod;
   in vec2 vUv;
   out vec4 outColor;
   ${imagePixelFieldContourGLSL}
@@ -113,7 +114,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    }
    vec3 haloCover=hasGlow?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
    float haloAlpha=spatialHaloAlpha(haloCover);
-   if(max(max(cover,fillCoverage),haloAlpha)<=0.0)return;
+   float shadowCoverage=shadowOpacity>0.0?textureLod(mask,geometry,shadowLod).r*shadowOpacity:0.0;
+   if(max(max(max(cover,fillCoverage),haloAlpha),shadowCoverage)<=0.0)return;
 
    vec2 screen=panel+surface.xy;
    vec2 backdrop=spatialFieldUV(screen,backdropSize);
@@ -143,14 +145,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     // Keep the halo from obscuring small gaps around hollow glyphs.
     if(contoured)haloAlpha=min(haloAlpha,.25);
     outColor=ink*haloAlpha*imagePixelFieldHalo(outline,cover);
-    if(selectiveHalo&&!fixedGlow&&!manualFill){
-     // The original glow keeps its full three-layer profile. The two
-     // narrower coverage layers place the contrast shadow in front of it,
-     // leaving the broad colored tail luminous.
-     vec3 shadow=useMotif?texture(motifContour,motif).rgb:texture(baseContour,backdrop).rgb;
-     float shadowAlpha=spatialHaloAlpha(vec3(haloCover.rg,0.0));
-     outColor=over(vec4(shadow,1.0)*shadowAlpha,outColor);
-    }
+   }
+   if(shadowCoverage>0.0){
+    // Separate, narrow readability shadow; no coupling to luminous glow strength or spread.
+    vec4 shadow=useMotif?texture(motifContour,motif):texture(baseContour,backdrop);
+    outColor=over(vec4(shadow.rgb,1.0)*(shadowCoverage*shadow.a),outColor);
    }
    outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,fillCoverage),outColor);
    if(outlineCoverage>0.0&&contoured)outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);

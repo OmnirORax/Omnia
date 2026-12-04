@@ -4,13 +4,14 @@ import {validPixelContourTuning,type PixelContourTuning} from './imagePixelConto
 import {MOTIF_COPY_MODES,MOTIF_EXTENTS,MOTIF_GROUPINGS,validMotifCrop,validMotifTuning,validPixelMotifs,type MotifCopyMode,type MotifCrop,type MotifExtent,type MotifGrouping,type MotifTuning,type PixelMotifs} from './pixelMotifs.ts';
 const PALETTE_COLOR_LIMIT=PALETTE_FAMILIES.length;
 export const PALETTE_SCALE={min:.01,max:4096,step:.01} as const;
-export type PaletteSettings={selectiveContrast?:boolean;selectiveContrastRatio?:number;pixelEndpointFlood?:boolean;pixelContourTuning?:PixelContourTuning;repeatMotifs?:boolean;centerImagePixels?:boolean;motifFit?:boolean;motifCrop?:MotifCrop;motifCopies?:MotifCopyMode;motifExtent?:MotifExtent;motifGrouping?:MotifGrouping;motifTuning?:MotifTuning;paleAmount?:number;debugPattern?:boolean;motifOverrides?:Readonly<Record<string,boolean>>;inverseOccupation?:boolean;scale?:number;absolutePixelSaturation?:number};
+export type PaletteSettings={selectiveContrast?:boolean;selectiveContrastRatio?:number;selectiveShadow?:number;pixelEndpointFlood?:boolean;pixelContourTuning?:PixelContourTuning;repeatMotifs?:boolean;centerImagePixels?:boolean;motifFit?:boolean;motifCrop?:MotifCrop;motifCopies?:MotifCopyMode;motifExtent?:MotifExtent;motifGrouping?:MotifGrouping;motifTuning?:MotifTuning;paleAmount?:number;debugPattern?:boolean;motifOverrides?:Readonly<Record<string,boolean>>;inverseOccupation?:boolean;scale?:number;absolutePixelSaturation?:number};
 export type TextPalette=PaletteSettings&{version:2;pixelMotifs?:PixelMotifs;mode:'text';colors:readonly string[];pixelSources?:readonly string[];weights?:readonly number[];strength?:number};
-const settingKeys=['selectiveContrast','selectiveContrastRatio','pixelEndpointFlood','pixelContourTuning','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','paleAmount','debugPattern','motifOverrides','inverseOccupation','scale','absolutePixelSaturation'];
+const settingKeys=['selectiveContrast','selectiveContrastRatio','selectiveShadow','pixelEndpointFlood','pixelContourTuning','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','paleAmount','debugPattern','motifOverrides','inverseOccupation','scale','absolutePixelSaturation'];
 const derivedKeys=['version','pixelMotifs','mode','colors','pixelSources','weights','strength'];
 export function validPaletteSettings(p:PaletteSettings){return !!p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).every(key=>settingKeys.includes(key))&&validPaletteValues(p);}
 function validPaletteValues(p:PaletteSettings){
  return validPixelContourTuning(p.pixelContourTuning)&&
+  (p.selectiveShadow===undefined||Number.isFinite(p.selectiveShadow)&&p.selectiveShadow>=0&&p.selectiveShadow<=1)&&
   (p.selectiveContrast===undefined||typeof p.selectiveContrast==='boolean')&&
   (p.selectiveContrastRatio===undefined||Number.isFinite(p.selectiveContrastRatio)&&p.selectiveContrastRatio>=SELECTIVE_CONTRAST.min&&p.selectiveContrastRatio<=SELECTIVE_CONTRAST.max)&&
   (p.pixelEndpointFlood===undefined||typeof p.pixelEndpointFlood==='boolean')&&

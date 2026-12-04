@@ -104,10 +104,12 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
       preview:n=>preview(n===undefined?undefined:{selectiveContrastRatio:n}),bitmap:true,
     });
   syncs.push(()=>{contrastTarget.querySelector('input')!.disabled=!autoEnabled()||!current().selectiveContrast;});
-  const pale=slider('Pale %',0,99,()=>Math.round(palettePaleAmount(current())*100),n=>update({paleAmount:n/100}),{
+  const shadow=slider('Contrast shadow %',0,100,()=>Math.round((current().selectiveShadow??1)*100),
+    n=>update({selectiveShadow:n/100}),{preview:n=>preview(n===undefined?undefined:{selectiveShadow:n/100})});
+  syncs.push(()=>{shadow.querySelector('input')!.disabled=!autoEnabled()||!current().selectiveContrast;});
+  slider('Pale %',0,99,()=>Math.round(palettePaleAmount(current())*100),n=>update({paleAmount:n/100}),{
     preview:n=>preview(n===undefined?undefined:{paleAmount:n/100}),bitmap:true,
   });
-  syncs.push(()=>{pale.querySelector('input')!.disabled=!!current().selectiveContrast;});
   slider('Saturation %',0,100,()=>Math.round((current().absolutePixelSaturation??1)*100),n=>update({absolutePixelSaturation:n/100}),{
     preview:n=>preview(n===undefined?undefined:{absolutePixelSaturation:n/100}),bitmap:true,
   });
