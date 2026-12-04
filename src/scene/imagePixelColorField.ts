@@ -57,9 +57,11 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
      vec3 lifted,halo;
      selectiveImagePixelColours(glow,localLight,selectiveRatio,lifted,halo);
      fillField=vec4(lifted,packedInk.a);
-     contourField=vec4(0.0);
-     // A black readability halo is opaque paint, not absent emission.
-     glowField=vec4(halo,packedInk.a);
+     // Reuse the otherwise idle contour RGB for the inner readability shadow.
+     // Alpha stays zero: this is not a hollow glyph contour.
+     contourField=vec4(halo,0.0);
+     // Preserve the actual inherited luminous ink for the existing color blur.
+     glowField=vec4(glow,step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b))));
      return;
     }
     vec3 outline=glow;
