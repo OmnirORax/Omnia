@@ -509,7 +509,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const motifGlow=glowSpread>0&&centered&&motif?emission('motif',motif,false):baseGlow;
    if(!(centered&&motif))releaseGlow('motif');
    previousWidth=width;previousHeight=height;previousLayered=!!baseKey;
-   return {base:base.fieldTarget!.textures,motif:motif?.fieldTarget!.textures,baseGlow,motifGlow,width,height,bounds:centered?bounds:undefined,rebuilt,wallpaperUniforms:uniforms};
+   return {base:base.fieldTarget!.textures,motif:motif?.fieldTarget!.textures,baseGlow,motifGlow,width,height,bounds:centered?bounds:undefined,rebuilt};
   },
   dispose(){colorFieldListeners.delete(changed);detach();},
  };

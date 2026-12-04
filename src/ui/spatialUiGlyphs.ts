@@ -162,8 +162,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     const fieldSpread=autoGlow&&glow>0?spread:0;
     if(spreadKey!==fieldSpread){spreadKey=fieldSpread;field=fields.update(fieldSpread);}
     if(!field){show(pane,[]);continue;}
-    surface.bindWallpaper(field.wallpaperUniforms);
-    const edge=Math.min(4096,renderer.capabilities.maxTextureSize);
+        const edge=Math.min(4096,renderer.capabilities.maxTextureSize);
     const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(pixelLimit/(mask.width*mask.height)),edge/Math.max(mask.width,mask.height));
     const left=Math.max(mask.x,pane.clipped?scrollX:Math.floor(scrollX-x));
     const top=Math.max(mask.y,pane.clipped?scrollY:Math.floor(scrollY-y));
