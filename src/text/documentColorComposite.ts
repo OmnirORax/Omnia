@@ -8,19 +8,30 @@ import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 
 const common={glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false};
 const DOCUMENT_CONTOUR_WIDTH=.7;
+const MAX_BOLD_CONTOUR_WIDTH=.82;
+export function documentContourBoldWeight(fontWeight:number,strokeOpacity:number){
+ return (
+  .32*Math.min(1,Math.max(0,(fontWeight-400)/300))+
+  .5*Math.min(1,Math.max(0,strokeOpacity/MAX_EMBOLDEN_STROKE_OPACITY))
+ )/MAX_BOLD_CONTOUR_WIDTH;
+}
 
 const contourFragment=`
 precision highp float;
 uniform sampler2D glyphs;
+uniform sampler2D nativeGlyphs;
 uniform vec2 axis;
 uniform float radius;
+uniform float boldWidth;
 in vec2 vUv;
 out vec4 outColor;
 void main(){
  float coverage=textureLod(glyphs,vUv,0.0).r;
  if(coverage<=0.0){outColor=vec4(0.0);return;}
- for(int i=1;i<=${Math.ceil(2*PIXEL_CONTOUR_TUNING.width.max*DOCUMENT_CONTOUR_WIDTH)};i++){
-  float amount=clamp(radius-float(i)+1.0,0.0,1.0);
+ vec2 nativeInk=textureLod(nativeGlyphs,vUv,0.0).rg;
+ float localRadius=radius+boldWidth*clamp(nativeInk.g/max(nativeInk.r,.00001),0.0,1.0);
+ for(int i=1;i<=${Math.ceil(2*(PIXEL_CONTOUR_TUNING.width.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH))};i++){
+  float amount=clamp(localRadius-float(i)+1.0,0.0,1.0);
   if(amount<=0.0)break;
   vec2 step=axis*float(i);
   vec4 a=textureLod(glyphs,vUv-step,0.0);
@@ -34,14 +45,16 @@ void main(){
 
 export function createDocumentContour(renderer:THREE.WebGLRenderer){
  const targets=[0,1].map(()=>new THREE.WebGLRenderTarget(1,1,{format:THREE.RedFormat,depthBuffer:false}));
- const uniforms={glyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1}};
+ const uniforms={glyphs:{value:null as THREE.Texture|null},nativeGlyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},boldWidth:{value:0}};
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:contourFragment});
  const quad=new FullScreenQuad(material);
- return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,radius:number){
+ return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1){
   const {width,height}=mask.image;
   const previous=renderer.getRenderTarget();
   try{
-   uniforms.radius.value=radius*DOCUMENT_CONTOUR_WIDTH;
+   uniforms.nativeGlyphs.value=mask;
+   uniforms.radius.value=widthCss*pixelRatio*DOCUMENT_CONTOUR_WIDTH;
+   uniforms.boldWidth.value=pixelRatio*MAX_BOLD_CONTOUR_WIDTH;
    for(let index=0;index<2;index++){
     targets[index].setSize(width,height);
     uniforms.glyphs.value=index===0?mask:targets[0].texture;

@@ -11,7 +11,7 @@ import {createMipmapTextGlow,mipmapGlowPadding,type MipmapGlowOptions} from '../
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
-import {createDocumentColorComposite,createDocumentContour} from './documentColorComposite.ts';
+import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
 import {textSlices} from './textSlices.ts';
 
 const PAD=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
@@ -22,7 +22,7 @@ const MAX_FIELD_COVERAGE_PIXELS=4_194_304;
 
 type Bounds={x:number;y:number;width:number;height:number};
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
-type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;strokeOpacity:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
+type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;strokeOpacity:number;contourBoldWeight:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
 type MaskLayout=Bounds&{runs:GlyphRun[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
 
@@ -76,7 +76,8 @@ function readMask(position:Position,layout:PixelLayout,previous?:MaskLayout):Mas
       style.fontVariationSettings!=='normal'){
     supported=false;break;
    }
-   fragments.push({element,first:fragments.length===0,stroke,strokeOpacity,text,x:local(rect.left-layout.point.left),y:local(rect.top-layout.point.top),
+   const contourBoldWeight=documentContourBoldWeight(Number(style.fontWeight),strokeOpacity);
+   fragments.push({element,first:fragments.length===0,stroke,strokeOpacity,contourBoldWeight,text,x:local(rect.left-layout.point.left),y:local(rect.top-layout.point.top),
     width:rect.width,height:rect.height,font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
     direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
     letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,
@@ -90,7 +91,7 @@ function readMask(position:Position,layout:PixelLayout,previous?:MaskLayout):Mas
 function sameMask(a:MaskLayout|undefined,b:MaskLayout){
  return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
-  return old.first===next.first&&old.stroke===next.stroke&&old.strokeOpacity===next.strokeOpacity&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
+  return old.first===next.first&&old.stroke===next.stroke&&old.strokeOpacity===next.strokeOpacity&&old.contourBoldWeight===next.contourBoldWeight&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
  });
 }
@@ -99,9 +100,8 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
  const ctx=canvas.getContext('2d');
  if(!ctx)return [];
  ctx.scale(ratio,ratio);
- // Add coverage in separate premultiplied channels so bold cannot move the native contour.
+ // Red holds native coverage, green controls inset contour width, blue holds the added stroke.
  ctx.globalCompositeOperation='lighter';
- ctx.fillStyle='#f00';
  ctx.strokeStyle='#00f';
  ctx.lineJoin='round';
  const drawn:number[]=[];
@@ -115,6 +115,7 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
   ctx.fontKerning=run.kerning;
   ctx.letterSpacing=run.letterSpacing;
   ctx.wordSpacing=run.wordSpacing;
+  ctx.fillStyle=`rgb(255 ${Math.round(255*run.contourBoldWeight)} 0)`;
  };
  let pending:{run:GlyphRun;baseline:number}[]=[];
  let first=0,supported=true;
@@ -159,7 +160,7 @@ function createSurface(layer:HTMLElement,onLoss:()=>void){
  const composite=createDocumentColorComposite(mask,halo.texture,contourMask.texture);
  let gaussian:ReturnType<typeof createGaussianTextGlow>|undefined;
  let bakedTechnique:FieldGlowTechnique|undefined;
- let bakedMaskVersion=-1,bakedSpread=0,bakedContourVersion=-1,bakedContourRadius=0;
+ let bakedMaskVersion=-1,bakedSpread=0,bakedContourVersion=-1,bakedContourWidth=0,bakedContourRatio=0;
  let viewportWidth=0,viewportHeight=0;
  return {renderer,canvas,output,composite:composite.uniforms,
   uploadMask(){
@@ -177,15 +178,15 @@ function createSurface(layer:HTMLElement,onLoss:()=>void){
   },
   render(options:MipmapGlowOptions,technique:FieldGlowTechnique='mipmap',contourWidth=1){
 
-    const radius=contourWidth*(options.pixelRatio??1);
-    if(composite.uniforms.hasContour.value&&(bakedContourVersion!==mask.version||bakedContourRadius!==radius)){
-     contourMask.bake(mask,radius);
+    const pixelRatio=options.pixelRatio??1;
+    if(composite.uniforms.hasContour.value&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
+     contourMask.bake(mask,contourWidth,pixelRatio);
      bakedContourVersion=mask.version;
-     bakedContourRadius=radius;
+     bakedContourWidth=contourWidth;
+     bakedContourRatio=pixelRatio;
     }
     if(composite.uniforms.hasGlow.value){
      if(bakedMaskVersion!==mask.version||bakedSpread!==options.spread||bakedTechnique!==technique){
-      const pixelRatio=options.pixelRatio??1;
       const {width,height}=mask.image;
       const haloScale=Math.min(1,1/pixelRatio,Math.sqrt(MAX_SURFACE_PIXELS/(width*height)));
       if(technique==='gaussian'){
