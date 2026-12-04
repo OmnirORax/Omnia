@@ -5,6 +5,7 @@ import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../p
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
+import {createWallpaperSampling,wallpaperSampleGLSL,type WallpaperSampleUniforms} from '../scene/wallpaperSample.ts';
 
 const common={glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false};
 const DOCUMENT_CONTOUR_WIDTH=.7;
@@ -66,7 +67,10 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
 }
 
 export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE.Texture,core:THREE.Texture){
+ const staticWallpaper=createWallpaperSampling().uniforms;
+ let boundWallpaper:WallpaperSampleUniforms|undefined;
  const uniforms={
+  ...staticWallpaper,hasWallpaper:{value:false},
   mask:{value:mask},halo:{value:halo},core:{value:core},filledMask:{value:null as THREE.Texture|null},
   baseFill:{value:null as THREE.Texture|null},unpaledFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},baseGlow:{value:null as THREE.Texture|null},
   motifFill:{value:null as THREE.Texture|null},motifContour:{value:null as THREE.Texture|null},motifGlow:{value:null as THREE.Texture|null},
@@ -85,6 +89,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec3 fixedColor,glowOpacity,manualFillColor;
   uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
   uniform float shadowOpacity,shadowLod;
+  uniform bool hasWallpaper;
+  #define texture2D texture
+  ${wallpaperSampleGLSL}
   in vec2 vUv;
   out vec4 outColor;
   ${imagePixelFieldContourGLSL}
@@ -144,7 +151,16 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
     // Keep the halo from obscuring small gaps around hollow glyphs.
     if(contoured)haloAlpha=min(haloAlpha,.25);
-    outColor=ink*haloAlpha*imagePixelFieldHalo(outline,cover);
+    float glowCoverage=haloAlpha*imagePixelFieldHalo(outline,cover);
+    if(!fixedGlow&&hasWallpaper){
+     // The transparent presentation cannot add light directly to its DOM backdrop.
+     // For the static wallpaper, screen(B,E) over B with this alpha is exactly
+     // B + coverage * premultipliedEmission * (1-B).
+     vec3 background=clamp(sampleStaticWallpaperDisplay(backdrop,1.0/backdropSize),0.0,1.0);
+     vec3 emission=min(ink.rgb,vec3(ink.a));
+     vec3 lit=emission+background*(ink.a-emission);
+     outColor=vec4(lit,ink.a)*glowCoverage;
+    }else outColor=ink*glowCoverage;
    }
    if(shadowCoverage>0.0){
     // Separate, narrow readability shadow; no coupling to luminous glow strength or spread.
@@ -155,5 +171,12 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(outlineCoverage>0.0&&contoured)outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);
   }
  `});
- return {material,uniforms};
+ return {material,uniforms,bindWallpaper(source:WallpaperSampleUniforms){
+  if(boundWallpaper===source)return;
+  boundWallpaper=source;
+  // Match the static color field, not animated bounce, pulse, or feedback.
+  const {light:_light,time:_time,bounce:_bounce,waves:_waves,feedbackStrength:_feedback,...staticSource}=source;
+  Object.assign(uniforms,staticSource);
+  uniforms.hasWallpaper.value=true;
+ }};
 }

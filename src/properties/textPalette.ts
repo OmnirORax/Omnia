@@ -15,7 +15,7 @@ function validPaletteValues(p:PaletteSettings){
   (p.selectiveContrast===undefined||typeof p.selectiveContrast==='boolean')&&
   (p.selectiveContrastRatio===undefined||Number.isFinite(p.selectiveContrastRatio)&&p.selectiveContrastRatio>=SELECTIVE_CONTRAST.min&&p.selectiveContrastRatio<=SELECTIVE_CONTRAST.max)&&
   (p.pixelEndpointFlood===undefined||typeof p.pixelEndpointFlood==='boolean')&&
-  (p.absolutePixelSaturation===undefined||Number.isFinite(p.absolutePixelSaturation)&&p.absolutePixelSaturation>=0&&p.absolutePixelSaturation<=1)&&
+  (p.absolutePixelSaturation===undefined||Number.isFinite(p.absolutePixelSaturation)&&p.absolutePixelSaturation>=0&&p.absolutePixelSaturation<=2)&&
   ['diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','motifFit','repeatMotifs','centerImagePixels','debugPattern','inverseOccupation'].every(key=>p[key as 'motifFit']===undefined||typeof p[key as 'motifFit']==='boolean')&&
   (p.motifGrouping===undefined||MOTIF_GROUPINGS.some(([id])=>id===p.motifGrouping))&&validMotifTuning(p.motifTuning)&&
   (p.motifExtent===undefined||MOTIF_EXTENTS.some(([id])=>id===p.motifExtent))&&

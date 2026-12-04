@@ -174,7 +174,7 @@ function wallpaperBitmap(width:number,height:number,bytes:Uint8Array<ArrayBuffer
 }
 
 // A painter owns its scratch targets in the renderer that samples the finished fields.
-function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:WallpaperSampleUniforms){
+function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:WallpaperSampleUniforms,emissiveGlyphs=false){
  const imagePixelInk={value:null as THREE.Texture|null},imagePixelAbsoluteSaturation={value:1},imagePixelScale={value:1};
  const imagePixelCentered={value:false},imagePixelLayered={value:false};
  const imageTextBounds={value:new THREE.Vector4(0,0,1,1)};
@@ -359,7 +359,7 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
   }
   const rebuildField=frame.field&&(rebuild||frame.fieldKey!==frame.key||!frame.debug&&boundsChanged);
   if(rebuildField){
-    colorField??=createImagePixelColorField(uniforms);
+    colorField??=createImagePixelColorField(uniforms,emissiveGlyphs);
     frame.fieldTarget??=colorFieldTextures(w,h);
     frame.fieldTarget.setSize(w,h);
     const fillTexture=frame.fieldTarget.textures[0];
@@ -400,7 +400,7 @@ type SharedField={frame:Frame;users:number};
 type GlowField={target:THREE.WebGLRenderTarget;key:string;users:number;revision?:number;motifRevision?:number};
 const rendererFields=new WeakMap<THREE.WebGLRenderer,ReturnType<typeof createRendererFields>>();
 function createRendererFields(renderer:THREE.WebGLRenderer,source:ColorFieldSource){
- const painter=createWallpaperFramePainter(renderer,source.uniforms);
+ const painter=createWallpaperFramePainter(renderer,source.uniforms,true);
  const fields=new Map<string,SharedField>(),glows=new Map<string,GlowField>();
  let gaussian:ReturnType<typeof createGaussianTextGlow>|undefined;
  return {source,painter,fields,glows,users:0,
@@ -509,7 +509,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const motifGlow=glowSpread>0&&centered&&motif?emission('motif',motif,false):baseGlow;
    if(!(centered&&motif))releaseGlow('motif');
    previousWidth=width;previousHeight=height;previousLayered=!!baseKey;
-   return {base:base.fieldTarget!.textures,motif:motif?.fieldTarget!.textures,baseGlow,motifGlow,width,height,bounds:centered?bounds:undefined,rebuilt};
+   return {base:base.fieldTarget!.textures,motif:motif?.fieldTarget!.textures,baseGlow,motifGlow,width,height,bounds:centered?bounds:undefined,rebuilt,wallpaperUniforms:uniforms};
   },
   dispose(){colorFieldListeners.delete(changed);detach();},
  };

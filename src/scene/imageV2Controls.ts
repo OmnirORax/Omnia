@@ -110,7 +110,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
   slider('Pale %',0,99,()=>Math.round(palettePaleAmount(current())*100),n=>update({paleAmount:n/100}),{
     preview:n=>preview(n===undefined?undefined:{paleAmount:n/100}),bitmap:true,
   });
-  slider('Saturation %',0,100,()=>Math.round((current().absolutePixelSaturation??1)*100),n=>update({absolutePixelSaturation:n/100}),{
+  slider('Saturation %',0,200,()=>Math.round((current().absolutePixelSaturation??1)*100),n=>update({absolutePixelSaturation:n/100}),{
     preview:n=>preview(n===undefined?undefined:{absolutePixelSaturation:n/100}),bitmap:true,
   });
   const scaleRow=document.createElement('label'),scale=document.createElement('input');

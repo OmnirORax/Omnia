@@ -33,7 +33,11 @@ export function createGaussianTextGlow(renderer:THREE.WebGLRenderer){
     if(colorField&&horizontal){
      vec4 ink=layered&&textureLod(motifCoverage,uv,0.0).a>0.0
       ?textureLod(motifInk,uv,0.0):textureLod(source,uv,0.0);
-     return vec4(ink.rgb*ink.a,ink.a);
+     // Normalize value before averaging so darkness does not weight hue mixing.
+     // Black has no hue or saturation: use neutral white emission, not a missing seed.
+     float peak=max(ink.r,max(ink.g,ink.b));
+     vec3 emission=peak>0.0?ink.rgb/peak:vec3(1.0);
+     return vec4(emission*ink.a,ink.a);
     }
     vec4 sampleValue=textureLod(source,uv,sourceLod);
     return !colorField&&horizontal?vec4(sampleValue.rrr,1.0):sampleValue;

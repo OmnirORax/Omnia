@@ -196,7 +196,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void){
  let bakedTechnique:FieldGlowTechnique|undefined;
  let bakedMaskVersion=-1,bakedSpread=0,bakedContourVersion=-1,bakedContourWidth=0,bakedContourRatio=0;
  let viewportWidth=0,viewportHeight=0;
- return {renderer,canvas,output,composite:composite.uniforms,
+ return {renderer,canvas,output,composite:composite.uniforms,bindWallpaper:composite.bindWallpaper,
   rasterize(layout:MaskLayout,ratio:number){
    if(layout.runs.some(run=>run.stroke>0)){
     filledCanvas??=document.createElement('canvas');
@@ -335,6 +335,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    const spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
    const colorFields=fields?.update(!(paint.fixedGlow&&paint.glowColor)&&(paint.glow??0)>0?spread:0);
    if(!colorFields){suspend();return;}
+   surface.bindWallpaper(colorFields.wallpaperUniforms);
    const [frameWidth,frameHeight]=[colorFields.width,colorFields.height];
    if(!(frameWidth>0&&frameHeight>0)){suspend();return;}
    const bounds=colorFields.bounds;

@@ -209,6 +209,8 @@ test('selective document contrast is opt-in and retains the legacy Pale setting 
  assert.equal(validImageV2Settings({selectiveContrast:true,selectiveContrastRatio:8}),false);
  assert.equal(validPaletteSettings({selectiveContrastRatio:NaN}),false);
  assert.equal(validPaletteSettings({selectiveShadow:1.1}),false);
+ assert.equal(validImageV2Settings({absolutePixelSaturation:2}),true);
+ assert.equal(validPaletteSettings({absolutePixelSaturation:2.01}),false);
 });
 
 test('Image Pixels diagnostics survive validation and remain independent',async()=>{

@@ -17,7 +17,9 @@ export const colorFieldTextures=(width:number,height:number)=>new THREE.WebGLRen
 });
 
 /** Resolve the packed palette, background contrast and separate glow ink once per image field. */
-export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
+export function createImagePixelColorField(uniforms:WallpaperSampleUniforms,emissiveGlyphs=false){
+ // The glyph blur needs true source coverage even for pure black. Other consumers retain their original raw field semantics.
+ const glowCoverage=emissiveGlyphs?'packedInk.a':`step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b)))`;
  const settings={
   ink:{value:null as THREE.Texture|null},strength:{value:1},
   rawInk:{value:false},whiteContrast:{value:true},contrast:{value:true},contour:{value:true},thresholds:{value:new THREE.Vector3()},outlineTuning:{value:new THREE.Vector2()},
@@ -69,7 +71,7 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
      // In selective mode alpha represents shadow need, never a hollow contour.
      contourField=vec4(halo,shadowNeed);
      // Preserve the actual inherited luminous ink for the existing color blur.
-     glowField=vec4(glow,step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b))));
+     glowField=vec4(glow,${glowCoverage});
      return;
     }
     vec3 outline=glow;
@@ -93,7 +95,7 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
     }
     fillField=vec4(fill,packedInk.a);
     contourField=vec4(outline,contour?(endpoint?.5:float(outlined)):0.0);
-    glowField=vec4(glow,step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b))));
+    glowField=vec4(glow,${glowCoverage});
    }`,
  });
  const quad=new FullScreenQuad(material);
