@@ -68,21 +68,21 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
 export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE.Texture,core:THREE.Texture){
  const uniforms={
   mask:{value:mask},halo:{value:halo},core:{value:core},filledMask:{value:null as THREE.Texture|null},
-  baseFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},baseGlow:{value:null as THREE.Texture|null},
+  baseFill:{value:null as THREE.Texture|null},unpaledFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},baseGlow:{value:null as THREE.Texture|null},
   motifFill:{value:null as THREE.Texture|null},motifContour:{value:null as THREE.Texture|null},motifGlow:{value:null as THREE.Texture|null},
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},motifBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
-  exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
+  useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
   precision highp sampler2D;
-  uniform sampler2D mask,halo,core,filledMask,baseFill,baseContour,baseGlow,motifFill,motifContour,motifGlow;
+  uniform sampler2D mask,halo,core,filledMask,baseFill,unpaledFill,baseContour,baseGlow,motifFill,motifContour,motifGlow;
   uniform vec4 surface,maskBounds,motifBounds;
   uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,glowOpacity,manualFillColor;
-  uniform bool exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill;
+  uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill;
   in vec2 vUv;
   out vec4 outColor;
   ${imagePixelFieldContourGLSL}
@@ -121,6 +121,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    bool useMotif=inside&&texture(motifFill,motif).a>0.0;
    if(useMotif)fill=texture(motifFill,motif);
 
+   if(useUnpaledFill)fill=texture(unpaledFill,backdrop);
    if(manualFill)fill=vec4(manualFillColor,1.0);
    vec4 outline=hasContour?(useMotif?texture(motifContour,motif):texture(baseContour,backdrop)):vec4(0.0);
    bool contoured=imagePixelFieldHasContour(outline);

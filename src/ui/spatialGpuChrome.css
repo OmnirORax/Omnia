@@ -50,32 +50,14 @@
  background-attachment:scroll;
  background-repeat:repeat;
 }
-[data-spatial-native-ink="text"] {
- background-image:var(--omnium-native-spatial-field,none),linear-gradient(transparent,transparent);
- background-clip:text,border-box;
- -webkit-text-fill-color:var(--omnium-native-spatial-text,currentColor);
-}
-:root[data-spatial-native-field] {
- --omnium-native-spatial-text:transparent;
-}
-
-/* Native text shadows paint above a clipped background. Render the same
-   shadow behind the real text so the field stays visible inside the glyph. */
-:root[data-spatial-native-field] [data-spatial-text-run]:has(> [data-spatial-native-ink="text"]) {
- position:relative;
- isolation:isolate;
-}
-:root[data-spatial-native-field] [data-spatial-text-run]:has(> [data-spatial-native-ink="text"])::before {
- content:attr(data-spatial-text-run) / "";
- position:absolute;
- inset:0;
- z-index:-1;
- pointer-events:none;
- -webkit-text-fill-color:transparent;
- -webkit-text-stroke:0;
-}
-:root[data-spatial-native-field] [data-spatial-native-ink="text"] {
+[data-spatial-gpu-glyph] {
+ -webkit-text-fill-color:transparent !important;
+ -webkit-text-stroke-color:transparent !important;
  text-shadow:none !important;
+}
+.spatial-ui-glyph-paint {
+ position:absolute;
+ pointer-events:none;
 }
 @property --omnium-native-spatial-manual {
  syntax:"*";

@@ -109,9 +109,9 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
    const style=styleOf(element),box=element.getBoundingClientRect();
    const nativeInk=element.getAttribute('data-spatial-native-ink');
    if(nativeInk==='icon')continue;
-   const boxClip=nativeInk==='text'?style.backgroundClip.split(',').at(-1)?.trim():style.backgroundClip;
+   const boxClip=style.backgroundClip;
    if(style.visibility!=='visible'||style.appearance!=='none'&&element.matches(':is(input,textarea,select)')||
-    transform(style,element===entry.root)||style.clipPath!=='none'||style.maskImage!=='none'||style.backgroundImage!=='none'&&nativeInk!=='text'||
+    transform(style,element===entry.root)||style.clipPath!=='none'||style.maskImage!=='none'||style.backgroundImage!=='none'||
     boxClip!=='border-box'&&boxClip!=='padding-box'||style.mixBlendMode!=='normal'||style.filter!=='none'||backdropHasEffect(style.backdropFilter))continue;
    const ancestors:HTMLElement[]=[];
    if(element!==entry.root){
@@ -280,12 +280,14 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
   const changedEntries=new Set<Entry>();
   for(const record of records){
    const target=record.target;
-   if(!(target instanceof HTMLElement)||target.classList.contains('spatial-gpu-window-paint'))continue;
+   if(!(target instanceof HTMLElement)||target.matches('.spatial-gpu-window-paint,.spatial-ui-glyph-paint'))continue;
    const owner=ownerOf(target);
    if(target.matches('style[data-appearance-registry]')){rediscover=true;continue;}
    if(record.type==='childList'){
     const changed=[...record.addedNodes,...record.removedNodes].filter((node):node is Element=>
-     node instanceof Element&&!node.classList.contains('spatial-gpu-window-paint'));
+     node instanceof Element&&!node.matches('.spatial-gpu-window-paint,.spatial-ui-glyph-paint'));
+    if(!changed.length&&[...record.addedNodes,...record.removedNodes].every(node=>
+     node instanceof Element&&node.matches('.spatial-gpu-window-paint,.spatial-ui-glyph-paint')))continue;
     if(changed.some(node=>node instanceof HTMLElement&&entries.has(node)||
      [...entries.keys()].some(root=>node.contains(root)&&!root.isConnected)||
      node.matches(selectors)&&getComputedStyle(node).position==='fixed'||node.matches(windowSelector)||node.matches('style[data-appearance-registry]')||node.querySelector(windowSelector)))rediscover=true;
@@ -293,7 +295,7 @@ function createLayer(readSource:()=>ColorSource,readPaint:()=>ResolvedPaint){
     else if(owner&&changed.some(node=>node.matches(selectors)||node.querySelector(selectors)))changedEntries.add(owner);
     else if(owner)update(owner);
    }else if(record.attributeName==='style'){
-    // Screen offsets only move the native glyph image, never the GPU box geometry.
+    // Screen offsets only move the native icon image, never the GPU box geometry.
     if(target.hasAttribute('data-spatial-native-ink')){
      const withoutInkOffset=(style:string)=>style.replace(/--omnium-native-spatial-[xy]:[^;]*;?/g,'').trim();
      if(withoutInkOffset(record.oldValue??'')===withoutInkOffset(target.style.cssText))continue;

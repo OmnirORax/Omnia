@@ -23,8 +23,8 @@ const MAX_FIELD_COVERAGE_PIXELS=4_194_304;
 
 type Bounds={x:number;y:number;width:number;height:number};
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
-type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
-type MaskLayout=Bounds&{runs:GlyphRun[]};
+export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
+export type MaskLayout=Bounds&{runs:GlyphRun[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
 
 function readPosition(view:EditorView,point:PixelLayout['point']):Position|undefined{
@@ -71,26 +71,29 @@ function readMask(position:Position,layout:PixelLayout,previous?:MaskLayout):Mas
   for(const {text,rect,node} of parts){
    if(!text.trim())continue;
    const style=getComputedStyle(node.parentElement!);
-   const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
-   const strokeOpacity=stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
-   const contourStroke=parseFloat(style.fontSize)*CONTOUR_EMBOLDEN_STROKE_EM;
-   if(text.includes('\t')||style.textTransform!=='none'||style.fontVariantCaps!=='normal'||style.fontFeatureSettings!=='normal'||
-      style.fontVariationSettings!=='normal'){
-    supported=false;break;
-   }
-   const contourBoldWeight=documentContourBoldWeight(Number(style.fontWeight),strokeOpacity);
-   fragments.push({element,first:fragments.length===0,stroke,contourStroke,strokeOpacity,contourBoldWeight,text,x:local(rect.left-layout.point.left),y:local(rect.top-layout.point.top),
-    width:rect.width,height:rect.height,font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
-    direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
-    letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,
-    wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing,
-   });
+   const glyph=measureGlyphRun(element,text,rect,style,layout.point.left,layout.point.top,fragments.length===0);
+   if(!glyph){supported=false;break;}
+   fragments.push(glyph);
   }
   if(supported)runs.push(...fragments);
  }
  return {x,y,width,height,runs};
 }
-function sameMask(a:MaskLayout|undefined,b:MaskLayout){
+export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRect,'left'|'top'|'width'|'height'>,
+ style:CSSStyleDeclaration,left:number,top:number,first:boolean):GlyphRun|undefined{
+ if(text.includes('\t')||style.textTransform!=='none'||style.fontVariantCaps!=='normal'||style.fontFeatureSettings!=='normal'||
+  style.fontVariationSettings!=='normal')return;
+ const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
+ const strokeOpacity=stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
+ const local=(value:number)=>Math.round(value*64)/64;
+ return {element,first,text,stroke,strokeOpacity,contourStroke:parseFloat(style.fontSize)*CONTOUR_EMBOLDEN_STROKE_EM,
+  contourBoldWeight:documentContourBoldWeight(Number(style.fontWeight),strokeOpacity),
+  x:local(rect.left-left),y:local(rect.top-top),width:rect.width,height:rect.height,
+  font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
+  direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
+  letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing};
+}
+export function sameGlyphMask(a:MaskLayout|undefined,b:MaskLayout){
  return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
   return old.first===next.first&&old.stroke===next.stroke&&old.contourStroke===next.contourStroke&&old.strokeOpacity===next.strokeOpacity&&old.contourBoldWeight===next.contourBoldWeight&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
@@ -170,7 +173,7 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
  flush();
  return drawn;
 }
-function createSurface(layer:HTMLElement,onLoss:()=>void){
+export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void){
  const output=document.createElement('canvas'),presentation=output.getContext('2d');
  if(!presentation)throw Error('Document paint surface unavailable');
  const {renderer,release}=acquireSpatialRenderer(onLoss);
@@ -259,7 +262,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
  // A canvas positioned at scrollTop inside the scroller can keep the old scroll extent after reflow.
  overlay.append(layer);
  view.dom.prepend(overlay);
- let surface:ReturnType<typeof createSurface>|undefined,closed=false,failed=false,visible=false;
+ let surface:ReturnType<typeof createGlyphPaintSurface>|undefined,closed=false,failed=false,visible=false;
  let maskLayout:MaskLayout|undefined,measuredViewportWidth=0,maskRatio=0,drawn:number[]=[],painted=new Set<HTMLElement>(),marksDirty=false;
  let renderedWidth=0,renderedHeight=0;
  let lastPaint:ReturnType<typeof documentGpuGlowPaint>,lastKey='';
@@ -315,7 +318,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   }
   if(!maskLayout.runs.length){suspend();return;}
   try{
-   surface??=createSurface(layer,fail);
+   surface??=createGlyphPaintSurface(layer,fail);
    const {renderer,canvas,composite}=surface;
    fields??=createDocumentColorFields(renderer,frameHost,requestPosition);
    const spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
@@ -413,7 +416,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    if(layout.runs.some(run=>!view.contentDOM.contains(run.element))){
     maskLayout=undefined;invalidateMask();suspend();refreshLayout();return;
    }
-   if(!sameMask(maskLayout,layout))invalidateMask();
+   if(!sameGlyphMask(maskLayout,layout))invalidateMask();
    else if(drawn.some(index=>!layout.runs[index].element.hasAttribute('data-gpu-glow-glyph')||
     maskLayout?.runs[index].element!==layout.runs[index].element))marksDirty=true;
    maskLayout=layout;measuredViewportWidth=position.width;

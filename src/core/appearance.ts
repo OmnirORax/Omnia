@@ -93,6 +93,10 @@ export function paintPreview(world:World,target:VisualTarget,origins:readonly Or
  const candidate={...world,appearance:{...world.appearance},nodes:local?world.nodes.map(node=>selected.has(JSON.stringify(node.origin))?{...node}:node):world.nodes};
  writePaint(candidate,target,origins,patch,mode);return candidate;
 }
+export function authoredTextPaint(world:World,origin?:Origin){
+ const node=origin&&locate(world,origin);
+ return resolvedTextPaint({...world.appearance?.text,...(node?inherited(node,world).textAppearance:undefined)});
+}
 export function worldTextPaint(world:World):ResolvedPaint{
  const authored=world.appearance?.text,rule=world.appearance?.imageColors?.default;
  const color=rule?.enabled&&rule.imageV2&&!rule.manual.includes('text')?automaticTextColor(authored?.palette):undefined;

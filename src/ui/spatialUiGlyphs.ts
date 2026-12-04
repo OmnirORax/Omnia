@@ -1,0 +1,219 @@
+import * as THREE from 'three';
+import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
+import {createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
+import {textSlices} from '../text/textSlices.ts';
+import {emboldenStrokeEm,emboldenStrokeOpacity} from '../properties/embolden.ts';
+import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
+import {pixelContourValue} from '../properties/imagePixelContour.ts';
+import {hasTextEmission,TEXT_GLOW_SPREAD,textGlowLayers} from '../properties/textGlow.ts';
+import {mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
+import type {TextPalette} from '../properties/textPalette.ts';
+import type {ResolvedPaint} from '../properties/visual.ts';
+
+const padding=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
+const pixelLimit=4_194_304;
+const translation=/^matrix\(1, 0, 0, 1, -?[\d.]+, -?[\d.]+\)$/;
+const hidden='data-spatial-gpu-glyph';
+type Pane={
+ owner:HTMLElement;elements:HTMLElement[];clipped:boolean;dirty:boolean;
+ surface?:ReturnType<typeof createGlyphPaintSurface>;mask?:MaskLayout;drawn:HTMLElement[];
+ ratio?:number;key?:string;active:HTMLElement[];
+};
+
+function origin(owner:HTMLElement){
+ const {left,top}=owner.getBoundingClientRect();
+ return {x:left+owner.clientLeft,y:top+owner.clientTop};
+}
+
+/** UI glyphs share the document paint pipeline, with one native presentation per paint/scroll owner. */
+export function createSpatialUiGlyphs(schedule:()=>void,invalidate:()=>void){
+ const panes=new Map<HTMLElement,Pane>();
+ const sizes=new ResizeObserver(invalidate);
+ const fieldHost=document.createElement('span'),ink=new THREE.Color();
+ let fields:ReturnType<typeof createDocumentColorFields>|undefined;
+ let palette:TextPalette|undefined,failed=false,revision=0;
+ let field:ReturnType<NonNullable<typeof fields>['update']>;
+ let spreadKey=-1;
+
+ function show(pane:Pane,elements:HTMLElement[]){
+  if(pane.active!==elements){
+   const next=new Set(elements);
+   for(const element of pane.active)if(!next.has(element))element.removeAttribute(hidden);
+   for(const element of elements)element.setAttribute(hidden,'');
+   pane.active=elements;
+  }
+  if(pane.surface)pane.surface.output.hidden=!elements.length;
+ }
+ function remove(pane:Pane){
+  show(pane,[]);
+  sizes.unobserve(pane.owner);pane.surface?.dispose();panes.delete(pane.owner);
+ }
+ function fail(){
+  failed=true;
+  for(const pane of panes.values())remove(pane);
+  fields?.dispose();fields=undefined;
+  useDocumentWallpaper(fieldHost);
+ }
+ function changed(){spreadKey=-1;revision++;schedule();}
+
+ function enroll(elements:HTMLElement[]){
+  const groups=new Map<HTMLElement,{elements:HTMLElement[];clipped:boolean}>();
+  const styles=new Map<HTMLElement,CSSStyleDeclaration>();
+  const styleOf=(element:HTMLElement)=>{
+   let style=styles.get(element);if(!style){style=getComputedStyle(element);styles.set(element,style);}return style;
+  };
+  for(const element of elements){
+   let owner=document.body,clipped=false,supported=true;
+   for(let p=element.parentElement;p&&p!==document.body;p=p.parentElement){
+    const style=styleOf(p);
+    if(style.visibility!=='visible'||style.transform!=='none'&&!translation.test(style.transform)||
+     style.rotate!=='none'||style.scale!=='none'||style.clipPath!=='none'||style.maskImage!=='none'){
+     supported=false;break;
+    }
+    const clips=style.overflowX!=='visible'||style.overflowY!=='visible';
+    const layer=style.position==='fixed'||style.position==='sticky'||style.zIndex!=='auto'||style.opacity!=='1'||style.isolation==='isolate'||
+     style.transform!=='none'||style.filter!=='none'||style.backdropFilter!=='none';
+    if(clips||layer){
+     if(style.position==='static'&&style.transform==='none'&&style.filter==='none'&&style.backdropFilter==='none'){supported=false;break;}
+     owner=p;clipped=clips;break;
+    }
+   }
+   if(!supported)continue;
+   let group=groups.get(owner);
+   if(!group){group={elements:[],clipped};groups.set(owner,group);}
+   group.elements.push(element);
+  }
+  for(const pane of panes.values())if(!groups.has(pane.owner))remove(pane);
+  for(const [owner,group] of groups){
+   const pane=panes.get(owner);
+   if(pane)Object.assign(pane,group,{dirty:true});
+   else{panes.set(owner,{owner,...group,dirty:true,drawn:[],active:[]});sizes.observe(owner);}
+  }
+ }
+ function measure(pane:Pane,x:number,y:number,embolden:number){
+  const runs:GlyphRun[]=[];
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const element of pane.elements){
+   const style=getComputedStyle(element),parts:GlyphRun[]=[];
+   if(style.visibility!=='visible'||style.display==='none')continue;
+   for(const {text,rect} of textSlices(element)){
+    if(!text.trim()||!rect.width||!rect.height)continue;
+    const glyph=measureGlyphRun(element,text.trim(),rect,style,x,y,parts.length===0);
+    if(!glyph){parts.length=0;break;}
+    if(!glyph.stroke&&embolden>0){
+     glyph.stroke=emboldenStrokeEm(embolden)*parseFloat(style.fontSize);
+     glyph.strokeOpacity=emboldenStrokeOpacity(embolden);
+     glyph.contourBoldWeight=documentContourBoldWeight(Number(style.fontWeight),glyph.strokeOpacity);
+    }
+    parts.push(glyph);
+   }
+   for(const glyph of parts){
+    left=Math.min(left,glyph.x);top=Math.min(top,glyph.y);
+    right=Math.max(right,glyph.x+glyph.width);bottom=Math.max(bottom,glyph.y+glyph.height);
+    runs.push(glyph);
+   }
+  }
+  pane.dirty=false;
+  if(!runs.length){pane.mask=undefined;pane.ratio=undefined;return;}
+  left=Math.floor(left)-padding;top=Math.floor(top)-padding;
+  const mask={x:left,y:top,width:Math.ceil(right)+padding-left,height:Math.ceil(bottom)+padding-top,runs};
+  if(!sameGlyphMask(pane.mask,mask)||pane.mask?.runs.some((run,i)=>run.element!==runs[i].element)){
+   pane.mask=mask;pane.ratio=undefined;
+  }
+ }
+ function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean){
+  if(failed)return;
+  if(!autoText&&(!autoGlow||!(paint.glow??0))){
+   for(const pane of panes.values())if(pane.active.length)show(pane,[]);
+   return;
+  }
+  const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?paint.glow??0:0,spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
+  const width=pixelContourValue('width',palette?.pixelContourTuning);
+  try{
+   for(const pane of panes.values()){
+    const {owner}=pane;
+    if(!owner.isConnected){remove(pane);continue;}
+    const {x,y}=origin(owner),scrollX=owner===document.body?0:owner.scrollLeft,scrollY=owner===document.body?0:owner.scrollTop;
+    if(pane.dirty)measure(pane,x-scrollX,y-scrollY,paint.embolden??0);
+    const mask=pane.mask;
+    if(!mask){show(pane,[]);continue;}
+    if(!pane.surface){
+     pane.surface=createGlyphPaintSurface(owner,fail);
+     pane.surface.output.className='spatial-ui-glyph-paint';
+     // Keep the text overlay below positioned descendants such as sticky headers.
+     if(owner!==document.body)owner.prepend(pane.surface.output);
+     pane.surface.output.setAttribute('aria-hidden','true');
+    }
+    const {surface}=pane,{renderer,composite,output,canvas}=surface;
+    fields??=createDocumentColorFields(renderer,fieldHost,changed);
+    const fieldSpread=autoGlow&&glow>0?spread:0;
+    if(spreadKey!==fieldSpread){spreadKey=fieldSpread;field=fields.update(fieldSpread);}
+    if(!field){show(pane,[]);continue;}
+    const edge=Math.min(4096,renderer.capabilities.maxTextureSize);
+    const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(pixelLimit/(mask.width*mask.height)),edge/Math.max(mask.width,mask.height));
+    const left=Math.max(mask.x,pane.clipped?scrollX:Math.floor(scrollX-x));
+    const top=Math.max(mask.y,pane.clipped?scrollY:Math.floor(scrollY-y));
+    const right=Math.min(mask.x+mask.width,pane.clipped?scrollX+owner.clientWidth:Math.ceil(scrollX+innerWidth-x));
+    const bottom=Math.min(mask.y+mask.height,pane.clipped?scrollY+owner.clientHeight:Math.ceil(scrollY+innerHeight-y));
+    if(pane.ratio!==ratio){
+     pane.drawn=surface.rasterize(mask,ratio).map(index=>mask.runs[index].element);
+     pane.ratio=ratio;pane.key=undefined;
+    }
+    if(!pane.drawn.length||right<=left||bottom<=top){show(pane,[]);continue;}
+    const screenX=x-scrollX+left,screenY=y-scrollY+top;
+    const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
+     autoText?null:paint.color,autoGlow?null:paint.glowColor]);
+    if(key===pane.key&&!output.hidden)continue;
+    pane.key=key;
+    output.style.left=`${left}px`;output.style.top=`${top}px`;
+    output.style.width=`${right-left}px`;output.style.height=`${bottom-top}px`;
+    surface.setSize(Math.max(1,Math.round((right-left)*ratio)),Math.max(1,Math.round((bottom-top)*ratio)));
+    composite.surface.value.set(screenX,screenY,right-left,bottom-top);
+    composite.maskBounds.value.set(mask.x-left,mask.y-top,canvas.width/ratio,canvas.height/ratio);
+    composite.backdropSize.value.set(field.width,field.height);
+    composite.motifBounds.value.set(0,0,field.width,field.height);
+    [composite.baseFill.value,composite.baseContour.value]=field.base;
+    [composite.motifFill.value,composite.motifContour.value]=field.motif??field.base;
+    composite.baseGlow.value=field.baseGlow;composite.motifGlow.value=field.motifGlow;
+    composite.layered.value=!!field.motif;
+    composite.useUnpaledFill.value=autoText&&!field.motif;
+    composite.unpaledFill.value=field.base[2];
+    composite.manualFill.value=!autoText;
+    composite.fixedGlow.value=!autoGlow;
+    if(!autoText){
+     ink.setStyle(paint.color??'#eeeee8',THREE.LinearSRGBColorSpace);
+     composite.manualFillColor.value.set(ink.r,ink.g,ink.b);
+    }
+    if(!autoGlow){
+     ink.setStyle(paint.glowColor??paint.color??'#eeeee8',THREE.LinearSRGBColorSpace);
+     composite.fixedColor.value.set(ink.r,ink.g,ink.b);
+    }
+    composite.hasContour.value=autoText;
+    const layers=textGlowLayers(glow,spread);
+    composite.hasGlow.value=!!layers.length;
+    if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
+    surface.render({glow,spread,pixelRatio:ratio},paint.fieldGlowTechnique,width);
+    show(pane,pane.drawn);
+   }
+  }catch{fail();}
+ }
+ return {enroll,render,
+  update(value:TextPalette|undefined){
+   if(palette===value)return;
+   palette=value;
+   useDocumentWallpaper(fieldHost,value);
+   changed();
+  },
+  invalidate(fontLoaded=false){
+   for(const pane of panes.values()){
+    pane.dirty=true;
+    if(fontLoaded)pane.ratio=undefined;
+   }
+  },
+  clear(){
+   for(const pane of panes.values())remove(pane);
+   fields?.dispose();fields=undefined;field=undefined;spreadKey=-1;
+   if(palette){palette=undefined;useDocumentWallpaper(fieldHost);}
+  },
+ };
+}

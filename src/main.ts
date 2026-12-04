@@ -130,13 +130,15 @@ onNativeAppearanceEdit((before,after)=>{
   world.appearance!.imageColors={...rules,default:{...rules.default,manual:[...manual]}};
  });
 });
+let updateSpatialInk:((world:World)=>void)|undefined;
 const enableSpatialPaint=()=>{
  if(!store.world.appearance?.imageColors?.default?.enabled)return;
  stopSpatialStart();
  void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts')]).then(([{spatialGpuChrome},{createSpatialNativeInk}])=>{
   const source=()=>({rule:store.world.appearance?.imageColors?.default,palette:store.world.appearance?.text?.palette});
   const chrome=spatialGpuChrome(()=>worldTextPaint(store.world),source),ink=createSpatialNativeInk();
-  const update=()=>{const {rule,palette}=source();ink.update(rule,palette);chrome?.update();};
+  updateSpatialInk=world=>ink.update(world.appearance?.imageColors?.default,world.appearance?.text?.palette,worldTextPaint(world));
+  const update=()=>{updateSpatialInk?.(store.world);chrome?.update();};
   store.subscribe(update);update();
  });
 };
@@ -203,6 +205,7 @@ function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint
  showAppearancePreview(view?.previewPaint(target,origins,patch,mode)??store.world);
 }
 function showAppearancePreview(candidate:World){
+ updateSpatialInk?.(candidate);
  updateUIAppearance(candidate.appearance,worldTextPaint(candidate));for(const document of documents.values())document?.previewAppearance(candidate);
 }
 function refresh(reason?:'document') {
