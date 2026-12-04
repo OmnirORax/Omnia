@@ -20,7 +20,7 @@ export const colorFieldTextures=(width:number,height:number)=>new THREE.WebGLRen
 export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
  const settings={
   ink:{value:null as THREE.Texture|null},strength:{value:1},
-  whiteContrast:{value:true},contrast:{value:true},contour:{value:true},thresholds:{value:new THREE.Vector3()},outlineTuning:{value:new THREE.Vector2()},
+  rawInk:{value:false},whiteContrast:{value:true},contrast:{value:true},contour:{value:true},thresholds:{value:new THREE.Vector3()},outlineTuning:{value:new THREE.Vector2()},
   bounds:{value:new THREE.Vector4()},selectiveRatio:{value:0},selectiveStrength:{value:1},viewportSize:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.ShaderMaterial({
@@ -33,7 +33,7 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
    uniform sampler2D ink;
    uniform float strength,selectiveRatio,selectiveStrength;
    uniform vec2 viewportSize;
-   uniform bool whiteContrast,contrast,contour;
+   uniform bool rawInk,whiteContrast,contrast,contour;
    uniform vec3 thresholds;
    uniform vec2 outlineTuning;
    uniform vec4 bounds;
@@ -44,11 +44,18 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
    void main(){
     vec4 packedInk=texelFetch(ink,ivec2(gl_FragCoord.xy),0);
     if(packedInk.a<=0.0){fillField=contourField=glowField=vec4(0.0);return;}
-    bool endpoint=imagePixelContourMask(packedInk.r)>.5;
-    vec3 encoded=unpackImagePixelContour(packedInk.rgb,strength);
-    vec3 fill=imagePixelFill(encoded,strength);
-    // Both borrowed endpoint ink and decoded glow retain the palette color before Pale.
-    vec3 glow=endpoint?unpackImagePixelOutline(packedInk.rgb):imagePixelGlow(encoded,strength);
+    bool endpoint=!rawInk&&imagePixelContourMask(packedInk.r)>.5;
+    vec3 fill,glow;
+    if(rawInk){
+     // No endpoint tags or palette encoding: preserve all three RGB channels.
+     glow=packedInk.rgb;
+     fill=mix(vec3(1.0),glow,strength);
+    }else{
+     vec3 encoded=unpackImagePixelContour(packedInk.rgb,strength);
+     fill=imagePixelFill(encoded,strength);
+     // Both borrowed endpoint ink and decoded glow retain the color before Pale.
+     glow=endpoint?unpackImagePixelOutline(packedInk.rgb):imagePixelGlow(encoded,strength);
+    }
     if(selectiveRatio>0.0){
      vec2 uv=mix(bounds.xy,bounds.zw,screenUV);
      // Existing image mip sampling approximates the prototype's local Gaussian

@@ -66,6 +66,10 @@ export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
 export const imagePixelInkGLSL=`
  uniform sampler2D imagePixelInk;
  uniform float imagePixelAbsoluteSaturation;
+ // Relative saturation for literal inheritance: 100% is the original RGB.
+ vec3 inheritImagePixel(vec3 rgb){
+  return mix(vec3(max(rgb.r,max(rgb.g,rgb.b))),rgb,imagePixelAbsoluteSaturation);
+ }
  int imagePixelSlot(vec3 rgb){
   float high=max(rgb.r,max(rgb.g,rgb.b)),low=min(rgb.r,min(rgb.g,rgb.b));
   float delta=high-low;

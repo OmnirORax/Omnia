@@ -121,7 +121,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
   syncs.push(()=>{scale.value=String(current().scale??1);});
   checkbox('Contrast correction',()=>current().diagnosticContrast!==false,on=>update({diagnosticContrast:on}));
   checkbox('Contour assignment',()=>current().diagnosticContour!==false,on=>update({diagnosticContour:on}));
-  checkbox('Palette classification',()=>current().diagnosticClassification!==false,on=>update({diagnosticClassification:on}));
+  checkbox('Palette classification',()=>current().diagnosticClassification===true,on=>update({diagnosticClassification:on}));
   checkbox('Linear decoded fill',()=>!!current().diagnosticLinear,on=>update({diagnosticLinear:on}));
   checkbox('Native viewport resolution',()=>!!current().diagnosticNative,on=>update({diagnosticNative:on}));
   checkbox('Black / white flood',()=>current().blackWhiteFlood!==false,on=>update({blackWhiteFlood:on}));
