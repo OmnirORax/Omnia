@@ -1,7 +1,7 @@
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 import {imagePixelFieldContourGLSL} from '../scene/imagePixelColorField.ts';
 import {imagePixelInnerEdgeGLSL,PIXEL_CONTOUR_TUNING} from '../properties/imagePixelContour.ts';
-import {MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
+import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
@@ -73,6 +73,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},motifBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
+  documentBoldStroke:{value:false},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
@@ -82,7 +83,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec4 surface,maskBounds,motifBounds;
   uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,glowOpacity,manualFillColor;
-  uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill;
+  uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
   in vec2 vUv;
   out vec4 outColor;
   ${imagePixelFieldContourGLSL}
@@ -100,8 +101,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec4 glyphMask=exactCoverage?texelFetch(mask,texel,0):textureLod(mask,geometry,0.0);
    float nativeCover=glyphMask.r;
    float extraBold=(1.0-nativeCover)*min(glyphMask.b,${MAX_EMBOLDEN_STROKE_OPACITY});
+   // The document stroke uses one mask for both the filled letter and its softer contour.
+   float fillCoverage=documentBoldStroke?nativeCover+extraBold*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:nativeCover;
+   if(documentBoldStroke)extraBold*=.5;
    float cover=nativeCover+extraBold;
-   float fillCoverage=nativeCover;
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0;
    if(hasContour){
@@ -125,6 +128,16 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(manualFill)fill=vec4(manualFillColor,1.0);
    vec4 outline=hasContour?(useMotif?texture(motifContour,motif):texture(baseContour,backdrop)):vec4(0.0);
    bool contoured=imagePixelFieldHasContour(outline);
+   if(documentBoldStroke&&!contoured&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){
+    // Keep room for a counter or a gap when the original glyph faces itself.
+    vec2 sampleUV=exactCoverage?(vec2(texel)+.5)/vec2(size):geometry;
+    vec2 step=1.0/vec2(size);
+    vec2 dx=vec2(step.x,0.0),dy=vec2(0.0,step.y);
+    float acrossX=min(textureLod(mask,sampleUV-dx,0.0).r,textureLod(mask,sampleUV+dx,0.0).r);
+    float acrossY=min(textureLod(mask,sampleUV-dy,0.0).r,textureLod(mask,sampleUV+dy,0.0).r);
+    float gap=smoothstep(.1,.25,max(acrossX,acrossY));
+    fillCoverage=mix(fillCoverage,min(fillCoverage,max(nativeCover,.45)),gap);
+   }
    if(haloAlpha>0.0){
     vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
     // Keep the halo from obscuring small gaps around hollow glyphs.

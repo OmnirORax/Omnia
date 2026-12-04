@@ -13,7 +13,7 @@ import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
 import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
 import {textSlices} from './textSlices.ts';
-import {CONTOUR_EMBOLDEN_STROKE_EM} from '../properties/embolden.ts';
+import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 
 const PAD=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
 const SCROLL_MARGIN=128;
@@ -84,11 +84,14 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
  if(text.includes('\t')||style.textTransform!=='none'||style.fontVariantCaps!=='normal'||style.fontFeatureSettings!=='normal'||
   style.fontVariationSettings!=='normal')return;
  const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
- const strokeOpacity=stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
- const contourWeight=style.getPropertyValue('--document-run-bold-scale')?700:Number(style.fontWeight);
+ const documentBold=!!style.getPropertyValue('--document-run-bold-scale');
+ const strokeOpacity=documentBold
+  ? Number(style.getPropertyValue('--document-bold-stroke-opacity'))*MAX_EMBOLDEN_STROKE_OPACITY/MAX_DOCUMENT_BOLD_STROKE_OPACITY
+  : stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
+ const contourWeight=documentBold?700:Number(style.fontWeight);
  const local=(value:number)=>Math.round(value*64)/64;
- return {element,first,text,stroke,strokeOpacity,contourStroke:parseFloat(style.fontSize)*CONTOUR_EMBOLDEN_STROKE_EM,
-  contourBoldWeight:documentContourBoldWeight(contourWeight,strokeOpacity),
+ return {element,first,text,stroke:documentBold?0:stroke,strokeOpacity,contourStroke:documentBold?stroke:parseFloat(style.fontSize)*CONTOUR_EMBOLDEN_STROKE_EM,
+  contourBoldWeight:documentContourBoldWeight(contourWeight,documentBold?strokeOpacity*.5:strokeOpacity),
   x:local(rect.left-left),y:local(rect.top-top),width:rect.width,height:rect.height,
   font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
   direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
@@ -321,6 +324,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   try{
    surface??=createGlyphPaintSurface(layer,fail);
    const {renderer,canvas,composite}=surface;
+   composite.documentBoldStroke.value=true;
    fields??=createDocumentColorFields(renderer,frameHost,requestPosition);
    const spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
    const colorFields=fields?.update(!(paint.fixedGlow&&paint.glowColor)&&(paint.glow??0)>0?spread:0);

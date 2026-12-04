@@ -80,7 +80,7 @@ header button { width: 28px; height: 28px; font-size: calc(18px * var(--visual-t
 .document-content { min-height:120px; padding:7px; outline:none; overflow-wrap:anywhere; white-space:pre-wrap; font-size:calc(13px * var(--visual-text-scale, 1)); line-height:1.55; }
 .document-content img { max-height:1.25em; vertical-align:middle; }
 .document-content p { margin:.4em 0; }
-.document-content strong { font-weight:var(--document-bold-weight, bold); font-synthesis: weight; font-size:calc(1em * var(--document-bold-scale, 1)); }
+.document-content strong { font-weight:var(--document-bold-weight, bold); font-synthesis: weight; font-size:calc(1em * var(--document-bold-scale, 1)); -webkit-text-stroke:var(--document-bold-stroke, 0em currentColor); paint-order:stroke fill; }
 .document-content ul,.document-content ol { margin:.4em 0; padding-left:1.7em; white-space:normal; }
 .document-content h1,.document-content h2,.document-content h3 { margin:.6em 0 .3em; line-height:1.2; }
 .document-content [data-node-glyph] { display:inline-block; }
