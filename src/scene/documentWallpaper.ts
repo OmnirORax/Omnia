@@ -1,3 +1,5 @@
+import {activeUiEmission,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {createUiEmissionField} from './uiEmissionField.ts';
 import {colorFieldTextures,createImagePixelColorField} from './imagePixelColorField.ts';
 import {createGaussianTextGlow} from './gaussianTextGlow.ts';
 import {createImagePixelOutline} from './imagePixelOutline.ts';
@@ -13,7 +15,12 @@ import {imagePixelContrastGLSL,SELECTIVE_CONTRAST} from '../properties/imagePixe
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createTextWork} from '../text/textWork.ts';
 
-type Frame={contrast:boolean;contour:boolean;classification:boolean;linear:boolean;native:boolean;selectiveRatio:number;selectiveStrength:number;field:boolean;fieldKey?:string;emissionRevision?:number;outlineAspect?:number;fieldTarget?:THREE.WebGLRenderTarget;key:string;sourceKey:string;scale:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;endpointFlood:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string;glowUrl?:string};
+type Frame={uiEmission?:UiEmissionSettings;contrast:boolean;contour:boolean;classification:boolean;linear:boolean;native:boolean;selectiveRatio:number;selectiveStrength:number;field:boolean;fieldKey?:string;emissionRevision?:number;outlineAspect?:number;fieldTarget?:THREE.WebGLRenderTarget;key:string;sourceKey:string;scale:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink?:ImagePixelInk;strength:number;debug:boolean;endpointFlood:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string;glowUrl?:string};
+// Attachment two is private linear emission in V3. Other consumers retain the shared display-ink contract.
+function presentationTextures(frame:Frame){
+ const textures=frame.fieldTarget?.textures;
+ return frame.uiEmission&&textures?[textures[0],textures[1],textures[0]]:textures;
+}
 type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void;gpuOnly:boolean;spatialGlow:boolean};
 const frames=new Map<string,Frame>(),fieldFrames=new Map<string,Frame>(),consumers=new Map<HTMLElement,WallpaperConsumer>();
 const listeners=new Set<()=>void>();
@@ -49,9 +56,10 @@ function syncTextCenter(){
 }
 function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boolean){
  const cache=field&&!worldField?fieldFrames:frames;
- const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs;
+ const uiEmission=activeUiEmission(palette);
+ const centered=!uiEmission&&!!palette.centerImagePixels,motifs=uiEmission?undefined:palette.pixelMotifs;
  const cropInk=motifs?.inkPalette,layered=centered||!!cropInk;
- const ink=acquireImagePixelInk(cropInk?{...palette,...cropInk}:palette),scale=palette.scale??1;
+ const ink=uiEmission?undefined:acquireImagePixelInk(cropInk?{...palette,...cropInk}:palette),scale=palette.scale??1;
  const extent=centered?palette.motifExtent??'finite':'finite';
  const pitch=extent==='finite'?1:(palette.motifTuning?.pitch??100)/100;
  const fit=centered&&!!palette.motifFit;
@@ -74,11 +82,13 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
   ?palette.motifCrop?.swatches?.includes('n0')!==false
   :palette.motifOverrides?.n0!==false;
  const contrast=palette.diagnosticContrast!==false,contour=palette.diagnosticContour!==false,classification=palette.diagnosticClassification===true,linear=!!palette.diagnosticLinear,native=!!palette.diagnosticNative;
- const sourceKey=JSON.stringify([classification,ink.key,scale,centered,layered,strength,debug,endpointFlood,field?null:[contourTuning,whiteContrast],motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ // Background-only controls are not part of the static inheritance/propagation cache key.
+ const uiFieldKey=uiEmission&&[uiEmission.fillGain,uiEmission.fillOffset,uiEmission.paleAmount,uiEmission.saturation,uiEmission.emissionFloor,uiEmission.brightnessInheritance];
+ const sourceKey=JSON.stringify([uiFieldKey,classification,ink?.key,scale,centered,layered,strength,debug,endpointFlood,field?null:[contourTuning,whiteContrast],motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  const key=(worldField?'world-field|':'')+sourceKey+'|'+JSON.stringify(field?[contourTuning,whiteContrast,selectiveRatio,selectiveStrength,contrast,contour,linear,native]:[native]);
  let frame=cache.get(key);
- if(frame)ink.release();
- else{frame={contrast,contour,classification,linear,native,selectiveRatio,selectiveStrength,field,key,sourceKey,scale,centered,layered,extent,pitch,fit,ink,strength,debug,endpointFlood,contourTuning,whiteContrast,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
+ if(frame)ink?.release();
+ else{frame={uiEmission,contrast,contour,classification,linear,native,selectiveRatio,selectiveStrength,field,key,sourceKey,scale,centered,layered,extent,pitch,fit,ink,strength,debug,endpointFlood,contourTuning,whiteContrast,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
  frame.uses++;
  const owned=frame;
  const notify=()=>{
@@ -86,9 +96,9 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
   for(const listener of listeners)listener();
  };
  if(owned.uses===1)notify();
- return {key:owned.key,texture:owned.texture,get colorTextures(){return owned.texture.value?owned.fieldTarget?.textures:undefined;},centered:owned.centered,layered:owned.layered,release(){
+ return {key:owned.key,texture:owned.texture,get colorTextures(){return owned.texture.value?presentationTextures(owned):undefined;},centered:owned.centered,layered:owned.layered,release(){
   if(--owned.uses)return;
-  cache.delete(owned.key);owned.ink.release();owned.target?.dispose();owned.fieldTarget?.dispose();
+  cache.delete(owned.key);owned.ink?.release();owned.target?.dispose();owned.fieldTarget?.dispose();
   if(owned.url)retireBitmap(owned.url);
   if(owned.glowUrl)retireBitmap(owned.glowUrl);
   notify();
@@ -189,12 +199,26 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
  let rasterizedMask:MotifMask|undefined;
  let quad:FullScreenQuad|undefined,material:THREE.ShaderMaterial|undefined;
  let colorField:ReturnType<typeof createImagePixelColorField>|undefined;
+ let emissionField:ReturnType<typeof createUiEmissionField>|undefined;
  let outline:ReturnType<typeof createImagePixelOutline>|undefined;
  const clear=()=>{
   outline?.dispose();outline=undefined;
  };
  function render(frame:Frame,w:number,h:number,sourceImage:string|undefined,sourceRevision:number,
   aspect:number,bounds:ScreenTextBounds,textCarrier:Uint8Array|undefined,viewportWidth=w,viewportHeight=h){
+  if(frame.uiEmission){
+   const rebuild=frame.revision!==sourceRevision||!frame.fieldTarget||frame.fieldTarget.width!==w||frame.fieldTarget.height!==h||frame.fieldKey!==frame.key;
+   if(rebuild){
+    emissionField??=createUiEmissionField(renderer,uniforms);
+    frame.fieldTarget??=colorFieldTextures(w,h);
+    frame.fieldTarget.setSize(w,h);
+    for(const texture of frame.fieldTarget.textures){texture.minFilter=texture.magFilter=THREE.LinearFilter;}
+    emissionField.render(frame.fieldTarget,frame.uiEmission);
+    frame.revision=sourceRevision;frame.fieldKey=frame.key;frame.emissionRevision=(frame.emissionRevision??0)+1;
+   }
+   frame.bounds=bounds;
+   return rebuild;
+  }
   if(!quad){
    material=new THREE.ShaderMaterial({
     // Animation and transient selection feedback never alter the applied text image.
@@ -294,8 +318,8 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
    const filter=usesEncodedInk(frame)?THREE.NearestFilter:THREE.LinearFilter;
    frame.target??=new THREE.WebGLRenderTarget(w,h,{depthBuffer:false,minFilter:filter,magFilter:filter});
    frame.target.setSize(w,h);
-   imagePixelInk.value=frame.ink.texture;imagePixelScale.value=frame.scale;
-   imagePixelAbsoluteSaturation.value=frame.ink.absoluteSaturation;
+   imagePixelInk.value=frame.ink!.texture;imagePixelScale.value=frame.scale;
+   imagePixelAbsoluteSaturation.value=frame.ink!.absoluteSaturation;
    imagePixelCentered.value=frame.centered;
    imagePixelLayered.value=frame.layered;
    imageInkStrength.value=frame.strength;
@@ -388,7 +412,7 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
  return {render,clear,prune(active:Iterable<Frame>){
   const frames=[...active];
   if(outline&&!frames.some(frame=>frame.endpointFlood)){outline.dispose();outline=undefined;}
- },dispose(){clear();colorField?.dispose();quad?.dispose();material?.dispose();motifRegion.value?.dispose();motifPatches.value.dispose();}};
+ },dispose(){clear();emissionField?.dispose();colorField?.dispose();quad?.dispose();material?.dispose();motifRegion.value?.dispose();motifPatches.value.dispose();}};
 }
 
 type ColorFieldSource={uniforms:WallpaperSampleUniforms;width:number;height:number;revision:number;image?:string};
@@ -409,7 +433,7 @@ function createRendererFields(renderer:THREE.WebGLRenderer,source:ColorFieldSour
    gaussian??=createGaussianTextGlow(renderer);
    const texture=motif?.fieldTarget?.textures;
    gaussian.bakeColor(frame.fieldTarget!,glow.target,spread,width,height,repeat,
-    texture?{ink:texture[2],coverage:texture[0]}:undefined);
+    texture?{ink:texture[2],coverage:texture[0]}:undefined,!!frame.uiEmission);
    glow.revision=frame.emissionRevision;glow.motifRevision=motif?.emissionRevision;
   },
   dispose(){painter.dispose();gaussian?.dispose();},
@@ -471,8 +495,9 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const render=(id:string,layer:'base'|'motif')=>{
     const description=fieldFrames.get(id)!;
     const previous=leased.get(layer)?.entry.frame;
-    const w=preview&&!native&&sameSize&&previous?.target?previous.target.width:Math.max(1,Math.floor(width*scale));
-    const h=preview&&!native&&sameSize&&previous?.target?previous.target.height:Math.max(1,Math.floor(height*scale));
+    const previousTarget=previous?.target??previous?.fieldTarget;
+    const w=preview&&!native&&sameSize&&previousTarget?previousTarget.width:Math.max(1,Math.floor(width*scale));
+    const h=preview&&!native&&sameSize&&previousTarget?previousTarget.height:Math.max(1,Math.floor(height*scale));
     const leaseKey=JSON.stringify([id,w,h]);
     if(leased.get(layer)?.key!==leaseKey){
      releaseField(layer);
@@ -510,7 +535,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const motifGlow=glowSpread>0&&centered&&motif?emission('motif',motif,false):baseGlow;
    if(!(centered&&motif))releaseGlow('motif');
    previousWidth=width;previousHeight=height;previousLayered=!!baseKey;
-   return {base:base.fieldTarget!.textures,motif:motif?.fieldTarget!.textures,baseGlow,motifGlow,width,height,bounds:centered?bounds:undefined,rebuilt};
+   return {base:presentationTextures(base)!,motif:motif&&presentationTextures(motif),baseGlow,motifGlow,width,height,bounds:centered?bounds:undefined,rebuilt};
   },
   dispose(){colorFieldListeners.delete(fieldChanged);detach();},
  };
@@ -591,8 +616,9 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    for(const frame of requested){
     if(!current(frame))return;
     const frameScale=frame.native?Math.min(1,renderer.capabilities.maxTextureSize/Math.max(width,height)):scale;
-    const w=preview&&!frame.native&&frame.target?frame.target.width:Math.max(1,Math.floor(width*frameScale));
-    const h=preview&&!frame.native&&frame.target?frame.target.height:Math.max(1,Math.floor(height*frameScale));
+    const previousTarget=frame.target??frame.fieldTarget;
+    const w=preview&&!frame.native&&previousTarget?previousTarget.width:Math.max(1,Math.floor(width*frameScale));
+    const h=preview&&!frame.native&&previousTarget?previousTarget.height:Math.max(1,Math.floor(height*frameScale));
     const start=performance.now();
     const rebuild=painter.render(frame,w,h,sourceImage,sourceRevision,aspect,bounds,textCarrier,width,height);
     const hosts=[...consumers].filter(([, {ink,gpuOnly}])=>!gpuOnly&&(ink.key===frame.key||ink.baseKey===frame.key));
@@ -607,7 +633,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
      const readStart=performance.now();
      // Native screen paint uses unpaled ink, including the endpoint flood's
      // borrowed colors. Both bitmap variants come from this same attachment.
-     try{await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes,undefined,frame.field?2:0);}
+     try{await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes,undefined,frame.field&&!frame.uiEmission?2:0);}
      catch{if(stillCurrent())frame.fieldKey=undefined;continue;}
      if(!stillCurrent())return;
      const readEnd=performance.now();
@@ -642,7 +668,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
       }});
      }
     }
-    frame.texture.value=frame.target!.texture;
+    frame.texture.value=frame.target?.texture??frame.fieldTarget!.textures[0];
    }
    requestPaint();
   }catch{/* Keep the resolved motif palette until a static capture is available. */}
