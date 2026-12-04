@@ -2,6 +2,8 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {createAutoColors,configureImageV2} from '../src/scene/autoColors.ts';
 import {imageColorCombo,imageTextPalette} from '../src/scene/colorCombo.ts';
 import {colorHue,paletteRGB} from '../src/scene/palette.ts';
+import {validPaletteSettings} from '../src/properties/textPalette.ts';
+import {validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {createStore} from '../src/core/store.ts';import {readPaint,writePaint,paintPreview} from '../src/core/appearance.ts';import {validateWorld,addStructure} from '../src/core/model.ts';
 const sample=[];for(let i=0;i<700;i++)sample.push(20,40,180,255);for(let i=0;i<150;i++)sample.push(255,130,30,255);for(let i=0;i<150;i++)sample.push(160,40,220,255);const pixels=new Uint8ClampedArray(sample);
 function fixture(sample=async()=>pixels){const store=createStore({getItem:()=>null,setItem(){}}),errors=[];let calls=0;const controller=createAutoColors({read:()=>store.world,change:edit=>store.change(edit),sample:async id=>{calls++;return sample(id);},error:error=>errors.push(error)});store.subscribe(controller.update);return {store,controller,errors,calls:()=>calls};}
@@ -184,4 +186,22 @@ test('appearance channels select paint sources independently without replacing a
  assert.equal(calls(),1);
  validateWorld(JSON.parse(JSON.stringify(store.world)));
  controller.dispose();
+});
+
+
+test('selective document contrast is opt-in and retains the legacy Pale setting on reversal',async()=>{
+ const {store,controller,calls}=fixture();
+ store.change(world=>configureImageV2(world,undefined,{paleAmount:.5},true));await controller.settle();
+ assert.equal(readPaint(store.world,'text').palette.selectiveContrast,undefined);
+ store.change(world=>configureImageV2(world,undefined,{selectiveContrast:true,selectiveContrastRatio:4.5}));await controller.settle();
+ const active=readPaint(store.world,'text').palette;
+ assert.equal(active.selectiveContrast,true);assert.equal(active.selectiveContrastRatio,4.5);assert.equal(active.paleAmount,.5);
+ validateWorld(JSON.parse(JSON.stringify(store.world)));
+ store.change(world=>configureImageV2(world,undefined,{selectiveContrast:false}));await controller.settle();
+ const reversed=readPaint(store.world,'text').palette;
+ assert.equal(reversed.selectiveContrast,false);assert.equal(reversed.selectiveContrastRatio,4.5);assert.equal(reversed.paleAmount,.5);
+ assert.equal(calls(),1);controller.dispose();
+ assert.equal(validImageV2Settings({selectiveContrast:true,selectiveContrastRatio:7}),true);
+ assert.equal(validImageV2Settings({selectiveContrast:true,selectiveContrastRatio:8}),false);
+ assert.equal(validPaletteSettings({selectiveContrastRatio:NaN}),false);
 });

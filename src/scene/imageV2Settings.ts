@@ -1,10 +1,11 @@
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings} from '../properties/textPalette.ts';
 
-export type ImageV2Settings=Pick<PaletteSettings,'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
+export type ImageV2Settings=Pick<PaletteSettings,'selectiveContrast'|'selectiveContrastRatio'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
 export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
  return {
+  selectiveContrast:settings.selectiveContrast,selectiveContrastRatio:settings.selectiveContrastRatio,
   pixelEndpointFlood:settings.blackWhiteFlood!==false,
   pixelContourTuning:settings.pixelContourTuning,
   paleAmount:settings.paleAmount,absolutePixelSaturation:settings.absolutePixelSaturation??1,
@@ -24,7 +25,7 @@ export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
 export function validImageV2Settings(value:ImageV2Settings){
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const {glowTechnique:_glow,blackWhiteFlood:_flood,...palette}=value;
- return Object.keys(value).every(key=>['paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
+ return Object.keys(value).every(key=>['selectiveContrast','selectiveContrastRatio','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
   (value.blackWhiteFlood===undefined||typeof value.blackWhiteFlood==='boolean')&&
   (value.glowTechnique===undefined||FIELD_GLOW_TECHNIQUES.some(([id])=>id===value.glowTechnique))&&validPaletteSettings(palette);
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
-import {decodeImagePixelFillGLSL,imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
+import {decodeImagePixelFillGLSL,imagePixelContrastGLSL,SELECTIVE_CONTRAST,selectiveImagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {imagePixelContourGLSL,pixelContourUnpackGLSL} from '../properties/imagePixelContour.ts';
 import {TEXT_EMISSION_THRESHOLD} from '../properties/textGlow.ts';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
@@ -21,7 +21,7 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
  const settings={
   ink:{value:null as THREE.Texture|null},strength:{value:1},
   whiteContrast:{value:true},thresholds:{value:new THREE.Vector3()},outlineTuning:{value:new THREE.Vector2()},
-  bounds:{value:new THREE.Vector4()},
+  bounds:{value:new THREE.Vector4()},selectiveRatio:{value:0},viewportSize:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.ShaderMaterial({
   uniforms:{...uniforms,...settings,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0}},
@@ -29,9 +29,10 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
   vertexShader:'out vec2 screenUV;void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
   fragmentShader:`
    ${wallpaperSampleGLSL}${imagePixelContrastGLSL}${imagePixelContourGLSL}
-   ${decodeImagePixelFillGLSL}${pixelContourUnpackGLSL}
+   ${decodeImagePixelFillGLSL}${pixelContourUnpackGLSL}${selectiveImagePixelContrastGLSL}
    uniform sampler2D ink;
-   uniform float strength;
+   uniform float strength,selectiveRatio;
+   uniform vec2 viewportSize;
    uniform bool whiteContrast;
    uniform vec3 thresholds;
    uniform vec2 outlineTuning;
@@ -48,6 +49,19 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
     vec3 fill=imagePixelFill(encoded,strength);
     // Both borrowed endpoint ink and decoded glow retain the palette color before Pale.
     vec3 glow=endpoint?unpackImagePixelOutline(packedInk.rgb):imagePixelGlow(encoded,strength);
+    if(selectiveRatio>0.0){
+     vec2 uv=mix(bounds.xy,bounds.zw,screenUV);
+     // Existing image mip sampling approximates the prototype's local Gaussian
+     // luminance estimate without another full-screen blur or render target.
+     float localLight=contourLight(sampleStaticWallpaperDisplay(uv,vec2(${SELECTIVE_CONTRAST.referenceFootprint})/viewportSize));
+     vec3 lifted,halo;
+     selectiveImagePixelColours(glow,localLight,selectiveRatio,lifted,halo);
+     fillField=vec4(lifted,packedInk.a);
+     contourField=vec4(0.0);
+     // A black readability halo is opaque paint, not absent emission.
+     glowField=vec4(halo,packedInk.a);
+     return;
+    }
     vec3 outline=glow;
     bool outlined=endpoint;
     {

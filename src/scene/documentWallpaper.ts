@@ -9,11 +9,11 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
 import {visibleTextCenter,type ScreenTextBounds} from '../text/visibleTextCenter.ts';
 import {imagePixelContourGLSL,pixelContourPackGLSL,pixelContourValue,type PixelContourTuning} from '../properties/imagePixelContour.ts';
-import {imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
+import {imagePixelContrastGLSL,SELECTIVE_CONTRAST} from '../properties/imagePixelContrast.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createTextWork} from '../text/textWork.ts';
 
-type Frame={field:boolean;fieldKey?:string;emissionRevision?:number;outlineAspect?:number;fieldTarget?:THREE.WebGLRenderTarget;key:string;sourceKey:string;scale:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;endpointFlood:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string;glowUrl?:string};
+type Frame={selectiveRatio:number;field:boolean;fieldKey?:string;emissionRevision?:number;outlineAspect?:number;fieldTarget?:THREE.WebGLRenderTarget;key:string;sourceKey:string;scale:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink:ImagePixelInk;strength:number;debug:boolean;endpointFlood:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string;glowUrl?:string};
 type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void;gpuOnly:boolean;spatialGlow:boolean};
 const frames=new Map<string,Frame>(),fieldFrames=new Map<string,Frame>(),consumers=new Map<HTMLElement,WallpaperConsumer>();
 const listeners=new Set<()=>void>();
@@ -57,7 +57,10 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const fit=centered&&!!palette.motifFit;
  const stamp=motifs?.inkMask??motifs?.carrierInk;
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
- const debug=!!palette.debugPattern,strength=debug?1:paletteInk(palette);
+ const debug=!!palette.debugPattern;
+ // UI/world consumers use unpaled decorative ink. Restrict the experimental filter to document glyphs.
+ const selectiveRatio=field&&!worldField&&palette.selectiveContrast?(palette.selectiveContrastRatio??SELECTIVE_CONTRAST.initial):0;
+ const strength=debug||selectiveRatio>0?1:paletteInk(palette);
  const endpointFlood=!debug&&palette.pixelEndpointFlood!==false;
  const contourTuning=endpointFlood?{
   triggerRatio:pixelContourValue('triggerRatio',palette.pixelContourTuning),
@@ -70,10 +73,10 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
   ?palette.motifCrop?.swatches?.includes('n0')!==false
   :palette.motifOverrides?.n0!==false;
  const sourceKey=JSON.stringify([ink.key,scale,centered,layered,strength,debug,endpointFlood,field?null:[contourTuning,whiteContrast],motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
- const key=(worldField?'world-field|':'')+sourceKey+'|'+JSON.stringify(field?[contourTuning,whiteContrast]:null);
+ const key=(worldField?'world-field|':'')+sourceKey+'|'+JSON.stringify(field?[contourTuning,whiteContrast,selectiveRatio]:null);
  let frame=cache.get(key);
  if(frame)ink.release();
- else{frame={field,key,sourceKey,scale,centered,layered,extent,pitch,fit,ink,strength,debug,endpointFlood,contourTuning,whiteContrast,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
+ else{frame={selectiveRatio,field,key,sourceKey,scale,centered,layered,extent,pitch,fit,ink,strength,debug,endpointFlood,contourTuning,whiteContrast,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
  frame.uses++;
  const owned=frame;
  const notify=()=>{
@@ -92,8 +95,11 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
 /** Screen-space surfaces share the scene base field, without text-local motif fitting. */
 export function screenSpatialPalette(palette?:TextPalette){
  if(!palette||palette.debugPattern)return;
- return palette.centerImagePixels||palette.pixelMotifs
+ const base=palette.centerImagePixels||palette.pixelMotifs
   ?{...palette,centerImagePixels:false,pixelMotifs:undefined,scale:1}:palette;
+ if(base.selectiveContrast===undefined&&base.selectiveContrastRatio===undefined)return base;
+ const {selectiveContrast:_,selectiveContrastRatio:__,...screen}=base;
+ return screen;
 }
 /** Centered motifs and ordinary Image Pixels use the same frame cache. */
 export function acquireTextWallpaper(palette:TextPalette,worldField=false){
@@ -185,7 +191,7 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
   outline?.dispose();outline=undefined;
  };
  function render(frame:Frame,w:number,h:number,sourceImage:string|undefined,sourceRevision:number,
-  aspect:number,bounds:ScreenTextBounds,textCarrier:Uint8Array|undefined){
+  aspect:number,bounds:ScreenTextBounds,textCarrier:Uint8Array|undefined,viewportWidth=w,viewportHeight=h){
   if(!quad){
    material=new THREE.ShaderMaterial({
     // Animation and transient selection feedback never alter the applied text image.
@@ -352,13 +358,15 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
     field.ink.value=frame.target!.texture;
     field.strength.value=frame.strength;
     field.whiteContrast.value=frame.whiteContrast;
+    field.selectiveRatio.value=frame.selectiveRatio;
+    field.viewportSize.value.set(viewportWidth,viewportHeight);
     field.thresholds.value.set(pixelContourValue('triggerRatio',frame.contourTuning),pixelContourValue('hueTolerance',frame.contourTuning),pixelContourValue('minimumChroma',frame.contourTuning));
     field.outlineTuning.value.set(pixelContourValue('targetRatio',frame.contourTuning),pixelContourValue('gain',frame.contourTuning));
     if(frame.centered)field.bounds.value.set(bounds.left,1-bounds.bottom,bounds.right,1-bounds.top);
     else field.bounds.value.set(0,0,1,1);
     colorField.render(renderer,frame.fieldTarget);
     frame.fieldKey=frame.key;
-    if(rebuild)frame.emissionRevision=(frame.emissionRevision??0)+1;
+    if(rebuild||frame.selectiveRatio>0)frame.emissionRevision=(frame.emissionRevision??0)+1;
   }
   frame.bounds=bounds;
   return rebuild||rebuildField;
@@ -458,7 +466,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
     }
     const frame=leased.get(layer)!.entry.frame;
     cache.painter.render(frame,w,h,image,revision,frame.fit?aspect:0,bounds,
-     frame.copies?.carrier?visibleTextCenter.carrierMask:undefined);
+     frame.copies?.carrier?visibleTextCenter.carrierMask:undefined,width,height);
     const previousField=seen.get(layer);
     rebuilt=rebuilt||previousField?.frame!==frame||previousField.revision!==frame.emissionRevision;
     seen.set(layer,{frame,revision:frame.emissionRevision});
@@ -569,7 +577,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
     const w=preview&&frame.target?frame.target.width:Math.max(1,Math.floor(width*scale));
     const h=preview&&frame.target?frame.target.height:Math.max(1,Math.floor(height*scale));
     const start=performance.now();
-    const rebuild=painter.render(frame,w,h,sourceImage,sourceRevision,aspect,bounds,textCarrier);
+    const rebuild=painter.render(frame,w,h,sourceImage,sourceRevision,aspect,bounds,textCarrier,width,height);
     const hosts=[...consumers].filter(([, {ink,gpuOnly}])=>!gpuOnly&&(ink.key===frame.key||ink.baseKey===frame.key));
     const fill=hosts.length>0&&(rebuild||!frame.url);
     const glow=frame.field&&hosts.some(([,consumer])=>consumer.spatialGlow)&&(rebuild||!frame.glowUrl);

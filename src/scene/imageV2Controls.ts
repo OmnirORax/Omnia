@@ -12,6 +12,7 @@ import {authoredTextPaint,readPaint,writePaint} from '../core/appearance.ts';
 import type {Origin,World} from '../core/model.ts';
 import {color,glowColor,glowSpread,type Paint} from '../properties/visual.ts';
 import {palettePaleAmount,PALETTE_SCALE,type PaletteSettings} from '../properties/textPalette.ts';
+import {SELECTIVE_CONTRAST} from '../properties/imagePixelContrast.ts';
 import {PIXEL_CONTOUR_TUNING,pixelContourValue} from '../properties/imagePixelContour.ts';
 import {FIELD_GLOW_TECHNIQUES,TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
@@ -96,9 +97,17 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     previewPalette=host.previewTheme?.(origin,delta&&imageV2Palette({...current(),...delta}))?.palette;
     renderStrip();
   }
-  slider('Pale %',0,99,()=>Math.round(palettePaleAmount(current())*100),n=>update({paleAmount:n/100}),{
+  checkbox('Selective text contrast',()=>!!current().selectiveContrast,on=>update({selectiveContrast:on}),()=>!autoEnabled());
+  const contrastTarget=slider('Contrast target',SELECTIVE_CONTRAST.min,SELECTIVE_CONTRAST.max,
+    ()=>current().selectiveContrastRatio??SELECTIVE_CONTRAST.initial,n=>update({selectiveContrastRatio:n}),{
+      step:SELECTIVE_CONTRAST.step,format:n=>`${n.toFixed(1)}:1`,
+      preview:n=>preview(n===undefined?undefined:{selectiveContrastRatio:n}),bitmap:true,
+    });
+  syncs.push(()=>{contrastTarget.querySelector('input')!.disabled=!autoEnabled()||!current().selectiveContrast;});
+  const pale=slider('Pale %',0,99,()=>Math.round(palettePaleAmount(current())*100),n=>update({paleAmount:n/100}),{
     preview:n=>preview(n===undefined?undefined:{paleAmount:n/100}),bitmap:true,
   });
+  syncs.push(()=>{pale.querySelector('input')!.disabled=!!current().selectiveContrast;});
   slider('Saturation %',0,100,()=>Math.round((current().absolutePixelSaturation??1)*100),n=>update({absolutePixelSaturation:n/100}),{
     preview:n=>preview(n===undefined?undefined:{absolutePixelSaturation:n/100}),bitmap:true,
   });
@@ -120,7 +129,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
         }:undefined);
       },
     });
-  syncs.push(()=>{contourSize.querySelector('input')!.disabled=!autoEnabled();});
+  syncs.push(()=>{contourSize.querySelector('input')!.disabled=!autoEnabled()||!!current().selectiveContrast;});
   const showPattern=document.createElement('button');
   showPattern.type='button';showPattern.textContent='Show pattern';body.append(showPattern);
   showPattern.onclick=()=>attempt(()=>update({debugPattern:!current().debugPattern}));
