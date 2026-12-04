@@ -92,9 +92,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    float outlineCoverage=0.0;
    if(hasContour){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
-    // Keep a faint impression of the original stroke beneath the contour.
-    // Using the same coverage ramp throughout the glyph avoids local spikes.
-    outlineCoverage=mix(imagePixelInnerEdge(cover,interior),cover,.3);
+    outlineCoverage=imagePixelInnerEdge(cover,interior);
    }
    vec3 haloCover=hasGlow?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
    float haloAlpha=spatialHaloAlpha(haloCover);

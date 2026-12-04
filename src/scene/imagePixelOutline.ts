@@ -69,11 +69,10 @@ export function createImagePixelOutline(){
      vec3 outline=vec3(0.0);
      if(outlined){
       ivec2 seed=decodeSeed(texelFetch(previousSeeds,point,0));
-      outline=seed.x<0?vec3(white?0.0:1.0):mix(vec3(1.0),texelFetch(ink,seed,0).rgb,strength);
-
+      outline=seed.x<0?vec3(white?0.0:1.0):texelFetch(ink,seed,0).rgb;
      }
      vec3 encoded=encodeVisibleImagePixelFill(mix(vec3(1.0),colour.rgb,strength),strength);
-     colour=vec4(packImagePixelContour(encoded,encodeVisibleImagePixelFill(outline,strength),outlined,white),1.0);
+     colour=vec4(packImagePixelContour(encoded,outline,outlined,white),1.0);
     }
     gl_FragColor=colour;
    }`,

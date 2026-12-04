@@ -8,7 +8,7 @@ import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {encodeMotifInk} from '../src/scene/motifMapper.ts';
 
-test('GPU color field contours keep a faint stroke interior within the original glyph',()=>{
+test('GPU color field contours keep glyph interiors transparent',()=>{
  const mask=new T.CanvasTexture({width:8,height:8});
  let target=null,shader;
  const contour=createDocumentContour({
@@ -20,7 +20,7 @@ test('GPU color field contours keep a faint stroke interior within the original 
   contour.bake(mask,1);
   const neighbor=shader.match(/float neighbor=([^;]+);/)[1];
   const erode=shader.match(/coverage=(min\([^;]+);/)[1];
-  const outline=composite.material.fragmentShader.match(/outlineCoverage=(mix\([^;]+);/)[1];
+  const outline=composite.material.fragmentShader.match(/outlineCoverage=(imagePixelInnerEdge\([^;]+);/)[1];
   const edge=composite.material.fragmentShader.match(/return (max\(0.0,coverage-core\));/)[1];
   const coverage=new Function('cover','a','b','horizontal','amount','min','max','mix',`
    const imagePixelInnerEdge=(coverage,core)=>${edge};
@@ -30,7 +30,7 @@ test('GPU color field contours keep a faint stroke interior within the original 
   const alpha=(center,left,right,amount=1)=>coverage(center,{a:left},{a:right},true,amount,Math.min,Math.max,(a,b,t)=>a+(b-a)*t);
   assert.equal(alpha(0,0,1),0,'gaps and letter openings stay transparent');
   assert.equal(alpha(.25,0,1),.25,'the original antialiasing is preserved');
-  assert.equal(alpha(1,1,1),.3,'partial interior ink is consistent across the stroke');
+  assert.equal(alpha(1,1,1),0,'the wallpaper shows through the center of the stroke');
   assert.ok(alpha(1,1,0,.8)<alpha(1,1,0,1),'contour width still controls edge coverage');
  }finally{composite.material.dispose();contour.dispose();mask.dispose();}
 });
