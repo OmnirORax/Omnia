@@ -1,0 +1,44 @@
+/** Independent V3 illumination settings. */
+export type UiEmissionSettings={
+ enabled:boolean; backgroundMode:'global'|'highlights'; backgroundBrightness:number; backgroundOffset:number;
+ fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
+};
+export const DEFAULT_UI_EMISSION:Readonly<UiEmissionSettings>=Object.freeze({
+ enabled:false,backgroundMode:'global',backgroundBrightness:.8,backgroundOffset:0,
+ fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1,
+});
+export const activeUiEmission=(p?:{uiEmission?:UiEmissionSettings})=>p?.uiEmission?.enabled?p.uiEmission:undefined;
+export function validUiEmission(value:unknown):value is UiEmissionSettings{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const p=value as UiEmissionSettings;
+ const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
+ return Object.keys(value).length===Object.keys(DEFAULT_UI_EMISSION).length&&Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION)&&
+  typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights')&&
+  inRange(p.backgroundBrightness,0,1)&&inRange(p.backgroundOffset,0,1)&&inRange(p.fillGain,0,2)&&inRange(p.fillOffset,0,1)&&
+  inRange(p.emissionFloor,0,1)&&inRange(p.brightnessInheritance,0,1)&&inRange(p.paleAmount,0,.99)&&inRange(p.saturation,0,2);
+}
+/** No fixed knee: a monotone shoulder maps full intensity to the reserved ceiling. */
+export function uiBackgroundPeak(peak:number,brightness:number,offset:number,highlights:boolean){
+ const b=highlights?(brightness===0?0:peak*brightness/(brightness+(1-brightness)*peak)):peak*brightness;
+ return brightness*offset+(1-offset)*b;
+}
+export function uiEmissionPower(peak:number,floor:number,inheritance:number){
+ return (1-inheritance)+inheritance*(floor+(1-floor)*peak);
+}
+export const uiEmissionMathGLSL=`
+ float uiPeak(vec3 rgb){return max(rgb.r,max(rgb.g,rgb.b));}
+ vec3 uiSetPeak(vec3 rgb,float target){
+  float peak=uiPeak(rgb);
+  return peak>0.0?rgb*(target/peak):vec3(target);
+ }
+ vec3 uiBackground(vec3 rgb,vec3 tuning){
+  float peak=uiPeak(rgb),brightness=tuning.x,offset=tuning.y;
+  float mapped=tuning.z>.5?(brightness>0.0?peak*brightness/(brightness+(1.0-brightness)*peak):0.0):peak*brightness;
+  return uiSetPeak(rgb,brightness*offset+(1.0-offset)*mapped);
+ }
+ vec3 uiEmissionSource(vec3 rgb,vec2 tuning){
+  float peak=uiPeak(rgb);
+  float power=mix(1.0,mix(tuning.x,1.0,peak),tuning.y);
+  return uiSetPeak(rgb,power);
+ }
+`;

@@ -1,3 +1,4 @@
+import {activeUiEmission} from '../properties/uiEmission.ts';
 import {paintForm} from '../ui/visualControls.ts';
 import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
@@ -37,7 +38,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
   const current=()=>rule()?.imageV2??{};
   const paint=()=>readPaint(host.read(),textTarget,origin);
   const update=(delta:ImageV2Settings={},enabled?:boolean)=>
-    host.change(world=>configureImageV2(world,origin,delta,enabled));
+    host.change(world=>configureImageV2(world,origin,enabled===true&&activeUiEmission(current())?{...delta,uiEmission:{...current().uiEmission!,enabled:false}}:delta,enabled));
   const syncs:(()=>void)[]=[];
   const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
   function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void,disabled?:()=>boolean){
@@ -45,7 +46,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     input.type='checkbox';row.append(label,input);body.append(row);
     input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();input.disabled=disabled?.()??false;});
   }
-  const autoEnabled=()=>!!rule()?.enabled&&!!rule()?.imageV2;
+  const autoEnabled=()=>!!rule()?.enabled&&!!rule()?.imageV2&&!activeUiEmission(current());
   checkbox('Auto image colors',autoEnabled,on=>update({},on));
   const channels=[['text','text'],['textGlow','glow'],...(!origin?[['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const:[])] as const;
   for(const [channel,label] of channels)

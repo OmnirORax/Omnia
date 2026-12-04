@@ -1,3 +1,4 @@
+import {uiEmissionMathGLSL,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {createDocumentWallpaper} from './documentWallpaper.ts';
 import {configureSceneCorrection} from './normalizationShader.ts';
 import {createWallpaperSampling,wallpaperSampleGLSL} from './wallpaperSample.ts';
@@ -14,13 +15,15 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
   const documentWallpaper=createDocumentWallpaper(renderer,uniforms,requestPaint);
   const material = new THREE.ShaderMaterial({
     depthTest:false,depthWrite:false,toneMapped:false,
-    uniforms:{...uniforms,worldLayer:{value:null},compositeWorld:{value:0},sceneGlowPass:{value:0}},
+    uniforms:{...uniforms,uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},uiBackgroundEnabled:{value:false},worldLayer:{value:null},compositeWorld:{value:0},sceneGlowPass:{value:0}},
     vertexShader: 'varying vec2 imageUV; void main() { imageUV = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }',
-    fragmentShader: `${wallpaperSampleGLSL}
+    fragmentShader: `${wallpaperSampleGLSL}${uiEmissionMathGLSL}
+      uniform vec3 uiBackgroundTuning; uniform bool uiBackgroundEnabled;
       uniform float sceneGlowPass; uniform sampler2D worldLayer; uniform float compositeWorld; varying vec2 imageUV;
       void main() {
         if(sceneGlowPass!=0.0){gl_FragColor=vec4(0.0,0.0,0.0,1.0);return;}
         vec3 outputColor=sampleWallpaper(imageUV);
+        if(uiBackgroundEnabled)outputColor=uiBackground(outputColor,uiBackgroundTuning);
         if(compositeWorld>.5){
           vec4 world=texture2D(worldLayer,imageUV);
           // Graph RGB is premultiplied over transparent black; bloom is additive.
@@ -67,6 +70,12 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
       material.uniforms.worldLayer.value=world;material.uniforms.compositeWorld.value=1;
       try{renderer.setRenderTarget(null);compositeQuad.render(renderer);}
       finally{material.uniforms.worldLayer.value=null;material.uniforms.compositeWorld.value=0;}
+    },
+    configureUiEmission(value?:UiEmissionSettings){
+      const tuning=material.uniforms.uiBackgroundTuning.value;
+      const x=value?.backgroundBrightness??1,y=value?.backgroundOffset??0,z=Number(value?.backgroundMode==='highlights');
+      if(material.uniforms.uiBackgroundEnabled.value===!!value&&tuning.x===x&&tuning.y===y&&tuning.z===z)return;
+      material.uniforms.uiBackgroundEnabled.value=!!value;tuning.set(x,y,z);requestPaint();
     },
     configure(value:SceneVfx){
       const previous=settings;
