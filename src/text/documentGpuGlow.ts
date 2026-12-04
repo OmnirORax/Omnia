@@ -399,7 +399,8 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.motifGlow.value=motifGlow;
     composite.layered.value=!!motif;
     if(paintChanged){
-     composite.hasContour.value=!paint.fieldPalette&&!palette.selectiveContrast;
+     composite.glowAboveFill.value=!!palette.glowAboveFill;
+      composite.hasContour.value=!paint.fieldPalette&&!palette.selectiveContrast;
      composite.shadowOpacity.value=palette.selectiveContrast&&!paint.fieldPalette?(palette.selectiveShadow??1):0;
      const layers=textGlowLayers(paint.glow??0,spread);
      composite.hasGlow.value=layers.length>0;

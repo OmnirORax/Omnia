@@ -206,6 +206,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      ink.setStyle(paint.glowColor??paint.color??'#eeeee8',THREE.LinearSRGBColorSpace);
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
+    composite.glowAboveFill.value=!!palette?.glowAboveFill;
     composite.hasContour.value=autoText;
     const layers=textGlowLayers(glow,spread);
     composite.hasGlow.value=!!layers.length;glowApplied||=composite.hasGlow.value;

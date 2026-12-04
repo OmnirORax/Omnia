@@ -77,7 +77,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},motifBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
-  documentBoldStroke:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
+  documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
@@ -89,7 +89,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec3 fixedColor,glowOpacity,manualFillColor;
   uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
   uniform float shadowOpacity,shadowLod;
-  uniform bool hasWallpaper;
+  uniform bool hasWallpaper,glowAboveFill;
   #define texture2D texture
   ${wallpaperSampleGLSL}
   in vec2 vUv;
@@ -147,11 +147,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float gap=smoothstep(.1,.25,max(acrossX,acrossY));
     fillCoverage=mix(fillCoverage,min(fillCoverage,max(nativeCover,.45)),gap);
    }
+   vec4 glowLayer=vec4(0.0);
+   vec3 screenEmission=vec3(0.0);
    if(haloAlpha>0.0){
     vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
     // Keep the halo from obscuring small gaps around hollow glyphs.
     if(contoured)haloAlpha=min(haloAlpha,.25);
-    float glowCoverage=haloAlpha*imagePixelFieldHalo(outline,cover);
+    float glowCoverage=haloAlpha*(glowAboveFill?1.0:imagePixelFieldHalo(outline,cover));
     if(!fixedGlow&&hasWallpaper){
      // The transparent presentation cannot add light directly to its DOM backdrop.
      // For the static wallpaper, screen(B,E) over B with this alpha is exactly
@@ -159,8 +161,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      vec3 background=clamp(sampleStaticWallpaperDisplay(backdrop,1.0/backdropSize),0.0,1.0);
      vec3 emission=min(ink.rgb,vec3(ink.a));
      vec3 lit=emission+background*(ink.a-emission);
-     outColor=vec4(lit,ink.a)*glowCoverage;
-    }else outColor=ink*glowCoverage;
+     glowLayer=vec4(lit,ink.a)*glowCoverage;
+     screenEmission=emission*glowCoverage;
+    }else glowLayer=ink*glowCoverage;
+    if(!glowAboveFill)outColor=glowLayer;
    }
    if(shadowCoverage>0.0){
     // Separate, narrow readability shadow; no coupling to luminous glow strength or spread.
@@ -169,6 +173,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    }
    outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,fillCoverage),outColor);
    if(outlineCoverage>0.0&&contoured)outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);
+   if(glowAboveFill&&haloAlpha>0.0){
+    if(!fixedGlow&&hasWallpaper){
+     // Screen the covered foreground, and keep the original wallpaper emission
+     // on its uncovered fraction. Both terms are premultiplied; no new pass.
+     outColor=vec4(outColor.rgb+screenEmission*(outColor.a-outColor.rgb),outColor.a)+glowLayer*(1.0-outColor.a);
+    }else outColor=over(glowLayer,outColor);
+   }
   }
  `});
  return {material,uniforms,bindWallpaper(source:WallpaperSampleUniforms){

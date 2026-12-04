@@ -83,6 +83,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     ()=>paint().glowSpread??TEXT_GLOW_SPREAD.initial,n=>writeText({glowSpread:n}),{
       step:TEXT_GLOW_SPREAD.step,preview:n=>host.previewText?.(origin,n===undefined?undefined:{glowSpread:n}),
     });
+  checkbox('Glow above fill',()=>!!current().glowAboveFill,on=>update({glowAboveFill:on}));
   let previewPalette:Paint['palette'];
   const strip=document.createElement('div');strip.className='theme-pattern-preview';body.append(strip);
   function renderStrip(){
