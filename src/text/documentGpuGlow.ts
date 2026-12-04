@@ -4,10 +4,11 @@ import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
 import type {FieldGlowTechnique} from '../properties/textGlow.ts';
 import type {EditorView} from '@codemirror/view';
 import * as THREE from 'three';
+import {SELECTIVE_CONTRAST} from '../properties/imagePixelContrast.ts';
 import {pixelContourValue} from '../properties/imagePixelContour.ts';
 import {TEXT_GLOW_SPREAD,textGlowLayers} from '../properties/textGlow.ts';
 import {createDocumentColorFields} from '../scene/documentWallpaper.ts';
-import {createMipmapTextGlow,mipmapGlowPadding,type MipmapGlowOptions} from '../scene/mipmapTextGlow.ts';
+import {createMipmapTextGlow,mipmapGlowPadding,sigmaToMipmapLod,type MipmapGlowOptions} from '../scene/mipmapTextGlow.ts';
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
@@ -222,6 +223,11 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void){
   render(options:MipmapGlowOptions,technique:FieldGlowTechnique='mipmap',contourWidth=1){
 
     const pixelRatio=options.pixelRatio??1;
+    if(composite.uniforms.shadowOpacity.value>0){
+     const {width,height}=mask.image;
+     composite.uniforms.shadowLod.value=sigmaToMipmapLod(SELECTIVE_CONTRAST.referenceFootprint*.5*pixelRatio,
+      Math.max(0,Math.floor(Math.log2(Math.min(width,height)))));
+    }
     if(composite.uniforms.hasContour.value&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
      contourMask.bake(mask,contourWidth,pixelRatio);
      bakedContourVersion=mask.version;
@@ -392,7 +398,9 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.motifGlow.value=motifGlow;
     composite.layered.value=!!motif;
     if(paintChanged){
-     composite.hasContour.value=!paint.fieldPalette;
+     composite.glowAboveFill.value=!!palette.glowAboveFill;
+      composite.hasContour.value=!paint.fieldPalette&&!palette.selectiveContrast;
+     composite.shadowOpacity.value=palette.selectiveContrast&&!paint.fieldPalette?(palette.selectiveShadow??1):0;
      const layers=textGlowLayers(paint.glow??0,spread);
      composite.hasGlow.value=layers.length>0;
      if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);

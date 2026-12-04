@@ -12,6 +12,7 @@ import {authoredTextPaint,readPaint,writePaint} from '../core/appearance.ts';
 import type {Origin,World} from '../core/model.ts';
 import {color,glowColor,glowSpread,type Paint} from '../properties/visual.ts';
 import {palettePaleAmount,PALETTE_SCALE,type PaletteSettings} from '../properties/textPalette.ts';
+import {SELECTIVE_CONTRAST} from '../properties/imagePixelContrast.ts';
 import {PIXEL_CONTOUR_TUNING,pixelContourValue} from '../properties/imagePixelContour.ts';
 import {FIELD_GLOW_TECHNIQUES,TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
@@ -82,6 +83,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     ()=>paint().glowSpread??TEXT_GLOW_SPREAD.initial,n=>writeText({glowSpread:n}),{
       step:TEXT_GLOW_SPREAD.step,preview:n=>host.previewText?.(origin,n===undefined?undefined:{glowSpread:n}),
     });
+  checkbox('Glow above fill',()=>!!current().glowAboveFill,on=>update({glowAboveFill:on}));
   let previewPalette:Paint['palette'];
   const strip=document.createElement('div');strip.className='theme-pattern-preview';body.append(strip);
   function renderStrip(){
@@ -96,10 +98,20 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     previewPalette=host.previewTheme?.(origin,delta&&imageV2Palette({...current(),...delta}))?.palette;
     renderStrip();
   }
+  checkbox('Selective text contrast',()=>!!current().selectiveContrast,on=>update({selectiveContrast:on}),()=>!autoEnabled());
+  const contrastTarget=slider('Contrast target',SELECTIVE_CONTRAST.min,SELECTIVE_CONTRAST.max,
+    ()=>current().selectiveContrastRatio??SELECTIVE_CONTRAST.initial,n=>update({selectiveContrastRatio:n}),{
+      step:SELECTIVE_CONTRAST.step,format:n=>`${n.toFixed(1)}:1`,
+      preview:n=>preview(n===undefined?undefined:{selectiveContrastRatio:n}),bitmap:true,
+    });
+  syncs.push(()=>{contrastTarget.querySelector('input')!.disabled=!autoEnabled()||!current().selectiveContrast;});
+  const shadow=slider('Contrast shadow %',0,100,()=>Math.round((current().selectiveShadow??1)*100),
+    n=>update({selectiveShadow:n/100}),{preview:n=>preview(n===undefined?undefined:{selectiveShadow:n/100})});
+  syncs.push(()=>{shadow.querySelector('input')!.disabled=!autoEnabled()||!current().selectiveContrast;});
   slider('Pale %',0,99,()=>Math.round(palettePaleAmount(current())*100),n=>update({paleAmount:n/100}),{
     preview:n=>preview(n===undefined?undefined:{paleAmount:n/100}),bitmap:true,
   });
-  slider('Saturation %',0,100,()=>Math.round((current().absolutePixelSaturation??1)*100),n=>update({absolutePixelSaturation:n/100}),{
+  slider('Saturation %',0,200,()=>Math.round((current().absolutePixelSaturation??1)*100),n=>update({absolutePixelSaturation:n/100}),{
     preview:n=>preview(n===undefined?undefined:{absolutePixelSaturation:n/100}),bitmap:true,
   });
   const scaleRow=document.createElement('label'),scale=document.createElement('input');
@@ -108,6 +120,11 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
     read:()=>current().scale??1,preview:n=>preview(n===undefined?undefined:{scale:n}),commit:n=>update({scale:n}),
     feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
   syncs.push(()=>{scale.value=String(current().scale??1);});
+  checkbox('Contrast correction',()=>current().diagnosticContrast!==false,on=>update({diagnosticContrast:on}));
+  checkbox('Contour assignment',()=>current().diagnosticContour!==false,on=>update({diagnosticContour:on}));
+  checkbox('Palette classification',()=>current().diagnosticClassification===true,on=>update({diagnosticClassification:on}));
+  checkbox('Linear decoded fill',()=>!!current().diagnosticLinear,on=>update({diagnosticLinear:on}));
+  checkbox('Native viewport resolution',()=>!!current().diagnosticNative,on=>update({diagnosticNative:on}));
   checkbox('Black / white flood',()=>current().blackWhiteFlood!==false,on=>update({blackWhiteFlood:on}));
   const {min,max,step}=PIXEL_CONTOUR_TUNING.width;
   const contourSize=slider('Contour size',min,max,()=>pixelContourValue('width',current().pixelContourTuning),
@@ -120,7 +137,7 @@ export function imageV2Controls(host:ImageV2Host,body:HTMLElement,target:Origin|
         }:undefined);
       },
     });
-  syncs.push(()=>{contourSize.querySelector('input')!.disabled=!autoEnabled();});
+  syncs.push(()=>{contourSize.querySelector('input')!.disabled=!autoEnabled()||!!current().selectiveContrast;});
   const showPattern=document.createElement('button');
   showPattern.type='button';showPattern.textContent='Show pattern';body.append(showPattern);
   showPattern.onclick=()=>attempt(()=>update({debugPattern:!current().debugPattern}));

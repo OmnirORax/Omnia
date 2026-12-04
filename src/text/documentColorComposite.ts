@@ -73,7 +73,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},motifBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
-  documentBoldStroke:{value:false},
+  documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
@@ -84,6 +84,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,glowOpacity,manualFillColor;
   uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
+  uniform float shadowOpacity,shadowLod;
+  uniform bool glowAboveFill;
   in vec2 vUv;
   out vec4 outColor;
   ${imagePixelFieldContourGLSL}
@@ -113,7 +115,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    }
    vec3 haloCover=hasGlow?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
    float haloAlpha=spatialHaloAlpha(haloCover);
-   if(max(max(cover,fillCoverage),haloAlpha)<=0.0)return;
+   float shadowCoverage=shadowOpacity>0.0?textureLod(mask,geometry,shadowLod).r*shadowOpacity:0.0;
+   if(max(max(max(cover,fillCoverage),haloAlpha),shadowCoverage)<=0.0)return;
 
    vec2 screen=panel+surface.xy;
    vec2 backdrop=spatialFieldUV(screen,backdropSize);
@@ -138,14 +141,25 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float gap=smoothstep(.1,.25,max(acrossX,acrossY));
     fillCoverage=mix(fillCoverage,min(fillCoverage,max(nativeCover,.45)),gap);
    }
+   vec4 glowLayer=vec4(0.0);
    if(haloAlpha>0.0){
     vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
     // Keep the halo from obscuring small gaps around hollow glyphs.
     if(contoured)haloAlpha=min(haloAlpha,.25);
-    outColor=ink*haloAlpha*imagePixelFieldHalo(outline,cover);
+    float glowCoverage=haloAlpha*(glowAboveFill?1.0:imagePixelFieldHalo(outline,cover));
+    // The halo is a colored layer, not physical light. Premultiplied over
+    // can decrease or increase any channel of the actual DOM backdrop.
+    glowLayer=ink*glowCoverage;
+    if(!glowAboveFill)outColor=glowLayer;
+   }
+   if(shadowCoverage>0.0){
+    // Separate, narrow readability shadow; no coupling to luminous glow strength or spread.
+    vec4 shadow=useMotif?texture(motifContour,motif):texture(baseContour,backdrop);
+    outColor=over(vec4(shadow.rgb,1.0)*(shadowCoverage*shadow.a),outColor);
    }
    outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,fillCoverage),outColor);
    if(outlineCoverage>0.0&&contoured)outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);
+   if(glowAboveFill&&haloAlpha>0.0)outColor=over(glowLayer,outColor);
   }
  `});
  return {material,uniforms};

@@ -66,6 +66,14 @@ export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
 export const imagePixelInkGLSL=`
  uniform sampler2D imagePixelInk;
  uniform float imagePixelAbsoluteSaturation;
+ // Relative saturation: 0% is neutral, 100% original, 200% full saturation.
+ vec3 inheritImagePixel(vec3 rgb){
+  float hi=max(rgb.r,max(rgb.g,rgb.b)),lo=min(rgb.r,min(rgb.g,rgb.b));
+  float amount=imagePixelAbsoluteSaturation;
+  if(amount<=1.0)return mix(vec3(hi),rgb,amount);
+  if(hi==lo)return rgb;
+  return mix(rgb,(rgb-vec3(lo))*(hi/(hi-lo)),amount-1.0);
+ }
  int imagePixelSlot(vec3 rgb){
   float high=max(rgb.r,max(rgb.g,rgb.b)),low=min(rgb.r,min(rgb.g,rgb.b));
   float delta=high-low;
@@ -86,7 +94,7 @@ export const imagePixelInkGLSL=`
   vec3 hue=source.a>.75?(ink.rgb-vec3(inkLow))/max(inkHigh-inkLow,.00001):source.a>.25?(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001):(rgb-vec3(low))/max(delta,.00001);
   // The neutral replacement flag uses both the mapped hue and its saturation.
   bool useMappedSaturation=source.a>.75&&source.a<1.0;
-  float saturation=inkHigh>inkLow&&(chromatic||useMappedSaturation)?imagePixelAbsoluteSaturation:0.0;
+  float saturation=inkHigh>inkLow&&(chromatic||useMappedSaturation)?min(1.0,imagePixelAbsoluteSaturation):0.0;
   if(delta<=.00001&&source.a<=.25)hue=(source.rgb-vec3(sourceLow))/max(sourceDelta,.00001);
   // Change the value first, then apply hue and saturation at that value.
   float value=inkHigh;

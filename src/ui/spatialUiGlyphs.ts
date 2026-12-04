@@ -235,6 +235,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     composite.hasContour.value=autoText;
     const layers=textGlowLayers(glow,spread);
     composite.hasGlow.value=!!layers.length;
+    composite.glowAboveFill.value=!!palette?.glowAboveFill;
     if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
     surface.render({glow,spread,pixelRatio:ratio},paint.fieldGlowTechnique,width);
     copies++;show(pane,pane.drawn);
