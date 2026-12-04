@@ -1,3 +1,4 @@
+import {activeUiEmission} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
@@ -398,9 +399,12 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.motifGlow.value=motifGlow;
     composite.layered.value=!!motif;
     if(paintChanged){
+     const emission=activeUiEmission(palette);
+     composite.uiEmission.value=!!emission;
+     composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,Number(emission?.backgroundMode==='highlights'));
      composite.glowAboveFill.value=!!palette.glowAboveFill;
-      composite.hasContour.value=!paint.fieldPalette&&!palette.selectiveContrast;
-     composite.shadowOpacity.value=palette.selectiveContrast&&!paint.fieldPalette?(palette.selectiveShadow??1):0;
+      composite.hasContour.value=!emission&&!paint.fieldPalette&&!palette.selectiveContrast;
+     composite.shadowOpacity.value=!emission&&palette.selectiveContrast&&!paint.fieldPalette?(palette.selectiveShadow??1):0;
      const layers=textGlowLayers(paint.glow??0,spread);
      composite.hasGlow.value=layers.length>0;
      if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);

@@ -1,3 +1,4 @@
+import {uiEmissionCompositeGLSL} from './uiEmissionComposite.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 import {imagePixelFieldContourGLSL} from '../scene/imagePixelColorField.ts';
 import {imagePixelInnerEdgeGLSL,PIXEL_CONTOUR_TUNING} from '../properties/imagePixelContour.ts';
@@ -74,6 +75,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
+  uiEmission:{value:false},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
@@ -85,12 +87,14 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec3 fixedColor,glowOpacity,manualFillColor;
   uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
   uniform float shadowOpacity,shadowLod;
-  uniform bool glowAboveFill;
+  uniform bool glowAboveFill,uiEmission;
+  uniform vec3 uiBackgroundTuning;
   in vec2 vUv;
   out vec4 outColor;
   ${imagePixelFieldContourGLSL}
   ${imagePixelInnerEdgeGLSL}
   ${spatialCoverageCompositeGLSL}
+  ${uiEmissionCompositeGLSL}
   void main(){
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
    vec2 glyph=(panel-maskBounds.xy)/maskBounds.zw;
@@ -129,6 +133,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
 
    if(useUnpaledFill)fill=texture(unpaledFill,backdrop);
    if(manualFill)fill=vec4(manualFillColor,1.0);
+   if(uiEmission){
+    if(fillCoverage>=1.0||haloAlpha<=0.0){outColor=vec4(fill.rgb*fillCoverage,fillCoverage);return;}
+    vec3 original=texture(baseContour,backdrop).rgb;
+    vec4 emission=fixedGlow?vec4(linearColour(fixedColor),1.0):texture(baseGlow,backdrop);
+    outColor=uiEmissionComposite(fill,fillCoverage,original,emission,haloCover,uiBackgroundTuning);
+    return;
+   }
    vec4 outline=hasContour?(useMotif?texture(motifContour,motif):texture(baseContour,backdrop)):vec4(0.0);
    bool contoured=imagePixelFieldHasContour(outline);
    if(documentBoldStroke&&!contoured&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){
