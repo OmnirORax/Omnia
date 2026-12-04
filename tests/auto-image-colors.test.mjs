@@ -149,3 +149,18 @@ test('a retired rule cannot apply an in-flight V2 analysis or restart it',async(
  store.change(world=>{world.scene.image='another';});await controller.settle();
  assert.equal(calls(),1);controller.dispose();
 });
+test('Image Pixels diagnostics survive validation and remain independent',async()=>{
+ const {store,controller}=fixture();
+ const switches={diagnosticContrast:false,diagnosticContour:false,diagnosticClassification:false,diagnosticLinear:true,diagnosticNative:true};
+ store.change(world=>configureImageV2(world,undefined,switches,true));
+ await controller.settle();
+ const palette=readPaint(store.world,'text').palette;
+ for(const [key,value] of Object.entries(switches))assert.equal(palette[key],value);
+ validateWorld(JSON.parse(JSON.stringify(store.world)));
+ store.change(world=>configureImageV2(world,undefined,{diagnosticContour:true}));
+ await controller.settle();
+ const next=readPaint(store.world,'text').palette;
+ assert.equal(next.diagnosticContour,true);
+ for(const key of ['diagnosticContrast','diagnosticClassification','diagnosticLinear','diagnosticNative'])assert.equal(next[key],switches[key]);
+ controller.dispose();
+});
