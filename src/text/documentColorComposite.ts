@@ -121,14 +121,25 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
 
    if(manualFill)fill=vec4(manualFillColor,1.0);
    vec4 outline=hasContour?(useMotif?texture(motifContour,motif):texture(baseContour,backdrop)):vec4(0.0);
+   bool contoured=imagePixelFieldHasContour(outline);
+   float fillCoverage=nativeCover+extraBold/${MAX_EMBOLDEN_STROKE_OPACITY};
+   if(!contoured&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){
+    // Keep an opening where native ink faces itself across a narrow gap.
+    vec2 step=1.0/vec2(size);
+    vec2 dx=vec2(step.x,0.0),dy=vec2(0.0,step.y);
+    float acrossX=min(textureLod(mask,geometry-dx,0.0).r,textureLod(mask,geometry+dx,0.0).r);
+    float acrossY=min(textureLod(mask,geometry-dy,0.0).r,textureLod(mask,geometry+dy,0.0).r);
+    float gap=smoothstep(.1,.25,max(acrossX,acrossY));
+    fillCoverage=mix(fillCoverage,min(fillCoverage,max(nativeCover,.45)),gap);
+   }
    if(haloAlpha>0.0){
     vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
     // Keep the halo from obscuring small gaps around hollow glyphs.
-    if(imagePixelFieldHasContour(outline))haloAlpha=min(haloAlpha,.25);
+    if(contoured)haloAlpha=min(haloAlpha,.25);
     outColor=ink*haloAlpha*imagePixelFieldHalo(outline,cover);
    }
-   outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,cover),outColor);
-   if(outlineCoverage>0.0&&imagePixelFieldHasContour(outline))outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);
+   outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,fillCoverage),outColor);
+   if(outlineCoverage>0.0&&contoured)outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);
   }
  `});
  return {material,uniforms};
