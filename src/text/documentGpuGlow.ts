@@ -85,9 +85,10 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
   style.fontVariationSettings!=='normal')return;
  const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
  const strokeOpacity=stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
+ const contourWeight=style.getPropertyValue('--document-run-bold-scale')?700:Number(style.fontWeight);
  const local=(value:number)=>Math.round(value*64)/64;
  return {element,first,text,stroke,strokeOpacity,contourStroke:parseFloat(style.fontSize)*CONTOUR_EMBOLDEN_STROKE_EM,
-  contourBoldWeight:documentContourBoldWeight(Number(style.fontWeight),strokeOpacity),
+  contourBoldWeight:documentContourBoldWeight(contourWeight,strokeOpacity),
   x:local(rect.left-left),y:local(rect.top-top),width:rect.width,height:rect.height,
   font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
   direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,

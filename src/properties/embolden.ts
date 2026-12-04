@@ -1,5 +1,10 @@
 export const CONTOUR_EMBOLDEN_STROKE_EM=.04;
 export const MAX_EMBOLDEN_STROKE_OPACITY=.4;
+export function documentBoldScale(amount=0,singleFace=false):number{
+  const base=singleFace?1.08:1;
+  return base+(1.2-base)*(Math.max(0,Math.min(10,amount))/10);
+}
+
 export function emboldenStrokeEm(amount=0):number{
   const strength=Math.max(0,Math.min(10,amount))/10;
   return Math.round(Math.pow(strength,.8)*900)/10000;
