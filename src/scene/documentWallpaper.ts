@@ -531,7 +531,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
     cache.bake(glow,frame,glowSpread,width,height,repeat,overlay);
     return glow.target.texture;
    };
-   const baseGlow=glowSpread>0?emission('base',base,true,centered?undefined:motif):null;
+   const baseGlow=glowSpread>0?emission('base',base,!base.uiEmission,centered?undefined:motif):null;
    const motifGlow=glowSpread>0&&centered&&motif?emission('motif',motif,false):baseGlow;
    if(!(centered&&motif))releaseGlow('motif');
    previousWidth=width;previousHeight=height;previousLayered=!!baseKey;

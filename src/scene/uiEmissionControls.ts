@@ -43,8 +43,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const world=host.read(),previous=rule();
   if(!delta||!previous||!active()){host.previewTheme?.(undefined);host.preview(world);return;}
   const settings={...current(),...delta};
-  host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
   host.previewTheme?.(undefined,uiEmissionPalette(settings));
+  host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
  type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'>;
  for(const [key,label,max,bitmap] of [

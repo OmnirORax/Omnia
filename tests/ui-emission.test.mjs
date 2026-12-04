@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission} from '../src/properties/uiEmission.ts';
+import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
+test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
+ for(const highlights of [false,true]){
+  near(uiBackgroundPeak(0,.8,.25,highlights),.2);
+  near(uiBackgroundPeak(1,.8,.25,highlights),.8);
+  let previous=-1;
+  for(let i=0;i<=100;i++){const p=i/100,v=uiBackgroundPeak(p,.8,0,highlights);assert.ok(v>=previous);previous=v;near(uiBackgroundPeak(p,1,0,highlights),p);}
+  near(uiBackgroundPeak(0,0,0,highlights),0);
+ }
+ assert.ok(uiBackgroundPeak(.5,.8,0,true)>uiBackgroundPeak(.5,.8,0,false));
+});
+test('emission is independent by default and proportional with a controllable floor',()=>{
+ near(uiEmissionPower(0,0,0),1);near(uiEmissionPower(.4,0,0),1);
+ near(uiEmissionPower(0,.2,1),.2);near(uiEmissionPower(.5,.2,1),.6);near(uiEmissionPower(1,.2,1),1);
+});
+test('V3 settings validate and leave V2 settings intact on switching',()=>{
+ const uiEmission={...DEFAULT_UI_EMISSION,enabled:true};
+ const settings={selectiveContrast:true,diagnosticClassification:true,paleAmount:.6,uiEmission};
+ assert.ok(validUiEmission(uiEmission));assert.ok(validImageV2Settings(settings));
+ assert.equal(validUiEmission({...uiEmission,backgroundBrightness:2}),false);
+ assert.equal(validUiEmission({...uiEmission,backgroundMode:'invalid'}),false);
+ const v3=imageV2Palette(settings);
+ assert.equal(v3.paleAmount,0);assert.equal(v3.selectiveContrast,undefined);assert.equal(v3.diagnosticClassification,undefined);assert.equal(v3.pixelEndpointFlood,false);
+ const v2=imageV2Palette({...settings,uiEmission:{...uiEmission,enabled:false}});
+ assert.equal(v2.paleAmount,.6);assert.equal(v2.selectiveContrast,true);assert.equal(v2.diagnosticClassification,true);assert.equal(v2.uiEmission,undefined);
+});

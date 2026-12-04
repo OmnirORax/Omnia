@@ -133,13 +133,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
 
    if(useUnpaledFill)fill=texture(unpaledFill,backdrop);
    if(manualFill)fill=vec4(manualFillColor,1.0);
-   if(uiEmission){
-    if(fillCoverage>=1.0||haloAlpha<=0.0){outColor=vec4(fill.rgb*fillCoverage,fillCoverage);return;}
-    vec3 original=texture(baseContour,backdrop).rgb;
-    vec4 emission=fixedGlow?vec4(linearColour(fixedColor),1.0):texture(baseGlow,backdrop);
-    outColor=uiEmissionComposite(fill,fillCoverage,original,emission,haloCover,uiBackgroundTuning);
-    return;
-   }
    vec4 outline=hasContour?(useMotif?texture(motifContour,motif):texture(baseContour,backdrop)):vec4(0.0);
    bool contoured=imagePixelFieldHasContour(outline);
    if(documentBoldStroke&&!contoured&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){
@@ -151,6 +144,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float acrossY=min(textureLod(mask,sampleUV-dy,0.0).r,textureLod(mask,sampleUV+dy,0.0).r);
     float gap=smoothstep(.1,.25,max(acrossX,acrossY));
     fillCoverage=mix(fillCoverage,min(fillCoverage,max(nativeCover,.45)),gap);
+   }
+   if(uiEmission){
+    if(fillCoverage>=1.0||haloAlpha<=0.0){outColor=vec4(fill.rgb*fillCoverage,fillCoverage);return;}
+    vec3 original=texture(baseContour,backdrop).rgb;
+    vec4 emission=fixedGlow?vec4(linearColour(fixedColor),1.0):texture(baseGlow,backdrop);
+    outColor=uiEmissionComposite(fill,fillCoverage,original,emission,haloCover,uiBackgroundTuning);
+    return;
    }
    vec4 glowLayer=vec4(0.0);
    if(haloAlpha>0.0){
