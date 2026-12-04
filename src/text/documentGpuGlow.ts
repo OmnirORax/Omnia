@@ -115,7 +115,6 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
   ctx.fontKerning=run.kerning;
   ctx.letterSpacing=run.letterSpacing;
   ctx.wordSpacing=run.wordSpacing;
-  ctx.fillStyle=`rgb(255 ${Math.round(255*run.contourBoldWeight)} 0)`;
  };
  let pending:{run:GlyphRun;baseline:number}[]=[];
  let first=0,supported=true;
@@ -130,7 +129,14 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
     ctx.strokeText(run.text,x,y);
     ctx.globalAlpha=1;
    }
+   ctx.fillStyle='#f00';
    ctx.fillText(run.text,x,y);
+   if(run.contourBoldWeight>0){
+    ctx.fillStyle='#0f0';
+    ctx.globalAlpha=run.contourBoldWeight;
+    ctx.fillText(run.text,x,y);
+    ctx.globalAlpha=1;
+   }
   }
   drawn.push(first);
  };

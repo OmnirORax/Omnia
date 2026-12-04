@@ -14,10 +14,10 @@ test('glyph masks keep the native fill and additional bold in separate channels'
  const stronger={...bold,stroke:.64,strokeOpacity:.01,contourBoldWeight:documentContourBoldWeight(700,.01),text:'stronger',x:40};
  const layout={x:0,y:0,width:100,height:20,runs:[normal,bold,stronger]};
  assert.deepEqual(rasterDocumentGlyphMask(canvas,layout,2),[0]);
- assert.deepEqual(draws.map(d=>d.text),['plain','bold','stronger','stronger']);
- assert.deepEqual(draws.map(d=>d.alpha),[1,1,.01,1]);
- assert.deepEqual(draws.map(d=>d.color),['rgb(255 0 0)','rgb(255 100 0)','#00f','rgb(255 103 0)']);
- assert.equal(draws[1].font,bold.font);assert.equal(draws[2].stroke,.64);
+ assert.deepEqual(draws.map(d=>d.text),['plain','bold','bold','stronger','stronger','stronger']);
+ assert.deepEqual(draws.map(d=>d.alpha),[1,1,bold.contourBoldWeight,.01,1,stronger.contourBoldWeight]);
+ assert.deepEqual(draws.map(d=>d.color),['#f00','#f00','#0f0','#00f','#f00','#0f0']);
+ assert.equal(draws[1].font,bold.font);assert.equal(draws[3].stroke,.64);
  assert.equal(canvas.width,200);assert.equal(canvas.height,40);
 
 });

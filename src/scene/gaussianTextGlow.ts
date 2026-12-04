@@ -36,7 +36,7 @@ export function createGaussianTextGlow(renderer:THREE.WebGLRenderer){
      return vec4(ink.rgb*ink.a,ink.a);
     }
     vec4 sampleValue=textureLod(source,uv,sourceLod);
-    return !colorField&&horizontal?vec4(sampleValue.aaa,1.0):sampleValue;
+    return !colorField&&horizontal?vec4(sampleValue.rrr,1.0):sampleValue;
    }
    void main(){
     vec4 value=readSource(vUv)*weights[0];
@@ -74,6 +74,7 @@ export function createGaussianTextGlow(renderer:THREE.WebGLRenderer){
   }finally{renderer.setRenderTarget(previous);}
  }
  return {
+  /** Blur the native glyph coverage stored in the document mask's red channel. */
   bake(mask:THREE.CanvasTexture,target:THREE.WebGLRenderTarget,spread:number,pixelRatio:number,scale=1){
    const width=Math.ceil(mask.image.width*scale),height=Math.ceil(mask.image.height*scale);
    const sigma=textGlowLayers(1,spread).map(layer=>layer.blur*.5*pixelRatio*scale);
