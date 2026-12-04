@@ -1,3 +1,4 @@
+import {bindWorldSpatialViewport} from './spatialMaterialPaint.ts';
 import {WORLD_TEXT_LAYER,withoutWorldText,renderWorldText,bindWorldText,observeWorldTextCenter} from './textPass.ts';
 import {visibleTextCenter} from '../text/visibleTextCenter.ts';
 import type {WallpaperComposite} from '../scene/wallpaper.ts';
@@ -56,7 +57,8 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             composer.setPixelRatio(graphRatio());composer.setSize(width, height);
             pipelineWallpaper=nativeWallpaper;pipelineGlow=glow;
           }
-          const depth=composer.readBuffer.depthTexture;
+          const {width:graphWidth,height:graphHeight,depthTexture:depth}=composer.readBuffer;
+          bindWorldSpatialViewport(graphWidth,graphHeight);
           if(nativeWallpaper&&wallpaper){
             const background=scene.background,clear=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
             try{
@@ -74,6 +76,8 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
         }
       }
       if(visibleTextCenter.enabled)bindWorldText(renderer);
+      const outputSize=renderer.getDrawingBufferSize(new THREE.Vector2());
+      bindWorldSpatialViewport(outputSize.x,outputSize.y);
       renderer.render(scene, camera);
     },
  dispose(){textCenter.dispose();disposeBloom();}

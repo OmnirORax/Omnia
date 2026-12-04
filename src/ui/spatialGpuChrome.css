@@ -1,0 +1,71 @@
+@property --omnium-spatial-background {
+ syntax: "*";
+ inherits: false;
+ initial-value: none;
+}
+@property --omnium-spatial-background-brightness {
+ syntax: "<number>";
+ inherits: false;
+ initial-value: 1;
+}
+@property --omnium-spatial-border-brightness {
+ syntax: "<number>";
+ inherits: false;
+ initial-value: 1;
+}
+@property --omnium-spatial-hide-background {
+ syntax: "*";
+ inherits: false;
+}
+@property --omnium-spatial-hide-border {
+ syntax: "*";
+ inherits: false;
+}
+:root [data-spatial-gpu-background]:not([data-spatial-native-read]) {
+ --omnium-spatial-hide-background:transparent;
+ background-color:transparent !important;
+}
+:root [data-spatial-gpu-border]:not([data-spatial-native-read]) {
+ --omnium-spatial-hide-border:transparent;
+ border-color:transparent !important;
+}
+
+:root[data-visual-text] [data-spatial-glow-replaced]:not([data-spatial-native-read]) {
+ box-shadow:var(--omnium-custom-shadow,0 0 0 transparent) !important;
+}
+
+/* Fixed descendants escape the panel scroll clip while staying in its stacking context. */
+.spatial-gpu-window-paint {
+ position:fixed;
+ z-index:-1;
+ pointer-events:none;
+}
+
+:root [data-spatial-native-ink]:not([data-spatial-native-read]) {
+ background-image:var(--omnium-native-spatial-field,none);
+ background-position:var(--omnium-native-spatial-x,0px) var(--omnium-native-spatial-y,0px);
+ background-origin:border-box;
+ background-size:100vw 100vh;
+ background-attachment:scroll;
+ background-repeat:repeat;
+}
+:root [data-spatial-gpu-glyph]:not([data-spatial-native-read]) {
+ -webkit-text-fill-color:transparent !important;
+ -webkit-text-stroke-color:transparent !important;
+ text-shadow:none !important;
+}
+/* Control contents remain visible when their parent owns the surrounding caption. */
+:where([data-spatial-gpu-glyph]:not([data-spatial-native-read]) > :is(input,textarea,select)) {
+ -webkit-text-fill-color:currentColor;
+ -webkit-text-stroke-color:currentColor;
+ text-shadow:var(--visual-text-textShadow,none);
+}
+.spatial-ui-glyph-paint {
+ position:absolute;
+ pointer-events:none;
+}
+@property --omnium-native-spatial-manual {
+ syntax:"*";
+ inherits:false;
+ initial-value:no;
+}

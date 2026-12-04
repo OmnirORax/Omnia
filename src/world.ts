@@ -1,3 +1,5 @@
+import {createWorldSpatialPaint} from './world/spatialMaterialPaint.ts';
+import {ruleAuto} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
 import {createHierarchyIsolation} from './core/hierarchy.ts';
@@ -267,7 +269,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     for (const [id, visual] of visuals) if (visual.group.visible && !drive.owns(id)) { picks.push(visual.contour.hit.visible?visual.contour.hit:visual.slot); }
     for (const child of edges.children) if (child.userData.edge) picks.push(child);
   }
-  function hoverPresentation(){const edgeKey=selectedEdges[0]?JSON.stringify(selectedEdges[0]):undefined;for(const connector of connectors){const active=edgeKey===connector.key;if(connector.line.userData.highlighted!==active){connector.line.userData.highlighted=active;connector.line.material.opacity=active?1:connector.line.userData.baseOpacity;connector.line.material.color.set(active?'#ffb000':connector.line.userData.baseColor);}}request();}
+  function hoverPresentation(){const edgeKey=selectedEdges[0]?JSON.stringify(selectedEdges[0]):undefined;for(const connector of connectors){const active=edgeKey===connector.key;if(connector.line.userData.highlighted!==active){connector.line.userData.highlighted=active;connector.line.material.opacity=active?1:connector.line.userData.baseOpacity;connector.line.material.color.set(active?'#ffb000':connector.line.userData.baseColor);for(const mesh of [connector.line,connector.arrow])spatialPaint.apply(mesh.material,!active&&connector.line.userData.spatialAutomatic,connector.line.userData.spatialBrightness);}}request();}
   let movementVisible=false;
   function refreshNodeVisibility(){movementVisible=drive.active||relocating.size>0;axisView.setVisible(!isolation.hidesAll||movementVisible);for(const visual of visuals.values())visual.group.visible=visibility(visual.node);}
   function presentation() {
@@ -295,20 +297,34 @@ export function createWorld(host: HTMLElement, input: Input) {
       edges.remove(child);
     }
   }
+  const spatialPaint=createWorldSpatialPaint();
+  const manualSurface=(node:Structure)=>!!(node.colorOverride||node.variantOf&&node.overrides?.includes('color')||node.color!==defaults.color);
+  const automaticSurface=(candidate:World,node:Structure)=>
+    ruleAuto(candidate.appearance?.imageColors?.default,'nodes')&&!manualSurface(node);
+  function updateSpatialField(candidate:World){
+    const rule=candidate.appearance?.imageColors?.default;
+    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined);
+  }
   function connection(source: Structure, target: Structure, text: string, edge: Edge,readPaint:ReturnType<typeof connectorPaintReader>,textPaint:ReturnType<typeof worldTextPaint>) {
     const aVisual = visuals.get(key(source.origin)), bVisual = visuals.get(key(target.origin));
     if (!aVisual?.group.visible || !bVisual?.group.visible) return;
     const active = selectedEdges.some(value => JSON.stringify(value) === JSON.stringify(edge));
     const ac=nodeCenter(aVisual),bc=nodeCenter(bVisual),direction=bc.clone().sub(ac).normalize(),a=nodeEdge(aVisual,bc),b=nodeEdge(bVisual,ac),length=b.clone().sub(a).dot(direction);if(length<1e-6)return;
     const paint=readPaint(source);
+    const sourcePaint=paint;
+    const automatic=sourcePaint.spatialAutomatic;
     const material = new T.LineBasicMaterial({ color:active?'#ffb000':paint.color,opacity:active?1:paint.opacity,transparent:true,depthWrite:false,linewidth: active ? 2 : 1 });
     const arrowSize=Math.min(scale*.2,length*.4),side = direction.clone().cross(camera.position.clone().sub(b)).normalize().multiplyScalar(arrowSize*.5), back = b.clone().addScaledVector(direction,-arrowSize);
     const line = new T.Line(new T.BufferGeometry().setFromPoints([a,back]), material);line.userData.edge=edge;line.userData.glowIntensity=paint.glow;edges.add(line);
     const arrow = new T.Mesh(new T.BufferGeometry().setFromPoints([back.clone().add(side),b,back.clone().sub(side)]),new T.MeshBasicMaterial({color:material.color,opacity:material.opacity,transparent:true,side:T.DoubleSide,depthWrite:false})); arrow.userData.edge = edge;arrow.userData.glowIntensity=paint.glow; edges.add(arrow);
+    spatialPaint.apply(material,!active&&automatic,sourcePaint.brightness);
+    spatialPaint.apply(arrow.material,!active&&automatic,sourcePaint.brightness);
+    const autoGlow=ruleAuto(world.appearance?.imageColors?.default,'textGlow');
+    spatialPaint.applyGlow(material,autoGlow);spatialPaint.applyGlow(arrow.material,autoGlow);
     if (text) { const id=JSON.stringify(edge),geometryKey=JSON.stringify([text,labelGeometryKey(world.appearance?.text,fontRevision)]);let cached=edgeCaptions.get(id);
       if(cached?.geometryKey!==geometryKey){if(cached)disposeLabel(cached.mesh);const mesh=label(text,world.appearance?.text);mesh.userData.requestRender=request;mesh.scale.multiplyScalar(.65);cached={mesh,geometryKey};edgeCaptions.set(id,cached);}
       const caption=cached.mesh;updateLabelPaint(caption,textPaint);caption.position.copy(a.clone().add(b).multiplyScalar(.5)); caption.userData.edge = edge; caption.userData.ends=[a,b]; edges.add(caption); }
-    line.userData.glowColor=arrow.userData.glowColor=paint.glowColor;arrow.userData.glowIntensity=paint.glow;line.userData.baseColor=paint.color;line.userData.baseOpacity=paint.opacity;
+    line.userData.glowColor=arrow.userData.glowColor=paint.glowColor;arrow.userData.glowIntensity=paint.glow;line.userData.baseColor=paint.color;line.userData.baseOpacity=paint.opacity;line.userData.spatialAutomatic=automatic;line.userData.spatialBrightness=sourcePaint.brightness;
     connectors.push({key:JSON.stringify(edge),source:source.origin,line,arrow});
   }
   function connections() {
@@ -320,10 +336,13 @@ export function createWorld(host: HTMLElement, input: Input) {
   function visibility(node: Structure) {
     return nodeVisible(node,{parent:origin=>visuals.get(key(origin))?.node,variants,pointOfView,reveal:movementVisible,isolation:movementVisible?undefined:isolation.visible(world),filter});
   }
-  function styleVisual(visual:Visual,actual:Structure,textPaint:Paint){
+  function styleVisual(visual:Visual,actual:Structure,textPaint:Paint,candidate:World,inheritedNode:Structure){
     visual.actual=actual;updateLabelPaint(visual.text,textPaint);
     if(actual.visual?.character)visual.object?.userData.setAppearance?.({textPaint,opacity:1});
     visual.body.material.color.set(actual.color);visual.contour.outline.material.color.set(actual.color);
+    spatialPaint.apply(visual.body.material,automaticSurface(candidate,inheritedNode),actual.brightness);
+    const autoGlow=ruleAuto(candidate.appearance?.imageColors?.default,'textGlow');
+    spatialPaint.applyGlow(visual.body.material,autoGlow);spatialPaint.applyGlow(visual.contour.outline.material,autoGlow);
     updateAtomicCarrier(visual.body.material,actual.opacity??defaults.opacity,actual.translucency??defaults.translucency,actual.glow??defaults.glow,actual.translucencyRadius??defaults.translucencyRadius);
     visual.group.userData.glowIntensity=actual.glow??defaults.glow;visual.group.userData.glowColor=actual.glowColor;
   }
@@ -333,13 +352,14 @@ export function createWorld(host: HTMLElement, input: Input) {
   }
   function previewAppearance(candidate:World=world){pendingAppearance=candidate;renderScheduler.request(true);return candidate;}
   function applyAppearance(candidate:World){
+    updateSpatialField(candidate);
     const inherit=createInheritanceReader(candidate);
     const nodes=new Map(candidate.nodes.map(node=>[key(node.origin),node]));
-    for(const [id,visual]of visuals){const node=nodes.get(id);if(!node)continue;const actual=resolveNodeAppearance(candidate,inherit(node));styleVisual(visual,actual,nodeTextPaint(candidate,actual,origin=>nodes.get(key(origin))));}
+    for(const [id,visual]of visuals){const node=nodes.get(id);if(!node)continue;const inheritedNode=inherit(node),actual=resolveNodeAppearance(candidate,inheritedNode);styleVisual(visual,actual,nodeTextPaint(candidate,actual,origin=>nodes.get(key(origin))),candidate,inheritedNode);}
     const text=worldTextPaint(candidate);
     for(const cached of edgeCaptions.values())updateLabelPaint(cached.mesh,text);
     const readPaint=connectorPaintReader(candidate);
-    for(const connector of connectors){const node=nodes.get(key(connector.source));if(!node)continue;const paint=readPaint(node);for(const mesh of [connector.line,connector.arrow]){mesh.userData.glowColor=paint.glowColor;mesh.userData.glowIntensity=paint.glow;mesh.material.color.set(connector.line.userData.highlighted?'#ffb000':paint.color);} }
+    for(const connector of connectors){const node=nodes.get(key(connector.source));if(!node)continue;const paint=readPaint(node);for(const mesh of [connector.line,connector.arrow]){mesh.userData.glowColor=paint.glowColor;mesh.userData.glowIntensity=paint.glow;spatialPaint.applyGlow(mesh.material,ruleAuto(candidate.appearance?.imageColors?.default,'textGlow'));mesh.material.color.set(connector.line.userData.highlighted?'#ffb000':paint.color);connector.line.userData.spatialAutomatic=paint.spatialAutomatic;connector.line.userData.spatialBrightness=paint.brightness;spatialPaint.apply(mesh.material,!connector.line.userData.highlighted&&paint.spatialAutomatic,paint.brightness);} }
   }
   function update(next: World, selection: readonly Origin[], visible?: ReadonlySet<string>, edgeSelection: readonly Edge[] = []) {
     if(world&&next!==world&&boundRotation.active)boundRotation.cancel();
@@ -354,9 +374,10 @@ export function createWorld(host: HTMLElement, input: Input) {
     axisView.update(operationWorld(next),scale);
     const textNodes=new Map(next.nodes.map(node=>[key(node.origin),node])),present=new Set(textNodes.keys());
     for (const [id, visual] of visuals) if (!present.has(id)) { scene.remove(visual.host);visual.contour.dispose(); visual.body.material.dispose(); disposeLabel(visual.text); if (visual.object) disposeVisual(visual.object); visuals.delete(id); }
+    updateSpatialField(next);
     const inherit=createInheritanceReader(next);
     for (const node of next.nodes) {
-      const actual = resolveNodeAppearance(next,inherit(node)), id=key(node.origin), textPaint=nodeTextPaint(next,actual,origin=>textNodes.get(key(origin))),textKey=labelGeometryKey(textPaint,fontRevision), caption=`${actual.label || (node.invariant ? '⚬' : '')}${node.parts.some(binding => !prepared.resolve(binding).length) ? ' !' : ''}`;
+      const inheritedNode=inherit(node),actual = resolveNodeAppearance(next,inheritedNode), id=key(node.origin), textPaint=nodeTextPaint(next,actual,origin=>textNodes.get(key(origin))),textKey=labelGeometryKey(textPaint,fontRevision), caption=`${actual.label || (node.invariant ? '⚬' : '')}${node.parts.some(binding => !prepared.resolve(binding).length) ? ' !' : ''}`;
       let visual=visuals.get(id);
       if (!visual) {
         const host=new T.Group(),group=new T.Group(),presentation=new T.Group(),body=new T.Mesh(sphere,atomicCarrierMaterial(actual.color)),slot=new T.Mesh(sphere,slotMaterial),text=label(caption,textPaint);text.userData.requestRender=request;
@@ -374,7 +395,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       }
       visual.node=node;visual.group.quaternion.set(node.orientation?.x??0,node.orientation?.y??0,node.orientation?.z??0,node.orientation?.w??1);visual.group.position.copy(new T.Vector3(...vector(cellPoint(grid.cells.get(id)!,scale))));
       visual.body.scale.setScalar(scale);visual.slot.scale.setScalar(scale);
-      styleVisual(visual,actual,textPaint);visual.group.userData.origin=node.origin;visual.slot.userData.origin=node.origin;visual.text.userData.origin=node.origin;
+      styleVisual(visual,actual,textPaint,next,inheritedNode);visual.group.userData.origin=node.origin;visual.slot.userData.origin=node.origin;visual.text.userData.origin=node.origin;
       visual.group.visible=true;
     }
     if(!sameValue(next.camera,seenCamera)){seenCamera=next.camera;restoreCamera(next.camera);}

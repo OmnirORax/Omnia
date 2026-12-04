@@ -1,0 +1,414 @@
+import './spatialGpuChrome.css';
+import {sameValue} from '../core/equality.ts';
+import {acquireSpatialRenderer} from './spatialRenderer.ts';
+import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
+import {createSpatialGeometryBatch,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
+import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
+import type {ResolvedPaint} from '../properties/visual.ts';
+import type {TextPalette} from '../properties/textPalette.ts';
+import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
+import {createSpatialPlacementIndex,createWindowPaintSurface,packWindowPaint} from './spatialPresentation.ts';
+import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
+
+type LocalBox=GeometryPaint&{element:HTMLElement;channel:'background'|'border'|'button';ancestors?:HTMLElement[];glowOnly?:boolean};
+type Entry={
+ root:HTMLElement;elements:Set<HTMLElement>;ordered:HTMLElement[];orderDirty:boolean;
+ rects:Map<HTMLElement,DOMRect>;boxes:Map<HTMLElement,LocalBox[]>;paintDirty:Set<HTMLElement>;
+ presentation:ReturnType<typeof createWindowPaintSurface>;rect?:DOMRect;local:LocalBox[];dirty:boolean;position:boolean;
+ active:LocalBox[];outputKey?:readonly number[];localOrigin?:{left:number;top:number};
+};
+const translationMatrix=/^matrix\(1, 0, 0, 1, -?(?:\d*\.)?\d+, -?(?:\d*\.)?\d+\)$/;
+const backdropHasEffect=(value:string)=>value!=='none'&&value!=='blur(0px)';
+const boxAttr=(channel:LocalBox['channel'])=>channel==='border'?'data-spatial-gpu-border':'data-spatial-gpu-background';
+const px=(v:string)=>/^\d+(?:\.\d+)?px$/.test(v)?parseFloat(v):NaN;
+const quantize=(n:number)=>Math.round(n*64)/64;
+function shape(rect:DOMRect,style:CSSStyleDeclaration):(BoxCoverage&{uniform:boolean})|undefined{
+ const radii=[style.borderTopLeftRadius,style.borderTopRightRadius,style.borderBottomRightRadius,style.borderBottomLeftRadius].map(px);
+ const borders=[style.borderTopWidth,style.borderRightWidth,style.borderBottomWidth,style.borderLeftWidth].map(px);
+ if(radii.some(n=>!Number.isFinite(n))||!(rect.width>0&&rect.height>0))return;
+ const uniform=borders.every(border=>border===borders[0]);
+ return {width:quantize(rect.width),height:quantize(rect.height),radii,border:uniform?borders[0]:0,uniform};
+}
+function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
+ const {renderer,release}=acquireSpatialRenderer(fail);
+ const canvas=renderer.domElement;
+
+ const fieldHost=document.createElement('span'),batch=createSpatialGeometryBatch(renderer);
+ const entries=new Map<Element,Entry>(),pending=new Set<Entry>();
+ const placement=createSpatialPlacementIndex();
+ let rule:AutoColorRule|undefined,palette:TextPalette|undefined;
+ let fill={background:false,button:false,border:false},autoGlow=false,glow=0,spread=0;
+ const elementPaint=new Map<HTMLElement,{background?:'background'|'button';contour:boolean;managedGlow:boolean}>();
+ const geometryReason=new WeakMap<Element,string>();
+ let failureReason='The spatial field is unavailable.';
+ let field:ReturnType<ReturnType<typeof createDocumentColorFields>['update']>;
+ let frame=0,fieldDirty=true,closed=false,failed=false;
+ let width=0,height=0,measurements=0,paintUpdates=0,geometryDirty=true;
+ let geometryShapes:BoxCoverage[]=[];
+ let layout:ReturnType<typeof packWindowPaint>,layoutKey='';
+ let presentationMs=0,frames=0,visits=0,copies=0;
+ const metrics={get draws(){return batch.metrics.draws;},get bakes(){return batch.metrics.bakes;},get measurements(){return measurements;},get paintUpdates(){return paintUpdates;},get presentationMs(){return presentationMs;},get frames(){return frames;},get visits(){return visits;},get copies(){return copies;}};
+ const colors=createDocumentColorFields(renderer,fieldHost,()=>{fieldDirty=true;schedule();},true);
+ function schedule(){
+  if(!frame&&!closed&&!failed&&(pending.size||fieldDirty&&entries.size))frame=requestAnimationFrame(render);
+ }
+ function enqueue(entry:Entry){pending.add(entry);schedule();}
+ function reposition(entry:Entry){entry.position=true;enqueue(entry);}
+ function presentPaint(entry:Entry,active:LocalBox[]){
+  if(entry.active.length!==active.length||entry.active.some((box,index)=>
+   box.element!==active[index].element||box.channel!==active[index].channel||box.glow!==active[index].glow||box.glowOnly!==active[index].glowOnly)){
+   for(const box of entry.active){
+    if(!box.glowOnly)box.element.removeAttribute(boxAttr(box.channel));
+    if(box.glow) box.element.removeAttribute('data-spatial-glow-replaced');
+   }
+   for(const box of active){
+    if(!box.glowOnly)box.element.setAttribute(boxAttr(box.channel),'');
+    if(box.glow)box.element.setAttribute('data-spatial-glow-replaced','');
+   }
+  }
+  entry.active=active;
+  entry.presentation.canvas.hidden=!active.length;
+  entry.root.toggleAttribute('data-spatial-gpu-paint',!!active.length);
+ }
+ function fail(){failed=true;failureReason='The shared GPU renderer failed.';for(const entry of entries.values())presentPaint(entry,[]);}
+
+ function update(entry:Entry){entry.dirty=true;reposition(entry);}
+ const owners=new WeakMap<Element,Entry>();
+ const sizes=new ResizeObserver(records=>{for(const {target} of records){const entry=owners.get(target);if(entry)update(entry);}});
+ function onViewport(){for(const entry of entries.values())update(entry);}
+ window.addEventListener('resize',onViewport);
+ function transform(style:CSSStyleDeclaration,allowTranslation=false){
+  return style.translate!=='none'||style.rotate!=='none'||style.scale!=='none'||style.perspective!=='none'||
+   style.transform!=='none'&&!(allowTranslation&&translationMatrix.test(style.transform));
+ }
+ function measure(entry:Entry){
+  const geometry=entry.dirty;
+  if(geometry){
+   placement.track(entry.root);
+   measurements++;geometryDirty=true;entry.dirty=false;entry.local=[];entry.localOrigin=undefined;
+   entry.rects.clear();entry.boxes.clear();
+  }else paintUpdates+=entry.paintDirty.size;
+  if(entry.orderDirty){
+   entry.ordered=[...entry.elements].sort((a,b)=>a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
+   entry.orderDirty=false;
+  }
+  const r=entry.rect!;
+  const rejectRoot=(reason:string)=>{
+   entry.boxes.clear();entry.local=[];entry.paintDirty.clear();geometryDirty=true;
+   for(const element of entry.elements)geometryReason.set(element,reason);
+  };
+  if(!entry.root.isConnected)return;
+  if(geometry)for(let parent:HTMLElement|null=entry.root;parent;parent=parent.parentElement){
+   const style=getComputedStyle(parent),root=parent===entry.root;
+   if(transform(style,root)||style.filter!=='none'||style.contain!=='none')
+    return rejectRoot('The presentation is inside a transform, filter or containment the box compositor cannot reproduce.');
+   if(!root&&style.backdropFilter!=='none'||root&&backdropHasEffect(style.backdropFilter))
+    return rejectRoot('Backdrop filtering changes this presentation’s native compositing.');
+   if(root&&(style.transform!=='none'||style.backdropFilter!=='none')){
+    if(style.overflowX!=='visible'||style.overflowY!=='visible')
+     return rejectRoot('The transformed presentation clips its border and outer halo.');
+    entry.localOrigin={left:parseFloat(style.borderLeftWidth),top:parseFloat(style.borderTopWidth)};
+   }
+  }
+  const styles=new Map<Element,CSSStyleDeclaration>();
+  const styleOf=(element:Element)=>{
+   let style=styles.get(element);if(!style){style=getComputedStyle(element);styles.set(element,style);}return style;
+  };
+  const recompute=(element:HTMLElement,boxes:LocalBox[])=>{
+   geometryReason.delete(element);
+   const parts=elementPaint.get(element)!,style=styleOf(element),native=discovery.nativePaint(element);
+   const box=entry.rects.get(element);
+   if(!native||!box)return;
+   const boxClip=style.backgroundClip;
+   if(style.visibility!=='visible'||style.appearance!=='none'&&element.matches(':is(input,textarea,select)')||
+    transform(style,element===entry.root)||style.clipPath!=='none'||style.maskImage!=='none'||native.backgroundImage!=='none'||
+    boxClip!=='border-box'&&boxClip!=='padding-box'||style.mixBlendMode!=='normal'||style.filter!=='none'||backdropHasEffect(style.backdropFilter)){
+    geometryReason.set(element,'Native widget, clipping, image, mask, blend, transform or filter requires native box paint.');return;
+   }
+   const ancestors:HTMLElement[]=[];
+   if(element!==entry.root){
+    if(style.position==='absolute'||style.position==='sticky'){
+     geometryReason.set(element,'A positioned descendant must keep its own native paint order.');return;
+    }
+    for(let parent:HTMLElement|null=element;parent&&parent!==entry.root;parent=parent.parentElement){
+     const layer=styleOf(parent),paint=discovery.nativePaint(parent);
+     const alpha=paint?parseInk(paint.backgroundColor)?.[3]:parseInk(layer.backgroundColor)?.[3];
+     const hasFill=entry.boxes.get(parent)?.some(box=>box.channel!=='border');
+     if(parent!==element&&hasFill&&alpha)ancestors.push(parent);
+     if(layer.opacity!=='1'||layer.zIndex!=='auto'||layer.isolation!=='auto'||layer.position==='fixed'||transform(layer)||
+      layer.filter!=='none'||backdropHasEffect(layer.backdropFilter)||layer.clipPath!=='none'||layer.maskImage!=='none'||layer.mixBlendMode!=='normal'||
+      (parent!==element&&(layer.overflowX!=='visible'||layer.overflowY!=='visible'||(paint?.backgroundImage??layer.backgroundImage)!=='none'||
+       (!hasFill&&alpha!==0)))){
+      geometryReason.set(element,'An intervening layer or clip prevents moving this paint to the shared box presentation.');return;
+     }
+    }
+   }
+   const coverage=shape(box,style);
+   if(!coverage){geometryReason.set(element,'Box size or corner radii cannot be represented by the cached mask.');return;}
+   const x=box.x,y=box.y,background=parts.background;
+   const ink=parseInk(native.backgroundColor);
+   if(background&&ink&&(boxClip==='border-box'||coverage.uniform)&&element.style.getPropertyPriority('background-color')!=='important'){
+    const inset=boxClip==='padding-box'?coverage.border:0;
+    const fillShape=inset?{...coverage,width:coverage.width-inset*2,height:coverage.height-inset*2,
+     radii:coverage.radii.map(radius=>Math.max(0,radius-inset))}:coverage;
+    if(fillShape.width>0&&fillShape.height>0)boxes.push({element,ancestors,shape:fillShape,x:x+inset,y:y+inset,channel:background,alpha:ink[3],
+     brightness:native.backgroundBrightness});
+   }
+   const outline=parseInk(native.borderColors[0]);
+   const uniform=['Top','Right','Bottom','Left'].every((side,i)=>style.getPropertyValue(`border-${side.toLowerCase()}-style`)==='solid'&&
+    native.borderColors[i]===native.borderColors[0]);
+   const nativeBorder=parts.contour&&coverage.border>0&&uniform&&outline&&style.borderImageSource==='none'&&
+    !['border','border-color','border-top-color','border-left-color','border-bottom-color','border-right-color'].some(key=>element.style.getPropertyPriority(key)==='important');
+   if(nativeBorder||parts.managedGlow)
+    boxes.push({element,ancestors,shape:coverage,x,y,channel:'border',alpha:nativeBorder?outline[3]:0,ring:true,
+     brightness:native.borderBrightness});
+   if(!boxes.length)geometryReason.set(element,'No compatible solid fill or uniform solid border mask could be generated.');
+  };
+  const scrollX=entry.root.scrollLeft,scrollY=entry.root.scrollTop;
+  const affected=geometry?entry.ordered:[...entry.paintDirty].sort((a,b)=>a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
+  for(const element of affected){
+   if(geometry){
+    const box=element.getBoundingClientRect(),scrolls=element!==entry.root;
+    entry.rects.set(element,new DOMRect(box.left-r.left+(scrolls?scrollX:0),box.top-r.top+(scrolls?scrollY:0),box.width,box.height));
+   }
+   const old=entry.boxes.get(element),boxes:LocalBox[]=[];
+   recompute(element,boxes);entry.boxes.set(element,boxes);
+   if(boxes.length!==old?.length||boxes.some((box,i)=>{
+    const shape=old[i].shape;
+    return box.shape.width!==shape.width||box.shape.height!==shape.height||box.shape.border!==shape.border||
+     box.shape.radii.some((radius,j)=>radius!==shape.radii[j]);
+   }))geometryDirty=true;
+  }
+  entry.paintDirty.clear();
+  entry.local=entry.ordered.flatMap(element=>entry.boxes.get(element)??[]);
+ }
+ function select(entry:Entry){
+  const boxes:LocalBox[]=[],painted=new Set<Element>();
+  const scrollX=entry.root.scrollLeft,scrollY=entry.root.scrollTop,r=entry.rect!;
+  for(const box of entry.local){
+   if(box.element!==entry.root){
+    const local=entry.rects.get(box.element)!;
+    if(local.left-scrollX<0||local.top-scrollY<0||local.right-scrollX>r.width||local.bottom-scrollY>r.height)continue;
+   }
+   const auto=fill[box.channel];
+   const halo=box.channel==='border'&&elementPaint.get(box.element)?.managedGlow&&autoGlow&&glow>0;
+   if(!(auto&&box.alpha)&&!halo)continue;
+   if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
+   const x=box.x-(box.element===entry.root?0:scrollX),y=box.y-(box.element===entry.root?0:scrollY);
+   boxes.push({...box,x,y,alpha:auto?box.alpha:0,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
+   if(box.channel!=='border')painted.add(box.element);
+  }
+  return boxes;
+ }
+ function sameBoxes(previous:LocalBox[],next:LocalBox[]){
+  return previous.length===next.length&&previous.every((a,i)=>{
+   const b=next[i];
+   return a.element===b.element&&a.channel===b.channel&&a.x===b.x&&a.y===b.y&&a.alpha===b.alpha&&
+    a.brightness===b.brightness&&a.glow===b.glow&&a.glowOnly===b.glowOnly&&a.ring===b.ring&&sameValue(a.shape,b.shape);
+  });
+ }
+ function render(){
+  frame=0;
+  if(!entries.size)return;
+  frames++;
+  try{
+   let fieldChanged=false;
+   if(fieldDirty){
+    fieldDirty=false;
+    const previous=field;
+    field=colors.update(0);
+    fieldChanged=!!field?.rebuilt||field?.base[2]!==previous?.base[2]||field?.width!==previous?.width||field?.height!==previous?.height;
+    if(fieldChanged)for(const entry of entries.values())pending.add(entry);
+   }
+   const canPaint=!!field;
+   const pad=spread>0?Math.ceil(spread*2.4)+2:2;
+   failureReason=canPaint?'This paint could not be presented with its native stacking order.':'The spatial field is unavailable.';
+   const changed=[...pending];pending.clear();
+   const selections=new Map<Entry,LocalBox[]>();
+   const outputKeys=new Map<Entry,readonly number[]>();
+   for(const entry of changed){
+    visits++;
+    if(entry.position||!entry.rect){
+     const r=entry.root.getBoundingClientRect();
+     if(!entry.rect||r.width!==entry.rect.width||r.height!==entry.rect.height)entry.dirty=true;
+     entry.rect=r;entry.position=false;
+    }
+    if(entry.dirty||entry.paintDirty.size)measure(entry);
+    const boxes=canPaint?select(entry):[];
+    if(!boxes.length){
+     if(entry.active.length)presentPaint(entry,[]);
+     entry.outputKey=undefined;
+     continue;
+    }
+    const {left,top,width,height}=entry.rect!,origin=entry.localOrigin;
+    const key=[left,top,width,height,origin?.left??Infinity,origin?.top??Infinity,
+     ...(boxes.some(box=>box.glow)?[glow,spread]:[])];
+    if(!fieldChanged&&sameValue(key,entry.outputKey)&&sameBoxes(entry.active,boxes))continue;
+    selections.set(entry,boxes);outputKeys.set(entry,key);
+   }
+   if(!selections.size)return;
+   // The coverage atlas is shared by every group. The presentation atlas contains
+   // just the outputs being replaced in this frame, so clean canvases stay intact.
+   if(geometryDirty){geometryShapes=[...entries.values()].flatMap(e=>e.local.map(p=>p.shape));geometryDirty=false;}
+   const active=[...selections.keys()];
+   const sizes=active.map(({rect:r})=>({width:Math.ceil(r!.width)+2*pad,height:Math.ceil(r!.height)+2*pad}));
+   const signature=sizes.map(s=>`${s.width}:${s.height}`).join(',');
+   if(signature!==layoutKey||!layout){
+    layoutKey=signature;
+    layout=packWindowPaint(sizes,Math.min(4096,renderer.capabilities.maxTextureSize));
+   }
+   if(!layout||layout.width*layout.height>4_194_304){
+    failureReason='The box presentation atlas exceeded its size budget.';
+    for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
+    return;
+   }
+   width=layout.width;height=layout.height;
+   const paints:GeometryPaint[]=[];
+   for(const [index,entry] of active.entries()){
+    const r=entry.rect!,tile=layout.tiles[index];
+    const offset=[tile.x+pad-r.left,tile.y+pad-r.top] as const;
+    const tileClip=[r.left-pad,r.top-pad,r.left-pad+tile.width,r.top-pad+tile.height] as const;
+    for(const local of selections.get(entry)!){
+     paints.push({...local,x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
+    }
+   }
+   batch.setField(field?.base[2],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
+   if(!batch.setGeometry(paints,spread,glow,geometryShapes)){
+    failureReason='The box coverage atlas exceeded its size budget.';
+    for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
+    return;
+   }
+   if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
+   batch.render(width,height);
+   const start=performance.now();
+   for(const [index,entry] of active.entries()){
+    const r=entry.rect!,origin=entry.localOrigin;
+    entry.presentation.present(canvas,layout.tiles[index],(origin?-origin.left:r.left)-pad,(origin?-origin.top:r.top)-pad);
+    copies++;
+    entry.outputKey=outputKeys.get(entry);
+    presentPaint(entry,selections.get(entry)!);
+   }
+   presentationMs+=performance.now()-start;
+  }catch{fail();}
+ }
+ function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,paint:ResolvedPaint){
+  rule=nextRule;
+  const next=rule?.enabled?screenSpatialPalette(value):undefined;
+  if(!sameValue(next,palette)){
+   palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
+  }
+  const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border')};
+  const nextAutoGlow=ruleAuto(rule,'textGlow'),nextGlow=nextAutoGlow?paint.glow??0:0;
+  // Retain the current halo mask when only the automatic glow toggle changes.
+  const nextSpread=(paint.glow??0)>0?paint.glowSpread??TEXT_GLOW_SPREAD.initial:0;
+  const glowChanged=nextGlow!==glow||nextSpread!==spread&&nextGlow>0;
+  if(!sameValue(nextFill,fill)||glowChanged){
+   for(const entry of entries.values())if(entry.local.some(box=>nextFill[box.channel]!==fill[box.channel]||
+    glowChanged&&box.channel==='border'&&elementPaint.get(box.element)?.managedGlow))pending.add(entry);
+  }
+  fill=nextFill;autoGlow=nextAutoGlow;glow=nextGlow;spread=nextSpread;
+  schedule();
+ }
+ function remove(entry:Entry){
+  presentPaint(entry,[]);entries.delete(entry.root);placement.remove(entry.root);pending.delete(entry);geometryDirty=true;
+  for(const element of [entry.root,...entry.elements])if(owners.get(element)===entry){owners.delete(element);sizes.unobserve(element);}
+  entry.presentation.canvas.remove();
+ }
+ const membership=new WeakMap<HTMLElement,Entry>();
+ function discover(changes:readonly PaintChange[]){
+  for(const {element,entry:paint,geometry} of changes){
+   if(!(element instanceof HTMLElement))continue;
+   const before=membership.get(element);
+   const owner=paint?.owner;
+   const fill=paint?.parts.some(part=>part.source==='background-color'&&!part.reason);
+   const contour=!!paint?.parts.some(part=>part.source==='border'&&!part.reason);
+   const glow=!!paint?.managedGlow&&paint.parts.some(part=>part.source==='box-shadow'&&!part.reason);
+   const next=owner&&(fill||contour||glow)?owner:undefined;
+   if(before&&before.root!==next){
+    if(before.active.some(box=>box.element===element)){
+     presentPaint(before,before.active.filter(box=>box.element!==element));
+     before.outputKey=undefined;
+    }
+    before.elements.delete(element);before.rects.delete(element);before.boxes.delete(element);
+    before.orderDirty=true;membership.delete(element);elementPaint.delete(element);
+    if(element!==before.root){owners.delete(element);sizes.unobserve(element);}
+    if(!before.elements.size)remove(before);
+    else update(before);
+   }
+   if(!next){
+    if(geometry&&!before){const parent=ownerOf(element);if(parent)update(parent);}
+    continue;
+   }
+   const old=elementPaint.get(element);
+   elementPaint.set(element,{background:fill?paint!.background:undefined,contour,managedGlow:glow});
+   let group=entries.get(next);
+   if(!group){
+    group={root:next,elements:new Set(),ordered:[],orderDirty:true,rects:new Map(),boxes:new Map(),paintDirty:new Set(),
+     presentation:createWindowPaintSurface(next),local:[],active:[],dirty:true,position:true};
+    entries.set(next,group);owners.set(next,group);sizes.observe(next);
+   }
+   if(!group.elements.has(element)){
+    group.elements.add(element);group.orderDirty=true;membership.set(element,group);owners.set(element,group);sizes.observe(element);
+    update(group);
+   }else if(geometry){group.orderDirty=true;update(group);}
+   else{
+    group.paintDirty.add(element);
+    if(old?.background!==elementPaint.get(element)?.background){
+     // An ancestor losing its fill changes which descendants can share the layer.
+     for(const child of group.elements)if(element.contains(child))group.paintDirty.add(child);
+    }
+    enqueue(group);
+   }
+  }
+ }
+ function ownerOf(target:Element){
+  for(let element:Element|null=target;element;element=element.parentElement){
+   const entry=owners.get(element);
+   if(entry)return entry;
+  }
+ }
+ function positionWithin(target:Element,scrolling=false){
+  for(const root of placement.within(target)){
+   const entry=entries.get(root)!;
+   if(scrolling&&root===target)enqueue(entry);else reposition(entry);
+  }
+ }
+ const scroll=(event:Event)=>{
+  if(event.target instanceof Element)positionWithin(event.target,true);
+ };
+ const report:PaintReporter=({element,owner,background,managedGlow},part)=>{
+  if(!['background-color','border','box-shadow'].includes(part.source))return;
+  const channel=part.source==='background-color'?background??'background':part.source==='border'?'border':'textGlow';
+  if(!ruleAuto(rule,channel))return {status:'manual',reason:`Auto ${channel} is off.`};
+  const marker=part.source==='background-color'?'data-spatial-gpu-background':part.source==='border'?'data-spatial-gpu-border':'data-spatial-glow-replaced';
+  if(element.hasAttribute(marker))return {status:'automatic',reason:'Shared GPU box compositor.'};
+  const local=owner&&entries.get(owner)?.local.find(box=>box.element===element&&box.channel===(part.source==='box-shadow'?'border':channel));
+  const maskReason=part.source==='background-color'?'The background clip, ink or priority prevents a compatible solid fill mask.':
+   'This paint requires a supported uniform solid border mask.';
+  const reason=part.source==='box-shadow'&&!managedGlow?'The CSS shadow has no compatible resolved glow profile.':
+   !owner?'No compatible positioned stacking context for shared box presentation.':
+   geometryReason.get(element)??(local?failureReason:maskReason);
+  return {status:'unsupported',reason};
+ };
+ const unsubscribe=discovery.subscribe(discover);
+ const stopPlacement=discovery.onPlacement(target=>{
+  positionWithin(target);
+  const owner=ownerOf(target);if(owner&&owner.root!==target)update(owner);
+ });
+ return {
+  metrics,report,
+  start(){document.addEventListener('scroll',scroll,true);},
+  update:updateAppearance,
+  stop(){
+   closed=true;cancelAnimationFrame(frame);sizes.disconnect();unsubscribe();stopPlacement();
+   document.removeEventListener('scroll',scroll,true);
+   for(const entry of entries.values())remove(entry);
+   window.removeEventListener('resize',onViewport);
+   colors.dispose();useDocumentWallpaper(fieldHost);batch.dispose();release();
+  },
+ };
+}
+
+export function spatialGpuChrome(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
+ try{const layer=createLayer(discovery);layer.start();return layer;}catch{return;}
+}

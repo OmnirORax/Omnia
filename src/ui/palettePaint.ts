@@ -8,14 +8,16 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
   get enabled(){return enabled;},
   get gpuPixelGlow(){return gpuPixelGlow;},
   render(paint:ResolvedPaint){
-   const p=paint.palette,pixels=inkEnabled&&!!p,debug=pixels&&!!p.debugPattern;
+   const p=paint.palette??paint.fieldPalette,pixels=inkEnabled&&!!p,debug=pixels&&!!p.debugPattern;
    const colorField=pixels&&!debug;
-   gpuPixelGlow=colorField?'field':undefined;
+   const retained=inkEnabled&&!!gpuPixelGlow?paint.inactiveFieldPalette:undefined;
+   gpuPixelGlow=colorField||retained?'field':undefined;
    if(colorField)gpuGlowPaints.set(frameHost,paint);else gpuGlowPaints.delete(frameHost);
    host.toggleAttribute('data-document-image-pixels',pixels);
    host.toggleAttribute('data-pattern-debug',debug);
-   if(inkEnabled)useDocumentWallpaper(frameHost,pixels?p:undefined);
-   const changed=pixels!==enabled;enabled=pixels;
+   if(inkEnabled)useDocumentWallpaper(frameHost,pixels?p:retained);
+   const keepMarks=pixels||!!retained;
+   const changed=keepMarks!==enabled;enabled=keepMarks;
    return changed;
   },
   dispose(){gpuGlowPaints.delete(frameHost);if(inkEnabled)useDocumentWallpaper(frameHost);},

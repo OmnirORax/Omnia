@@ -1,32 +1,42 @@
+import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 import {imagePixelFieldContourGLSL} from '../scene/imagePixelColorField.ts';
 import {imagePixelInnerEdgeGLSL,PIXEL_CONTOUR_TUNING} from '../properties/imagePixelContour.ts';
-import {MAX_TEXT_CONTOUR_SCALE} from '../properties/embolden.ts';
+import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 
 const common={glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false};
+const DOCUMENT_CONTOUR_WIDTH=.7;
+const MAX_BOLD_CONTOUR_WIDTH=.82;
+export function documentContourBoldWeight(fontWeight:number,strokeOpacity:number){
+ return (
+  .32*Math.min(1,Math.max(0,(fontWeight-400)/300))+
+  .5*Math.min(1,Math.max(0,strokeOpacity/MAX_EMBOLDEN_STROKE_OPACITY))
+ )/MAX_BOLD_CONTOUR_WIDTH;
+}
 
 const contourFragment=`
 precision highp float;
 uniform sampler2D glyphs;
-uniform sampler2D weights;
+uniform sampler2D nativeGlyphs;
 uniform vec2 axis;
 uniform float radius;
-uniform bool horizontal;
+uniform float boldWidth;
 in vec2 vUv;
 out vec4 outColor;
 void main(){
- float coverage=horizontal?textureLod(glyphs,vUv,0.0).a:texture(glyphs,vUv).r;
+ float coverage=textureLod(glyphs,vUv,0.0).r;
  if(coverage<=0.0){outColor=vec4(0.0);return;}
- float weightedRadius=radius*clamp(textureLod(weights,vUv,0.0).r*${MAX_TEXT_CONTOUR_SCALE}.0,1.0,${MAX_TEXT_CONTOUR_SCALE}.0);
- for(int i=1;i<=${2*PIXEL_CONTOUR_TUNING.width.max*MAX_TEXT_CONTOUR_SCALE};i++){
-  float amount=clamp(weightedRadius-float(i)+1.0,0.0,1.0);
+ vec2 nativeInk=textureLod(nativeGlyphs,vUv,0.0).rg;
+ float localRadius=radius+boldWidth*clamp(nativeInk.g/max(nativeInk.r,.00001),0.0,1.0);
+ for(int i=1;i<=${Math.ceil(2*(PIXEL_CONTOUR_TUNING.width.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH))};i++){
+  float amount=clamp(localRadius-float(i)+1.0,0.0,1.0);
   if(amount<=0.0)break;
   vec2 step=axis*float(i);
   vec4 a=textureLod(glyphs,vUv-step,0.0);
   vec4 b=textureLod(glyphs,vUv+step,0.0);
-  float neighbor=horizontal?min(a.a,b.a):min(a.r,b.r);
+  float neighbor=min(a.r,b.r);
   coverage=min(coverage,mix(coverage,neighbor,amount));
  }
  outColor=vec4(coverage);
@@ -35,20 +45,20 @@ void main(){
 
 export function createDocumentContour(renderer:THREE.WebGLRenderer){
  const targets=[0,1].map(()=>new THREE.WebGLRenderTarget(1,1,{format:THREE.RedFormat,depthBuffer:false}));
- const uniforms={glyphs:{value:null as THREE.Texture|null},weights:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},horizontal:{value:true}};
+ const uniforms={glyphs:{value:null as THREE.Texture|null},nativeGlyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},boldWidth:{value:0}};
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:contourFragment});
  const quad=new FullScreenQuad(material);
- return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,radius:number){
+ return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1){
   const {width,height}=mask.image;
   const previous=renderer.getRenderTarget();
   try{
-   uniforms.radius.value=radius;
-   uniforms.weights.value=mask;
+   uniforms.nativeGlyphs.value=mask;
+   uniforms.radius.value=widthCss*pixelRatio*DOCUMENT_CONTOUR_WIDTH;
+   uniforms.boldWidth.value=pixelRatio*MAX_BOLD_CONTOUR_WIDTH;
    for(let index=0;index<2;index++){
     targets[index].setSize(width,height);
     uniforms.glyphs.value=index===0?mask:targets[0].texture;
     uniforms.axis.value.set(index===0?1/width:0,index===1?1/height:0);
-    uniforms.horizontal.value=index===0;
     renderer.setRenderTarget(targets[index]);quad.render(renderer);
    }
   }finally{renderer.setRenderTarget(previous);}
@@ -57,28 +67,28 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
 
 export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE.Texture,core:THREE.Texture){
  const uniforms={
-  mask:{value:mask},halo:{value:halo},core:{value:core},
-  baseFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},baseGlow:{value:null as THREE.Texture|null},
+  mask:{value:mask},halo:{value:halo},core:{value:core},filledMask:{value:null as THREE.Texture|null},
+  baseFill:{value:null as THREE.Texture|null},unpaledFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},baseGlow:{value:null as THREE.Texture|null},
   motifFill:{value:null as THREE.Texture|null},motifContour:{value:null as THREE.Texture|null},motifGlow:{value:null as THREE.Texture|null},
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},motifBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
-  exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},
-  glowOpacity:{value:new THREE.Vector3()},
+  useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
+  documentBoldStroke:{value:false},
+  glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
   precision highp sampler2D;
-  uniform sampler2D mask,halo,core,baseFill,baseContour,baseGlow,motifFill,motifContour,motifGlow;
+  uniform sampler2D mask,halo,core,filledMask,baseFill,unpaledFill,baseContour,baseGlow,motifFill,motifContour,motifGlow;
   uniform vec4 surface,maskBounds,motifBounds;
   uniform vec2 backdropSize,padding;
-  uniform vec3 fixedColor,glowOpacity;
-  uniform bool exactCoverage,layered,fixedGlow,hasGlow,hasContour;
+  uniform vec3 fixedColor,glowOpacity,manualFillColor;
+  uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
   in vec2 vUv;
   out vec4 outColor;
   ${imagePixelFieldContourGLSL}
   ${imagePixelInnerEdgeGLSL}
-  vec2 flip(vec2 uv){return vec2(uv.x,1.0-uv.y);}
-  vec4 over(vec4 top,vec4 bottom){return top+(1.0-top.a)*bottom;}
+  ${spatialCoverageCompositeGLSL}
   void main(){
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
    vec2 glyph=(panel-maskBounds.xy)/maskBounds.zw;
@@ -88,20 +98,25 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    ivec2 size=textureSize(mask,0);
    ivec2 texel=clamp(ivec2(geometry*vec2(size)),ivec2(0),size-1);
    // One source texel per physical pixel preserves the antialiasing already baked into the mask.
-   float cover=exactCoverage?texelFetch(mask,texel,0).a:textureLod(mask,geometry,0.0).a;
+   vec4 glyphMask=exactCoverage?texelFetch(mask,texel,0):textureLod(mask,geometry,0.0);
+   float nativeCover=glyphMask.r;
+   float extraBold=(1.0-nativeCover)*min(glyphMask.b,${MAX_EMBOLDEN_STROKE_OPACITY});
+   // The document stroke uses one mask for both the filled letter and its softer contour.
+   float fillCoverage=documentBoldStroke?nativeCover+extraBold*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:nativeCover;
+   if(documentBoldStroke)extraBold*=.5;
+   float cover=nativeCover+extraBold;
+   if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0;
    if(hasContour){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
-    // Keep a faint impression of the original stroke beneath the contour.
-    // Using the same coverage ramp throughout the glyph avoids local spikes.
-    outlineCoverage=mix(imagePixelInnerEdge(cover,interior),cover,.3);
+    outlineCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
    }
    vec3 haloCover=hasGlow?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
-   float haloAlpha=1.0-(1.0-haloCover.r)*(1.0-haloCover.g)*(1.0-haloCover.b);
-   if(max(cover,haloAlpha)<=0.0)return;
+   float haloAlpha=spatialHaloAlpha(haloCover);
+   if(max(max(cover,fillCoverage),haloAlpha)<=0.0)return;
 
    vec2 screen=panel+surface.xy;
-   vec2 backdrop=flip(fract(screen/backdropSize));
+   vec2 backdrop=spatialFieldUV(screen,backdropSize);
    vec4 fill=texture(baseFill,backdrop);
    vec2 motif=(screen-motifBounds.xy)/motifBounds.zw;
    bool inside=layered&&all(greaterThanEqual(motif,vec2(0.0)))&&all(lessThan(motif,vec2(1.0)));
@@ -109,13 +124,28 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    bool useMotif=inside&&texture(motifFill,motif).a>0.0;
    if(useMotif)fill=texture(motifFill,motif);
 
+   if(useUnpaledFill)fill=texture(unpaledFill,backdrop);
+   if(manualFill)fill=vec4(manualFillColor,1.0);
    vec4 outline=hasContour?(useMotif?texture(motifContour,motif):texture(baseContour,backdrop)):vec4(0.0);
+   bool contoured=imagePixelFieldHasContour(outline);
+   if(documentBoldStroke&&!contoured&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){
+    // Keep room for a counter or a gap when the original glyph faces itself.
+    vec2 sampleUV=exactCoverage?(vec2(texel)+.5)/vec2(size):geometry;
+    vec2 step=1.0/vec2(size);
+    vec2 dx=vec2(step.x,0.0),dy=vec2(0.0,step.y);
+    float acrossX=min(textureLod(mask,sampleUV-dx,0.0).r,textureLod(mask,sampleUV+dx,0.0).r);
+    float acrossY=min(textureLod(mask,sampleUV-dy,0.0).r,textureLod(mask,sampleUV+dy,0.0).r);
+    float gap=smoothstep(.1,.25,max(acrossX,acrossY));
+    fillCoverage=mix(fillCoverage,min(fillCoverage,max(nativeCover,.45)),gap);
+   }
    if(haloAlpha>0.0){
     vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
+    // Keep the halo from obscuring small gaps around hollow glyphs.
+    if(contoured)haloAlpha=min(haloAlpha,.25);
     outColor=ink*haloAlpha*imagePixelFieldHalo(outline,cover);
    }
-   outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,cover),outColor);
-   if(outlineCoverage>0.0&&imagePixelFieldHasContour(outline))outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);
+   outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,fillCoverage),outColor);
+   if(outlineCoverage>0.0&&contoured)outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);
   }
  `});
  return {material,uniforms};

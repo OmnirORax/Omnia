@@ -4,6 +4,8 @@ Work from the current active, open/unmerged PR's latest head, not stale `master`
 
 ## Working principles
 
+New visual elements must participate in the shared appearance and auto-color systems where applicable. Reuse existing bindings and rendering paths.
+
 - Challenge the framing: identify the underlying need, common rule behind recurring failures, and canonical owner before patching. Inspect closest related implementations, shared invariants and intended deltas.
 - One canonical, inheritable owner for reusable capabilities, behavior and appearance. Preserve shared behavior and resolved settings; derived representations store only explicit deltas. Reuse existing functions; extract local duplication implicated by the task before adding consumers. Consolidate relevant parallel implementations/registries; do not expand into unrelated refactors or speculative frameworks. Targets declare capabilities; selection, operations and contextual controls derive from them.
 - Seek the smallest evidence that distinguishes causes. Where verification is warranted, reproduce the actual failure and check its resolution, not an easier proxy. Consider the full lifecycle: enter, continue, reverse, cancel, complete, recover.
@@ -12,6 +14,8 @@ Work from the current active, open/unmerged PR's latest head, not stale `master`
 
 ## Performance
 NEVER: just to solve a task implement unwarranted peformance affecting solutions/costly workarounds, explore efficient ones that have minimal computational cost and if can't find > consult & explore solutions on how to proceed. 
+
+Do not sacrifice performance to complete a task without explicit user approval. Eliminate unnecessary work before optimizing it and preserve existing performance invariants. Before introducing potentially non-negligible cost or uncertain hot-path work, establish its necessity, consider cheaper alternatives, explain the trade-off and obtain approval. Verify affected existing workloads for regressions; resolve or report them before declaring completion.
 
 Assess before implementation and at delivery. Disclose potentially non-negligible runtime, memory, storage, network or startup costs (including material uncertainty) before introducing them and summarize remaining costs at delivery. State execution frequency, bounds/caching, whole-application significance, conditions for noticeable cost, and measured vs code-based evidence. Caching is not free; subsystem-relative increases need not be significant overall. Check the disclosure threshold at delivery; omit negligible costs and unsupported zero-cost claims.
 

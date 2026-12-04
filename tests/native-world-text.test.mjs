@@ -28,6 +28,17 @@ test('V2 world labels use the shared color field and keep inward glyph coverage'
  updateTextureTextPalette(material,{...palette,pixelContourTuning:{width:2.25}},true);
  assert.equal(shader.uniforms.textPixelContourWidth.value,2.25);
  assert.equal(shader.uniforms.textFixedGlow.value,true);
+ const fieldKey=material.customProgramCacheKey();
+ const fieldVersion=material.version;
+ updateTextureTextPalette(material,undefined,false,false,{...palette,pixelContourTuning:{width:2.25}});
+ assert.equal(material.customProgramCacheKey(),fieldKey);
+ assert.equal(material.version,fieldVersion);
+ assert.equal(shader.uniforms.textManualFill.value,true);
+ assert.equal(shader.uniforms.textFixedGlow.value,true);
+ updateTextureTextPalette(material,{...palette,pixelContourTuning:{width:2.25}});
+ assert.equal(material.version,fieldVersion);
+ assert.equal(shader.uniforms.textManualFill.value,false);
+ assert.equal(shader.uniforms.textFixedGlow.value,false);
  updateTextureTextPalette(material);assert.equal(material.customProgramCacheKey(),defaultKey);
  material.dispose();
 });

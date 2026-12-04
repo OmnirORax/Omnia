@@ -1,3 +1,4 @@
+import {bindWorldSpatialBloomViewport,paintWorldSpatialEmission} from './world/spatialMaterialPaint.ts';
 import {glowScale,projectedGlowDetail} from './glowScale.ts';
 import {inheritedOwner} from './graph/inheritedValue.ts';
 import {inheritMaterialCoverage,materialGlowDetail} from './materialCoverage.ts';
@@ -79,6 +80,7 @@ export class SceneGlow extends Pass {
       material.uniforms.sceneGlowPass.value=intensity>0?intensity:-1;
     }
     if (material instanceof THREE.ShaderMaterial && original instanceof THREE.ShaderMaterial && material.uniforms.resolution && original.uniforms.resolution) material.uniforms.resolution.value.copy(original.uniforms.resolution.value);
+    paintWorldSpatialEmission(original,material,intensity);
     return material;
   }
   override render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, delta: number) {
@@ -101,6 +103,7 @@ export class SceneGlow extends Pass {
         const gain=intensity*(owner?ownerScales.get(owner)??1:1),mask=(source:THREE.Material)=>this.mask(source,gain,object);
         object.material=Array.isArray(material)?material.map(mask):mask(material);
       }
+      bindWorldSpatialBloomViewport(this.target.width,this.target.height);
       renderer.setRenderTarget(this.target); renderer.clear(); renderer.render(this.scene, this.camera);
     } finally {
       for (const { object, material } of saved) object.material = material;

@@ -4,7 +4,7 @@
 body { margin: 0; overflow: hidden; }
 button, input { font: inherit; }
 button { color: inherit; background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
-button:hover { background: #ffffff0c; color: #fff; }
+button:hover { --button-hover-opacity: calc(12 / 255 * 100%); background: rgb(255 255 255 / var(--button-hover-opacity)); color: #fff; }
 button:disabled { opacity: .25; cursor: default; }
 button:focus-visible, input:focus-visible { outline: 1px solid #c4cb9b; outline-offset: 2px; }
 input { min-width: 0; color: #e8e9de; background: #ffffff06; border: 1px solid #ffffff10; border-radius: 4px; padding: 5px 7px; }
@@ -80,9 +80,7 @@ header button { width: 28px; height: 28px; font-size: calc(18px * var(--visual-t
 .document-content { min-height:120px; padding:7px; outline:none; overflow-wrap:anywhere; white-space:pre-wrap; font-size:calc(13px * var(--visual-text-scale, 1)); line-height:1.55; }
 .document-content img { max-height:1.25em; vertical-align:middle; }
 .document-content p { margin:.4em 0; }
-/* Allow weight synthesis only for marked Bold content. The root explicitly disables it.
-   A small optional stroke adds strength without swallowing glyph counters. */
-.document-content strong { font-synthesis: weight; -webkit-text-stroke: var(--visual-text-bold-stroke, 0em currentColor); }
+.document-content strong { font-weight:var(--document-bold-weight, bold); font-synthesis: weight; font-size:calc(1em * var(--document-bold-scale, 1)); -webkit-text-stroke:var(--document-bold-stroke, 0em currentColor); paint-order:stroke fill; }
 .document-content ul,.document-content ol { margin:.4em 0; padding-left:1.7em; white-space:normal; }
 .document-content h1,.document-content h2,.document-content h3 { margin:.6em 0 .3em; line-height:1.2; }
 .document-content [data-node-glyph] { display:inline-block; }
@@ -96,7 +94,7 @@ header button.wordmark { width:auto; font-size:calc(15px * var(--visual-text-sca
    independent transmission, text-shadow and surface-shadow semantics. */
 :root[data-visual-text] { color:var(--visual-text-color,#deded7); font-family:var(--visual-text-fontFamily,ui-sans-serif,system-ui,sans-serif); text-shadow:var(--visual-text-textShadow,none); }
 :root[data-visual-background] :is(header, #tools, .panel, .panel > header, #status, .cm-panels, .context-actions):not(.panel-edge) {
-  background-color:var(--visual-background);
+  background-color:var(--omnium-spatial-hide-background,var(--visual-background));
   box-shadow:var(--visual-text-border-shadow);
 }
 :root[data-visual-text] :is(button, input, select, #tools .title, #tools .muted, #status, .panel output, .wordmark small, .cm-search) {
@@ -165,7 +163,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .infinity-panel nav [aria-pressed=true] { outline:1px solid currentColor; }
 .infinity-panel .infinity-click { display:block; width:100%; min-height:90px; border:1px solid currentColor; margin:6px 0; }
 
-.cm-image-palette{color:var(--document-text-color);-webkit-text-fill-color:currentColor;text-shadow:var(--document-text-shadow,none)}
+[data-document-image-pixels] .cm-image-palette{color:var(--document-text-color);-webkit-text-fill-color:currentColor;text-shadow:var(--document-text-shadow,none)}
 .cm-document-gpu-overlay{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}
 .cm-document-gpu-glow{position:absolute;overflow:hidden}
 .cm-document-gpu-glow canvas{position:absolute;max-width:none;max-height:none;display:block}
@@ -182,7 +180,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
   -webkit-text-stroke-color:transparent;
 }
 
-.cm-native-emoji,.cm-native-emoji *{background-image:none;-webkit-text-fill-color:initial!important;-webkit-text-stroke:0!important;text-shadow:none!important;filter:none}
+[data-document-image-pixels] .cm-native-emoji,[data-document-image-pixels] .cm-native-emoji *{background-image:none;-webkit-text-fill-color:initial!important;-webkit-text-stroke:0!important;text-shadow:none!important;filter:none}
 
 .theme-inclusions{display:grid;grid-template-columns:repeat(3,24px);gap:4px;margin-top:4px}.theme-inclusions button{width:24px;height:24px;min-width:0;padding:0;border:1px solid #aaa;box-shadow:none}
 

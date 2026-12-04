@@ -45,10 +45,10 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
     if(packedInk.a<=0.0){fillField=contourField=glowField=vec4(0.0);return;}
     bool endpoint=imagePixelContourMask(packedInk.r)>.5;
     vec3 encoded=unpackImagePixelContour(packedInk.rgb,strength);
-    vec3 adjacent=endpoint?unpackImagePixelOutline(packedInk.rgb):encoded;
     vec3 fill=imagePixelFill(encoded,strength);
-    vec3 outline=imagePixelFill(adjacent,strength);
-    vec3 glow=imagePixelGlow(adjacent,strength);
+    // Both borrowed endpoint ink and decoded glow retain the palette color before Pale.
+    vec3 glow=endpoint?unpackImagePixelOutline(packedInk.rgb):imagePixelGlow(encoded,strength);
+    vec3 outline=glow;
     bool outlined=endpoint;
     {
      vec2 uv=mix(bounds.xy,bounds.zw,screenUV);
@@ -64,7 +64,7 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
      else if(imagePixelContrastRatio(contourLight(fill),light)<thresholds.x-.01&&
              needsColoredImagePixelContour(glow,background,strength,thresholds)){
       outlined=true;
-      outline=readableContourColour(fill,light,outlineTuning.x,outlineTuning.y);
+      outline=readableContourColour(outline,light,outlineTuning.x,outlineTuning.y);
      }
     }
     fillField=vec4(fill,packedInk.a);

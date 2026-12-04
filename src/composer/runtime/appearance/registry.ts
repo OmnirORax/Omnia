@@ -126,7 +126,7 @@ part(
   "ui.windows",
   "Background",
   {
-    selector: ".panel,.floating-window:not(.is-collapsed) > .floating-window-content,.ui-panel-body,.ui-contour,.toolbar,.sidebar,.ui-inline-group > .property-node-contents,.ui-structured-frame:not(.collapsed) > .ui-frame-root",
+    selector: "body > header,#tools,#status,.context-actions,.panel,.floating-window:not(.is-collapsed) > .floating-window-content,.ui-panel-body,.ui-contour,.toolbar,.sidebar,.ui-inline-group > .property-node-contents,.ui-structured-frame:not(.collapsed) > .ui-frame-root",
     css: "background-color",
     legacy: "windowBackground",
   },
@@ -144,7 +144,7 @@ part("ui.windows.dividers", "ui.windows", "Dividers / separators", {
 });
 branch("ui.headers", "ui", "Frame handles / headers");
 part("ui.headers.background", "ui.headers", "Background", {
-  selector: ".ui-frame-handle,.entity-menu-header,[data-ui-inline-handle],.ui-dock-tab-strip",
+  selector: ".panel > header,.ui-frame-handle,.entity-menu-header,[data-ui-inline-handle],.ui-dock-tab-strip",
   css: "background-color",
   legacy: "headerBackground",
 });
@@ -305,7 +305,7 @@ for (const [id, label, selector] of [
   [
     "titles",
     "Window / frame titles",
-    ".ui-frame-handle button,.entity-menu-header strong,.brand strong,[data-ui-inline-handle]",
+    ".panel > header > span,.ui-frame-handle button,.entity-menu-header strong,.brand strong,[data-ui-inline-handle]",
   ],
   ["headings", "Section / category headings", "h1,h2,h3,legend"],
   ["buttons", "Button labels", 'button:not([data-ui-visual-kind="icon"]):not(.function-icon):not([data-ui-native-icon])'],
@@ -445,6 +445,12 @@ export const TARGETS: readonly RegisteredTarget[] = groupVisualRoles(entries);
 export const UI_BORDER_SELECTOR=[...new Set(['.panel','#tools','.context-actions','body>header','#status','.panel>header','input','textarea','select','button',...TARGETS.flatMap(target=>target.binding?.css==='border-color'&&target.binding.selector?[target.binding.selector]:[])])].join(',');
 export const UI_SURFACE_SELECTOR=[...new Set(TARGETS.flatMap(target=>target.binding?.css==='background-color'&&target.binding.selector?[target.binding.selector]:[]))].join(',');
 const baseTargets = new Map(TARGETS.map(target => [target.id, target]));
+export function spatialPaintChannel(target: RegisteredTarget) {
+  if((target.instance?.base??target.id)==='symbols.ui')return 'icon';
+  if(target.binding?.css==='border-color')return 'border';
+  if(target.binding?.css==='background-color')return (target.instance?.base??target.id)==='ui.buttons.background'?'button':'background';
+}
+
 const LEGACY_FIELD_BRANCHES = Object.fromEntries(
   ["single", "multi", "search", "number", "select"].map(kind => [
     `ui.fields.${kind}`, [`ui.fields.${kind}.background`, `ui.fields.${kind}.contour`],

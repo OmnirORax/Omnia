@@ -1,0 +1,299 @@
+import {nativeAppearance} from '../composer/runtime/historyBridge.ts';
+
+export type PaintKind='text'|'fill'|'contour'|'symbol'|'glow';
+export type PaintPart={kind:PaintKind;source:string;reason?:string;excluded?:boolean};
+export type PaintElement={
+ element:Element;parts:PaintPart[];text:Text[];owner?:HTMLElement;
+ background:'button'|'background';managedGlow:boolean;maskedSymbol:boolean;
+ manualInk:boolean;solidSymbol:boolean;nativeShadow:boolean;
+};
+export type NativePaint={
+ backgroundColor:string;backgroundImage:string;borderColors:string[];
+ backgroundBrightness:number;borderBrightness:number;
+};
+export type PaintChange={element:Element;entry?:PaintElement;geometry:boolean};
+const geometryProperties=[
+ 'display','visibility','position','zIndex','isolation','contain','contentVisibility','overflowX','overflowY','transform','translate','rotate','scale',
+ 'perspective','opacity','clipPath','maskImage','mixBlendMode','filter','backdropFilter','appearance','backgroundClip','borderImageSource',
+ 'width','height','boxSizing','minWidth','maxWidth','minHeight','maxHeight','padding','margin','gap','alignItems','justifyContent','gridTemplateColumns','gridTemplateRows','flex',
+ 'borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderTopStyle','borderRightStyle','borderBottomStyle','borderLeftStyle',
+ 'borderTopLeftRadius','borderTopRightRadius','borderBottomRightRadius','borderBottomLeftRadius',
+ 'font','lineHeight','fontKerning','fontFeatureSettings','fontVariationSettings','fontVariantCaps','letterSpacing','wordSpacing','whiteSpace',
+ 'textTransform','textAlign','direction','writingMode','webkitTextStrokeWidth',
+] as const;
+const replacementAttributes=['data-spatial-gpu-background','data-spatial-gpu-border','data-spatial-glow-replaced','data-spatial-native-ink','data-spatial-gpu-glyph'];
+const exclusionReason='An explicit paint owner or exclusion controls this subtree.';
+export type PaintReporter=(entry:PaintElement,part:PaintPart)=>{status:'automatic'|'manual'|'excluded'|'unsupported';reason:string}|undefined;
+
+const positionOnly=/^(left|right|top|bottom):/;
+const translation=/^transform:\s*translate(?:3d|X|Y)?\(\s*[-.\d]+px(?:,\s*[-.\d]+px){0,2}\)$/;
+const withoutOutputStyles=(style:string)=>style.replace(/--omnium-native-spatial-(?:x|y|field):[^;]*;?/g,'').trim();
+const withoutPlacement=(style:string)=>style.split(';').map(part=>part.trim()).filter(part=>part&&!positionOnly.test(part))
+ .map(part=>translation.test(part)?'transform:translate':part).join(';');
+export const spatialOutput=(node:Node)=>node instanceof Element&&node.hasAttribute('data-spatial-presentation');
+export const nativeArtwork=/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3\uFE0F]/u;
+
+export function parseSpatialInk(value:string):readonly [number,number,number,number]|undefined{
+ if(value==='transparent')return [0,0,0,0];
+ const match=value.match(/^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/);
+ return match?[Number(match[1])/255,Number(match[2])/255,Number(match[3])/255,Number(match[4]??1)]:undefined;
+}
+const visibleInk=(color:string)=>(parseSpatialInk(color)?.[3]??1)>0;
+const borderSides=['top','right','bottom','left'];
+const transparentShadow='rgba(0, 0, 0, 0) 0px 0px 0px 0px';
+const boxGlowProfile=(textShadow:string)=>textShadow==='none'?'':textShadow.split(/, (?![^()]*\))/).map(layer=>layer+' 0px').join(', ');
+function decoration(style:CSSStyleDeclaration):PaintPart[]{
+ const parts:PaintPart[]=[];
+ if(visibleInk(style.backgroundColor))parts.push({kind:'fill',source:'background-color'});
+ if(style.backgroundImage!=='none')parts.push({kind:'fill',source:'background-image',reason:'Image and gradient backgrounds keep their native paint.',excluded:true});
+ if(borderSides.some(side=>parseFloat(style.getPropertyValue(`border-${side}-width`))>0&&visibleInk(style.getPropertyValue(`border-${side}-color`)))||style.borderImageSource!=='none')
+  parts.push({kind:'contour',source:'border'});
+ if(parseFloat(style.outlineWidth)>0&&style.outlineStyle!=='none'&&visibleInk(style.outlineColor))
+  parts.push({kind:'contour',source:'outline',reason:'CSS outlines have no coverage mask.'});
+ if(style.boxShadow!=='none'&&style.boxShadow!==transparentShadow)parts.push({kind:'glow',source:'box-shadow'});
+ if(style.filter.includes('drop-shadow('))parts.push({kind:'glow',source:'drop-shadow',reason:'Filter shadows keep their native effect stack.'});
+ return parts;
+}
+function fixedPaintOwner(element:HTMLElement,style:CSSStyleDeclaration){
+ if(style.position==='fixed')return element;
+ // A separate canvas needs a stacking context to keep it behind its own children.
+ if(style.position==='absolute'&&(style.zIndex!=='auto'||style.isolation==='isolate'))return element;
+ return undefined;
+}
+
+export function createSpatialPaintDiscovery(){
+ const root=document.documentElement;
+ const inventory=new Map<Element,PaintElement>();
+ const styles=new WeakMap<Element,{native:NativePaint;geometry:string;paint:string;owner?:HTMLElement}>();
+ const structural=new Set<Element>(),subtrees=new Set<Element>(),refresh=new Map<Element,boolean>(),removed=new Set<Element>();
+ const listeners=new Set<(changes:readonly PaintChange[])=>void>();
+ const placements=new Set<(element:Element)=>void>();
+ let unsubscribeAppearance:(()=>void)|undefined;
+ let queued=false,enabled=false;
+ let scans=0,visited=0,paintReads=0,localRestores=0,updates=0;
+ const owned=(element:Element)=>element.hasAttribute('data-ui-paint-owner')||element.hasAttribute('data-spatial-exclude');
+ const changes=new Map<Element,PaintChange>();
+ type Context={owner?:HTMLElement;excluded:boolean;blocked:boolean};
+ const contexts=new Map<Element,Context>();
+ const openContext:Context={excluded:false,blocked:false};
+ function context(element:Element|null):Context{
+  if(!element)return openContext;
+  const cached=contexts.get(element);if(cached)return cached;
+  const inherited=context(element.parentElement),style=getComputedStyle(element);
+  const own=element instanceof HTMLElement?fixedPaintOwner(element,style):undefined;
+  const result={owner:own??inherited.owner,excluded:inherited.excluded||owned(element),
+   blocked:inherited.blocked||style.display==='none'||style.contentVisibility==='hidden'||style.opacity==='0'||
+    spatialOutput(element)||element.hasAttribute('data-ui-paint-owner')||element instanceof SVGElement||
+    element.matches('img,video,canvas,iframe,object,embed')};
+  contexts.set(element,result);return result;
+ }
+ let standardShadow='',standardBoxGlow='';
+
+ function changed(element:Element,entry:PaintElement|undefined,geometry:boolean){
+  if(entry)inventory.set(element,entry);else inventory.delete(element);
+  changes.set(element,{element,entry,geometry:geometry||!!changes.get(element)?.geometry});
+ }
+ function forget(element:Element){
+  styles.delete(element);
+  if(inventory.has(element))changed(element,undefined,true);
+ }
+ function unmark(element:Element,attribute:string,restore:(()=>void)[]){
+  const value=element.getAttribute(attribute);
+  if(value!==null){element.removeAttribute(attribute);restore.push(()=>element.setAttribute(attribute,value));}
+ }
+ function read(element:Element,forceGeometry:boolean){
+  const restore:(()=>void)[]=[];
+  if(replacementAttributes.some(attribute=>element.hasAttribute(attribute))){
+   element.setAttribute('data-spatial-native-read','');
+   restore.push(()=>element.removeAttribute('data-spatial-native-read'));
+  }
+  // Glyph concealment inherits. Recover that paint only along this element's ancestor chain.
+  for(let parent=element.parentElement;parent;parent=parent.parentElement)unmark(parent,'data-spatial-gpu-glyph',restore);
+  if(restore.length)localRestores++;
+  paintReads++;
+  try{return readNative(element,getComputedStyle(element),forceGeometry);}
+  finally{for(let i=restore.length-1;i>=0;i--)restore[i]();}
+ }
+ function readNative(element:Element,style:CSSStyleDeclaration,forceGeometry:boolean){
+   const old=styles.get(element);
+   const inherited=context(element.parentElement);
+   if(inherited.blocked||style.display==='none'||style.contentVisibility==='hidden'||style.opacity==='0'){forget(element);return;}
+   const html=element instanceof HTMLElement;
+   const owner=(html?fixedPaintOwner(element,style):undefined)??inherited.owner;
+   const excluded=inherited.excluded||owned(element);
+   const visible=style.visibility==='visible';
+   const parts=visible?decoration(style):[];
+   if(visible&&element.hasAttribute('data-ui-paint-owner'))
+    parts.push({kind:'fill',source:'owned paint subtree',excluded:true,reason:'A separate appearance renderer owns the subtree.'});
+   const text:Text[]=[];
+   const mask=style.maskImage!=='none';
+   const maskedSymbol=visible&&html&&mask&&(visibleInk(style.backgroundColor)||style.backgroundImage!=='none');
+   let replacedElement=false;
+   if(visible){
+    if(maskedSymbol){
+     // The fill is the symbol’s source paint. It is not a second box.
+     for(let i=parts.length-1;i>=0;i--)if(parts[i].kind==='fill')parts.splice(i,1);
+     parts.push({kind:'symbol',source:'CSS mask'});
+    }
+    if(element instanceof SVGElement){
+     if(element.localName==='svg')parts.push({kind:'symbol',source:'SVG',reason:'SVG fill and stroke coverage use the native renderer.'});
+     replacedElement=true;
+    }
+    if(element.matches('img,video,canvas,iframe,object,embed')){
+     parts.push({kind:'fill',source:element.localName,excluded:true,reason:'Image, embedded content or a separate renderer owns these pixels.'});
+     replacedElement=true;
+    }
+    if(element.shadowRoot)parts.push({kind:'symbol',source:'shadow root',reason:'Shadow-tree paint requires a separate discovery boundary.'});
+    if(element.matches('select,textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=url],[type=tel],[type=password],[type=number],[type=date],[type=time],[type=datetime-local],[type=month],[type=week],[type=file],[type=button],[type=submit],[type=reset])'))
+     parts.push({kind:'text',source:'native field',reason:'Browser-owned control value or placeholder has no DOM glyph coverage.'});
+    if(element.matches('input[type=checkbox],input[type=radio],input[type=range],input[type=color]')&&style.appearance!=='none')
+     parts.push({kind:'symbol',source:'native control',reason:'The browser owns this control’s internal geometry.'});
+    if(!replacedElement)for(const node of element.childNodes)if(node instanceof Text&&node.data.trim())text.push(node);
+    const nativeText=element.matches('textarea,select,option')||element instanceof HTMLElement&&element.isContentEditable;
+    if(text.length&&!nativeText){
+     const fillAlpha=parseSpatialInk(style.webkitTextFillColor)?.[3];
+     const reason=!html?'Non-HTML text has no reconstructed glyph mask.':
+      style.backgroundClip.split(',').some(clip=>clip.trim()==='text')?'A background image or fill already paints the native glyphs.':
+      fillAlpha!==undefined&&fillAlpha<1?'The glyph compositor cannot preserve this text fill alpha.':undefined;
+     parts.push({kind:'text',source:'DOM glyphs',reason});
+     if(style.textDecorationLine!=='none')parts.push({kind:'contour',source:'text decoration',reason:'Decorations such as underlines have no glyph or box mask.'});
+     if(style.textShadow!=='none')parts.push({kind:'glow',source:'text-shadow',reason});
+    }else if(text.length&&element instanceof HTMLElement&&element.isContentEditable){
+     parts.push({kind:'text',source:'editable glyphs',reason:'Editable text stays native to preserve selection and caret behavior.'});
+     if(style.textShadow!=='none')parts.push({kind:'glow',source:'text-shadow',reason:'Editable text stays native to preserve selection and caret behavior.'});
+    }
+   }
+   const background=style.getPropertyValue('--omnium-spatial-background').trim()==='button'?'button':'background';
+   const managedGlow=!!standardBoxGlow&&(style.boxShadow===standardBoxGlow||style.boxShadow===`${transparentShadow}, ${standardBoxGlow}`);
+   if(excluded)for(const part of parts){part.excluded=true;part.reason=exclusionReason;}
+   const manualInk=style.getPropertyValue('--omnium-native-spatial-manual').trim()==='yes';
+   const solidSymbol=maskedSymbol&&style.backgroundImage==='none'&&parseSpatialInk(style.backgroundColor)?.[3]===1;
+   const nativeShadow=style.textShadow!==standardShadow;
+   const native:NativePaint={
+    backgroundColor:style.backgroundColor,backgroundImage:style.backgroundImage,
+    borderColors:borderSides.map(side=>style.getPropertyValue(`border-${side}-color`)),
+    backgroundBrightness:Number(style.getPropertyValue('--omnium-spatial-background-brightness')||1),
+    borderBrightness:Number(style.getPropertyValue('--omnium-spatial-border-brightness')||1),
+   };
+   const geometry=geometryProperties.map(key=>style[key]).join('\0');
+   const paint=JSON.stringify([parts,background,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,native]);
+   styles.set(element,{native,geometry,paint,owner});
+   const geometryChanged=forceGeometry||!old||old.geometry!==geometry||old.owner!==owner;
+   if(!geometryChanged&&old.paint===paint)return;
+   if(parts.length||inventory.has(element)||geometryChanged&&old)changed(element,parts.length?{
+    element,parts,text,owner,background,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,
+   }:undefined,geometryChanged);
+ }
+ function tree(branch:Element,visit:(element:Element)=>void){
+  if(spatialOutput(branch))return;
+  visit(branch);
+  if(branch.hasAttribute('data-ui-paint-owner')||branch instanceof SVGElement||branch.matches('img,video,canvas,iframe,object,embed'))return;
+  for(const child of branch.children)tree(child,visit);
+ }
+ function flush(){
+  queued=false;
+  if(!enabled)return;
+  standardShadow=getComputedStyle(root).textShadow;
+  standardBoxGlow=boxGlowProfile(standardShadow);
+  for(const branch of removed)tree(branch,forget);
+  if(structural.size)scans++;
+  for(const branch of structural)if(branch.isConnected)tree(branch,element=>{
+   visited++;refresh.set(element,true);
+  });
+  for(const branch of subtrees)if(branch.isConnected)tree(branch,element=>{
+   if(!refresh.has(element))refresh.set(element,false);
+  });
+  for(const [element,geometry] of refresh)if(element.isConnected)read(element,geometry);
+  structural.clear();removed.clear();subtrees.clear();refresh.clear();contexts.clear();
+  if(changes.size){
+   updates+=changes.size;
+   const batch=[...changes.values()];changes.clear();
+   for(const listener of listeners)listener(batch);
+  }
+ }
+ function schedule(){
+  if(enabled&&!queued){queued=true;queueMicrotask(flush);}
+ }
+ function invalidateStyles(branch:Element=root){
+  subtrees.add(branch);schedule();
+ }
+ function invalidateElement(element:Element,geometry=false){
+  refresh.set(element,geometry||!!refresh.get(element));schedule();
+ }
+ const dispatchPlacement=(target:Element)=>{for(const listener of placements)listener(target);};
+ const observer=new MutationObserver(records=>{
+  for(const record of records){
+   const target=record.target instanceof Element?record.target:record.target.parentElement;
+   if(!target||spatialOutput(target))continue;
+   const attribute=record.attributeName;
+   if(attribute?.startsWith('data-spatial-')&&attribute!=='data-spatial-exclude')continue;
+   if(attribute&&record.oldValue===target.getAttribute(attribute))continue;
+   const owner=target.closest('[data-ui-paint-owner]');
+   if(owner&&(owner!==target||record.type!=='attributes'))continue;
+   if(document.head.contains(target)){invalidateStyles();continue;}
+   if(record.type==='childList'){
+    const nodes=[...record.addedNodes,...record.removedNodes];
+    if(nodes.every(spatialOutput))continue;
+    for(const node of record.removedNodes)if(node instanceof Element&&!spatialOutput(node))removed.add(node);
+    for(const node of record.addedNodes)if(node instanceof Element&&!spatialOutput(node))structural.add(node);
+    invalidateElement(target,true);
+    // Keep sibling-driven layout and paint current without enrolling existing siblings again.
+    for(const sibling of target.children)if(!spatialOutput(sibling)&&!structural.has(sibling))invalidateElement(sibling);
+    continue;
+   }
+   if(record.type==='characterData'){
+    if(record.oldValue!==record.target.nodeValue)invalidateElement(target,true);
+    continue;
+   }
+   if(attribute==='style'&&target instanceof HTMLElement){
+    const before=withoutOutputStyles(record.oldValue??''),after=withoutOutputStyles(target.style.cssText);
+    if(before===after)continue;
+    if(withoutPlacement(before)===withoutPlacement(after)){dispatchPlacement(target);continue;}
+   }
+   if(attribute==='data-ui-paint-owner'){
+    // A changed ownership boundary can reveal or withdraw a whole previously owned subtree.
+    if(target.hasAttribute(attribute))for(const child of target.children)removed.add(child);
+    else for(const child of target.children)structural.add(child);
+   }
+   invalidateStyles(target);
+   if(target.parentElement)invalidateElement(target.parentElement);
+  }
+ });
+ const onViewport=()=>invalidateStyles();
+ const onInteraction=(event:Event)=>{
+  for(const target of [event.target,event instanceof MouseEvent?event.relatedTarget:null])if(target instanceof Element){
+   if(target.closest('[data-ui-paint-owner]'))continue;
+   for(let p:Element|null=target;p&&p!==document.body;p=p.parentElement){
+    if(event instanceof PointerEvent&&(event.type==='pointerover'||event.type==='pointerout')&&event.relatedTarget instanceof Node&&p.contains(event.relatedTarget))break;
+    invalidateElement(p);
+   }
+  }
+ };
+ const interactions=['pointerover','pointerout','pointerdown','pointerup','focusin','focusout','input','change','transitionend','animationend'];
+ return {
+  get elements(){return inventory.values();},
+  nativePaint(element:Element){return styles.get(element)?.native;},
+  get metrics(){return {scans,visited,paintReads,localRestores,updates};},
+  subscribe(listener:(changes:readonly PaintChange[])=>void){listeners.add(listener);return()=>listeners.delete(listener);},
+  onPlacement(listener:(element:Element)=>void){placements.add(listener);return()=>placements.delete(listener);},
+  start(){
+   if(enabled)return;
+   enabled=true;
+   observer.observe(root,{subtree:true,childList:true,characterData:true,characterDataOldValue:true,attributes:true,attributeOldValue:true});
+   for(const event of interactions)document.addEventListener(event,onInteraction,true);
+   window.addEventListener('resize',onViewport);
+   unsubscribeAppearance=nativeAppearance.subscribe(onViewport);
+   structural.add(root);schedule();
+  },
+  stop(){
+   if(!enabled)return;
+   enabled=false;observer.disconnect();structural.clear();subtrees.clear();removed.clear();refresh.clear();
+   for(const element of inventory.keys())forget(element);
+   for(const event of interactions)document.removeEventListener(event,onInteraction,true);
+   window.removeEventListener('resize',onViewport);
+   unsubscribeAppearance?.();unsubscribeAppearance=undefined;
+   const batch=[...changes.values()];changes.clear();
+   for(const listener of listeners)listener(batch);
+  },
+ };
+}

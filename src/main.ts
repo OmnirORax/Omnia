@@ -26,7 +26,7 @@ import {installBrowserShortcutGuard,browserShortcutsEnabled,enableBrowserShortcu
 import {viewHistory,type ViewSpec} from './ui/viewHistory.ts';
 import {loadEditorModule} from './ui/moduleLoader.ts';
 import {sameValue} from './core/equality.ts';
-import {updateNativeLayout} from './composer/runtime/historyBridge.ts';
+import {updateNativeLayout,onNativeAppearanceEdit} from './composer/runtime/historyBridge.ts';
 import {windowDrag} from './ui/windowDrag';
 import {CAMERA_ACTIONS} from './world/cameraHUD.ts';
 import {NODE_VISUAL_PROPERTIES} from './properties/nodeVisuals.ts';
@@ -47,7 +47,7 @@ import type {libraryPanel} from './omnic/library.ts';
 import {createDraftSync,type Marker} from './cloud/sync.ts';
 import {createDraftClient} from './cloud/client.ts';
 import {panel} from './ui/panel.ts';
-import {readPaint,writePaint,resolveNodeSettings,type VisualTarget} from './core/appearance.ts';
+import {readPaint,writePaint,resolveNodeSettings,worldTextPaint,type VisualTarget} from './core/appearance.ts';
 import {visualProperties,type Paint,type PaintField} from './properties/visual.ts';
 import vfxFunction from './scene/vfx.function.ts';
 import {definitions as audioDefinitions} from './scene/audioControls.ts';
@@ -56,6 +56,7 @@ import {NORMALIZATION_FIELDS,normalizationProperty,editNormalization} from './sc
 import './style.css';
 import { installPrimaryClickGate } from './ui/primaryClick.ts';
 import { paintForm } from './ui/visualControls.ts';
+import { TARGETS,spatialPaintChannel } from './composer/runtime/appearance/registry.ts';
 import { updateUIAppearance } from './ui/appearance.ts';
 import { bind, locate, resolve, sameOrigin, setInvariant, type Binding, type Origin, type Vec3, type World } from './core/model.ts';
 import { capabilities, translate } from './core/capabilities.ts';
@@ -114,6 +115,58 @@ const selection = createSelection<Target>((a, b) => isNode(a) && isNode(b) ? sam
 const selectedOrigins = () => selection.targets.filter(isNode);
 const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) };
 const store = createStore(storage,universalHistory);
+onNativeAppearanceEdit((before,after)=>{
+ const rule=store.world.appearance?.imageColors?.default;
+ if(!rule?.enabled||!rule.imageV2)return;
+ const targets=new Map(TARGETS.map(target=>[target.id,target]));
+ const manual=new Set(rule.manual);
+ for(const [id,values] of Object.entries(after.values)){
+  const target=targets.get(id);
+  const channel=target&&spatialPaintChannel(target);
+  if(channel&&typeof values.color==='string'&&values.color!==before?.values[id]?.color)manual.add(channel);
+ }
+ if(manual.size!==rule.manual.length)store.change(world=>{
+  const rules=world.appearance!.imageColors!;
+  world.appearance!.imageColors={...rules,default:{...rules.default,manual:[...manual]}};
+ });
+});
+let updateSpatialInk:((world:World)=>void)|undefined;
+const enableSpatialPaint=()=>{
+ if(!import.meta.env.DEV&&!store.world.appearance?.imageColors?.default?.enabled)return;
+ stopSpatialStart();
+ void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts'),import('./ui/spatialPaintDiscovery.ts')])
+ .then(([{spatialGpuChrome},{createSpatialNativeInk},{createSpatialPaintDiscovery}])=>{
+  const inputs=(world:World)=>[world.appearance?.imageColors?.default,world.appearance?.text] as const;
+  const discovery=createSpatialPaintDiscovery();
+  const chrome=spatialGpuChrome(discovery),ink=createSpatialNativeInk(discovery);
+  if(import.meta.env.DEV)void import('./ui/spatialPaintAudit.ts').then(({installSpatialPaintAudit})=>
+   installSpatialPaintAudit(discovery,chrome?[ink.report,chrome.report]:[ink.report],()=>({glyph:ink.metrics,box:chrome?.metrics})));
+  let inkInputs:ReturnType<typeof inputs>|undefined,committedInputs:ReturnType<typeof inputs>|undefined;
+  updateSpatialInk=world=>{
+   const next=inputs(world);
+   if(sameValue(next,inkInputs))return;
+   inkInputs=next;
+   ink.update(next[0],next[1]?.palette,worldTextPaint(world));
+  };
+  const update=()=>{
+   const world=store.world,next=inputs(world),[rule,text]=next;
+   if(sameValue(next,committedInputs)){
+    if(inkInputs!==committedInputs)updateSpatialInk?.(world);
+    inkInputs=committedInputs;
+    return;
+   }
+   inkInputs=committedInputs=next;
+   const paint=worldTextPaint(world);
+   ink.update(rule,text?.palette,paint);
+   chrome?.update(rule,text?.palette,paint);
+   if(import.meta.env.DEV||rule?.enabled)discovery.start();
+   else discovery.stop();
+  };
+  store.subscribe(update);update();
+ });
+};
+const stopSpatialStart=store.subscribe(enableSpatialPaint);
+enableSpatialPaint();
 let disposeTools:(()=>void)|undefined;
 let message = '', menuPoint = { x: 20, y: 60 }, shown: Set<string> | undefined;
 let reloadForModule=false;
@@ -125,7 +178,7 @@ const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 window.addEventListener(SYSTEM_MESSAGE,event=>feedback((event as CustomEvent<string>).detail));
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
-function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;updateUIAppearance(store.world.appearance);for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
+function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
 function close(){if(viewHistory.rendering){renderClose();return;}viewHistory.hideMenu();}
 const menuFactories=new Map<string,(args:unknown[])=>void>();
 function defineMenu<Args extends unknown[]>(kind:string,render:(...args:Args)=>void,atCursor=false,dismissOnOutside=true){
@@ -175,12 +228,13 @@ function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint
  showAppearancePreview(view?.previewPaint(target,origins,patch,mode)??store.world);
 }
 function showAppearancePreview(candidate:World){
- updateUIAppearance(candidate.appearance);for(const document of documents.values())document?.previewAppearance(candidate);
+ updateSpatialInk?.(candidate);
+ updateUIAppearance(candidate.appearance,worldTextPaint(candidate));for(const document of documents.values())document?.previewAppearance(candidate);
 }
 function refresh(reason?:'document') {
   refreshContextActions();
   requestFormSync();
-  updateUIAppearance(store.world.appearance);
+  updateUIAppearance(store.world.appearance,worldTextPaint(store.world));
   for (const document of documents.values()) document?.refreshAppearance();
   const query = nodeSearchScope==='names'?search.value.trim().toLocaleLowerCase():'';
   const atlas=visibleInAtlas(store.world);

@@ -22,16 +22,19 @@ export function bindTextWallpaper(width:number,height:number){
  if(visibleTextCenter.enabled){const {left,top,right,bottom}=visibleTextCenter.bounds;wallpaperTextBounds.value.set(left,1-bottom,right-left,bottom-top);}
 }
 const emptyPattern=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1);emptyPattern.needsUpdate=true;
-type State={imageFrame?:ReturnType<typeof acquireTextWallpaper>;fixedGlow:{value:boolean};contourWidth:{value:number};debug:{value:boolean};detail:{value:number};color:{value:T.Color};paletteKey?:string};
+type State={imageFrame?:ReturnType<typeof acquireTextWallpaper>;fixedGlow:{value:boolean};manualFill:{value:boolean};contourWidth:{value:number};debug:{value:boolean};detail:{value:number};color:{value:T.Color};paletteKey?:string};
 const sizes=new WeakMap<T.Material,State>();
 export function updateTextureGlowSize(material:T.MeshBasicMaterial){
  const state=sizes.get(material),image=material.map?.image as {width:number;height:number}|undefined;
  if(state&&image)state.detail.value=TEXT_STEM_PIXELS/Math.max(1,image.height);
 }
 export function updateTextureGlowColor(material:T.Material,color:T.ColorRepresentation){sizes.get(material)?.color.value.set(color);}
-export function updateTextureTextPalette(material:T.Material,palette?:TextPalette,fixedGlow=false){
+export function updateTextureTextPalette(material:T.Material,palette?:TextPalette,fixedGlow=false,manualFill=false,inactiveFieldPalette?:TextPalette){
  const state=sizes.get(material);if(!state)return;
- state.fixedGlow.value=fixedGlow;
+ const retained=!palette&&state.imageFrame&&inactiveFieldPalette?.version===2?inactiveFieldPalette:undefined;
+ palette??=retained;
+ state.fixedGlow.value=fixedGlow||!!retained;
+ state.manualFill.value=manualFill||!!retained;
  state.contourWidth.value=pixelContourValue('width',palette?.pixelContourTuning);
  state.debug.value=!!palette?.debugPattern;
  const key=palette?JSON.stringify(palette):'';if(state.paletteKey===key)return;
@@ -42,7 +45,7 @@ export function updateTextureTextPalette(material:T.Material,palette?:TextPalett
 }
 /** Ordinary text and V2 share the original glyph/halo coverage. */
 export function packedTextureGlow(material:T.MeshBasicMaterial){
- const state:State={fixedGlow:{value:false},contourWidth:{value:1},debug:{value:false},detail:{value:0},color:{value:material.color.clone()}};
+ const state:State={fixedGlow:{value:false},manualFill:{value:false},contourWidth:{value:1},debug:{value:false},detail:{value:0},color:{value:material.color.clone()}};
  material.addEventListener('dispose',()=>{state.imageFrame?.release();state.imageFrame=undefined;});
  sizes.set(material,state);updateTextureGlowSize(material);declareGlowDetail(material,state.detail);
  attachMaterialCoverage(material,target=>{
@@ -53,7 +56,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
    const imagePixels=target===material&&!!state.imageFrame,field=imagePixels&&state.imageFrame?.colorField;
    if(imagePixels){
     const fieldTexture=(index:number,base=false)=>({get value(){const frame=state.imageFrame;return (base?frame?.baseColorTextures:frame?.colorTextures)?.[index]??frame?.colorTextures?.[index]??emptyPattern;}});
-    Object.assign(shader.uniforms,{textFixedGlow:state.fixedGlow,textPixelContourWidth:state.contourWidth,textPatternDebug:state.debug,
+    Object.assign(shader.uniforms,{textFixedGlow:state.fixedGlow,textManualFill:state.manualFill,textPixelContourWidth:state.contourWidth,textPatternDebug:state.debug,
      wallpaperViewport,wallpaperTextBounds,
      imagePixelFrame:{get value(){return state.imageFrame?.texture.value??emptyPattern;}},
      imagePixelFrameReady:{get value(){const frame=state.imageFrame;return Number(field?!!frame?.colorTextures&&(!frame.layered||!!frame.baseColorTextures):!!frame?.texture.value);}},
@@ -69,16 +72,16 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     ${field?`bool localContour=false;
     vec3 contourColour=vec3(0.0);
     vec4 fieldOutline=vec4(0.0);
-    if(imagePixelFrameReady>.5){
+    if(imagePixelFrameReady>.5&&(!textManualFill||!textFixedGlow)){
      vec2 screenUV=gl_FragCoord.xy/wallpaperViewport;
      vec2 motifUV=imagePixelCentered?(screenUV-wallpaperTextBounds.xy)/wallpaperTextBounds.zw:screenUV;
      bool inside=all(greaterThanEqual(motifUV,vec2(0.0)))&&all(lessThanEqual(motifUV,vec2(1.0)));
      bool useMotif=!imagePixelLayered||inside&&texture2D(fieldFill,motifUV).a>0.0;
      vec3 fieldInk=useMotif?texture2D(fieldFill,motifUV).rgb:texture2D(baseFieldFill,screenUV).rgb;
      fieldOutline=useMotif?texture2D(fieldContour,motifUV):texture2D(baseFieldContour,screenUV);
-     localContour=imagePixelFieldHasContour(fieldOutline);
+     localContour=!textManualFill&&imagePixelFieldHasContour(fieldOutline);
      contourColour=fieldOutline.rgb;
-     ink=linearColour(fieldInk);
+     if(!textManualFill)ink=linearColour(fieldInk);
      if(!textFixedGlow){
       vec4 fieldEmission=useMotif?texture2D(fieldGlow,motifUV):texture2D(baseFieldGlow,screenUV);
       glow=linearColour(fieldEmission.rgb)*fieldEmission.a;
@@ -113,7 +116,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
     }`:''}
    `:'diffuseColor.a*=coverage.r;';
    const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+`uniform vec2 wallpaperViewport;uniform vec4 wallpaperTextBounds;
-    uniform bool imagePixelCentered,imagePixelLayered,textFixedGlow,textPatternDebug;
+    uniform bool imagePixelCentered,imagePixelLayered,textFixedGlow,textPatternDebug,textManualFill;
     uniform float imagePixelFrameReady,textPixelContourWidth;uniform sampler2D imagePixelFrame;
     uniform sampler2D fieldFill,fieldContour,fieldGlow,baseFieldFill,baseFieldContour,baseFieldGlow;`+imagePixelFieldContourGLSL+imagePixelInnerEdgeGLSL:'';
    shader.fragmentShader=wallpaperShader+'uniform vec3 glowInkColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`

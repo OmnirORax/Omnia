@@ -2,12 +2,24 @@ import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {createInheritanceReader} from '../core/lattice.ts';
-import {readPaint,writePaint} from '../core/appearance.ts';
+import {writePaint} from '../core/appearance.ts';
 import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
 import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
-export type AutoColorChannel='text'|'textGlow';
+import type {AutoColorChannel} from './autoColorChannels.ts';
 export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];imageV2?:ImageV2Settings};
+export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
+ return !!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes(channel);
+}
+export function setAutoColorChannel(world:World,origin:Origin|undefined,channel:AutoColorChannel,automatic:boolean){
+ const key=autoColorKey(origin);
+ if(!world.appearance?.imageColors?.[key]?.imageV2)configureImageV2(world,origin,{},automatic);
+ const rule=world.appearance!.imageColors![key];
+ world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{
+  ...rule,enabled:automatic||rule.enabled,
+  manual:automatic?rule.manual.filter(c=>c!==channel):[...new Set([...rule.manual,channel])],
+ }};
+}
 export const autoColorKey=(origin?:Origin)=>origin?JSON.stringify(origin):'default';
 export function configureImageV2(world:World,origin:Origin|undefined,delta:ImageV2Settings={},enabled?:boolean){
  if(origin&&!locate(world,origin))throw Error('Image V2 destination no longer exists.');
@@ -15,7 +27,7 @@ export function configureImageV2(world:World,origin:Origin|undefined,delta:Image
  const switching=!previous?.imageV2;
  let manual=switching?[]:previous.manual;
  if(enabled===true)manual=manual.filter(channel=>channel!=='text'&&channel!=='textGlow');
- if(switching||enabled===false)writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{palette:undefined},'automatic');
+ if(switching)writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{palette:undefined},'automatic');
  world.appearance??={};
  world.appearance.imageColors={...world.appearance.imageColors,[key]:{
   ...previous,enabled:enabled??previous?.enabled??true,manual,imageV2:{...previous?.imageV2,...delta},
@@ -30,26 +42,25 @@ export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)
  let closed=false,queue=Promise.resolve();const wanted=new Map<string,string>(),cache=new Map<string,Promise<ImageColorCombo>&{resolved?:ImageColorCombo}>(),listeners=new Set<()=>void>();
  function update(){if(closed)return;const world=host.read(),rules=world.appearance?.imageColors??{},imageFor=autoImageReader(world);
   for(const key of wanted.keys())if(!rules[key]?.enabled||!rules[key]?.imageV2)wanted.delete(key);
-  for(const [key,rule]of Object.entries(rules)){if(!rule.enabled||!rule.imageV2)continue;const image=imageFor(key);if(!image){wanted.delete(key);continue;}const stamp=JSON.stringify([image,rule.manual,ruleSettings(rule)]);if(wanted.get(key)===stamp)continue;wanted.set(key,stamp);
+  for(const [key,rule]of Object.entries(rules)){if(!rule.enabled||!rule.imageV2)continue;const image=imageFor(key);if(!image){wanted.delete(key);continue;}const stamp=JSON.stringify([image,ruleSettings(rule)]);if(wanted.get(key)===stamp)continue;wanted.set(key,stamp);
    queue=queue.then(async()=>{if(closed||wanted.get(key)!==stamp)return;try{
     let pending=cache.get(image);if(!pending){pending=host.sample(image).then(imageColorCombo);cache.set(image,pending);if(cache.size>32)cache.delete(cache.keys().next().value!);}const sampled=await pending;const result=pending as Promise<ImageColorCombo>&{resolved?:ImageColorCombo};if(result.resolved!==sampled){result.resolved=sampled;if(!closed)for(const listener of listeners)listener();}
     const current=host.read(),active=current.appearance?.imageColors?.[key];if(closed||wanted.get(key)!==stamp||!active?.enabled||!active.imageV2||autoColorImage(current,key)!==image)return;
     const settings=ruleSettings(active),combo=matchedImageColors(sampled,settings,image??undefined);
     const origin=key==='default'?undefined:JSON.parse(key) as Origin;if(origin&&!locate(current,origin))return;
-    const edits=active.manual.includes('text')?[]:[{target:origin?'nodeText' as const:'text' as const,field:'color' as const,value:combo.text}];
-    const palette=active.manual.includes('text')?undefined:comboPalette(combo,settings),textTarget=origin?'nodeText' as const:'text' as const;
-    if(JSON.stringify(readPaint(current,textTarget,origin).palette)===JSON.stringify(palette)&&!edits.some(edit=>readPaint(current,edit.target,origin)[edit.field]!==edit.value))return;
-    host.change(next=>{for(const edit of edits)writePaint(next,edit.target,origin?[origin]:[],{[edit.field]:edit.value},'automatic');writePaint(next,textTarget,origin?[origin]:[],{palette},'automatic');});
+    const palette=comboPalette(combo,settings),textTarget=origin?'nodeText' as const:'text' as const;
+    if(JSON.stringify(origin?locate(current,origin)?.textAppearance?.palette:current.appearance?.text?.palette)===JSON.stringify(palette))return;
+    host.change(next=>writePaint(next,textTarget,origin?[origin]:[],{palette},'automatic'));
    }catch(error){if(image&&!cache.get(image)?.resolved)cache.delete(image);if(!closed&&wanted.get(key)===stamp){wanted.delete(key);host.error(error);}}});
   }
  }
  const sampled=(world:World,origin:Origin|undefined)=>{const image=autoColorImage(world,autoColorKey(origin));return image?cache.get(image)?.resolved:undefined;};
  function preview(world:World,origin:Origin|undefined,settings:PaletteSettings){
   const manual=world.appearance?.imageColors?.[autoColorKey(origin)]?.manual;
-  if(closed||manual?.includes('text'))return;
+  if(closed)return;
   const sample=sampled(world,origin);if(!sample)return;
   const combo=matchedImageColors(sample,settings,autoColorImage(world,autoColorKey(origin))??undefined);
-  return {color:combo.text,...(manual?.includes('textGlow')?{}:{glowColor:combo.textGlow}),palette:comboPalette(combo,settings)};
+  return {...(manual?.includes('text')?{}:{color:combo.text}),...(manual?.includes('textGlow')?{}:{glowColor:combo.textGlow}),palette:comboPalette(combo,settings)};
  }
  return {subscribe(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};},motifs(world:World,origin?:Origin,override?:PaletteSettings){const settings=override??ruleSettings(world.appearance?.imageColors?.[autoColorKey(origin)]),sample=sampled(world,origin);return sample?motifCandidates(sample.source,settings):[];},preview,update,settle:()=>queue,dispose(){closed=true;wanted.clear();cache.clear();listeners.clear();}};
 }

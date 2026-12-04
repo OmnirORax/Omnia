@@ -24,3 +24,17 @@ test('neon changes halo strength without whitening ink; retired text alpha is ig
 test('black ink keeps its color but has no blurred black light halo',()=>{
  for(const color of ['#000000','#000000ff','#000','black','rgba(0, 0, 0, 1)','rgb(0 0 0 / 50%)'])assert.equal(textGlowShadow(2,color,6),'none');const paint=textStyle({color:'#000000',glowColor:'#000000',glow:2});assert.equal(paint.color,'#000000ff');assert.equal(paint.textShadow,'none');assert.notEqual(textGlowShadow(2,'#ff0000',6),'none');assert.notEqual(textStyle({color:'#000000',glowColor:'#00ffff',glow:2}).textShadow,'none');
 });
+
+test('native text uses active image ink and glow without overwriting authored colors',()=>{
+ const palette={version:2,mode:'text',colors:['#55dd00'],strength:1};
+ const authored={color:'#ff00aa',glowColor:'#00ccff',glow:1};
+ const automatic=textStyle({...authored,palette});
+ assert.equal(automatic.color,'#55dd00ff');
+ assert.ok(automatic.textShadow.includes('#55dd00ff'));
+ assert.ok(!automatic.textShadow.includes('#00ccff'));
+ const manualText=textStyle({...authored,fieldPalette:palette});
+ assert.equal(manualText.color,'#ff00aaff');
+ assert.ok(manualText.textShadow.includes('#55dd00ff'));
+ assert.ok(textStyle({...authored,palette,fixedGlow:true}).textShadow.includes('#00ccffff'));
+ assert.ok(textStyle(authored).textShadow.includes('#00ccffff'));
+});

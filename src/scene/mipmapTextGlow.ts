@@ -44,8 +44,8 @@ uniform vec3 uLod;
 in vec2 vUv;
 out vec4 outColor;
 void main() {
-  outColor=vec4(textureLod(uEmission,vUv,uLod.x).a,
-    textureLod(uEmission,vUv,uLod.y).a,textureLod(uEmission,vUv,uLod.z).a,1.0);
+  outColor=vec4(textureLod(uEmission,vUv,uLod.x).r,
+    textureLod(uEmission,vUv,uLod.y).r,textureLod(uEmission,vUv,uLod.z).r,1.0);
 }
 `;
 
@@ -141,6 +141,7 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
   }
 
   return {
+    /** The document mask stores native glyph coverage in red. */
     bakeCoverage(mask: THREE.CanvasTexture, destination: THREE.WebGLRenderTarget, options: MipmapGlowOptions, scale=1) {
       const { width, height } = mask.image;
       resizeTarget(destination, width*scale, height*scale);

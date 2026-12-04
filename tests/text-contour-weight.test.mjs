@@ -1,54 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emboldenStrokeEm,textContourScale,MAX_TEXT_CONTOUR_SCALE} from '../src/properties/embolden.ts';
 import {rasterDocumentGlyphMask} from '../src/text/documentGpuGlow.ts';
-import {createDocumentContour} from '../src/text/documentColorComposite.ts';
+import {createDocumentContour,documentContourBoldWeight} from '../src/text/documentColorComposite.ts';
 
-test('contours follow native weight and additional bold strength with stable heading proportions',()=>{
- assert.equal(textContourScale(400),1);
- assert.equal(textContourScale(700),1.75);
- let previous=textContourScale(700);
- for(const amount of [1,3,6,10]){
-  const stroke=emboldenStrokeEm(amount),scale=textContourScale(700,stroke*16,16);
-  assert.ok(scale>previous);previous=scale;
-  assert.equal(scale,textContourScale(700,stroke*32,32));
- }
- assert.equal(textContourScale(1000,100),MAX_TEXT_CONTOUR_SCALE);
-});
-
-test('mixed glyph masks carry run weights while preserving shaping, stroke and alpha for glow',()=>{
- const draws=[];
- const ctx={scale(){},measureText:()=>({width:20,fontBoundingBoxAscent:12}),
-  fillText(text,x,y){draws.push({text,x,y,color:this.fillStyle,font:this.font});},
-  strokeText(text){draws.push({text,stroke:this.lineWidth,color:this.strokeStyle});}};
- const canvas={getContext:()=>ctx};
- const normal={element:{},first:true,stroke:0,contourScale:1,text:'plain',font:'400 16px serif',x:0,y:0,width:20,height:16,direction:'ltr',kerning:'auto',letterSpacing:'0px',wordSpacing:'0px'};
- const bold={...normal,first:false,stroke:1,contourScale:2,text:'bold',font:'700 16px serif',x:20};
- const layout={x:0,y:0,width:100,height:20,runs:[normal,bold]};
- assert.deepEqual(rasterDocumentGlyphMask(canvas,layout,2),[0]);
- assert.deepEqual(draws.map(d=>d.color),['rgb(85 255 255)','rgb(170 255 255)','rgb(170 255 255)']);
- assert.equal(draws[1].font,bold.font);assert.equal(draws[2].stroke,1);
+test('glyph masks keep the native fill and additional bold in separate channels',()=>{
+ const draws=[],filledDraws=[];
+ const painter=log=>({globalAlpha:1,scale(){},measureText:()=>({width:20,fontBoundingBoxAscent:12}),
+  fillText(text,x,y){log.push({text,x,y,alpha:this.globalAlpha,font:this.font,color:this.fillStyle});},
+  strokeText(text){log.push({text,stroke:this.lineWidth,alpha:this.globalAlpha,color:this.strokeStyle});}});
+ const ctx=painter(draws),filled=painter(filledDraws);
+ const canvas={getContext:()=>ctx},filledCanvas={getContext:()=>filled};
+ const normal={element:{},first:true,stroke:0,contourStroke:.64,strokeOpacity:0,contourBoldWeight:documentContourBoldWeight(400,0),text:'plain',font:'400 16px serif',x:0,y:0,width:20,height:16,direction:'ltr',kerning:'auto',letterSpacing:'0px',wordSpacing:'0px'};
+ const bold={...normal,first:false,contourBoldWeight:documentContourBoldWeight(700,0),text:'bold',font:'700 16px serif',x:20};
+ const stronger={...bold,stroke:1.44,strokeOpacity:.4,contourBoldWeight:documentContourBoldWeight(700,.4),text:'stronger',x:40};
+ const layout={x:0,y:0,width:100,height:20,runs:[normal,bold,stronger]};
+ assert.deepEqual(rasterDocumentGlyphMask(canvas,layout,2,filledCanvas),[0]);
+ assert.deepEqual(draws.map(d=>d.text),['plain','bold','bold','stronger','stronger','stronger']);
+ assert.deepEqual(draws.map(d=>d.alpha),[1,1,bold.contourBoldWeight,.4,1,stronger.contourBoldWeight]);
+ assert.deepEqual(draws.map(d=>d.color),['#f00','#f00','#0f0','#00f','#f00','#0f0']);
+ assert.equal(draws[1].font,bold.font);assert.equal(draws[3].stroke,.64);
+ assert.deepEqual(filledDraws.map(d=>d.alpha),[1,1,1,1]);
+ assert.equal(filledDraws[3].stroke,1.44);
  assert.equal(canvas.width,200);assert.equal(canvas.height,40);
 
 });
 
-test('cached erosion uses the original weight mask in both passes and restores renderer state',()=>{
+test('both contour passes use the same radius and restore renderer state',()=>{
  const original={},calls=[];
  const renderer={getRenderTarget:()=>original,setRenderTarget(target){this.target=target;},render(mesh){
-  const {uniforms,fragmentShader}=mesh.material;
-  calls.push({weights:uniforms.weights.value,horizontal:uniforms.horizontal.value,shader:fragmentShader});
+  const {uniforms}=mesh.material;
+  calls.push({glyphs:uniforms.glyphs.value,nativeGlyphs:uniforms.nativeGlyphs.value,radius:uniforms.radius.value,boldWidth:uniforms.boldWidth.value,axis:uniforms.axis.value.toArray()});
  }};
  const contour=createDocumentContour(renderer),mask={image:{width:50,height:25}};
  try{
-  contour.bake(mask,2);
-  assert.deepEqual(calls.map(c=>[c.weights,c.horizontal]),[[mask,true],[mask,false]]);
-  const expression=calls[0].shader.match(/float weightedRadius=([^;]+);/)[1]
-   .replace('textureLod(weights,vUv,0.0).r','red');
-  const radius=new Function('radius','red','clamp',`return ${expression}`);
-  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-  assert.equal(radius(2,1/3,clamp),2);
-  assert.equal(radius(2,2/3,clamp),4);
-  assert.equal(radius(3,2/3,clamp),6);
+  contour.bake(mask,1,2);
+  assert.equal(calls[0].glyphs,mask);
+  assert.deepEqual(calls.map(c=>[c.nativeGlyphs,c.boldWidth]),[[mask,1.64],[mask,1.64]]);
+  assert.deepEqual(calls.map(c=>[c.axis,c.radius]),[[[1/50,0],1.4],[[0,1/25],1.4]]);
   assert.equal(renderer.target,original);
  }finally{contour.dispose();}
 });

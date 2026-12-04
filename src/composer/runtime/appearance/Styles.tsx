@@ -10,7 +10,7 @@ import { tint } from "./resolve";
 import { brightHex } from "./resolve";
 import { ScopedTextAppearance } from "./ScopedTextAppearance";
 import { partSelector, scopeDepth } from "./partScope";
-import { TARGETS,sharedUIDecoration,UI_DECORATION } from "./registry";
+import { TARGETS,spatialPaintChannel,sharedUIDecoration,UI_DECORATION } from "./registry";
 
 /** Renderer adapter: styling bindings are declared alongside registered targets. */
 export function AppearanceStyles() {
@@ -75,9 +75,26 @@ export function AppearanceStyles() {
       const get = (p: string) => read(target, p);
       const custom = (p: string) =>
         values[p] !== undefined || !connected(state, targets, target.id, p, index);
-      if ((!binding.text&&!(sharedUIDecoration(binding)&&binding.css==="border-color")) || ["color", "brightness", "opacity", "translucency"].some(custom) || legacyText)
-        declarations.push(`${binding.css}:${binding.text?color:tint(color,brightness,opacity)} !important`);
-      if(sharedUIDecoration(binding)&&binding.css==='border-color')declarations.push(`border-color:${UI_DECORATION.color} !important`);
+      const baseId = target.instance?.base ?? target.id;
+      const buttonSurface = baseId === "ui.buttons.background";
+      const windowSurface = baseId === "ui.windows.background";
+      if(binding.text||icon){
+        declarations.push(`--omnium-native-spatial-manual:${values.color!==undefined?'yes':'no'}`);
+      }
+      const channel = spatialPaintChannel(target);
+      const spatial = channel==='icon'?undefined:channel;
+      const box = spatial==='border'?'border':'background';
+      if(spatial){
+        if(spatial!=='border')declarations.push(`--omnium-spatial-background:${spatial}`);
+        declarations.push(`--omnium-spatial-${box}-brightness:${brightness}`);
+      }
+      if ((!binding.text&&!(sharedUIDecoration(binding)&&binding.css==="border-color")) || ["color", "brightness", "opacity", "translucency"].some(custom) || legacyText) {
+        const ink = binding.text ? color : tint(color, brightness, opacity);
+        const source = buttonSurface ? `var(--spatial-button-color,${ink})` : ink;
+        declarations.push(`${binding.css}:${spatial?`var(--omnium-spatial-hide-${box},${source})`:source} !important`);
+      }
+      if (buttonSurface) declarations.push(`--omnium-button-opacity:${opacity * 100}%`);
+      if(sharedUIDecoration(binding)&&binding.css==='border-color')declarations.push(`border-color:var(--omnium-spatial-hide-border,${UI_DECORATION.color}) !important`);
       if (icon) {
         declarations.push("-webkit-text-fill-color:currentColor !important", "-webkit-text-stroke:0 !important", "text-shadow:none !important", "font-family:system-ui !important", "letter-spacing:normal !important",
           `filter:saturate(${Number(get("saturation"))})${glow > 0 ? ` drop-shadow(0 0 ${glow * 8}px ${glowColor})` : ""} !important`);
@@ -107,10 +124,15 @@ export function AppearanceStyles() {
             rules.push(
               `${rootSelector} ${rawSelector}:not(.shape-circle,.shape-triangle,input[type="color"],.shape-circle button,.shape-triangle button){border-radius:${get("rounding")}px !important}`,
             );
-          if (["gradient", "gradientColor", "gradientAngle"].some(custom))
-            declarations.push(
-              `background-image:${get("gradient") ? `linear-gradient(${get("gradientAngle")}deg,${tint(color, brightness, opacity)},${tint(String(get("gradientColor")), brightness, opacity)})` : "none"} !important`,
-            );
+          if (["gradient", "gradientColor", "gradientAngle"].some(custom)) {
+            const image = get("gradient")
+              ? `linear-gradient(${get("gradientAngle")}deg,${tint(color, brightness, opacity)},${tint(String(get("gradientColor")), brightness, opacity)})`
+              : "none";
+            if (windowSurface) declarations.push(`--omnium-window-image:${image}`);
+            const source = windowSurface ? `var(--spatial-window-image,${image})`
+              : buttonSurface ? `var(--spatial-button-surface,${image})` : image;
+            declarations.push(`background-image:${source} !important`);
+          }
           if (["shadowStrength", "shadowSpread", "shadowX", "shadowY"].some(custom))
             declarations.push(
               `--omnium-custom-shadow:${get("shadowX")}px ${get("shadowY")}px 12px ${get("shadowSpread")}px rgba(0,0,0,${get("shadowStrength")})`,

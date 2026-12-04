@@ -25,4 +25,15 @@ function commit(change:(before:Interface)=>Interface){
  if(!viewHistory.restoring||event)universalHistory.record('interface',before,after,categories,[...contexts],group);
 }
 export function updateNativeLayout(change:(layout:UILayout)=>UILayout){commit(before=>({...before,layout:change(before.layout)}));}
-export function updateNativeAppearance(controller:Controller){commit(before=>({...before,controller}));}
+const appearanceEdits=new Set<(before:Controller|undefined,after:Controller)=>void>();
+export function onNativeAppearanceEdit(listener:(before:Controller|undefined,after:Controller)=>void){
+ appearanceEdits.add(listener);return ()=>appearanceEdits.delete(listener);
+}
+export function updateNativeAppearance(controller:Controller){
+ const before=nativeAppearance.getSnapshot();
+ if(before===controller)return;
+ universalHistory.transaction(()=>{
+  commit(state=>({...state,controller}));
+  for(const listener of appearanceEdits)listener(before,controller);
+ });
+}

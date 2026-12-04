@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds} from '../src/text/spatialGeometryBatch.ts';
+
+test('spatial coverage shares local shapes and leaves blur padding between distinct tiles',()=>{
+ const panel={width:98,height:53,border:1,radii:[6,6,6,6]};
+ const control={width:24,height:24,border:0,radii:[4,4,4,4]};
+ const pad=17;
+ const atlas=packSpatialGeometry(Array.from({length:64},()=>[{...panel},{...control},{...control}]).flat(),pad);
+ assert.ok(atlas);
+ assert.equal(atlas.tiles.size,2);
+ const [outer,button]=atlas.tiles.values();
+ assert.equal(outer.w,panel.width+2*pad);
+ assert.equal(button.h,control.height+2*pad);
+ assert.ok(outer.x+outer.w<=button.x||outer.y+outer.h<=button.y);
+ assert.ok(button.x+button.w<=atlas.width&&button.y+button.h<=atlas.height);
+});
+
+test('geometry whose padded mask cannot fit falls back without allocating an atlas',()=>{
+ const shape={width:120,height:60,border:1,radii:[6,6,6,6]};
+ assert.equal(packSpatialGeometry([shape],17,128),undefined);
+ assert.ok(packSpatialGeometry([shape],17,256));
+});
+
+test('shared coverage upload keeps its texture until the source size changes',async()=>{
+ const {createSpatialCoverageMask}=await import('../src/text/spatialCoverageMask.ts');
+ const canvas={width:64,height:32};
+ const mask=createSpatialCoverageMask(canvas);
+ try{
+  const first=mask.texture,version=first.version;
+  assert.equal(mask.upload(),first);
+  assert.ok(first.version>version);
+  let disposed=0;
+  first.addEventListener('dispose',()=>disposed++);
+  canvas.width=128;
+  assert.notEqual(mask.upload(),first);
+  assert.equal(disposed,1);
+  assert.equal(mask.texture.image,canvas);
+ }finally{mask.dispose();}
+});
+
+test('border strips keep the Gaussian extent and exclude only the solid core',()=>{
+ const shape={width:98,height:53,border:1,radii:[6,6,6,6]};
+ const tile={x:0,y:0,w:132,h:87};
+ const edge=spatialPaintBounds(shape,tile,17,256,128,true,true);
+ assert.equal(edge.margin,17);
+ assert.deepEqual(edge.hole,[25/132,25/87,107/132,62/87]);
+ const fill=spatialPaintBounds(shape,tile,17,256,128,false,false);
+ assert.equal(fill.margin,2);
+ assert.deepEqual(fill.region,[15/256,15/128,102/256,57/128]);
+ assert.deepEqual(fill.hole,[0,0,0,0]);
+ const short=spatialPaintBounds({...shape,height:12},{...tile,h:46},17,256,128,true,true);
+ assert.deepEqual(short.hole,[0,0,0,0]);
+});
+
+test('growing the instanced batch releases its original draw limit without rebaking coverage',t=>{
+ const original=globalThis.document;
+ globalThis.document={createElement:()=>({width:300,height:150,getContext:()=>({beginPath(){},roundRect(){},fill(){}})})};
+ t.after(()=>{globalThis.document=original;});
+ let cachedLimit,draws=[];
+ const renderer={
+  clear(){},
+  render(scene){
+   const geometry=scene.children[0].geometry;
+   if(cachedLimit===undefined){
+    cachedLimit=geometry.getAttribute('box').count;
+    geometry.addEventListener('dispose',()=>{cachedLimit=undefined;});
+   }
+   draws.push(Math.min(geometry.instanceCount,cachedLimit));
+  },
+ };
+ const batch=createSpatialGeometryBatch(renderer);
+ t.after(()=>batch.dispose());
+ const shape={width:98,height:53,border:1,radii:[6,6,6,6]};
+ const shapes=[shape],paint={shape,x:0,y:0,alpha:1,brightness:1};
+ assert.equal(batch.setGeometry([paint],0,0,shapes),true);
+ batch.render(500,500);
+ assert.equal(batch.setGeometry([paint,{...paint,x:100},{...paint,x:200}],0,0,shapes),true);
+ batch.render(500,500);
+ assert.deepEqual(draws,[1,3]);
+ assert.equal(batch.metrics.bakes,1);
+});
