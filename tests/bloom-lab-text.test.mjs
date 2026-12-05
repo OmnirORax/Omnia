@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dotProfile,paintDots} from '../src/scene/bloomLabDot.mjs';
-import {makeTextKernel,packTextSource,scatterText,createTextConvolver,composeText,paintTextReference} from '../src/scene/bloomLabTextMath.mjs';
+import {makeTextKernel,packTextSource,scatterText,createTextConvolver,composeText,paintTextReference,previewSource,previewKernel,expandPreview} from '../src/scene/bloomLabTextMath.mjs';
 const near=(a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
 const fixture=(w,h,sites)=>{
  const raw=new Uint8ClampedArray(w*h*4),mask=new Float32Array(w*h);
@@ -54,4 +54,23 @@ test('sharp ink preserves local color at full coverage; outside remains identica
  const i=(32*size+32)*4;
  assert.equal(a[i],0);assert.ok(b[i]>0);
  for(let p=0;p<mask.length;p++)if(mask[p]===0)assert.deepEqual(a.slice(4*p,4*p+4),b.slice(4*p,4*p+4));
+});
+
+test('preview reduction conserves source energy and kernel DC gain at odd cell scale',()=>{
+ const w=17,h=13,source=new Float64Array(w*h*3);
+ for(let i=0;i<source.length;i++)source[i]=(i%13)/13;
+ const reduced=previewSource(source,w,h,3);
+ for(let c=0;c<3;c++){
+  let a=0,b=0;for(let i=c;i<source.length;i+=3)a+=source[i];for(let i=c;i<reduced.source.length;i+=3)b+=reduced.source[i];
+  near(a,b,1e-10);
+ }
+ for(const bias of [-1,0,1]){
+  const k=makeTextKernel(17,bias),p=previewKernel(k,3);
+  near(k.values.reduce((a,b)=>a+b,0),9*p.values.reduce((a,b)=>a+b,0),1e-9);
+  const n=2*p.radius+1;
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)near(p.values[y*n+x],p.values[(n-1-y)*n+n-1-x],1e-12);
+ }
+ const flat=new Float64Array(reduced.source.length).fill(.25);
+ const expanded=expandPreview(flat,reduced.w,reduced.h,w,h,3);
+ assert.equal(expanded.length,source.length);assert.ok(expanded.every(v=>v===.25));
 });

@@ -41,7 +41,7 @@ export function scatterText(source,w,h,kernel){
 }
 export function createTextConvolver(){
  let sourceKey,prepared=[null,null],kernelKey,kernelSpectrum,fields=[null,null],builds=0;
- return {get builds(){return builds;},compute({sourceKey:key,source,uniformSource,w,h,kernel,kernelKey:k,needUniform}){
+ return {get builds(){return builds;},compute({sourceKey:key,source,uniformSource,w,h,kernel,kernelKey:k,needUniform,maxRadius=182}){
   if(sourceKey!==key){sourceKey=key;prepared=[null,null];fields=[null,null];}
   if(kernelKey!==k){kernelKey=k;kernelSpectrum=null;fields=[null,null];}
   const r=kernel.radius;
@@ -52,7 +52,7 @@ export function createTextConvolver(){
    if(!r)field=src.slice();
    else if(r<=8)field=scatterText(src,w,h,kernel);
    else{
-    prepared[index]??=preparePropagation(src,w,h,false,182);
+    prepared[index]??=preparePropagation(src,w,h,false,maxRadius);
     kernelSpectrum??=textKernelSpectrum(kernel,prepared[index],w,h);
     field=radialField(src,w,h,1,prepared[index],kernelSpectrum);
    }
@@ -87,6 +87,39 @@ export function paintTextReference(kernel,dots,size,settings,out,scratch){
  for(let i=0;i<size*size;i++){
   const k=3*i,j=4*i,c=response(radiance[k],radiance[k+1],radiance[k+2],settings.highlight);
   out[j]=255*srgb(c[0]);out[j+1]=255*srgb(c[1]);out[j+2]=255*srgb(c[2]);out[j+3]=255;
+ }
+ return out;
+}
+
+// Interactive approximation only: group source pixel radiance into odd
+// square cells, average the *actual* discrete kernel over matching cells.
+// Their product retains the integrated kernel gain. Exact worker uses
+// the original full-resolution field, without this reduction.
+export function previewSource(source,w,h,scale){
+ const W=Math.ceil(w/scale),H=Math.ceil(h/scale),out=new Float64Array(W*H*3);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=3*(y*w+x),j=3*(Math.floor(y/scale)*W+Math.floor(x/scale));
+  out[j]+=source[i];out[j+1]+=source[i+1];out[j+2]+=source[i+2];
+ }
+ return {source:out,w:W,h:H};
+}
+export function previewKernel(kernel,scale){
+ const r=kernel.radius,n=2*r+1,half=(scale-1)/2,R=Math.floor((r+half)/scale),N=2*R+1,values=new Float64Array(N*N);
+ for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++){
+  const j=(Math.floor((y+half)/scale)+R)*N+Math.floor((x+half)/scale)+R;
+  values[j]+=kernel.values[(y+r)*n+x+r]/(scale*scale);
+ }
+ return {radius:R,values};
+}
+export function expandPreview(source,w,h,W,H,scale){
+ const out=new Float32Array(W*H*3),half=(scale-1)/2;
+ for(let y=0;y<H;y++){
+  const v=Math.max(0,Math.min(h-1,(y-half)/scale)),y0=Math.floor(v),y1=Math.min(h-1,y0+1),b=v-y0;
+  for(let x=0;x<W;x++){
+   const u=Math.max(0,Math.min(w-1,(x-half)/scale)),x0=Math.floor(u),x1=Math.min(w-1,x0+1),a=u-x0,j=3*(y*W+x);
+   const k=3*(y0*w+x0),l=3*(y0*w+x1),m=3*(y1*w+x0),n=3*(y1*w+x1);
+   for(let c=0;c<3;c++)out[j+c]=(source[k+c]*(1-a)+source[l+c]*a)*(1-b)+(source[m+c]*(1-a)+source[n+c]*a)*b;
+  }
  }
  return out;
 }

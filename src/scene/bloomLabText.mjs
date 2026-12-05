@@ -6,18 +6,41 @@ function start(){
  const ref=el('refView'),rc=ref.getContext('2d',{alpha:false}),refOut=rc.createImageData(ref.width,ref.height),scratch=new Float64Array(ref.width*ref.height*3);
  const canvas=()=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
- const rangeIds=['intensity','uniform','spread','bias','highlight','fontSize','background','count','speed'];
- let mask,raw,source,uniformSource,kernel,image,revision=0,maskKey='',colorKey='',sourceKey='',kernelKey='',geometryBuilds=0,sourceBuilds=0,kernelBuilds=0,renderCount=0;
- let worker,busy=false,pending=null,wanted=null,result=null,sentSource='',sentUniform=false,sentKernel='',sequence=0;
+ const lightIds=['intensity','uniform','spread','bias','highlight'];
+ const rangeIds=[...lightIds,...['text','dot'].flatMap(p=>lightIds.map(id=>p+id)),'fontSize','background','count','speed'];
+ let mask,raw,source,uniformSource,kernel,dotKernel,dotKernelKey='',image,revision=0,maskKey='',colorKey='',sourceKey='',kernelKey='',geometryBuilds=0,sourceBuilds=0,kernelBuilds=0,renderCount=0;
+ let wanted=null,result=null,previewResult=null,sequence=0,exactTimer;
  let scheduled=false,swarm=[],lastMotion=null,drag=null,lastTextKey='';
  const pair=[{x:176,y:256,color:[0,102,255],coverage:1},{x:336,y:256,color:[255,176,0],coverage:1}];
- const settings=()=>({stops:num('intensity'),uniform:num('uniform'),spread:num('spread'),bias:num('bias'),highlight:num('highlight'),background:num('background'),sharp:el('sharp').checked});
+ function light(prefix=''){
+  const p=prefix&&el(prefix+'Unlock').checked?prefix:'';
+  return {stops:num(p+'intensity'),uniform:num(p+'uniform'),spread:num(p+'spread'),bias:num(p+'bias'),highlight:num(p+'highlight')};
+ }
+ const settings=()=>({...light('text'),background:num('background'),sharp:el('sharp').checked});
+ function copyLight(prefix,s){
+  for(const [id,value] of Object.entries({intensity:s.stops,uniform:s.uniform,spread:s.spread,bias:s.bias,highlight:s.highlight}))el(prefix+id).value=value;
+ }
+ for(const prefix of ['text','dot'])el(prefix+'Unlock').addEventListener('change',()=>{
+  if(el(prefix+'Unlock').checked)copyLight(prefix,light());
+  el(prefix+'Sliders').hidden=!el(prefix+'Unlock').checked;schedule();
+ });
  const many=()=>el('refMode').value==='swarm',animated=()=>many()&&el('motion').checked&&num('speed')>0;
  function paintMask(){
-  const key=el('density').value+':'+num('fontSize');if(key===maskKey)return;
+  const key=JSON.stringify([el('density').value,num('fontSize'),el('density').value==='custom'?el('customText').value:'']);if(key===maskKey)return;
   maskKey=key;geometryBuilds++;mc.fillStyle='black';mc.fillRect(0,0,w,h);mc.fillStyle='white';mc.textBaseline='top';
   const size=num('fontSize'),line=Math.round(size*1.35),density=el('density').value;
-  if(density==='glyph'||density==='word'){
+  if(density==='custom'){
+   mc.font=`bold ${size}px system-ui`;
+   const maxWidth=w-52;let y=26;
+   for(const paragraph of el('customText').value.split('\n')){
+    let row='';
+    for(const ch of paragraph){
+     if(row&&mc.measureText(row+ch).width>maxWidth){mc.fillText(row,26,y);y+=line;row='';}
+     row+=ch;if(y>=h)break;
+    }
+    if(y>=h)break;mc.fillText(row,26,y);y+=line;
+   }
+  }else if(density==='glyph'||density==='word'){
    mc.font=`bold ${size}px system-ui`;mc.textAlign='center';mc.textBaseline='middle';mc.fillText(density==='glyph'?'A':'Emission',w/2,h/2);mc.textAlign='left';mc.textBaseline='top';
   }else{
   mc.font='bold 54px system-ui';mc.fillText('Aa',26,15);
@@ -45,48 +68,68 @@ function start(){
   }raw=cc.getImageData(0,0,w,h).data;
  }
 
- function submit(job){
-  if(busy){pending=job;return;}
-  if(!worker){
-   worker=new Worker(new URL('./bloomLabTextWorker.mjs',import.meta.url),{type:'module'});
-   worker.onmessage=({data})=>{
-    busy=false;
-    if(data.error){el('textStatus').textContent=data.error;if(wanted?.id===data.id)wanted=null;}
-    else if(wanted?.id===data.id){result={...data,key:wanted.key};schedule();}
-    const next=pending;pending=null;if(next&&next.id===wanted?.id)submit(next);
-   };
-   worker.onerror=e=>{busy=false;worker.terminate();worker=null;wanted=null;pending=null;sentSource=sentKernel='';sentUniform=false;el('textStatus').textContent=e.message||'Worker failed';};
+ // Separate latest-only queues. A preview never blocks the exact worker.
+ function makeQueue(isPreview){
+  let worker,busy=false,pending=null,sentSource='',sentUniform=false,sentKernel='',running=null;
+  function submit(job){
+   if(busy){pending=job;return;}
+   if(!worker){
+    worker=new Worker(new URL('./bloomLabTextWorker.mjs',import.meta.url),{type:'module'});
+    worker.onmessage=({data})=>{
+     busy=false;const completed=running;running=null;
+     if(data.error){if(wanted?.id===data.id)el('textStatus').textContent=data.error;}
+     else if(wanted&&completed&&completed.sourceKey===wanted.sourceKey){
+      const frame={...data,key:completed.key,kernelKey:completed.kernelKey,sourceKey:completed.sourceKey,spread:completed.spread};
+      if(isPreview){if(!result||result.key!==wanted.key||(wanted.needUniform&&!result.uniformField))previewResult=frame;}
+      else if(wanted.id===data.id)result=frame;
+      schedule();
+     }
+     const next=pending;pending=null;if(next&&next.id===wanted?.id)submit(next);
+    };
+    worker.onerror=e=>{busy=false;worker.terminate();worker=null;running=pending=null;sentSource=sentKernel='';sentUniform=false;el('textStatus').textContent=e.message||'Worker failed';};
+   }
+   busy=true;running=job;
+   const newSource=sentSource!==job.sourceKey,newKernel=sentKernel!==job.kernelKey;
+   if(newSource){sentSource=job.sourceKey;sentUniform=false;}
+   if(newKernel)sentKernel=job.kernelKey;
+   const sendUniform=job.needUniform&&!sentUniform;if(sendUniform)sentUniform=true;
+   worker.postMessage({...job,preview:isPreview,source:newSource?job.source:undefined,uniformSource:sendUniform?job.uniformSource:undefined,kernel:newKernel?job.kernel:undefined});
   }
-  busy=true;
-  const newSource=sentSource!==job.sourceKey,newKernel=sentKernel!==job.kernelKey;
-  if(newSource){sentSource=job.sourceKey;sentUniform=false;}
-  if(newKernel)sentKernel=job.kernelKey;
-  const sendUniform=job.needUniform&&!sentUniform;if(sendUniform)sentUniform=true;
-  worker.postMessage({...job,source:newSource?job.source:undefined,uniformSource:sendUniform?job.uniformSource:undefined,kernel:newKernel?job.kernel:undefined});
+  return {submit,clear(){pending=null;}};
  }
+ const quick=makeQueue(true),exact=makeQueue(false);
  function text(s){
   paintMask();paintColor();
   const key=maskKey+':'+colorKey;
   if(key!==sourceKey){source=packTextSource(raw,mask);uniformSource=null;sourceKey=key;sourceBuilds++;}
   if(s.uniform>0)uniformSource??=packTextSource(raw,mask,true);
   const jobKey=JSON.stringify([sourceKey,kernelKey]),needUniform=s.uniform>0;
-  if(result?.key===jobKey&&(!needUniform||result.uniformField)){
-   if(wanted?.key!==jobKey){wanted=null;pending=null;}
-   const begin=performance.now();composeText(raw,mask,result.field,result.uniformField,s,out.data);ctx.putImageData(out,0,0);renderCount++;
-   el('textStatus').textContent=`Exact full resolution · ${(performance.now()-begin).toFixed(1)} ms compose · ${result.ms.toFixed(1)} ms last bake · Propagation ${result.builds} · Geometry ${geometryBuilds} · Source ${sourceBuilds}`;
+  const valid=f=>f&&f.key===jobKey&&(!needUniform||f.uniformField);
+  if(!valid(result)&&!(wanted?.key===jobKey&&wanted.needUniform===needUniform)){
+   wanted={id:++sequence,key:jobKey,sourceKey,kernelKey,needUniform,source,uniformSource,kernel,w,h,spread:s.spread};
+   clearTimeout(exactTimer);quick.clear();exact.clear();quick.submit(wanted);
+   const job=wanted;exactTimer=setTimeout(()=>{if(wanted?.id===job.id)exact.submit(job);},120);
+  }else if(valid(result)&&wanted?.key!==jobKey){wanted=null;clearTimeout(exactTimer);quick.clear();exact.clear();}
+  const frame=valid(result)?result:valid(previewResult)?previewResult:
+    previewResult?.sourceKey===sourceKey&&(!needUniform||previewResult.uniformField)?previewResult:
+    result?.sourceKey===sourceKey&&(!needUniform||result.uniformField)?result:null;
+  if(frame){
+   const begin=performance.now(),final=frame===result&&valid(result);
+   composeText(raw,mask,frame.field,frame.uniformField,{...s,spread:frame.spread},out.data);ctx.putImageData(out,0,0);renderCount++;
+   el('textStatus').textContent=`${final?'Exact full resolution':'Interactive preview · refining'} · ${(performance.now()-begin).toFixed(1)} ms compose · ${frame.ms.toFixed(1)} ms last bake · Propagation ${frame.builds} · Geometry ${geometryBuilds} · Source ${sourceBuilds}`;
   }else{
-   if(wanted?.key!==jobKey||wanted.needUniform!==needUniform){
-    wanted={id:++sequence,key:jobKey,sourceKey,kernelKey,needUniform,source,uniformSource,kernel,w,h};submit(wanted);
-   }
-   el('textStatus').textContent='Updating exact emission field · previous text retained';
+   // New typed glyphs must be visible immediately, even before propagation.
+   composeText(raw,mask,source,uniformSource,{...s,spread:0,sharp:true},out.data);ctx.putImageData(out,0,0);
+   el('textStatus').textContent='Live ink · computing emission';
   }
  }
  function syncSwarm(){const count=num('count');if(swarm.length<count)swarm.push(...randomDots(count-swarm.length,ref.width));else swarm.length=count;}
  function render(timestamp){
-  scheduled=false;const s=settings(),k=JSON.stringify([s.spread,s.bias]);
+  scheduled=false;const s=settings(),d=light('dot'),k=JSON.stringify([s.spread,s.bias]),dk=JSON.stringify([d.spread,d.bias]);
   for(const id of rangeIds)el(id).nextElementSibling.value=el(id).value;
   if(k!==kernelKey){kernel=makeTextKernel(s.spread,s.bias);kernelKey=k;kernelBuilds++;}
-  const signature=()=>JSON.stringify([maskKey,colorKey,el('density').value,num('fontSize'),el('source').value,revision,k,s.stops,s.uniform,s.highlight,s.background,s.sharp,result?.id]);
+  if(dk!==dotKernelKey){dotKernel=dk===k?kernel:makeTextKernel(d.spread,d.bias);dotKernelKey=dk;}
+  const signature=()=>JSON.stringify([maskKey,colorKey,el('density').value,el('density').value==='custom'?el('customText').value:'',num('fontSize'),el('source').value,revision,k,s.stops,s.uniform,s.highlight,s.background,s.sharp,result?.id,previewResult?.id]);
   if(signature()!==lastTextKey){text(s);lastTextKey=signature();}
   el('swarmControls').hidden=!many();el('pairControls').style.display=many()?'none':'contents';
   let dots;
@@ -98,8 +141,8 @@ function start(){
    }else lastMotion=null;
    dots=swarm.map(d=>({...d,x:Math.round(d.x),y:Math.round(d.y)}));
   }else{lastMotion=null;dots=el('showB').checked?pair:[pair[0]];}
-  const begin=performance.now();paintTextReference(kernel,dots,ref.width,s,refOut.data,scratch);rc.putImageData(refOut,0,0);
-  el('refStatus').textContent=`${dots.length} dots · ${(performance.now()-begin).toFixed(1)} ms · Kernel builds ${kernelBuilds} · Shared emission settings`;
+  const begin=performance.now();paintTextReference(dotKernel,dots,ref.width,d,refOut.data,scratch);rc.putImageData(refOut,0,0);
+  el('refStatus').textContent=`${dots.length} dots · ${(performance.now()-begin).toFixed(1)} ms · Kernel builds ${kernelBuilds} · ${el('dotUnlock').checked?'Independent':'Shared'} emission settings`;
   el('picked').textContent=pair.map((p,i)=>`${i?'B':'A'}: RGB ${p.color.join(', ')} · coverage ${Math.round(p.coverage*100)}%`).join(' | ');
   if(animated())schedule();
  }
@@ -111,6 +154,10 @@ function start(){
   if(!mask[i]){el('sampleStatus').textContent='No ink at this pixel. Click a covered glyph pixel.';return;}
   const target=el('sampleTarget').value,index=target==='A'?0:1,p=pair[index];
   p.color=Array.from(raw.slice(4*i,4*i+3));p.coverage=mask[i];
+  // Sampling transfers effective text settings when panels are independent.
+  if(el('textUnlock').checked||el('dotUnlock').checked){
+   el('dotUnlock').checked=true;el('dotSliders').hidden=false;copyLight('dot',light('text'));
+  }
   el('color'+target).value=hex(p.color);el('refMode').value='pair';if(index===1)el('showB').checked=true;
   el('sampleStatus').textContent=`Sampled ${target} from (${x}, ${y}) · RGB ${p.color.join(', ')} · coverage ${Math.round(p.coverage*100)}%. Next click samples ${target==='A'?'B':'A'}.`;
   el('sampleTarget').value=target==='A'?'B':'A';schedule();
@@ -118,6 +165,7 @@ function start(){
  for(const target of ['A','B'])el('color'+target).addEventListener('input',()=>{
   const p=pair[target==='A'?0:1],v=el('color'+target).value;p.color=[1,3,5].map(i=>parseInt(v.slice(i,i+2),16));p.coverage=1;schedule();
  });
+ el('customText').addEventListener('input',()=>{el('density').value='custom';schedule();});
  for(const id of [...rangeIds,'source','density','sharp','refMode','showB','motion'])el(id).addEventListener('input',schedule);
  el('randomize').addEventListener('click',()=>{swarm=randomDots(num('count'),ref.width);lastMotion=null;schedule();});
  function move(e){if(!drag)return;const [x,y]=point(e,ref);drag.x=x;drag.y=y;schedule();}
