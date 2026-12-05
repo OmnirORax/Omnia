@@ -198,7 +198,11 @@ function init(){
     if(mode>=7){
      vec3 sourceColor=displayColour(v4Output(nearestInk,false));
      if(mode>=9&&nearSource.b>0.0&&window>0.0&&m<1.0)sourceColor=softenSource(sourceColor,nearSource.b);
-     haloDisplay=sourceColor*min(1.0,gain)*falloff;
+     // Preserve the accepted lower range exactly. Above it, increase
+     // the scalar halo/source ratio smoothly toward 1, without a dead
+     // interval or a saturated plateau spreading across the glyph gaps.
+     float relativeGain=transitionProfile?(gain<=.5?gain:1.0-.25/gain):min(1.0,gain);
+     haloDisplay=sourceColor*relativeGain*falloff;
      light=linearColour(haloDisplay);
     }else{
      light=nearestInk*(gain*falloff);
@@ -308,7 +312,7 @@ function init(){
   const names=compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>caption.textContent=names[i]);
   byId('explanation').textContent=compareTransition?
-   'All panels use the same squared, immediately decreasing display-space falloff and nearest-source peak brightness. Intensity 0–1 drives both source lift and halo; strength 0–0.5 limits the halo to at most half the displayed source peak. Reach 0–15 px. B–E vary only source color sampling. No blur passes; sharp core. A is the nearest-color reference with the same revised falloff.':
+   'All panels use the same squared, immediately decreasing display-space falloff and nearest-source peak brightness. Intensity 0–2 drives both source lift and halo, including after the core reaches display white. Strength 0–2 and reach 0–80 px allow stress tests. Combined gain is unchanged through 0.5, then smoothly approaches the displayed source brightness without a hard plateau. B–E vary only source color sampling. No blur passes; sharp core. A is the nearest-color reference with the same revised falloff.':
    compareDistance?
    'A is previous C (Unreal coverage × smooth distance taper × nearest-source radiance). B–E remove the coverage convolution. B/C retain internal radiance; D/E attenuate the displayable source with gain limited to 1. C/E square the same smooth falloff. All share geometry, source lookup, reach, and core. Radius affects A only. Switch density to compare the same first paragraph line in isolation.':compareSource?
    'A is the old unrestricted destination-color reveal. B–E use the identical Unreal halo and smooth distance taper to zero at Halo reach. C samples the nearest ink pixel; D averages only ink pixels; E excludes neutral hue votes while retaining D’s peak intensity. Sharp core and output are unchanged. Red ink / green outside reveals any unrelated color leakage. V4 spread does not affect this comparison.':compareColor?
@@ -379,7 +383,7 @@ function init(){
  const tunedIds=['intensity','reach','strength'] as const;
  type TunedId=typeof tunedIds[number];
  const ranges:Record<'transition'|'historical',Record<TunedId,{max:number;value:number}>>={
-  transition:{intensity:{max:1,value:1},reach:{max:15,value:10},strength:{max:.5,value:.3}},
+  transition:{intensity:{max:2,value:1},reach:{max:80,value:15},strength:{max:2,value:.5}},
   historical:{intensity:{max:2,value:1},reach:{max:80,value:24},strength:{max:2,value:.5}},
  };
  let controlGroup:'transition'|'historical'|undefined;
