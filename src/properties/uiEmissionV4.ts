@@ -1,4 +1,4 @@
-import {TEXT_GLOW_SPREAD} from './textGlow.ts';
+import {TEXT_GLOW_SPREAD,textGlowLayers} from './textGlow.ts';
 
 export type UiEmissionV4Settings={
  enabled:boolean; backgroundMode:'global'|'highlights'; backgroundBrightness:number;
@@ -40,6 +40,13 @@ export function v4AddLight(base:readonly number[],light:readonly number[],compre
  const ratio=Math.max(...light.map((c,i)=>c>0?c/(1-base[i]):0));
  const scale=ratio>0?v4OutputPeak(ratio,compress)/ratio:1;
  return base.map((c,i)=>c+light[i]*scale);
+}
+/** The same normalized, three-scale propagation profile is used for all glyph consumers. */
+export function v4GlowWeights(intensity:number,spread:number):[number,number,number]{
+ const layers=textGlowLayers(1,spread);
+ const total=layers.reduce((sum,layer)=>sum+layer.opacity,0);
+ const gate=Math.min(1,intensity);
+ return total>0?[layers[0].opacity/total*gate,layers[1].opacity/total*gate,layers[2].opacity/total*gate]:[0,0,0];
 }
 export const uiEmissionV4MathGLSL=`
  float v4OutputPeak(float peak,bool compress){

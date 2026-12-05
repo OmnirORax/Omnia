@@ -1,3 +1,4 @@
+import {uiEmissionV4CompositeGLSL} from './uiEmissionV4Composite.ts';
 import {uiEmissionCompositeGLSL} from './uiEmissionComposite.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 import {imagePixelFieldContourGLSL} from '../scene/imagePixelColorField.ts';
@@ -75,7 +76,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
-  uiEmission:{value:false},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},
+  uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
@@ -88,6 +89,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
   uniform float shadowOpacity,shadowLod;
   uniform bool glowAboveFill,uiEmission;
+  uniform int uiV4Mode;
+  uniform float uiV4Intensity;
   uniform vec3 uiBackgroundTuning;
   in vec2 vUv;
   out vec4 outColor;
@@ -95,6 +98,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   ${imagePixelInnerEdgeGLSL}
   ${spatialCoverageCompositeGLSL}
   ${uiEmissionCompositeGLSL}
+  ${uiEmissionV4CompositeGLSL}
   void main(){
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
    vec2 glyph=(panel-maskBounds.xy)/maskBounds.zw;
@@ -148,8 +152,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(uiEmission){
     if(fillCoverage>=1.0||haloAlpha<=0.0){outColor=vec4(fill.rgb*fillCoverage,fillCoverage);return;}
     vec3 original=texture(baseContour,backdrop).rgb;
-    vec4 emission=fixedGlow?vec4(linearColour(fixedColor),1.0):texture(baseGlow,backdrop);
-    outColor=uiEmissionComposite(fill,fillCoverage,original,emission,haloCover,uiBackgroundTuning);
+    if(uiV4Mode>0){
+     vec3 radiance=fixedGlow?v4Source(linearColour(fixedColor),uiV4Intensity):v4DecodeRadiance(texture(baseGlow,backdrop).rgb);
+     outColor=uiEmissionV4Composite(fill,fillCoverage,original,radiance,haloCover,uiBackgroundTuning,uiV4Mode==2);
+    }else{
+     vec4 emission=fixedGlow?vec4(linearColour(fixedColor),1.0):texture(baseGlow,backdrop);
+     outColor=uiEmissionComposite(fill,fillCoverage,original,emission,haloCover,uiBackgroundTuning);
+    }
     return;
    }
    vec4 glowLayer=vec4(0.0);

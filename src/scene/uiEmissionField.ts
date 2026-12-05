@@ -1,18 +1,19 @@
+import {uiEmissionV4MathGLSL,V4_RADIANCE_SCALE} from '../properties/uiEmissionV4.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
-import {uiEmissionMathGLSL,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {uiEmissionMathGLSL,type ActiveUiEmission} from '../properties/uiEmission.ts';
 
 /** Independent raw-image V3 field. Resolve emission before convolution, once per source texel. */
 export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:WallpaperSampleUniforms){
- const tuning={value:new THREE.Vector4(1,0,0,1)},emissionTuning={value:new THREE.Vector2()};
+ const tuning={value:new THREE.Vector4(1,0,0,1)},emissionTuning={value:new THREE.Vector2()},v4Tuning={value:new THREE.Vector2()};
  const material=new THREE.ShaderMaterial({
-  uniforms:{...source,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},tuning,emissionTuning},
+  uniforms:{...source,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},tuning,emissionTuning,v4Tuning},
   glslVersion:THREE.GLSL3,depthTest:false,depthWrite:false,toneMapped:false,
   vertexShader:'out vec2 screenUV;void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
-  fragmentShader:`${wallpaperSampleGLSL}${uiEmissionMathGLSL}
+  fragmentShader:`${wallpaperSampleGLSL}${uiEmissionMathGLSL}${uiEmissionV4MathGLSL}
    uniform vec4 tuning;
-   uniform vec2 emissionTuning;
+   uniform vec2 emissionTuning,v4Tuning;
    in vec2 screenUV;
    layout(location=0) out vec4 fillField;
    layout(location=1) out vec4 backdropField;
@@ -25,6 +26,13 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
     else if(hi>lo)rgb=mix(rgb,(rgb-vec3(lo))*(hi/(hi-lo)),tuning.w-1.0);
     rgb=mix(rgb,vec3(1.0),tuning.z);
     vec3 ink=linearColour(rgb);
+    if(v4Tuning.x>0.0){
+     vec3 radiance=v4Source(ink,v4Tuning.y);
+     fillField=vec4(displayColour(v4Output(radiance,v4Tuning.x>1.0)),1.0);
+     backdropField=vec4(displayColour(original),0.0);
+     emissionField=vec4(radiance/${V4_RADIANCE_SCALE}.0,1.0);
+     return;
+    }
     vec3 fill=uiSetPeak(ink,clamp(uiPeak(ink)*tuning.x+tuning.y,0.0,1.0));
     fillField=vec4(displayColour(fill),1.0);
     backdropField=vec4(displayColour(original),0.0);
@@ -32,9 +40,10 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
    }`,
  });
  const quad=new FullScreenQuad(material);
- return {render(target:THREE.WebGLRenderTarget,p:UiEmissionSettings){
+ return {render(target:THREE.WebGLRenderTarget,p:ActiveUiEmission){
   tuning.value.set(p.fillGain,p.fillOffset,p.paleAmount,p.saturation);
   emissionTuning.value.set(p.emissionFloor,p.brightnessInheritance);
+  v4Tuning.value.set(p.v4?(p.v4.outputMode==='compress'?2:1):0,p.v4?.intensity??0);
   const old=renderer.getRenderTarget();
   try{renderer.setRenderTarget(target);quad.render(renderer);}
   finally{renderer.setRenderTarget(old);}

@@ -1,3 +1,4 @@
+import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {activeUiEmission} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
@@ -156,14 +157,15 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean){
   if(failed||!panes.size||!pending.size&&(!fields||!fieldDirty))return;
   frames++;
-  if(!autoText&&(!autoGlow||!(paint.glow??0))){
+  const emission=activeUiEmission(palette),v4=emission?.v4;
+  const sourceGlow=v4?.intensity??paint.glow??0;
+  if(!autoText&&(!autoGlow||!sourceGlow)){
    for(const pane of pending)if(pane.active.length)show(pane,[]);
    pending.clear();fieldDirty=false;
    return;
   }
-  const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?paint.glow??0:0,spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
+  const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial;
   const width=pixelContourValue('width',palette?.pixelContourTuning);
-  const emission=activeUiEmission(palette);
   const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode];
   const fieldSpread=autoGlow&&glow>0?spread:0;
   try{
@@ -236,12 +238,15 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
     composite.uiEmission.value=!!emission;
+    composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
+    composite.uiV4Intensity.value=v4?.intensity??0;
     composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,Number(emission?.backgroundMode==='highlights'));
     composite.hasContour.value=autoText&&!emission;
     const layers=textGlowLayers(glow,spread);
     composite.hasGlow.value=!!layers.length;
     composite.glowAboveFill.value=!!palette?.glowAboveFill;
-    if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
+    if(v4)composite.glowOpacity.value.set(...v4GlowWeights(glow,spread));
+    else if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
     surface.render({glow,spread,pixelRatio:ratio},paint.fieldGlowTechnique,width);
     copies++;show(pane,pane.drawn);
    }

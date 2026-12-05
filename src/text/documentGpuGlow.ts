@@ -1,3 +1,4 @@
+import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {activeUiEmission} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
@@ -333,8 +334,9 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    const {renderer,canvas,composite}=surface;
    composite.documentBoldStroke.value=true;
    fields??=createDocumentColorFields(renderer,frameHost,requestPosition);
-   const spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
-   const colorFields=fields?.update(!(paint.fixedGlow&&paint.glowColor)&&(paint.glow??0)>0?spread:0);
+   const emission=activeUiEmission(palette),v4=emission?.v4;
+   const spread=v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial,sourceGlow=v4?.intensity??paint.glow??0;
+   const colorFields=fields?.update(!(paint.fixedGlow&&paint.glowColor)&&sourceGlow>0?spread:0);
    if(!colorFields){suspend();return;}
    const [frameWidth,frameHeight]=[colorFields.width,colorFields.height];
    if(!(frameWidth>0&&frameHeight>0)){suspend();return;}
@@ -399,18 +401,20 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.motifGlow.value=motifGlow;
     composite.layered.value=!!motif;
     if(paintChanged){
-     const emission=activeUiEmission(palette);
      composite.uiEmission.value=!!emission;
+     composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
+     composite.uiV4Intensity.value=v4?.intensity??0;
      composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,Number(emission?.backgroundMode==='highlights'));
      composite.glowAboveFill.value=!!palette.glowAboveFill;
       composite.hasContour.value=!emission&&!paint.fieldPalette&&!palette.selectiveContrast;
      composite.shadowOpacity.value=!emission&&palette.selectiveContrast&&!paint.fieldPalette?(palette.selectiveShadow??1):0;
-     const layers=textGlowLayers(paint.glow??0,spread);
+     const layers=textGlowLayers(sourceGlow,spread);
      composite.hasGlow.value=layers.length>0;
-     if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
+     if(v4)composite.glowOpacity.value.set(...v4GlowWeights(sourceGlow,spread));
+     else if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
     }
    }
-   surface.render({glow:paint.glow??0,spread,pixelRatio:ratio},
+   surface.render({glow:sourceGlow,spread,pixelRatio:ratio},
     paint.fieldGlowTechnique,pixelContourValue('width',palette.pixelContourTuning));
    if(marksDirty)publishMarks();
    if(!visible){
