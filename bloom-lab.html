@@ -1,29 +1,15 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Omnium · Bloom comparison</title>
-<style>
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;padding:16px;background:#111318;color:#e5e8ee;font:14px system-ui}h1{font-size:19px;margin:0 0 10px}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}label{display:flex;align-items:center;gap:7px}input[type=range]{width:100px}select,button,input{accent-color:#74a9ff}select,button{background:#242934;color:inherit;border:1px solid #51596b;border-radius:4px;padding:4px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}figure{margin:0;background:#191c23;border:1px solid #303541;border-radius:6px;overflow:hidden}figcaption{padding:7px 10px;font-weight:600}canvas{display:block;width:100%;height:auto;background:black}small{color:#a6afbf}#status{margin:8px 0}
-</style></head><body>
-<h1>Bloom comparison</h1>
-<div class="controls">
-<label>Compare <select id="comparison"><option value="radialFocused">Focused radial emission</option><option value="radialCoherent">Coherent radial emission</option><option value="radial">Direct radial emission</option><option value="response">Emission response</option><option value="rework">Reworked emission</option><option value="uniformGlow">Uniform protected emission</option><option value="coherence">Protected source colors</option><option value="scales">Local color + broad light</option><option value="hue">Non-cancelling hue blend</option><option value="brightness">Chromatic brightness</option><option value="chromatic">Chromatic emission</option><option value="blend">Continuous source blending</option><option value="candidate">Live candidate</option><option value="tail">Near decay + extended tail</option><option value="transition">Source color transitions</option><option value="distance">Distance-only glow</option><option value="source">Source-bound propagation</option><option value="color">Color inheritance</option><option value="original">Original bloom comparison</option></select></label>
-<label>Source <select id="source"><option value="uniform">Uniform cyan</option><option value="warm">Uniform red</option><option value="green">Uniform green (saturated)</option><option value="paleGreen">Uniform green (mixed RGB)</option><option value="pattern">Multicolor pattern</option><option value="white">White + saturated colors</option><option value="opposed">Opposing hues</option><option value="offsource">Red ink / green outside</option><option value="image">Uploaded image</option></select></label>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Omnium · Emission lab</title>
+<style>*{box-sizing:border-box}body{margin:0;padding:16px;background:#111318;color:#e5e8ee;font:14px system-ui}h1{font-size:19px;margin:0 0 12px}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}label{display:flex;align-items:center;gap:7px}input[type=range]{width:115px}select,button,input{accent-color:#74a9ff}select{background:#242934;color:inherit;border:1px solid #51596b;border-radius:4px;padding:4px}output{min-width:32px;font-variant-numeric:tabular-nums}canvas{display:block;width:auto;max-width:100%;height:auto;background:black;border:1px solid #303541}#status{margin:8px 0;color:#a6afbf}</style></head><body>
+<h1>Emission lab</h1><div class="controls">
+<label>Source <select id="source"><option value="uniform">Uniform cyan</option><option value="red">Uniform red</option><option value="green">Uniform green</option><option value="paleGreen">Partially saturated green</option><option value="blue">Uniform blue</option><option value="uniformWhite">Uniform white</option><option value="white">White + saturated colors</option><option value="opposed">Complementary colors</option><option value="pattern">Multicolor pattern</option><option value="offsource">Red ink / green outside</option><option value="image">Uploaded image</option></select></label>
 <label>Image <input id="image" type="file" accept="image/*"></label>
-<label><span id="intensityLabel">Intensity</span> <input id="intensity" type="range" min="0" max="2" step=".05" value="1"><output id="intensityValue"></output></label>
-<label>V4 spread <input id="spread" type="range" min=".1" max="20" step=".1" value="10"><output id="spreadValue"></output></label>
-<label><span id="radiusLabel">Glow spread</span> <input id="radius" type="range" min="0" max="1" step=".05" value=".2"><output id="radiusValue"></output></label>
-<label><span id="reachLabel">Halo reach px</span> <input id="reach" type="range" min="0" max="80" step="1" value="24"><output id="reachValue"></output></label>
-<label>Color coherence radius px <input id="coherenceRadius" type="range" min="0" max="30" step=".25" value="2"><output id="coherenceRadiusValue"></output></label>
-<label>Local color radius px <input id="localRadius" type="range" min="0" max="8" step=".25" value="1.5"><output id="localRadiusValue"></output></label>
-<label>Broad light fraction <input id="tailMix" type="range" min="0" max="1" step=".01" value=".15"><output id="tailMixValue"></output></label>
-<label>Near half-distance px <input id="halfDistance" type="range" min=".5" max="15" step=".5" value="1.5"><output id="halfDistanceValue"></output></label>
-<label><span id="strengthLabel">Bloom strength</span> <input id="strength" type="range" min="0" max="2" step=".05" value=".5"><output id="strengthValue"></output></label>
-<label>Background brightness <input id="background" type="range" min="0" max="1" step=".01" value=".15"><output id="backgroundValue"></output></label>
-<label>Shared composite <select id="composite"><option value="core">Sharp core (V4)</option><option value="add">Additive source</option></select></label>
-<label>Density <select id="density"><option value="dense">Dense paragraph</option><option value="sparse">Sparse (same first line)</option></select></label>
-<label>Font size <input id="fontSize" type="range" min="12" max="32" step="1" value="20"><output id="fontSizeValue"></output></label>
-</div>
-<small id="explanation"></small>
-<div id="status" role="status"></div>
-<main id="panels"></main>
-<script type="module" src="/src/scene/bloomLab.ts"></script>
-</body></html>
+<label>Glow intensity <input id="intensity" type="range" min="0" max="8" step=".05" value="4"><output></output></label>
+<label>Glow spread px <input id="spread" type="range" min="0" max="80" step="1" value="20"><output></output></label>
+<label>Color coherence px <input id="coherence" type="range" min="0" max="30" step=".25" value="2"><output></output></label>
+<label>Background brightness <input id="background" type="range" min="0" max="1" step=".01" value="0"><output></output></label>
+<label>Saturation <input id="saturation" type="range" min="0" max="100" step="1" value="100"><output></output></label>
+<label>Density <select id="density"><option value="dense">Dense paragraph</option><option value="sparse">Sparse</option></select></label>
+<label>Font size <input id="fontSize" type="range" min="12" max="32" step="1" value="20"><output></output></label>
+</div><div id="status" role="status"></div><canvas id="view" width="900" height="500"></canvas>
+<script type="module" src="./src/scene/bloomLabLanding.mjs"></script></body></html>
