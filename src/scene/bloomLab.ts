@@ -1,3 +1,4 @@
+import {blendRestoreGLSL} from './bloomLabBlend.ts';
 import {tailFalloffGLSL} from './bloomLabFalloff.ts';
 import {nearestCoveredPixels} from './bloomLabDistance.ts';
 import * as THREE from 'three';
@@ -81,7 +82,8 @@ function init(){
    // non-neutral color retains its own RGB ratios, including saturation.
    // Weighted RGB direction is filtered separately from scalar power.
    vec3 vote=peak>0.0?r*(chroma/peak):vec3(0.0);
-   vec3 value=kind==0?r:kind==1?vec3(m):kind==2?r*m:kind==3?vec3(1.0):kind==4?vec3(peak):kind==5?vote:vote*m;
+   vec3 moments=vec3(peak,chroma,peak>0.0?chroma*chroma/peak:0.0)*m;
+   vec3 value=kind==0?r:kind==1?vec3(m):kind==2?r*m:kind==3?vec3(1.0):kind==4?vec3(peak):kind==5?vote:kind==6?vote*m:moments;
    outColor=vec4(value,1.0);
   }`,{ink:{value:field.textures[2]},mask:{value:mask},kind:{value:0}});
  const copy=shader('uniform sampler2D inputTex;out vec4 outColor;void main(){outColor=vec4(texture(inputTex,vUv).rgb,1.0);}',{inputTex:{value:source.texture}});
@@ -309,6 +311,29 @@ function init(){
    offset:{value:new THREE.Vector2()},background:{value:.15},gate:{value:1},strength:{value:.5},
    reach:{value:40},halfDistance:{value:1.5},composition:{value:0}
   });
+ const blendDisplay=shader(math+blendRestoreGLSL+`
+  uniform sampler2D mask,fill,wallpaper,joint,moments,white;
+  uniform float gate,strength,background;uniform int mode;
+  out vec4 outColor;
+  void main(){
+   float m=texture(mask,vUv).r;
+   vec3 core=texture(fill,vUv).rgb;
+   vec3 base=linearColour(texture(wallpaper,vUv).rgb)*background;
+   if(m>=1.0){outColor=vec4(core,1.0);return;}
+   // This is the actual masked RGB source convolved by Unreal, not
+   // a destination color field or a nearest-source coordinate map.
+   vec3 mixed=texture(joint,vUv).rgb;
+   vec3 stats=texture(moments,vUv).rgb;
+   if(mode>0)mixed=restoreBlend(mixed,stats,mode==2);
+   float k=max(texture(white,vec2(.5)).r,1e-6);
+   vec3 light=mixed*(gate*strength/k);
+   vec3 illuminated=displayColour(v4AddLight(base,light,false));
+   outColor=vec4(mix(illuminated,core,m),1.0);
+  }`,{
+   mask:{value:mask},fill:{value:field.textures[0]},wallpaper:{value:color},joint:{value:joint.texture},
+   moments:{value:peakBlur.texture},white:{value:white.texture},gate:{value:1},strength:{value:.5},background:{value:0},mode:{value:0}
+  });
+ const blendLabels=['A · Ordinary source RGB bloom','B · Source saturation restored','C · Saturation restored / smooth hue cancellation'];
  const candidateLabels=['A · Candidate / display-space addition','B · Linear-light addition','C · Same core without glow'];
  const placement=new THREE.Vector2();
  const tailLabels=['A · Previous stretched falloff / nearest','B · Fixed near decay / nearest','C · Fixed near decay / local ink average','D · Fixed near decay / source RGB average','E · Fixed near decay / source chroma voting'];
@@ -398,13 +423,14 @@ function init(){
    fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
    fieldKey=nextFieldKey;fieldBakes++;
   }
-  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition',compareTail=comparison==='tail',compareCandidate=comparison==='candidate';
-  const names=compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
+  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition',compareTail=comparison==='tail',compareCandidate=comparison==='candidate',compareBlend=comparison==='blend';
+  const names=compareBlend?blendLabels:compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>{
    caption.textContent=names[i]??'';
-   caption.parentElement!.hidden=compareCandidate&&i>=candidateLabels.length;
+   caption.parentElement!.hidden=i>=names.length;
   });
-  byId('explanation').textContent=compareCandidate?
+  byId('explanation').textContent=compareBlend?
+   'Actual colored ink is the only bloom source. All three panels use the same normalized Unreal filter, sharp core, intensity and proportional light limiting. A: ordinary linear RGB blend. B: recover chroma-weighted source saturation using the mixed hue; white does not dilute hue saturation. C: same but restores less when opposing hues cancel. Exact neutral mixtures remain neutral. No nearest-source projection or wallpaper-color sampling in the halo. Color is restored before proportional output limiting.':compareCandidate?
    'Chosen candidate: exact nearest-source RGB, fixed near decay, independent reach. Drag any panel to move the text over the stationary wallpaper. A/B differ only in additive color space; C has no glow. The geometry map and source field are not rebuilt on placement changes. Default half-distance 1.5 px is a tested starting point, not a universal bound. Red ink / green outside is a static geometry diagnostic, not intended for dragging.':compareTail?
    'A: previous stretched quadratic falloff. B–E: inverse-square near decay with independent smooth reach cutoff. Near half-distance controls the untapered half-brightness distance; reach extends the tail. B/C use no convolution; C averages only covered pixels one texel around the source. D/E use normalized actual-source filtering for color direction only; color averaging radius affects D/E only. Identical sharp core, nearest-source peak, and gain throughout.':compareTransition?
    'All panels use the same squared, immediately decreasing display-space falloff and nearest-source peak brightness. Intensity 0–2 drives both source lift and halo, including after the core reaches display white. Strength 0–2 and reach 0–80 px allow stress tests. Combined gain is unchanged through 0.5, then smoothly approaches the displayed source brightness without a hard plateau. B–E vary only source color sampling. No blur passes; sharp core. A is the nearest-color reference with the same revised falloff.':
@@ -414,6 +440,16 @@ function init(){
    'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
   sourceDisplay.uniforms.transitionProfile.value=compareTransition;
+  if(compareBlend){
+   makeInput(2,jointInput);makeInput(7,peakInput);makeInput(3,source);
+   bloom.radius=radius;bloom.threshold=-1;bloom.strength=1;
+   filter(source,white);filter(jointInput,joint);filter(peakInput,peakBlur);
+   const u=blendDisplay.uniforms;u.gate.value=Math.min(1,intensity);u.strength.value=strength;
+   u.background.value=range('background');
+   for(let i=0;i<blendLabels.length;i++){u.mode.value=i;draw(blendDisplay,null);snapshot(i);}
+   status.textContent='Source-space convolution; B/C reuse one additional filtered RGB moment field. No nearest-source sampling. Static comparison only.';
+   return;
+  }
   if(compareCandidate){
    const u=candidate.uniforms;u.offset.value.copy(placement);
    u.gate.value=intensity;u.strength.value=strength;u.reach.value=range('reach');
@@ -503,7 +539,7 @@ function init(){
  };
  let controlGroup:'transition'|'historical'|undefined;
  function configureControls(){
-  const comparison=selection('comparison'),group=comparison==='transition'||comparison==='tail'||comparison==='candidate'?'transition':'historical';
+  const comparison=selection('comparison'),group=comparison==='transition'||comparison==='tail'||comparison==='candidate'||comparison==='blend'?'transition':'historical';
   if(group!==controlGroup){
    if(controlGroup)for(const id of tunedIds)ranges[controlGroup][id].value=range(id);
    for(const id of tunedIds){
@@ -518,8 +554,8 @@ function init(){
   byId('radiusLabel').textContent=comparison==='tail'?'Color averaging radius (D/E)':'Unreal radius';
   visible('reach',comparison==='candidate'||comparison==='tail'||comparison==='transition'||comparison==='distance'||comparison==='source');
   visible('halfDistance',comparison==='tail'||comparison==='candidate');
-  visible('background',comparison==='candidate');
-  visible('composite',comparison!=='transition'&&comparison!=='tail'&&comparison!=='candidate');
+  visible('background',comparison==='candidate'||comparison==='blend');
+  visible('composite',comparison!=='transition'&&comparison!=='tail'&&comparison!=='candidate'&&comparison!=='blend');
   byId('strengthLabel').textContent=group==='transition'?'Halo strength':'Bloom strength';
  }
  byId('comparison').addEventListener('input',()=>{configureControls();schedule();});
