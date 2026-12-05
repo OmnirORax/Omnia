@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {toLinear,toDisplay,irradiance,preparePropagation,radialField,packEmitters,packUniformEmitters,displayScale,compose} from '../src/scene/bloomLabLanding.mjs';
+import {toLinear,toDisplay,irradiance,pixelIrradiance,prepareKernel,preparePropagation,radialField,packEmitters,packUniformEmitters,displayScale,compose} from '../src/scene/bloomLabLanding.mjs';
 const near=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
 const fixture=(w,h,sites,colors)=>{
  const raw=new Uint8ClampedArray(w*h*4),mask=new Float32Array(w*h);
@@ -20,7 +20,7 @@ test('all optical components attenuate together; local to broad transition is co
 test('FFT agrees with direct linear RGB convolution including boundaries',()=>{
  const w=11,h=7,f=fixture(w,h,[1,23,58],[[255,0,0],[0,255,0],[0,0,255]]),a=f.emit,p=preparePropagation(a,w,h);
  for(const s of [1,20,240]){const field=radialField(a,w,h,s,p);for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(let c=0;c<3;c++){
-  let v=0;for(let yy=0;yy<h;yy++)for(let xx=0;xx<w;xx++)v+=a[3*(yy*w+xx)+c]*irradiance(Math.hypot(x-xx,y-yy),s);
+  let v=0;for(let yy=0;yy<h;yy++)for(let xx=0;xx<w;xx++)v+=a[3*(yy*w+xx)+c]*pixelIrradiance(x-xx,y-yy,s);
   near(field[3*(y*w+x)+c],v);
  }}
 });
@@ -81,4 +81,16 @@ test('uniform and proportional emission share the same linear propagation kernel
  const joint=Float32Array.from(f.emit,(v,i)=>gain*v+uniform*u[i]);
  const a=radialField(f.emit,f.w,f.h,20),b=radialField(u,f.w,f.h,20),c=radialField(joint,f.w,f.h,20);
  for(let i=0;i<c.length;i++)near(c[i],gain*a[i]+uniform*b[i]);
+});
+
+test('finite pixel footprint resolves the sharp optical lobe at adjoining edges',()=>{
+ for(const spread of [1,2,20,240]){
+  assert.ok(pixelIrradiance(1,0,spread)>irradiance(1,spread)*1.5);
+  assert.ok(pixelIrradiance(1,0,spread)/pixelIrradiance(2,0,spread)>irradiance(1,spread)/irradiance(2,spread));
+  near(pixelIrradiance(1,2,spread),pixelIrradiance(-2,1,spread));
+  assert.ok(pixelIrradiance(0,0,spread)>pixelIrradiance(1,0,spread));
+ }
+ assert.equal(pixelIrradiance(1,0,0),0);
+ const a=fixture(31,9,[137,141],[[255,0,0],[0,0,255]]),p=preparePropagation(a.emit,a.w,a.h),k=prepareKernel(a.w,a.h,2,p);
+ const x=radialField(a.emit,a.w,a.h,2,p,k),y=radialField(a.emit,a.w,a.h,2,p);assert.deepEqual(x,y);
 });

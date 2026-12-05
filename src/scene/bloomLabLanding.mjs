@@ -8,11 +8,29 @@
 export function toLinear(v){return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}
 export function toDisplay(v){v=Math.max(0,Math.min(1,v));return v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055;}
 export function irradiance(distance,spread){
- if(distance<=0||spread<=0)return 0;
+ if(distance<0||spread<=0)return 0;
  const theta=distance/60,omega=(Math.PI/10800)**2,age=(25/70)**4;
  const psf=(1-.08*age)*(9.2e6/(1+(theta/.0046)**2)**1.5+1.5e5/(1+(theta/.045)**2)**1.5)
   +(1+1.6*age)*(400/(1+(theta/.1)**2)+3e-8*theta*theta);
  return psf*omega*Math.exp(-distance/spread);
+}
+// A pixel is a finite area, not a point. Integrate the PSF over the
+// displacement of two uniform square pixels. The displacement density
+// is triangular on [-1,1] in both axes. Four-point Gauss-Legendre on
+// each half integrates that footprint without an arbitrary edge gain.
+const nodes=[.0694318442029737,.330009478207572,.669990521792428,.9305681557970263];
+const weights=[.1739274225687269,.3260725774312731,.3260725774312731,.1739274225687269];
+const offsets=[],areaWeights=[];
+for(let i=0;i<nodes.length;i++)for(const sign of [-1,1]){offsets.push(sign*nodes[i]);areaWeights.push(weights[i]*(1-nodes[i]));}
+export function pixelIrradiance(dx,dy,spread,sample){
+ if(spread<=0)return 0;
+ let v=0;
+ for(let j=0;j<offsets.length;j++){
+  const y=dy+offsets[j];let row=0;
+  for(let i=0;i<offsets.length;i++){const x=dx+offsets[i];const d=Math.sqrt(x*x+y*y);row+=areaWeights[i]*(sample?sample(d):irradiance(d,spread));}
+  v+=areaWeights[j]*row;
+ }
+ return v;
 }
 // Exact discrete linear convolution, accelerated by a zero-padded 2D FFT.
 // Pack R and G into the real/imaginary parts of one transform, B in another.
@@ -49,11 +67,24 @@ export function preparePropagation(source,w,h){
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=3*(y*w+x),j=y*W+x;rg[0][j]=source[i];rg[1][j]=source[i+1];b[0][j]=source[i+2];}
  fft2(...rg,p);fft2(...b,p);return {...p,rg,b};
 }
-export function radialField(source,w,h,spread,prepared){
+export function prepareKernel(w,h,spread,p){
+ const {W,H}=p,k=new Float64Array(W*H),ki=new Float64Array(W*H);
+ // Sample the continuous radial function once. Linear interpolation is a
+ // numerical approximation, with spacing 1/256 of its narrowest optical
+ // length scale. The table is shared by every pixel and both emitter bases.
+ const invStep=256/(.0046*60),samples=new Float64Array(Math.ceil(Math.hypot(w,h)*invStep)+2);
+ for(let i=0;i<samples.length;i++)samples[i]=irradiance(i/invStep,spread);
+ const sample=d=>{const t=d*invStep,i=Math.floor(t);return samples[i]+(samples[i+1]-samples[i])*(t-i);};
+ // Symmetric pixel footprint: evaluate each absolute offset once.
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const v=pixelIrradiance(x,y,spread,sample),xx=(W-x)%W,yy=(H-y)%H;
+  k[y*W+x]=k[y*W+xx]=k[yy*W+x]=k[yy*W+xx]=v;
+ }
+ fft2(k,ki,p);return k;
+}
+export function radialField(source,w,h,spread,prepared,kernel){
  const out=new Float32Array(source.length);if(spread<=0)return out;
- const p=prepared??preparePropagation(source,w,h),{W,H}=p,N=W*H,k=new Float64Array(N),ki=new Float64Array(N);
- for(let y=1-h;y<h;y++)for(let x=1-w;x<w;x++)k[(y+H)%H*W+(x+W)%W]=irradiance(Math.hypot(x,y),spread);
- fft2(k,ki,p);
+ const p=prepared??preparePropagation(source,w,h),{W,H}=p,N=W*H,k=kernel??prepareKernel(w,h,spread,p);
  // The radial kernel is real and centrosymmetric, so its spectrum is real.
  const re=new Float64Array(N),im=new Float64Array(N);
  for(const [pair,c] of [[p.rg,0],[p.b,2]]){
@@ -117,7 +148,7 @@ function start(){
  const canvas=()=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
  const el=id=>document.getElementById(id),num=id=>Number(el(id).value),rangeIds=['intensity','uniformIntensity','spread','background','saturation','fontSize'];
- let mask,raw,source,prepared,field,uniformSource,uniformPrepared,uniformField,uniformFieldKey='',image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
+ let mask,raw,source,prepared,field,kernel,kernelSpread=-1,uniformSource,uniformPrepared,uniformField,uniformFieldKey='',image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
  function paintMask(){
   const key=el('density').value+':'+num('fontSize');if(key===maskKey)return;
   maskKey=key;geometryBuilds++;mc.fillStyle='black';mc.fillRect(0,0,w,h);mc.fillStyle='white';mc.textBaseline='top';
@@ -149,10 +180,10 @@ function start(){
   paintMask();paintColor();const key=maskKey+':'+colorKey;
   if(key!==sourceKey){source=packEmitters(raw,mask);prepared=null;uniformSource=uniformPrepared=uniformField=null;uniformFieldKey='';sourceKey=key;sourceBuilds++;fieldKey='';}
   const settings=Object.fromEntries(rangeIds.slice(0,5).map(id=>[id,num(id)]));
-  if(settings.spread>0&&fieldKey!==key+':'+settings.spread){prepared??=preparePropagation(source,w,h);field=radialField(source,w,h,settings.spread,prepared);fieldKey=key+':'+settings.spread;fieldBuilds++;}
+  if(settings.spread>0&&fieldKey!==key+':'+settings.spread){prepared??=preparePropagation(source,w,h);if(kernelSpread!==settings.spread){kernel=prepareKernel(w,h,settings.spread,prepared);kernelSpread=settings.spread;}field=radialField(source,w,h,settings.spread,prepared,kernel);fieldKey=key+':'+settings.spread;fieldBuilds++;}
   if(settings.uniformIntensity>0&&settings.spread>0&&uniformFieldKey!==key+':'+settings.spread){
    uniformSource??=packUniformEmitters(raw,mask);uniformPrepared??=preparePropagation(uniformSource,w,h);
-   uniformField=radialField(uniformSource,w,h,settings.spread,uniformPrepared);uniformFieldKey=key+':'+settings.spread;fieldBuilds++;
+   uniformField=radialField(uniformSource,w,h,settings.spread,uniformPrepared,kernel);uniformFieldKey=key+':'+settings.spread;fieldBuilds++;
   }
   compose(raw,mask,field,settings,out.data,uniformField);ctx.putImageData(out,0,0);renderCount++;
   el('status').textContent=`${(performance.now()-begin).toFixed(1)} ms · Geometry ${geometryBuilds} · Source ${sourceBuilds} · Propagation ${fieldBuilds}`;
