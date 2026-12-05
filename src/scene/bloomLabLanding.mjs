@@ -19,11 +19,6 @@ export function envelope(distance,spread){
  const profileDistance=distance/Math.max(1,spread/REFERENCE_SPREAD);
  return (1-t*t)**2/Math.sqrt(2*(1+Math.max(1,profileDistance)));
 }
-export function blendWeight(distance,coherence){
- if(coherence===0)return 1;
- const t=Math.max(0,Math.min(1,(distance-coherence)/Math.max(1,coherence)));
- return t*t*(3-2*t);
-}
 // Exact separable Euclidean distance transform, with nearest ink coordinates.
 // Recomputed for geometry only; never used to assign a far-field hue.
 export function nearestInk(mask,w,h){
@@ -80,16 +75,16 @@ export function radialField(source,w,h,spread){
  }return out;
 }
 export function packEmitters(raw,mask){
- const packed=new Float32Array(raw.length),direction=new Float32Array(raw.length);
+ const packed=new Float32Array(raw.length);
  for(let i=0;i<mask.length;i++){
   const j=4*i,a=mask[i],c=emitter(raw[j]/255,raw[j+1]/255,raw[j+2]/255);
-  direction.set(c,j);packed[j]=c[0]*c[3]*a;packed[j+1]=c[1]*c[3]*a;packed[j+2]=c[2]*c[3]*a;packed[j+3]=a;
- }return {packed,direction};
+  packed[j]=c[0]*c[3]*a;packed[j+1]=c[1]*c[3]*a;packed[j+2]=c[2]*c[3]*a;packed[j+3]=a;
+ }return {packed};
 }
 // The field supplies additive light and the hue of actual contributing
 // emitters. A color-independent contrast envelope prevents dense ink from
 // becoming brighter than its core. No per-channel transfer or clipping.
-export function compose(raw,mask,geometry,source,field,{intensity,spread,coherence,background,saturation},out){
+export function compose(raw,mask,geometry,source,field,{intensity,spread,background,saturation},out){
  const gain=intensity/8,sat=saturation/100;
  for(let i=0;i<mask.length;i++){
   const j=i*4,a=mask[i],r=raw[j]/255,g=raw[j+1]/255,b=raw[j+2]/255,p=Math.max(r,g,b);
@@ -97,17 +92,13 @@ export function compose(raw,mask,geometry,source,field,{intensity,spread,coheren
   // white to make an already bright chromatic source brighter.
   const corePeak=p+(1-p)*gain,scale=p>0?corePeak/p:0;
   const cr=p>0?r*scale:corePeak,cg=p>0?g*scale:corePeak,cb=p>0?b*scale:corePeak;
-  const d=geometry.distance[i],anchor=geometry.site[i]*4;
+  const d=geometry.distance[i];
   let power=0,hr=0,hg=0,hb=0;
-  if(gain>0&&field&&anchor>=0&&d<spread&&a<1){
+  if(gain>0&&field&&d<spread&&a<1){
    power=gain*Math.min(field[j+3],envelope(d,spread));
-   const t=blendWeight(d,coherence),f=Math.max(field[j],field[j+1],field[j+2]);
-   const ar=source.direction[anchor],ag=source.direction[anchor+1],ab=source.direction[anchor+2];
-   // Exact protected source hue; outside the transition all colors come
-   // exclusively from the radial sum. Neutral votes cannot bleach it.
-   const fr=f>0?field[j]/f:1,fg=f>0?field[j+1]/f:1,fb=f>0?field[j+2]/f:1;
-   hr=ar+(fr-ar)*t;hg=ag+(fg-ag)*t;hb=ab+(fb-ab)*t;
-   const hp=Math.max(hr,hg,hb);if(hp>0){hr/=hp;hg/=hp;hb/=hp;}
+   // All halo colors come exclusively from the radial sum.
+   const f=Math.max(field[j],field[j+1],field[j+2]);
+   hr=f>0?field[j]/f:1;hg=f>0?field[j+1]/f:1;hb=f>0?field[j+2]/f:1;
   }
   const headroom=(1-p*background)*power;
   // Preserve original coverage, including antialias samples. The glow
@@ -122,7 +113,7 @@ function start(){
  const view=document.getElementById('view'),w=view.width,h=view.height,ctx=view.getContext('2d',{alpha:false}),out=ctx.createImageData(w,h);
  const canvas=()=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
- const el=id=>document.getElementById(id),num=id=>Number(el(id).value),rangeIds=['intensity','spread','coherence','background','saturation','fontSize'];
+ const el=id=>document.getElementById(id),num=id=>Number(el(id).value),rangeIds=['intensity','spread','background','saturation','fontSize'];
  let mask,geometry,raw,source,field,image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
  function paintMask(){
   const key=el('density').value+':'+num('fontSize');if(key===maskKey)return;
@@ -154,7 +145,7 @@ function start(){
   const begin=performance.now();for(const id of rangeIds)el(id).nextElementSibling.value=el(id).value;
   paintMask();paintColor();const key=maskKey+':'+colorKey;
   if(key!==sourceKey){source=packEmitters(raw,mask);sourceKey=key;sourceBuilds++;fieldKey='';}
-  const settings=Object.fromEntries(rangeIds.slice(0,5).map(id=>[id,num(id)]));
+  const settings=Object.fromEntries(rangeIds.slice(0,4).map(id=>[id,num(id)]));
   if(settings.intensity>0&&settings.spread>0&&fieldKey!==key+':'+settings.spread){field=radialField(source.packed,w,h,settings.spread);fieldKey=key+':'+settings.spread;fieldBuilds++;}
   compose(raw,mask,geometry,source,field,settings,out.data);ctx.putImageData(out,0,0);renderCount++;
   el('status').textContent=`${(performance.now()-begin).toFixed(1)} ms · Geometry ${geometryBuilds} · Source ${sourceBuilds} · Propagation ${fieldBuilds}`;

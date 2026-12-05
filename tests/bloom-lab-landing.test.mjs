@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emitter,envelope,blendWeight,nearestInk,radialField,packEmitters,compose} from '../src/scene/bloomLabLanding.mjs';
+import {emitter,envelope,nearestInk,radialField,packEmitters,compose} from '../src/scene/bloomLabLanding.mjs';
 const near=(a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
 const fixture=(w,h,sites,colors)=>{
  const mask=new Float32Array(w*h),raw=new Uint8ClampedArray(w*h*4);
@@ -8,7 +8,7 @@ const fixture=(w,h,sites,colors)=>{
  sites.forEach((s,i)=>{mask[s]=1;raw.set([...colors[i],255],s*4);});
  return {w,h,mask,raw,geometry:nearestInk(mask,w,h),source:packEmitters(raw,mask)};
 };
-function render(f,settings){return compose(f.raw,f.mask,f.geometry,f.source,radialField(f.source.packed,f.w,f.h,settings.spread),{intensity:8,spread:15,coherence:2,background:0,saturation:100,...settings},new Uint8ClampedArray(f.raw.length));}
+function render(f,settings){return compose(f.raw,f.mask,f.geometry,f.source,radialField(f.source.packed,f.w,f.h,settings.spread),{intensity:8,spread:15,background:0,saturation:100,...settings},new Uint8ClampedArray(f.raw.length));}
 test('actual Euclidean geometry and radial sum agree with brute force',()=>{
  const w=9,h=7,sites=[1,23,58],f=fixture(w,h,sites,[[255,0,0],[0,255,0],[0,0,255]]),s=4,field=radialField(f.source.packed,w,h,s);
  for(let i=0;i<w*h;i++){
@@ -41,11 +41,11 @@ test('intensity and spread respond monotonically without changing full ink geome
  assert.deepEqual(short.slice(454*4,454*4+4),long.slice(454*4,454*4+4));
  assert.deepEqual(zero.slice(454*4,454*4+4),long.slice(454*4,454*4+4));
 });
-test('coherence gives exact local ownership, then continuous radial blending without dark cancellation',()=>{
- const f=fixture(21,9,[91,97],[[255,0,0],[0,0,255]]),p=render(f,{spread:15,coherence:2}),u=render(f,{spread:15,coherence:0});
- assert.equal(p[92*4+2],0);assert.ok(u[92*4+2]>0);assert.ok(p[94*4]>0&&p[94*4+2]>0);
- assert.equal(blendWeight(2,2),0);assert.equal(blendWeight(4,2),1);
- const c=fixture(21,9,[91,97],[[255,0,0],[0,255,255]]),q=render(c,{spread:15,coherence:0});assert.ok(Math.max(...q.slice(94*4,94*4+3))>0);
+test('actual source contributions blend everywhere without a protected color region or dark cancellation',()=>{
+ const f=fixture(21,9,[91,97],[[255,0,0],[0,0,255]]),p=render(f,{spread:15});
+ assert.ok(p[92*4]>p[92*4+2]&&p[92*4+2]>0);
+ assert.ok(p[94*4]>0&&p[94*4+2]>0);
+ const c=fixture(21,9,[91,97],[[255,0,0],[0,255,255]]),q=render(c,{spread:15});assert.ok(Math.max(...q.slice(94*4,94*4+3))>0);
 });
 test('zero intensity preserves raw ink; saturation and background are independent',()=>{
  const f=fixture(15,9,[67],[[56,207,98]]),zero=render(f,{intensity:0,spread:80});assert.deepEqual([...zero.slice(67*4,67*4+4)],[56,207,98,255]);
