@@ -45,12 +45,34 @@ export function nearestInk(mask,w,h){
  }
  return {site,distance};
 }
-// Actual emitter-space RGB+scalar convolution. One Gaussian, separable;
-// weights have unit central value (the sum is light, not a local average).
-// Finite axial cutoff at one 8-bit code step of the central weight.
+// A single radial profile, represented as a sum of Gaussian kernels.
+// Distribute the integrated budget across logarithmic radial scales,
+// preserving near-source dominance without selecting a nearest color.
+// Beyond the previous 20 px reference, the integrated budget stays fixed.
+function gaussianWeights(spread){
+ const weights=new Float32Array(Math.floor(spread)+1);weights[0]=1;
+ for(let i=1;i<weights.length;i++)weights[i]=Math.exp(-Math.log(255)*(i/spread)**2);
+ let sum=1;for(let i=1;i<weights.length;i++)sum+=2*weights[i];
+ return {weights,mass:sum*sum};
+}
+export function propagationScales(spread){
+ if(spread<=1)return [{spread,weight:1}];
+ const total=1+Math.log2(spread);
+ const budget=gaussianWeights(Math.min(REFERENCE_SPREAD,spread)).mass;
+ const scales=[{spread:1,weight:budget/(total*gaussianWeights(1).mass)}];
+ for(let lo=1;lo<spread;){
+  const hi=Math.min(spread,lo*2),mass=gaussianWeights(hi).mass;
+  scales.push({spread:hi,weight:budget*Math.log2(hi/lo)/(total*mass)});lo=hi;
+ }
+ return scales;
+}
 export function radialField(source,w,h,spread){
- const radius=Math.floor(spread),weights=new Float32Array(radius+1),tmp=new Float32Array(source.length),out=new Float32Array(source.length);
- weights[0]=1;for(let i=1;i<=radius;i++)weights[i]=Math.exp(-Math.log(255)*(i/spread)**2);
+ const out=new Float32Array(source.length);
+ for(const scale of propagationScales(spread))accumulateGaussian(source,w,h,scale.spread,scale.weight,out);
+ return out;
+}
+function accumulateGaussian(source,w,h,spread,weight,out){
+ const {weights}=gaussianWeights(spread),radius=weights.length-1,tmp=new Float32Array(source.length);
  const rowStart=new Int32Array(h),rowEnd=new Int32Array(h);rowStart.fill(w);rowEnd.fill(-1);
  // Exact separable convolution, skipping empty emitters and empty rows.
  // Scatter horizontal contributions only from actual covered pixels.
@@ -69,23 +91,25 @@ export function radialField(source,w,h,spread){
   const lo=rowStart[y],hi=rowEnd[y];if(hi<lo)continue;
   const begin=4*(y*w+lo),end=4*(y*w+hi+1);
   for(let dy=Math.max(0,y-radius);dy<=Math.min(h-1,y+radius);dy++){
-   const f=weights[Math.abs(dy-y)],offset=4*(dy-y)*w;
+   const f=weights[Math.abs(dy-y)]*weight,offset=4*(dy-y)*w;
    for(let i=begin;i<end;i++)out[i+offset]+=tmp[i]*f;
   }
- }return out;
+ }
 }
 export function packEmitters(raw,mask){
- const packed=new Float32Array(raw.length);
+ const packed=new Float32Array(raw.length),baseline=new Float32Array(raw.length);
  for(let i=0;i<mask.length;i++){
   const j=4*i,a=mask[i],c=emitter(raw[j]/255,raw[j+1]/255,raw[j+2]/255);
   packed[j]=c[0]*c[3]*a;packed[j+1]=c[1]*c[3]*a;packed[j+2]=c[2]*c[3]*a;packed[j+3]=a;
- }return {packed};
+  const peak=Math.max(raw[j],raw[j+1],raw[j+2])/255;
+  for(let k=0;k<4;k++)baseline[j+k]=packed[j+k]*peak;
+ }return {packed,baseline};
 }
 // The field supplies additive light and the hue of actual contributing
 // emitters. A color-independent contrast envelope prevents dense ink from
 // becoming brighter than its core. No per-channel transfer or clipping.
-export function compose(raw,mask,geometry,source,field,{intensity,spread,background,saturation},out){
- const gain=intensity/8,sat=saturation/100;
+export function compose(raw,mask,geometry,source,field,{intensity,spread,background,saturation},out,baselineField){
+ const gain=intensity/8,sat=saturation/100,budget=gaussianWeights(Math.min(REFERENCE_SPREAD,spread)).mass;
  for(let i=0;i<mask.length;i++){
   const j=i*4,a=mask[i],r=raw[j]/255,g=raw[j+1]/255,b=raw[j+2]/255,p=Math.max(r,g,b);
   // One intensity lifts the sharp source proportionally; never mix toward
@@ -94,11 +118,19 @@ export function compose(raw,mask,geometry,source,field,{intensity,spread,backgro
   const cr=p>0?r*scale:corePeak,cg=p>0?g*scale:corePeak,cb=p>0?b*scale:corePeak;
   const d=geometry.distance[i];
   let power=0,hr=0,hg=0,hb=0;
-  if(gain>0&&field&&d<spread&&a<1){
-   power=gain*Math.min(field[j+3],envelope(d,spread));
-   // All halo colors come exclusively from the radial sum.
-   const f=Math.max(field[j],field[j+1],field[j+2]);
-   hr=f>0?field[j]/f:1;hg=f>0?field[j+1]/f:1;hb=f>0?field[j+2]/f:1;
+  if(field&&d<spread&&a<1){
+   // At zero extra intensity the raw source brightness still emits.
+   // At maximum every emitter has the same power. The baseline uses one
+   // radiance unit, the top of the existing intensity range uses nine.
+   const baseWeight=(1-gain)/9,energy=field[j+3];
+   const initial=baselineField?baselineField[j+3]:0;
+   const strength=energy>0?gain+baseWeight*initial/energy:0;
+   // A bounded scalar display response; the normalized energy density
+   // matters even when many sources overlap. No per-channel compression.
+   power=strength*Math.min(Math.sqrt(energy/budget),envelope(d,spread));
+   const rr=gain*field[j]+baseWeight*(baselineField?.[j]??0),gg=gain*field[j+1]+baseWeight*(baselineField?.[j+1]??0),bb=gain*field[j+2]+baseWeight*(baselineField?.[j+2]??0);
+   const f=Math.max(rr,gg,bb);
+   hr=f>0?rr/f:1;hg=f>0?gg/f:1;hb=f>0?bb/f:1;
   }
   const headroom=(1-p*background)*power;
   // Preserve original coverage, including antialias samples. The glow
@@ -114,7 +146,7 @@ function start(){
  const canvas=()=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
  const el=id=>document.getElementById(id),num=id=>Number(el(id).value),rangeIds=['intensity','spread','background','saturation','fontSize'];
- let mask,geometry,raw,source,field,image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
+ let mask,geometry,raw,source,field,baselineField,image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
  function paintMask(){
   const key=el('density').value+':'+num('fontSize');if(key===maskKey)return;
   maskKey=key;geometryBuilds++;mc.fillStyle='black';mc.fillRect(0,0,w,h);mc.fillStyle='white';mc.textBaseline='top';
@@ -146,8 +178,8 @@ function start(){
   paintMask();paintColor();const key=maskKey+':'+colorKey;
   if(key!==sourceKey){source=packEmitters(raw,mask);sourceKey=key;sourceBuilds++;fieldKey='';}
   const settings=Object.fromEntries(rangeIds.slice(0,4).map(id=>[id,num(id)]));
-  if(settings.intensity>0&&settings.spread>0&&fieldKey!==key+':'+settings.spread){field=radialField(source.packed,w,h,settings.spread);fieldKey=key+':'+settings.spread;fieldBuilds++;}
-  compose(raw,mask,geometry,source,field,settings,out.data);ctx.putImageData(out,0,0);renderCount++;
+  if(settings.spread>0&&fieldKey!==key+':'+settings.spread){field=radialField(source.packed,w,h,settings.spread);baselineField=radialField(source.baseline,w,h,settings.spread);fieldKey=key+':'+settings.spread;fieldBuilds++;}
+  compose(raw,mask,geometry,source,field,settings,out.data,baselineField);ctx.putImageData(out,0,0);renderCount++;
   el('status').textContent=`${(performance.now()-begin).toFixed(1)} ms · Geometry ${geometryBuilds} · Source ${sourceBuilds} · Propagation ${fieldBuilds}`;
  }
  function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){el('status').textContent=String(e);throw e;}});}

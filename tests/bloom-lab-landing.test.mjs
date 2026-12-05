@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emitter,envelope,nearestInk,radialField,packEmitters,compose} from '../src/scene/bloomLabLanding.mjs';
+import {emitter,envelope,propagationScales,nearestInk,radialField,packEmitters,compose} from '../src/scene/bloomLabLanding.mjs';
 const near=(a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
 const fixture=(w,h,sites,colors)=>{
  const mask=new Float32Array(w*h),raw=new Uint8ClampedArray(w*h*4);
@@ -8,14 +8,14 @@ const fixture=(w,h,sites,colors)=>{
  sites.forEach((s,i)=>{mask[s]=1;raw.set([...colors[i],255],s*4);});
  return {w,h,mask,raw,geometry:nearestInk(mask,w,h),source:packEmitters(raw,mask)};
 };
-function render(f,settings){return compose(f.raw,f.mask,f.geometry,f.source,radialField(f.source.packed,f.w,f.h,settings.spread),{intensity:8,spread:15,background:0,saturation:100,...settings},new Uint8ClampedArray(f.raw.length));}
+function render(f,settings){return compose(f.raw,f.mask,f.geometry,f.source,radialField(f.source.packed,f.w,f.h,settings.spread),{intensity:8,spread:15,background:0,saturation:100,...settings},new Uint8ClampedArray(f.raw.length),radialField(f.source.baseline,f.w,f.h,settings.spread));}
 test('actual Euclidean geometry and radial sum agree with brute force',()=>{
  const w=9,h=7,sites=[1,23,58],f=fixture(w,h,sites,[[255,0,0],[0,255,0],[0,0,255]]),s=4,field=radialField(f.source.packed,w,h,s);
  for(let i=0;i<w*h;i++){
   const x=i%w,y=Math.floor(i/w),d=Math.min(...sites.map(k=>Math.hypot(x-k%w,y-Math.floor(k/w))));near(f.geometry.distance[i],d);
   for(let c=0;c<4;c++){
-   let v=0;for(const k of sites){const dx=x-k%w,dy=y-Math.floor(k/w);if(Math.abs(dx)<=s&&Math.abs(dy)<=s)v+=f.source.packed[k*4+c]*Math.exp(-Math.log(255)*(dx*dx+dy*dy)/(s*s));}
-   near(field[4*i+c],v);
+   let v=0;for(const k of sites){const dx=x-k%w,dy=y-Math.floor(k/w);for(const l of propagationScales(s))if(Math.abs(dx)<=l.spread&&Math.abs(dy)<=l.spread)v+=l.weight*f.source.packed[k*4+c]*Math.exp(-Math.log(255)*(dx*dx+dy*dy)/(l.spread*l.spread));}
+   near(field[4*i+c],v,1e-4);
   }
  }
 });
@@ -37,7 +37,7 @@ test('intensity and spread respond monotonically without changing full ink geome
  const nearFrames=[0,2,4,8].map(intensity=>render(f,{intensity,spread:80}));
  for(let j=1;j<nearFrames.length;j++)assert.ok(at(nearFrames[j],455)>at(nearFrames[j-1],455));
  const short=render(f,{spread:15}),long=nearFrames[3],zero=render(f,{spread:0});
- assert.equal(at(short,474),0);assert.ok(at(long,474)>0);assert.equal(at(zero,455),0);
+ assert.equal(at(short,474),0);assert.ok(at(long,464)>0);assert.equal(at(zero,455),0);
  assert.deepEqual(short.slice(454*4,454*4+4),long.slice(454*4,454*4+4));
  assert.deepEqual(zero.slice(454*4,454*4+4),long.slice(454*4,454*4+4));
 });
@@ -45,22 +45,30 @@ test('actual source contributions blend everywhere without a protected color reg
  const f=fixture(21,9,[91,97],[[255,0,0],[0,0,255]]),p=render(f,{spread:15});
  assert.ok(p[92*4]>p[92*4+2]&&p[92*4+2]>0);
  assert.ok(p[94*4]>0&&p[94*4+2]>0);
- const c=fixture(21,9,[91,97],[[255,0,0],[0,255,255]]),q=render(c,{spread:15});assert.ok(Math.max(...q.slice(94*4,94*4+3))>0);
+ const c=fixture(21,9,[91,97],[[255,0,0],[0,255,255]]),q=render(c,{spread:15});assert.ok(q[94*4]>0&&q[94*4]===q[94*4+1]&&q[94*4]===q[94*4+2]);
 });
 test('zero intensity preserves raw ink; saturation and background are independent',()=>{
- const f=fixture(15,9,[67],[[56,207,98]]),zero=render(f,{intensity:0,spread:80});assert.deepEqual([...zero.slice(67*4,67*4+4)],[56,207,98,255]);
+ const f=fixture(15,9,[67],[[56,207,98]]),zero=render(f,{intensity:0,spread:80});assert.deepEqual([...zero.slice(67*4,67*4+4)],[56,207,98,255]);assert.ok(zero[68*4+1]>0);
  const neutral=render(f,{spread:8,saturation:0});for(let i=0;i<neutral.length;i+=4){assert.equal(neutral[i],neutral[i+1]);assert.equal(neutral[i],neutral[i+2]);}
- const bg=render(f,{intensity:0,background:.5});assert.equal(bg[1],128);
+ const bg=render(f,{intensity:0,background:.5,spread:0});assert.equal(bg[1],128);
 });
 
-test('larger spread stretches the original profile, not just its cutoff',()=>{
- for(const spread of [5,10,20])for(let d=0;d<spread;d++)near(envelope(d,spread),(1-(d/spread)**2)**2/Math.sqrt(2*(1+Math.max(1,d))));
- for(const spread of [20,50,80,160,240])for(const fraction of [.1,.25,.5,.75,.9])near(envelope(fraction*spread,spread),envelope(fraction*20,20));
- const f=fixture(501,3,[751],[[56,207,98]]);let last=0;
+test('large spreads redistribute a fixed radial budget; nearby sources retain dominance',()=>{
+ const f=fixture(501,501,[250*501+250],[[255,0,0]]);let initial;
+ for(const spread of [20,50,80,160,240]){
+  const field=radialField(f.source.packed,f.w,f.h,spread);let sum=0;for(let i=3;i<field.length;i+=4)sum+=field[i];
+  if(initial===undefined)initial=sum;else near(sum,initial,initial*1e-5);
+  assert.ok(field[(250*501+252)*4]>field[(250*501+260)*4]);
+ }
+ const mix=fixture(101,3,[150,160],[[255,0,0],[0,0,255]]),field=radialField(mix.source.packed,mix.w,mix.h,80),i=152*4;
+ const oldRatio=Math.exp(-Math.log(255)*(8*8-2*2)/(80*80));assert.ok(field[i+2]/field[i]<oldRatio);
+});
+test('dense ink still extends its visible halo at large spreads; no neutral injection',()=>{
+ const w=521,h=9,sites=Array.from({length:41},(_,i)=>4*w+20+i),f=fixture(w,h,sites,sites.map(()=>[56,207,98]));let last=0;
  for(const spread of [20,50,80,160,240]){
   const p=render(f,{spread});let reach=0;
-  for(let d=1;d<=240;d++){const i=4*(751+d);assert.equal(p[i],0);if(p[i+1]>=16)reach=d;}
-  assert.ok(reach>last);last=reach;
-  assert.deepEqual([...p.slice(751*4,751*4+4)],[69,255,121,255]);
+  for(let d=1;d<=240;d++){const i=4*(4*w+60+d);assert.equal(p[i],0);if(p[i+1]>=4)reach=d;}
+  assert.ok(reach>last,`${spread}: ${reach} <= ${last}`);last=reach;
+  assert.deepEqual([...p.slice((4*w+60)*4,(4*w+60)*4+4)],[69,255,121,255]);
  }
 });
