@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dotProfile,paintDot,response,spectralRetention} from '../src/scene/bloomLabDot.mjs';
+import {dotProfile,paintDot,response,spectralRetention,distributionRadiance} from '../src/scene/bloomLabDot.mjs';
 const size=513,mid=256*size+256;
 const render=(field,color,stops,mode='pure')=>paintDot(field,color,stops,mode,new Uint8ClampedArray(size*size*4));
 test('single point remains symmetric and radiance decreases with radius',()=>{
@@ -36,32 +36,35 @@ test('pure primaries cannot acquire white; intensity increases visible radiance'
 test('standard neutral response creates white only from sufficiently high HDR radiance',()=>{
  const f=dotProfile(size,80),p=render(f,[0,102,255],7,'neutral'),at=d=>Array.from(p.slice(4*(mid+d),4*(mid+d)+3));
  assert.ok(at(0)[0]>240&&at(0)[2]===255);
- assert.equal(at(8)[0],0);assert.ok(at(8)[2]>200);
- assert.ok(at(32)[2]<at(16)[2]&&at(16)[2]<at(8)[2]);
+ assert.equal(at(32)[0],0);assert.ok(at(32)[2]>0);
+ assert.ok(at(48)[2]<at(32)[2]&&at(32)[2]<at(16)[2]);
 });
-
-test('shaped intensity profiles include genuine flat and outward-rising centers, not just a ring over a bright point',()=>{
+test('all intensity profiles have the same continuous peak and are exact radial reversals',()=>{
+ for(const b of [0,.05,.25,.5,.75,1]){
+  assert.equal(distributionRadiance(0,-b),1);assert.equal(distributionRadiance(1,b),1);
+  for(let j=0;j<=100;j++){
+   const t=j/100,a=distributionRadiance(t,-b),r=distributionRadiance(1-t,b);
+   assert.ok(Math.abs(a-r)<1e-12);assert.ok(a>0&&a<=1);
+   if(b===0)assert.equal(a,1);
+   if(j>0&&b>0)assert.ok(a<distributionRadiance((j-1)/100,-b));
+  }
+ }
  const n=dotProfile(size,80,-1),f=dotProfile(size,80,0),o=dotProfile(size,80,1);
  assert.ok(n[mid]>n[mid+40]&&n[mid+40]>n[mid+70]);
- assert.equal(f[mid],f[mid+40]);assert.equal(f[mid+40],f[mid+70]);
+ assert.equal(f[mid],1);assert.equal(f[mid],f[mid+40]);assert.equal(f[mid+40],f[mid+70]);
  assert.ok(o[mid]<o[mid+40]&&o[mid+40]<o[mid+70]);
  assert.equal(f[mid+81],0);assert.equal(o[mid+81],0);
- for(const field of [n,f,o])assert.ok(Math.abs(field.reduce((a,b)=>a+b,0)-10)<.02);
- for(const bias of [-.5,.5]){
-  const field=dotProfile(size,80,bias),other=bias<0?n:o;
-  for(const d of [0,1,10,40,70,100])assert.ok(Math.abs(field[mid+d]-(f[mid+d]+other[mid+d])/2)<1e-7);
- }
 });
 test('all nine isolated intensity and saturation combinations survive actual display encoding',()=>{
- const spread=24;
+ const spread=80;
  for(const i of [-1,0,1])for(const s of [-1,0,1]){
-  const field=dotProfile(size,spread,i),out=paintDot(field,[0,0,255],9,'pure',new Uint8ClampedArray(size*size*4),spread,s);
-  const a=4*(mid+4),b=4*(mid+18);
-  assert.ok(out[a+2]>0&&out[b+2]>0);
+  const field=dotProfile(size,spread,i),out=paintDot(field,[0,0,255],5,'pure',new Uint8ClampedArray(size*size*4),spread,s);
+  const a=4*(mid+16),b=4*(mid+64);
+  assert.ok(out[a+2]>0&&out[b+2]>0,`visible ${i} ${s}: ${out[a+2]},${out[b+2]}`);
   assert.equal(Math.sign(out[b+2]-out[a+2]),i);
   if(s===0){assert.equal(out[a],0);assert.equal(out[b],0);}
   else assert.equal(Math.sign(out[a]/out[a+2]-out[b]/out[b+2]),s);
-  assert.equal(Math.sign(spectralRetention(18,spread,s)-spectralRetention(4,spread,s)),s);
+  assert.equal(Math.sign(spectralRetention(64,spread,s)-spectralRetention(16,spread,s)),s);
  }
 });
 test('zero saturation bias exactly restores original single-emitter rendering',()=>{

@@ -7,66 +7,50 @@ const sigmas=[];let variance=0;
 for(let i=0;i<5;i++){variance+=((6+4*i)/3*2**(i+1))**2;sigmas.push(Math.sqrt(variance));}
 export function srgb(v){return v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055;}
 export function linear(v){return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}
-// Integrate each Gaussian over the actual pixel footprint. erf approximation
-// (Abramowitz & Stegun 7.1.26), max absolute error ~1.5e-7.
-function erf(x){const sign=Math.sign(x),a=Math.abs(x),t=1/(1+.3275911*a);return sign*(1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-.284496736)*t+.254829592)*t*Math.exp(-a*a));}
-// Every distribution uses the same finite circular aperture. Retain the
-// reference Gaussian width ratios, but restrict and normalize each lobe
-// to the same radius used by the flat and outward profiles.
-function referenceProfile(size,spread){
- const half=(size-1)/2,field=new Float32Array(size*size);field[half*size+half]=1;
- if(spread<=0)return field;
- const extent=Math.min(half,Math.ceil(spread+Math.SQRT1_2)),r2=spread*spread;
- for(let k=0;k<5;k++){
-  const sigma=spread*sigmas[k]/sigmas[4],q=Math.SQRT1_2/sigma,v2=2*sigma*sigma;
-  const amplitude=3*factors[k]/(-Math.expm1(-r2/v2));
-  const weights=Float64Array.from({length:extent+1},(_,x)=>Math.max(0,.5*(erf((x+.5)*q)-erf((x-.5)*q))));
-  for(let y=-extent;y<=extent;y++)for(let x=-extent;x<=extent;x++){
-   const r=Math.hypot(x,y);
-   if(r>spread+Math.SQRT1_2)continue;
-   let mass;
-   if(r<=spread-Math.SQRT1_2)mass=weights[Math.abs(x)]*weights[Math.abs(y)];
-   else{
-    mass=0;
-    for(let j=0;j<4;j++)for(let i=0;i<4;i++){
-     const u=x+quadratureX[i],v=y+quadratureX[j],d2=u*u+v*v;
-     if(d2<=r2)mass+=quadratureW[i]*quadratureW[j]*Math.exp(-d2/v2)/(Math.PI*v2);
-    }
-   }
-   field[(y+half)*size+x+half]+=amplitude*mass;
-  }
- }
- return field;
+// One radial profile, not three unrelated distributions. The reference
+// Gaussian mixture supplies the shape, normalized to unit peak radiance.
+// Positive bias mirrors radius, not area, and the magnitude controls the
+// contrast in photographic stops. Zero is flat. Intensity is peak radiance,
+// not conserved integrated power; changing area or bias may change power.
+const ratios=sigmas.map(v=>v/sigmas[4]);
+const amplitudes=ratios.map((v,i)=>factors[i]/(v*v*(-Math.expm1(-.5/(v*v)))));
+const amplitudeSum=amplitudes.reduce((a,b)=>a+b,0);
+export function radialShape(t){
+ let v=0;
+ for(let i=0;i<ratios.length;i++)v+=amplitudes[i]*Math.exp(-.5*(t/ratios[i])**2);
+ return v/amplitudeSum;
 }
-// Independent intensity distribution on a common circular aperture.
-// All three profiles have the same integrated power (up to pixel quadrature)
-// on an unclipped image, 1 + 3*sum(factors). Spread is always the radius.
-const power=1+3*factors.reduce((a,b)=>a+b,0);
+export function distributionRadiance(t,bias){
+ if(t<0||t>1)return 0;
+ if(bias===0)return 1;
+ return radialShape(bias<0?t:1-t)**Math.abs(bias);
+}
 const quadratureX=[-.4305681557970263,-.1699905217924281,.1699905217924281,.4305681557970263];
 const quadratureW=[.1739274225687269,.3260725774312731,.3260725774312731,.1739274225687269];
-export function aperturePixel(x,y,spread,outward){
- const r=Math.hypot(x,y),edge=Math.SQRT1_2,s2=spread*spread,flat=power/(Math.PI*s2);
- if(r>spread+edge)return 0;
- if(r<=spread-edge)return outward?2*flat*(x*x+y*y+1/6)/s2:flat;
- // Only pixels crossing the aperture edge require quadrature.
- let sum=0;
- for(let j=0;j<4;j++)for(let i=0;i<4;i++){
-  const u=x+quadratureX[i],v=y+quadratureX[j],d2=u*u+v*v;
-  if(d2<=s2)sum+=quadratureW[i]*quadratureW[j]*(outward?2*d2/s2:1);
- }
- return flat*sum;
-}
 export function dotProfile(size,spread,bias=-1){
- if(spread<=0||bias===-1)return referenceProfile(size,spread);
- const half=(size-1)/2,field=bias<0?referenceProfile(size,spread):new Float32Array(size*size);
- const flatWeight=1-Math.abs(bias),otherWeight=Math.abs(bias);
- // The signed control interpolates in linear radiance, not display RGB.
+ const half=(size-1)/2,field=new Float32Array(size*size);
+ if(spread<=0){field[half*size+half]=1;return field;}
+ // Approximate the continuous profile at 32 samples per narrowest
+ // Gaussian sigma, then integrate each square pixel with 4x4 quadrature.
+ // Evaluate just one octant and reflect it; all profiles share the aperture.
+ const steps=Math.ceil(32/ratios[0]),table=Float64Array.from({length:steps+1},(_,i)=>distributionRadiance(i/steps,bias));
  const extent=Math.min(half,Math.ceil(spread+Math.SQRT1_2));
- if(bias<0)for(let i=0;i<field.length;i++)field[i]*=otherWeight;
- for(let y=-extent;y<=extent;y++)for(let x=-extent;x<=extent;x++){
-  const j=(y+half)*size+x+half;
-  if(flatWeight)field[j]+=flatWeight*aperturePixel(x,y,spread,false);
-  if(bias>0)field[j]+=otherWeight*aperturePixel(x,y,spread,true);
+ const sample=r=>{
+  if(r>spread)return 0;
+  const z=r/spread*steps,i=Math.floor(z);
+  return i>=steps?table[steps]:table[i]+(table[i+1]-table[i])*(z-i);
+ };
+ const set=(x,y,v)=>{
+  field[(half+y)*size+half+x]=field[(half-y)*size+half+x]=field[(half+y)*size+half-x]=field[(half-y)*size+half-x]=v;
+  field[(half+x)*size+half+y]=field[(half-x)*size+half+y]=field[(half+x)*size+half-y]=field[(half-x)*size+half-y]=v;
+ };
+ for(let y=0;y<=extent;y++)for(let x=y;x<=extent;x++){
+  const r=Math.hypot(x,y);
+  if(r>spread+Math.SQRT1_2)continue;
+  if(bias===0&&r<=spread-Math.SQRT1_2){set(x,y,1);continue;}
+  let v=0;
+  for(let j=0;j<4;j++)for(let i=0;i<4;i++)v+=quadratureW[i]*quadratureW[j]*sample(Math.hypot(x+quadratureX[i],y+quadratureX[j]));
+  set(x,y,v);
  }
  return field;
 }
@@ -104,7 +88,7 @@ export function paintDot(field,color,stops,mode,output,spread=0,saturationBias=0
  return output;
 }
 export function mountDotLab(root){
- root.innerHTML='<div class="controls"><label>Source color <input id="dotColor" type="color" value="#0066ff"></label><label>Intensity (stops) <input id="dotIntensity" type="range" min="-4" max="18" step=".1" value="7"><output></output></label><label>Spread (px) <input id="dotSpread" type="range" min="0" max="180" step="1" value="80"><output></output></label><label title="−1: reference core-dominant bloom · 0: flat aperture · +1: outward-rising aperture">Intensity distribution <input id="dotIntensityDistribution" type="range" min="-1" max="1" step=".05" value="-1"><output></output></label><label title="−1: core purer · 0: inherited spectrum · +1: core whiter">Saturation distribution <input id="dotSaturationDistribution" type="range" min="-1" max="1" step=".05" value="0"><output></output></label><label>Display response <select id="dotResponse"><option value="pure">Pure RGB / fixed shoulder</option><option value="neutral">Khronos Neutral / hot white core</option></select></label></div><div id="dotStatus" role="status"></div><canvas id="dotView" width="513" height="513"></canvas><p style="color:#a6afbf">One point emitter on black. Intensity is HDR radiance in photographic stops; spread is the shared circular radius for every distribution. Saturation distribution shapes the relative colored and broadband light before the display response. Use Pure RGB to isolate these controls from highlight neutralization. No text or neighboring emitters.</p>';
+ root.innerHTML='<div class="controls"><label>Source color <input id="dotColor" type="color" value="#0066ff"></label><label>Peak intensity (stops) <input id="dotIntensity" type="range" min="-4" max="18" step=".1" value="3"><output></output></label><label>Spread (px) <input id="dotSpread" type="range" min="0" max="180" step="1" value="80"><output></output></label><label title="−1: core-dominant · 0: uniform peak · +1: mirrored edge-dominant">Intensity distribution <input id="dotIntensityDistribution" type="range" min="-1" max="1" step=".05" value="-1"><output></output></label><label title="−1: core purer · 0: inherited spectrum · +1: core whiter">Saturation distribution <input id="dotSaturationDistribution" type="range" min="-1" max="1" step=".05" value="0"><output></output></label><label>Display response <select id="dotResponse"><option value="pure">Pure RGB / fixed shoulder</option><option value="neutral">Khronos Neutral / hot white core</option></select></label></div><div id="dotStatus" role="status"></div><canvas id="dotView" width="513" height="513"></canvas><p style="color:#a6afbf">One point emitter on black. Intensity sets peak HDR radiance in photographic stops; spread is the shared circular radius. Distribution mirrors the same falloff and changes its contrast. Integrated power is not fixed. Saturation distribution shapes the relative colored and broadband light before the display response. Use Pure RGB to isolate these controls from highlight neutralization. No text or neighboring emitters.</p>';
  const by=id=>root.querySelector('#'+id),canvas=by('dotView'),ctx=canvas.getContext('2d',{alpha:false}),out=ctx.createImageData(canvas.width,canvas.height);let lastSpread=-1,lastBias,field,scheduled=false,builds=0;
  function render(){scheduled=false;const begin=performance.now(),spread=+by('dotSpread').value,stops=+by('dotIntensity').value,mode=by('dotResponse').value,bias=+by('dotIntensityDistribution').value,saturationBias=+by('dotSaturationDistribution').value;
   by('dotIntensity').nextElementSibling.value=stops;by('dotSpread').nextElementSibling.value=spread;
