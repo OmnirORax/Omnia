@@ -1,87 +1,96 @@
-// Static lab only. Add RGB radiance in linear light; encode only at display.
-// The spread control expands a multiscale scattering tail without renormalizing
-// previous contributions. This is a stylized PSF with variable total scattered energy.
-// The two cached RGB bases support intensity changes without rebuilding propagation.
-// Saturation is an explicit presentation control, not a propagation rule.
+// Optical model: CIE 1999 narrow glare lobes, one arcminute per pixel,
+// reference young observer A=25. Wide scattering uses the projected
+// irradiance of an isotropic point source on a plane (inverse cube with
+// geometric cosine), calibrated to the CIE wide-lobe on-axis amplitude.
+// Spread sets the broad-lobe 1/255 radial transmission and the absorbing
+// medium attenuation length. This is a model, not a measured device PSF.
+// Direct ink is rendered separately, so omit the self sample.
 export function toLinear(v){return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}
 export function toDisplay(v){v=Math.max(0,Math.min(1,v));return v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055;}
-function gaussianWeights(spread){
- const weights=new Float32Array(Math.floor(spread)+1);weights[0]=1;
- for(let i=1;i<weights.length;i++)weights[i]=Math.exp(-Math.log(255)*(i/spread)**2);
- let sum=1;for(let i=1;i<weights.length;i++)sum+=2*weights[i];
- return {weights,mass:sum*sum};
+export function irradiance(distance,spread){
+ if(distance<=0||spread<=0)return 0;
+ const theta=distance/60,omega=(Math.PI/10800)**2,age=(25/70)**4;
+ const narrow=(1-.08*age)*(9.2e6/(1+(theta/.0046)**2)**1.5+1.5e5/(1+(theta/.045)**2)**1.5);
+ const radiusRatio=Math.sqrt(255**(2/3)-1)*distance/spread;
+ const glare=(1+1.6*age)*400/(1+radiusRatio**2)**1.5;
+ return (narrow*Math.exp(-distance/spread)+glare)*omega;
 }
-export function propagationScales(spread){
- if(spread<=0)return [];
- // Fixed near component. Each added logarithmic band extends the same
- // additive radial field; existing bands never lose power as spread grows.
- const scales=[{spread:1,weight:1/(3*gaussianWeights(1).mass)}];
- for(let lo=1;lo<spread;){
-  const hi=Math.min(spread,lo*2);
-  // A broad scattering tail: radial-band energy grows with radius,
-  // rather than dividing a fixed budget over the ever larger footprint.
-  scales.push({spread:hi,weight:.012*Math.log2(hi/lo)/hi});lo=hi;
- }
- return scales;
+// Exact discrete linear convolution, accelerated by a zero-padded 2D FFT.
+// Pack R and G into the real/imaginary parts of one transform, B in another.
+function fftPlan(n){
+ const rev=new Uint32Array(n),cos=new Float64Array(n/2),sin=new Float64Array(n/2);
+ for(let i=1;i<n;i++)rev[i]=(rev[i>>1]>>1)|((i&1)?n>>1:0);
+ for(let i=0;i<n/2;i++){const a=2*Math.PI*i/n;cos[i]=Math.cos(a);sin[i]=Math.sin(a);}
+ return {n,rev,cos,sin};
 }
-function accumulateGaussian(source,w,h,spread,weight,out){
- const {weights}=gaussianWeights(spread),radius=weights.length-1,tmp=new Float32Array(source.length);
- const rowStart=new Int32Array(h),rowEnd=new Int32Array(h);rowStart.fill(w);rowEnd.fill(-1);
- for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-  const i=3*(y*w+x),r=source[i],g=source[i+1],b=source[i+2];if(!(r||g||b))continue;
-  const lo=Math.max(0,x-radius),hi=Math.min(w-1,x+radius);
-  rowStart[y]=Math.min(rowStart[y],lo);rowEnd[y]=Math.max(rowEnd[y],hi);
-  for(let dx=lo;dx<=hi;dx++){
-   const f=weights[Math.abs(dx-x)],j=3*(y*w+dx);
-   tmp[j]+=r*f;tmp[j+1]+=g*f;tmp[j+2]+=b*f;
+function fft(re,im,offset,p,inverse){
+ const {n,rev,cos,sin}=p;
+ for(let i=0;i<n;i++){const j=rev[i];if(j>i){const a=offset+i,b=offset+j,r=re[a],v=im[a];re[a]=re[b];im[a]=im[b];re[b]=r;im[b]=v;}}
+ for(let len=2;len<=n;len*=2){const half=len/2,step=n/len;
+  for(let i=0;i<n;i+=len)for(let j=0;j<half;j++){
+   const a=offset+i+j,b=a+half,c=cos[j*step],s=sin[j*step]*(inverse?1:-1),r=re[b]*c-im[b]*s,v=re[b]*s+im[b]*c;
+   re[b]=re[a]-r;im[b]=im[a]-v;re[a]+=r;im[a]+=v;
   }
  }
- for(let y=0;y<h;y++){
-  const lo=rowStart[y],hi=rowEnd[y];if(hi<lo)continue;
-  const begin=3*(y*w+lo),end=3*(y*w+hi+1);
-  for(let dy=Math.max(0,y-radius);dy<=Math.min(h-1,y+radius);dy++){
-   const f=weights[Math.abs(dy-y)]*weight,offset=3*(dy-y)*w;
-   for(let i=begin;i<end;i++)out[i+offset]+=tmp[i]*f;
-  }
+ if(inverse)for(let i=offset;i<offset+n;i++){re[i]/=n;im[i]/=n;}
+}
+function fft2(re,im,p,inverse=false){
+ const {W,H,px,py}=p;
+ for(let y=0;y<H;y++)fft(re,im,y*W,px,inverse);
+ const a=new Float64Array(H),b=new Float64Array(H);
+ for(let x=0;x<W;x++){
+  for(let y=0;y<H;y++){a[y]=re[y*W+x];b[y]=im[y*W+x];}
+  fft(a,b,0,py,inverse);
+  for(let y=0;y<H;y++){re[y*W+x]=a[y];im[y*W+x]=b[y];}
  }
 }
-export function radialField(source,w,h,spread){
- const out=new Float32Array(source.length);
- for(const scale of propagationScales(spread))accumulateGaussian(source,w,h,scale.spread,scale.weight,out);
+export function preparePropagation(source,w,h){
+ const W=2**Math.ceil(Math.log2(2*w-1)),H=2**Math.ceil(Math.log2(2*h-1)),N=W*H;
+ const p={W,H,w,h,px:fftPlan(W),py:fftPlan(H)},rg=[new Float64Array(N),new Float64Array(N)],b=[new Float64Array(N),new Float64Array(N)];
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=3*(y*w+x),j=y*W+x;rg[0][j]=source[i];rg[1][j]=source[i+1];b[0][j]=source[i+2];}
+ fft2(...rg,p);fft2(...b,p);return {...p,rg,b};
+}
+export function radialField(source,w,h,spread,prepared){
+ const out=new Float32Array(source.length);if(spread<=0)return out;
+ const p=prepared??preparePropagation(source,w,h),{W,H}=p,N=W*H,k=new Float64Array(N),ki=new Float64Array(N);
+ for(let y=1-h;y<h;y++)for(let x=1-w;x<w;x++)k[(y+H)%H*W+(x+W)%W]=irradiance(Math.hypot(x,y),spread);
+ fft2(k,ki,p);
+ // The radial kernel is real and centrosymmetric, so its spectrum is real.
+ const re=new Float64Array(N),im=new Float64Array(N);
+ for(const [pair,c] of [[p.rg,0],[p.b,2]]){
+  for(let j=0;j<N;j++){re[j]=pair[0][j]*k[j];im[j]=pair[1][j]*k[j];}
+  fft2(re,im,p,true);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=3*(y*w+x)+c,j=y*W+x;out[i]=Math.max(0,re[j]);if(c===0)out[i+1]=Math.max(0,im[j]);}
+ }
  return out;
 }
 export function packEmitters(raw,mask){
- const packed=new Float32Array(mask.length*3),baseline=new Float32Array(packed.length);
+ const source=new Float32Array(mask.length*3),extra=new Float32Array(source.length);
  for(let i=0;i<mask.length;i++){
-  const j=i*4,k=i*3,a=mask[i];if(!a)continue;
-  const r=toLinear(raw[j]/255),g=toLinear(raw[j+1]/255),b=toLinear(raw[j+2]/255),p=Math.max(r,g,b);
-  baseline[k]=a*r;baseline[k+1]=a*g;baseline[k+2]=a*b;
-  packed[k]=p?a*r/p:a;packed[k+1]=p?a*g/p:a;packed[k+2]=p?a*b/p:a;
+  const j=4*i,k=3*i,a=mask[i],r=toLinear(raw[j]/255),g=toLinear(raw[j+1]/255),b=toLinear(raw[j+2]/255),p=Math.max(r,g,b);
+  source[k]=a*r;source[k+1]=a*g;source[k+2]=a*b;
+  if(p>0){extra[k]=a*r/p;extra[k+1]=a*g/p;extra[k+2]=a*b/p;}
  }
- return {packed,baseline};
+ return {source,extra};
 }
-export function compose(raw,mask,field,{intensity,spread,background,saturation},out,baselineField){
- // HDR radiance is not bounded by the maximum displayable glyph color.
- // Logarithmic slider response keeps low settings controllable and reaches 64x at 8.
- const gain=intensity/8,emission=Math.expm1(gain*Math.log(65)),baseWeight=(1-gain)/9,sat=saturation/100;
+export function compose(raw,mask,field,{intensity,spread,background,saturation},out,extraField){
+ const sat=saturation/100;
  for(let i=0;i<mask.length;i++){
-  const j=i*4,k=i*3,a=mask[i],r=toLinear(raw[j]/255),g=toLinear(raw[j+1]/255),b=toLinear(raw[j+2]/255),p=Math.max(r,g,b);
-  const cr=(1-gain)*r+gain*(p?r/p:1),cg=(1-gain)*g+gain*(p?g/p:1),cb=(1-gain)*b+gain*(p?b/p:1);
-  const cp=Math.max(cr,cg,cb),outside=1-a;
+  const j=4*i,k=3*i,a=mask[i],outside=1-a;
+  let r=toLinear(raw[j]/255),g=toLinear(raw[j+1]/255),b=toLinear(raw[j+2]/255);
+  let peak=Math.max(r,g,b),gain=peak>0?1+intensity/peak:1;r*=gain;g*=gain;b*=gain;
+  peak=Math.max(r,g,b);let limit=Math.max(1,peak);r=(peak+(r-peak)*sat)/limit;g=(peak+(g-peak)*sat)/limit;b=(peak+(b-peak)*sat)/limit;
   let hr=0,hg=0,hb=0;
-  if(spread>0&&field&&outside>0){
-   hr=emission*field[k]+baseWeight*(baselineField?.[k]??0);
-   hg=emission*field[k+1]+baseWeight*(baselineField?.[k+1]??0);
-   hb=emission*field[k+2]+baseWeight*(baselineField?.[k+2]??0);
-   if(sat!==1){const hp=Math.max(hr,hg,hb);hr=hp+(hr-hp)*sat;hg=hp+(hg-hp)*sat;hb=hp+(hb-hp)*sat;}
-   // Display-only soft shoulder: compress the accumulated HDR RGB by one
-   // common factor, preserving hue instead of clipping each channel to white.
-   const root=Math.sqrt(1+2*Math.max(hr,hg,hb));
-   const exposure=2/(root*(1+root));hr*=exposure;hg*=exposure;hb*=exposure;
-  }
-  out[j]=255*toDisplay((toLinear(raw[j]/255*background)+hr)*outside+(cp+(cr-cp)*sat)*a);
-  out[j+1]=255*toDisplay((toLinear(raw[j+1]/255*background)+hg)*outside+(cp+(cg-cp)*sat)*a);
-  out[j+2]=255*toDisplay((toLinear(raw[j+2]/255*background)+hb)*outside+(cp+(cb-cp)*sat)*a);
+  if(spread>0&&field&&outside>0){hr=field[k]+intensity*extraField[k];hg=field[k+1]+intensity*extraField[k+1];hb=field[k+2]+intensity*extraField[k+2];}
+  // Standard Reinhard response on the RGB peak, with a common multiplier
+  // so HDR display compression itself cannot introduce a white component.
+  peak=Math.max(hr,hg,hb);limit=1+peak;
+  hr=(peak+(hr-peak)*sat)/limit;hg=(peak+(hg-peak)*sat)/limit;hb=(peak+(hb-peak)*sat)/limit;
+  r=(toLinear(raw[j]/255*background)+hr)*outside+r*a;
+  g=(toLinear(raw[j+1]/255*background)+hg)*outside+g*a;
+  b=(toLinear(raw[j+2]/255*background)+hb)*outside+b*a;
+  limit=Math.max(1,r,g,b);
+  out[j]=255*toDisplay(r/limit);out[j+1]=255*toDisplay(g/limit);out[j+2]=255*toDisplay(b/limit);
   out[j+3]=255;
  }
  return out;
@@ -91,7 +100,7 @@ function start(){
  const canvas=()=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
  const el=id=>document.getElementById(id),num=id=>Number(el(id).value),rangeIds=['intensity','spread','background','saturation','fontSize'];
- let mask,raw,source,field,baselineField,image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
+ let mask,raw,source,prepared,extraPrepared,field,extraField,image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
  function paintMask(){
   const key=el('density').value+':'+num('fontSize');if(key===maskKey)return;
   maskKey=key;geometryBuilds++;mc.fillStyle='black';mc.fillRect(0,0,w,h);mc.fillStyle='white';mc.textBaseline='top';
@@ -121,10 +130,10 @@ function start(){
  function render(){
   const begin=performance.now();for(const id of rangeIds)el(id).nextElementSibling.value=el(id).value;
   paintMask();paintColor();const key=maskKey+':'+colorKey;
-  if(key!==sourceKey){source=packEmitters(raw,mask);sourceKey=key;sourceBuilds++;fieldKey='';}
+  if(key!==sourceKey){source=packEmitters(raw,mask);prepared=extraPrepared=null;sourceKey=key;sourceBuilds++;fieldKey='';}
   const settings=Object.fromEntries(rangeIds.slice(0,4).map(id=>[id,num(id)]));
-  if(settings.spread>0&&fieldKey!==key+':'+settings.spread){field=radialField(source.packed,w,h,settings.spread);baselineField=radialField(source.baseline,w,h,settings.spread);fieldKey=key+':'+settings.spread;fieldBuilds++;}
-  compose(raw,mask,field,settings,out.data,baselineField);ctx.putImageData(out,0,0);renderCount++;
+  if(settings.spread>0&&fieldKey!==key+':'+settings.spread){prepared??=preparePropagation(source.source,w,h);extraPrepared??=preparePropagation(source.extra,w,h);field=radialField(source.source,w,h,settings.spread,prepared);extraField=radialField(source.extra,w,h,settings.spread,extraPrepared);fieldKey=key+':'+settings.spread;fieldBuilds++;}
+  compose(raw,mask,field,settings,out.data,extraField);ctx.putImageData(out,0,0);renderCount++;
   el('status').textContent=`${(performance.now()-begin).toFixed(1)} ms · Geometry ${geometryBuilds} · Source ${sourceBuilds} · Propagation ${fieldBuilds}`;
  }
  function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){el('status').textContent=String(e);throw e;}});}
