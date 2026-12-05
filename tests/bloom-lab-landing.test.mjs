@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {toLinear,toDisplay,irradiance,preparePropagation,radialField,packEmitters,displayScale,compose} from '../src/scene/bloomLabLanding.mjs';
+import {toLinear,toDisplay,irradiance,preparePropagation,radialField,packEmitters,packUniformEmitters,displayScale,compose} from '../src/scene/bloomLabLanding.mjs';
 const near=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
 const fixture=(w,h,sites,colors)=>{
  const raw=new Uint8ClampedArray(w*h*4),mask=new Float32Array(w*h);
@@ -9,7 +9,7 @@ const fixture=(w,h,sites,colors)=>{
  return {w,h,raw,mask,emit:packEmitters(raw,mask)};
 };
 const rgb=(p,i)=>Array.from(p.slice(i*4,i*4+3));
-const render=(f,settings)=>{const s={spread:80,intensity:8,background:0,saturation:100,...settings};return compose(f.raw,f.mask,radialField(f.emit,f.w,f.h,s.spread),s,new Uint8ClampedArray(f.raw.length));};
+const render=(f,settings)=>{const s={spread:80,intensity:8,background:0,saturation:100,...settings};return compose(f.raw,f.mask,radialField(f.emit,f.w,f.h,s.spread),s,new Uint8ClampedArray(f.raw.length),s.uniformIntensity?radialField(packUniformEmitters(f.raw,f.mask),f.w,f.h,s.spread):undefined);};
 test('all optical components attenuate together; local to broad transition is continuous',()=>{
  for(const s of [1,2,20,50,80,160,240]){let prev=Infinity;for(let d=1;d<=480;d++){const v=irradiance(d,s);assert.ok(v>0&&v<prev);prev=v;}}
  for(const d of [1,10,40,120])for(const s of [1,20,50,80,160])assert.ok(irradiance(d,s+1)>irradiance(d,s));
@@ -59,4 +59,26 @@ test('exact raw core at baseline, no off-ink emission, independent background an
  const red=fixture(21,3,[31],[[255,0,0]]),r=render(red,{});assert.ok(r[32*4]>0&&r[32*4+1]===0&&r[32*4+2]===0);
  const n=render(red,{saturation:0});for(let i=0;i<n.length;i+=4)assert.ok(n[i]===n[i+1]&&n[i+1]===n[i+2]);
  assert.equal(render(red,{intensity:0,spread:0,background:.5})[1],128);
+});
+
+test('uniform emission adds equal peak radiance for dim and bright colors, including black',()=>{
+ const f=fixture(9,1,[1,3,5,7],[[255,0,0],[64,0,0],[0,0,0],[56,207,98]]),u=packUniformEmitters(f.raw,f.mask);
+ near(u[3],1);near(u[9],1);near(u[10],0);near(u[15],1);near(u[16],1);near(u[17],1);
+ near(u[21]/u[22],toLinear(56/255)/toLinear(207/255));near(u[22],1);
+ assert.equal(u[0],0);assert.equal(u[1],0);assert.equal(u[2],0);
+ const a=render(f,{spread:0,intensity:0,uniformIntensity:0}),b=render(f,{spread:0,intensity:0,uniformIntensity:4});
+ assert.equal(a[12],64);assert.ok(b[12]>a[12]&&b[13]===0&&b[14]===0);assert.ok(b[20]>0&&b[20]===b[21]&&b[21]===b[22]);
+});
+test('uniform slider increases the halo of a dim color without injecting other channels',()=>{
+ const f=fixture(41,9,[184],[[0,0,64]]);let last=-1;
+ for(const uniformIntensity of [0,1,2,4,8]){
+  const p=render(f,{spread:2,intensity:0,uniformIntensity});const v=p[185*4+2];
+  assert.ok(v>last);last=v;assert.equal(p[185*4],0);assert.equal(p[185*4+1],0);
+ }
+});
+test('uniform and proportional emission share the same linear propagation kernel',()=>{
+ const f=fixture(31,9,[137,141],[[64,0,0],[0,255,0]]),u=packUniformEmitters(f.raw,f.mask),gain=3,uniform=4;
+ const joint=Float32Array.from(f.emit,(v,i)=>gain*v+uniform*u[i]);
+ const a=radialField(f.emit,f.w,f.h,20),b=radialField(u,f.w,f.h,20),c=radialField(joint,f.w,f.h,20);
+ for(let i=0;i<c.length;i++)near(c[i],gain*a[i]+uniform*b[i]);
 });

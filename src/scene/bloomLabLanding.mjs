@@ -63,11 +63,21 @@ export function radialField(source,w,h,spread,prepared){
  }
  return out;
 }
-// One emitter field: actual source RGB radiance, including its original
-// brightness. Multiplying intensity never changes relative emitter strengths.
+// Proportional emitter basis: original linear RGB radiance.
 export function packEmitters(raw,mask){
  const source=new Float32Array(mask.length*3);
  for(let i=0;i<mask.length;i++)for(let c=0;c<3;c++)source[3*i+c]=mask[i]*toLinear(raw[4*i+c]/255);
+ return source;
+}
+// Uniform emitter basis: unit peak linear RGB, independent of original value.
+// Black has no chromatic direction; the uniform mode treats it as neutral.
+export function packUniformEmitters(raw,mask){
+ const source=new Float32Array(mask.length*3);
+ for(let i=0;i<mask.length;i++){
+  const j=4*i,k=3*i,a=mask[i];if(!a)continue;
+  const r=toLinear(raw[j]/255),g=toLinear(raw[j+1]/255),b=toLinear(raw[j+2]/255),p=Math.max(r,g,b);
+  source[k]=a*(p?r/p:1);source[k+1]=a*(p?g/p:1);source[k+2]=a*(p?b/p:1);
+ }
  return source;
 }
 // Extended Reinhard with the reference white at the exposed source-white
@@ -77,16 +87,22 @@ export function displayScale(peak,gain){
  if(peak<=0)return 1;
  return Math.min((1+peak/(gain*gain))/(1+peak),1/peak);
 }
-export function compose(raw,mask,field,{intensity,spread,background,saturation},out){
- const gain=1+intensity,sat=saturation/100;
+export function compose(raw,mask,field,{intensity,uniformIntensity=0,spread,background,saturation},out,uniformField){
+ const gain=1+intensity,white=gain+uniformIntensity,sat=saturation/100;
  for(let i=0;i<mask.length;i++){
   const j=4*i,k=3*i,a=mask[i],outside=1-a;
   let r=gain*toLinear(raw[j]/255),g=gain*toLinear(raw[j+1]/255),b=gain*toLinear(raw[j+2]/255);
-  let peak=Math.max(r,g,b),scale=displayScale(peak,gain);
+  if(uniformIntensity>0){
+   const p=Math.max(r,g,b),u=uniformIntensity;
+   r+=u*(p?r/p:1);g+=u*(p?g/p:1);b+=u*(p?b/p:1);
+  }
+  let peak=Math.max(r,g,b),scale=displayScale(peak,white);
   r=(peak+(r-peak)*sat)*scale;g=(peak+(g-peak)*sat)*scale;b=(peak+(b-peak)*sat)*scale;
   let hr=0,hg=0,hb=0;
-  if(spread>0&&field&&outside>0){hr=gain*field[k];hg=gain*field[k+1];hb=gain*field[k+2];}
-  peak=Math.max(hr,hg,hb);scale=displayScale(peak,gain);
+  if(spread>0&&field&&outside>0){hr=gain*field[k];hg=gain*field[k+1];hb=gain*field[k+2];
+   if(uniformIntensity>0&&uniformField){hr+=uniformIntensity*uniformField[k];hg+=uniformIntensity*uniformField[k+1];hb+=uniformIntensity*uniformField[k+2];}
+  }
+  peak=Math.max(hr,hg,hb);scale=displayScale(peak,white);
   hr=(peak+(hr-peak)*sat)*scale;hg=(peak+(hg-peak)*sat)*scale;hb=(peak+(hb-peak)*sat)*scale;
   r=(toLinear(raw[j]/255*background)+hr)*outside+r*a;
   g=(toLinear(raw[j+1]/255*background)+hg)*outside+g*a;
@@ -100,8 +116,8 @@ function start(){
  const view=document.getElementById('view'),w=view.width,h=view.height,ctx=view.getContext('2d',{alpha:false}),out=ctx.createImageData(w,h);
  const canvas=()=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
- const el=id=>document.getElementById(id),num=id=>Number(el(id).value),rangeIds=['intensity','spread','background','saturation','fontSize'];
- let mask,raw,source,prepared,field,image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
+ const el=id=>document.getElementById(id),num=id=>Number(el(id).value),rangeIds=['intensity','uniformIntensity','spread','background','saturation','fontSize'];
+ let mask,raw,source,prepared,field,uniformSource,uniformPrepared,uniformField,uniformFieldKey='',image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
  function paintMask(){
   const key=el('density').value+':'+num('fontSize');if(key===maskKey)return;
   maskKey=key;geometryBuilds++;mc.fillStyle='black';mc.fillRect(0,0,w,h);mc.fillStyle='white';mc.textBaseline='top';
@@ -131,10 +147,14 @@ function start(){
  function render(){
   const begin=performance.now();for(const id of rangeIds)el(id).nextElementSibling.value=el(id).value;
   paintMask();paintColor();const key=maskKey+':'+colorKey;
-  if(key!==sourceKey){source=packEmitters(raw,mask);prepared=null;sourceKey=key;sourceBuilds++;fieldKey='';}
-  const settings=Object.fromEntries(rangeIds.slice(0,4).map(id=>[id,num(id)]));
+  if(key!==sourceKey){source=packEmitters(raw,mask);prepared=null;uniformSource=uniformPrepared=uniformField=null;uniformFieldKey='';sourceKey=key;sourceBuilds++;fieldKey='';}
+  const settings=Object.fromEntries(rangeIds.slice(0,5).map(id=>[id,num(id)]));
   if(settings.spread>0&&fieldKey!==key+':'+settings.spread){prepared??=preparePropagation(source,w,h);field=radialField(source,w,h,settings.spread,prepared);fieldKey=key+':'+settings.spread;fieldBuilds++;}
-  compose(raw,mask,field,settings,out.data);ctx.putImageData(out,0,0);renderCount++;
+  if(settings.uniformIntensity>0&&settings.spread>0&&uniformFieldKey!==key+':'+settings.spread){
+   uniformSource??=packUniformEmitters(raw,mask);uniformPrepared??=preparePropagation(uniformSource,w,h);
+   uniformField=radialField(uniformSource,w,h,settings.spread,uniformPrepared);uniformFieldKey=key+':'+settings.spread;fieldBuilds++;
+  }
+  compose(raw,mask,field,settings,out.data,uniformField);ctx.putImageData(out,0,0);renderCount++;
   el('status').textContent=`${(performance.now()-begin).toFixed(1)} ms · Geometry ${geometryBuilds} · Source ${sourceBuilds} · Propagation ${fieldBuilds}`;
  }
  function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){el('status').textContent=String(e);throw e;}});}
