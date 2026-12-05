@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {toLinear,toDisplay,irradiance,pixelIrradiance,prepareKernel,preparePropagation,radialField,packEmitters,packUniformEmitters,displayScale,compose} from '../src/scene/bloomLabLanding.mjs';
+import {toLinear,toDisplay,irradiance,pixelIrradiance,distributionProfile,saturationRetention,prepareDistributionKernels,distributionField,prepareKernel,preparePropagation,radialField,packEmitters,packUniformEmitters,displayScale,compose} from '../src/scene/bloomLabLanding.mjs';
 const near=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
 const fixture=(w,h,sites,colors)=>{
  const raw=new Uint8ClampedArray(w*h*4),mask=new Float32Array(w*h);
@@ -93,4 +93,51 @@ test('finite pixel footprint resolves the sharp optical lobe at adjoining edges'
  assert.equal(pixelIrradiance(1,0,0),0);
  const a=fixture(31,9,[137,141],[[255,0,0],[0,0,255]]),p=preparePropagation(a.emit,a.w,a.h),k=prepareKernel(a.w,a.h,2,p);
  const x=radialField(a.emit,a.w,a.h,2,p,k),y=radialField(a.emit,a.w,a.h,2,p);assert.deepEqual(x,y);
+});
+
+test('two signed controls span all nine independent radial profile combinations',()=>{
+ const spread=20,nearD=2,farD=16;
+ for(const intensityBias of [-1,0,1])for(const saturationBias of [-1,0,1]){
+  const n=distributionProfile(nearD,spread,intensityBias),f=distributionProfile(farD,spread,intensityBias);
+  const a=saturationRetention(nearD,spread,saturationBias),b=saturationRetention(farD,spread,saturationBias);
+  assert.equal(Math.sign(f-n),intensityBias);assert.equal(Math.sign(b-a),saturationBias);
+  assert.ok(a>=0&&a<=1&&b>=0&&b<=1);
+  assert.equal(distributionProfile(spread+1,spread,intensityBias),0);
+ }
+});
+test('configurable convolution matches direct spectral mixing for all nine combinations',()=>{
+ const w=11,h=9,spread=5,f=fixture(w,h,[23,49,71],[[64,0,0],[0,255,0],[0,0,255]]),a=f.emit,p=preparePropagation(a,w,h,true);
+ for(const ib of [-1,0,1])for(const sb of [-1,0,1]){
+  const kernels=prepareDistributionKernels(w,h,spread,p,ib,sb),out=distributionField(a,w,h,spread,p,kernels);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(let c=0;c<3;c++){
+   let v=0;
+   for(let yy=0;yy<h;yy++)for(let xx=0;xx<w;xx++){
+    const i=3*(yy*w+xx),peak=Math.max(a[i],a[i+1],a[i+2]);if(!peak)continue;
+    v+=pixelIrradiance(x-xx,y-yy,spread,d=>distributionProfile(d,spread,ib)*(a[i+c]*saturationRetention(d,spread,sb)+peak*(1-saturationRetention(d,spread,sb))));
+   }
+   near(out[3*(y*w+x)+c],v);
+  }
+ }
+});
+test('all nine combinations are visible in composed pixels at small spread',()=>{
+ const w=25,h=25,mid=12*w+12,spread=8,f=fixture(w,h,[mid],[[0,0,255]]),p=preparePropagation(f.emit,w,h,true);
+ for(const ib of [-1,0,1])for(const sb of [-1,0,1]){
+  const k=prepareDistributionKernels(w,h,spread,p,ib,sb),field=distributionField(f.emit,w,h,spread,p,k);
+  const settings={mode:'distribution',intensity:8,spread,background:0,saturation:100,saturationDistribution:sb};
+  const frame=compose(f.raw,f.mask,field,settings,new Uint8ClampedArray(f.raw.length));
+  const n=rgb(frame,mid+2),far=rgb(frame,mid+6);
+  assert.ok(n[2]>0&&far[2]>0,`invisible ${ib},${sb}: ${n} ${far}`);
+  assert.equal(Math.sign(far[2]-n[2]),ib);
+  if(sb===0){assert.equal(n[0],0);assert.equal(far[0],0);}
+  else {const ns=1-n[0]/n[2],fs=1-far[0]/far[2];assert.ok(Math.sign(fs-ns)===sb,`saturation ${ib},${sb}: ${n} ${far}`);}
+  assert.deepEqual(rgb(frame,mid),sb===1?[255,255,255]:[0,0,255]);
+ }
+});
+test('configurable uniform and proportional basis retain linear additivity and optical mode is unchanged',()=>{
+ const w=21,h=9,spread=6,f=fixture(w,h,[91,97],[[64,0,0],[0,0,255]]),a=f.emit,b=packUniformEmitters(f.raw,f.mask),ab=Float32Array.from(a,(v,i)=>2*v+3*b[i]);
+ const pa=preparePropagation(a,w,h,true),pb=preparePropagation(b,w,h,true),pc=preparePropagation(ab,w,h,true),k=prepareDistributionKernels(w,h,spread,pa,-.5,.75);
+ const fa=distributionField(a,w,h,spread,pa,k),fb=distributionField(b,w,h,spread,pb,k),fc=distributionField(ab,w,h,spread,pc,k);
+ for(let i=0;i<fc.length;i++)near(fc[i],2*fa[i]+3*fb[i]);
+ const settings={spread:6,intensity:4,background:0,saturation:100},old=render(f,settings),fresh=render(f,{...settings,mode:'optical',saturationDistribution:1});
+ assert.deepEqual(old,fresh);
 });

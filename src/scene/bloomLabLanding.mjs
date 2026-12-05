@@ -61,10 +61,10 @@ function fft2(re,im,p,inverse=false){
   for(let y=0;y<H;y++){re[y*W+x]=a[y];im[y*W+x]=b[y];}
  }
 }
-export function preparePropagation(source,w,h){
+export function preparePropagation(source,w,h,withPeak=false){
  const W=2**Math.ceil(Math.log2(2*w-1)),H=2**Math.ceil(Math.log2(2*h-1)),N=W*H;
  const p={W,H,w,h,px:fftPlan(W),py:fftPlan(H)},rg=[new Float64Array(N),new Float64Array(N)],b=[new Float64Array(N),new Float64Array(N)];
- for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=3*(y*w+x),j=y*W+x;rg[0][j]=source[i];rg[1][j]=source[i+1];b[0][j]=source[i+2];}
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=3*(y*w+x),j=y*W+x;rg[0][j]=source[i];rg[1][j]=source[i+1];b[0][j]=source[i+2];if(withPeak)b[1][j]=Math.max(source[i],source[i+1],source[i+2]);}
  fft2(...rg,p);fft2(...b,p);return {...p,rg,b};
 }
 export function prepareKernel(w,h,spread,p){
@@ -94,6 +94,52 @@ export function radialField(source,w,h,spread,prepared,kernel){
  }
  return out;
 }
+// Configurable emission profiles: unit integrated power over the spread disk.
+// Near: projected point irradiance at one pixel depth. Flat: top-hat.
+// Far: quadratic annular intensity. These are models, not one passive PSF.
+export function distributionProfile(d,spread,bias){
+ if(spread<=0||d<0||d>spread)return 0;
+ const t=d/spread,flat=1/(Math.PI*spread*spread);
+ if(bias===0)return flat;
+ const near=1/(2*Math.PI*(1-1/Math.hypot(1,spread))*Math.hypot(1,d)**3);
+ const far=2*t*t*flat;
+ return (1-Math.abs(bias))*flat+Math.abs(bias)*(bias<0?near:far);
+}
+// Saturation retention relative to the source; neutral light is mixed
+// per emitter before propagation, not injected after color mixing.
+export function saturationRetention(d,spread,bias){
+ const t=spread>0?Math.min(1,Math.max(0,d/spread)):0;
+ return 1-Math.abs(bias)*(bias>0?1-t:t);
+}
+export function prepareDistributionKernels(w,h,spread,p,bias,saturationBias){
+ const {W,H}=p,N=W*H,total=new Float64Array(N),color=saturationBias===0?total:new Float64Array(N),scratch=new Float64Array(N);
+ const profile=d=>distributionProfile(d,spread,bias);
+ const colored=d=>profile(d)*saturationRetention(d,spread,saturationBias);
+ const xmax=Math.min(w-1,Math.ceil(spread+Math.SQRT2)),ymax=Math.min(h-1,Math.ceil(spread+Math.SQRT2));
+ for(let y=0;y<=ymax;y++)for(let x=0;x<=xmax;x++){
+  if(Math.hypot(x,y)>spread+Math.SQRT2)continue;
+  const v=pixelIrradiance(x,y,spread,profile),c=saturationBias===0?v:pixelIrradiance(x,y,spread,colored);
+  const xx=(W-x)%W,yy=(H-y)%H;
+  total[y*W+x]=total[y*W+xx]=total[yy*W+x]=total[yy*W+xx]=v;
+  if(color!==total)color[y*W+x]=color[y*W+xx]=color[yy*W+x]=color[yy*W+xx]=c;
+ }
+ fft2(total,scratch,p);
+ if(color!==total){scratch.fill(0);fft2(color,scratch,p);}
+ return {total,color};
+}
+export function distributionField(source,w,h,spread,prepared,kernels){
+ const colored=radialField(source,w,h,spread,prepared,kernels.color);
+ if(kernels.total===kernels.color)return colored;
+ // B's imaginary lane carries per-source peak radiance in the same FFT.
+ const {W,H,b}=prepared,N=W*H,re=new Float64Array(N),im=new Float64Array(N);
+ for(let i=0;i<N;i++){const k=kernels.total[i]-kernels.color[i];re[i]=b[0][i]*k;im[i]=b[1][i]*k;}
+ fft2(re,im,prepared,true);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=3*(y*w+x),v=Math.max(0,im[y*W+x]);
+  colored[i]+=v;colored[i+1]+=v;colored[i+2]+=v;
+ }
+ return colored;
+}
 // Proportional emitter basis: original linear RGB radiance.
 export function packEmitters(raw,mask){
  const source=new Float32Array(mask.length*3);
@@ -118,8 +164,9 @@ export function displayScale(peak,gain){
  if(peak<=0)return 1;
  return Math.min((1+peak/(gain*gain))/(1+peak),1/peak);
 }
-export function compose(raw,mask,field,{intensity,uniformIntensity=0,spread,background,saturation},out,uniformField){
+export function compose(raw,mask,field,{intensity,uniformIntensity=0,spread,background,saturation,mode='optical',saturationDistribution=0},out,uniformField){
  const gain=1+intensity,white=gain+uniformIntensity,sat=saturation/100;
+ const coreSat=mode==='distribution'&&spread>0?sat*saturationRetention(0,spread,saturationDistribution):sat;
  for(let i=0;i<mask.length;i++){
   const j=4*i,k=3*i,a=mask[i],outside=1-a;
   let r=gain*toLinear(raw[j]/255),g=gain*toLinear(raw[j+1]/255),b=gain*toLinear(raw[j+2]/255);
@@ -128,7 +175,7 @@ export function compose(raw,mask,field,{intensity,uniformIntensity=0,spread,back
    r+=u*(p?r/p:1);g+=u*(p?g/p:1);b+=u*(p?b/p:1);
   }
   let peak=Math.max(r,g,b),scale=displayScale(peak,white);
-  r=(peak+(r-peak)*sat)*scale;g=(peak+(g-peak)*sat)*scale;b=(peak+(b-peak)*sat)*scale;
+  r=(peak+(r-peak)*coreSat)*scale;g=(peak+(g-peak)*coreSat)*scale;b=(peak+(b-peak)*coreSat)*scale;
   let hr=0,hg=0,hb=0;
   if(spread>0&&field&&outside>0){hr=gain*field[k];hg=gain*field[k+1];hb=gain*field[k+2];
    if(uniformIntensity>0&&uniformField){hr+=uniformIntensity*uniformField[k];hg+=uniformIntensity*uniformField[k+1];hb+=uniformIntensity*uniformField[k+2];}
@@ -147,8 +194,8 @@ function start(){
  const view=document.getElementById('view'),w=view.width,h=view.height,ctx=view.getContext('2d',{alpha:false}),out=ctx.createImageData(w,h);
  const canvas=()=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
- const el=id=>document.getElementById(id),num=id=>Number(el(id).value),rangeIds=['intensity','uniformIntensity','spread','background','saturation','fontSize'];
- let mask,raw,source,prepared,field,kernel,kernelSpread=-1,uniformSource,uniformPrepared,uniformField,uniformFieldKey='',image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
+ const el=id=>document.getElementById(id),num=id=>Number(el(id).value),rangeIds=['intensity','uniformIntensity','spread','background','saturation','fontSize','intensityDistribution','saturationDistribution'];
+ let mask,raw,source,prepared,field,kernel,kernelSpread=-1,profileKernels,profileKey='',profilePrepared,profileUniformPrepared,uniformSource,uniformPrepared,uniformField,uniformFieldKey='',image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
  function paintMask(){
   const key=el('density').value+':'+num('fontSize');if(key===maskKey)return;
   maskKey=key;geometryBuilds++;mc.fillStyle='black';mc.fillRect(0,0,w,h);mc.fillStyle='white';mc.textBaseline='top';
@@ -178,18 +225,31 @@ function start(){
  function render(){
   const begin=performance.now();for(const id of rangeIds)el(id).nextElementSibling.value=el(id).value;
   paintMask();paintColor();const key=maskKey+':'+colorKey;
-  if(key!==sourceKey){source=packEmitters(raw,mask);prepared=null;uniformSource=uniformPrepared=uniformField=null;uniformFieldKey='';sourceKey=key;sourceBuilds++;fieldKey='';}
-  const settings=Object.fromEntries(rangeIds.slice(0,5).map(id=>[id,num(id)]));
-  if(settings.spread>0&&fieldKey!==key+':'+settings.spread){prepared??=preparePropagation(source,w,h);if(kernelSpread!==settings.spread){kernel=prepareKernel(w,h,settings.spread,prepared);kernelSpread=settings.spread;}field=radialField(source,w,h,settings.spread,prepared,kernel);fieldKey=key+':'+settings.spread;fieldBuilds++;}
-  if(settings.uniformIntensity>0&&settings.spread>0&&uniformFieldKey!==key+':'+settings.spread){
-   uniformSource??=packUniformEmitters(raw,mask);uniformPrepared??=preparePropagation(uniformSource,w,h);
-   uniformField=radialField(uniformSource,w,h,settings.spread,uniformPrepared,kernel);uniformFieldKey=key+':'+settings.spread;fieldBuilds++;
+  if(key!==sourceKey){source=packEmitters(raw,mask);prepared=profilePrepared=profileUniformPrepared=null;uniformSource=uniformPrepared=uniformField=null;uniformFieldKey='';sourceKey=key;sourceBuilds++;fieldKey='';}
+  const settings={...Object.fromEntries(rangeIds.slice(0,5).map(id=>[id,num(id)])),mode:el('mode').value,intensityDistribution:num('intensityDistribution'),saturationDistribution:num('saturationDistribution')};
+  const configurable=settings.mode==='distribution';
+  for(const id of ['intensityDistribution','saturationDistribution'])el(id).disabled=!configurable;
+  const spread=settings.spread,propKey=configurable?JSON.stringify([spread,settings.intensityDistribution,settings.saturationDistribution]):'optical:'+spread;
+  const renderKey=key+':'+propKey;
+  function propagate(src,uniform){
+   if(configurable){
+    const p=uniform?(profileUniformPrepared??=preparePropagation(src,w,h,true)):(profilePrepared??=preparePropagation(src,w,h,true));
+    if(profileKey!==propKey){profileKernels=prepareDistributionKernels(w,h,spread,p,settings.intensityDistribution,settings.saturationDistribution);profileKey=propKey;}
+    return distributionField(src,w,h,spread,p,profileKernels);
+   }
+   const p=uniform?(uniformPrepared??=preparePropagation(src,w,h)):(prepared??=preparePropagation(src,w,h));
+   if(kernelSpread!==spread){kernel=prepareKernel(w,h,spread,p);kernelSpread=spread;}
+   return radialField(src,w,h,spread,p,kernel);
+  }
+  if(spread>0&&fieldKey!==renderKey){field=propagate(source,false);fieldKey=renderKey;fieldBuilds++;}
+  if(settings.uniformIntensity>0&&spread>0&&uniformFieldKey!==renderKey){
+   uniformSource??=packUniformEmitters(raw,mask);uniformField=propagate(uniformSource,true);uniformFieldKey=renderKey;fieldBuilds++;
   }
   compose(raw,mask,field,settings,out.data,uniformField);ctx.putImageData(out,0,0);renderCount++;
   el('status').textContent=`${(performance.now()-begin).toFixed(1)} ms · Geometry ${geometryBuilds} · Source ${sourceBuilds} · Propagation ${fieldBuilds}`;
  }
  function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){el('status').textContent=String(e);throw e;}});}
- for(const id of [...rangeIds,'source','density'])el(id).addEventListener('input',schedule);
+ for(const id of [...rangeIds,'source','density','mode'])el(id).addEventListener('input',schedule);
  el('image').addEventListener('change',()=>{const file=el('image').files?.[0];if(!file)return;const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);image=img;revision++;el('source').value='image';schedule();};img.onerror=()=>{URL.revokeObjectURL(url);el('status').textContent='Could not decode image.';};img.src=url;});
  // Read-only diagnostic snapshot for actual browser regression tests.
  window.emissionLab={stats:()=>({geometryBuilds,sourceBuilds,fieldBuilds,renderCount}),snapshot:()=>({mask,raw,source,field,pixels:out.data.slice(),w,h})};
