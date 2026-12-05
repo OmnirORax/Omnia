@@ -61,7 +61,7 @@ export const uiEmissionV4MathGLSL=`
  vec3 v4AddLight(vec3 base,vec3 light,bool compress){
   vec3 room=1.0-base;
   if(any(bvec3(room.r<=0.0&&light.r>0.0,room.g<=0.0&&light.g>0.0,room.b<=0.0&&light.b>0.0)))return base;
-  vec3 ratios=light/max(room,vec3(1e-7));
+  vec3 ratios=vec3(room.r>0.0?light.r/room.r:0.0,room.g>0.0?light.g/room.g:0.0,room.b>0.0?light.b/room.b:0.0);
   float ratio=uiPeak(ratios);
   return ratio>0.0?base+light*(v4OutputPeak(ratio,compress)/ratio):base;
  }

@@ -36,7 +36,7 @@ export function uiEmissionV4Controls(host:Host,body:HTMLElement,subscriptions:((
   const row=document.createElement('label'),select=document.createElement('select');
   for(const [id,name] of options)select.add(new Option(name,id));
   row.append(label,select);body.append(row);
-  select.onchange=()=>attempt(()=>update({[key]:select.value}));
+  select.onchange=()=>attempt(()=>update({[key]:select.value} as Partial<UiEmissionV4Settings>));
   syncs.push(()=>{select.value=current()[key];select.disabled=!active();});
  }
  choice('Background mode','backgroundMode',[['global','Global dimming'],['highlights','Highlight compression']]);
