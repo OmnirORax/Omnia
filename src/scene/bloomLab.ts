@@ -42,7 +42,8 @@ function init(){
  const nearestData=new Float32Array(W*H*4);
  const nearest=new THREE.DataTexture(nearestData,W,H,THREE.RGBAFormat,THREE.FloatType);
  nearest.minFilter=nearest.magFilter=THREE.NearestFilter;nearest.generateMipmaps=false;
- let maskPixels:Uint8ClampedArray|undefined,maskSize=-1,maskDensity='';
+ let maskPixels:Uint8ClampedArray|undefined,maskSize=-1,maskDensity='',maskRevision=0,fieldBakes=0,fieldKey='',imageRevision=0;
+ let colorKey='';
  const mip=createMipmapTextGlow(renderer),gaussian=createGaussianTextGlow(renderer);
  const bloom=new UnrealBloomPass(new THREE.Vector2(W,H),1,.2,-1);
  const output=new OutputPass();output.renderToScreen=true;
@@ -270,6 +271,46 @@ function init(){
    white:{value:white.texture},nearestMap:{value:nearest},joint:{value:joint.texture},chromaBlur:{value:chromaBlur.texture},
    gate:{value:1},strength:{value:.5},reach:{value:24},halfDistance:{value:2},mode:{value:0},additive:{value:false},transitionProfile:{value:false}
   });
+ // Candidate: one geometry-only cached distance/coordinate map; sample
+ // the current wallpaper at the translated nearest source. No convolution.
+ const candidate=shader(math+tailFalloffGLSL+`
+  uniform sampler2D mask,fill,wallpaper,nearestMap;
+  uniform vec2 offset;
+  uniform float background,gate,strength,reach,halfDistance;
+  uniform int composition;
+  out vec4 outColor;
+  bool inside(vec2 uv){return all(greaterThanEqual(uv,vec2(0.0)))&&all(lessThan(uv,vec2(1.0)));}
+  // Preserve the ratios of the added light, not of the combined result.
+  vec3 addProportionally(vec3 base,vec3 light){
+   return v4AddLight(base,light,false);
+  }
+  void main(){
+   vec3 base=linearColour(texture(wallpaper,vUv).rgb)*background;
+   vec3 baseDisplay=displayColour(base);
+   vec2 geometry=vUv-offset;
+   if(!inside(geometry)){outColor=vec4(baseDisplay,1.0);return;}
+   float m=texture(mask,geometry).r;
+   vec3 core=texture(fill,vUv).rgb;
+   vec4 site=texture(nearestMap,geometry);
+   float falloff=tailFalloff(site.b,reach,halfDistance)*site.a;
+   vec2 sourceUV=site.rg+offset;
+   if(composition==2||falloff<=0.0||m>=1.0||!inside(sourceUV)){
+    outColor=vec4(mix(baseDisplay,core,m),1.0);return;
+   }
+   vec3 sourceColor=texture(fill,sourceUV).rgb;
+   float gain=gate*strength;
+   float relativeGain=gain<=.5?gain:1.0-.25/gain;
+   vec3 halo=sourceColor*relativeGain*falloff;
+   vec3 lit=composition==0?addProportionally(baseDisplay,halo):
+    displayColour(addProportionally(base,linearColour(halo)));
+   outColor=vec4(mix(lit,core,m),1.0);
+  }`,{
+   mask:{value:mask},fill:{value:field.textures[0]},wallpaper:{value:color},nearestMap:{value:nearest},
+   offset:{value:new THREE.Vector2()},background:{value:.15},gate:{value:1},strength:{value:.5},
+   reach:{value:40},halfDistance:{value:1.5},composition:{value:0}
+  });
+ const candidateLabels=['A · Candidate / display-space addition','B · Linear-light addition','C · Same core without glow'];
+ const placement=new THREE.Vector2();
  const tailLabels=['A · Previous stretched falloff / nearest','B · Fixed near decay / nearest','C · Fixed near decay / local ink average','D · Fixed near decay / source RGB average','E · Fixed near decay / source chroma voting'];
  const transitionLabels=['A · Exact nearest RGB (reference)','B · 4 directions / half distance','C · 4 directions / full distance','D · 8 directions / full distance','E · 8 directions / chroma voting'];
  const distanceLabels=['A · Previous C / accumulated Unreal halo','B · Distance only / smooth linear-light','C · Distance only / squared linear-light','D · Distance only / smooth display-space','E · Distance only / squared display-space'];
@@ -286,7 +327,7 @@ function init(){
  const selection=(id:string)=>byId<HTMLSelectElement>(id).value;
  function paintMask(size:number,density:string){
   if(size===maskSize&&density===maskDensity)return;
-  maskSize=size;maskDensity=density;
+  maskSize=size;maskDensity=density;maskRevision++;
   maskCtx.fillStyle='black';maskCtx.fillRect(0,0,W,H);maskCtx.fillStyle='white';maskCtx.textBaseline='top';
   maskCtx.font='bold 54px system-ui';maskCtx.fillText('Aa',26,15);
   maskCtx.font=`bold ${size}px system-ui`;
@@ -303,6 +344,9 @@ function init(){
  }
  function paintColor(){
   const kind=selection('source');
+  const key=kind+':'+(kind==='image'?imageRevision:kind==='offsource'?maskRevision:0);
+  if(key===colorKey)return;
+  colorKey=key;
   colorCtx.fillStyle=kind==='warm'?'#ff2108':'#00a4ff';colorCtx.fillRect(0,0,W,H);
   if(kind==='pattern'){
    const gradient=colorCtx.createLinearGradient(0,0,W,H);
@@ -347,13 +391,21 @@ function init(){
  function snapshot(i:number){previews[i].drawImage(renderer.domElement,0,0);}
  function render(){
   const intensity=range('intensity'),spread=range('spread'),radius=range('radius'),strength=range('strength'),size=range('fontSize');
-  for(const id of ['intensity','spread','radius','reach','halfDistance','strength','fontSize'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
+  for(const id of ['intensity','spread','radius','reach','halfDistance','strength','fontSize','background'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
   paintMask(size,selection('density'));paintColor();
-  fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
-  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition',compareTail=comparison==='tail';
-  const names=compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
-  captions.forEach((caption,i)=>caption.textContent=names[i]);
-  byId('explanation').textContent=compareTail?
+  const nextFieldKey=colorKey+':'+intensity;
+  if(nextFieldKey!==fieldKey){
+   fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
+   fieldKey=nextFieldKey;fieldBakes++;
+  }
+  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition',compareTail=comparison==='tail',compareCandidate=comparison==='candidate';
+  const names=compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
+  captions.forEach((caption,i)=>{
+   caption.textContent=names[i]??'';
+   caption.parentElement!.hidden=compareCandidate&&i>=candidateLabels.length;
+  });
+  byId('explanation').textContent=compareCandidate?
+   'Chosen candidate: exact nearest-source RGB, fixed near decay, independent reach. Drag any panel to move the text over the stationary wallpaper. A/B differ only in additive color space; C has no glow. The geometry map and source field are not rebuilt on placement changes. Default half-distance 1.5 px is a tested starting point, not a universal bound. Red ink / green outside is a static geometry diagnostic, not intended for dragging.':compareTail?
    'A: previous stretched quadratic falloff. B–E: inverse-square near decay with independent smooth reach cutoff. Near half-distance controls the untapered half-brightness distance; reach extends the tail. B/C use no convolution; C averages only covered pixels one texel around the source. D/E use normalized actual-source filtering for color direction only; color averaging radius affects D/E only. Identical sharp core, nearest-source peak, and gain throughout.':compareTransition?
    'All panels use the same squared, immediately decreasing display-space falloff and nearest-source peak brightness. Intensity 0–2 drives both source lift and halo, including after the core reaches display white. Strength 0–2 and reach 0–80 px allow stress tests. Combined gain is unchanged through 0.5, then smoothly approaches the displayed source brightness without a hard plateau. B–E vary only source color sampling. No blur passes; sharp core. A is the nearest-color reference with the same revised falloff.':
    compareDistance?
@@ -362,6 +414,14 @@ function init(){
    'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
   sourceDisplay.uniforms.transitionProfile.value=compareTransition;
+  if(compareCandidate){
+   const u=candidate.uniforms;u.offset.value.copy(placement);
+   u.gate.value=intensity;u.strength.value=strength;u.reach.value=range('reach');
+   u.halfDistance.value=range('halfDistance');u.background.value=range('background');
+   for(let i=0;i<3;i++){u.composition.value=i;draw(candidate,null);snapshot(i);}
+   status.textContent=`Geometry map builds: ${maskRevision} · Source field builds: ${fieldBakes} · No convolution · Drag text to test cache reuse`;
+   return;
+  }
   if(compareTail){
    // Only the two averaged-color reference panels need the Unreal filter.
    // Their filtered coverage never participates in attenuation.
@@ -438,12 +498,12 @@ function init(){
  const tunedIds=['intensity','reach','strength'] as const;
  type TunedId=typeof tunedIds[number];
  const ranges:Record<'transition'|'historical',Record<TunedId,{max:number;value:number}>>={
-  transition:{intensity:{max:2,value:1},reach:{max:80,value:15},strength:{max:2,value:.5}},
+  transition:{intensity:{max:2,value:1.05},reach:{max:80,value:40},strength:{max:2,value:.55}},
   historical:{intensity:{max:2,value:1},reach:{max:80,value:24},strength:{max:2,value:.5}},
  };
  let controlGroup:'transition'|'historical'|undefined;
  function configureControls(){
-  const comparison=selection('comparison'),group=comparison==='transition'||comparison==='tail'?'transition':'historical';
+  const comparison=selection('comparison'),group=comparison==='transition'||comparison==='tail'||comparison==='candidate'?'transition':'historical';
   if(group!==controlGroup){
    if(controlGroup)for(const id of tunedIds)ranges[controlGroup][id].value=range(id);
    for(const id of tunedIds){
@@ -454,20 +514,41 @@ function init(){
   }
   const visible=(id:string,on:boolean)=>{const label=byId(id).closest('label');if(label)label.hidden=!on;};
   visible('spread',comparison==='original'||comparison==='color');
-  visible('radius',comparison!=='transition');
+  visible('radius',comparison!=='transition'&&comparison!=='candidate');
   byId('radiusLabel').textContent=comparison==='tail'?'Color averaging radius (D/E)':'Unreal radius';
-  visible('reach',comparison==='tail'||comparison==='transition'||comparison==='distance'||comparison==='source');
-  visible('halfDistance',comparison==='tail');
-  visible('composite',comparison!=='transition'&&comparison!=='tail');
+  visible('reach',comparison==='candidate'||comparison==='tail'||comparison==='transition'||comparison==='distance'||comparison==='source');
+  visible('halfDistance',comparison==='tail'||comparison==='candidate');
+  visible('background',comparison==='candidate');
+  visible('composite',comparison!=='transition'&&comparison!=='tail'&&comparison!=='candidate');
   byId('strengthLabel').textContent=group==='transition'?'Halo strength':'Bloom strength';
  }
  byId('comparison').addEventListener('input',()=>{configureControls();schedule();});
- for(const id of ['source','intensity','spread','radius','reach','halfDistance','strength','composite','fontSize','density'])byId(id).addEventListener('input',schedule);
+ for(const id of ['source','intensity','spread','radius','reach','halfDistance','strength','composite','fontSize','density','background'])byId(id).addEventListener('input',schedule);
  configureControls();
+ for(const preview of previews){
+  const c=preview.canvas;
+  c.style.touchAction='none';
+  let drag:{id:number;x:number;y:number;ox:number;oy:number}|undefined;
+  c.addEventListener('pointerdown',e=>{
+   if(selection('comparison')!=='candidate'||e.button!==0)return;
+   c.setPointerCapture(e.pointerId);
+   drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:placement.x,oy:placement.y};
+  });
+  c.addEventListener('pointermove',e=>{
+   if(!drag||drag.id!==e.pointerId)return;
+   const rect=c.getBoundingClientRect();
+   // Snap placement to native pixels so source lookup and coverage stay aligned.
+   placement.set(Math.round((drag.ox+(e.clientX-drag.x)/rect.width)*W)/W,
+    Math.round((drag.oy-(e.clientY-drag.y)/rect.height)*H)/H);
+   schedule();
+  });
+  c.addEventListener('lostpointercapture',()=>{drag=undefined;});
+  c.addEventListener('dblclick',()=>{if(selection('comparison')==='candidate'){placement.set(0,0);schedule();}});
+ }
  byId<HTMLInputElement>('image').addEventListener('change',()=>{
   const file=byId<HTMLInputElement>('image').files?.[0];if(!file)return;
   const url=URL.createObjectURL(file),img=new Image();
-  img.onload=()=>{URL.revokeObjectURL(url);image=img;byId<HTMLSelectElement>('source').value='image';schedule();};
+  img.onload=()=>{URL.revokeObjectURL(url);image=img;imageRevision++;byId<HTMLSelectElement>('source').value='image';schedule();};
   img.onerror=()=>{URL.revokeObjectURL(url);status.textContent='Could not decode image.';};img.src=url;
  });
  window.addEventListener('pagehide',()=>{
