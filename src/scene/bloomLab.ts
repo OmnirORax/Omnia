@@ -38,7 +38,8 @@ function init(){
  const source=target(true),maskInput=target(true),colorInput=target(true),jointInput=target(true);
  const joint=target(true),splitMask=target(true),splitColor=target(true),white=target(true),native=target(true),scratch=target(true);
  const peakInput=target(true),peakBlur=target(true),chromaInput=target(true),chromaBlur=target(true);
- const nearest=new THREE.DataTexture(new Float32Array(W*H*4),W,H,THREE.RGBAFormat,THREE.FloatType);
+ const nearestData=new Float32Array(W*H*4);
+ const nearest=new THREE.DataTexture(nearestData,W,H,THREE.RGBAFormat,THREE.FloatType);
  nearest.minFilter=nearest.magFilter=THREE.NearestFilter;nearest.generateMipmaps=false;
  let maskPixels:Uint8ClampedArray|undefined,maskSize=-1,maskDensity='';
  const mip=createMipmapTextGlow(renderer),gaussian=createGaussianTextGlow(renderer);
@@ -206,7 +207,7 @@ function init(){
   }
   mask.needsUpdate=true;
   maskPixels=maskCtx.getImageData(0,0,W,H).data;
-  nearest.image.data.set(nearestCoveredPixels(maskPixels,W,H));nearest.needsUpdate=true;
+  nearestData.set(nearestCoveredPixels(maskPixels,W,H));nearest.needsUpdate=true;
  }
  function paintColor(){
   const kind=selection('source');
