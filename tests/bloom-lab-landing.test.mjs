@@ -34,15 +34,34 @@ function suite(test,assert){
   const w=rgb(render(fixture(31,9,[137,141],[[255,255,255],[0,0,255]]),{spread:15}),139);assert.ok(w[2]>w[0]&&w[0]===w[1]&&w[0]>0);
   const n=rgb(render(fixture(31,9,[137,141],[[255,255,0],[0,0,255]]),{spread:15}),139);assert.ok(n[0]>0&&n[0]===n[1]&&n[1]===n[2]);
  });
- test("spread conserves total radiance while extending tails and retaining a near field",()=>{
-  const w=481,h=481,mid=240*w+240,f=fixture(w,h,[mid],[[255,0,0]]);
-  let prev=0;
-  for(const s of [20,50,80,160,240]){
-   const field=radialField(f.source.packed,w,h,s);let sum=0;for(let i=0;i<field.length;i+=3)sum+=field[i];near(sum,1,1e-5);
-   assert.ok(field[(mid+1)*3]>.001);
-   let reach=0;for(let d=1;d<=240;d++)if(field[(mid+d)*3]>0)reach=d;
-   assert.ok(reach>prev);prev=reach;
+ test("wider spread extends visible emission without weakening previous bands",()=>{
+  const w=481,h=21,mid=10*w+240,sites=[];
+  for(let y=-7;y<=7;y++)for(let x=-3;x<=3;x++)if(Math.abs(x)>=2||Math.abs(y)<=1)sites.push(mid+y*w+x);
+  const f=fixture(w,h,sites,sites.map(()=>[255,0,0]));
+  let lastField,lastReach=0;
+  for(const spread of [20,50,80,160,240]){
+   const field=radialField(f.source.packed,w,h,spread);
+   if(lastField)for(let i=0;i<field.length;i++)assert.ok(field[i]+1e-6>=lastField[i]);
+   lastField=field;
+   const pixels=render(f,{spread,intensity:8});let reach=0;
+   for(let d=4;d<=240;d++)if(pixels[(mid+d)*4]>=16)reach=d;
+   assert.ok(reach>lastReach,`spread ${spread}: ${reach} <= ${lastReach}`);lastReach=reach;
+   assert.equal(pixels[(mid+8)*4+1],0);
   }
+  const max=render(f,{spread:240,intensity:8}),middle=render(f,{spread:240,intensity:4});
+  assert.ok(max[(mid+120)*4]>=45);
+  assert.ok(middle[(mid+80)*4]>=25);
+  assert.ok(max[(mid+120)*4]>middle[(mid+120)*4]);
+ });
+ test("dense text-like geometry retains bright sharp cores and distinguishable gaps",()=>{
+  const w=181,h=81,sites=[];
+  for(let cy=13;cy<h-10;cy+=27)for(let cx=10;cx<w-10;cx+=15)
+   for(let y=-10;y<=10;y++)for(let x=-3;x<=3;x++)if(Math.abs(x)>=2||Math.abs(y)<=1)sites.push((cy+y)*w+cx+x);
+  const f=fixture(w,h,sites,sites.map(()=>[0,255,0]));
+  const frame=render(f,{spread:240,intensity:8}),gap=40*w+77,ink=40*w+70;
+  assert.equal(frame[ink*4+1],255);
+  assert.ok(frame[gap*4+1]>0&&frame[gap*4+1]<=245);
+  assert.equal(frame[gap*4],0);assert.equal(frame[gap*4+2],0);
  });
  test("intensity changes glow monotonically; sharp opaque ink remains independent of spread",()=>{
   const f=fixture(101,9,[454],[[63,120,190]]),frames=[0,2,4,8].map(intensity=>render(f,{intensity,spread:80}));

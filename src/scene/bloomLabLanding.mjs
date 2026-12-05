@@ -1,6 +1,6 @@
 // Static lab only. Add RGB radiance in linear light; encode only at display.
-// A normalized multiscale point-spread function keeps total halo energy fixed.
-// One third stays in the near field; two thirds are spread over logarithmic scales.
+// The spread control expands a multiscale scattering tail without renormalizing
+// previous contributions. This is a stylized PSF with variable total scattered energy.
 // The two cached RGB bases support intensity changes without rebuilding propagation.
 // Saturation is an explicit presentation control, not a propagation rule.
 export function toLinear(v){return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}
@@ -13,12 +13,14 @@ function gaussianWeights(spread){
 }
 export function propagationScales(spread){
  if(spread<=0)return [];
- if(spread<=1)return [{spread,weight:1/gaussianWeights(spread).mass}];
+ // Fixed near component. Each added logarithmic band extends the same
+ // additive radial field; existing bands never lose power as spread grows.
  const scales=[{spread:1,weight:1/(3*gaussianWeights(1).mass)}];
- const span=Math.log2(spread);
  for(let lo=1;lo<spread;){
-  const hi=Math.min(spread,lo*2),mass=gaussianWeights(hi).mass;
-  scales.push({spread:hi,weight:(2/3)*Math.log2(hi/lo)/(span*mass)});lo=hi;
+  const hi=Math.min(spread,lo*2);
+  // A broad scattering tail: radial-band energy grows with radius,
+  // rather than dividing a fixed budget over the ever larger footprint.
+  scales.push({spread:hi,weight:.012*Math.log2(hi/lo)/hi});lo=hi;
  }
  return scales;
 }
@@ -74,7 +76,8 @@ export function compose(raw,mask,field,{intensity,spread,background,saturation},
    if(sat!==1){const hp=Math.max(hr,hg,hb);hr=hp+(hr-hp)*sat;hg=hp+(hg-hp)*sat;hb=hp+(hb-hp)*sat;}
    // Display-only soft shoulder: compress the accumulated HDR RGB by one
    // common factor, preserving hue instead of clipping each channel to white.
-   const exposure=1/(1+Math.max(hr,hg,hb));hr*=exposure;hg*=exposure;hb*=exposure;
+   const root=Math.sqrt(1+2*Math.max(hr,hg,hb));
+   const exposure=2/(root*(1+root));hr*=exposure;hg*=exposure;hb*=exposure;
   }
   out[j]=255*toDisplay((toLinear(raw[j]/255*background)+hr)*outside+(cp+(cr-cp)*sat)*a);
   out[j+1]=255*toDisplay((toLinear(raw[j+1]/255*background)+hg)*outside+(cp+(cg-cp)*sat)*a);
