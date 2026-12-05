@@ -55,5 +55,14 @@ function suite(test,assert){
   const neutral=render(f,{spread:12,saturation:0});for(let i=0;i<neutral.length;i+=4)assert.ok(neutral[i]===neutral[i+1]&&neutral[i+1]===neutral[i+2]);
   assert.equal(render(f,{intensity:0,background:.5,spread:0})[1],128);
  });
+ test("HDR slider produces strong distant neon without independently clipping channels",()=>{
+  const f=fixture(1,1,[],[]),field=new Float32Array([.02,.005,0]),baseline=new Float32Array(3);
+  const frame=intensity=>compose(f.raw,f.mask,field,{intensity,spread:80,background:0,saturation:100},new Uint8ClampedArray(4),baseline);
+  const low=frame(2),mid=frame(4),high=frame(8);
+  assert.ok(high[0]>180&&high[0]>mid[0]&&mid[0]>low[0]);
+  assert.ok(high[1]>0&&high[1]<high[0]&&high[2]===0);
+  near(toLinear(high[1]/255)/toLinear(high[0]/255),.25,.01);
+ });
+
 }
 suite(test,assert);

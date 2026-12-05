@@ -59,17 +59,22 @@ export function packEmitters(raw,mask){
  return {packed,baseline};
 }
 export function compose(raw,mask,field,{intensity,spread,background,saturation},out,baselineField){
- const gain=intensity/8,baseWeight=(1-gain)/9,sat=saturation/100;
+ // HDR radiance is not bounded by the maximum displayable glyph color.
+ // Logarithmic slider response keeps low settings controllable and reaches 64x at 8.
+ const gain=intensity/8,emission=Math.expm1(gain*Math.log(65)),baseWeight=(1-gain)/9,sat=saturation/100;
  for(let i=0;i<mask.length;i++){
   const j=i*4,k=i*3,a=mask[i],r=toLinear(raw[j]/255),g=toLinear(raw[j+1]/255),b=toLinear(raw[j+2]/255),p=Math.max(r,g,b);
   const cr=(1-gain)*r+gain*(p?r/p:1),cg=(1-gain)*g+gain*(p?g/p:1),cb=(1-gain)*b+gain*(p?b/p:1);
   const cp=Math.max(cr,cg,cb),outside=1-a;
   let hr=0,hg=0,hb=0;
   if(spread>0&&field&&outside>0){
-   hr=gain*field[k]+baseWeight*(baselineField?.[k]??0);
-   hg=gain*field[k+1]+baseWeight*(baselineField?.[k+1]??0);
-   hb=gain*field[k+2]+baseWeight*(baselineField?.[k+2]??0);
+   hr=emission*field[k]+baseWeight*(baselineField?.[k]??0);
+   hg=emission*field[k+1]+baseWeight*(baselineField?.[k+1]??0);
+   hb=emission*field[k+2]+baseWeight*(baselineField?.[k+2]??0);
    if(sat!==1){const hp=Math.max(hr,hg,hb);hr=hp+(hr-hp)*sat;hg=hp+(hg-hp)*sat;hb=hp+(hb-hp)*sat;}
+   // Display-only soft shoulder: compress the accumulated HDR RGB by one
+   // common factor, preserving hue instead of clipping each channel to white.
+   const exposure=1/(1+Math.max(hr,hg,hb));hr*=exposure;hg*=exposure;hb*=exposure;
   }
   out[j]=255*toDisplay((toLinear(raw[j]/255*background)+hr)*outside+(cp+(cr-cp)*sat)*a);
   out[j+1]=255*toDisplay((toLinear(raw[j+1]/255*background)+hg)*outside+(cp+(cg-cp)*sat)*a);
