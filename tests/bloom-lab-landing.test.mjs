@@ -53,21 +53,33 @@ test('zero intensity preserves raw ink; saturation and background are independen
  const bg=render(f,{intensity:0,background:.5,spread:0});assert.equal(bg[1],128);
 });
 
-test('large spreads redistribute a fixed radial budget; nearby sources retain dominance',()=>{
- const f=fixture(501,501,[250*501+250],[[255,0,0]]);let initial;
+test('relative color weights preserve local dominance across large spreads',()=>{
+ const mix=fixture(101,3,[150,160],[[255,0,0],[0,0,255]]),i=152*4;
  for(const spread of [20,50,80,160,240]){
-  const field=radialField(f.source.packed,f.w,f.h,spread);let sum=0;for(let i=3;i<field.length;i+=4)sum+=field[i];
-  if(initial===undefined)initial=sum;else near(sum,initial,initial*1e-5);
-  assert.ok(field[(250*501+252)*4]>field[(250*501+260)*4]);
+  const field=radialField(mix.source.packed,mix.w,mix.h,spread);
+  const oldRatio=Math.exp(-Math.log(255)*(8*8-2*2)/(spread*spread));
+  assert.ok(field[i+2]/field[i]<oldRatio);
  }
- const mix=fixture(101,3,[150,160],[[255,0,0],[0,0,255]]),field=radialField(mix.source.packed,mix.w,mix.h,80),i=152*4;
- const oldRatio=Math.exp(-Math.log(255)*(8*8-2*2)/(80*80));assert.ok(field[i+2]/field[i]<oldRatio);
+});
+test('isolated source retains the accepted expandable profile at any spread',()=>{
+ const f=fixture(501,3,[751],[[0,255,0]]);let last=0;
+ for(const spread of [20,50,80,160,240]){
+  const p=render(f,{spread});let reach=0;
+  for(let d=1;d<=240;d++){
+   const j=4*(751+d);
+   assert.equal(p[j],0);assert.equal(p[j+2],0);
+   near(p[j+1],255*envelope(d,spread),.51);
+   if(p[j+1]>=16)reach=d;
+  }
+  assert.ok(reach>last);last=reach;
+  assert.ok(p[(751+Math.floor(spread/2))*4+1]>=29);
+ }
 });
 test('dense ink still extends its visible halo at large spreads; no neutral injection',()=>{
  const w=521,h=9,sites=Array.from({length:41},(_,i)=>4*w+20+i),f=fixture(w,h,sites,sites.map(()=>[56,207,98]));let last=0;
  for(const spread of [20,50,80,160,240]){
   const p=render(f,{spread});let reach=0;
-  for(let d=1;d<=240;d++){const i=4*(4*w+60+d);assert.equal(p[i],0);if(p[i+1]>=4)reach=d;}
+  for(let d=1;d<=240;d++){const i=4*(4*w+60+d);assert.equal(p[i],0);if(p[i+1]>=16)reach=d;}
   assert.ok(reach>last,`${spread}: ${reach} <= ${last}`);last=reach;
   assert.deepEqual([...p.slice((4*w+60)*4,(4*w+60)*4+4)],[69,255,121,255]);
  }

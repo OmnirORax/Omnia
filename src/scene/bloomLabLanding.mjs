@@ -45,10 +45,10 @@ export function nearestInk(mask,w,h){
  }
  return {site,distance};
 }
-// A single radial profile, represented as a sum of Gaussian kernels.
-// Distribute the integrated budget across logarithmic radial scales,
-// preserving near-source dominance without selecting a nearest color.
-// Beyond the previous 20 px reference, the integrated budget stays fixed.
+// Locality-weighted RGB mixing, represented by radial Gaussian scales.
+// Only the relative contributions determine the tint. A common scale
+// factor cannot affect that ratio, so no global energy budget is needed.
+// Visible power is independent of the total mass of this color field.
 function gaussianWeights(spread){
  const weights=new Float32Array(Math.floor(spread)+1);weights[0]=1;
  for(let i=1;i<weights.length;i++)weights[i]=Math.exp(-Math.log(255)*(i/spread)**2);
@@ -57,12 +57,10 @@ function gaussianWeights(spread){
 }
 export function propagationScales(spread){
  if(spread<=1)return [{spread,weight:1}];
- const total=1+Math.log2(spread);
- const budget=gaussianWeights(Math.min(REFERENCE_SPREAD,spread)).mass;
- const scales=[{spread:1,weight:budget/(total*gaussianWeights(1).mass)}];
+ const scales=[{spread:1,weight:1/gaussianWeights(1).mass}];
  for(let lo=1;lo<spread;){
   const hi=Math.min(spread,lo*2),mass=gaussianWeights(hi).mass;
-  scales.push({spread:hi,weight:budget*Math.log2(hi/lo)/(total*mass)});lo=hi;
+  scales.push({spread:hi,weight:Math.log2(hi/lo)/mass});lo=hi;
  }
  return scales;
 }
@@ -105,11 +103,11 @@ export function packEmitters(raw,mask){
   for(let k=0;k<4;k++)baseline[j+k]=packed[j+k]*peak;
  }return {packed,baseline};
 }
-// The field supplies additive light and the hue of actual contributing
-// emitters. A color-independent contrast envelope prevents dense ink from
-// becoming brighter than its core. No per-channel transfer or clipping.
+// The field supplies the ratios of actual contributing source colors and
+// their baseline brightness. The accepted spatial envelope supplies the
+// visible amplitude independently of ink density and filter mass.
 export function compose(raw,mask,geometry,source,field,{intensity,spread,background,saturation},out,baselineField){
- const gain=intensity/8,sat=saturation/100,budget=gaussianWeights(Math.min(REFERENCE_SPREAD,spread)).mass;
+ const gain=intensity/8,sat=saturation/100;
  for(let i=0;i<mask.length;i++){
   const j=i*4,a=mask[i],r=raw[j]/255,g=raw[j+1]/255,b=raw[j+2]/255,p=Math.max(r,g,b);
   // One intensity lifts the sharp source proportionally; never mix toward
@@ -125,9 +123,10 @@ export function compose(raw,mask,geometry,source,field,{intensity,spread,backgro
    const baseWeight=(1-gain)/9,energy=field[j+3];
    const initial=baselineField?baselineField[j+3]:0;
    const strength=energy>0?gain+baseWeight*initial/energy:0;
-   // A bounded scalar display response; the normalized energy density
-   // matters even when many sources overlap. No per-channel compression.
-   power=strength*Math.min(Math.sqrt(energy/budget),envelope(d,spread));
+   // Do not dilute visible light just because the color filter samples
+   // a larger area. Preserve the original expandable radial envelope.
+   // Source density changes color contributions, not this contrast budget.
+   power=strength*envelope(d,spread);
    const rr=gain*field[j]+baseWeight*(baselineField?.[j]??0),gg=gain*field[j+1]+baseWeight*(baselineField?.[j+1]??0),bb=gain*field[j+2]+baseWeight*(baselineField?.[j+2]??0);
    const f=Math.max(rr,gg,bb);
    hr=f>0?rr/f:1;hg=f>0?gg/f:1;hb=f>0?bb/f:1;
