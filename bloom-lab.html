@@ -5,16 +5,17 @@
 </style></head><body>
 <h1>Bloom comparison</h1>
 <div class="controls">
-<label>Source <select id="source"><option value="uniform">Uniform cyan</option><option value="warm">Uniform red</option><option value="pattern">Multicolor pattern</option><option value="image">Uploaded image</option></select></label>
+<label>Compare <select id="comparison"><option value="color">Color inheritance</option><option value="original">Original bloom comparison</option></select></label>
+<label>Source <select id="source"><option value="uniform">Uniform cyan</option><option value="warm">Uniform red</option><option value="pattern">Multicolor pattern</option><option value="white">White + saturated colors</option><option value="opposed">Opposing hues</option><option value="image">Uploaded image</option></select></label>
 <label>Image <input id="image" type="file" accept="image/*"></label>
 <label>Intensity <input id="intensity" type="range" min="0" max="2" step=".05" value="1"><output id="intensityValue"></output></label>
 <label>V4 spread <input id="spread" type="range" min=".1" max="20" step=".1" value="10"><output id="spreadValue"></output></label>
 <label>Unreal radius <input id="radius" type="range" min="0" max="1" step=".05" value=".2"><output id="radiusValue"></output></label>
-<label>Unreal strength <input id="strength" type="range" min="0" max="2" step=".05" value=".5"><output id="strengthValue"></output></label>
+<label>Bloom strength <input id="strength" type="range" min="0" max="2" step=".05" value=".5"><output id="strengthValue"></output></label>
 <label>Shared composite <select id="composite"><option value="core">Sharp core (V4)</option><option value="add">Additive source</option></select></label>
 <label>Font size <input id="fontSize" type="range" min="12" max="32" step="1" value="20"><output id="fontSizeValue"></output></label>
 </div>
-<small>Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal's split and joint panels use its identical normalized filter, with brightness extraction disabled to isolate separation. Panel 5 uses the stock additive bloom and ACES output; strength applies only to panel 5. The spread controls have different units, not identical radii.</small>
+<small id="explanation"></small>
 <div id="status" role="status"></div>
 <main id="panels"></main>
 <script type="module" src="/src/scene/bloomLab.ts"></script>

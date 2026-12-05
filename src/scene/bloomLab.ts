@@ -36,6 +36,7 @@ function init(){
  const mipHalo=target(),gaussHalo=target(),gaussColor=target();
  const source=target(true),maskInput=target(true),colorInput=target(true),jointInput=target(true);
  const joint=target(true),splitMask=target(true),splitColor=target(true),white=target(true),native=target(true),scratch=target(true);
+ const peakInput=target(true),peakBlur=target(true),chromaInput=target(true),chromaBlur=target(true);
  const mip=createMipmapTextGlow(renderer),gaussian=createGaussianTextGlow(renderer);
  const bloom=new UnrealBloomPass(new THREE.Vector2(W,H),1,.2,-1);
  const output=new OutputPass();output.renderToScreen=true;
@@ -68,7 +69,13 @@ function init(){
   void main(){
    vec3 r=texture(ink,vUv).rgb*${V4_RADIANCE_SCALE}.0;
    float m=texture(mask,vUv).r;
-   outColor=vec4(kind==0?r:(kind==1?vec3(m):(kind==2?r*m:vec3(1.0))),1.0);
+   float peak=uiPeak(r),chroma=peak-min(r.r,min(r.g,r.b));
+   // Chromatic votes: pure white/gray/black carry no hue. A uniform
+   // non-neutral color retains its own RGB ratios, including saturation.
+   // Weighted RGB direction is filtered separately from scalar power.
+   vec3 vote=peak>0.0?r*(chroma/peak):vec3(0.0);
+   vec3 value=kind==0?r:kind==1?vec3(m):kind==2?r*m:kind==3?vec3(1.0):kind==4?vec3(peak):vote;
+   outColor=vec4(value,1.0);
   }`,{ink:{value:field.textures[2]},mask:{value:mask},kind:{value:0}});
  const copy=shader('uniform sampler2D inputTex;out vec4 outColor;void main(){outColor=vec4(texture(inputTex,vUv).rgb,1.0);}',{inputTex:{value:source.texture}});
  const difference=shader('uniform sampler2D a,b;out vec4 outColor;void main(){outColor=vec4(max(texture(a,vUv).rgb-texture(b,vUv).rgb,vec3(0.0)),1.0);}',{a:{value:source.texture},b:{value:source.texture}});
@@ -97,10 +104,36 @@ function init(){
    blurredColor:{value:gaussColor.texture},joint:{value:joint.texture},splitMask:{value:splitMask.texture},
    splitColor:{value:splitColor.texture},white:{value:white.texture},weights:{value:new THREE.Vector3()},gate:{value:1},mode:{value:0},additive:{value:false}
   });
+ const colorDisplay=shader(math+`
+  uniform sampler2D mask,fill,ink,splitMask,splitColor,blurredColor,white,peakBlur,chromaBlur;
+  uniform float gate,strength;uniform int mode;uniform bool additive;
+  out vec4 outColor;
+  void main(){
+   float m=texture(mask,vUv).r;
+   float k=max(texture(white,vec2(.5)).r,1e-6);
+   float halo=texture(splitMask,vUv).r*(gate*strength/k);
+   vec3 r=texture(ink,vUv).rgb*${V4_RADIANCE_SCALE}.0;
+   // Same scalar peak and halo in panels A-D. Only chromatic direction differs.
+   float power=texture(peakBlur,vUv).r/k;
+   vec3 direction=mode==0?texture(splitColor,vUv).rgb:
+    mode==1?texture(blurredColor,vUv).rgb:
+    mode==2?r:texture(chromaBlur,vUv).rgb;
+   vec3 light=mode==4?r*halo:uiSetPeak(direction,power*halo);
+   vec3 rgb=additive?displayColour(v4Output(r*m+light,false)):
+    mix(displayColour(v4Output(light,false)),texture(fill,vUv).rgb,m);
+   outColor=vec4(rgb,1.0);
+  }`,{
+   mask:{value:mask},fill:{value:field.textures[0]},ink:{value:field.textures[2]},splitMask:{value:splitMask.texture},
+   splitColor:{value:splitColor.texture},blurredColor:{value:gaussColor.texture},white:{value:white.texture},
+   peakBlur:{value:peakBlur.texture},chromaBlur:{value:chromaBlur.texture},
+   gate:{value:1},strength:{value:.5},mode:{value:0},additive:{value:false}
+  });
  const labels=['1 · V4 / mipmap coverage','2 · V4 / Gaussian coverage','3 · Unreal / actual colored geometry','4 · Unreal / separated color and geometry','5 · Stock UnrealBloomPass + ACES output'];
+ const colorLabels=['A · Unreal RGB averaging','B · Gaussian RGB averaging','C · Raw local color direction','D · Chroma-weighted averaging','E · Raw local RGB (no color blur)'];
+ const captions:HTMLElement[]=[];
  const previews=labels.map(label=>{
   const figure=document.createElement('figure'),caption=document.createElement('figcaption'),c=canvas();
-  caption.textContent=label;figure.append(caption,c);byId('panels').append(figure);return c.getContext('2d')!;
+  caption.textContent=label;captions.push(caption);figure.append(caption,c);byId('panels').append(figure);return c.getContext('2d')!;
  });
  let image:HTMLImageElement|undefined;
  const range=(id:string)=>byId<HTMLInputElement>(id).valueAsNumber;
@@ -127,6 +160,14 @@ function init(){
    for(let x=45;x<W;x+=122)colorCtx.fillRect(x,0,24,H);
    colorCtx.strokeStyle='#ffffff';colorCtx.lineWidth=3;
    for(let y=20;y<H;y+=55){colorCtx.beginPath();colorCtx.moveTo(0,y);colorCtx.lineTo(W,y+80);colorCtx.stroke();}
+  }else if(kind==='white'||kind==='opposed'){
+   const palette=kind==='white'?['#ff0000','#ffffff','#00ff00','#ffffff','#0000ff','#ffffff']:
+    ['#ff0000','#00ffff','#00ff00','#ff00ff','#0000ff','#ffff00'];
+   // Repeat adjacent colored/neutral or complementary strips at different scales.
+   for(let y=0;y<H;y++){
+    const width=y<H/3?8:y<2*H/3?24:72;
+    for(let x=0;x<W;x+=width){colorCtx.fillStyle=palette[Math.floor(x/width)%palette.length];colorCtx.fillRect(x,y,width,1);}
+   }
   }else if(kind==='image'&&image){
    const scale=Math.max(W/image.naturalWidth,H/image.naturalHeight);
    const w=image.naturalWidth*scale,h=image.naturalHeight*scale;
@@ -150,12 +191,28 @@ function init(){
   for(const id of ['intensity','spread','radius','strength','fontSize'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
   paintMask(size);paintColor();
   fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
+  const compareColor=selection('comparison')==='color';
+  const names=compareColor?colorLabels:labels;
+  captions.forEach((caption,i)=>caption.textContent=names[i]);
+  byId('explanation').textContent=compareColor?
+   'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
+   'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
+  gaussian.bakeColor(field,gaussColor,spread,W,H,false,undefined,true);
+  makeInput(0,colorInput);makeInput(1,maskInput);makeInput(3,source);
+  bloom.radius=radius;bloom.threshold=-1;bloom.strength=1;
+  filter(source,white);filter(maskInput,splitMask);filter(colorInput,splitColor);
+  if(compareColor){
+   makeInput(4,peakInput);makeInput(5,chromaInput);
+   filter(peakInput,peakBlur);filter(chromaInput,chromaBlur);
+   const u=colorDisplay.uniforms;u.gate.value=Math.min(1,intensity);u.strength.value=strength;
+   u.additive.value=selection('composite')==='add';
+   for(let i=0;i<5;i++){u.mode.value=i;draw(colorDisplay,null);snapshot(i);}
+   status.textContent='Rendered on demand; no app rendering or continuous animation.';
+   return;
+  }
   mip.bakeCoverage(mask,mipHalo,{glow:1,spread,pixelRatio:1});
   gaussian.bake(mask,gaussHalo,spread,1);
-  gaussian.bakeColor(field,gaussColor,spread,W,H,false,undefined,true);
-  makeInput(0,colorInput);makeInput(1,maskInput);makeInput(2,jointInput);makeInput(3,source);
-  bloom.radius=radius;bloom.threshold=-1;bloom.strength=1;
-  filter(source,white);filter(jointInput,joint);filter(maskInput,splitMask);filter(colorInput,splitColor);
+  makeInput(2,jointInput);filter(jointInput,joint);
   const u=display.uniforms;u.weights.value.set(...v4GlowWeights(intensity,spread));u.gate.value=Math.min(1,intensity);
   u.additive.value=selection('composite')==='add';
   u.mode.value=0;u.coverage.value=mipHalo.texture;draw(display,null);snapshot(0);
@@ -174,7 +231,7 @@ function init(){
   if(scheduled)return;scheduled=true;
   requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){status.textContent=String(e);console.error(e);}});
  }
- for(const id of ['source','intensity','spread','radius','strength','composite','fontSize'])byId(id).addEventListener('input',schedule);
+ for(const id of ['comparison','source','intensity','spread','radius','strength','composite','fontSize'])byId(id).addEventListener('input',schedule);
  byId<HTMLInputElement>('image').addEventListener('change',()=>{
   const file=byId<HTMLInputElement>('image').files?.[0];if(!file)return;
   const url=URL.createObjectURL(file),img=new Image();
