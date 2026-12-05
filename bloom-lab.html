@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Omnium · Bloom comparison</title>
 <style>
-*{box-sizing:border-box}body{margin:0;padding:16px;background:#111318;color:#e5e8ee;font:14px system-ui}h1{font-size:19px;margin:0 0 10px}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}label{display:flex;align-items:center;gap:7px}input[type=range]{width:100px}select,button,input{accent-color:#74a9ff}select,button{background:#242934;color:inherit;border:1px solid #51596b;border-radius:4px;padding:4px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}figure{margin:0;background:#191c23;border:1px solid #303541;border-radius:6px;overflow:hidden}figcaption{padding:7px 10px;font-weight:600}canvas{display:block;width:100%;height:auto;background:black}small{color:#a6afbf}#status{margin:8px 0}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;padding:16px;background:#111318;color:#e5e8ee;font:14px system-ui}h1{font-size:19px;margin:0 0 10px}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}label{display:flex;align-items:center;gap:7px}input[type=range]{width:100px}select,button,input{accent-color:#74a9ff}select,button{background:#242934;color:inherit;border:1px solid #51596b;border-radius:4px;padding:4px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:10px}figure{margin:0;background:#191c23;border:1px solid #303541;border-radius:6px;overflow:hidden}figcaption{padding:7px 10px;font-weight:600}canvas{display:block;width:100%;height:auto;background:black}small{color:#a6afbf}#status{margin:8px 0}
 </style></head><body>
 <h1>Bloom comparison</h1>
 <div class="controls">
@@ -12,7 +12,7 @@
 <label>V4 spread <input id="spread" type="range" min=".1" max="20" step=".1" value="10"><output id="spreadValue"></output></label>
 <label>Unreal radius <input id="radius" type="range" min="0" max="1" step=".05" value=".2"><output id="radiusValue"></output></label>
 <label>Halo reach px <input id="reach" type="range" min="0" max="80" step="1" value="24"><output id="reachValue"></output></label>
-<label>Bloom strength <input id="strength" type="range" min="0" max="2" step=".05" value=".5"><output id="strengthValue"></output></label>
+<label><span id="strengthLabel">Bloom strength</span> <input id="strength" type="range" min="0" max="2" step=".05" value=".5"><output id="strengthValue"></output></label>
 <label>Shared composite <select id="composite"><option value="core">Sharp core (V4)</option><option value="add">Additive source</option></select></label>
 <label>Density <select id="density"><option value="dense">Dense paragraph</option><option value="sparse">Sparse (same first line)</option></select></label>
 <label>Font size <input id="fontSize" type="range" min="12" max="32" step="1" value="20"><output id="fontSizeValue"></output></label>

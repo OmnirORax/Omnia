@@ -135,7 +135,7 @@ function init(){
   });
  const sourceDisplay=shader(math+`
   uniform sampler2D mask,fill,ink,splitMask,white,nearestMap,joint,chromaBlur;
-  uniform float gate,strength,reach;uniform int mode;uniform bool additive;
+  uniform float gate,strength,reach;uniform int mode;uniform bool additive,transitionProfile;
   out vec4 outColor;
   // Sample the color of a real covered pixel, never an interpolation of
   // source coordinates (which could point outside the emitting geometry).
@@ -188,6 +188,10 @@ function init(){
     // displayable source brightness directly, keeping the halo below its source.
     vec3 nearestInk=texture(ink,nearSource.rg).rgb*${V4_RADIANCE_SCALE}.0;
     float falloff=(mode==6||mode>=8)?window*window:window;
+    if(mode>=8&&transitionProfile){
+     float edge=reach>0.0?max(0.0,1.0-nearSource.b/reach)*nearSource.a:0.0;
+     falloff=edge*edge;
+    }
     float gain=gate*strength;
     vec3 light;
     vec3 haloDisplay;
@@ -219,9 +223,9 @@ function init(){
   }`,{
    mask:{value:mask},fill:{value:field.textures[0]},ink:{value:field.textures[2]},splitMask:{value:splitMask.texture},
    white:{value:white.texture},nearestMap:{value:nearest},joint:{value:joint.texture},chromaBlur:{value:chromaBlur.texture},
-   gate:{value:1},strength:{value:.5},reach:{value:24},mode:{value:0},additive:{value:false}
+   gate:{value:1},strength:{value:.5},reach:{value:24},mode:{value:0},additive:{value:false},transitionProfile:{value:false}
   });
- const transitionLabels=['A · Previous E / exact nearest RGB','B · 4 directions / half distance','C · 4 directions / full distance','D · 8 directions / full distance','E · 8 directions / chroma voting'];
+ const transitionLabels=['A · Exact nearest RGB (reference)','B · 4 directions / half distance','C · 4 directions / full distance','D · 8 directions / full distance','E · 8 directions / chroma voting'];
  const distanceLabels=['A · Previous C / accumulated Unreal halo','B · Distance only / smooth linear-light','C · Distance only / squared linear-light','D · Distance only / smooth display-space','E · Distance only / squared display-space'];
  const sourceLabels=['A · Broad destination RGB (previous E)','B · Bounded destination RGB','C · Bounded nearest source RGB','D · Bounded actual source RGB averaging','E · Bounded source chroma voting'];
  const labels=['1 · V4 / mipmap coverage','2 · V4 / Gaussian coverage','3 · Unreal / actual colored geometry','4 · Unreal / separated color and geometry','5 · Stock UnrealBloomPass + ACES output'];
@@ -304,15 +308,16 @@ function init(){
   const names=compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>caption.textContent=names[i]);
   byId('explanation').textContent=compareTransition?
-   'All panels use previous E’s squared display-space distance falloff and nearest-source peak brightness. B–E gather real ink colors from nearby nearest-source coordinates, with radius proportional to distance from ink. E excludes neutrals from chromatic voting; competing hues may still mix. No blur passes, same reach and strength. Only halo color changes; the core is identical.':
+   'All panels use the same squared, immediately decreasing display-space falloff and nearest-source peak brightness. Intensity 0–1 drives both source lift and halo; strength 0–0.5 limits the halo to at most half the displayed source peak. Reach 0–15 px. B–E vary only source color sampling. No blur passes; sharp core. A is the nearest-color reference with the same revised falloff.':
    compareDistance?
    'A is previous C (Unreal coverage × smooth distance taper × nearest-source radiance). B–E remove the coverage convolution. B/C retain internal radiance; D/E attenuate the displayable source with gain limited to 1. C/E square the same smooth falloff. All share geometry, source lookup, reach, and core. Radius affects A only. Switch density to compare the same first paragraph line in isolation.':compareSource?
    'A is the old unrestricted destination-color reveal. B–E use the identical Unreal halo and smooth distance taper to zero at Halo reach. C samples the nearest ink pixel; D averages only ink pixels; E excludes neutral hue votes while retaining D’s peak intensity. Sharp core and output are unchanged. Red ink / green outside reveals any unrelated color leakage. V4 spread does not affect this comparison.':compareColor?
    'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
+  sourceDisplay.uniforms.transitionProfile.value=compareTransition;
   if(compareTransition){
-   const u=sourceDisplay.uniforms;u.gate.value=Math.min(1,intensity);u.strength.value=strength;
-   u.reach.value=range('reach');u.additive.value=selection('composite')==='add';
+   const u=sourceDisplay.uniforms;u.gate.value=intensity;u.strength.value=strength;
+   u.reach.value=range('reach');u.additive.value=false;
    for(const [i,mode] of [8,9,10,11,12].entries()){u.mode.value=mode;draw(sourceDisplay,null);snapshot(i);}
    status.textContent='Rendered on demand; no bloom or Gaussian passes in this comparison. B/C add four source-map/color pairs; D/E add eight.';
    return;
@@ -368,7 +373,36 @@ function init(){
   if(scheduled)return;scheduled=true;
   requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){status.textContent=String(e);console.error(e);}});
  }
- for(const id of ['comparison','source','intensity','spread','radius','reach','strength','composite','fontSize','density'])byId(id).addEventListener('input',schedule);
+ // Preserve separate control values for the active distance-color experiment
+ // and the historical comparisons. Hidden controls are not relevant to the
+ // selected renderer, rather than silently accepting ineffective changes.
+ const tunedIds=['intensity','reach','strength'] as const;
+ type TunedId=typeof tunedIds[number];
+ const ranges:Record<'transition'|'historical',Record<TunedId,{max:number;value:number}>>={
+  transition:{intensity:{max:1,value:1},reach:{max:15,value:10},strength:{max:.5,value:.3}},
+  historical:{intensity:{max:2,value:1},reach:{max:80,value:24},strength:{max:2,value:.5}},
+ };
+ let controlGroup:'transition'|'historical'|undefined;
+ function configureControls(){
+  const comparison=selection('comparison'),group=comparison==='transition'?'transition':'historical';
+  if(group!==controlGroup){
+   if(controlGroup)for(const id of tunedIds)ranges[controlGroup][id].value=range(id);
+   for(const id of tunedIds){
+    const input=byId<HTMLInputElement>(id),setting=ranges[group][id];
+    input.max=String(setting.max);input.value=String(setting.value);
+   }
+   controlGroup=group;
+  }
+  const visible=(id:string,on:boolean)=>{const label=byId(id).closest('label');if(label)label.hidden=!on;};
+  visible('spread',comparison==='original'||comparison==='color');
+  visible('radius',comparison!=='transition');
+  visible('reach',comparison==='transition'||comparison==='distance'||comparison==='source');
+  visible('composite',comparison!=='transition');
+  byId('strengthLabel').textContent=group==='transition'?'Halo strength':'Bloom strength';
+ }
+ byId('comparison').addEventListener('input',()=>{configureControls();schedule();});
+ for(const id of ['source','intensity','spread','radius','reach','strength','composite','fontSize','density'])byId(id).addEventListener('input',schedule);
+ configureControls();
  byId<HTMLInputElement>('image').addEventListener('change',()=>{
   const file=byId<HTMLInputElement>('image').files?.[0];if(!file)return;
   const url=URL.createObjectURL(file),img=new Image();
