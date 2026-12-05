@@ -1,3 +1,4 @@
+import {createBloomLabRadial} from './bloomLabRadial.ts';
 import {createBloomLabRework} from './bloomLabRework.ts';
 import {uniformGlowGLSL} from './bloomLabUniform.ts';
 import {blendRestoreGLSL,chromaticBlendGLSL,chromaticBrightnessGLSL,hueChartGLSL,smoothNeutralBlendGLSL,sourceCoherenceGLSL} from './bloomLabBlend.ts';
@@ -416,6 +417,8 @@ function init(){
    outColor=vec4(mix(lit,core,m),1.0);
   }`,{mask:{value:mask},wallpaper:{value:color},nearestMap:{value:nearest},hueField:{value:hueB.texture},
    intensity:{value:2},spread:{value:40},halfDistance:{value:1.5},coherenceRadius:{value:2},background:{value:0},blendFar:{value:false}});
+ const radial=createBloomLabRadial(renderer,color,mask,W,H);
+ const radialLabels=['A · Actual source RGB emission','B · Equal-peak source RGB emission'];
  const rework=createBloomLabRework(renderer,color,mask,nearest,W,H);
  const responseLabels=['A · Previous emission / reference','B · Exposure after falloff / exact source tint','C · Same halo / brighter sharp core diagnostic'];
  const reworkLabels=['A · Source-color blend / no hue preference','B · Source-color blend / protect ambiguous chroma'];
@@ -443,6 +446,7 @@ function init(){
  let image:HTMLImageElement|undefined;
  const range=(id:string)=>byId<HTMLInputElement>(id).valueAsNumber;
  const selection=(id:string)=>byId<HTMLSelectElement>(id).value;
+ let nearestRevision=-1;
  function paintMask(size:number,density:string){
   if(size===maskSize&&density===maskDensity)return;
   maskSize=size;maskDensity=density;maskRevision++;
@@ -458,7 +462,10 @@ function init(){
   }
   mask.needsUpdate=true;
   maskPixels=maskCtx.getImageData(0,0,W,H).data;
-  nearestData.set(nearestCoveredPixels(maskPixels,W,H));nearest.needsUpdate=true;
+ }
+ function ensureNearest(){
+  if(nearestRevision===maskRevision||!maskPixels)return;
+  nearestData.set(nearestCoveredPixels(maskPixels,W,H));nearest.needsUpdate=true;nearestRevision=maskRevision;
  }
  function paintColor(){
   const kind=selection('source');
@@ -508,22 +515,24 @@ function init(){
  }
  function snapshot(i:number){previews[i].drawImage(renderer.domElement,0,0);}
  function render(){
-  const comparison=selection('comparison'),compareUniform=comparison==='uniformGlow',compareResponse=comparison==='response',compareRework=comparison==='rework'||compareResponse;
+  const comparison=selection('comparison'),compareRadial=comparison==='radial',compareUniform=comparison==='uniformGlow',compareResponse=comparison==='response',compareRework=comparison==='rework'||compareResponse;
   const intensity=range('intensity'),spread=range('spread'),radius=range('radius'),strength=range('strength'),size=range('fontSize');
   for(const id of ['intensity','spread','radius','reach','halfDistance','strength','fontSize','background','localRadius','tailMix','coherenceRadius'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
   paintMask(size,selection('density'));paintColor();
+  if(!compareRadial)ensureNearest();
   const nextFieldKey=colorKey+':'+intensity;
-  if(!compareUniform&&!compareRework&&nextFieldKey!==fieldKey){
+  if(!compareRadial&&!compareUniform&&!compareRework&&nextFieldKey!==fieldKey){
    fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
    fieldKey=nextFieldKey;fieldBakes++;
   }
   const compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition',compareTail=comparison==='tail',compareCandidate=comparison==='candidate',compareBlend=comparison==='blend',compareChromatic=comparison==='chromatic',compareBrightness=comparison==='brightness',compareHue=comparison==='hue',compareScales=comparison==='scales',compareCoherence=comparison==='coherence';
-  const names=compareResponse?responseLabels:compareRework?reworkLabels:compareUniform?uniformLabels:compareCoherence?coherenceLabels:compareScales?scaleLabels:compareHue?hueLabels:compareBrightness?brightnessLabels:compareChromatic?chromaticLabels:compareBlend?blendLabels:compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
+  const names=compareRadial?radialLabels:compareResponse?responseLabels:compareRework?reworkLabels:compareUniform?uniformLabels:compareCoherence?coherenceLabels:compareScales?scaleLabels:compareHue?hueLabels:compareBrightness?brightnessLabels:compareChromatic?chromaticLabels:compareBlend?blendLabels:compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>{
    caption.textContent=names[i]??'';
    caption.parentElement!.hidden=i>=names.length;
   });
-  byId('explanation').textContent=compareResponse?
+  byId('explanation').textContent=compareRadial?
+   'Each ink pixel emits its own linear RGB through one normalized radial Gaussian. Overlapping light adds. Intensity multiplies the resulting radiance before proportional output limiting. The original sharp core is drawn over the light, including antialias coverage. A uses actual source brightness; B equalizes emission peak only (black emits neutral light). Same kernel, same core. Spread is the nominal cutoff in native pixels; zero disables glow. No hue rules, nearest-source map or legacy bloom. Real complementary light mixtures can become neutral.':compareResponse?
    'A limits intensity before falloff. B/C apply intensity to attenuated light before limiting its peak, preserving hue and giving the high range meaningful emission. A/B have exactly the same core. C tests neutral lift only within the original sharp ink above intensity 1, to diagnose the SDR color-brightness ceiling; the halo is identical to B. Same protected source-color blending and original coverage. No additional filtering.':compareRework?
    'Independent renderer. One intensity lifts the sharp core and drives equal peak RGB emission from every ink pixel. Spread is the actual halo cutoff and controls the source-color filter. No mixing inside Color coherence radius. Outside: chroma-weighted source RGB, not hue charts; white emits but casts no hue vote. A allows neutral complementary mixtures; B retains local chroma where those mixtures have no unique hue. The exact original ink coverage is never illuminated by its own halo. No old bloom, V4 radiance, fixed halo cap or separate strength control.':compareUniform?
    'Both panels have identical color-independent halo peak and reach. A retains exact nearest-source RGB everywhere; B protects it inside Color coherence radius and blends only beyond that boundary, using the previous cyan-seam hue convention. Every emitter reaches the same peak display RGB, including white. Glow intensity controls core lift and halo gain together; halo gain approaches half the lifted core peak without a hard plateau. Sharp ink coverage is never blurred. Glow spread is the actual cutoff in pixels; near half-distance controls initial falloff. Equal RGB peak is not equal perceived luminance.':compareCoherence?
@@ -541,6 +550,12 @@ function init(){
    'A is the old unrestricted destination-color reveal. B–E use the identical Unreal halo and smooth distance taper to zero at Halo reach. C samples the nearest ink pixel; D averages only ink pixels; E excludes neutral hue votes while retaining D’s peak intensity. Sharp core and output are unchanged. Red ink / green outside reveals any unrelated color leakage. V4 spread does not affect this comparison.':compareColor?
    'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
+  if(compareRadial){
+   const settings={intensity,spread:range('reach'),background:range('background')};
+   for(let i=0;i<radialLabels.length;i++){radial.render(colorKey+':'+maskRevision,settings,i===1);snapshot(i);}
+   status.textContent='Radial field builds: '+radial.stats().bakes+' · Source and spread changes rebuild; intensity and background reuse the fields. Static lab.';
+   return;
+  }
   if(compareRework){
    const settings={intensity,spread:range('reach'),protection:range('coherenceRadius'),background:range('background')};
    for(let i=0;i<names.length;i++){rework.render(colorKey+':'+maskRevision,settings,compareResponse||i===1,compareResponse?i:0);snapshot(i);}
@@ -674,16 +689,17 @@ function init(){
  // selected renderer, rather than silently accepting ineffective changes.
  const tunedIds=['intensity','reach','strength'] as const;
  type TunedId=typeof tunedIds[number];
- const ranges:Record<'rework'|'uniform'|'brightness'|'transition'|'historical',Record<TunedId,{max:number;value:number}>>={
+ const ranges:Record<'radial'|'rework'|'uniform'|'brightness'|'transition'|'historical',Record<TunedId,{max:number;value:number}>>={
+  radial:{intensity:{max:8,value:2},reach:{max:80,value:15},strength:{max:8,value:1}},
   rework:{intensity:{max:8,value:2},reach:{max:80,value:25},strength:{max:8,value:1}},
   uniform:{intensity:{max:8,value:2},reach:{max:80,value:40},strength:{max:8,value:1}},
   brightness:{intensity:{max:2,value:2},reach:{max:80,value:40},strength:{max:8,value:1.2}},
   transition:{intensity:{max:2,value:1.05},reach:{max:80,value:40},strength:{max:2,value:.55}},
   historical:{intensity:{max:2,value:1},reach:{max:80,value:24},strength:{max:2,value:.5}},
  };
- let controlGroup:'rework'|'uniform'|'brightness'|'transition'|'historical'|undefined;
+ let controlGroup:'radial'|'rework'|'uniform'|'brightness'|'transition'|'historical'|undefined;
  function configureControls(){
-  const comparison=selection('comparison'),group=comparison==='rework'||comparison==='response'?'rework':comparison==='uniformGlow'?'uniform':comparison==='brightness'||comparison==='hue'||comparison==='scales'||comparison==='coherence'?'brightness':comparison==='transition'||comparison==='tail'||comparison==='candidate'||comparison==='blend'||comparison==='chromatic'?'transition':'historical';
+  const comparison=selection('comparison'),group=comparison==='radial'?'radial':comparison==='rework'||comparison==='response'?'rework':comparison==='uniformGlow'?'uniform':comparison==='brightness'||comparison==='hue'||comparison==='scales'||comparison==='coherence'?'brightness':comparison==='transition'||comparison==='tail'||comparison==='candidate'||comparison==='blend'||comparison==='chromatic'?'transition':'historical';
   if(group!==controlGroup){
    if(controlGroup)for(const id of tunedIds)ranges[controlGroup][id].value=range(id);
    for(const id of tunedIds){
@@ -692,9 +708,9 @@ function init(){
    }
    controlGroup=group;
   }
-  const modern=comparison==='rework'||comparison==='response';
+  const modern=comparison==='rework'||comparison==='response'||comparison==='radial';
   const visible=(id:string,on:boolean)=>{const label=byId(id).closest('label');if(label)label.hidden=!on;};
-  visible('coherenceRadius',comparison==='coherence'||comparison==='uniformGlow'||modern);
+  visible('coherenceRadius',comparison==='coherence'||comparison==='uniformGlow'||(modern&&comparison!=='radial'));
   visible('strength',comparison!=='uniformGlow'&&!modern);
   byId('intensityLabel').textContent=comparison==='uniformGlow'||modern?'Glow intensity':'Intensity';
   byId('reachLabel').textContent=comparison==='uniformGlow'||modern?'Glow spread px':'Halo reach px';
@@ -740,7 +756,7 @@ function init(){
  });
  window.addEventListener('pagehide',()=>{
   for(const t of targets)t.dispose();for(const m of materials)m.dispose();
-  rework.dispose();mask.dispose();color.dispose();nearest.dispose();mip.dispose();gaussian.dispose();bloom.dispose();output.dispose();quad.dispose();renderer.dispose();
+  radial.dispose();rework.dispose();mask.dispose();color.dispose();nearest.dispose();mip.dispose();gaussian.dispose();bloom.dispose();output.dispose();quad.dispose();renderer.dispose();
  },{once:true});
  schedule();
 }
