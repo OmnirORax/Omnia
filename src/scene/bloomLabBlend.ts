@@ -108,3 +108,22 @@ export const hueChartGLSL=`
   return direction*c+vec3(neutral);
  }
 `;
+
+/** Retain genuine neutral source energy smoothly. A chromatic contribution
+ * suppresses neutral light proportionally rather than subtracting it.
+ * A uniform pale source is not forced all the way to a saturated primary.
+ * Cancellation of chromatic components cannot create neutral energy.
+ */
+export function smoothNeutralBlend(rgb:readonly number[],moments:readonly number[]){
+ const lo=Math.min(...rgb),c=Math.max(0,moments[1]),n=Math.max(0,moments[0]-c);
+ const neutral=c+n>0?n*n/(c+n):0;
+ return rgb.map(v=>Math.max(0,v-lo)+neutral);
+}
+export const smoothNeutralBlendGLSL=`
+ vec3 smoothNeutralBlend(vec3 rgb,vec3 stats){
+  float lo=min(rgb.r,min(rgb.g,rgb.b));
+  float c=max(0.0,stats.g),n=max(0.0,stats.r-c);
+  float neutral=c+n>0.0?n*n/(c+n):0.0;
+  return max(rgb-vec3(lo),vec3(0.0))+vec3(neutral);
+ }
+`;
