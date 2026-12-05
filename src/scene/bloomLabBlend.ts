@@ -44,3 +44,22 @@ export const chromaticBlendGLSL=`
   return max(rgb-vec3(lo),vec3(0.0))+vec3(max(0.0,neutral-chroma));
  }
 `;
+
+/** Interpolate between direct display-space attenuation and the display
+ * transfer of linear light. Both endpoints retain the same color direction.
+ * The geometric midpoint avoids reintroducing a full bright low-energy tail.
+ */
+export function chromaticBrightness(peak:number,response:number){
+ const p=Math.min(1,Math.max(0,peak));
+ if(p===0||response===0)return p;
+ const encoded=p<=.0031308?12.92*p:1.055*p**(1/2.4)-.055;
+ return p**(1-response)*encoded**response;
+}
+export const chromaticBrightnessGLSL=`
+ float chromaticBrightness(float peak,float response){
+  float p=clamp(peak,0.0,1.0);
+  if(p==0.0||response==0.0)return p;
+  float encoded=displayColour(vec3(p)).r;
+  return pow(p,1.0-response)*pow(encoded,response);
+ }
+`;
