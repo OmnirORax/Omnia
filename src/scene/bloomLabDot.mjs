@@ -54,50 +54,45 @@ export function dotProfile(size,spread,bias=-1){
  }
  return field;
 }
-// A configurable source can contain both a colored and a broadband beam.
-// Complementary optical transmission profiles allocate the reference peak
-// radiance between those components. The result is a sum in linear HDR,
-// before display mapping; no post-display paint or hue correction.
-// This is a shaped two-component emission model, not passive scattering.
-export function spectralRetention(distance,spread,bias){
- if(!bias||spread<=0)return 1;
- const t=Math.min(1,distance/spread);
- return 1-Math.abs(bias)*(bias>0?1-t:t);
+// Optional outward spectral desaturation. The rejected distance-based
+// white-core profile is deliberately absent. Hot white highlights come
+// exclusively from the radiance-dependent display response below.
+export function spectralRetention(distance,spread,amount){
+ if(spread<=0)return 1;
+ return 1-amount*Math.min(1,distance/spread);
 }
-// Fixed Khronos highlight shoulder, with or without the neutralization stage.
+// Khronos PBR Neutral highlight shoulder and desaturation, without its
+// material black-point correction. Desaturation strength interpolates
+// between chromaticity-preserving compression and the Khronos highlight
+// response. Exposure and compression threshold are independent of gain.
 // https://github.com/KhronosGroup/ToneMapping/blob/main/PBR_Neutral/pbrNeutral.glsl
-// Pure mode omits the diffuse-material black offset and neutralization so
-// RGB ratios survive. Neither mode moves the exposure white with intensity.
-export function response(r,g,b,mode){
- if(mode==='neutral'){
-  const x=Math.min(r,g,b),offset=x<.08?x-6.25*x*x:.04;r-=offset;g-=offset;b-=offset;
- }
+export function response(r,g,b,highlightDesaturation=0){
  const p=Math.max(r,g,b);if(p<.76)return [r,g,b];
  const d=.24,n=1-d*d/(p+d-.76),f=n/p;
  r*=f;g*=f;b*=f;
- if(mode==='neutral'){const a=1-1/(1+.15*(p-n));r+=(n-r)*a;g+=(n-g)*a;b+=(n-b)*a;}
- return [r,g,b];
+ const a=highlightDesaturation*(1-1/(1+.15*(p-n)));
+ return [r+(n-r)*a,g+(n-g)*a,b+(n-b)*a];
 }
-export function paintDot(field,color,stops,mode,output,spread=0,saturationBias=0){
+export function paintDot(field,color,stops,highlightDesaturation,output,spread=0,outerDesaturation=0){
  const gain=2**stops,[r,g,b]=color.map(v=>linear(v/255)),peak=Math.max(r,g,b),size=Math.sqrt(field.length),half=(size-1)/2;
  for(let i=0;i<field.length;i++){
-  const v=field[i]*gain,retain=saturationBias&&spread>0?spectralRetention(Math.hypot(i%size-half,Math.floor(i/size)-half),spread,saturationBias):1;
-  const neutral=peak*(1-retain),c=response((r*retain+neutral)*v,(g*retain+neutral)*v,(b*retain+neutral)*v,mode),j=4*i;
+  const v=field[i]*gain,retain=outerDesaturation&&spread>0?spectralRetention(Math.hypot(i%size-half,Math.floor(i/size)-half),spread,outerDesaturation):1;
+  const neutral=peak*(1-retain),c=response((r*retain+neutral)*v,(g*retain+neutral)*v,(b*retain+neutral)*v,highlightDesaturation),j=4*i;
   output[j]=255*srgb(c[0]);output[j+1]=255*srgb(c[1]);output[j+2]=255*srgb(c[2]);output[j+3]=255;
  }
  return output;
 }
 export function mountDotLab(root){
- root.innerHTML='<div class="controls"><label>Source color <input id="dotColor" type="color" value="#0066ff"></label><label>Peak intensity (stops) <input id="dotIntensity" type="range" min="-4" max="18" step=".1" value="3"><output></output></label><label>Spread (px) <input id="dotSpread" type="range" min="0" max="180" step="1" value="80"><output></output></label><label title="−1: core-dominant · 0: uniform peak · +1: mirrored edge-dominant">Intensity distribution <input id="dotIntensityDistribution" type="range" min="-1" max="1" step=".05" value="-1"><output></output></label><label title="−1: core purer · 0: inherited spectrum · +1: core whiter">Saturation distribution <input id="dotSaturationDistribution" type="range" min="-1" max="1" step=".05" value="0"><output></output></label><label>Display response <select id="dotResponse"><option value="pure">Pure RGB / fixed shoulder</option><option value="neutral">Khronos Neutral / hot white core</option></select></label></div><div id="dotStatus" role="status"></div><canvas id="dotView" width="513" height="513"></canvas><p style="color:#a6afbf">One point emitter on black. Intensity sets peak HDR radiance in photographic stops; spread is the shared circular radius. Distribution mirrors the same falloff and changes its contrast. Integrated power is not fixed. Saturation distribution shapes the relative colored and broadband light before the display response. Use Pure RGB to isolate these controls from highlight neutralization. No text or neighboring emitters.</p>';
+ root.innerHTML='<div class="controls"><label>Source color <input id="dotColor" type="color" value="#0066ff"></label><label>Peak intensity (stops) <input id="dotIntensity" type="range" min="-4" max="18" step=".1" value="3"><output></output></label><label>Spread (px) <input id="dotSpread" type="range" min="0" max="180" step="1" value="80"><output></output></label><label title="−1: core-dominant · 0: uniform peak · +1: mirrored edge-dominant">Intensity distribution <input id="dotIntensityDistribution" type="range" min="-1" max="1" step=".05" value="-1"><output></output></label><label title="Optional outward desaturation, zero preserves inherited color">Outer desaturation <input id="dotOuterDesaturation" type="range" min="0" max="1" step=".05" value="0"><output></output></label><label title="Zero preserves RGB ratios; one applies the Khronos highlight desaturation curve">Highlight desaturation <input id="dotHighlightDesaturation" type="range" min="0" max="1" step=".01" value="0"><output></output></label></div><div id="dotStatus" role="status"></div><canvas id="dotView" width="513" height="513"></canvas><p style="color:#a6afbf">One point emitter on black. Intensity sets peak HDR radiance in photographic stops; spread is the shared circular radius. Distribution mirrors the same falloff and changes its contrast. Integrated power is not fixed. Outer desaturation optionally changes the emitted spectrum with distance. Highlight desaturation changes only sufficiently bright HDR highlights; no distance-based white core. No text or neighboring emitters.</p>';
  const by=id=>root.querySelector('#'+id),canvas=by('dotView'),ctx=canvas.getContext('2d',{alpha:false}),out=ctx.createImageData(canvas.width,canvas.height);let lastSpread=-1,lastBias,field,scheduled=false,builds=0;
- function render(){scheduled=false;const begin=performance.now(),spread=+by('dotSpread').value,stops=+by('dotIntensity').value,mode=by('dotResponse').value,bias=+by('dotIntensityDistribution').value,saturationBias=+by('dotSaturationDistribution').value;
+ function render(){scheduled=false;const begin=performance.now(),spread=+by('dotSpread').value,stops=+by('dotIntensity').value,highlight=+by('dotHighlightDesaturation').value,bias=+by('dotIntensityDistribution').value,outer=+by('dotOuterDesaturation').value;
   by('dotIntensity').nextElementSibling.value=stops;by('dotSpread').nextElementSibling.value=spread;
-  by('dotIntensityDistribution').nextElementSibling.value=bias;by('dotSaturationDistribution').nextElementSibling.value=saturationBias;
+  by('dotIntensityDistribution').nextElementSibling.value=bias;by('dotOuterDesaturation').nextElementSibling.value=outer;by('dotHighlightDesaturation').nextElementSibling.value=highlight;
   if(spread!==lastSpread||bias!==lastBias){field=dotProfile(canvas.width,spread,bias);lastSpread=spread;lastBias=bias;builds++;}
-  const hex=by('dotColor').value,color=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));paintDot(field,color,stops,mode,out.data,spread,saturationBias);ctx.putImageData(out,0,0);
+  const hex=by('dotColor').value,color=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));paintDot(field,color,stops,highlight,out.data,spread,outer);ctx.putImageData(out,0,0);
   by('dotStatus').textContent=`${(performance.now()-begin).toFixed(1)} ms · ${Math.round(2**stops*100)/100}× radiance · Kernel builds ${builds}`;
  }
  function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(render);}}
- for(const id of ['dotColor','dotIntensity','dotSpread','dotResponse','dotIntensityDistribution','dotSaturationDistribution'])by(id).addEventListener('input',schedule);
+ for(const id of ['dotColor','dotIntensity','dotSpread','dotIntensityDistribution','dotOuterDesaturation','dotHighlightDesaturation'])by(id).addEventListener('input',schedule);
  render();return {render};
 }
