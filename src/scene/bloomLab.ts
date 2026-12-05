@@ -1,3 +1,4 @@
+import {tailFalloffGLSL} from './bloomLabFalloff.ts';
 import {nearestCoveredPixels} from './bloomLabDistance.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
@@ -133,9 +134,9 @@ function init(){
    peakBlur:{value:peakBlur.texture},chromaBlur:{value:chromaBlur.texture},
    gate:{value:1},strength:{value:.5},mode:{value:0},additive:{value:false}
   });
- const sourceDisplay=shader(math+`
+ const sourceDisplay=shader(math+tailFalloffGLSL+`
   uniform sampler2D mask,fill,ink,splitMask,white,nearestMap,joint,chromaBlur;
-  uniform float gate,strength,reach;uniform int mode;uniform bool additive,transitionProfile;
+  uniform float gate,strength,reach,halfDistance;uniform int mode;uniform bool additive,transitionProfile;
   out vec4 outColor;
   // Sample the color of a real covered pixel, never an interpolation of
   // source coordinates (which could point outside the emitting geometry).
@@ -176,10 +177,50 @@ function init(){
    vec3 direction=mode==12&&uiPeak(votes)>0.0?votes:rgb;
    return uiSetPeak(direction,uiPeak(center));
   }
+  vec3 localSourceColor(vec2 site,vec3 center){
+   // A single native-texel cross at the actual source, not a projected
+   // destination stencil. Only covered pixels contribute to the average.
+   vec2 px=1.0/vec2(textureSize(mask,0));
+   vec3 sum=center*texture(mask,site).r;
+   vec2 offsets[4]=vec2[4](vec2(px.x,0.0),vec2(-px.x,0.0),vec2(0.0,px.y),vec2(0.0,-px.y));
+   for(int i=0;i<4;i++){
+    vec2 uv=site+offsets[i];
+    sum+=texture(fill,uv).rgb*texture(mask,uv).r;
+   }
+   return uiPeak(sum)>0.0?uiSetPeak(sum,uiPeak(center)):center;
+  }
   void main(){
    float m=texture(mask,vUv).r;
    vec3 r=texture(ink,vUv).rgb*${V4_RADIANCE_SCALE}.0;
    vec4 nearSource=texture(nearestMap,vUv);
+   if(mode>=13){
+    // Identical core, gain, source peak and reach. A isolates the change
+    // of falloff, B-E differ only in the source color direction.
+    float falloff=0.0;
+    if(reach>0.0&&nearSource.a>0.0&&nearSource.b<reach){
+     float edge=1.0-nearSource.b/reach;
+     falloff=mode==13?edge*edge:tailFalloff(nearSource.b,reach,halfDistance);
+    }
+    vec3 core=texture(fill,vUv).rgb;
+    if(falloff<=0.0||m>=1.0){outColor=vec4(core*m,1.0);return;}
+    vec3 sourceColor=texture(fill,nearSource.rg).rgb;
+    float peak=uiPeak(sourceColor);
+    if(mode==15)sourceColor=localSourceColor(nearSource.rg,sourceColor);
+    if(mode>=16){
+     // Normalize by filtered coverage, then use color direction only.
+     // No accumulated coverage or radiance can raise halo brightness.
+     float mass=texture(splitMask,vUv).r;
+     if(mass>0.0){
+      vec3 avg=texture(joint,vUv).rgb/mass;
+      vec3 chroma=texture(chromaBlur,vUv).rgb;
+      vec3 direction=mode==17&&uiPeak(chroma)>0.0?uiSetPeak(chroma,uiPeak(avg)):avg;
+      if(uiPeak(direction)>0.0)sourceColor=uiSetPeak(displayColour(v4Output(direction,false)),peak);
+     }
+    }
+    float gain=gate*strength;
+    float relativeGain=gain<=.5?gain:1.0-.25/gain;
+    outColor=vec4(mix(sourceColor*relativeGain*falloff,core,m),1.0);return;
+   }
    // Exact distance to covered geometry, independent of neighboring ink count.
    float window=reach>0.0?(1.0-smoothstep(0.0,reach,nearSource.b))*nearSource.a:0.0;
    if(mode>=5){
@@ -227,8 +268,9 @@ function init(){
   }`,{
    mask:{value:mask},fill:{value:field.textures[0]},ink:{value:field.textures[2]},splitMask:{value:splitMask.texture},
    white:{value:white.texture},nearestMap:{value:nearest},joint:{value:joint.texture},chromaBlur:{value:chromaBlur.texture},
-   gate:{value:1},strength:{value:.5},reach:{value:24},mode:{value:0},additive:{value:false},transitionProfile:{value:false}
+   gate:{value:1},strength:{value:.5},reach:{value:24},halfDistance:{value:2},mode:{value:0},additive:{value:false},transitionProfile:{value:false}
   });
+ const tailLabels=['A · Previous stretched falloff / nearest','B · Fixed near decay / nearest','C · Fixed near decay / local ink average','D · Fixed near decay / source RGB average','E · Fixed near decay / source chroma voting'];
  const transitionLabels=['A · Exact nearest RGB (reference)','B · 4 directions / half distance','C · 4 directions / full distance','D · 8 directions / full distance','E · 8 directions / chroma voting'];
  const distanceLabels=['A · Previous C / accumulated Unreal halo','B · Distance only / smooth linear-light','C · Distance only / squared linear-light','D · Distance only / smooth display-space','E · Distance only / squared display-space'];
  const sourceLabels=['A · Broad destination RGB (previous E)','B · Bounded destination RGB','C · Bounded nearest source RGB','D · Bounded actual source RGB averaging','E · Bounded source chroma voting'];
@@ -305,13 +347,14 @@ function init(){
  function snapshot(i:number){previews[i].drawImage(renderer.domElement,0,0);}
  function render(){
   const intensity=range('intensity'),spread=range('spread'),radius=range('radius'),strength=range('strength'),size=range('fontSize');
-  for(const id of ['intensity','spread','radius','reach','strength','fontSize'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
+  for(const id of ['intensity','spread','radius','reach','halfDistance','strength','fontSize'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
   paintMask(size,selection('density'));paintColor();
   fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
-  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition';
-  const names=compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
+  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition',compareTail=comparison==='tail';
+  const names=compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>caption.textContent=names[i]);
-  byId('explanation').textContent=compareTransition?
+  byId('explanation').textContent=compareTail?
+   'A: previous stretched quadratic falloff. B–E: inverse-square near decay with independent smooth reach cutoff. Near half-distance controls the untapered half-brightness distance; reach extends the tail. B/C use no convolution; C averages only covered pixels one texel around the source. D/E use normalized actual-source filtering for color direction only; color averaging radius affects D/E only. Identical sharp core, nearest-source peak, and gain throughout.':compareTransition?
    'All panels use the same squared, immediately decreasing display-space falloff and nearest-source peak brightness. Intensity 0–2 drives both source lift and halo, including after the core reaches display white. Strength 0–2 and reach 0–80 px allow stress tests. Combined gain is unchanged through 0.5, then smoothly approaches the displayed source brightness without a hard plateau. B–E vary only source color sampling. No blur passes; sharp core. A is the nearest-color reference with the same revised falloff.':
    compareDistance?
    'A is previous C (Unreal coverage × smooth distance taper × nearest-source radiance). B–E remove the coverage convolution. B/C retain internal radiance; D/E attenuate the displayable source with gain limited to 1. C/E square the same smooth falloff. All share geometry, source lookup, reach, and core. Radius affects A only. Switch density to compare the same first paragraph line in isolation.':compareSource?
@@ -319,6 +362,18 @@ function init(){
    'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
   sourceDisplay.uniforms.transitionProfile.value=compareTransition;
+  if(compareTail){
+   // Only the two averaged-color reference panels need the Unreal filter.
+   // Their filtered coverage never participates in attenuation.
+   makeInput(1,maskInput);makeInput(2,jointInput);makeInput(6,chromaInput);
+   bloom.radius=radius;bloom.threshold=-1;bloom.strength=1;
+   filter(maskInput,splitMask);filter(jointInput,joint);filter(chromaInput,chromaBlur);
+   const u=sourceDisplay.uniforms;u.gate.value=intensity;u.strength.value=strength;
+   u.reach.value=range('reach');u.halfDistance.value=range('halfDistance');u.additive.value=false;
+   for(const [i,mode] of [13,14,15,16,17].entries()){u.mode.value=mode;draw(sourceDisplay,null);snapshot(i);}
+   status.textContent='A/B: nearest-source only. C: four local ink taps. D/E: filtered source color reference. No geometry accumulation in halo intensity.';
+   return;
+  }
   if(compareTransition){
    const u=sourceDisplay.uniforms;u.gate.value=intensity;u.strength.value=strength;
    u.reach.value=range('reach');u.additive.value=false;
@@ -388,7 +443,7 @@ function init(){
  };
  let controlGroup:'transition'|'historical'|undefined;
  function configureControls(){
-  const comparison=selection('comparison'),group=comparison==='transition'?'transition':'historical';
+  const comparison=selection('comparison'),group=comparison==='transition'||comparison==='tail'?'transition':'historical';
   if(group!==controlGroup){
    if(controlGroup)for(const id of tunedIds)ranges[controlGroup][id].value=range(id);
    for(const id of tunedIds){
@@ -400,12 +455,14 @@ function init(){
   const visible=(id:string,on:boolean)=>{const label=byId(id).closest('label');if(label)label.hidden=!on;};
   visible('spread',comparison==='original'||comparison==='color');
   visible('radius',comparison!=='transition');
-  visible('reach',comparison==='transition'||comparison==='distance'||comparison==='source');
-  visible('composite',comparison!=='transition');
+  byId('radiusLabel').textContent=comparison==='tail'?'Color averaging radius (D/E)':'Unreal radius';
+  visible('reach',comparison==='tail'||comparison==='transition'||comparison==='distance'||comparison==='source');
+  visible('halfDistance',comparison==='tail');
+  visible('composite',comparison!=='transition'&&comparison!=='tail');
   byId('strengthLabel').textContent=group==='transition'?'Halo strength':'Bloom strength';
  }
  byId('comparison').addEventListener('input',()=>{configureControls();schedule();});
- for(const id of ['source','intensity','spread','radius','reach','strength','composite','fontSize','density'])byId(id).addEventListener('input',schedule);
+ for(const id of ['source','intensity','spread','radius','reach','halfDistance','strength','composite','fontSize','density'])byId(id).addEventListener('input',schedule);
  configureControls();
  byId<HTMLInputElement>('image').addEventListener('change',()=>{
   const file=byId<HTMLInputElement>('image').files?.[0];if(!file)return;

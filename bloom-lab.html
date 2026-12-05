@@ -5,13 +5,14 @@
 </style></head><body>
 <h1>Bloom comparison</h1>
 <div class="controls">
-<label>Compare <select id="comparison"><option value="transition">Source color transitions</option><option value="distance">Distance-only glow</option><option value="source">Source-bound propagation</option><option value="color">Color inheritance</option><option value="original">Original bloom comparison</option></select></label>
+<label>Compare <select id="comparison"><option value="tail">Near decay + extended tail</option><option value="transition">Source color transitions</option><option value="distance">Distance-only glow</option><option value="source">Source-bound propagation</option><option value="color">Color inheritance</option><option value="original">Original bloom comparison</option></select></label>
 <label>Source <select id="source"><option value="uniform">Uniform cyan</option><option value="warm">Uniform red</option><option value="pattern">Multicolor pattern</option><option value="white">White + saturated colors</option><option value="opposed">Opposing hues</option><option value="offsource">Red ink / green outside</option><option value="image">Uploaded image</option></select></label>
 <label>Image <input id="image" type="file" accept="image/*"></label>
 <label>Intensity <input id="intensity" type="range" min="0" max="2" step=".05" value="1"><output id="intensityValue"></output></label>
 <label>V4 spread <input id="spread" type="range" min=".1" max="20" step=".1" value="10"><output id="spreadValue"></output></label>
-<label>Unreal radius <input id="radius" type="range" min="0" max="1" step=".05" value=".2"><output id="radiusValue"></output></label>
+<label><span id="radiusLabel">Unreal radius</span> <input id="radius" type="range" min="0" max="1" step=".05" value=".2"><output id="radiusValue"></output></label>
 <label>Halo reach px <input id="reach" type="range" min="0" max="80" step="1" value="24"><output id="reachValue"></output></label>
+<label>Near half-distance px <input id="halfDistance" type="range" min=".5" max="15" step=".5" value="2"><output id="halfDistanceValue"></output></label>
 <label><span id="strengthLabel">Bloom strength</span> <input id="strength" type="range" min="0" max="2" step=".05" value=".5"><output id="strengthValue"></output></label>
 <label>Shared composite <select id="composite"><option value="core">Sharp core (V4)</option><option value="add">Additive source</option></select></label>
 <label>Density <select id="density"><option value="dense">Dense paragraph</option><option value="sparse">Sparse (same first line)</option></select></label>
