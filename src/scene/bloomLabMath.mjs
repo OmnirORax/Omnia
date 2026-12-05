@@ -192,3 +192,6 @@ export function compose(raw,mask,field,{intensity,uniformIntensity=0,spread,back
  }
  return out;
 }
+
+// Generic FFT utility shared by the independent dot-to-text experiment.
+export {fft2};

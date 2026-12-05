@@ -1,0 +1,92 @@
+import {dotProfile,linear,srgb,response} from './bloomLabDot.mjs';
+import {preparePropagation,radialField,fft2} from './bloomLabMath.mjs';
+const rgbL=Float64Array.from({length:256},(_,i)=>linear(i/255));
+export function makeTextKernel(spread,bias){
+ const radius=spread>0?Math.ceil(spread+Math.SQRT1_2):0;
+ return {radius,values:dotProfile(2*radius+1,spread,bias)};
+}
+export function packTextSource(raw,mask,uniform=false){
+ const out=new Float64Array(mask.length*3);
+ for(let i=0;i<mask.length;i++){
+  const a=mask[i];if(!a)continue;
+  const j=4*i,k=3*i,r=rgbL[raw[j]],g=rgbL[raw[j+1]],b=rgbL[raw[j+2]],p=Math.max(r,g,b);
+  out[k]=a*(uniform?(p?r/p:1):r);out[k+1]=a*(uniform?(p?g/p:1):g);out[k+2]=a*(uniform?(p?b/p:1):b);
+ }
+ return out;
+}
+export function textKernelSpectrum(kernel,p,w,h){
+ const {radius:r,values}=kernel,n=2*r+1,{W,H}=p;
+ const re=new Float64Array(W*H),im=new Float64Array(W*H);
+ for(let y=-Math.min(r,h-1);y<=Math.min(r,h-1);y++)
+  for(let x=-Math.min(r,w-1);x<=Math.min(r,w-1);x++)
+   re[((y+H)%H)*W+(x+W)%W]=values[(y+r)*n+x+r];
+ fft2(re,im,p);return re;
+}
+function addPoint(out,w,h,kernel,x,y,a,b,c){
+ const {radius:r,values}=kernel,n=2*r+1;
+ if(!(a||b||c))return;
+ for(let dy=Math.max(-r,-y);dy<=Math.min(r,h-1-y);dy++){
+  let k=(dy+r)*n+r+Math.max(-r,-x),j=3*((y+dy)*w+x+Math.max(-r,-x));
+  for(let dx=Math.max(-r,-x);dx<=Math.min(r,w-1-x);dx++,k++,j+=3){
+   const v=values[k];out[j]+=a*v;out[j+1]+=b*v;out[j+2]+=c*v;
+  }
+ }
+}
+export function scatterText(source,w,h,kernel){
+ const out=new Float64Array(source.length);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=3*(y*w+x);addPoint(out,w,h,kernel,x,y,source[i],source[i+1],source[i+2]);
+ }
+ return out;
+}
+export function createTextConvolver(){
+ let sourceKey,prepared=[null,null],kernelKey,kernelSpectrum,fields=[null,null],builds=0;
+ return {get builds(){return builds;},compute({sourceKey:key,source,uniformSource,w,h,kernel,kernelKey:k,needUniform}){
+  if(sourceKey!==key){sourceKey=key;prepared=[null,null];fields=[null,null];}
+  if(kernelKey!==k){kernelKey=k;kernelSpectrum=null;fields=[null,null];}
+  const r=kernel.radius;
+  function one(src,index){
+   if(fields[index])return fields[index];
+   if(!src)throw Error('Missing emitter source');
+   let field;
+   if(!r)field=src.slice();
+   else if(r<=8)field=scatterText(src,w,h,kernel);
+   else{
+    prepared[index]??=preparePropagation(src,w,h,false,182);
+    kernelSpectrum??=textKernelSpectrum(kernel,prepared[index],w,h);
+    field=radialField(src,w,h,1,prepared[index],kernelSpectrum);
+   }
+   builds++;return fields[index]=field;
+  }
+  return {field:one(source,0),uniformField:needUniform?one(uniformSource,1):null,builds};
+ }};
+}
+// The optional sharp layer is separate from the exact point-emitter sum.
+export function composeText(raw,mask,field,uniformField,settings,out){
+ const {stops,uniform=0,highlight,background=0,sharp=true,spread}=settings,gain=2**stops;
+ const backdrop=Float64Array.from({length:256},(_,i)=>linear(i*background/255));
+ for(let i=0;i<mask.length;i++){
+  const j=4*i,k=3*i,a=mask[i],outside=1-a,halo=sharp&&spread===0?0:1;
+  let rgb=response(halo*(gain*field[k]+uniform*(uniformField?.[k]??0))+backdrop[raw[j]],halo*(gain*field[k+1]+uniform*(uniformField?.[k+1]??0))+backdrop[raw[j+1]],halo*(gain*field[k+2]+uniform*(uniformField?.[k+2]??0))+backdrop[raw[j+2]],highlight);
+  if(sharp&&a>0){
+   const R=rgbL[raw[j]],G=rgbL[raw[j+1]],B=rgbL[raw[j+2]],p=Math.max(R,G,B);
+   const ink=response(gain*R+uniform*(p?R/p:1),gain*G+uniform*(p?G/p:1),gain*B+uniform*(p?B/p:1),highlight);
+   rgb=rgb.map((v,c)=>outside*v+a*ink[c]);
+  }
+  out[j]=255*srgb(rgb[0]);out[j+1]=255*srgb(rgb[1]);out[j+2]=255*srgb(rgb[2]);out[j+3]=255;
+ }
+ return out;
+}
+export function paintTextReference(kernel,dots,size,settings,out,scratch){
+ const gain=2**settings.stops,u=settings.uniform??0;
+ const radiance=scratch??new Float64Array(size*size*3);radiance.fill(0);
+ for(const {x,y,color,coverage=1} of dots){
+  const [R,G,B]=color.map(v=>rgbL[v]),p=Math.max(R,G,B);
+  addPoint(radiance,size,size,kernel,x,y,coverage*(gain*R+u*(p?R/p:1)),coverage*(gain*G+u*(p?G/p:1)),coverage*(gain*B+u*(p?B/p:1)));
+ }
+ for(let i=0;i<size*size;i++){
+  const k=3*i,j=4*i,c=response(radiance[k],radiance[k+1],radiance[k+2],settings.highlight);
+  out[j]=255*srgb(c[0]);out[j+1]=255*srgb(c[1]);out[j+2]=255*srgb(c[2]);out[j+3]=255;
+ }
+ return out;
+}
