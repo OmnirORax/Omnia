@@ -1,19 +1,18 @@
-// Optical model: CIE 1999 narrow glare lobes, one arcminute per pixel,
-// reference young observer A=25. Wide scattering uses the projected
-// irradiance of an isotropic point source on a plane (inverse cube with
-// geometric cosine), calibrated to the CIE wide-lobe on-axis amplitude.
-// Spread sets the broad-lobe 1/255 radial transmission and the absorbing
-// medium attenuation length. This is a model, not a measured device PSF.
-// Direct ink is rendered separately, so omit the self sample.
+// CIE 1999 general glare PSF (reference observer: age 25, pigmentation 0),
+// Eq. (4), https://pmc.ncbi.nlm.nih.gov/articles/PMC5102533/.
+// Angle: one arcminute per raster pixel. All optical lobes keep their
+// published relative amplitudes and widths. Beer-Lambert transmission
+// exp(-distance/spread) defines spread as the attenuation length in px.
+// Direct ink remains a separate UI layer. This is an optical model, not
+// a calibrated measurement of a particular display or scattering medium.
 export function toLinear(v){return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}
 export function toDisplay(v){v=Math.max(0,Math.min(1,v));return v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055;}
 export function irradiance(distance,spread){
  if(distance<=0||spread<=0)return 0;
  const theta=distance/60,omega=(Math.PI/10800)**2,age=(25/70)**4;
- const narrow=(1-.08*age)*(9.2e6/(1+(theta/.0046)**2)**1.5+1.5e5/(1+(theta/.045)**2)**1.5);
- const radiusRatio=Math.sqrt(255**(2/3)-1)*distance/spread;
- const glare=(1+1.6*age)*400/(1+radiusRatio**2)**1.5;
- return (narrow*Math.exp(-distance/spread)+glare)*omega;
+ const psf=(1-.08*age)*(9.2e6/(1+(theta/.0046)**2)**1.5+1.5e5/(1+(theta/.045)**2)**1.5)
+  +(1+1.6*age)*(400/(1+(theta/.1)**2)+3e-8*theta*theta);
+ return psf*omega*Math.exp(-distance/spread);
 }
 // Exact discrete linear convolution, accelerated by a zero-padded 2D FFT.
 // Pack R and G into the real/imaginary parts of one transform, B in another.
@@ -64,34 +63,36 @@ export function radialField(source,w,h,spread,prepared){
  }
  return out;
 }
+// One emitter field: actual source RGB radiance, including its original
+// brightness. Multiplying intensity never changes relative emitter strengths.
 export function packEmitters(raw,mask){
- const source=new Float32Array(mask.length*3),extra=new Float32Array(source.length);
- for(let i=0;i<mask.length;i++){
-  const j=4*i,k=3*i,a=mask[i],r=toLinear(raw[j]/255),g=toLinear(raw[j+1]/255),b=toLinear(raw[j+2]/255),p=Math.max(r,g,b);
-  source[k]=a*r;source[k+1]=a*g;source[k+2]=a*b;
-  if(p>0){extra[k]=a*r/p;extra[k+1]=a*g/p;extra[k+2]=a*b/p;}
- }
- return {source,extra};
+ const source=new Float32Array(mask.length*3);
+ for(let i=0;i<mask.length;i++)for(let c=0;c<3;c++)source[3*i+c]=mask[i]*toLinear(raw[4*i+c]/255);
+ return source;
 }
-export function compose(raw,mask,field,{intensity,spread,background,saturation},out,extraField){
- const sat=saturation/100;
+// Extended Reinhard with the reference white at the exposed source-white
+// radiance. At intensity zero it is the identity for SDR. A common RGB
+// multiplier preserves chromaticity and avoids channel-specific clipping.
+export function displayScale(peak,gain){
+ if(peak<=0)return 1;
+ return Math.min((1+peak/(gain*gain))/(1+peak),1/peak);
+}
+export function compose(raw,mask,field,{intensity,spread,background,saturation},out){
+ const gain=1+intensity,sat=saturation/100;
  for(let i=0;i<mask.length;i++){
   const j=4*i,k=3*i,a=mask[i],outside=1-a;
-  let r=toLinear(raw[j]/255),g=toLinear(raw[j+1]/255),b=toLinear(raw[j+2]/255);
-  let peak=Math.max(r,g,b),gain=peak>0?1+intensity/peak:1;r*=gain;g*=gain;b*=gain;
-  peak=Math.max(r,g,b);let limit=Math.max(1,peak);r=(peak+(r-peak)*sat)/limit;g=(peak+(g-peak)*sat)/limit;b=(peak+(b-peak)*sat)/limit;
+  let r=gain*toLinear(raw[j]/255),g=gain*toLinear(raw[j+1]/255),b=gain*toLinear(raw[j+2]/255);
+  let peak=Math.max(r,g,b),scale=displayScale(peak,gain);
+  r=(peak+(r-peak)*sat)*scale;g=(peak+(g-peak)*sat)*scale;b=(peak+(b-peak)*sat)*scale;
   let hr=0,hg=0,hb=0;
-  if(spread>0&&field&&outside>0){hr=field[k]+intensity*extraField[k];hg=field[k+1]+intensity*extraField[k+1];hb=field[k+2]+intensity*extraField[k+2];}
-  // Standard Reinhard response on the RGB peak, with a common multiplier
-  // so HDR display compression itself cannot introduce a white component.
-  peak=Math.max(hr,hg,hb);limit=1+peak;
-  hr=(peak+(hr-peak)*sat)/limit;hg=(peak+(hg-peak)*sat)/limit;hb=(peak+(hb-peak)*sat)/limit;
+  if(spread>0&&field&&outside>0){hr=gain*field[k];hg=gain*field[k+1];hb=gain*field[k+2];}
+  peak=Math.max(hr,hg,hb);scale=displayScale(peak,gain);
+  hr=(peak+(hr-peak)*sat)*scale;hg=(peak+(hg-peak)*sat)*scale;hb=(peak+(hb-peak)*sat)*scale;
   r=(toLinear(raw[j]/255*background)+hr)*outside+r*a;
   g=(toLinear(raw[j+1]/255*background)+hg)*outside+g*a;
   b=(toLinear(raw[j+2]/255*background)+hb)*outside+b*a;
-  limit=Math.max(1,r,g,b);
-  out[j]=255*toDisplay(r/limit);out[j+1]=255*toDisplay(g/limit);out[j+2]=255*toDisplay(b/limit);
-  out[j+3]=255;
+  const limit=Math.max(1,r,g,b);
+  out[j]=255*toDisplay(r/limit);out[j+1]=255*toDisplay(g/limit);out[j+2]=255*toDisplay(b/limit);out[j+3]=255;
  }
  return out;
 }
@@ -100,7 +101,7 @@ function start(){
  const canvas=()=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
  const el=id=>document.getElementById(id),num=id=>Number(el(id).value),rangeIds=['intensity','spread','background','saturation','fontSize'];
- let mask,raw,source,prepared,extraPrepared,field,extraField,image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
+ let mask,raw,source,prepared,field,image,revision=0,maskKey='',colorKey='',fieldKey='',sourceKey='',geometryBuilds=0,sourceBuilds=0,fieldBuilds=0,renderCount=0,scheduled=false;
  function paintMask(){
   const key=el('density').value+':'+num('fontSize');if(key===maskKey)return;
   maskKey=key;geometryBuilds++;mc.fillStyle='black';mc.fillRect(0,0,w,h);mc.fillStyle='white';mc.textBaseline='top';
@@ -130,10 +131,10 @@ function start(){
  function render(){
   const begin=performance.now();for(const id of rangeIds)el(id).nextElementSibling.value=el(id).value;
   paintMask();paintColor();const key=maskKey+':'+colorKey;
-  if(key!==sourceKey){source=packEmitters(raw,mask);prepared=extraPrepared=null;sourceKey=key;sourceBuilds++;fieldKey='';}
+  if(key!==sourceKey){source=packEmitters(raw,mask);prepared=null;sourceKey=key;sourceBuilds++;fieldKey='';}
   const settings=Object.fromEntries(rangeIds.slice(0,4).map(id=>[id,num(id)]));
-  if(settings.spread>0&&fieldKey!==key+':'+settings.spread){prepared??=preparePropagation(source.source,w,h);extraPrepared??=preparePropagation(source.extra,w,h);field=radialField(source.source,w,h,settings.spread,prepared);extraField=radialField(source.extra,w,h,settings.spread,extraPrepared);fieldKey=key+':'+settings.spread;fieldBuilds++;}
-  compose(raw,mask,field,settings,out.data,extraField);ctx.putImageData(out,0,0);renderCount++;
+  if(settings.spread>0&&fieldKey!==key+':'+settings.spread){prepared??=preparePropagation(source,w,h);field=radialField(source,w,h,settings.spread,prepared);fieldKey=key+':'+settings.spread;fieldBuilds++;}
+  compose(raw,mask,field,settings,out.data);ctx.putImageData(out,0,0);renderCount++;
   el('status').textContent=`${(performance.now()-begin).toFixed(1)} ms · Geometry ${geometryBuilds} · Source ${sourceBuilds} · Propagation ${fieldBuilds}`;
  }
  function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){el('status').textContent=String(e);throw e;}});}
