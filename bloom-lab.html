@@ -5,7 +5,7 @@
 </style></head><body>
 <h1>Bloom comparison</h1>
 <div class="controls">
-<label>Compare <select id="comparison"><option value="distance">Distance-only glow</option><option value="source">Source-bound propagation</option><option value="color">Color inheritance</option><option value="original">Original bloom comparison</option></select></label>
+<label>Compare <select id="comparison"><option value="transition">Source color transitions</option><option value="distance">Distance-only glow</option><option value="source">Source-bound propagation</option><option value="color">Color inheritance</option><option value="original">Original bloom comparison</option></select></label>
 <label>Source <select id="source"><option value="uniform">Uniform cyan</option><option value="warm">Uniform red</option><option value="pattern">Multicolor pattern</option><option value="white">White + saturated colors</option><option value="opposed">Opposing hues</option><option value="offsource">Red ink / green outside</option><option value="image">Uploaded image</option></select></label>
 <label>Image <input id="image" type="file" accept="image/*"></label>
 <label>Intensity <input id="intensity" type="range" min="0" max="2" step=".05" value="1"><output id="intensityValue"></output></label>

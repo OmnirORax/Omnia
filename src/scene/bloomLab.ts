@@ -137,6 +137,45 @@ function init(){
   uniform sampler2D mask,fill,ink,splitMask,white,nearestMap,joint,chromaBlur;
   uniform float gate,strength,reach;uniform int mode;uniform bool additive;
   out vec4 outColor;
+  // Sample the color of a real covered pixel, never an interpolation of
+  // source coordinates (which could point outside the emitting geometry).
+  vec3 sourceDisplayColor(vec2 uv){
+   vec4 site=texture(nearestMap,uv);
+   vec3 radiance=texture(ink,site.rg).rgb*${V4_RADIANCE_SCALE}.0;
+   return displayColour(v4Output(radiance,false));
+  }
+  void addColor(vec3 c,inout vec3 rgb,inout vec3 votes){
+   rgb+=c;
+   float peak=uiPeak(c),chroma=peak-min(c.r,min(c.g,c.b));
+   votes+=peak>0.0?c*(chroma/peak):vec3(0.0);
+
+  }
+  vec3 softenSource(vec3 center,float distancePx){
+   // Test two symmetric local stencils. Their radii follow distance to
+   // ink; at the boundary the sampling footprint collapses to zero.
+   // No blur texture or convolution pass, no change to halo intensity.
+   vec2 stepUV=vec2(distancePx)/vec2(textureSize(nearestMap,0));
+   if(mode==9)stepUV*=.5;
+   vec3 rgb=vec3(0.0),votes=vec3(0.0);
+   addColor(center,rgb,votes);
+   addColor(sourceDisplayColor(vUv+vec2(stepUV.x,0.0)),rgb,votes);
+   addColor(sourceDisplayColor(vUv-vec2(stepUV.x,0.0)),rgb,votes);
+   addColor(sourceDisplayColor(vUv+vec2(0.0,stepUV.y)),rgb,votes);
+   addColor(sourceDisplayColor(vUv-vec2(0.0,stepUV.y)),rgb,votes);
+
+   if(mode>=11){
+    vec2 diag=stepUV*sqrt(.5);
+    addColor(sourceDisplayColor(vUv+diag),rgb,votes);
+    addColor(sourceDisplayColor(vUv-diag),rgb,votes);
+    addColor(sourceDisplayColor(vUv+vec2(diag.x,-diag.y)),rgb,votes);
+    addColor(sourceDisplayColor(vUv+vec2(-diag.x,diag.y)),rgb,votes);
+
+   }
+   // Equal scalar peak across every mode, independent of how many hues
+   // participate. For E, neutral samples contribute no chromatic vote.
+   vec3 direction=mode==12&&uiPeak(votes)>0.0?votes:rgb;
+   return uiSetPeak(direction,uiPeak(center));
+  }
   void main(){
    float m=texture(mask,vUv).r;
    vec3 r=texture(ink,vUv).rgb*${V4_RADIANCE_SCALE}.0;
@@ -148,12 +187,14 @@ function init(){
     // B/C: same internal radiance and gain as the reference. D/E: attenuate
     // displayable source brightness directly, keeping the halo below its source.
     vec3 nearestInk=texture(ink,nearSource.rg).rgb*${V4_RADIANCE_SCALE}.0;
-    float falloff=(mode==6||mode==8)?window*window:window;
+    float falloff=(mode==6||mode>=8)?window*window:window;
     float gain=gate*strength;
     vec3 light;
     vec3 haloDisplay;
     if(mode>=7){
-     haloDisplay=displayColour(v4Output(nearestInk,false))*min(1.0,gain)*falloff;
+     vec3 sourceColor=displayColour(v4Output(nearestInk,false));
+     if(mode>=9&&nearSource.b>0.0&&window>0.0&&m<1.0)sourceColor=softenSource(sourceColor,nearSource.b);
+     haloDisplay=sourceColor*min(1.0,gain)*falloff;
      light=linearColour(haloDisplay);
     }else{
      light=nearestInk*(gain*falloff);
@@ -180,6 +221,7 @@ function init(){
    white:{value:white.texture},nearestMap:{value:nearest},joint:{value:joint.texture},chromaBlur:{value:chromaBlur.texture},
    gate:{value:1},strength:{value:.5},reach:{value:24},mode:{value:0},additive:{value:false}
   });
+ const transitionLabels=['A · Previous E / exact nearest RGB','B · 4 directions / half distance','C · 4 directions / full distance','D · 8 directions / full distance','E · 8 directions / chroma voting'];
  const distanceLabels=['A · Previous C / accumulated Unreal halo','B · Distance only / smooth linear-light','C · Distance only / squared linear-light','D · Distance only / smooth display-space','E · Distance only / squared display-space'];
  const sourceLabels=['A · Broad destination RGB (previous E)','B · Bounded destination RGB','C · Bounded nearest source RGB','D · Bounded actual source RGB averaging','E · Bounded source chroma voting'];
  const labels=['1 · V4 / mipmap coverage','2 · V4 / Gaussian coverage','3 · Unreal / actual colored geometry','4 · Unreal / separated color and geometry','5 · Stock UnrealBloomPass + ACES output'];
@@ -258,14 +300,23 @@ function init(){
   for(const id of ['intensity','spread','radius','reach','strength','fontSize'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
   paintMask(size,selection('density'));paintColor();
   fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
-  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance';
-  const names=compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
+  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition';
+  const names=compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>caption.textContent=names[i]);
-  byId('explanation').textContent=compareDistance?
+  byId('explanation').textContent=compareTransition?
+   'All panels use previous E’s squared display-space distance falloff and nearest-source peak brightness. B–E gather real ink colors from nearby nearest-source coordinates, with radius proportional to distance from ink. E excludes neutrals from chromatic voting; competing hues may still mix. No blur passes, same reach and strength. Only halo color changes; the core is identical.':
+   compareDistance?
    'A is previous C (Unreal coverage × smooth distance taper × nearest-source radiance). B–E remove the coverage convolution. B/C retain internal radiance; D/E attenuate the displayable source with gain limited to 1. C/E square the same smooth falloff. All share geometry, source lookup, reach, and core. Radius affects A only. Switch density to compare the same first paragraph line in isolation.':compareSource?
    'A is the old unrestricted destination-color reveal. B–E use the identical Unreal halo and smooth distance taper to zero at Halo reach. C samples the nearest ink pixel; D averages only ink pixels; E excludes neutral hue votes while retaining D’s peak intensity. Sharp core and output are unchanged. Red ink / green outside reveals any unrelated color leakage. V4 spread does not affect this comparison.':compareColor?
    'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
+  if(compareTransition){
+   const u=sourceDisplay.uniforms;u.gate.value=Math.min(1,intensity);u.strength.value=strength;
+   u.reach.value=range('reach');u.additive.value=selection('composite')==='add';
+   for(const [i,mode] of [8,9,10,11,12].entries()){u.mode.value=mode;draw(sourceDisplay,null);snapshot(i);}
+   status.textContent='Rendered on demand; no bloom or Gaussian passes in this comparison. B/C add four source-map/color pairs; D/E add eight.';
+   return;
+  }
   makeInput(1,maskInput);makeInput(3,source);
   bloom.radius=radius;bloom.threshold=-1;bloom.strength=1;
   filter(source,white);filter(maskInput,splitMask);
