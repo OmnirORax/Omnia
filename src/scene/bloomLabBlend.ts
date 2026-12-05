@@ -63,3 +63,48 @@ export const chromaticBrightnessGLSL=`
   return pow(p,1.0-response)*pow(encoded,response);
  }
 `;
+
+/** Circular hue charts, with two different cuts. Unlike RGB subtraction,
+ * hue interpolation does not consume scalar chromatic emission. The chart
+ * cut is an explicit artistic convention for otherwise ambiguous blends.
+ */
+export function hueChartMoments(rgb:readonly number[],cut:number){
+ const p=Math.max(...rgb),lo=Math.min(...rgb),c=p-lo;
+ if(c<=0)return [0,0,0];
+ let h=(p===rgb[0]?(rgb[1]-rgb[2])/c:p===rgb[1]?2+(rgb[2]-rgb[0])/c:4+(rgb[0]-rgb[1])/c)/6;
+ h=((h-cut)%1+1)%1;
+ return [c,c*h,c*h*h];
+}
+export function hueChartColor(moment:readonly number[],cut:number){
+ if(moment[0]<=0)return [0,0,0];
+ const h=((moment[1]/moment[0]+cut)%1+1)%1;
+ return [0,4,2].map(n=>Math.max(0,Math.min(1,Math.abs((h*6+n)%6-3)-1)));
+}
+export const hueChartGLSL=`
+ vec3 hueChartMoments(vec3 rgb,float cut){
+  float p=uiPeak(rgb),c=p-min(rgb.r,min(rgb.g,rgb.b));
+  if(c<=0.0)return vec3(0.0);
+  float h=(p==rgb.r?(rgb.g-rgb.b)/c:p==rgb.g?2.0+(rgb.b-rgb.r)/c:4.0+(rgb.r-rgb.g)/c)/6.0;
+  h=fract(h-cut);
+  return c*vec3(1.0,h,h*h);
+ }
+ vec3 hueChartColor(vec3 moment,float cut){
+  float h=moment.r>0.0?fract(moment.g/moment.r+cut):0.0;
+  return clamp(abs(mod(h*6.0+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0);
+ }
+ float hueChartVariance(vec3 moment){
+  if(moment.r<=0.0)return 0.0;
+  float mean=moment.g/moment.r;
+  return max(0.0,moment.b/moment.r-mean*mean);
+ }
+ vec3 hueBlend(vec3 stats,vec3 chartA,vec3 chartB,int mode){
+  float c=max(0.0,stats.g),n=max(0.0,stats.r-c);
+  // Same neutral suppression convention as the previous experiment,
+  // but no subtraction of chromatic energy when hues conflict.
+  float neutral=max(0.0,n-c);
+  if(c<=0.0)return vec3(neutral);
+  vec3 direction=mode==7?hueChartColor(chartA,0.0):mode==8?hueChartColor(chartB,0.5):
+   hueChartVariance(chartA)<=hueChartVariance(chartB)?hueChartColor(chartA,0.0):hueChartColor(chartB,0.5);
+  return direction*c+vec3(neutral);
+ }
+`;

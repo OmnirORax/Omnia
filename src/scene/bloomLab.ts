@@ -1,4 +1,4 @@
-import {blendRestoreGLSL,chromaticBlendGLSL,chromaticBrightnessGLSL} from './bloomLabBlend.ts';
+import {blendRestoreGLSL,chromaticBlendGLSL,chromaticBrightnessGLSL,hueChartGLSL} from './bloomLabBlend.ts';
 import {tailFalloffGLSL} from './bloomLabFalloff.ts';
 import {nearestCoveredPixels} from './bloomLabDistance.ts';
 import * as THREE from 'three';
@@ -72,7 +72,8 @@ function init(){
    backdropField=vec4(0.0);
    emissionField=vec4(radiance/${V4_RADIANCE_SCALE}.0,1.0);
   }`,{image:{value:color},intensity:{value:1}});
- const sourceMaterial=shader(math+`
+ const hueA=target(true),hueB=target(true);
+ const sourceMaterial=shader(math+hueChartGLSL+`
   uniform sampler2D ink,mask;uniform int kind;out vec4 outColor;
   void main(){
    vec3 r=texture(ink,vUv).rgb*${V4_RADIANCE_SCALE}.0;
@@ -83,7 +84,7 @@ function init(){
    // Weighted RGB direction is filtered separately from scalar power.
    vec3 vote=peak>0.0?r*(chroma/peak):vec3(0.0);
    vec3 moments=vec3(peak,chroma,peak>0.0?chroma*chroma/peak:0.0)*m;
-   vec3 value=kind==0?r:kind==1?vec3(m):kind==2?r*m:kind==3?vec3(1.0):kind==4?vec3(peak):kind==5?vote:kind==6?vote*m:moments;
+   vec3 value=kind==0?r:kind==1?vec3(m):kind==2?r*m:kind==3?vec3(1.0):kind==4?vec3(peak):kind==5?vote:kind==6?vote*m:kind==7?moments:hueChartMoments(r,kind==8?0.0:0.5)*m;
    outColor=vec4(value,1.0);
   }`,{ink:{value:field.textures[2]},mask:{value:mask},kind:{value:0}});
  const copy=shader('uniform sampler2D inputTex;out vec4 outColor;void main(){outColor=vec4(texture(inputTex,vUv).rgb,1.0);}',{inputTex:{value:source.texture}});
@@ -311,8 +312,8 @@ function init(){
    offset:{value:new THREE.Vector2()},background:{value:.15},gate:{value:1},strength:{value:.5},
    reach:{value:40},halfDistance:{value:1.5},composition:{value:0}
   });
- const blendDisplay=shader(math+blendRestoreGLSL+chromaticBlendGLSL+chromaticBrightnessGLSL+`
-  uniform sampler2D mask,fill,wallpaper,joint,moments,white;
+ const blendDisplay=shader(math+blendRestoreGLSL+chromaticBlendGLSL+chromaticBrightnessGLSL+hueChartGLSL+`
+  uniform sampler2D mask,fill,wallpaper,joint,moments,white,hueA,hueB;
   uniform float gate,strength,background;uniform int mode;
   out vec4 outColor;
   void main(){
@@ -325,7 +326,8 @@ function init(){
    vec3 mixed=texture(joint,vUv).rgb;
    vec3 stats=texture(moments,vUv).rgb;
    if(mode==1||mode==2)mixed=restoreBlend(mixed,stats,mode==2);
-   if(mode>=3)mixed=chromaticBlend(mixed,stats);
+   if(mode>=7)mixed=hueBlend(stats,texture(hueA,vUv).rgb,texture(hueB,vUv).rgb,mode);
+   else if(mode>=3)mixed=chromaticBlend(mixed,stats);
    float k=max(texture(white,vec2(.5)).r,1e-6);
    vec3 light=mixed*(gate*strength/k);
    vec3 illuminated;
@@ -333,15 +335,16 @@ function init(){
     // Every response uses the exact same display RGB direction. Only
     // scalar brightness changes, so increased light cannot bleach a hue.
     float p=uiPeak(light);
-    float response=mode==4?0.0:mode==5?0.5:1.0;
+    float response=mode==4||mode>=7?0.0:mode==5?0.5:1.0;
     vec3 halo=p>0.0?uiSetPeak(displayColour(light/p),chromaticBrightness(p,response)):vec3(0.0);
     illuminated=v4AddLight(displayColour(base),halo,false);
    }else illuminated=displayColour(v4AddLight(base,light,false));
    outColor=vec4(mix(illuminated,core,m),1.0);
   }`,{
    mask:{value:mask},fill:{value:field.textures[0]},wallpaper:{value:color},joint:{value:joint.texture},
-   moments:{value:peakBlur.texture},white:{value:white.texture},gate:{value:1},strength:{value:.5},background:{value:0},mode:{value:0}
+   moments:{value:peakBlur.texture},white:{value:white.texture},hueA:{value:hueA.texture},hueB:{value:hueB.texture},gate:{value:1},strength:{value:.5},background:{value:0},mode:{value:0}
   });
+ const hueLabels=['A · Previous residual chroma (reference)','B · Hue blend / red seam','C · Hue blend / cyan seam','D · Hue blend / least spread chart'];
  const brightnessLabels=['A · Previous C / direct display attenuation','B · Intermediate brightness response','C · Full display brightness response / fixed chromaticity'];
  const chromaticLabels=['A · Ordinary RGB bloom (reference)','B · Residual chroma / linear-light','C · Residual chroma / display-space attenuation'];
  const blendLabels=['A · Ordinary source RGB bloom','B · Source saturation restored','C · Saturation restored / smooth hue cancellation'];
@@ -434,13 +437,14 @@ function init(){
    fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
    fieldKey=nextFieldKey;fieldBakes++;
   }
-  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition',compareTail=comparison==='tail',compareCandidate=comparison==='candidate',compareBlend=comparison==='blend',compareChromatic=comparison==='chromatic',compareBrightness=comparison==='brightness';
-  const names=compareBrightness?brightnessLabels:compareChromatic?chromaticLabels:compareBlend?blendLabels:compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
+  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition',compareTail=comparison==='tail',compareCandidate=comparison==='candidate',compareBlend=comparison==='blend',compareChromatic=comparison==='chromatic',compareBrightness=comparison==='brightness',compareHue=comparison==='hue';
+  const names=compareHue?hueLabels:compareBrightness?brightnessLabels:compareChromatic?chromaticLabels:compareBlend?blendLabels:compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>{
    caption.textContent=names[i]??'';
    caption.parentElement!.hidden=i>=names.length;
   });
-  byId('explanation').textContent=compareBrightness?
+  byId('explanation').textContent=compareHue?
+   'A: previous residual-chroma rule. B–D: chromatic source energy survives hue overlap; average hues by source chroma in a hue-wheel chart. B/C use different chart cuts; D selects the chart with lower weighted hue variance. True neutral excess is retained, no hue cancellation into white or black. Same direct display-space response and proportional limiter throughout. Opposing hue interpolation needs a convention; chart seams can produce unexpected hues or abrupt switches.':compareBrightness?
    'All three use previous C’s residual-chroma blend, actual source convolution, and exactly the same displayed RGB direction. A is the original response; B is the geometric midpoint between direct and sRGB-encoded peak brightness; C uses the full sRGB peak response, without changing hue ratios. Halo strength extends to 8 for stress testing. Intensity above 1 continues to drive the source radiance. Sharp core unchanged.':compareChromatic?
    'Actual source RGB is filtered continuously with the same Unreal kernel in all panels. B removes shared neutral RGB from the mix, retaining actual residual chroma without amplifying nearly cancelled hues. True neutral emission remains where it exceeds chromatic contribution. C additionally attenuates the halo in display space so low linear-light values do not produce bright fog. All use proportional output limiting and the same sharp core. Exact complementary cancellation darkens instead of whitening.':compareBlend?
    'Actual colored ink is the only bloom source. All three panels use the same normalized Unreal filter, sharp core, intensity and proportional light limiting. A: ordinary linear RGB blend. B: recover chroma-weighted source saturation using the mixed hue; white does not dilute hue saturation. C: same but restores less when opposing hues cancel. Exact neutral mixtures remain neutral. No nearest-source projection or wallpaper-color sampling in the halo. Color is restored before proportional output limiting.':compareCandidate?
@@ -453,15 +457,19 @@ function init(){
    'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
   sourceDisplay.uniforms.transitionProfile.value=compareTransition;
-  if(compareBlend||compareChromatic||compareBrightness){
+  if(compareBlend||compareChromatic||compareBrightness||compareHue){
    makeInput(2,jointInput);makeInput(7,peakInput);makeInput(3,source);
    bloom.radius=radius;bloom.threshold=-1;bloom.strength=1;
    filter(source,white);filter(jointInput,joint);filter(peakInput,peakBlur);
    const u=blendDisplay.uniforms;u.gate.value=Math.min(1,intensity);u.strength.value=strength;
    u.background.value=range('background');
-   const modes=compareBrightness?[4,5,6]:compareChromatic?[0,3,4]:[0,1,2];
+   if(compareHue){
+    makeInput(8,chromaInput);filter(chromaInput,hueA);
+    makeInput(9,chromaInput);filter(chromaInput,hueB);
+   }
+   const modes=compareHue?[4,7,8,9]:compareBrightness?[4,5,6]:compareChromatic?[0,3,4]:[0,1,2];
    for(const [i,mode] of modes.entries()){u.mode.value=mode;draw(blendDisplay,null);snapshot(i);}
-   status.textContent=compareBrightness?'Same two filtered source fields; only scalar display response changes. No additional convolution.':compareChromatic?'No post-blend hue normalization. B/C reuse the existing filtered source moments; no additional convolution compared with the previous blend comparison.':'Source-space convolution; B/C reuse one additional filtered RGB moment field. No nearest-source sampling. Static comparison only.';
+   status.textContent=compareHue?'Hue and chromatic energy propagate separately. Two additional hue-chart fields for this comparison only. No nearest-source selection.':compareBrightness?'Same two filtered source fields; only scalar display response changes. No additional convolution.':compareChromatic?'No post-blend hue normalization. B/C reuse the existing filtered source moments; no additional convolution compared with the previous blend comparison.':'Source-space convolution; B/C reuse one additional filtered RGB moment field. No nearest-source sampling. Static comparison only.';
    return;
   }
   if(compareCandidate){
@@ -554,7 +562,7 @@ function init(){
  };
  let controlGroup:'brightness'|'transition'|'historical'|undefined;
  function configureControls(){
-  const comparison=selection('comparison'),group=comparison==='brightness'?'brightness':comparison==='transition'||comparison==='tail'||comparison==='candidate'||comparison==='blend'||comparison==='chromatic'?'transition':'historical';
+  const comparison=selection('comparison'),group=comparison==='brightness'||comparison==='hue'?'brightness':comparison==='transition'||comparison==='tail'||comparison==='candidate'||comparison==='blend'||comparison==='chromatic'?'transition':'historical';
   if(group!==controlGroup){
    if(controlGroup)for(const id of tunedIds)ranges[controlGroup][id].value=range(id);
    for(const id of tunedIds){
@@ -569,8 +577,8 @@ function init(){
   byId('radiusLabel').textContent=comparison==='tail'?'Color averaging radius (D/E)':'Unreal radius';
   visible('reach',comparison==='candidate'||comparison==='tail'||comparison==='transition'||comparison==='distance'||comparison==='source');
   visible('halfDistance',comparison==='tail'||comparison==='candidate');
-  visible('background',comparison==='candidate'||comparison==='blend'||comparison==='chromatic'||comparison==='brightness');
-  visible('composite',comparison!=='transition'&&comparison!=='tail'&&comparison!=='candidate'&&comparison!=='blend'&&comparison!=='chromatic'&&comparison!=='brightness');
+  visible('background',comparison==='candidate'||comparison==='blend'||comparison==='chromatic'||comparison==='brightness'||comparison==='hue');
+  visible('composite',comparison!=='transition'&&comparison!=='tail'&&comparison!=='candidate'&&comparison!=='blend'&&comparison!=='chromatic'&&comparison!=='brightness'&&comparison!=='hue');
   byId('strengthLabel').textContent=group!=='historical'?'Halo strength':'Bloom strength';
  }
  byId('comparison').addEventListener('input',()=>{configureControls();schedule();});
