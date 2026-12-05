@@ -1,3 +1,4 @@
+import {nearestCoveredPixels} from './bloomLabDistance.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -37,6 +38,9 @@ function init(){
  const source=target(true),maskInput=target(true),colorInput=target(true),jointInput=target(true);
  const joint=target(true),splitMask=target(true),splitColor=target(true),white=target(true),native=target(true),scratch=target(true);
  const peakInput=target(true),peakBlur=target(true),chromaInput=target(true),chromaBlur=target(true);
+ const nearest=new THREE.DataTexture(new Float32Array(W*H*4),W,H,THREE.RGBAFormat,THREE.FloatType);
+ nearest.minFilter=nearest.magFilter=THREE.NearestFilter;nearest.generateMipmaps=false;
+ let maskPixels:Uint8ClampedArray|undefined,maskSize=-1;
  const mip=createMipmapTextGlow(renderer),gaussian=createGaussianTextGlow(renderer);
  const bloom=new UnrealBloomPass(new THREE.Vector2(W,H),1,.2,-1);
  const output=new OutputPass();output.renderToScreen=true;
@@ -74,7 +78,7 @@ function init(){
    // non-neutral color retains its own RGB ratios, including saturation.
    // Weighted RGB direction is filtered separately from scalar power.
    vec3 vote=peak>0.0?r*(chroma/peak):vec3(0.0);
-   vec3 value=kind==0?r:kind==1?vec3(m):kind==2?r*m:kind==3?vec3(1.0):kind==4?vec3(peak):vote;
+   vec3 value=kind==0?r:kind==1?vec3(m):kind==2?r*m:kind==3?vec3(1.0):kind==4?vec3(peak):kind==5?vote:vote*m;
    outColor=vec4(value,1.0);
   }`,{ink:{value:field.textures[2]},mask:{value:mask},kind:{value:0}});
  const copy=shader('uniform sampler2D inputTex;out vec4 outColor;void main(){outColor=vec4(texture(inputTex,vUv).rgb,1.0);}',{inputTex:{value:source.texture}});
@@ -128,6 +132,34 @@ function init(){
    peakBlur:{value:peakBlur.texture},chromaBlur:{value:chromaBlur.texture},
    gate:{value:1},strength:{value:.5},mode:{value:0},additive:{value:false}
   });
+ const sourceDisplay=shader(math+`
+  uniform sampler2D mask,fill,ink,splitMask,white,nearestMap,joint,chromaBlur;
+  uniform float gate,strength,reach;uniform int mode;uniform bool additive;
+  out vec4 outColor;
+  void main(){
+   float m=texture(mask,vUv).r;
+   vec3 r=texture(ink,vUv).rgb*${V4_RADIANCE_SCALE}.0;
+   float k=max(texture(white,vec2(.5)).r,1e-6);
+   float mass=max(texture(splitMask,vUv).r,0.0);
+   vec4 nearSource=texture(nearestMap,vUv);
+   // Exact distance to geometry, not a threshold on the blurred mask.
+   // Preserve the Unreal profile but taper to zero at the selected reach.
+   float window=reach>0.0?(1.0-smoothstep(0.0,reach,nearSource.b))*nearSource.a:0.0;
+   float halo=mass*(gate*strength/k)*(mode==0?1.0:window);
+   vec3 averaged=mass>0.0?texture(joint,vUv).rgb/mass:vec3(0.0);
+   vec3 hueVote=texture(chromaBlur,vUv).rgb;
+   vec3 inkColor=mode<=1?r:mode==2?texture(ink,nearSource.rg).rgb*${V4_RADIANCE_SCALE}.0:
+    mode==3?averaged:uiSetPeak(hueVote,uiPeak(averaged));
+   vec3 light=inkColor*halo;
+   vec3 rgb=additive?displayColour(v4Output(r*m+light,false)):
+    mix(displayColour(v4Output(light,false)),texture(fill,vUv).rgb,m);
+   outColor=vec4(rgb,1.0);
+  }`,{
+   mask:{value:mask},fill:{value:field.textures[0]},ink:{value:field.textures[2]},splitMask:{value:splitMask.texture},
+   white:{value:white.texture},nearestMap:{value:nearest},joint:{value:joint.texture},chromaBlur:{value:chromaBlur.texture},
+   gate:{value:1},strength:{value:.5},reach:{value:24},mode:{value:0},additive:{value:false}
+  });
+ const sourceLabels=['A · Broad destination RGB (previous E)','B · Bounded destination RGB','C · Bounded nearest source RGB','D · Bounded actual source RGB averaging','E · Bounded source chroma voting'];
  const labels=['1 · V4 / mipmap coverage','2 · V4 / Gaussian coverage','3 · Unreal / actual colored geometry','4 · Unreal / separated color and geometry','5 · Stock UnrealBloomPass + ACES output'];
  const colorLabels=['A · Unreal RGB averaging','B · Gaussian RGB averaging','C · Raw local color direction','D · Chroma-weighted averaging','E · Raw local RGB (no color blur)'];
  const captions:HTMLElement[]=[];
@@ -139,6 +171,8 @@ function init(){
  const range=(id:string)=>byId<HTMLInputElement>(id).valueAsNumber;
  const selection=(id:string)=>byId<HTMLSelectElement>(id).value;
  function paintMask(size:number){
+  if(size===maskSize)return;
+  maskSize=size;
   maskCtx.fillStyle='black';maskCtx.fillRect(0,0,W,H);maskCtx.fillStyle='white';maskCtx.textBaseline='top';
   maskCtx.font='bold 54px system-ui';maskCtx.fillText('Aa',26,15);
   maskCtx.font=`bold ${size}px system-ui`;
@@ -148,6 +182,8 @@ function init(){
   for(let y=86+line*3;y+size<H-20;y+=line)
    maskCtx.fillText('abcdefghijklmnopqrstuvwxyz 0123456789',26,y);
   mask.needsUpdate=true;
+  maskPixels=maskCtx.getImageData(0,0,W,H).data;
+  nearest.image.data.set(nearestCoveredPixels(maskPixels,W,H));nearest.needsUpdate=true;
  }
  function paintColor(){
   const kind=selection('source');
@@ -168,6 +204,13 @@ function init(){
     const width=y<H/3?8:y<2*H/3?24:72;
     for(let x=0;x<W;x+=width){colorCtx.fillStyle=palette[Math.floor(x/width)%palette.length];colorCtx.fillRect(x,y,width,1);}
    }
+  }else if(kind==='offsource'&&maskPixels){
+   const data=colorCtx.createImageData(W,H);
+   for(let i=0;i<data.data.length;i+=4){
+    const covered=maskPixels[i]>0;
+    data.data[i]=covered?255:0;data.data[i+1]=covered?0:255;data.data[i+2]=0;data.data[i+3]=255;
+   }
+   colorCtx.putImageData(data,0,0);
   }else if(kind==='image'&&image){
    const scale=Math.max(W/image.naturalWidth,H/image.naturalHeight);
    const w=image.naturalWidth*scale,h=image.naturalHeight*scale;
@@ -188,19 +231,30 @@ function init(){
  function snapshot(i:number){previews[i].drawImage(renderer.domElement,0,0);}
  function render(){
   const intensity=range('intensity'),spread=range('spread'),radius=range('radius'),strength=range('strength'),size=range('fontSize');
-  for(const id of ['intensity','spread','radius','strength','fontSize'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
+  for(const id of ['intensity','spread','radius','reach','strength','fontSize'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
   paintMask(size);paintColor();
   fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
-  const compareColor=selection('comparison')==='color';
-  const names=compareColor?colorLabels:labels;
+  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source';
+  const names=compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>caption.textContent=names[i]);
-  byId('explanation').textContent=compareColor?
+  byId('explanation').textContent=compareSource?
+   'A is the old unrestricted destination-color reveal. B–E use the identical Unreal halo and smooth distance taper to zero at Halo reach. C samples the nearest ink pixel; D averages only ink pixels; E excludes neutral hue votes while retaining D’s peak intensity. Sharp core and output are unchanged. Red ink / green outside reveals any unrelated color leakage. V4 spread does not affect this comparison.':compareColor?
    'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
-  gaussian.bakeColor(field,gaussColor,spread,W,H,false,undefined,true);
-  makeInput(0,colorInput);makeInput(1,maskInput);makeInput(3,source);
+  makeInput(1,maskInput);makeInput(3,source);
   bloom.radius=radius;bloom.threshold=-1;bloom.strength=1;
-  filter(source,white);filter(maskInput,splitMask);filter(colorInput,splitColor);
+  filter(source,white);filter(maskInput,splitMask);
+  if(compareSource){
+   makeInput(2,jointInput);makeInput(6,chromaInput);
+   filter(jointInput,joint);filter(chromaInput,chromaBlur);
+   const u=sourceDisplay.uniforms;u.gate.value=Math.min(1,intensity);u.strength.value=strength;
+   u.reach.value=range('reach');u.additive.value=selection('composite')==='add';
+   for(let i=0;i<5;i++){u.mode.value=i;draw(sourceDisplay,null);snapshot(i);}
+   status.textContent='Rendered on demand; nearest-source coordinates cached by geometry.';
+   return;
+  }
+  gaussian.bakeColor(field,gaussColor,spread,W,H,false,undefined,true);
+  makeInput(0,colorInput);filter(colorInput,splitColor);
   if(compareColor){
    makeInput(4,peakInput);makeInput(5,chromaInput);
    filter(peakInput,peakBlur);filter(chromaInput,chromaBlur);
@@ -231,7 +285,7 @@ function init(){
   if(scheduled)return;scheduled=true;
   requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){status.textContent=String(e);console.error(e);}});
  }
- for(const id of ['comparison','source','intensity','spread','radius','strength','composite','fontSize'])byId(id).addEventListener('input',schedule);
+ for(const id of ['comparison','source','intensity','spread','radius','reach','strength','composite','fontSize'])byId(id).addEventListener('input',schedule);
  byId<HTMLInputElement>('image').addEventListener('change',()=>{
   const file=byId<HTMLInputElement>('image').files?.[0];if(!file)return;
   const url=URL.createObjectURL(file),img=new Image();
@@ -240,7 +294,7 @@ function init(){
  });
  window.addEventListener('pagehide',()=>{
   for(const t of targets)t.dispose();for(const m of materials)m.dispose();
-  mask.dispose();color.dispose();mip.dispose();gaussian.dispose();bloom.dispose();output.dispose();quad.dispose();renderer.dispose();
+  mask.dispose();color.dispose();nearest.dispose();mip.dispose();gaussian.dispose();bloom.dispose();output.dispose();quad.dispose();renderer.dispose();
  },{once:true});
  schedule();
 }
