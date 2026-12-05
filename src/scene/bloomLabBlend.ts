@@ -127,3 +127,24 @@ export const smoothNeutralBlendGLSL=`
   return max(rgb-vec3(lo),vec3(0.0))+vec3(neutral);
  }
 `;
+
+/** No foreign color inside the protected source neighborhood.
+ * The outer transition has the same width as the protected radius.
+ */
+export function sourceBlendWeight(distance:number,radius:number){
+ if(radius<=0)return 1;
+ const t=Math.max(0,Math.min(1,(distance-radius)/radius));
+ return t*t*(3-2*t);
+}
+export const sourceCoherenceGLSL=`
+ float sourceBlendWeight(float distancePx,float radius){
+  return radius<=0.0?1.0:smoothstep(radius,2.0*radius,distancePx);
+ }
+ vec3 protectSourceColor(vec3 halo,vec3 sourceColor,float blend){
+  float peak=uiPeak(halo);
+  if(blend>=1.0||peak<=0.0)return halo;
+  float sourcePeak=uiPeak(sourceColor);
+  vec3 direction=sourcePeak>0.0?sourceColor/sourcePeak:vec3(1.0);
+  return uiSetPeak(mix(direction,halo/peak,blend),peak);
+ }
+`;
