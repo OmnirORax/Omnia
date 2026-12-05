@@ -13,6 +13,30 @@ export function radialKernel(spread:number){
  const mass=weights[0]+2*weights.slice(1).reduce((a,b)=>a+b,0);
  return weights.map(w=>w/mass);
 }
+/** Focused optical profile: narrow lobe remains tied to native pixels;
+ * the faint broad lobe extends with the requested spread. Same weights
+ * for each RGB contribution and scalar coverage. Artistic calibration
+ * chosen from max-intensity/max-spread raster comparisons.
+ */
+export function focusedKernel(spread:number,near:boolean){
+ if(spread<=0)return [1];
+ const sigma=near?Math.min(spread/3.33,1.3):spread/3.33;
+ const radius=Math.floor(near?Math.min(spread,5):spread);
+ const weights=Array.from({length:radius+1},(_,i)=>Math.exp(-.5*(i/sigma)**2));
+ const mass=weights[0]+2*weights.slice(1).reduce((a,b)=>a+b,0);
+ return weights.map(w=>w/mass);
+}
+export function focusedPower(coverage:number,intensity:number){
+ const e=Math.max(0,coverage)*Math.max(0,intensity);
+ return .65*e/(1+e);
+}
+export function focusedCore(rgb:readonly number[],intensity:number){
+ const i=Math.max(0,intensity),g=i/(1+i),p=Math.max(...rgb);
+ return equalPeak(rgb).map(v=>{
+  const lifted=v*(p+(1-p)*g);
+  return lifted+(1-lifted)*.45*g;
+ });
+}
 export function limitRadiance(rgb:readonly number[]){
  const p=Math.max(...rgb);
  return rgb.map(v=>v/(1+p));

@@ -418,6 +418,7 @@ function init(){
   }`,{mask:{value:mask},wallpaper:{value:color},nearestMap:{value:nearest},hueField:{value:hueB.texture},
    intensity:{value:2},spread:{value:40},halfDistance:{value:1.5},coherenceRadius:{value:2},background:{value:0},blendFar:{value:false}});
  const radial=createBloomLabRadial(renderer,color,mask,W,H);
+ const radialFocusedLabels=['Focused radial emission · tested max-range profile'];
  const radialCoherentLabels=['A · Previous equal-peak / dark core reference','B · Unified source + halo / fixed RGB ratios','C · Same RGB ratios / brighter scalar response'];
  const radialLabels=['A · Actual source RGB emission','B · Equal-peak source RGB emission'];
  const rework=createBloomLabRework(renderer,color,mask,nearest,W,H);
@@ -516,7 +517,7 @@ function init(){
  }
  function snapshot(i:number){previews[i].drawImage(renderer.domElement,0,0);}
  function render(){
-  const comparison=selection('comparison'),compareRadialCoherent=comparison==='radialCoherent',compareRadial=comparison==='radial'||compareRadialCoherent,compareUniform=comparison==='uniformGlow',compareResponse=comparison==='response',compareRework=comparison==='rework'||compareResponse;
+  const comparison=selection('comparison'),compareRadialFocused=comparison==='radialFocused',compareRadialCoherent=comparison==='radialCoherent',compareRadial=comparison==='radial'||compareRadialCoherent||compareRadialFocused,compareUniform=comparison==='uniformGlow',compareResponse=comparison==='response',compareRework=comparison==='rework'||compareResponse;
   const intensity=range('intensity'),spread=range('spread'),radius=range('radius'),strength=range('strength'),size=range('fontSize');
   for(const id of ['intensity','spread','radius','reach','halfDistance','strength','fontSize','background','localRadius','tailMix','coherenceRadius'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
   paintMask(size,selection('density'));paintColor();
@@ -527,12 +528,13 @@ function init(){
    fieldKey=nextFieldKey;fieldBakes++;
   }
   const compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition',compareTail=comparison==='tail',compareCandidate=comparison==='candidate',compareBlend=comparison==='blend',compareChromatic=comparison==='chromatic',compareBrightness=comparison==='brightness',compareHue=comparison==='hue',compareScales=comparison==='scales',compareCoherence=comparison==='coherence';
-  const names=compareRadialCoherent?radialCoherentLabels:compareRadial?radialLabels:compareResponse?responseLabels:compareRework?reworkLabels:compareUniform?uniformLabels:compareCoherence?coherenceLabels:compareScales?scaleLabels:compareHue?hueLabels:compareBrightness?brightnessLabels:compareChromatic?chromaticLabels:compareBlend?blendLabels:compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
+  const names=compareRadialFocused?radialFocusedLabels:compareRadialCoherent?radialCoherentLabels:compareRadial?radialLabels:compareResponse?responseLabels:compareRework?reworkLabels:compareUniform?uniformLabels:compareCoherence?coherenceLabels:compareScales?scaleLabels:compareHue?hueLabels:compareBrightness?brightnessLabels:compareChromatic?chromaticLabels:compareBlend?blendLabels:compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>{
    caption.textContent=names[i]??'';
    caption.parentElement!.hidden=i>=names.length;
   });
-  byId('explanation').textContent=compareRadialCoherent?
+  byId('explanation').textContent=compareRadialFocused?
+   'One radial emission profile with concentrated near light and a faint extended tail. Actual covered RGB contributions add; neutral sources emit power without casting a hue vote. Scalar display response preserves the halo tint. Intensity lifts the sharp core, including a neutral hot component only inside the ink. Max settings remain intensity 8 and spread 80 px. Four separable filter passes only on source/spread changes.':compareRadialCoherent?
    'A: previous equal-peak emission. B/C: same radial kernel with equal-peak display RGB emitters; source and halo share one scalar brightness response and exact ink coverage. Attenuation preserves mixed RGB ratios rather than transferring each channel separately. C encodes only the scalar peak for stronger visible light. Neutral mixtures of different colors remain possible, and a nonblack backdrop can dilute a halo. No color selection or extra geometry passes.':compareRadial?
    'Each ink pixel emits its own linear RGB through one normalized radial Gaussian. Overlapping light adds. Intensity multiplies the resulting radiance before proportional output limiting. The original sharp core is drawn over the light, including antialias coverage. A uses actual source brightness; B equalizes emission peak only (black emits neutral light). Same kernel, same core. Spread is the nominal cutoff in native pixels; zero disables glow. No hue rules, nearest-source map or legacy bloom. Real complementary light mixtures can become neutral.':compareResponse?
    'A limits intensity before falloff. B/C apply intensity to attenuated light before limiting its peak, preserving hue and giving the high range meaningful emission. A/B have exactly the same core. C tests neutral lift only within the original sharp ink above intensity 1, to diagnose the SDR color-brightness ceiling; the halo is identical to B. Same protected source-color blending and original coverage. No additional filtering.':compareRework?
@@ -554,7 +556,7 @@ function init(){
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
   if(compareRadial){
    const settings={intensity,spread:range('reach'),background:range('background')};
-   for(let i=0;i<names.length;i++){radial.render(colorKey+':'+maskRevision,settings,compareRadialCoherent||i===1,compareRadialCoherent?i:0);snapshot(i);}
+   for(let i=0;i<names.length;i++){radial.render(colorKey+':'+maskRevision,settings,compareRadialCoherent||i===1,compareRadialFocused?3:compareRadialCoherent?i:0);snapshot(i);}
    status.textContent='Radial field builds: '+radial.stats().bakes+' · Source and spread changes rebuild; intensity and background reuse the fields. Static lab.';
    return;
   }
@@ -701,7 +703,7 @@ function init(){
  };
  let controlGroup:'radial'|'rework'|'uniform'|'brightness'|'transition'|'historical'|undefined;
  function configureControls(){
-  const comparison=selection('comparison'),group=comparison==='radial'||comparison==='radialCoherent'?'radial':comparison==='rework'||comparison==='response'?'rework':comparison==='uniformGlow'?'uniform':comparison==='brightness'||comparison==='hue'||comparison==='scales'||comparison==='coherence'?'brightness':comparison==='transition'||comparison==='tail'||comparison==='candidate'||comparison==='blend'||comparison==='chromatic'?'transition':'historical';
+  const comparison=selection('comparison'),group=comparison==='radial'||comparison==='radialCoherent'||comparison==='radialFocused'?'radial':comparison==='rework'||comparison==='response'?'rework':comparison==='uniformGlow'?'uniform':comparison==='brightness'||comparison==='hue'||comparison==='scales'||comparison==='coherence'?'brightness':comparison==='transition'||comparison==='tail'||comparison==='candidate'||comparison==='blend'||comparison==='chromatic'?'transition':'historical';
   if(group!==controlGroup){
    if(controlGroup)for(const id of tunedIds)ranges[controlGroup][id].value=range(id);
    for(const id of tunedIds){
@@ -710,7 +712,7 @@ function init(){
    }
    controlGroup=group;
   }
-  const radialMode=comparison==='radial'||comparison==='radialCoherent';
+  const radialMode=comparison==='radial'||comparison==='radialCoherent'||comparison==='radialFocused';
   const modern=comparison==='rework'||comparison==='response'||radialMode;
   const visible=(id:string,on:boolean)=>{const label=byId(id).closest('label');if(label)label.hidden=!on;};
   visible('coherenceRadius',comparison==='coherence'||comparison==='uniformGlow'||(modern&&!radialMode));
