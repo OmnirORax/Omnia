@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Omnium · Emission lab</title>
 <style>*{box-sizing:border-box}body{margin:0;padding:16px;background:#111318;color:#e5e8ee;font:14px system-ui}h1{font-size:19px;margin:0 0 12px}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}label{display:flex;align-items:center;gap:7px}input[type=range]{width:115px}select,button,input{accent-color:#74a9ff}select{background:#242934;color:inherit;border:1px solid #51596b;border-radius:4px;padding:4px}output{min-width:32px;font-variant-numeric:tabular-nums}canvas{display:block;width:auto;max-width:100%;height:auto;background:black;border:1px solid #303541}#status{margin:8px 0;color:#a6afbf}</style></head><body>
-<h1>Emission lab</h1><div class="controls">
+<h1>Emission lab</h1><div class="controls"><label>Experiment <select id="experiment"><option value="dot">Single point emitter</option><option value="text">Previous text lab</option></select></label></div><section id="dotLab"></section><section id="textLab" hidden><div class="controls">
 <label>Mode <select id="mode"><option value="optical">Optical glare (existing)</option><option value="distribution">Configurable emission</option></select></label>
 <label>Source <select id="source"><option value="uniform">Uniform cyan</option><option value="red">Uniform red</option><option value="green">Uniform green</option><option value="paleGreen">Partially saturated green</option><option value="blue">Uniform blue</option><option value="uniformWhite">Uniform white</option><option value="white">White + saturated colors</option><option value="opposed">Complementary colors</option><option value="pattern">Multicolor pattern</option><option value="offsource">Red ink / green outside</option><option value="image">Uploaded image</option></select></label>
 <label>Image <input id="image" type="file" accept="image/*"></label>
@@ -15,4 +15,14 @@
 <label>Density <select id="density"><option value="dense">Dense paragraph</option><option value="sparse">Sparse</option></select></label>
 <label>Font size <input id="fontSize" type="range" min="12" max="32" step="1" value="20"><output></output></label>
 </div><div id="status" role="status"></div><canvas id="view" width="900" height="500"></canvas>
-<script type="module" src="./src/scene/bloomLabLanding.mjs"></script></body></html>
+</section><script type="module">
+import {mountDotLab} from './src/scene/bloomLabDot.mjs';
+mountDotLab(document.getElementById('dotLab'));
+let textLoaded=false;
+document.getElementById('experiment').addEventListener('change',async e=>{
+ const text=e.target.value==='text';
+ document.getElementById('dotLab').hidden=text;
+ document.getElementById('textLab').hidden=!text;
+ if(text&&!textLoaded){textLoaded=true;try{await import('./src/scene/bloomLabLanding.mjs');}catch(error){textLoaded=false;document.getElementById('status').textContent=String(error);}}
+});
+</script></body></html>
