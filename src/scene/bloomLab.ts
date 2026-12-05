@@ -40,7 +40,7 @@ function init(){
  const peakInput=target(true),peakBlur=target(true),chromaInput=target(true),chromaBlur=target(true);
  const nearest=new THREE.DataTexture(new Float32Array(W*H*4),W,H,THREE.RGBAFormat,THREE.FloatType);
  nearest.minFilter=nearest.magFilter=THREE.NearestFilter;nearest.generateMipmaps=false;
- let maskPixels:Uint8ClampedArray|undefined,maskSize=-1;
+ let maskPixels:Uint8ClampedArray|undefined,maskSize=-1,maskDensity='';
  const mip=createMipmapTextGlow(renderer),gaussian=createGaussianTextGlow(renderer);
  const bloom=new UnrealBloomPass(new THREE.Vector2(W,H),1,.2,-1);
  const output=new OutputPass();output.renderToScreen=true;
@@ -139,12 +139,32 @@ function init(){
   void main(){
    float m=texture(mask,vUv).r;
    vec3 r=texture(ink,vUv).rgb*${V4_RADIANCE_SCALE}.0;
+   vec4 nearSource=texture(nearestMap,vUv);
+   // Exact distance to covered geometry, independent of neighboring ink count.
+   float window=reach>0.0?(1.0-smoothstep(0.0,reach,nearSource.b))*nearSource.a:0.0;
+   if(mode>=5){
+    // No convolution, no blurred color, no accumulated geometry contribution.
+    // B/C: same internal radiance and gain as the reference. D/E: attenuate
+    // displayable source brightness directly, keeping the halo below its source.
+    vec3 nearestInk=texture(ink,nearSource.rg).rgb*${V4_RADIANCE_SCALE}.0;
+    float falloff=(mode==6||mode==8)?window*window:window;
+    float gain=gate*strength;
+    vec3 light;
+    vec3 haloDisplay;
+    if(mode>=7){
+     haloDisplay=displayColour(v4Output(nearestInk,false))*min(1.0,gain)*falloff;
+     light=linearColour(haloDisplay);
+    }else{
+     light=nearestInk*(gain*falloff);
+     haloDisplay=displayColour(v4Output(light,false));
+    }
+    vec3 rgb=additive?displayColour(v4Output(r*m+light,false)):
+     mix(haloDisplay,texture(fill,vUv).rgb,m);
+    outColor=vec4(rgb,1.0);return;
+   }
    float k=max(texture(white,vec2(.5)).r,1e-6);
    float mass=max(texture(splitMask,vUv).r,0.0);
-   vec4 nearSource=texture(nearestMap,vUv);
-   // Exact distance to geometry, not a threshold on the blurred mask.
-   // Preserve the Unreal profile but taper to zero at the selected reach.
-   float window=reach>0.0?(1.0-smoothstep(0.0,reach,nearSource.b))*nearSource.a:0.0;
+   // Preserve the original Unreal profile for the reference panels.
    float halo=mass*(gate*strength/k)*(mode==0?1.0:window);
    vec3 averaged=mass>0.0?texture(joint,vUv).rgb/mass:vec3(0.0);
    vec3 hueVote=texture(chromaBlur,vUv).rgb;
@@ -159,6 +179,7 @@ function init(){
    white:{value:white.texture},nearestMap:{value:nearest},joint:{value:joint.texture},chromaBlur:{value:chromaBlur.texture},
    gate:{value:1},strength:{value:.5},reach:{value:24},mode:{value:0},additive:{value:false}
   });
+ const distanceLabels=['A · Previous C / accumulated Unreal halo','B · Distance only / smooth linear-light','C · Distance only / squared linear-light','D · Distance only / smooth display-space','E · Distance only / squared display-space'];
  const sourceLabels=['A · Broad destination RGB (previous E)','B · Bounded destination RGB','C · Bounded nearest source RGB','D · Bounded actual source RGB averaging','E · Bounded source chroma voting'];
  const labels=['1 · V4 / mipmap coverage','2 · V4 / Gaussian coverage','3 · Unreal / actual colored geometry','4 · Unreal / separated color and geometry','5 · Stock UnrealBloomPass + ACES output'];
  const colorLabels=['A · Unreal RGB averaging','B · Gaussian RGB averaging','C · Raw local color direction','D · Chroma-weighted averaging','E · Raw local RGB (no color blur)'];
@@ -170,17 +191,19 @@ function init(){
  let image:HTMLImageElement|undefined;
  const range=(id:string)=>byId<HTMLInputElement>(id).valueAsNumber;
  const selection=(id:string)=>byId<HTMLSelectElement>(id).value;
- function paintMask(size:number){
-  if(size===maskSize)return;
-  maskSize=size;
+ function paintMask(size:number,density:string){
+  if(size===maskSize&&density===maskDensity)return;
+  maskSize=size;maskDensity=density;
   maskCtx.fillStyle='black';maskCtx.fillRect(0,0,W,H);maskCtx.fillStyle='white';maskCtx.textBaseline='top';
   maskCtx.font='bold 54px system-ui';maskCtx.fillText('Aa',26,15);
   maskCtx.font=`bold ${size}px system-ui`;
   const line=Math.round(size*1.35);
   maskCtx.fillText('A luminous source retains its shape.',26,86);
   maskCtx.fillText('Edges, counters, gaps and neighboring colors.',26,86+line);
-  for(let y=86+line*3;y+size<H-20;y+=line)
+  for(let y=86+line*3;y+size<H-20;y+=line){
    maskCtx.fillText('abcdefghijklmnopqrstuvwxyz 0123456789',26,y);
+   if(density==='sparse')break;
+  }
   mask.needsUpdate=true;
   maskPixels=maskCtx.getImageData(0,0,W,H).data;
   nearest.image.data.set(nearestCoveredPixels(maskPixels,W,H));nearest.needsUpdate=true;
@@ -232,18 +255,26 @@ function init(){
  function render(){
   const intensity=range('intensity'),spread=range('spread'),radius=range('radius'),strength=range('strength'),size=range('fontSize');
   for(const id of ['intensity','spread','radius','reach','strength','fontSize'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
-  paintMask(size);paintColor();
+  paintMask(size,selection('density'));paintColor();
   fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
-  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source';
-  const names=compareSource?sourceLabels:compareColor?colorLabels:labels;
+  const comparison=selection('comparison'),compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance';
+  const names=compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>caption.textContent=names[i]);
-  byId('explanation').textContent=compareSource?
+  byId('explanation').textContent=compareDistance?
+   'A is previous C (Unreal coverage × smooth distance taper × nearest-source radiance). B–E remove the coverage convolution. B/C retain internal radiance; D/E attenuate the displayable source with gain limited to 1. C/E square the same smooth falloff. All share geometry, source lookup, reach, and core. Radius affects A only. Switch density to compare the same first paragraph line in isolation.':compareSource?
    'A is the old unrestricted destination-color reveal. B–E use the identical Unreal halo and smooth distance taper to zero at Halo reach. C samples the nearest ink pixel; D averages only ink pixels; E excludes neutral hue votes while retaining D’s peak intensity. Sharp core and output are unchanged. Red ink / green outside reveals any unrelated color leakage. V4 spread does not affect this comparison.':compareColor?
    'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
   makeInput(1,maskInput);makeInput(3,source);
   bloom.radius=radius;bloom.threshold=-1;bloom.strength=1;
   filter(source,white);filter(maskInput,splitMask);
+  if(compareDistance){
+   const u=sourceDisplay.uniforms;u.gate.value=Math.min(1,intensity);u.strength.value=strength;
+   u.reach.value=range('reach');u.additive.value=selection('composite')==='add';
+   for(const [i,mode] of [2,5,6,7,8].entries()){u.mode.value=mode;draw(sourceDisplay,null);snapshot(i);}
+   status.textContent='Rendered on demand; B–E use the existing cached distance map only, with no blur input.';
+   return;
+  }
   if(compareSource){
    makeInput(2,jointInput);makeInput(6,chromaInput);
    filter(jointInput,joint);filter(chromaInput,chromaBlur);
@@ -285,7 +316,7 @@ function init(){
   if(scheduled)return;scheduled=true;
   requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){status.textContent=String(e);console.error(e);}});
  }
- for(const id of ['comparison','source','intensity','spread','radius','reach','strength','composite','fontSize'])byId(id).addEventListener('input',schedule);
+ for(const id of ['comparison','source','intensity','spread','radius','reach','strength','composite','fontSize','density'])byId(id).addEventListener('input',schedule);
  byId<HTMLInputElement>('image').addEventListener('change',()=>{
   const file=byId<HTMLInputElement>('image').files?.[0];if(!file)return;
   const url=URL.createObjectURL(file),img=new Image();
