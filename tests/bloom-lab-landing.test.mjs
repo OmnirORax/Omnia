@@ -53,12 +53,14 @@ test('zero intensity preserves raw ink; saturation and background are independen
  const bg=render(f,{intensity:0,background:.5});assert.equal(bg[1],128);
 });
 
-test('wide stress mode exposes the far halo without changing the source or its hue',()=>{
- const f=fixture(101,9,[454],[[56,207,98]]);
- const normal=render(f,{spread:80}),wide=render(f,{spread:80,wide:true});
- assert.ok(wide[4*494+1]>normal[4*494+1]);
- for(let i=0;i<f.mask.length;i++)if(!f.mask[i])assert.equal(wide[i*4],0);
- assert.deepEqual(normal.slice(454*4,454*4+4),wide.slice(454*4,454*4+4));
- assert.equal(envelope(80,80,true),0);
- assert.equal(envelope(1,80,true),envelope(1,80));
+test('larger spread stretches the original profile, not just its cutoff',()=>{
+ for(const spread of [5,10,20])for(let d=0;d<spread;d++)near(envelope(d,spread),(1-(d/spread)**2)**2/Math.sqrt(2*(1+Math.max(1,d))));
+ for(const spread of [20,50,80,160,240])for(const fraction of [.1,.25,.5,.75,.9])near(envelope(fraction*spread,spread),envelope(fraction*20,20));
+ const f=fixture(501,3,[751],[[56,207,98]]);let last=0;
+ for(const spread of [20,50,80,160,240]){
+  const p=render(f,{spread});let reach=0;
+  for(let d=1;d<=240;d++){const i=4*(751+d);assert.equal(p[i],0);if(p[i+1]>=16)reach=d;}
+  assert.ok(reach>last);last=reach;
+  assert.deepEqual([...p.slice(751*4,751*4+4)],[69,255,121,255]);
+ }
 });

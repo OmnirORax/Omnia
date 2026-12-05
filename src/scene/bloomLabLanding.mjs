@@ -7,13 +7,17 @@ export function emitter(r,g,b){
  // contribute scalar energy but no hue vote.
  return c>0?[(r-n)/c,(g-n)/c,(b-n)/c,c/p]:[1,1,1,0];
 }
-export function envelope(distance,spread,wide=false){
+// Preserve the original profile through the initial 20 px spread.
+// Above that, stretch the same profile spatially, including its attenuation.
+const REFERENCE_SPREAD=20;
+export function envelope(distance,spread){
  if(spread<=0||distance>=spread)return 0;
  const t=distance/spread;
  // Square-root radial display falloff, with a smooth finite cutoff.
  // A halo sample is at least one pixel from the emitting core. This
  // preserves edge contrast instead of saturating the entire near field.
- return (1-t*t)**2/(wide?2:Math.sqrt(2*(1+Math.max(1,distance))));
+ const profileDistance=distance/Math.max(1,spread/REFERENCE_SPREAD);
+ return (1-t*t)**2/Math.sqrt(2*(1+Math.max(1,profileDistance)));
 }
 export function blendWeight(distance,coherence){
  if(coherence===0)return 1;
@@ -85,7 +89,7 @@ export function packEmitters(raw,mask){
 // The field supplies additive light and the hue of actual contributing
 // emitters. A color-independent contrast envelope prevents dense ink from
 // becoming brighter than its core. No per-channel transfer or clipping.
-export function compose(raw,mask,geometry,source,field,{intensity,spread,coherence,background,saturation,wide=false},out){
+export function compose(raw,mask,geometry,source,field,{intensity,spread,coherence,background,saturation},out){
  const gain=intensity/8,sat=saturation/100;
  for(let i=0;i<mask.length;i++){
   const j=i*4,a=mask[i],r=raw[j]/255,g=raw[j+1]/255,b=raw[j+2]/255,p=Math.max(r,g,b);
@@ -96,7 +100,7 @@ export function compose(raw,mask,geometry,source,field,{intensity,spread,coheren
   const d=geometry.distance[i],anchor=geometry.site[i]*4;
   let power=0,hr=0,hg=0,hb=0;
   if(gain>0&&field&&anchor>=0&&d<spread&&a<1){
-   power=gain*Math.min(field[j+3],envelope(d,spread,wide));
+   power=gain*Math.min(field[j+3],envelope(d,spread));
    const t=blendWeight(d,coherence),f=Math.max(field[j],field[j+1],field[j+2]);
    const ar=source.direction[anchor],ag=source.direction[anchor+1],ab=source.direction[anchor+2];
    // Exact protected source hue; outside the transition all colors come
@@ -150,13 +154,13 @@ function start(){
   const begin=performance.now();for(const id of rangeIds)el(id).nextElementSibling.value=el(id).value;
   paintMask();paintColor();const key=maskKey+':'+colorKey;
   if(key!==sourceKey){source=packEmitters(raw,mask);sourceKey=key;sourceBuilds++;fieldKey='';}
-  const settings={...Object.fromEntries(rangeIds.slice(0,5).map(id=>[id,num(id)])),wide:el('wide').checked};
+  const settings=Object.fromEntries(rangeIds.slice(0,5).map(id=>[id,num(id)]));
   if(settings.intensity>0&&settings.spread>0&&fieldKey!==key+':'+settings.spread){field=radialField(source.packed,w,h,settings.spread);fieldKey=key+':'+settings.spread;fieldBuilds++;}
   compose(raw,mask,geometry,source,field,settings,out.data);ctx.putImageData(out,0,0);renderCount++;
   el('status').textContent=`${(performance.now()-begin).toFixed(1)} ms · Geometry ${geometryBuilds} · Source ${sourceBuilds} · Propagation ${fieldBuilds}`;
  }
  function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){el('status').textContent=String(e);throw e;}});}
- for(const id of [...rangeIds,'source','density','wide'])el(id).addEventListener('input',schedule);
+ for(const id of [...rangeIds,'source','density'])el(id).addEventListener('input',schedule);
  el('image').addEventListener('change',()=>{const file=el('image').files?.[0];if(!file)return;const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);image=img;revision++;el('source').value='image';schedule();};img.onerror=()=>{URL.revokeObjectURL(url);el('status').textContent='Could not decode image.';};img.src=url;});
  // Read-only diagnostic snapshot for actual browser regression tests.
  window.emissionLab={stats:()=>({geometryBuilds,sourceBuilds,fieldBuilds,renderCount}),snapshot:()=>({mask,geometry,raw,source,field,pixels:out.data.slice(),w,h})};
