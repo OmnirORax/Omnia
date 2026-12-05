@@ -24,3 +24,23 @@ export const blendRestoreGLSL=`
   return p*(vec3(1.0-s)+s*(rgb-lo)/c);
  }
 `;
+
+/** Keep the actual residual chroma, never normalize a tiny hue difference
+ * into a bright saturated color. Neutral light is independent of cancellation.
+ * A true neutral emitter remains neutral; concurrent chroma suppresses it.
+ * The subtraction rule is an artistic mixing convention, not physical optics.
+ */
+export function chromaticBlend(rgb:readonly number[],moments:readonly number[]){
+ const lo=Math.min(...rgb),chroma=Math.max(0,moments[1]);
+ const neutral=Math.max(0,moments[0]-chroma);
+ const retainedNeutral=Math.max(0,neutral-chroma);
+ return rgb.map(v=>Math.max(0,v-lo)+retainedNeutral);
+}
+export const chromaticBlendGLSL=`
+ vec3 chromaticBlend(vec3 rgb,vec3 moments){
+  float lo=min(rgb.r,min(rgb.g,rgb.b));
+  float chroma=max(0.0,moments.g);
+  float neutral=max(0.0,moments.r-chroma);
+  return max(rgb-vec3(lo),vec3(0.0))+vec3(max(0.0,neutral-chroma));
+ }
+`;
