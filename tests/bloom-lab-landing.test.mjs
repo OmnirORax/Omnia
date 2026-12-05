@@ -52,3 +52,13 @@ test('zero intensity preserves raw ink; saturation and background are independen
  const neutral=render(f,{spread:8,saturation:0});for(let i=0;i<neutral.length;i+=4){assert.equal(neutral[i],neutral[i+1]);assert.equal(neutral[i],neutral[i+2]);}
  const bg=render(f,{intensity:0,background:.5});assert.equal(bg[1],128);
 });
+
+test('wide stress mode exposes the far halo without changing the source or its hue',()=>{
+ const f=fixture(101,9,[454],[[56,207,98]]);
+ const normal=render(f,{spread:80}),wide=render(f,{spread:80,wide:true});
+ assert.ok(wide[4*494+1]>normal[4*494+1]);
+ for(let i=0;i<f.mask.length;i++)if(!f.mask[i])assert.equal(wide[i*4],0);
+ assert.deepEqual(normal.slice(454*4,454*4+4),wide.slice(454*4,454*4+4));
+ assert.equal(envelope(80,80,true),0);
+ assert.equal(envelope(1,80,true),envelope(1,80));
+});
