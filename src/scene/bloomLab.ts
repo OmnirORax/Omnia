@@ -39,7 +39,7 @@ function init(){
  const mip=createMipmapTextGlow(renderer),gaussian=createGaussianTextGlow(renderer);
  const bloom=new UnrealBloomPass(new THREE.Vector2(W,H),1,.2,-1);
  const output=new OutputPass();output.renderToScreen=true;
- const quad=new FullScreenQuad(null);
+ const quad=new FullScreenQuad();
  const materials:THREE.RawShaderMaterial[]=[];
  function shader(fragment:string,uniforms:Record<string,THREE.IUniform>){
   const mat=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,
