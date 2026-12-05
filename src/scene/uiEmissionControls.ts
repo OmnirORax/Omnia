@@ -17,11 +17,12 @@ type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(lis
 export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void){
  const rule=()=>host.read().appearance?.imageColors?.default;
  const current=()=>rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION;
- const active=()=>!!rule()?.enabled&&!!activeUiEmission(rule()?.imageV2);
+ const active=()=>!!rule()?.enabled&&!!rule()?.imageV2?.uiEmission?.enabled&&!activeUiEmission(rule()?.imageV2)?.v4;
  const update=(delta:Partial<UiEmissionSettings>,enable=false)=>host.change(world=>{
   const before=world.appearance?.imageColors?.default;
   const settings={...DEFAULT_UI_EMISSION,...before?.imageV2?.uiEmission,...delta};
-  configureImageColorRule(world,undefined,{uiEmission:settings},enable&&!before?.enabled?true:undefined);
+  const v4=before?.imageV2?.uiEmissionV4;
+  configureImageColorRule(world,undefined,{uiEmission:settings,...(enable&&v4?{uiEmissionV4:{...v4,enabled:false}}:{})},enable&&!before?.enabled?true:undefined);
  });
  const syncs:(()=>void)[]=[];
  const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
