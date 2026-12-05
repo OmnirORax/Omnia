@@ -46,7 +46,7 @@ test('shaped intensity profiles include genuine flat and outward-rising centers,
  assert.equal(f[mid],f[mid+40]);assert.equal(f[mid+40],f[mid+70]);
  assert.ok(o[mid]<o[mid+40]&&o[mid+40]<o[mid+70]);
  assert.equal(f[mid+81],0);assert.equal(o[mid+81],0);
- for(const field of [f,o])assert.ok(Math.abs(field.reduce((a,b)=>a+b,0)-10)<.02);
+ for(const field of [n,f,o])assert.ok(Math.abs(field.reduce((a,b)=>a+b,0)-10)<.02);
  for(const bias of [-.5,.5]){
   const field=dotProfile(size,80,bias),other=bias<0?n:o;
   for(const d of [0,1,10,40,70,100])assert.ok(Math.abs(field[mid+d]-(f[mid+d]+other[mid+d])/2)<1e-7);
@@ -68,4 +68,25 @@ test('zero saturation bias exactly restores original single-emitter rendering',(
  const field=dotProfile(size,80),a=render(field,[0,102,255],7,'neutral');
  const b=paintDot(field,[0,102,255],7,'neutral',new Uint8ClampedArray(a.length),80,0);
  assert.deepEqual(a,b);
+});
+
+test('flipping either distribution cannot change the common spatial support',()=>{
+ const size=65,half=32,mid=half*size+half;
+ for(const spread of [1,2,8,17,30]){
+  const reference=dotProfile(size,spread,0);
+  for(const bias of [-1,-.75,-.25,0,.25,.75,1]){
+   const field=dotProfile(size,spread,bias);
+   for(let p=0;p<field.length;p++){
+    assert.equal(field[p]>0,reference[p]>0);
+    if(Math.hypot(p%size-half,Math.floor(p/size)-half)>spread+Math.SQRT1_2)assert.equal(field[p],0);
+   }
+   for(const saturation of [-1,0,1])for(const mode of ['pure','neutral']){
+    const frame=paintDot(field,[0,102,255],18,mode,new Uint8ClampedArray(size*size*4),spread,saturation);
+    for(let p=0;p<field.length;p++)if(reference[p]===0){
+     assert.equal(frame[p*4],0);assert.equal(frame[p*4+1],0);assert.equal(frame[p*4+2],0);
+    }
+   }
+   assert.equal(field[mid+spread+1],0);
+  }
+ }
 });
