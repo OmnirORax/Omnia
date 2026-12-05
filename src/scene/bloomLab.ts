@@ -1,3 +1,4 @@
+import {createBloomLabRework} from './bloomLabRework.ts';
 import {uniformGlowGLSL} from './bloomLabUniform.ts';
 import {blendRestoreGLSL,chromaticBlendGLSL,chromaticBrightnessGLSL,hueChartGLSL,smoothNeutralBlendGLSL,sourceCoherenceGLSL} from './bloomLabBlend.ts';
 import {tailFalloffGLSL} from './bloomLabFalloff.ts';
@@ -415,6 +416,8 @@ function init(){
    outColor=vec4(mix(lit,core,m),1.0);
   }`,{mask:{value:mask},wallpaper:{value:color},nearestMap:{value:nearest},hueField:{value:hueB.texture},
    intensity:{value:2},spread:{value:40},halfDistance:{value:1.5},coherenceRadius:{value:2},background:{value:0},blendFar:{value:false}});
+ const rework=createBloomLabRework(renderer,color,mask,nearest,W,H);
+ const reworkLabels=['A · Source-color blend / no hue preference','B · Source-color blend / protect ambiguous chroma'];
  let uniformHueKey='';
  const uniformLabels=['A · Uniform emission / no mixing','B · Uniform emission / blend beyond protected region'];
  const coherenceLabels=['A · Previous cyan hue blend','B · No blending near sources'];
@@ -504,22 +507,23 @@ function init(){
  }
  function snapshot(i:number){previews[i].drawImage(renderer.domElement,0,0);}
  function render(){
-  const comparison=selection('comparison'),compareUniform=comparison==='uniformGlow';
+  const comparison=selection('comparison'),compareUniform=comparison==='uniformGlow',compareRework=comparison==='rework';
   const intensity=range('intensity'),spread=range('spread'),radius=range('radius'),strength=range('strength'),size=range('fontSize');
   for(const id of ['intensity','spread','radius','reach','halfDistance','strength','fontSize','background','localRadius','tailMix','coherenceRadius'])byId<HTMLOutputElement>(id+'Value').value=String(range(id));
   paintMask(size,selection('density'));paintColor();
   const nextFieldKey=colorKey+':'+intensity;
-  if(!compareUniform&&nextFieldKey!==fieldKey){
+  if(!compareUniform&&!compareRework&&nextFieldKey!==fieldKey){
    fieldMaterial.uniforms.intensity.value=intensity;draw(fieldMaterial,field);
    fieldKey=nextFieldKey;fieldBakes++;
   }
   const compareColor=comparison==='color',compareSource=comparison==='source',compareDistance=comparison==='distance',compareTransition=comparison==='transition',compareTail=comparison==='tail',compareCandidate=comparison==='candidate',compareBlend=comparison==='blend',compareChromatic=comparison==='chromatic',compareBrightness=comparison==='brightness',compareHue=comparison==='hue',compareScales=comparison==='scales',compareCoherence=comparison==='coherence';
-  const names=compareUniform?uniformLabels:compareCoherence?coherenceLabels:compareScales?scaleLabels:compareHue?hueLabels:compareBrightness?brightnessLabels:compareChromatic?chromaticLabels:compareBlend?blendLabels:compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
+  const names=compareRework?reworkLabels:compareUniform?uniformLabels:compareCoherence?coherenceLabels:compareScales?scaleLabels:compareHue?hueLabels:compareBrightness?brightnessLabels:compareChromatic?chromaticLabels:compareBlend?blendLabels:compareCandidate?candidateLabels:compareTail?tailLabels:compareTransition?transitionLabels:compareDistance?distanceLabels:compareSource?sourceLabels:compareColor?colorLabels:labels;
   captions.forEach((caption,i)=>{
    caption.textContent=names[i]??'';
    caption.parentElement!.hidden=i>=names.length;
   });
-  byId('explanation').textContent=compareUniform?
+  byId('explanation').textContent=compareRework?
+   'Independent renderer. One intensity lifts the sharp core and drives equal peak RGB emission from every ink pixel. Spread is the actual halo cutoff and controls the source-color filter. No mixing inside Color coherence radius. Outside: chroma-weighted source RGB, not hue charts; white emits but casts no hue vote. A allows neutral complementary mixtures; B retains local chroma where those mixtures have no unique hue. The exact original ink coverage is never illuminated by its own halo. No old bloom, V4 radiance, fixed halo cap or separate strength control.':compareUniform?
    'Both panels have identical color-independent halo peak and reach. A retains exact nearest-source RGB everywhere; B protects it inside Color coherence radius and blends only beyond that boundary, using the previous cyan-seam hue convention. Every emitter reaches the same peak display RGB, including white. Glow intensity controls core lift and halo gain together; halo gain approaches half the lifted core peak without a hard plateau. Sharp ink coverage is never blurred. Glow spread is the actual cutoff in pixels; near half-distance controls initial falloff. Equal RGB peak is not equal perceived luminance.':compareCoherence?
    'A: previous cyan-seam non-cancelling glow. B: identical halo peak, strength, propagation and core; nearest actual source RGB has exclusive color ownership inside Color coherence radius. Where protected regions meet, nearest source wins without mixing. Outside that radius, color smoothly transitions to A across an equally wide band. At twice the radius B is identical to A. Radius zero disables protection. No extra convolution. This is pixel-level ownership, not semantic color-region detection.':compareScales?
    'A: previous cyan hue chart. B: previous residual-chroma glow. C/D: independently normalized near and broad convolutions of actual emitting pixels, combined by Broad light fraction. Local color radius controls only C/D. D retains genuine neutral source light smoothly rather than subtracting it. No invented hue-wheel transitions, no nearest-pixel projection, no full saturation restoration. All use direct display-space attenuation and the same sharp core. Exact complementary chroma can still cancel; no neutral light is created from that cancellation.':compareHue?
@@ -535,6 +539,13 @@ function init(){
    'A is the old unrestricted destination-color reveal. B–E use the identical Unreal halo and smooth distance taper to zero at Halo reach. C samples the nearest ink pixel; D averages only ink pixels; E excludes neutral hue votes while retaining D’s peak intensity. Sharp core and output are unchanged. Red ink / green outside reveals any unrelated color leakage. V4 spread does not affect this comparison.':compareColor?
    'Same Unreal geometry halo, sharp core, intensity and output in every panel. A–D share the same blurred scalar peak; only color direction changes. E uses raw RGB including local brightness and requires no color convolution. V4 spread controls B color averaging only. Bloom strength applies equally to all five. Pure neutrals cast no hue vote in D; conflicting hues can still cancel.':
    'Same source and geometry on black. Panels 1–4 use the same proportional output limiter. Unreal split and joint use the same normalized filter. Panel 5 uses stock additive bloom and ACES output; strength applies only to panel 5. Spread units differ.';
+  if(compareRework){
+   const settings={intensity,spread:range('reach'),protection:range('coherenceRadius'),background:range('background')};
+   for(let i=0;i<reworkLabels.length;i++){rework.render(colorKey+':'+maskRevision,settings,i===1);snapshot(i);}
+   const stats=rework.stats();
+   status.textContent='Source packs: '+stats.sourceBakes+' · Color filter builds: '+stats.filterBakes+' · Geometry builds: '+maskRevision+' · Intensity and protection changes reuse the filtered field. Static lab.';
+   return;
+  }
   sourceDisplay.uniforms.transitionProfile.value=compareTransition;
   if(compareUniform){
    const key=colorKey+':'+maskRevision;
@@ -661,15 +672,16 @@ function init(){
  // selected renderer, rather than silently accepting ineffective changes.
  const tunedIds=['intensity','reach','strength'] as const;
  type TunedId=typeof tunedIds[number];
- const ranges:Record<'uniform'|'brightness'|'transition'|'historical',Record<TunedId,{max:number;value:number}>>={
+ const ranges:Record<'rework'|'uniform'|'brightness'|'transition'|'historical',Record<TunedId,{max:number;value:number}>>={
+  rework:{intensity:{max:8,value:2},reach:{max:80,value:25},strength:{max:8,value:1}},
   uniform:{intensity:{max:8,value:2},reach:{max:80,value:40},strength:{max:8,value:1}},
   brightness:{intensity:{max:2,value:2},reach:{max:80,value:40},strength:{max:8,value:1.2}},
   transition:{intensity:{max:2,value:1.05},reach:{max:80,value:40},strength:{max:2,value:.55}},
   historical:{intensity:{max:2,value:1},reach:{max:80,value:24},strength:{max:2,value:.5}},
  };
- let controlGroup:'uniform'|'brightness'|'transition'|'historical'|undefined;
+ let controlGroup:'rework'|'uniform'|'brightness'|'transition'|'historical'|undefined;
  function configureControls(){
-  const comparison=selection('comparison'),group=comparison==='uniformGlow'?'uniform':comparison==='brightness'||comparison==='hue'||comparison==='scales'||comparison==='coherence'?'brightness':comparison==='transition'||comparison==='tail'||comparison==='candidate'||comparison==='blend'||comparison==='chromatic'?'transition':'historical';
+  const comparison=selection('comparison'),group=comparison==='rework'?'rework':comparison==='uniformGlow'?'uniform':comparison==='brightness'||comparison==='hue'||comparison==='scales'||comparison==='coherence'?'brightness':comparison==='transition'||comparison==='tail'||comparison==='candidate'||comparison==='blend'||comparison==='chromatic'?'transition':'historical';
   if(group!==controlGroup){
    if(controlGroup)for(const id of tunedIds)ranges[controlGroup][id].value=range(id);
    for(const id of tunedIds){
@@ -679,19 +691,19 @@ function init(){
    controlGroup=group;
   }
   const visible=(id:string,on:boolean)=>{const label=byId(id).closest('label');if(label)label.hidden=!on;};
-  visible('coherenceRadius',comparison==='coherence'||comparison==='uniformGlow');
-  visible('strength',comparison!=='uniformGlow');
-  byId('intensityLabel').textContent=comparison==='uniformGlow'?'Glow intensity':'Intensity';
-  byId('reachLabel').textContent=comparison==='uniformGlow'?'Glow spread px':'Halo reach px';
+  visible('coherenceRadius',comparison==='coherence'||comparison==='uniformGlow'||comparison==='rework');
+  visible('strength',comparison!=='uniformGlow'&&comparison!=='rework');
+  byId('intensityLabel').textContent=comparison==='uniformGlow'||comparison==='rework'?'Glow intensity':'Intensity';
+  byId('reachLabel').textContent=comparison==='uniformGlow'||comparison==='rework'?'Glow spread px':'Halo reach px';
   visible('localRadius',comparison==='scales');
   visible('tailMix',comparison==='scales');
   visible('spread',comparison==='original'||comparison==='color');
-  visible('radius',comparison!=='transition'&&comparison!=='candidate'&&comparison!=='uniformGlow');
+  visible('radius',comparison!=='transition'&&comparison!=='candidate'&&comparison!=='uniformGlow'&&comparison!=='rework');
   byId('radiusLabel').textContent=comparison==='tail'?'Color averaging radius (D/E)':'Glow spread';
-  visible('reach',comparison==='uniformGlow'||comparison==='candidate'||comparison==='tail'||comparison==='transition'||comparison==='distance'||comparison==='source');
+  visible('reach',comparison==='rework'||comparison==='uniformGlow'||comparison==='candidate'||comparison==='tail'||comparison==='transition'||comparison==='distance'||comparison==='source');
   visible('halfDistance',comparison==='tail'||comparison==='candidate'||comparison==='uniformGlow');
-  visible('background',comparison==='candidate'||comparison==='blend'||comparison==='chromatic'||comparison==='brightness'||comparison==='hue'||comparison==='scales'||comparison==='coherence'||comparison==='uniformGlow');
-  visible('composite',comparison!=='transition'&&comparison!=='tail'&&comparison!=='candidate'&&comparison!=='blend'&&comparison!=='chromatic'&&comparison!=='brightness'&&comparison!=='hue'&&comparison!=='scales'&&comparison!=='coherence'&&comparison!=='uniformGlow');
+  visible('background',comparison==='candidate'||comparison==='blend'||comparison==='chromatic'||comparison==='brightness'||comparison==='hue'||comparison==='scales'||comparison==='coherence'||comparison==='uniformGlow'||comparison==='rework');
+  visible('composite',comparison!=='transition'&&comparison!=='tail'&&comparison!=='candidate'&&comparison!=='blend'&&comparison!=='chromatic'&&comparison!=='brightness'&&comparison!=='hue'&&comparison!=='scales'&&comparison!=='coherence'&&comparison!=='uniformGlow'&&comparison!=='rework');
   byId('strengthLabel').textContent=group!=='historical'?'Halo strength':'Bloom strength';
  }
  byId('comparison').addEventListener('input',()=>{configureControls();schedule();});
@@ -725,7 +737,7 @@ function init(){
  });
  window.addEventListener('pagehide',()=>{
   for(const t of targets)t.dispose();for(const m of materials)m.dispose();
-  mask.dispose();color.dispose();nearest.dispose();mip.dispose();gaussian.dispose();bloom.dispose();output.dispose();quad.dispose();renderer.dispose();
+  rework.dispose();mask.dispose();color.dispose();nearest.dispose();mip.dispose();gaussian.dispose();bloom.dispose();output.dispose();quad.dispose();renderer.dispose();
  },{once:true});
  schedule();
 }
