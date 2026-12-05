@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dotProfile,paintDot,response,spectralRetention,distributionRadiance} from '../src/scene/bloomLabDot.mjs';
+import {dotProfile,paintDot,paintDots,response,spectralRetention,distributionRadiance} from '../src/scene/bloomLabDot.mjs';
 const size=513,mid=256*size+256;
 const render=(field,color,stops,mode=0)=>paintDot(field,color,stops,mode,new Uint8ClampedArray(size*size*4));
 test('single point remains symmetric and radiance decreases with radius',()=>{
@@ -119,4 +119,35 @@ test('white highlights follow radiance, not radius, when the intensity profile i
 test('flat intensity produces uniform highlight desaturation throughout the interior',()=>{
  const field=dotProfile(size,80,0),frame=paintDot(field,[0,102,255],5,.5,new Uint8ClampedArray(size*size*4),80,0);
  for(const d of [1,10,40,70])assert.deepEqual(frame.slice((mid+d)*4,(mid+d)*4+4),frame.slice(mid*4,mid*4+4));
+});
+
+test('two emitters translate the unchanged source profile, without altering nonoverlap pixels',()=>{
+ const size=65,half=32,spread=8,f=dotProfile(size,spread,-1);
+ const a={x:12,y:14,color:[0,0,255]},b={x:48,y:50,color:[255,0,0]};
+ const paint=emitters=>paintDots(f,emitters,4,.5,new Uint8ClampedArray(size*size*4),spread);
+ const single=paintDot(f,a.color,4,.5,new Uint8ClampedArray(size*size*4),spread);
+ const aa=paint([a]),bb=paint([b]),both=paint([a,b]);
+ for(let y=-8;y<=8;y++)for(let x=-8;x<=8;x++){
+  const i=4*((a.y+y)*size+a.x+x),j=4*((half+y)*size+half+x);
+  assert.deepEqual(both.slice(i,i+4),single.slice(j,j+4));
+ }
+ for(let i=0;i<both.length;i+=4)for(let c=0;c<3;c++)assert.equal(both[i+c],Math.max(aa[i+c],bb[i+c]));
+});
+test('coincident emitters sum radiance before existing display response, independently of order',()=>{
+ const size=33,mid=16*size+16,spread=8,f=dotProfile(size,spread,0);
+ const a={x:16,y:16,color:[0,0,255]},b={x:16,y:16,color:[255,255,0]};
+ const paint=(emitters,strength)=>paintDots(f,emitters,0,strength,new Uint8ClampedArray(size*size*4),spread);
+ for(const strength of [0,.5,1]){
+  const both=paint([a,b],strength),white=paint([{...a,color:[255,255,255]}],strength);
+  assert.deepEqual(both,white);assert.deepEqual(both,paint([b,a],strength));
+  assert.ok(both[mid*4]>200);
+ }
+ const double=paint([a,a],0),single=paintDot(f,a.color,1,0,new Uint8ClampedArray(size*size*4),spread);
+ assert.deepEqual(double,single);
+});
+test('position changes reuse source field and clip only at the canvas edge',()=>{
+ const size=33,spread=8,f=dotProfile(size,spread,-1),snapshot=f.slice();
+ const out=paintDots(f,[{x:0,y:0,color:[0,0,255]},{x:32,y:32,color:[255,0,0]}],3,0,new Uint8ClampedArray(size*size*4),spread);
+ assert.ok(out[2]>0);assert.ok(out[(size*size-1)*4]>0);
+ assert.equal(out[4*(16*size+16)+2],0);assert.deepEqual(f,snapshot);
 });
