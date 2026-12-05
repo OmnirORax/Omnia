@@ -21,10 +21,22 @@ export function equalPeak(rgb:readonly number[]){
  const p=Math.max(...rgb);
  return p>0?rgb.map(v=>v/p):rgb.map(()=>1);
 }
+/** Artistic scalar response, shared by source and halo. */
+export function peakResponse(power:number,encoded:boolean){
+ const p=Math.max(0,power),v=p/(1+p);
+ return encoded?(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055):v;
+}
+export function displayedEmission(rgb:readonly number[],power:number,encoded:boolean){
+ return equalPeak(rgb).map(v=>v*peakResponse(power,encoded));
+}
+export function displayedCore(rgb:readonly number[],intensity:number,encoded:boolean){
+ return equalPeak(rgb).map(v=>v*Math.max(Math.max(...rgb),peakResponse(intensity,encoded)));
+}
 export const radialMathGLSL=`
  float peak(vec3 c){return max(c.r,max(c.g,c.b));}
  vec3 equalPeak(vec3 c){float p=peak(c);return p>0.0?c/p:vec3(1.0);}
  vec3 limitRadiance(vec3 c){return c/(1.0+peak(c));}
  vec3 linearRGB(vec3 c){return mix(c/12.92,pow((c+0.055)/1.055,vec3(2.4)),greaterThan(c,vec3(0.04045)));}
  vec3 displayRGB(vec3 c){return mix(c*12.92,1.055*pow(max(c,vec3(0.0)),vec3(1.0/2.4))-0.055,greaterThan(c,vec3(0.0031308)));}
+ float peakResponse(float power,bool encoded){float p=max(0.0,power);float v=p/(1.0+p);return encoded?displayRGB(vec3(v)).r:v;}
 `;
