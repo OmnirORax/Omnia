@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dotProfile,paintDot,paintDots,response,spectralRetention,distributionRadiance} from '../src/scene/bloomLabDot.mjs';
+import {dotProfile,paintDot,paintDots,randomDots,moveDots,response,spectralRetention,distributionRadiance} from '../src/scene/bloomLabDot.mjs';
 const size=513,mid=256*size+256;
 const render=(field,color,stops,mode=0)=>paintDot(field,color,stops,mode,new Uint8ClampedArray(size*size*4));
 test('single point remains symmetric and radiance decreases with radius',()=>{
@@ -150,4 +150,25 @@ test('position changes reuse source field and clip only at the canvas edge',()=>
  const out=paintDots(f,[{x:0,y:0,color:[0,0,255]},{x:32,y:32,color:[255,0,0]}],3,0,new Uint8ClampedArray(size*size*4),spread);
  assert.ok(out[2]>0);assert.ok(out[(size*size-1)*4]>0);
  assert.equal(out[4*(16*size+16)+2],0);assert.deepEqual(f,snapshot);
+});
+
+test('random swarm motion preserves color, count and boundaries',()=>{
+ let state=42;const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+ const dots=randomDots(40,513,random),colors=dots.map(d=>d.color.slice()),positions=dots.map(d=>[d.x,d.y]);
+ assert.equal(dots.length,40);
+ for(let i=0;i<240;i++)moveDots(dots,513,1/60,200,random);
+ for(let i=0;i<dots.length;i++){
+  const d=dots[i];assert.ok(d.x>=0&&d.x<=512&&d.y>=0&&d.y<=512);
+  assert.deepEqual(d.color,colors[i]);assert.ok(d.x!==positions[i][0]||d.y!==positions[i][1]);
+  assert.equal(Math.max(...d.color),255);assert.equal(Math.min(...d.color),0);
+ }
+});
+test('reused HDR scratch buffer yields identical frames, clears previous positions',()=>{
+ const size=65,spread=12,f=dotProfile(size,spread,-1),scratch=new Float64Array(size*size*3);
+ const dots=randomDots(12,size,()=>.4).map(d=>({...d,x:Math.round(d.x),y:Math.round(d.y)}));
+ const paint=(emitters,buffer)=>paintDots(f,emitters,3,.5,new Uint8ClampedArray(size*size*4),spread,0,buffer);
+ assert.deepEqual(paint(dots,scratch),paint(dots));
+ for(const d of dots){d.x=60;d.y=60;}
+ assert.deepEqual(paint(dots,scratch),paint(dots));
+ assert.deepEqual(paint([],scratch),paint([]));
 });
