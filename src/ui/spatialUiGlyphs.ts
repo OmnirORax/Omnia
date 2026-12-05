@@ -1,3 +1,5 @@
+import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
+import {activeUiEmission} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
@@ -155,13 +157,16 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean){
   if(failed||!panes.size||!pending.size&&(!fields||!fieldDirty))return;
   frames++;
-  if(!autoText&&(!autoGlow||!(paint.glow??0))){
+  const emission=activeUiEmission(palette),v4=emission?.v4;
+  const sourceGlow=v4?.intensity??paint.glow??0;
+  if(!autoText&&(!autoGlow||!sourceGlow)){
    for(const pane of pending)if(pane.active.length)show(pane,[]);
    pending.clear();fieldDirty=false;
    return;
   }
-  const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?paint.glow??0:0,spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
+  const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial;
   const width=pixelContourValue('width',palette?.pixelContourTuning);
+  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode];
   const fieldSpread=autoGlow&&glow>0?spread:0;
   try{
    if(fields&&(fieldDirty||spreadKey!==fieldSpread))updateField(fieldSpread);
@@ -206,7 +211,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     if(!pane.drawn.length||right<=left||bottom<=top){show(pane,[]);continue;}
     const screenX=x-scrollX+left,screenY=y-scrollY+top;
     const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
-     autoText?null:paint.color,autoGlow?null:paint.glowColor]);
+     autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey]);
     if(key===pane.key&&!output.hidden)continue;
     pane.key=key;
     output.style.left=`${left}px`;output.style.top=`${top}px`;
@@ -232,10 +237,16 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      ink.setStyle(paint.glowColor??paint.color??'#eeeee8',THREE.LinearSRGBColorSpace);
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
-    composite.hasContour.value=autoText;
+    composite.uiEmission.value=!!emission;
+    composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
+    composite.uiV4Intensity.value=v4?.intensity??0;
+    composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,Number(emission?.backgroundMode==='highlights'));
+    composite.hasContour.value=autoText&&!emission;
     const layers=textGlowLayers(glow,spread);
     composite.hasGlow.value=!!layers.length;
-    if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
+    composite.glowAboveFill.value=!!palette?.glowAboveFill;
+    if(v4)composite.glowOpacity.value.set(...v4GlowWeights(glow,spread));
+    else if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
     surface.render({glow,spread,pixelRatio:ratio},paint.fieldGlowTechnique,width);
     copies++;show(pane,pane.drawn);
    }
@@ -256,6 +267,9 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   reason(element:HTMLElement){return failed?'The shared GPU glyph renderer failed.':reasons.get(element);},
   update(value:TextPalette|undefined){
    if(palette===value)return;
+   const old=activeUiEmission(palette),next=activeUiEmission(value);
+   if(old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode)
+    for(const pane of panes.values())pending.add(pane);
    palette=value;
    useDocumentWallpaper(fieldHost,value);
    changed();

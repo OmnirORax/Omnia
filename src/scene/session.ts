@@ -1,3 +1,4 @@
+import {activeUiEmission} from '../properties/uiEmission.ts';
 import type { createWallpaper } from './wallpaper.ts';
 import { localSceneBlob } from './library.ts';
 import { createNormalizationProcessor, normalizeSceneBlob } from './normalizationCache.ts';
@@ -33,6 +34,8 @@ export function createSceneSession(wallpaper: ReturnType<typeof createWallpaper>
     subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); },
     update(world: World, selected?: Origin) {
       const settings = world.scene ?? defaultScene(), stamp = JSON.stringify(settings.vfx);
+      const rule=world.appearance?.imageColors?.default;
+      wallpaper.configureUiEmission(rule?.enabled?activeUiEmission(rule.imageV2):undefined);
       if (stamp !== vfx) { vfx = stamp; wallpaper.configure(settings.vfx); }
       preferences = settings.normalization; wanted = `${preferences.enabled}:${normalizationKey(preferences)}`;
       const node = selected && locate(world, selected), next = node && node.scene !== undefined ? node.scene : settings.image;

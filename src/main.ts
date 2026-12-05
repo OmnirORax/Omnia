@@ -846,7 +846,7 @@ viewHistory.menuRenderer(spec=>{
 });
 viewHistory.factory('workspace',spec=>openWorkspace(spec));
 viewHistory.factory('library',spec=>openLibrary(spec));
-viewHistory.factory('scene',spec=>openScene((spec.args as string[])[0]==='imageV2'?'image':(spec.args as SceneTab[])[0],spec));
+viewHistory.factory('scene',spec=>openScene((spec.args as string[])[0]==='imageV2'?'image-v2':(spec.args as SceneTab[])[0],spec));
 viewHistory.factory('document',spec=>openDocument((spec.args as Origin[])[0],spec));
 viewHistory.factory('composer',spec=>openComposer((spec.args as Origin[])[0],spec));
 installHistoryBindings({undo:()=>travelHistory('undo'),redo:()=>travelHistory('redo'),configure:openHistory,flush:flushLiveForms});
