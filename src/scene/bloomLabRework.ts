@@ -50,7 +50,7 @@ export function createBloomLabRework(renderer:THREE.WebGLRenderer,wallpaper:THRE
  const display=shader(reworkMathGLSL+`
   uniform sampler2D wallpaper,mask,nearestMap,votes;
   uniform float intensity,spread,protection,background;
-  uniform bool recover;out vec4 outColor;
+  uniform bool recover;uniform int response;out vec4 outColor;
   void main(){
    ivec2 px=ivec2(gl_FragCoord.xy);
    vec3 raw=texelFetch(wallpaper,px,0).rgb;
@@ -61,10 +61,12 @@ export function createBloomLabRework(renderer:THREE.WebGLRenderer,wallpaper:THRE
    // by its own halo. Intensity can only lift the sharp source's peak.
    if(coverage>0.0){
     vec3 core=sourceDirection(raw)*mix(peak(raw),1.0,gain);
+    // Diagnostic: neutral lift only within sharp ink, never the halo.
+    if(response==2)core=mix(core,vec3(1.0),emissionGain(max(0.0,intensity-1.0)));
     outColor=vec4(mix(base,core,coverage),1.0);return;
    }
    vec4 site=texelFetch(nearestMap,px,0);
-   float power=gain*emissionFalloff(site.b,spread)*site.a;
+   float power=emissionPower(intensity,site.b,spread,response>0)*site.a;
    if(power<=0.0){outColor=vec4(base,1.0);return;}
    vec3 anchor=sourceDirection(texture(wallpaper,site.rg).rgb);
    vec3 tint=anchor;
@@ -92,9 +94,9 @@ export function createBloomLabRework(renderer:THREE.WebGLRenderer,wallpaper:THRE
    vec3 lit=base+tint*power*(1.0-peak(base));
    outColor=vec4(lit,1.0);
   }`,{wallpaper:{value:wallpaper},mask:{value:mask},nearestMap:{value:nearest},votes:{value:filtered.texture},
-   intensity:{value:2},spread:{value:40},protection:{value:2},background:{value:0},recover:{value:false}});
+   intensity:{value:2},spread:{value:40},protection:{value:2},background:{value:0},recover:{value:false},response:{value:0}});
  let sourceKey='',filterKey='',sourceBakes=0,filterBakes=0;
- function render(key:string,settings:ReworkSettings,recover:boolean){
+ function render(key:string,settings:ReworkSettings,recover:boolean,response=0){
   if(settings.intensity>0&&settings.spread>settings.protection){
    if(key!==sourceKey){
     draw(pack,input);sourceKey=key;filterKey='';sourceBakes++;
@@ -110,7 +112,7 @@ export function createBloomLabRework(renderer:THREE.WebGLRenderer,wallpaper:THRE
   }
   const u=display.uniforms;
   u.intensity.value=settings.intensity;u.spread.value=settings.spread;
-  u.protection.value=settings.protection;u.background.value=settings.background;u.recover.value=recover;
+  u.protection.value=settings.protection;u.background.value=settings.background;u.recover.value=recover;u.response.value=response;
   draw(display,null);
  }
  return {render,stats:()=>({sourceBakes,filterBakes}),dispose(){

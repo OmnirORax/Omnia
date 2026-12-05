@@ -11,6 +11,11 @@ export function emissionFalloff(distance:number,spread:number){
  const t=distance/spread,taper=1-t*t;
  return taper*taper/(1+distance);
 }
+/** Exposure is applied to attenuated light before display limiting. */
+export function emissionPower(intensity:number,distance:number,spread:number,exposed:boolean){
+ const falloff=emissionFalloff(distance,spread);
+ return exposed?emissionGain(Math.max(0,intensity)*falloff):emissionGain(intensity)*falloff;
+}
 export function emissionBlendWeight(distance:number,spread:number,protection:number){
  if(distance<=protection||spread<=protection)return 0;
  const t=1-emissionFalloff(distance-protection,spread-protection);
@@ -50,6 +55,10 @@ export const reworkMathGLSL=`
   if(spread<=0.0||distancePx>=spread)return 0.0;
   float t=distancePx/spread,taper=1.0-t*t;
   return taper*taper/(1.0+distancePx);
+ }
+ float emissionPower(float intensity,float distancePx,float spread,bool exposed){
+  float falloff=emissionFalloff(distancePx,spread);
+  return exposed?emissionGain(max(0.0,intensity)*falloff):emissionGain(intensity)*falloff;
  }
  float emissionBlendWeight(float distancePx,float spread,float protection){
   if(distancePx<=protection||spread<=protection)return 0.0;
