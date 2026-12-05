@@ -63,14 +63,20 @@ export function createTextConvolver(){
 }
 // The optional sharp layer is separate from the exact point-emitter sum.
 export function composeText(raw,mask,field,uniformField,settings,out){
- const {stops,uniform=0,highlight,background=0,sharp=true,spread}=settings,gain=2**stops;
+ const {stops,uniform=0,highlight,background=0,sharp=true,coreLock=true,spread}=settings,gain=2**stops;
  const backdrop=Float64Array.from({length:256},(_,i)=>linear(i*background/255));
  for(let i=0;i<mask.length;i++){
   const j=4*i,k=3*i,a=mask[i],outside=1-a,halo=sharp&&spread===0?0:1;
+  // Opaque ink is the original surface, not a sample of the light field.
+  // Bypass the halo and HDR response entirely. At antialiased edges,
+  // only the uncovered subpixel fraction receives background and glow.
+  if(sharp&&coreLock&&a===1){
+   out[j]=raw[j];out[j+1]=raw[j+1];out[j+2]=raw[j+2];out[j+3]=255;continue;
+  }
   let rgb=response(halo*(gain*field[k]+uniform*(uniformField?.[k]??0))+backdrop[raw[j]],halo*(gain*field[k+1]+uniform*(uniformField?.[k+1]??0))+backdrop[raw[j+1]],halo*(gain*field[k+2]+uniform*(uniformField?.[k+2]??0))+backdrop[raw[j+2]],highlight);
   if(sharp&&a>0){
    const R=rgbL[raw[j]],G=rgbL[raw[j+1]],B=rgbL[raw[j+2]],p=Math.max(R,G,B);
-   const ink=response(gain*R+uniform*(p?R/p:1),gain*G+uniform*(p?G/p:1),gain*B+uniform*(p?B/p:1),highlight);
+   const ink=coreLock?[R,G,B]:response(gain*R+uniform*(p?R/p:1),gain*G+uniform*(p?G/p:1),gain*B+uniform*(p?B/p:1),highlight);
    rgb=rgb.map((v,c)=>outside*v+a*ink[c]);
   }
   out[j]=255*srgb(rgb[0]);out[j+1]=255*srgb(rgb[1]);out[j+2]=255*srgb(rgb[2]);out[j+3]=255;

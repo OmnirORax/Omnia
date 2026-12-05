@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dotProfile,paintDots} from '../src/scene/bloomLabDot.mjs';
+import {dotProfile,paintDots,linear,srgb,response} from '../src/scene/bloomLabDot.mjs';
 import {makeTextKernel,packTextSource,scatterText,createTextConvolver,composeText,paintTextReference,previewSource,previewKernel,expandPreview} from '../src/scene/bloomLabTextMath.mjs';
 const near=(a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
 const fixture=(w,h,sites)=>{
@@ -73,4 +73,29 @@ test('preview reduction conserves source energy and kernel DC gain at odd cell s
  const flat=new Float64Array(reduced.source.length).fill(.25);
  const expanded=expandPreview(flat,reduced.w,reduced.h,w,h,3);
  assert.equal(expanded.length,source.length);assert.ok(expanded.every(v=>v===.25));
+});
+
+test('locked opaque ink is exactly the original RGB for every emission setting, even with arbitrary intense overlapping glow',()=>{
+ const size=9,sites=[{x:2,y:2,color:[12,96,201]},{x:3,y:2,color:[0,0,0]},{x:4,y:2,color:[255,244,22]},{x:5,y:2,color:[222,222,222]}],{raw,mask}=fixture(size,size,sites);
+ const out=new Uint8ClampedArray(raw.length),field=new Float64Array(mask.length*3),u=new Float64Array(field.length);
+ for(let i=0;i<field.length;i++){field[i]=(i%7)*1e5;u[i]=(i%11)*1e6;}
+ for(const stops of [-4,0,3,18])for(const uniform of [0,8])for(const highlight of [0,.5,1])for(const spread of [0,1,180])for(const background of [0,1]){
+  const settings={stops,uniform,highlight,spread,background,sharp:true,coreLock:true};
+  composeText(raw,mask,field,u,settings,out);
+  for(const {x,y,color} of sites){const j=4*(y*size+x);assert.deepEqual(out.slice(j,j+4),new Uint8ClampedArray([...color,255]));}
+ }
+});
+test('locked antialiased ink covers only its original fraction; halo stays unchanged outside',()=>{
+ const size=5,sites=[{x:2,y:2,color:[0,0,255],coverage:.25},{x:3,y:2,color:[0,0,255],coverage:1}],{raw,mask}=fixture(size,size,sites);
+ const field=new Float64Array(mask.length*3);for(let i=0;i<field.length;i+=3)field[i]=4;
+ const settings={stops:2,uniform:0,highlight:.5,spread:20,background:0,sharp:true,coreLock:true};
+ const locked=composeText(raw,mask,field,null,settings,new Uint8ClampedArray(raw.length));
+ const pure=composeText(raw,mask,field,null,{...settings,sharp:false},new Uint8ClampedArray(raw.length));
+ const old=composeText(raw,mask,field,null,{...settings,coreLock:false},new Uint8ClampedArray(raw.length));
+ const edge=4*(2*size+2),core=4*(2*size+3);
+ const halo=response(16,0,0,.5),expected=new Uint8ClampedArray([...halo.map((v,c)=>255*srgb(.75*v+.25*(c===2?1:0))),255]);
+ assert.deepEqual(locked.slice(edge,edge+4),expected);
+ assert.deepEqual(locked.slice(core,core+4),new Uint8ClampedArray([0,0,255,255]));
+ assert.ok(old[core]>0);
+ for(let p=0;p<mask.length;p++)if(mask[p]===0)assert.deepEqual(locked.slice(4*p,4*p+4),pure.slice(4*p,4*p+4));
 });

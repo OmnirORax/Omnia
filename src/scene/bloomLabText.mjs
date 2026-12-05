@@ -16,7 +16,7 @@ function start(){
   const p=prefix&&el(prefix+'Unlock').checked?prefix:'';
   return {stops:num(p+'intensity'),uniform:num(p+'uniform'),spread:num(p+'spread'),bias:num(p+'bias'),highlight:num(p+'highlight')};
  }
- const settings=()=>({...light('text'),background:num('background'),sharp:el('sharp').checked});
+ const settings=()=>({...light('text'),background:num('background'),sharp:el('sharp').checked,coreLock:el('coreLock').checked});
  function copyLight(prefix,s){
   for(const [id,value] of Object.entries({intensity:s.stops,uniform:s.uniform,spread:s.spread,bias:s.bias,highlight:s.highlight}))el(prefix+id).value=value;
  }
@@ -129,7 +129,8 @@ function start(){
   for(const id of rangeIds)el(id).nextElementSibling.value=el(id).value;
   if(k!==kernelKey){kernel=makeTextKernel(s.spread,s.bias);kernelKey=k;kernelBuilds++;}
   if(dk!==dotKernelKey){dotKernel=dk===k?kernel:makeTextKernel(d.spread,d.bias);dotKernelKey=dk;}
-  const signature=()=>JSON.stringify([maskKey,colorKey,el('density').value,el('density').value==='custom'?el('customText').value:'',num('fontSize'),el('source').value,revision,k,s.stops,s.uniform,s.highlight,s.background,s.sharp,result?.id,previewResult?.id]);
+  el('coreLock').disabled=!s.sharp;
+  const signature=()=>JSON.stringify([maskKey,colorKey,el('density').value,el('density').value==='custom'?el('customText').value:'',num('fontSize'),el('source').value,revision,k,s.stops,s.uniform,s.highlight,s.background,s.sharp,s.coreLock,result?.id,previewResult?.id]);
   if(signature()!==lastTextKey){text(s);lastTextKey=signature();}
   el('swarmControls').hidden=!many();el('pairControls').style.display=many()?'none':'contents';
   let dots;
@@ -166,7 +167,7 @@ function start(){
   const p=pair[target==='A'?0:1],v=el('color'+target).value;p.color=[1,3,5].map(i=>parseInt(v.slice(i,i+2),16));p.coverage=1;schedule();
  });
  el('customText').addEventListener('input',()=>{el('density').value='custom';schedule();});
- for(const id of [...rangeIds,'source','density','sharp','refMode','showB','motion'])el(id).addEventListener('input',schedule);
+ for(const id of [...rangeIds,'source','density','sharp','coreLock','refMode','showB','motion'])el(id).addEventListener('input',schedule);
  el('randomize').addEventListener('click',()=>{swarm=randomDots(num('count'),ref.width);lastMotion=null;schedule();});
  function move(e){if(!drag)return;const [x,y]=point(e,ref);drag.x=x;drag.y=y;schedule();}
  ref.addEventListener('pointerdown',e=>{
