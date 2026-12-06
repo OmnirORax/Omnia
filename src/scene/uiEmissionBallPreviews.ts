@@ -6,12 +6,19 @@ const SIZE=49;
 const REFERENCE_STORAGE='omnia.v3.emissionReferences';
 const targets=[['paleAmount','Pale'],['stops','Intensity %'],['uniform','Intensity -'],['spread','Spread'],['distribution','Distribution'],['highlight','Khronos']] as const;
 type ReferenceKey=typeof targets[number][0];
-type References=Partial<Record<ReferenceKey,Settings>>;
+type Reference={base?:Settings;min?:Settings;max?:Settings};
+type References=Partial<Record<ReferenceKey,Reference>>;
 function readReferences():References{
  const result:References={};
  try{
   const saved=JSON.parse(localStorage.getItem(REFERENCE_STORAGE)??'{}');
-  for(const [key] of targets){const value=saved?.[key];if(validUiEmission(value)&&value.glow)result[key]={...value,glow:value.glow};}
+  const checked=(value:unknown):Settings|undefined=>validUiEmission(value)&&value.glow?{...value,glow:{...value.glow}}:undefined;
+  for(const [key] of targets){
+   const value=saved?.[key];
+   // Migrate old shared-reference presets without changing their appearance.
+   const base=checked(value)??checked(value?.base),min=checked(value?.min),max=checked(value?.max);
+   if(base||min||max)result[key]={base,min,max};
+  }
  }catch{/* No stored references or storage unavailable. */}
  return result;
 }
@@ -38,17 +45,18 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
  currentButton.setAttribute('aria-expanded','false');currentButton.setAttribute('data-ui-paint-owner','');
  currentButton.style.cssText='display:block;flex:none;padding:0!important;margin:0!important;border:0!important;background:transparent!important;box-shadow:none!important;min-width:0!important;min-height:0!important;cursor:pointer';
  currentButton.append(currentCanvas);
- const editor=document.createElement('div'),target=document.createElement('select'),save=document.createElement('button'),reset=document.createElement('button'),status=document.createElement('span');
+ const editor=document.createElement('div'),target=document.createElement('select'),saveMin=document.createElement('button'),saveMax=document.createElement('button'),resetMin=document.createElement('button'),resetMax=document.createElement('button'),status=document.createElement('span');
  editor.hidden=true;editor.style.cssText='flex-basis:100%;min-width:0';
  header.style.flexWrap='wrap';
  target.setAttribute('aria-label','Reference slider');
  for(const [key,label] of targets)target.add(new Option(label,key));
- save.type=reset.type='button';save.textContent='Save current';reset.textContent='Reset';
- save.title='Save all current emitter settings as this slider’s reference; its two endpoint values are still generated automatically.';
- reset.title='Restore the built-in reference for the selected slider.';
+ for(const button of [saveMin,saveMax,resetMin,resetMax])button.type='button';
+ saveMin.textContent='Save min';saveMax.textContent='Save max';resetMin.textContent='Reset min';resetMax.textContent='Reset max';
+ saveMin.title='Use this exact current emitter as the minimum icon';saveMax.title='Use this exact current emitter as the maximum icon';
+ resetMin.title='Restore the default minimum icon';resetMax.title='Restore the default maximum icon';
  status.setAttribute('role','status');status.style.cssText='font-size:.85em;display:block';
  const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px';
- actions.append(target,save,reset);editor.append(actions,status);
+ actions.append(target,saveMin,saveMax,resetMin,resetMax);editor.append(actions,status);
  const previewOnly=document.createElement('input'),previewOnlyLabel=document.createElement('label');
  previewOnly.type='checkbox';previewOnly.checked=false;
  previewOnlyLabel.append('Preview only',previewOnly);
@@ -62,8 +70,10 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
  let latest:Settings|undefined;
  function refreshEditor(){
   const key=target.value as ReferenceKey;
-  reset.disabled=!references[key];save.disabled=!latest;
-  status.textContent=references[key]?'Custom reference':'Built-in reference';
+  const ref=references[key];
+  saveMin.disabled=saveMax.disabled=!latest;
+  resetMin.disabled=!(ref?.min||ref?.base);resetMax.disabled=!(ref?.max||ref?.base);
+  status.textContent='Min: '+(ref?.min?'custom':ref?.base?'shared reference':'default')+' · Max: '+(ref?.max?'custom':ref?.base?'shared reference':'default');
  }
  function storeReferences(){
   try{localStorage.setItem(REFERENCE_STORAGE,JSON.stringify(references));return true;}catch{return false;}
@@ -74,20 +84,36 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
   if(!editor.hidden)refreshEditor();
  };
  target.onchange=refreshEditor;
- save.onclick=()=>{
+ function saveEndpoint(side:'min'|'max'){
   if(!latest)return;
   const key=target.value as ReferenceKey;
-  references[key]={...latest,glow:{...latest.glow}};
+  references[key]={...references[key],[side]:{...latest,glow:{...latest.glow}}};
   const persisted=storeReferences();
   liveToggle.checked=false;pending=latest;schedule();refreshEditor();
-  status.textContent=persisted?'Saved custom reference':'Saved for this session (browser storage unavailable)';
- };
- reset.onclick=()=>{
-  delete references[target.value as ReferenceKey];
+  if(!persisted)status.textContent+=' · Session only';
+ }
+ function resetEndpoint(side:'min'|'max'){
+  const key=target.value as ReferenceKey,ref=references[key];
+  if(!ref)return;
+  // Preserve the other side of a legacy shared preset when resetting one.
+  if(ref.base){
+   const other=side==='min'?'max':'min';
+   const row=rows.find(r=>referenceKey(r.overrides())===key);
+   // For an inactive intensity mode use its intrinsic endpoint directly.
+   const end=other==='min'?0:1;
+   const override=row?.overrides()[end]??(key==='stops'?{glow:{stops:end?18:-4}}:key==='uniform'?{glow:{uniform:end?8:0}}:{});
+   ref[other]??={...ref.base,...override,glow:{...ref.base.glow,...override.glow}};
+   delete ref.base;
+  }
+  delete ref[side];
+  if(!ref.min&&!ref.max)delete references[key];
   const persisted=storeReferences();
   if(latest){pending=latest;schedule();}
-  refreshEditor();if(!persisted)status.textContent='Reset for this session (browser storage unavailable)';
- };
+  refreshEditor();if(!persisted)status.textContent+=' · Session only';
+ }
+ saveMin.onclick=()=>saveEndpoint('min');saveMax.onclick=()=>saveEndpoint('max');
+ resetMin.onclick=()=>resetEndpoint('min');resetMax.onclick=()=>resetEndpoint('max');
+
 
  liveToggle.onchange=()=>{pending=latest;schedule();};
  let worker:Worker|undefined,disposed=false,frame=0,busy=false,sequence=0;
@@ -98,7 +124,7 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
  function send(){
   frame=0;if(!pending||disposed)return;
   const settings=pending;pending=undefined;
-  const descriptors=[{id:'current',overrides:[{}],current:true,size:CURRENT_SIZE},...rows.map(r=>{const overrides=r.overrides(),key=referenceKey(overrides);return {id:r.id,overrides,reference:key?references[key]:undefined};})];
+  const descriptors=[{id:'current',overrides:[{}],current:true,size:CURRENT_SIZE},...rows.map(r=>{const overrides=r.overrides(),key=referenceKey(overrides);const ref=key?references[key]:undefined;return {id:r.id,overrides,reference:ref?.base,customEndpoints:[ref?.min,ref?.max]};})];
   const live=liveToggle.checked;
   const signature=JSON.stringify([settings,descriptors,live]);
   if(signature===lastSignature)return;
@@ -160,7 +186,7 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
    if(disposed)return;
    for(const row of rows)for(const button of row.buttons)button.disabled=row.input.disabled;
    latest=pending=settings;schedule();
-   if(!editor.hidden)save.disabled=false;
+   if(!editor.hidden)saveMin.disabled=saveMax.disabled=false;
   },
   dispose(){disposed=true;cancelAnimationFrame(frame);worker?.terminate();rows.length=0;latest=pending=undefined;}
  };

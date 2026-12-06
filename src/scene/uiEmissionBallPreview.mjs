@@ -25,7 +25,7 @@ export function stableEndpointBase(overrides){
 }
 export function previewRowSettings(settings,row,live){
  const base=row.current||live?settings:row.reference??stableEndpointBase(row.overrides);
- return row.overrides.map(p=>endpointSettings(base,p));
+ return row.overrides.map((p,i)=>!live&&!row.current&&row.customEndpoints?.[i]?row.customEndpoints[i]:endpointSettings(base,p));
 }
 function sourceRGB(s){
  const hi=Math.max(...BLUE),lo=Math.min(...BLUE);
@@ -87,7 +87,8 @@ export function createEmissionBallRenderer(){
     // them individually, but keep the default spread as the minimum view
     // extent so the solid core still looks smaller. Live endpoints retain
     // a common physical scale, and the current ball frames its own halo.
-    const extent=Math.max(DEFAULT_V3_GLOW.spread,stableSpread?s.glow.spread:commonSpread)+DIAMETER/2+1;
+    const custom=!live&&!row.current&&row.customEndpoints?.[i];
+    const extent=Math.max(DEFAULT_V3_GLOW.spread,stableSpread||custom?s.glow.spread:commonSpread)+DIAMETER/2+1;
     const key=previewEndpointKey(s,extent,size),id=row.id+':'+i;
     let pixels=used.get(key)??rendered.get(key);
     if(!pixels){

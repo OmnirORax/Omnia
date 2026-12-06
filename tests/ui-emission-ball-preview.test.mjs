@@ -94,3 +94,17 @@ test('custom archetypes preserve the saved context and override only the selecte
  assert.notDeepEqual(a[0].pixels,render(live,[intensity],false)[0].pixels);
  assert.equal(reference.glow.stops,2);
 });
+
+test('independent endpoint snapshots exactly reproduce the current preview without forcing slider extremes',()=>{
+ const min={...settings,glow:{...settings.glow,stops:1,spread:30,distribution:1,highlight:0}};
+ const max={...settings,glow:{...settings.glow,stops:5,spread:75,distribution:-1,highlight:1}};
+ const row={...intensity,customEndpoints:[min,max]},current={id:'current',current:true,overrides:[{}]};
+ const render=createEmissionBallRenderer();
+ const stable=render(settings,[row],false);
+ assert.deepEqual(previewRowSettings(settings,row,false),[min,max]);
+ assert.deepEqual(stable[0].pixels,render(min,[current],false)[0].pixels);
+ assert.deepEqual(stable[1].pixels,render(max,[current],false)[0].pixels);
+ assert.deepEqual(previewRowSettings(settings,row,true),intensity.overrides.map(p=>endpointSettings(settings,p)));
+ const single={...intensity,customEndpoints:[min,undefined]};
+ assert.deepEqual(previewRowSettings(settings,single,false),[min,endpointSettings(stableEndpointBase(intensity.overrides),intensity.overrides[1])]);
+});
