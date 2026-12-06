@@ -1,4 +1,4 @@
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,activeUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,activeUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -64,7 +64,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.previewTheme?.(undefined,uiEmissionPalette(settings));
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'>;
  for(const [key,label,max,bitmap] of [
   ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
   ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
@@ -86,6 +86,18 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   return {...world,appearance:{...appearance,imageColors:{...appearance?.imageColors,default:{...rule,imageV2:{...rule.imageV2,uiEmission:settings}}},
    ...(text?.palette?{text:{...text,palette:{...text.palette,uiEmission:settings}}}:{})}};
  };
+ const effectRow=document.createElement('label'),effect=document.createElement('select');
+ for(const [id,label] of V3_TEXT_EFFECTS)effect.add(new Option(label,id));
+ effectRow.append('Text effect',effect);body.append(effectRow);
+ effect.onchange=()=>attempt(()=>{
+  const choice=V3_TEXT_EFFECTS.find(([id])=>id===effect.value)?.[0];
+  if(!choice||draft)return;
+  host.change(world=>{
+   const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,textEffect:choice};
+   world.appearance=glowWorld(world,settings).appearance;
+  });
+ });
+ syncs.push(()=>{effect.value=current().textEffect??'off';effect.disabled=!!draft||!active();});
  const updateGlow=(delta:Partial<V3GlowSettings>)=>{
   if(draft){update({glow:{...glow(),...delta}});return;}
   host.change(world=>{

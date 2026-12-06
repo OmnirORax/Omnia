@@ -11,9 +11,14 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
   (p.propagation==='separate'||p.propagation==='joint')&&range(p.stops,-4,18)&&range(p.uniform,0,8)&&range(p.spread,0,V3_GLOW_MAX_SPREAD)&&range(p.distribution,-1,1)&&range(p.highlight,0,1)&&typeof p.cap==='boolean'&&typeof p.sharp==='boolean'&&typeof p.coreLock==='boolean';
 }
 
+export const V3_TEXT_EFFECTS=[['off','Off'],['contour','Contrast contour'],['emboss','Emboss'],['imprint','Imprint']] as const;
+export type V3TextEffect=typeof V3_TEXT_EFFECTS[number][0];
+export const v3TextEffectIndex=(effect?:V3TextEffect)=>Math.max(0,V3_TEXT_EFFECTS.findIndex(([id])=>id===effect));
+
 /** Independent V3 illumination settings. */
 export type UiEmissionSettings={
  glow?:V3GlowSettings;
+ textEffect?:V3TextEffect;
  enabled:boolean; backgroundMode:'global'|'highlights'; backgroundBrightness:number; backgroundOffset:number;
  fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
 };
@@ -33,7 +38,8 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow')&&(p.glow===undefined||validV3Glow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect')&&(p.glow===undefined||validV3Glow(p.glow))&&
+  (p.textEffect===undefined||V3_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights')&&
   inRange(p.backgroundBrightness,0,1)&&inRange(p.backgroundOffset,0,1)&&inRange(p.fillGain,0,2)&&inRange(p.fillOffset,0,1)&&
   inRange(p.emissionFloor,0,1)&&inRange(p.brightnessInheritance,0,1)&&inRange(p.paleAmount,0,.99)&&inRange(p.saturation,0,2);

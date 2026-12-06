@@ -1,5 +1,5 @@
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
@@ -168,7 +168,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   }
   const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=v3?.spread??v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial;
   const width=pixelContourValue('width',palette?.pixelContourTuning);
-  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,v3?emission.paleAmount:0];
+  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,v3?emission.paleAmount:0,v3?emission.textEffect:undefined];
   const fieldSpread=!v3&&autoGlow&&glow>0?spread:0;
   try{
    if(fields&&(fieldDirty||spreadKey!==fieldSpread))updateField(fieldSpread);
@@ -241,6 +241,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     }
     composite.uiEmission.value=!!emission;
      composite.v3Pale.value=v3?emission?.paleAmount??0:0;
+     composite.v3TextEffect.value=v3?v3TextEffectIndex(emission?.textEffect):0;
     composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
     composite.uiV4Intensity.value=v4?.intensity??0;
     composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,Number(emission?.backgroundMode==='highlights'));

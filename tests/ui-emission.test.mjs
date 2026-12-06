@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -27,4 +27,16 @@ test('V3 settings validate and leave V2 settings intact on switching',()=>{
  assert.equal(v3.paleAmount,0);assert.equal(v3.selectiveContrast,undefined);assert.equal(v3.diagnosticClassification,undefined);assert.equal(v3.pixelEndpointFlood,false);
  const v2=imageV2Palette({...settings,uiEmission:{...uiEmission,enabled:false}});
  assert.equal(v2.paleAmount,.6);assert.equal(v2.selectiveContrast,true);assert.equal(v2.diagnosticClassification,true);assert.equal(v2.uiEmission,undefined);
+});
+
+test('V3 text relief modes are optional, validated and preserved in palette settings',()=>{
+ assert.equal(v3TextEffectIndex(),0);
+ assert.ok(validUiEmission(DEFAULT_UI_EMISSION));
+ for(const [index,[id]] of V3_TEXT_EFFECTS.entries()){
+  const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,textEffect:id};
+  assert.ok(validUiEmission(uiEmission));
+  assert.equal(v3TextEffectIndex(id),index);
+  assert.equal(imageV2Palette({uiEmission}).uiEmission.textEffect,id);
+ }
+ assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,textEffect:'unknown'}),false);
 });

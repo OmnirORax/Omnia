@@ -1,6 +1,6 @@
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {createV3GlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
@@ -421,6 +421,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     if(paintChanged){
      composite.uiEmission.value=!!emission;
      composite.v3Pale.value=v3?emission?.paleAmount??0:0;
+     composite.v3TextEffect.value=v3?v3TextEffectIndex(emission?.textEffect):0;
      composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
      composite.uiV4Intensity.value=v4?.intensity??0;
      composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,Number(emission?.backgroundMode==='highlights'));
