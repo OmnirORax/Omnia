@@ -1,6 +1,19 @@
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
+export type V3Propagation='separate'|'joint';
+export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean};
+export const V3_GLOW_MAX_SPREAD=180;
+export const DEFAULT_V3_GLOW:Readonly<V3GlowSettings>=Object.freeze({propagation:'joint',stops:0,uniform:0,spread:20,distribution:-1,highlight:0,cap:false,sharp:true,coreLock:true});
+export function validV3Glow(value:unknown):value is V3GlowSettings{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const p=value as V3GlowSettings;
+ const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
+ return Object.keys(value).length===Object.keys(DEFAULT_V3_GLOW).length&&Object.keys(value).every(k=>k in DEFAULT_V3_GLOW)&&
+  (p.propagation==='separate'||p.propagation==='joint')&&range(p.stops,-4,18)&&range(p.uniform,0,8)&&range(p.spread,0,V3_GLOW_MAX_SPREAD)&&range(p.distribution,-1,1)&&range(p.highlight,0,1)&&typeof p.cap==='boolean'&&typeof p.sharp==='boolean'&&typeof p.coreLock==='boolean';
+}
+
 /** Independent V3 illumination settings. */
 export type UiEmissionSettings={
+ glow?:V3GlowSettings;
  enabled:boolean; backgroundMode:'global'|'highlights'; backgroundBrightness:number; backgroundOffset:number;
  fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
 };
@@ -14,11 +27,13 @@ export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;uiEmissionV4
  const v4=activeUiEmissionV4(p);
  return v4?{...DEFAULT_UI_EMISSION,enabled:true,backgroundMode:v4.backgroundMode,backgroundBrightness:v4.backgroundBrightness,saturation:v4.saturation,v4}:p?.uiEmission?.enabled?p.uiEmission:undefined;
 }
+/** Old saved V3 settings retain their fields and acquire the new glow defaults. */
+export function activeV3Glow(p?:ActiveUiEmission):V3GlowSettings|undefined{return p?.enabled&&!p.v4?{...DEFAULT_V3_GLOW,...p.glow}:undefined;}
 export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).length===Object.keys(DEFAULT_UI_EMISSION).length&&Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION)&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow')&&(p.glow===undefined||validV3Glow(p.glow))&&
   typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights')&&
   inRange(p.backgroundBrightness,0,1)&&inRange(p.backgroundOffset,0,1)&&inRange(p.fillGain,0,2)&&inRange(p.fillOffset,0,1)&&
   inRange(p.emissionFloor,0,1)&&inRange(p.brightnessInheritance,0,1)&&inRange(p.paleAmount,0,.99)&&inRange(p.saturation,0,2);

@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {v3Bake,v3Kernel} from '../src/scene/uiEmissionPropagationMath.mjs';
+import {makeTextKernel,packTextSource,packCappedTextSource,scatterText} from '../src/scene/bloomLabTextMath.mjs';
+import {DEFAULT_V3_GLOW,validV3Glow,DEFAULT_UI_EMISSION,validUiEmission,activeV3Glow} from '../src/properties/uiEmission.ts';
+const near=(a,b,tol=2e-5)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
+test('V3 retains compatibility with old settings and has two isolated backends',()=>{
+ assert.ok(validUiEmission(DEFAULT_UI_EMISSION));
+ assert.equal(activeV3Glow(DEFAULT_UI_EMISSION),undefined);
+ assert.deepEqual(activeV3Glow({...DEFAULT_UI_EMISSION,enabled:true}),DEFAULT_V3_GLOW);
+ assert.ok(validV3Glow({...DEFAULT_V3_GLOW,propagation:'separate'}));
+ assert.equal(validV3Glow({...DEFAULT_V3_GLOW,spread:181}),false);
+});
+test('joint propagation matches lab including tile seams, edges, source cap and both bases',()=>{
+ const w=540,h=13,raw=new Uint8Array(w*h*4),mask=new Float32Array(w*h);
+ for(const [x,y,c,a] of [[0,0,[255,0,0],255],[501,7,[0,0,255],128],[510,6,[255,255,0],255],[539,12,[64,128,0],255]]){
+  const i=y*w+x;raw.set([...c,a],4*i);mask[i]=a/255;
+ }
+ for(const cap of [false,true])for(const distribution of [-1,0,1]){
+  const s={...DEFAULT_V3_GLOW,spread:9,distribution,cap,stops:3,uniform:.5};
+  const k=makeTextKernel(s.spread,distribution),a=v3Bake(raw,w,h,'joint',1,s);
+  const expected=scatterText(cap?packCappedTextSource(raw,mask,s):packTextSource(raw,mask),w,h,k);
+  for(let i=0;i<expected.length;i++)near(a.field[i],expected[i]);
+  if(!cap){const u=scatterText(packTextSource(raw,mask,true),w,h,k);for(let i=0;i<u.length;i++)near(a.uniformField[i],u[i]);}
+ }
+});
+test('separate and joint agree for constant colors, but not generally',()=>{
+ const w=31,h=25,raw=new Uint8Array(w*h*4);
+ for(let i=0;i<w*h;i++)raw.set([0,0,255,i===12*w+13?255:0],4*i);
+ const s={...DEFAULT_V3_GLOW,spread:6};
+ const a=v3Bake(raw,w,h,'joint',1,s),g=v3Bake(raw,w,h,'coverage',1,s),c=v3Bake(raw,w,h,'color',1,s);
+ for(let i=0;i<w*h;i++)near(a.field[3*i+2],g.field[3*i]*c.field[3*i+2]);
+ for(let y=0;y<h;y++)for(let x=15;x<w;x++){const i=4*(y*w+x);raw[i]=255;raw[i+2]=0;}
+ const b=v3Bake(raw,w,h,'joint',1,s),d=v3Bake(raw,w,h,'color',1,s),i=12*w+15;
+ near(b.field[3*i],0);assert.ok(g.field[3*i]*d.field[3*i]>0);
+ near(v3Kernel(6,-1,1,'color').values.reduce((a,b)=>a+b,0),1);
+});

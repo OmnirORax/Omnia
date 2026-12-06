@@ -1,12 +1,10 @@
-import {DEFAULT_UI_EMISSION,activeUiEmission,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,activeUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
-import {readPaint,writePaint} from '../core/appearance.ts';
 import type {World} from '../core/model.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import type {Paint} from '../properties/visual.ts';
-import {TEXT_GLOW_MAX,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {paintForm} from '../ui/visualControls.ts';
 
 type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(listener:()=>void)=>()=>void;
@@ -47,11 +45,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.previewTheme?.(undefined,uiEmissionPalette(settings));
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'>;
  for(const [key,label,max,bitmap] of [
   ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
   ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
-  ['emissionFloor','Minimum emission %',100,true],['brightnessInheritance','Brightness inheritance %',100,true],
   ['paleAmount','Pale %',99,true],['saturation','Saturation %',200,true],
  ] as const satisfies readonly (readonly [NumericKey,string,number,boolean])[]){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
@@ -59,14 +56,26 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
  }
- const paint=()=>readPaint(host.read(),'text');
- const write=(patch:Paint)=>host.change(world=>writePaint(world,'text',[],patch));
- slider('Glow intensity %',0,100,()=>Math.round((paint().glow??0)*100/TEXT_GLOW_MAX),n=>write({glow:n*TEXT_GLOW_MAX/100}),{
-  preview:n=>host.previewText?.(undefined,n===undefined?undefined:{glow:n*TEXT_GLOW_MAX/100}),
- });
- slider('Glow spread',TEXT_GLOW_SPREAD.min,TEXT_GLOW_SPREAD.max,()=>paint().glowSpread??TEXT_GLOW_SPREAD.initial,n=>write({glowSpread:n}),{
-  step:TEXT_GLOW_SPREAD.step,preview:n=>host.previewText?.(undefined,n===undefined?undefined:{glowSpread:n}),
- });
+ const glow=()=>({...DEFAULT_V3_GLOW,...current().glow});
+ const updateGlow=(delta:Partial<V3GlowSettings>)=>update({glow:{...glow(),...delta}});
+ const previewGlow=(delta?:Partial<V3GlowSettings>)=>preview(delta?{glow:{...glow(),...delta}}:undefined);
+ const backendRow=document.createElement('label'),backend=document.createElement('select');
+ backend.add(new Option('Cached separate fields (approximation)','separate'));
+ backend.add(new Option('Cached joint emission (refresh at rest)','joint'));
+ backendRow.append('Propagation',backend);body.append(backendRow);
+ backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
+ syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!active();});
+ for(const [key,label,min,max,step] of [
+  ['stops','Proportional intensity (stops)',-4,18,.1],['uniform','Uniform intensity',0,8,.05],
+  ['spread','Glow spread (px)',0,V3_GLOW_MAX_SPREAD,1],['distribution','Intensity distribution',-1,1,.05],
+  ['highlight','Highlight desaturation',0,1,.01],
+ ] as const){
+  const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
+  syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
+ }
+ checkbox('Limit source intensity to RGB 255',()=>glow().cap,on=>updateGlow({cap:on}),()=>!active());
+ checkbox('Sharp ink',()=>glow().sharp,on=>updateGlow({sharp:on}),()=>!active());
+ checkbox('Indestructible core',()=>glow().coreLock,on=>updateGlow({coreLock:on}),()=>!active()||!glow().sharp);
  const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden']);
  body.append(typography.root);subscriptions.push(()=>typography.dispose());
  const sync=()=>{for(const update of syncs)update();};subscriptions.push(host.subscribe(sync));sync();

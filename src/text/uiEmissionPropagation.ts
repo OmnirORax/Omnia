@@ -1,0 +1,168 @@
+import * as THREE from 'three';
+import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
+import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
+import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
+import type {V3GlowSettings} from '../properties/uiEmission.ts';
+import type {createDocumentColorComposite} from './documentColorComposite.ts';
+
+type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
+type Kind='joint'|'coverage'|'color';
+type Result={field:Float32Array;uniformField:Float32Array|null};
+type Job={w:number;h:number;kind:Kind;ratio:number;settings:V3GlowSettings;sample:()=>Promise<Uint8Array>};
+type Field={key:string;compatible:string;field:THREE.DataTexture;uniform:THREE.DataTexture|null};
+const SETTLE_MS=120;
+
+// One serial worker, not a worker per window. Stale queued jobs never sample
+// the GPU or run an FFT. The currently running job may finish naturally.
+let worker:Worker|undefined,serial=0;
+let queue=Promise.resolve();
+function bake(job:Job,valid:()=>boolean):Promise<Result|undefined>{
+ const work=queue.then(async()=>{
+  if(!valid())return;
+  const raw=await job.sample();if(!valid())return;
+  worker??=new Worker(new URL('../scene/uiEmissionPropagation.worker.mjs',import.meta.url),{type:'module'});
+  const active=worker,id=++serial;
+  return new Promise<Result>((resolve,reject)=>{
+   active.onmessage=({data})=>{if(data.id!==id)return;data.error?reject(Error(data.error)):resolve(data as Result);};
+   active.onerror=e=>{active.terminate();if(worker===active)worker=undefined;reject(Error(e.message||'V3 propagation worker failed'));};
+   active.postMessage({id,raw,w:job.w,h:job.h,kind:job.kind,ratio:job.ratio,settings:job.settings},[raw.buffer as ArrayBuffer]);
+  });
+ });
+ queue=work.then(()=>{},()=>{});return work;
+}
+function texture(data:Float32Array,w:number,h:number,scalar:boolean,linear:boolean){
+ const values=new Float32Array(w*h*(scalar?1:4));
+ for(let i=0;i<w*h;i++){
+  if(scalar)values[i]=data[i*3];
+  else{values[i*4]=data[i*3];values[i*4+1]=data[i*3+1];values[i*4+2]=data[i*3+2];values[i*4+3]=1;}
+ }
+ const t=new THREE.DataTexture(values,w,h,scalar?THREE.RedFormat:THREE.RGBAFormat,THREE.FloatType);
+ t.minFilter=t.magFilter=linear?THREE.LinearFilter:THREE.NearestFilter;t.needsUpdate=true;return t;
+}
+function disposeField(field?:Field){field?.field.dispose();field?.uniform?.dispose();}
+function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
+ let wanted='',generation=0,current:Field|undefined,timer:ReturnType<typeof setTimeout>|undefined,closed=false;
+ return {
+  request(key:string,compatible:string,job:Job,delay=0){
+   if(closed||wanted===key)return;
+   wanted=key;const g=++generation;clearTimeout(timer);
+   if(current?.key===key)return;
+   const valid=()=>!closed&&g===generation;
+   const run=()=>{timer=undefined;void bake(job,valid).then(result=>{
+    if(!result||!valid())return;
+    const linear=renderer.extensions.has('OES_texture_float_linear');
+    const next={key,compatible,field:texture(result.field,job.w,job.h,job.kind==='coverage',linear),
+     uniform:result.uniformField?texture(result.uniformField,job.w,job.h,false,linear):null};
+    disposeField(current);current=next;notify();
+   }).catch(error=>{if(valid())console.warn('V3 emission bake failed',error);});};
+   if(delay)timer=setTimeout(run,delay);else run();
+  },
+  read(compatible:string){return current?.compatible===compatible?current:undefined;},
+  clear(){clearTimeout(timer);wanted='';generation++;disposeField(current);current=undefined;},
+  dispose(){closed=true;clearTimeout(timer);generation++;disposeField(current);current=undefined;},
+ };
+}
+type Cache=ReturnType<typeof createCache>;
+type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean};
+const samplers=new WeakMap<THREE.WebGLRenderer,ReturnType<typeof createSampler>>();
+function createSampler(renderer:THREE.WebGLRenderer){
+ const target=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
+ const uniforms={mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
+  origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
+  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},kind:{value:0}};
+ const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
+  fragmentShader:`
+  precision highp float;precision highp sampler2D;
+  uniform sampler2D mask,filled,fill;uniform vec2 origin,extent,fieldSize;
+  uniform bool useFixedColor,documentBold,hasFilled;uniform vec3 fixedColor;uniform int kind;
+  in vec2 vUv;out vec4 outColor;
+  void main(){
+   if(kind==2){outColor=vec4(texture(fill,vUv).rgb,1.0);return;}
+   vec4 m=textureLod(mask,vUv,0.0);
+   float nativeCover=m.r,extra=(1.0-nativeCover)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY});
+   float a=documentBold?nativeCover+extra*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:nativeCover;
+   if(hasFilled)a=textureLod(filled,vUv,0.0).a;
+   if(documentBold&&extra>0.0&&nativeCover<.5&&a>.45){
+    vec2 step=1.0/vec2(textureSize(mask,0)),dx=vec2(step.x,0.0),dy=vec2(0.0,step.y);
+    float ax=min(textureLod(mask,vUv-dx,0.0).r,textureLod(mask,vUv+dx,0.0).r);
+    float ay=min(textureLod(mask,vUv-dy,0.0).r,textureLod(mask,vUv+dy,0.0).r);
+    a=mix(a,min(a,max(nativeCover,.45)),smoothstep(.1,.25,max(ax,ay)));
+   }
+   if(a<=0.0){outColor=vec4(0.0);return;}
+   if(kind==1){outColor=vec4(1.0,1.0,1.0,a);return;}
+   vec2 screen=origin+vec2(vUv.x,1.0-vUv.y)*extent;
+   vec2 uv=fract(screen/fieldSize);uv.y=1.0-uv.y;
+   outColor=vec4(useFixedColor?fixedColor:texture(fill,uv).rgb,a);
+  }`});
+ const quad=new FullScreenQuad(material);
+ return {users:0,running:0,
+  async sample(s:Sample){
+   this.running++;
+   try{
+    target.setSize(s.w,s.h);
+    uniforms.mask.value=s.mask;uniforms.filled.value=s.filled;uniforms.fill.value=s.fill;
+    uniforms.origin.value.copy(s.origin);uniforms.extent.value.copy(s.extent);uniforms.fieldSize.value.copy(s.fieldSize);
+    uniforms.useFixedColor.value=s.fixed;uniforms.fixedColor.value.copy(s.fixedColor);uniforms.documentBold.value=s.documentBold;
+    uniforms.hasFilled.value=!!s.filled;uniforms.kind.value=s.kind==='joint'?0:s.kind==='coverage'?1:2;
+    const old=renderer.getRenderTarget();
+    try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
+    const bytes=new Uint8Array(s.w*s.h*4);
+    await renderer.readRenderTargetPixelsAsync(target,0,0,s.w,s.h,bytes);
+    return bytes;
+   }finally{this.running--;if(!this.running&&!this.users)this.dispose();}
+  },
+  dispose(){if(this.running||this.users)return;target.dispose();material.dispose();quad.dispose();if(samplers.get(renderer)===this)samplers.delete(renderer);},
+ };
+}
+type SharedColor={cache:Cache;listeners:Set<()=>void>};
+const colors=new WeakMap<THREE.WebGLRenderer,Map<string,SharedColor>>();
+function leaseColor(renderer:THREE.WebGLRenderer,key:string,notify:()=>void){
+ let map=colors.get(renderer);if(!map){map=new Map();colors.set(renderer,map);}
+ let entry=map.get(key);
+ if(!entry){const listeners=new Set<()=>void>();entry={listeners,cache:createCache(renderer,()=>{for(const f of listeners)f();})};map.set(key,entry);}
+ entry.listeners.add(notify);
+ const owned=entry;
+ return {key,cache:owned.cache,release(){owned.listeners.delete(notify);if(!owned.listeners.size){owned.cache.dispose();map.delete(key);}}};
+}
+const sourceKey=(s:V3GlowSettings)=>s.cap?[true,s.stops,s.uniform]:[false];
+const kernelKey=(s:V3GlowSettings,ratio:number)=>[s.spread,s.distribution,ratio];
+
+// Both alternatives implement the same contract. The separate backend owns
+// a local coverage cache and leases a screen-wide color cache. The joint
+// backend owns only a local RGB cache and never bakes during continuous motion.
+export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=>void){
+ let sampler=samplers.get(renderer);if(!sampler){sampler=createSampler(renderer);samplers.set(renderer,sampler);}
+ sampler.users++;const owned=sampler;
+ const joint=createCache(renderer,notify),coverage=createCache(renderer,notify);
+ let color:ReturnType<typeof leaseColor>|undefined,lastMode:V3GlowSettings['propagation']|undefined;
+ function clear(){joint.clear();coverage.clear();color?.release();color=undefined;lastMode=undefined;}
+ return {clear,update(s:V3GlowSettings,ratio:number,revision:number,u:Composite){
+  if(lastMode!==s.propagation){clear();lastMode=s.propagation;}
+  const mask=u.mask.value,fill=u.baseFill.value;
+  if(!fill)return;
+  const {width:w,height:h}=mask.image;
+  const fixed=u.fixedGlow.value,filled=u.hasFilledMask.value?u.filledMask.value:null;
+  const origin=new THREE.Vector2(u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y);
+  const extent=new THREE.Vector2(u.maskBounds.value.z,u.maskBounds.value.w),fieldSize=u.backdropSize.value.clone();
+  const shape=JSON.stringify([mask.uuid,mask.version,filled?.uuid,filled?.version,w,h,ratio,u.documentBoldStroke.value]);
+  const source=fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision];
+  const base={mask,filled,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value};
+  const job=(kind:Kind,width:number,height:number,scale:number):Job=>({w:width,h:height,kind,ratio:scale,settings:{...s},sample:()=>owned.sample({...base,kind,w:width,h:height})});
+  if(s.propagation==='joint'){
+   const compatible=JSON.stringify([shape,s.cap]),key=JSON.stringify([shape,source,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
+   joint.request(key,compatible,job('joint',w,h,ratio),SETTLE_MS);
+   const j=joint.read(compatible);
+   return j?{halo:j.field,uniform:j.uniform,color:null,colorUniform:null}:undefined;
+  }
+  const gKey=JSON.stringify([shape,kernelKey(s,ratio)]);
+  coverage.request(gKey,shape,job('coverage',w,h,ratio));
+  const g=coverage.read(shape);
+  if(fixed){color?.release();color=undefined;return g?{halo:g.field,uniform:null,color:null,colorUniform:null}:undefined;}
+  const cw=fill.image.width,ch=fill.image.height,scale=cw/fieldSize.x;
+  const cKey=JSON.stringify([source,fieldSize.toArray(),cw,ch,kernelKey(s,scale),sourceKey(s)]);
+  if(color?.key!==cKey){color?.release();color=leaseColor(renderer,cKey,notify);}
+  color.cache.request(cKey,cKey,job('color',cw,ch,scale));
+  const c=color.cache.read(cKey);
+  return g&&c?{halo:g.field,uniform:null,color:c.field,colorUniform:c.uniform}:undefined;
+ },dispose(){joint.dispose();coverage.dispose();color?.release();owned.users--;owned.dispose();}};
+}

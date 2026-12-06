@@ -1,3 +1,4 @@
+import {v3EmissionCompositeGLSL} from './uiEmissionV3Composite.ts';
 import {uiEmissionV4CompositeGLSL} from './uiEmissionV4Composite.ts';
 import {uiEmissionCompositeGLSL} from './uiEmissionComposite.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
@@ -77,6 +78,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},
+  v3Mode:{value:0},v3Ready:{value:false},v3Sharp:{value:true},v3CoreLock:{value:true},v3Cap:{value:false},
+  v3Gain:{value:1},v3UniformIntensity:{value:0},v3Highlight:{value:0},
+  v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},
+  v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
@@ -89,7 +94,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
   uniform float shadowOpacity,shadowLod;
   uniform bool glowAboveFill,uiEmission;
-  uniform int uiV4Mode;
+  uniform int uiV4Mode,v3Mode;
+  uniform bool v3Ready,v3Sharp,v3CoreLock,v3Cap;
+  uniform float v3Gain,v3UniformIntensity,v3Highlight;
+  uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
   uniform float uiV4Intensity;
   uniform vec3 uiBackgroundTuning;
   in vec2 vUv;
@@ -99,6 +107,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   ${spatialCoverageCompositeGLSL}
   ${uiEmissionCompositeGLSL}
   ${uiEmissionV4CompositeGLSL}
+  ${v3EmissionCompositeGLSL}
   void main(){
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
    vec2 glyph=(panel-maskBounds.xy)/maskBounds.zw;
@@ -121,10 +130,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
     outlineCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
    }
-   vec3 haloCover=hasGlow?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
+   vec3 haloCover=hasGlow&&v3Mode==0?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
    float haloAlpha=spatialHaloAlpha(haloCover);
    float shadowCoverage=shadowOpacity>0.0?textureLod(mask,geometry,shadowLod).r*shadowOpacity:0.0;
-   if(max(max(max(cover,fillCoverage),haloAlpha),shadowCoverage)<=0.0)return;
+   if(v3Mode==0&&max(max(max(cover,fillCoverage),haloAlpha),shadowCoverage)<=0.0)return;
 
    vec2 screen=panel+surface.xy;
    vec2 backdrop=spatialFieldUV(screen,backdropSize);
@@ -148,6 +157,37 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float acrossY=min(textureLod(mask,sampleUV-dy,0.0).r,textureLod(mask,sampleUV+dy,0.0).r);
     float gap=smoothstep(.1,.25,max(acrossX,acrossY));
     fillCoverage=mix(fillCoverage,min(fillCoverage,max(nativeCover,.45)),gap);
+   }
+   if(v3Mode>0){
+    bool sharpInk=v3Sharp||!v3Ready;
+    if(sharpInk&&v3CoreLock&&fillCoverage>=1.0){outColor=vec4(fill.rgb,1.0);return;}
+    vec3 base=uiBackground(linearColour(texture(baseContour,backdrop).rgb),uiBackgroundTuning);
+    vec3 light=vec3(0.0);
+    if(v3Ready&&hasGlow){
+     if(v3Mode==2){
+      light=texture(v3Halo,geometry).rgb;
+      if(!v3Cap)light=light*v3Gain+texture(v3HaloUniform,geometry).rgb*v3UniformIntensity;
+     }else{
+      float weight=texture(v3Halo,geometry).r;
+      vec3 source;
+      if(fixedGlow)source=v3Source(linearColour(fixedColor),v3Gain,v3UniformIntensity,v3Cap);
+      else{
+       source=texture(v3Color,backdrop).rgb;
+       if(!v3Cap)source=source*v3Gain+texture(v3ColorUniform,backdrop).rgb*v3UniformIntensity;
+      }
+      light=weight*source;
+     }
+    }
+    if(uiPeak(light)<=0.0&&fillCoverage<=0.0)return;
+    vec3 lit=uiPeak(light)>0.0?v3Response(base+light,v3Highlight):base;
+    float a=sharpInk?fillCoverage:0.0;
+    if(a>0.0){
+     vec3 ink=linearColour(fill.rgb);
+     if(!v3CoreLock)ink=v3Response(v3Source(ink,v3Gain,v3UniformIntensity,v3Cap),v3Highlight);
+     lit=mix(lit,ink,a);
+    }
+    outColor=v3Overlay(displayColour(base),displayColour(lit),a);
+    return;
    }
    if(uiEmission){
     if(fillCoverage>=1.0||haloAlpha<=0.0){outColor=vec4(fill.rgb*fillCoverage,fillCoverage);return;}
