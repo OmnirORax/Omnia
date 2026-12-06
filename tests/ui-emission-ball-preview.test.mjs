@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_V3_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {diskKernelSampler,makeDiskKernel,makeTextKernel} from '../src/scene/bloomLabTextMath.mjs';
-import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE,emissionOverlay,previewRowSettings,stableEndpointBase} from '../src/scene/uiEmissionBallPreview.mjs';
+import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE,emissionOverlay,sourceRGB,previewRowSettings,stableEndpointBase} from '../src/scene/uiEmissionBallPreview.mjs';
 const settings={...DEFAULT_UI_EMISSION,glow:{...DEFAULT_V3_GLOW,stops:3,spread:20}};
 const highlight={id:'highlight',overrides:[{glow:{highlight:0}},{glow:{highlight:1}}]};
 const intensity={id:'intensity',overrides:[{glow:{stops:-4}},{glow:{stops:18}}]};
@@ -119,4 +119,15 @@ test('preview diameter changes the emitting disk and is preserved independently 
  const stable=render(settings,[{...intensity,customEndpoints:[small,large]}],false);
  assert.deepEqual(stable[0].pixels,a.pixels);assert.deepEqual(stable[1].pixels,b.pixels);
  assert.deepEqual(previewRowSettings(large,highlight,true).map(s=>s.diameter),[72,72]);
+});
+
+test('Pale changes only the disk fill, not the inherited emission or outer halo',()=>{
+ const a={...settings,paleAmount:0,glow:{...settings.glow,stops:-1}},b={...a,paleAmount:.99};
+ assert.deepEqual(sourceRGB(a),sourceRGB(b));
+ const render=createEmissionBallRenderer(),current={id:'current',current:true,overrides:[{}]};
+ const p=render(a,[current],false)[0].pixels,q=render(b,[current],false)[0].pixels;
+ const half=(PREVIEW_SIZE-1)/2,center=(half*PREVIEW_SIZE+half)*4,outer=(half*PREVIEW_SIZE+half+12)*4;
+ assert.notDeepEqual(p.slice(center,center+4),q.slice(center,center+4));
+ assert.deepEqual(p.slice(outer,outer+4),q.slice(outer,outer+4));
+ assert.ok(p[outer+3]>0);
 });

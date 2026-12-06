@@ -420,6 +420,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.layered.value=!!motif;
     if(paintChanged){
      composite.uiEmission.value=!!emission;
+     composite.v3Pale.value=v3?emission?.paleAmount??0:0;
      composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
      composite.uiV4Intensity.value=v4?.intensity??0;
      composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,Number(emission?.backgroundMode==='highlights'));

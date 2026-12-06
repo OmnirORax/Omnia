@@ -168,7 +168,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   }
   const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=v3?.spread??v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial;
   const width=pixelContourValue('width',palette?.pixelContourTuning);
-  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode];
+  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,v3?emission.paleAmount:0];
   const fieldSpread=!v3&&autoGlow&&glow>0?spread:0;
   try{
    if(fields&&(fieldDirty||spreadKey!==fieldSpread))updateField(fieldSpread);
@@ -240,6 +240,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
     composite.uiEmission.value=!!emission;
+     composite.v3Pale.value=v3?emission?.paleAmount??0:0;
     composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
     composite.uiV4Intensity.value=v4?.intensity??0;
     composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,Number(emission?.backgroundMode==='highlights'));

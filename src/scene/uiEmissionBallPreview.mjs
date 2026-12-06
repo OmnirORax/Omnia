@@ -27,10 +27,10 @@ export function previewRowSettings(settings,row,live){
  const base=row.current||live?settings:row.reference??stableEndpointBase(row.overrides);
  return row.overrides.map((p,i)=>!live&&!row.current&&row.customEndpoints?.[i]?row.customEndpoints[i]:endpointSettings(base,p));
 }
-function sourceRGB(s){
+export function sourceRGB(s){
  const hi=Math.max(...BLUE),lo=Math.min(...BLUE);
  const rgb=BLUE.map(v=>s.saturation<=1?hi+(v-hi)*s.saturation:v+((v-lo)*hi/(hi-lo)-v)*(s.saturation-1));
- const ink=rgb.map(v=>linear(v+(1-v)*s.paleAmount)),p=Math.max(...ink);
+ const ink=rgb.map(linear),p=Math.max(...ink);
  const peak=Math.min(1,Math.max(0,p*s.fillGain+s.fillOffset));
  return p?ink.map(v=>v*peak/p):[peak,peak,peak];
 }
@@ -98,14 +98,20 @@ export function createEmissionBallRenderer(){
      const bg=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode==='highlights');
      pixels=new Uint8ClampedArray(size*size*4);
      const base=srgb(bg);
+     // Restrict paling to the source disk, preserving the original halo.
+     const core=s.paleAmount>0?geometry(0,0,extent,size,diameter):null;
      for(let j=0;j<field.length;j++){
-      if(!field[j]||!(light[0]||light[1]||light[2]))continue;
-      const c=response(bg+field[j]*light[0],bg+field[j]*light[1],bg+field[j]*light[2],g.highlight).map(srgb);
+      const a=core?Math.min(1,core[j])*s.paleAmount:0;
+      const emitting=field[j]&&(light[0]||light[1]||light[2]);
+      if(!emitting&&!a)continue;
+      let c=emitting?response(bg+field[j]*light[0],bg+field[j]*light[1],bg+field[j]*light[2],g.highlight).map(srgb):[base,base,base];
+      if(a>0)c=c.map(v=>v+(1-v)*a);
       pixels.set(emissionOverlay(base,c),4*j);
      }
     }else{
      // Reuse cached geometry on a composition-only update as well.
      geometry(s.glow.spread,s.glow.distribution,extent,size,diameter);
+     if(s.paleAmount>0)geometry(0,0,extent,size,diameter);
     }
     used.set(key,pixels);images.push({id,key,pixels});
    }

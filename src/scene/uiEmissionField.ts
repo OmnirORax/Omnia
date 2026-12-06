@@ -24,7 +24,7 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
     float hi=uiPeak(rgb),lo=min(rgb.r,min(rgb.g,rgb.b));
     if(tuning.w<=1.0)rgb=mix(vec3(hi),rgb,tuning.w);
     else if(hi>lo)rgb=mix(rgb,(rgb-vec3(lo))*(hi/(hi-lo)),tuning.w-1.0);
-    rgb=mix(rgb,vec3(1.0),tuning.z);
+    // Pale is applied to displayed glyph fill, never to emission ink.
     vec3 ink=linearColour(rgb);
     if(v4Tuning.x>0.0){
      vec3 radiance=v4Source(ink,v4Tuning.y);

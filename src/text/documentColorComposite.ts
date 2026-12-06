@@ -80,7 +80,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},
   v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3Cap:{value:false},
-  v3Gain:{value:1},v3UniformIntensity:{value:0},v3Highlight:{value:0},
+  v3Gain:{value:1},v3UniformIntensity:{value:0},v3Highlight:{value:0},v3Pale:{value:0},
   v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},
   v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
@@ -98,7 +98,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform int uiV4Mode,v3Mode;
   uniform bool v3Ready,v3Preview,v3Sharp,v3CoreLock,v3Cap;
   uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}];
-  uniform float v3Gain,v3UniformIntensity,v3Highlight;
+  uniform float v3Gain,v3UniformIntensity,v3Highlight,v3Pale;
   uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
   uniform float uiV4Intensity;
   uniform vec3 uiBackgroundTuning;
@@ -162,7 +162,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    }
    if(v3Mode>0){
     bool sharpInk=v3Sharp||!v3Ready;
-    if(sharpInk&&v3CoreLock&&fillCoverage>=1.0){outColor=vec4(fill.rgb,1.0);return;}
+    if(sharpInk&&v3CoreLock&&fillCoverage>=1.0){outColor=vec4(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale),1.0);return;}
     vec3 base=uiBackground(linearColour(texture(baseContour,backdrop).rgb),uiBackgroundTuning);
     vec3 light=vec3(0.0);
     if(v3Ready&&hasGlow){
@@ -195,6 +195,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     if(a>0.0){
      vec3 ink=linearColour(fill.rgb);
      if(!v3CoreLock)ink=v3Response(v3Source(ink,v3Gain,v3UniformIntensity,v3Cap),v3Highlight);
+     if(!manualFill&&v3Pale>0.0)ink=linearColour(mix(displayColour(ink),vec3(1.0),v3Pale));
      lit=mix(lit,ink,a);
     }
     outColor=v3Overlay(displayColour(base),displayColour(lit),a);

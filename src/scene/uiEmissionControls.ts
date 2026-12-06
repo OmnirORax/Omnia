@@ -68,7 +68,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  for(const [key,label,max,bitmap] of [
   ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
   ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
-  ['paleAmount','Pale %',99,true],['saturation','Saturation %',200,true],
+  ['paleAmount','Pale %',99,false],['saturation','Saturation %',200,true],
  ] as const satisfies readonly (readonly [NumericKey,string,number,boolean])[]){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
