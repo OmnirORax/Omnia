@@ -4,6 +4,7 @@ import {mipmapGlowVertex,sigmaToMipmapLod} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {v3PreviewProfile,V3_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
+import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
 import {v3HueSourceGLSL,type V3GlowSettings} from '../properties/uiEmission.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
@@ -16,23 +17,29 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
   minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:true});
  for(const t of target.textures){t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;}
  const uniforms={
-  mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
+  mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
   useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},
   capped:{value:false},gain:{value:1},uniformIntensity:{value:0},sourceLod:{value:0}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
-  uniform sampler2D mask,filled,fill;uniform vec2 origin,extent,fieldSize;
-  uniform bool useFixedColor,documentBold,hasFilled,capped,hueOnly;
+  uniform sampler2D mask,filled,fill,contour;uniform vec2 origin,extent,fieldSize;
+  uniform bool useFixedColor,documentBold,hasFilled,capped,hueOnly,useContour;
   uniform vec3 fixedColor;uniform float gain,uniformIntensity,sourceLod;
   in vec2 vUv;layout(location=0) out vec4 proportional;layout(location=1) out vec4 unit;
   ${SCENE_COLOR_SPACE_GLSL}
   ${v3HueSourceGLSL}
+  ${imagePixelInnerEdgeGLSL}
   void main(){
    vec4 m=textureLod(mask,vUv,sourceLod);
    float a=documentBold?m.r+(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY})*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:m.r;
    if(hasFilled)a=textureLod(filled,vUv,0.0).a;
+   if(useContour){
+    vec4 nativeInk=textureLod(mask,vUv,0.0);
+    float extra=(1.0-nativeInk.r)*min(nativeInk.b,${MAX_EMBOLDEN_STROKE_OPACITY});
+    a=clamp(imagePixelInnerEdge(nativeInk.r,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);
+   }
    if(a<=0.0){proportional=unit=vec4(0.0);return;}
    vec2 screen=origin+vec2(vUv.x,1.0-vUv.y)*extent;
    vec2 uv=fract(screen/fieldSize);uv.y=1.0-uv.y;
@@ -54,11 +61,12 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
    const width=Math.max(1,Math.floor(w*scale)),height=Math.max(1,Math.floor(h*scale));
    const previewRatio=ratio*width/w;
    const filled=u.hasFilledMask.value?u.filledMask.value:null,fixed=u.fixedGlow.value;
-   const key=JSON.stringify([mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
+   const contour=u.v3TextEffect.value===1?u.core.value:null;
+   const key=JSON.stringify([contour?.uuid,contour?u.v3ContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
     fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],s.cap?s.stops:null,s.cap?s.uniform:null,s.cap,s.sourceMode??'rgb']);
    if(key!==previous){
     target.setSize(width,height);
-    uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;
+    uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;uniforms.contour.value=contour;uniforms.useContour.value=!!contour;
     uniforms.origin.value.set(u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y);
     uniforms.extent.value.set(u.maskBounds.value.z,u.maskBounds.value.w);uniforms.fieldSize.value.copy(u.backdropSize.value);
     uniforms.useFixedColor.value=fixed;uniforms.fixedColor.value.copy(u.fixedColor.value);

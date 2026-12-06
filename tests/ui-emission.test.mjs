@@ -64,14 +64,15 @@ test('legacy capped V3 settings remain readable but resolve to uncapped emission
  assert.equal(uiEmission.glow.cap,true);
 });
 
-test('V3 contour lock is optional and legacy boolean core locks remain valid',()=>{
- const contour={...DEFAULT_V3_GLOW,coreLock:true,coreLockShape:'contour'};
- const settings={...DEFAULT_UI_EMISSION,enabled:true,glow:contour};
- assert.ok(validV3Glow(contour));
- assert.ok(validUiEmission(settings));
- assert.ok(validImageV2Settings({uiEmission:settings}));
- assert.equal(activeV3Glow(settings).coreLockShape,'contour');
- assert.equal(activeV3Glow({...settings,glow:{...contour,coreLockShape:undefined}}).coreLockShape,undefined);
- assert.equal(validV3Glow({...contour,coreLockShape:'invalid'}),false);
- assert.ok(validV3Glow({...DEFAULT_V3_GLOW,coreLock:false}));
+test('V3 contour shape is independent of core protection and retains the existing effect id',()=>{
+ for(const coreLock of [false,true]){
+  const settings={...DEFAULT_UI_EMISSION,enabled:true,textEffect:'contour',glow:{...DEFAULT_V3_GLOW,coreLock}};
+  assert.ok(validUiEmission(settings));
+  assert.ok(validImageV2Settings({uiEmission:settings}));
+  assert.equal(imageV2Palette({uiEmission:settings}).uiEmission.textEffect,'contour');
+  assert.equal(activeV3Glow(settings).coreLock,coreLock);
+  assert.equal(v3TextEffectIndex(settings.textEffect),1);
+ }
+ assert.ok(validV3Glow({...DEFAULT_V3_GLOW,coreLockShape:'contour'}));
+ assert.equal(validV3Glow({...DEFAULT_V3_GLOW,coreLockShape:'invalid'}),false);
 });

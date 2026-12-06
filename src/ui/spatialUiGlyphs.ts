@@ -272,7 +272,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   update(value:TextPalette|undefined){
    if(palette===value)return;
    const old=activeUiEmission(palette),next=activeUiEmission(value);
-   if(JSON.stringify(activeV3Glow(old))!==JSON.stringify(activeV3Glow(next))||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode)
+   if(JSON.stringify(activeV3Glow(old))!==JSON.stringify(activeV3Glow(next))||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect)
     for(const pane of panes.values())pending.add(pane);
    palette=value;
    useDocumentWallpaper(fieldHost,value);

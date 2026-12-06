@@ -13,7 +13,7 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
   (p.propagation==='separate'||p.propagation==='joint')&&range(p.stops,-4,18)&&range(p.uniform,0,8)&&range(p.spread,0,V3_GLOW_MAX_SPREAD)&&range(p.distribution,-1,1)&&range(p.highlight,0,1)&&typeof p.cap==='boolean'&&typeof p.sharp==='boolean'&&typeof p.coreLock==='boolean';
 }
 
-export const V3_TEXT_EFFECTS=[['off','Off'],['contour','Contrast contour'],['emboss','Emboss'],['imprint','Imprint']] as const;
+export const V3_TEXT_EFFECTS=[['off','Off'],['contour','Contour'],['emboss','Emboss'],['imprint','Imprint']] as const;
 export type V3TextEffect=typeof V3_TEXT_EFFECTS[number][0];
 export const v3TextEffectIndex=(effect?:V3TextEffect)=>Math.max(0,V3_TEXT_EFFECTS.findIndex(([id])=>id===effect));
 

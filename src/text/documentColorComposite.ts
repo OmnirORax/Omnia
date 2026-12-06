@@ -80,7 +80,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},
-  v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3CoreContour:{value:false},v3Cap:{value:false},v3HueOnly:{value:false},
+  v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3ContourRevision:{value:0},v3Cap:{value:false},v3HueOnly:{value:false},
   v3Gain:{value:1},v3UniformIntensity:{value:0},v3Highlight:{value:0},v3Pale:{value:0},v3TextEffect:{value:0},
   v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},
   v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
@@ -97,7 +97,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform float shadowOpacity,shadowLod;
   uniform bool glowAboveFill,uiEmission;
   uniform int uiV4Mode,v3Mode,v3TextEffect;
-  uniform bool v3Ready,v3Preview,v3Sharp,v3CoreLock,v3CoreContour,v3Cap,v3HueOnly;
+  uniform bool v3Ready,v3Preview,v3Sharp,v3CoreLock,v3Cap,v3HueOnly;
   uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}];
   uniform float v3Gain,v3UniformIntensity,v3Highlight,v3Pale;
   uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
@@ -123,12 +123,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec2 step=1.0/vec2(textureSize(mask,0));
    float l=reliefCoverage(uv-vec2(step.x,0.0)),r=reliefCoverage(uv+vec2(step.x,0.0));
    float t=reliefCoverage(uv+vec2(0.0,step.y)),b=reliefCoverage(uv-vec2(0.0,step.y));
-   if(v3TextEffect==1){
-    float edge=max(0.0,coverage-min(min(l,r),min(t,b)));
-    // Choose the neutral extreme with greater luminance contrast to the backdrop.
-    float lum=dot(background,vec3(.2126,.7152,.0722));
-    return mix(ink,vec3(lum<sqrt(.0525)-.05?1.0:0.0),edge);
-   }
    // A diagonal upper-left light: relief is the same geometry with
    // opposite signed slopes for a raised versus recessed surface.
    float slope=clamp((r-l+b-t)*.5,-1.0,1.0);
@@ -153,7 +147,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    float cover=nativeCover+extraBold;
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0;
-   if(hasContour||(v3Mode>0&&v3CoreContour)){
+   if(hasContour||(v3Mode>0&&v3TextEffect==1)){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
     outlineCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
    }
@@ -187,7 +181,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    }
    if(v3Mode>0){
     bool sharpInk=v3Sharp||!v3Ready;
-    if(v3TextEffect==0&&sharpInk&&v3CoreLock&&!v3CoreContour&&fillCoverage>=1.0){outColor=vec4(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale),1.0);return;}
+    if(v3TextEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
+    if(v3TextEffect<=1&&sharpInk&&v3CoreLock&&fillCoverage>=1.0){outColor=vec4(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale),1.0);return;}
     vec3 base=uiBackground(linearColour(texture(baseContour,backdrop).rgb),uiBackgroundTuning);
     vec3 light=vec3(0.0);
     if(v3Ready&&hasGlow){
@@ -218,18 +213,12 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     vec3 lit=uiPeak(light)>0.0?v3Response(base+light,v3Highlight):base;
     float a=sharpInk?fillCoverage:0.0;
     if(a>0.0){
-     vec3 originalInk=linearColour(fill.rgb),ink=originalInk;
-     if(!v3CoreLock||v3CoreContour)ink=v3Response(v3Source(ink,v3Gain,v3UniformIntensity,v3Cap),v3Highlight);
-     if(!manualFill&&v3Pale>0.0){
-      ink=linearColour(mix(displayColour(ink),vec3(1.0),v3Pale));
-      if(v3CoreContour)originalInk=linearColour(mix(fill.rgb,vec3(1.0),v3Pale));
-     }
-     // V2's cached inner edge is an absolute coverage. Partition the
-     // existing sharp fill into locked contour and unlocked interior.
-     if(v3CoreContour)ink=mix(ink,originalInk,clamp(outlineCoverage/a,0.0,1.0));
-     if(v3TextEffect!=0)ink=reliefInk(ink,base,geometry,a);
+     vec3 ink=linearColour(fill.rgb);
+     if(!v3CoreLock)ink=v3Response(v3Source(ink,v3Gain,v3UniformIntensity,v3Cap),v3Highlight);
+     if(!manualFill&&v3Pale>0.0)ink=linearColour(mix(displayColour(ink),vec3(1.0),v3Pale));
+     if(v3TextEffect>=2)ink=reliefInk(ink,base,geometry,a);
      lit=mix(lit,ink,a);
-    }else if(v3TextEffect!=0&&fillCoverage>0.0){
+    }else if(v3TextEffect>=2&&fillCoverage>0.0){
      // With pure emission selected, shade only the boundary rather than
      // reinstating a solid glyph fill.
      lit=mix(lit,reliefInk(lit,base,geometry,fillCoverage),fillCoverage);

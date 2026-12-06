@@ -171,12 +171,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
  }
  checkbox('Sharp ink',()=>glow().sharp,on=>updateGlow({sharp:on}),()=>!!draft||!active());
- const coreRow=document.createElement('label'),coreMode=document.createElement('select');
- for(const [id,label] of [['off','Off'],['full','Full core'],['contour','Contour']] as const)coreMode.add(new Option(label,id));
- coreRow.append('Indestructible core',coreMode);body.append(coreRow);
- coreMode.title='Full core protects the entire sharp glyph; Contour protects only its V2-shaped inner edge, leaving the interior responsive to emission.';
- coreMode.onchange=()=>attempt(()=>updateGlow({coreLock:coreMode.value!=='off',coreLockShape:coreMode.value==='contour'?'contour':undefined}));
- syncs.push(()=>{const g=glow();coreMode.value=!g.coreLock?'off':g.coreLockShape==='contour'?'contour':'full';coreMode.disabled=!!draft||!active()||!g.sharp;});
+ checkbox('Indestructible core',()=>glow().coreLock,on=>updateGlow({coreLock:on,coreLockShape:undefined}),()=>!!draft||!active()||!glow().sharp);
  const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden']);
  body.append(typography.root);subscriptions.push(()=>typography.dispose());
  const sync=()=>{for(const update of syncs)update();typography.root.inert=!!draft;syncBalls();};subscriptions.push(host.subscribe(sync));sync();
