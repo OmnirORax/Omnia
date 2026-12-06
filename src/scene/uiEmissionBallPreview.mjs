@@ -24,7 +24,7 @@ export function stableEndpointBase(overrides){
  return {...DEFAULT_UI_EMISSION,glow};
 }
 export function previewRowSettings(settings,row,live){
- const base=row.current||live?settings:stableEndpointBase(row.overrides);
+ const base=row.current||live?settings:row.reference??stableEndpointBase(row.overrides);
  return row.overrides.map(p=>endpointSettings(base,p));
 }
 function sourceRGB(s){

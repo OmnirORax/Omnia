@@ -1,10 +1,27 @@
-import type {UiEmissionSettings,V3GlowSettings} from '../properties/uiEmission.ts';
+import {validUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 type Override=Partial<Omit<UiEmissionSettings,'glow'>>&{glow?:Partial<V3GlowSettings>};
 type Settings=UiEmissionSettings&{glow:V3GlowSettings};
 type Row={id:string;overrides:()=>[Override,Override];canvases:[HTMLCanvasElement,HTMLCanvasElement];buttons:HTMLButtonElement[];input:HTMLInputElement};
 const SIZE=49;
+const REFERENCE_STORAGE='omnia.v3.emissionReferences';
+const targets=[['paleAmount','Pale'],['stops','Intensity %'],['uniform','Intensity -'],['spread','Spread'],['distribution','Distribution'],['highlight','Khronos']] as const;
+type ReferenceKey=typeof targets[number][0];
+type References=Partial<Record<ReferenceKey,Settings>>;
+function readReferences():References{
+ const result:References={};
+ try{
+  const saved=JSON.parse(localStorage.getItem(REFERENCE_STORAGE)??'{}');
+  for(const [key] of targets){const value=saved?.[key];if(validUiEmission(value)&&value.glow)result[key]={...value,glow:value.glow};}
+ }catch{/* No stored references or storage unavailable. */}
+ return result;
+}
+function referenceKey(overrides:[Override,Override]):ReferenceKey|undefined{
+ const key=Object.keys(overrides[0].glow??overrides[0])[0];
+ return targets.find(([id])=>id===key)?.[0];
+}
 export function createEmissionBallPreviews(){
  const rows:Row[]=[];
+ const references=readReferences();
  const currentCanvas=document.createElement('canvas'),liveToggle=document.createElement('input');
  const header=document.createElement('div'),toggleLabel=document.createElement('label');
  const CURRENT_SIZE=SIZE;
@@ -16,8 +33,53 @@ export function createEmissionBallPreviews(){
  liveToggle.type='checkbox';liveToggle.checked=false;
  toggleLabel.append('Live endpoints',liveToggle);
  toggleLabel.title='On: min/max with current settings. Off: fixed reference demonstrations of each effect.';
- header.append(currentCanvas,toggleLabel);
+ const currentButton=document.createElement('button');
+ currentButton.type='button';currentButton.title='Edit stable emitter archetypes';currentButton.setAttribute('aria-label',currentButton.title);
+ currentButton.setAttribute('aria-expanded','false');currentButton.setAttribute('data-ui-paint-owner','');
+ currentButton.style.cssText='display:block;flex:none;padding:0!important;margin:0!important;border:0!important;background:transparent!important;box-shadow:none!important;min-width:0!important;min-height:0!important;cursor:pointer';
+ currentButton.append(currentCanvas);
+ const editor=document.createElement('div'),target=document.createElement('select'),save=document.createElement('button'),reset=document.createElement('button'),status=document.createElement('span');
+ editor.hidden=true;editor.style.cssText='flex-basis:100%;min-width:0';
+ header.style.flexWrap='wrap';
+ target.setAttribute('aria-label','Reference slider');
+ for(const [key,label] of targets)target.add(new Option(label,key));
+ save.type=reset.type='button';save.textContent='Save current';reset.textContent='Reset';
+ save.title='Save all current emitter settings as this slider’s reference; its two endpoint values are still generated automatically.';
+ reset.title='Restore the built-in reference for the selected slider.';
+ status.setAttribute('role','status');status.style.cssText='font-size:.85em;display:block';
+ const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px';
+ actions.append(target,save,reset);editor.append(actions,status);
+ header.append(currentButton,toggleLabel,editor);
  let latest:Settings|undefined;
+ function refreshEditor(){
+  const key=target.value as ReferenceKey;
+  reset.disabled=!references[key];save.disabled=!latest;
+  status.textContent=references[key]?'Custom reference':'Built-in reference';
+ }
+ function storeReferences(){
+  try{localStorage.setItem(REFERENCE_STORAGE,JSON.stringify(references));return true;}catch{return false;}
+ }
+ currentButton.onclick=()=>{
+  editor.hidden=!editor.hidden;
+  currentButton.setAttribute('aria-expanded',String(!editor.hidden));
+  if(!editor.hidden)refreshEditor();
+ };
+ target.onchange=refreshEditor;
+ save.onclick=()=>{
+  if(!latest)return;
+  const key=target.value as ReferenceKey;
+  references[key]={...latest,glow:{...latest.glow}};
+  const persisted=storeReferences();
+  liveToggle.checked=false;pending=latest;schedule();refreshEditor();
+  status.textContent=persisted?'Saved custom reference':'Saved for this session (browser storage unavailable)';
+ };
+ reset.onclick=()=>{
+  delete references[target.value as ReferenceKey];
+  const persisted=storeReferences();
+  if(latest){pending=latest;schedule();}
+  refreshEditor();if(!persisted)status.textContent='Reset for this session (browser storage unavailable)';
+ };
+
  liveToggle.onchange=()=>{pending=latest;schedule();};
  let worker:Worker|undefined,disposed=false,frame=0,busy=false,sequence=0;
  let pending:Settings|undefined,lastSignature='';
@@ -27,7 +89,7 @@ export function createEmissionBallPreviews(){
  function send(){
   frame=0;if(!pending||disposed)return;
   const settings=pending;pending=undefined;
-  const descriptors=[{id:'current',overrides:[{}],current:true,size:CURRENT_SIZE},...rows.map(r=>({id:r.id,overrides:r.overrides()}))];
+  const descriptors=[{id:'current',overrides:[{}],current:true,size:CURRENT_SIZE},...rows.map(r=>{const overrides=r.overrides(),key=referenceKey(overrides);return {id:r.id,overrides,reference:key?references[key]:undefined};})];
   const live=liveToggle.checked;
   const signature=JSON.stringify([settings,descriptors,live]);
   if(signature===lastSignature)return;
@@ -89,6 +151,7 @@ export function createEmissionBallPreviews(){
    if(disposed)return;
    for(const row of rows)for(const button of row.buttons)button.disabled=row.input.disabled;
    latest=pending=settings;schedule();
+   if(!editor.hidden)save.disabled=false;
   },
   dispose(){disposed=true;cancelAnimationFrame(frame);worker?.terminate();rows.length=0;latest=pending=undefined;}
  };

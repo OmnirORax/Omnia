@@ -82,3 +82,15 @@ test('stable references enable Khronos except on its own swept endpoint',()=>{
  assert.equal(lo.glow.highlight,0);assert.equal(hi.glow.highlight,1);
  assert.equal(stableEndpointBase(intensity.overrides).glow.spread,DEFAULT_V3_GLOW.spread);
 });
+
+test('custom archetypes preserve the saved context and override only the selected endpoint',()=>{
+ const reference={...settings,fillGain:.8,paleAmount:.1,glow:{...settings.glow,spread:60,distribution:1,highlight:1,stops:2,uniform:.4}};
+ const row={...intensity,reference};
+ const live={...settings,fillGain:.1,glow:{...settings.glow,spread:2,uniform:7}};
+ assert.deepEqual(previewRowSettings(live,row,false),row.overrides.map(p=>endpointSettings(reference,p)));
+ assert.deepEqual(previewRowSettings(live,row,true),row.overrides.map(p=>endpointSettings(live,p)));
+ const render=createEmissionBallRenderer(),a=render(settings,[row],false),b=render(live,[row],false);
+ assert.equal(a[0].pixels,b[0].pixels);assert.equal(a[1].pixels,b[1].pixels);
+ assert.notDeepEqual(a[0].pixels,render(live,[intensity],false)[0].pixels);
+ assert.equal(reference.glow.stops,2);
+});
