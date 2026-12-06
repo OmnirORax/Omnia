@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dotProfile,paintDots,linear,srgb,response} from '../src/scene/bloomLabDot.mjs';
-import {makeTextKernel,packTextSource,scatterText,createTextConvolver,composeText,paintTextReference,previewSource,previewKernel,expandPreview} from '../src/scene/bloomLabTextMath.mjs';
+import {makeTextKernel,packTextSource,scatterText,createTextConvolver,composeText,paintTextReference,previewSource,previewKernel,expandPreview,cappedRadiance,sourcePeaks,cappedSourceSignature,packCappedTextSource} from '../src/scene/bloomLabTextMath.mjs';
 const near=(a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
 const fixture=(w,h,sites)=>{
  const raw=new Uint8ClampedArray(w*h*4),mask=new Float32Array(w*h);
@@ -98,4 +98,31 @@ test('locked antialiased ink covers only its original fraction; halo stays uncha
  assert.deepEqual(locked.slice(core,core+4),new Uint8ClampedArray([0,0,255,255]));
  assert.ok(old[core]>0);
  for(let p=0;p<mask.length;p++)if(mask[p]===0)assert.deepEqual(locked.slice(4*p,4*p+4),pure.slice(4*p,4*p+4));
+});
+
+test('source cap stops at first full channel without changing RGB proportions or suppressing darker sources',()=>{
+ const full=[1,.25,.1],dim=[.1,.025,.01];
+ for(const gain of [1,2,8,2**18])for(const u of [0,.5,8]){
+  assert.deepEqual(cappedRadiance(...full,gain,u),full);
+  const c=cappedRadiance(...dim,gain,u);
+  near(c[0],Math.min(1,.1*gain+u));near(c[1]/c[0],.25);near(c[2]/c[0],.1);
+ }
+ assert.deepEqual(cappedRadiance(0,0,0,100,0),[0,0,0]);
+ assert.deepEqual(cappedRadiance(0,0,0,100,8),[1,1,1]);
+ assert.deepEqual(cappedRadiance(...full,.5,0),[.5,.125,.05]);
+});
+test('cap is applied before coverage and overlapping emission; capped text and dots match',()=>{
+ const size=65,sites=[{x:21,y:30,color:[0,102,255],coverage:.5},{x:25,y:30,color:[128,64,0]},{x:23,y:32,color:[0,0,0]}],{raw,mask}=fixture(size,size,sites);
+ const peaks=sourcePeaks(raw,mask),spread=15;
+ for(const bias of [-1,0,1])for(const stops of [-4,0,3,18])for(const uniform of [0,2])for(const highlight of [0,1]){
+  const s={stops,uniform,highlight,spread,background:0,sharp:false,cap:true};
+  const source=packCappedTextSource(raw,mask,s),kernel=makeTextKernel(spread,bias),field=scatterText(source,size,size,kernel);
+  const a=composeText(raw,mask,field,null,s,new Uint8ClampedArray(raw.length)),b=paintTextReference(kernel,sites,size,s,new Uint8ClampedArray(raw.length));
+  assert.deepEqual(a,b);assert.ok(source.every(v=>v>=0&&v<=1));
+ }
+ assert.equal(cappedSourceSignature(peaks,{stops:8,uniform:0}),cappedSourceSignature(peaks,{stops:18,uniform:0}));
+ assert.ok(cappedSourceSignature(peaks,{stops:0,uniform:0})!==cappedSourceSignature(peaks,{stops:1,uniform:0}));
+ const s={stops:18,uniform:0,cap:true,spread,highlight:0,sharp:false};
+ const source=packCappedTextSource(raw,mask,s);
+ assert.equal(source[3*(30*size+21)+2],.5);
 });

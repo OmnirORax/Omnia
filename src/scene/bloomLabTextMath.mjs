@@ -14,6 +14,37 @@ export function packTextSource(raw,mask,uniform=false){
  }
  return out;
 }
+// Limit each source's peak before coverage weighting or propagation.
+ // The same multiplier is used for every nonzero channel.
+export function cappedRadiance(r,g,b,gain,u){
+ const p=Math.max(r,g,b);
+ if(!p){const v=Math.min(1,u);return [v,v,v];}
+ const peak=Math.min(1,gain*p+u),scale=peak/p;
+ return [r*scale,g*scale,b*scale];
+}
+export function sourcePeaks(raw,mask){
+ const seen=new Uint8Array(256);
+ for(let i=0;i<mask.length;i++)if(mask[i]){const j=4*i;seen[Math.max(raw[j],raw[j+1],raw[j+2])]=1;}
+ return Array.from(seen.keys()).filter(i=>seen[i]);
+}
+// Effective peak radiance is sufficient to identify a capped source field.
+ // If every occupied peak is already capped, further intensity edits need
+ // neither source packing nor another convolution.
+export function cappedSourceSignature(peaks,settings){
+ const gain=2**settings.stops,u=settings.uniform??0;
+ return JSON.stringify(peaks.map(p=>Math.min(1,gain*rgbL[p]+u)));
+}
+export function packCappedTextSource(raw,mask,settings){
+ const gain=2**settings.stops,u=settings.uniform??0,out=new Float64Array(mask.length*3);
+ const factors=Float64Array.from(rgbL,p=>p?Math.min(1,gain*p+u)/p:0),black=Math.min(1,u);
+ for(let i=0;i<mask.length;i++){
+  const a=mask[i];if(!a)continue;
+  const j=4*i,k=3*i,p=Math.max(raw[j],raw[j+1],raw[j+2]);
+  if(p){const scale=a*factors[p];out[k]=rgbL[raw[j]]*scale;out[k+1]=rgbL[raw[j+1]]*scale;out[k+2]=rgbL[raw[j+2]]*scale;}
+  else out[k]=out[k+1]=out[k+2]=a*black;
+ }
+ return out;
+}
 export function textKernelSpectrum(kernel,p,w,h){
  const {radius:r,values}=kernel,n=2*r+1,{W,H}=p;
  const re=new Float64Array(W*H),im=new Float64Array(W*H);
@@ -63,7 +94,8 @@ export function createTextConvolver(){
 }
 // The optional sharp layer is separate from the exact point-emitter sum.
 export function composeText(raw,mask,field,uniformField,settings,out){
- const {stops,uniform=0,highlight,background=0,sharp=true,coreLock=true,spread}=settings,gain=2**stops;
+ const {stops,uniform=0,highlight,background=0,sharp=true,coreLock=true,spread,cap=false,fieldCapped=cap}=settings,gain=2**stops;
+ const fieldGain=fieldCapped?1:gain,fieldUniform=fieldCapped?0:uniform;
  const backdrop=Float64Array.from({length:256},(_,i)=>linear(i*background/255));
  for(let i=0;i<mask.length;i++){
   const j=4*i,k=3*i,a=mask[i],outside=1-a,halo=sharp&&spread===0?0:1;
@@ -73,10 +105,10 @@ export function composeText(raw,mask,field,uniformField,settings,out){
   if(sharp&&coreLock&&a===1){
    out[j]=raw[j];out[j+1]=raw[j+1];out[j+2]=raw[j+2];out[j+3]=255;continue;
   }
-  let rgb=response(halo*(gain*field[k]+uniform*(uniformField?.[k]??0))+backdrop[raw[j]],halo*(gain*field[k+1]+uniform*(uniformField?.[k+1]??0))+backdrop[raw[j+1]],halo*(gain*field[k+2]+uniform*(uniformField?.[k+2]??0))+backdrop[raw[j+2]],highlight);
+  let rgb=response(halo*(fieldGain*field[k]+fieldUniform*(uniformField?.[k]??0))+backdrop[raw[j]],halo*(fieldGain*field[k+1]+fieldUniform*(uniformField?.[k+1]??0))+backdrop[raw[j+1]],halo*(fieldGain*field[k+2]+fieldUniform*(uniformField?.[k+2]??0))+backdrop[raw[j+2]],highlight);
   if(sharp&&a>0){
    const R=rgbL[raw[j]],G=rgbL[raw[j+1]],B=rgbL[raw[j+2]],p=Math.max(R,G,B);
-   const ink=coreLock?[R,G,B]:response(gain*R+uniform*(p?R/p:1),gain*G+uniform*(p?G/p:1),gain*B+uniform*(p?B/p:1),highlight);
+   const ink=coreLock?[R,G,B]:cap?response(...cappedRadiance(R,G,B,gain,uniform),highlight):response(gain*R+uniform*(p?R/p:1),gain*G+uniform*(p?G/p:1),gain*B+uniform*(p?B/p:1),highlight);
    rgb=rgb.map((v,c)=>outside*v+a*ink[c]);
   }
   out[j]=255*srgb(rgb[0]);out[j+1]=255*srgb(rgb[1]);out[j+2]=255*srgb(rgb[2]);out[j+3]=255;
@@ -88,7 +120,8 @@ export function paintTextReference(kernel,dots,size,settings,out,scratch){
  const radiance=scratch??new Float64Array(size*size*3);radiance.fill(0);
  for(const {x,y,color,coverage=1} of dots){
   const [R,G,B]=color.map(v=>rgbL[v]),p=Math.max(R,G,B);
-  addPoint(radiance,size,size,kernel,x,y,coverage*(gain*R+u*(p?R/p:1)),coverage*(gain*G+u*(p?G/p:1)),coverage*(gain*B+u*(p?B/p:1)));
+  if(settings.cap){const [r,g,b]=cappedRadiance(R,G,B,gain,u);addPoint(radiance,size,size,kernel,x,y,coverage*r,coverage*g,coverage*b);}
+  else addPoint(radiance,size,size,kernel,x,y,coverage*(gain*R+u*(p?R/p:1)),coverage*(gain*G+u*(p?G/p:1)),coverage*(gain*B+u*(p?B/p:1)));
  }
  for(let i=0;i<size*size;i++){
   const k=3*i,j=4*i,c=response(radiance[k],radiance[k+1],radiance[k+2],settings.highlight);

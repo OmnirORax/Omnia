@@ -1,4 +1,4 @@
-import {makeTextKernel,packTextSource,composeText,paintTextReference} from './bloomLabTextMath.mjs';
+import {makeTextKernel,packTextSource,composeText,paintTextReference,sourcePeaks,cappedSourceSignature,packCappedTextSource} from './bloomLabTextMath.mjs';
 import {randomDots,moveDots} from './bloomLabDot.mjs';
 // One shared control bank, two independently frozen parameter snapshots.
 // Start the dot reference with its original larger, 80px spread and
@@ -25,18 +25,18 @@ function start(){
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
  const lightIds=['intensity','uniform','spread','bias','highlight'];
  const rangeIds=[...lightIds,'fontSize','background','count','speed'];
- let mask,raw,source,uniformSource,kernel,dotKernel,dotKernelKey='',image,revision=0,maskKey='',colorKey='',sourceKey='',kernelKey='',geometryBuilds=0,sourceBuilds=0,kernelBuilds=0,renderCount=0;
+ let mask,raw,source,uniformSource,kernel,dotKernel,dotKernelKey='',image,revision=0,maskKey='',colorKey='',geometryKey='',peaks=[],sourceKey='',kernelKey='',geometryBuilds=0,sourceBuilds=0,kernelBuilds=0,renderCount=0;
  let wanted=null,result=null,previewResult=null,sequence=0,exactTimer;
  let scheduled=false,swarm=[],lastMotion=null,drag=null,lastTextKey='';
  const pair=[{x:176,y:256,color:[0,102,255],coverage:1},{x:336,y:256,color:[255,176,0],coverage:1}];
- const sharedLight=()=>({stops:num('intensity'),uniform:num('uniform'),spread:num('spread'),bias:num('bias'),highlight:num('highlight')});
+ const sharedLight=()=>({stops:num('intensity'),uniform:num('uniform'),spread:num('spread'),bias:num('bias'),highlight:num('highlight'),cap:el('sourceCap').checked});
  const controls=createLightTargets(sharedLight());
  const light=prefix=>controls.get(prefix);
  const settings=()=>({...light('text'),background:num('background'),sharp:el('sharp').checked,coreLock:el('coreLock').checked});
  for(const prefix of ['text','dot'])el(prefix+'Affect').addEventListener('change',()=>{
   controls.enable(prefix,el(prefix+'Affect').checked,sharedLight());schedule();
  });
- for(const id of lightIds)el(id).addEventListener('input',()=>{controls.update(sharedLight());schedule();});
+ for(const id of [...lightIds,'sourceCap'])el(id).addEventListener('input',()=>{controls.update(sharedLight());schedule();});
  const many=()=>el('refMode').value==='swarm',animated=()=>many()&&el('motion').checked&&num('speed')>0;
  function paintMask(){
   const key=JSON.stringify([el('density').value,num('fontSize'),el('density').value==='custom'?el('customText').value:'']);if(key===maskKey)return;
@@ -91,8 +91,8 @@ function start(){
     worker.onmessage=({data})=>{
      busy=false;const completed=running;running=null;
      if(data.error){if(wanted?.id===data.id)el('textStatus').textContent=data.error;}
-     else if(wanted&&completed&&completed.sourceKey===wanted.sourceKey){
-      const frame={...data,key:completed.key,kernelKey:completed.kernelKey,sourceKey:completed.sourceKey,spread:completed.spread};
+     else if(wanted&&completed&&completed.geometryKey===wanted.geometryKey&&completed.cap===wanted.cap){
+      const frame={...data,key:completed.key,kernelKey:completed.kernelKey,sourceKey:completed.sourceKey,geometryKey:completed.geometryKey,cap:completed.cap,spread:completed.spread};
       if(isPreview){if(!result||result.key!==wanted.key||(wanted.needUniform&&!result.uniformField))previewResult=frame;}
       else if(wanted.id===data.id)result=frame;
       schedule();
@@ -113,22 +113,25 @@ function start(){
  const quick=makeQueue(true),exact=makeQueue(false);
  function text(s){
   paintMask();paintColor();
-  const key=maskKey+':'+colorKey;
-  if(key!==sourceKey){source=packTextSource(raw,mask);uniformSource=null;sourceKey=key;sourceBuilds++;}
-  if(s.uniform>0)uniformSource??=packTextSource(raw,mask,true);
-  const jobKey=JSON.stringify([sourceKey,kernelKey]),needUniform=s.uniform>0;
+  const base=JSON.stringify([maskKey,colorKey]);
+  if(base!==geometryKey){geometryKey=base;peaks=sourcePeaks(raw,mask);}
+  const key=JSON.stringify([base,s.cap?cappedSourceSignature(peaks,s):null]);
+  if(key!==sourceKey){source=s.cap?packCappedTextSource(raw,mask,s):packTextSource(raw,mask);uniformSource=null;sourceKey=key;sourceBuilds++;}
+  const needUniform=!s.cap&&s.uniform>0;
+  if(needUniform)uniformSource??=packTextSource(raw,mask,true);
+  const jobKey=JSON.stringify([sourceKey,kernelKey]);
   const valid=f=>f&&f.key===jobKey&&(!needUniform||f.uniformField);
   if(!valid(result)&&!(wanted?.key===jobKey&&wanted.needUniform===needUniform)){
-   wanted={id:++sequence,key:jobKey,sourceKey,kernelKey,needUniform,source,uniformSource,kernel,w,h,spread:s.spread};
+   wanted={id:++sequence,key:jobKey,sourceKey,geometryKey,cap:s.cap,kernelKey,needUniform,source,uniformSource,kernel,w,h,spread:s.spread};
    clearTimeout(exactTimer);quick.clear();exact.clear();quick.submit(wanted);
    const job=wanted;exactTimer=setTimeout(()=>{if(wanted?.id===job.id)exact.submit(job);},120);
   }else if(valid(result)&&wanted?.key!==jobKey){wanted=null;clearTimeout(exactTimer);quick.clear();exact.clear();}
   const frame=valid(result)?result:valid(previewResult)?previewResult:
-    previewResult?.sourceKey===sourceKey&&(!needUniform||previewResult.uniformField)?previewResult:
-    result?.sourceKey===sourceKey&&(!needUniform||result.uniformField)?result:null;
+    previewResult?.geometryKey===geometryKey&&previewResult.cap===s.cap&&(!needUniform||previewResult.uniformField)?previewResult:
+    result?.geometryKey===geometryKey&&result.cap===s.cap&&(!needUniform||result.uniformField)?result:null;
   if(frame){
    const begin=performance.now(),final=frame===result&&valid(result);
-   composeText(raw,mask,frame.field,frame.uniformField,{...s,spread:frame.spread},out.data);ctx.putImageData(out,0,0);renderCount++;
+   composeText(raw,mask,frame.field,frame.uniformField,{...s,spread:frame.spread,fieldCapped:frame.cap},out.data);ctx.putImageData(out,0,0);renderCount++;
    el('textStatus').textContent=`${final?'Exact full resolution':'Interactive preview · refining'} · ${(performance.now()-begin).toFixed(1)} ms compose · ${frame.ms.toFixed(1)} ms last bake · Propagation ${frame.builds} · Geometry ${geometryBuilds} · Source ${sourceBuilds}`;
   }else{
    // New typed glyphs must be visible immediately, even before propagation.
@@ -140,11 +143,11 @@ function start(){
  function render(timestamp){
   scheduled=false;const s=settings(),d=light('dot'),k=JSON.stringify([s.spread,s.bias]),dk=JSON.stringify([d.spread,d.bias]);
   for(const id of rangeIds)el(id).nextElementSibling.value=el(id).value;
-  for(const [prefix,v] of [['text',s],['dot',d]])el(prefix+'LightStatus').textContent=`${controls.enabled(prefix)?'Live':'Frozen'} · ${v.spread}px · ${v.stops} stops · uniform ${v.uniform} · distribution ${v.bias} · highlight ${v.highlight}`;
+  for(const [prefix,v] of [['text',s],['dot',d]])el(prefix+'LightStatus').textContent=`${controls.enabled(prefix)?'Live':'Frozen'} · ${v.spread}px · ${v.stops} stops · uniform ${v.uniform} · distribution ${v.bias} · highlight ${v.highlight} · cap ${v.cap?'on':'off'}`;
   if(k!==kernelKey){kernel=makeTextKernel(s.spread,s.bias);kernelKey=k;kernelBuilds++;}
   if(dk!==dotKernelKey){dotKernel=dk===k?kernel:makeTextKernel(d.spread,d.bias);dotKernelKey=dk;}
   el('coreLock').disabled=!s.sharp;
-  const signature=()=>JSON.stringify([maskKey,colorKey,el('density').value,el('density').value==='custom'?el('customText').value:'',num('fontSize'),el('source').value,revision,k,s.stops,s.uniform,s.highlight,s.background,s.sharp,s.coreLock,result?.id,previewResult?.id]);
+  const signature=()=>JSON.stringify([maskKey,colorKey,el('density').value,el('density').value==='custom'?el('customText').value:'',num('fontSize'),el('source').value,revision,k,s.stops,s.uniform,s.highlight,s.cap,s.background,s.sharp,s.coreLock,result?.id,previewResult?.id]);
   if(signature()!==lastTextKey){text(s);lastTextKey=signature();}
   el('swarmControls').hidden=!many();el('pairControls').style.display=many()?'none':'contents';
   let dots;

@@ -25,3 +25,10 @@ test('click sampling copies frozen text settings without altering shared control
  c.enable('text',true,next);c.enable('dot',true,next);c.sampleText(next);
  assert.equal(c.enabled('dot'),true);assert.deepEqual(c.get('dot'),next);
 });
+
+test('source cap follows the target toggles and text sampling',()=>{
+ const c=createLightTargets({...initial,cap:false}),next={...initial,cap:true};
+ c.update(next);assert.equal(c.get('text').cap,true);assert.equal(c.get('dot').cap,false);
+ c.sampleText(next);assert.equal(c.get('dot').cap,true);
+ c.update({...next,cap:false});assert.equal(c.get('dot').cap,true);assert.equal(c.get('text').cap,false);
+});
