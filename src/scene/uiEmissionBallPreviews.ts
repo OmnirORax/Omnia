@@ -19,7 +19,7 @@ function referenceKey(overrides:[Override,Override]):ReferenceKey|undefined{
  const key=Object.keys(overrides[0].glow??overrides[0])[0];
  return targets.find(([id])=>id===key)?.[0];
 }
-export function createEmissionBallPreviews(){
+export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)=>void){
  const rows:Row[]=[];
  const references=readReferences();
  const currentCanvas=document.createElement('canvas'),liveToggle=document.createElement('input');
@@ -49,7 +49,16 @@ export function createEmissionBallPreviews(){
  status.setAttribute('role','status');status.style.cssText='font-size:.85em;display:block';
  const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px';
  actions.append(target,save,reset);editor.append(actions,status);
- header.append(currentButton,toggleLabel,editor);
+ const previewOnly=document.createElement('input'),previewOnlyLabel=document.createElement('label');
+ previewOnly.type='checkbox';previewOnly.checked=false;
+ previewOnlyLabel.append('Preview only',previewOnly);
+ previewOnlyLabel.title='Edit the emitter without changing the scene. Turn off to return to the original scene settings.';
+ previewOnly.onchange=()=>{
+  onPreviewOnlyChange(previewOnly.checked);
+  currentCanvas.title=previewOnly.checked?'Current emission · isolated preview':'Current emission · all active settings';
+  currentCanvas.setAttribute('aria-label',currentCanvas.title);
+ };
+ header.append(currentButton,toggleLabel,previewOnlyLabel,editor);
  let latest:Settings|undefined;
  function refreshEditor(){
   const key=target.value as ReferenceKey;

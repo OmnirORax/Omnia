@@ -15,35 +15,49 @@ type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(lis
 /** V3 controls are global. V2 retains its separate controls and saved values. */
 export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void){
  const rule=()=>host.read().appearance?.imageColors?.default;
- const current=()=>rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION;
+ const sceneSettings=()=>rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION;
+ let draft:UiEmissionSettings|undefined;
+ const current=()=>draft??sceneSettings();
  const active=()=>!!rule()?.enabled&&!!rule()?.imageV2?.uiEmission?.enabled&&!activeUiEmission(rule()?.imageV2)?.v4;
- const update=(delta:Partial<UiEmissionSettings>,enable=false)=>host.change(world=>{
+ const editable=()=>!!draft||active();
+ const update=(delta:Partial<UiEmissionSettings>,enable=false)=>{
+  if(draft){draft={...draft,...delta};sync();return;}
+  host.change(world=>{
   const before=world.appearance?.imageColors?.default;
   const settings={...DEFAULT_UI_EMISSION,...before?.imageV2?.uiEmission,...delta};
   const v4=before?.imageV2?.uiEmissionV4;
   configureImageColorRule(world,undefined,{uiEmission:settings,...(enable&&v4?{uiEmissionV4:{...v4,enabled:false}}:{})},enable&&!before?.enabled?true:undefined);
- });
- const balls=createEmissionBallPreviews();subscriptions.push(()=>balls.dispose());
+  });
+ };
+ // Preview-only edits live exclusively in this panel's draft. Neither
+ // a world write nor a wallpaper/appearance preview is needed.
+ const balls=createEmissionBallPreviews(on=>{
+  if(on===!!draft)return;
+  const scene=sceneSettings();
+  draft=on?{...DEFAULT_UI_EMISSION,...scene,glow:{...DEFAULT_V3_GLOW,...scene.glow}}:undefined;
+  ballDelta=undefined;sync();
+ });subscriptions.push(()=>balls.dispose());
  let ballDelta:Partial<UiEmissionSettings>|undefined;
  const syncBalls=()=>{const settings={...current(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_V3_GLOW,...settings.glow}});};
  const syncs:(()=>void)[]=[];
- const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
+ const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft);
  function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean){
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';row.append(label,input);body.append(row);
   input.onchange=()=>attempt(()=>commit(input.checked));
   syncs.push(()=>{input.checked=read();input.disabled=disabled?.()??false;});
  }
- checkbox('Use V3',active,on=>update({enabled:on},on));
+ checkbox('Use V3',active,on=>update({enabled:on},on),()=>!!draft);
  for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
-  checkbox('Auto '+label,()=>active()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,undefined,channel,on)),()=>!active());
+  checkbox('Auto '+label,()=>active()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,undefined,channel,on)),()=>!!draft||!active());
  const modeRow=document.createElement('label'),mode=document.createElement('select');
  mode.add(new Option('Global dimming','global'));mode.add(new Option('Highlight compression','highlights'));
  modeRow.append('Background mode',mode);body.append(modeRow);
  mode.onchange=()=>attempt(()=>update({backgroundMode:mode.value==='highlights'?'highlights':'global'}));
- syncs.push(()=>{mode.value=current().backgroundMode;mode.disabled=!active();});
+ syncs.push(()=>{mode.value=current().backgroundMode;mode.disabled=!editable();});
  function preview(delta?:Partial<UiEmissionSettings>){
   ballDelta=delta;syncBalls();
+  if(draft)return;
   const world=host.read(),previous=rule();
   if(!delta||!previous||!active()){host.previewTheme?.(undefined);host.preview(world);return;}
   const settings={...current(),...delta};
@@ -60,7 +74,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
   });
   if(key==='paleAmount')balls.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
-  syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
+  syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
  }
  const glow=()=>({...DEFAULT_V3_GLOW,...current().glow});
  // Glow parameters do not change the inherited palette or image pixels.
@@ -72,12 +86,16 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   return {...world,appearance:{...appearance,imageColors:{...appearance?.imageColors,default:{...rule,imageV2:{...rule.imageV2,uiEmission:settings}}},
    ...(text?.palette?{text:{...text,palette:{...text.palette,uiEmission:settings}}}:{})}};
  };
- const updateGlow=(delta:Partial<V3GlowSettings>)=>host.change(world=>{
+ const updateGlow=(delta:Partial<V3GlowSettings>)=>{
+  if(draft){update({glow:{...glow(),...delta}});return;}
+  host.change(world=>{
   const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,glow:{...glow(),...delta}};
   world.appearance=glowWorld(world,settings).appearance;
- });
+  });
+ };
  const previewGlow=(delta?:Partial<V3GlowSettings>)=>{
   ballDelta=delta?{glow:{...glow(),...delta}}:undefined;syncBalls();
+  if(draft)return;
   if(!host.previewAppearance){preview(delta?{glow:{...glow(),...delta}}:undefined);return;}
   const world=host.read();
   if(!delta||!active()){host.previewAppearance(world);return;}
@@ -88,7 +106,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  backend.add(new Option('Cached joint emission (refresh at rest)','joint'));
  backendRow.append('Propagation',backend);body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
- syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!active();});
+ syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!!draft||!active();});
  // A single visible control with two independently stored values.
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;
@@ -114,11 +132,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  });
  balls.add(intensityRow,'Intensity',()=>[{glow:intensityDelta(0)},{glow:intensityDelta(intensityMax())}],modeLabel);
  function syncIntensityMode(){
-  intensityInput.disabled=!active();
+  intensityInput.disabled=!editable();
   intensityInput.setAttribute('aria-label',uniformMode?'Uniform intensity':'Proportional intensity');
   for(const {button,uniform} of modes){
    const selected=uniformMode===uniform;
-   button.disabled=!active();button.setAttribute('aria-pressed',String(selected));
+   button.disabled=!editable();button.setAttribute('aria-pressed',String(selected));
    button.style.opacity=selected?'1':'.5';
    button.style.borderColor=selected?'currentColor':'transparent';
    button.style.fontWeight=selected?'bold':'normal';
@@ -132,12 +150,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  ] as const){
   const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
   balls.add(row,label,()=>[{glow:{[key]:min}},{glow:{[key]:max}}]);
-  syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
+  syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
  }
- checkbox('Limit source intensity to RGB 255',()=>glow().cap,on=>updateGlow({cap:on}),()=>!active());
- checkbox('Sharp ink',()=>glow().sharp,on=>updateGlow({sharp:on}),()=>!active());
- checkbox('Indestructible core',()=>glow().coreLock,on=>updateGlow({coreLock:on}),()=>!active()||!glow().sharp);
+ checkbox('Limit source intensity to RGB 255',()=>glow().cap,on=>updateGlow({cap:on}),()=>!editable());
+ checkbox('Sharp ink',()=>glow().sharp,on=>updateGlow({sharp:on}),()=>!!draft||!active());
+ checkbox('Indestructible core',()=>glow().coreLock,on=>updateGlow({coreLock:on}),()=>!!draft||!active()||!glow().sharp);
  const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden']);
  body.append(typography.root);subscriptions.push(()=>typography.dispose());
- const sync=()=>{for(const update of syncs)update();syncBalls();};subscriptions.push(host.subscribe(sync));sync();
+ const sync=()=>{for(const update of syncs)update();typography.root.inert=!!draft;syncBalls();};subscriptions.push(host.subscribe(sync));sync();
 }
