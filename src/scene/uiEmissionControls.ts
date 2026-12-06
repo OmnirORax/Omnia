@@ -2,6 +2,7 @@ import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,activeUiEmission,
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
+import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
 import type {World} from '../core/model.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import type {Paint} from '../properties/visual.ts';
@@ -22,6 +23,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const v4=before?.imageV2?.uiEmissionV4;
   configureImageColorRule(world,undefined,{uiEmission:settings,...(enable&&v4?{uiEmissionV4:{...v4,enabled:false}}:{})},enable&&!before?.enabled?true:undefined);
  });
+ const balls=createEmissionBallPreviews();subscriptions.push(()=>balls.dispose());
+ let ballDelta:Partial<UiEmissionSettings>|undefined;
+ const syncBalls=()=>{const settings={...current(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_V3_GLOW,...settings.glow}});};
  const syncs:(()=>void)[]=[];
  const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
  function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean){
@@ -39,6 +43,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  mode.onchange=()=>attempt(()=>update({backgroundMode:mode.value==='highlights'?'highlights':'global'}));
  syncs.push(()=>{mode.value=current().backgroundMode;mode.disabled=!active();});
  function preview(delta?:Partial<UiEmissionSettings>){
+  ballDelta=delta;syncBalls();
   const world=host.read(),previous=rule();
   if(!delta||!previous||!active()){host.previewTheme?.(undefined);host.preview(world);return;}
   const settings={...current(),...delta};
@@ -54,6 +59,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
   });
+  balls.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
  }
  const glow=()=>({...DEFAULT_V3_GLOW,...current().glow});
@@ -71,6 +77,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   world.appearance=glowWorld(world,settings).appearance;
  });
  const previewGlow=(delta?:Partial<V3GlowSettings>)=>{
+  ballDelta=delta?{glow:{...glow(),...delta}}:undefined;syncBalls();
   if(!host.previewAppearance){preview(delta?{glow:{...glow(),...delta}}:undefined);return;}
   const world=host.read();
   if(!delta||!active()){host.previewAppearance(world);return;}
@@ -97,16 +104,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const intensityInput=intensityRow.querySelector('input')!;
  const modeLabel=document.createElement('span');
  modeLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
- modeLabel.append('Intensity ');
  const modes=([['%',false,'Proportional intensity'],['-',true,'Uniform intensity']] as const).map(([symbol,uniform,title])=>{
   const button=document.createElement('button');
   button.type='button';button.textContent=symbol;button.title=title;button.setAttribute('aria-label',title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityInput.blur();uniformMode=uniform;syncs[intensityIndex]();syncIntensityMode();};
+  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityInput.blur();uniformMode=uniform;syncs[intensityIndex]();syncIntensityMode();syncBalls();};
   modeLabel.append(button);
   return {button,uniform};
  });
- intensityRow.firstChild!.replaceWith(modeLabel);
+ balls.add(intensityRow,'Intensity',()=>[{glow:intensityDelta(0)},{glow:intensityDelta(intensityMax())}],modeLabel);
  function syncIntensityMode(){
   intensityInput.disabled=!active();
   intensityInput.setAttribute('aria-label',uniformMode?'Uniform intensity':'Proportional intensity');
@@ -125,6 +131,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ['highlight','Khronos',0,1,.01],
  ] as const){
   const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
+  balls.add(row,label,()=>[{glow:{[key]:min}},{glow:{[key]:max}}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
  }
  checkbox('Limit source intensity to RGB 255',()=>glow().cap,on=>updateGlow({cap:on}),()=>!active());
@@ -132,5 +139,5 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('Indestructible core',()=>glow().coreLock,on=>updateGlow({coreLock:on}),()=>!active()||!glow().sharp);
  const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden']);
  body.append(typography.root);subscriptions.push(()=>typography.dispose());
- const sync=()=>{for(const update of syncs)update();};subscriptions.push(host.subscribe(sync));sync();
+ const sync=()=>{for(const update of syncs)update();syncBalls();};subscriptions.push(host.subscribe(sync));sync();
 }

@@ -1,0 +1,75 @@
+import {linear,srgb,response} from './bloomLabDot.mjs';
+import {makeTextKernel,diskKernelSampler,cappedRadiance} from './bloomLabTextMath.mjs';
+import {uiBackgroundPeak} from '../properties/uiEmission.ts';
+
+// Use the text lab's reference blue and 20px disk. A fixed neutral
+// backdrop allows background brightness and lift to have observable effects.
+// The two ends of a row share the same scale; only the selected value varies.
+export const PREVIEW_SIZE=49;
+const DIAMETER=20,BLUE=[0,102/255,1],BACKGROUND=linear(32/255);
+export function endpointSettings(settings,override){
+ return {...settings,...override,glow:{...settings.glow,...override.glow}};
+}
+function sourceRGB(s){
+ const hi=Math.max(...BLUE),lo=Math.min(...BLUE);
+ const rgb=BLUE.map(v=>s.saturation<=1?hi+(v-hi)*s.saturation:v+((v-lo)*hi/(hi-lo)-v)*(s.saturation-1));
+ const ink=rgb.map(v=>linear(v+(1-v)*s.paleAmount)),p=Math.max(...ink);
+ const peak=Math.min(1,Math.max(0,p*s.fillGain+s.fillOffset));
+ return p?ink.map(v=>v*peak/p):[peak,peak,peak];
+}
+export function previewEndpointKey(s,extent){
+ const g=s.glow;
+ return JSON.stringify([extent,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.cap,s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
+}
+export function createEmissionBallRenderer(){
+ // Retain only the kernels actually used by the latest group of endpoints.
+ // Geometry is sampled at thumbnail resolution, never convolved at full
+ // screen resolution or read back from the document renderer.
+ let prior=new Map(),next=new Map();
+ function geometry(spread,bias,extent){
+  const key=JSON.stringify([spread,bias,extent]);
+  let field=next.get(key)??prior.get(key);
+  if(!field){
+   const {at}=diskKernelSampler(makeTextKernel(spread,bias),DIAMETER);
+   const half=(PREVIEW_SIZE-1)/2,scale=extent/half;
+   field=new Float32Array(PREVIEW_SIZE*PREVIEW_SIZE);
+   // Bilinear reconstruction of the very same discrete disk convolution.
+   // Reflection means only one octant of the thumbnail is evaluated.
+   const set=(x,y,v)=>{
+    for(const [a,b] of [[x,y],[y,x]])for(const sx of [-1,1])for(const sy of [-1,1])field[(half+sy*b)*PREVIEW_SIZE+half+sx*a]=v;
+   };
+   for(let y=0;y<=half;y++)for(let x=y;x<=half;x++){
+    const u=x*scale,v=y*scale,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
+    set(x,y,(at(i,j)*(1-fx)+at(i+1,j)*fx)*(1-fy)+(at(i,j+1)*(1-fx)+at(i+1,j+1)*fx)*fy);
+   }
+  }
+  next.set(key,field);return field;
+ }
+ let rendered=new Map();
+ return function render(settings,rows){
+  next=new Map();const images=[],used=new Map();
+  for(const row of rows){
+   const ends=row.overrides.map(p=>endpointSettings(settings,p));
+   const extent=Math.max(...ends.map(s=>s.glow.spread))+DIAMETER/2+1;
+   for(let i=0;i<ends.length;i++){
+    const s=ends[i],key=previewEndpointKey(s,extent),id=row.id+':'+i;
+    let pixels=used.get(key)??rendered.get(key);
+    if(!pixels){
+     const g=s.glow,field=geometry(g.spread,g.distribution,extent),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
+     const light=g.cap?cappedRadiance(...rgb,gain,g.uniform):rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
+     const bg=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode==='highlights');
+     pixels=new Uint8ClampedArray(PREVIEW_SIZE*PREVIEW_SIZE*4);
+     for(let j=0;j<field.length;j++){
+      const c=response(bg+field[j]*light[0],bg+field[j]*light[1],bg+field[j]*light[2],g.highlight);
+      pixels.set([255*srgb(c[0]),255*srgb(c[1]),255*srgb(c[2]),255],4*j);
+     }
+    }else{
+     // Reuse cached geometry on a composition-only update as well.
+     geometry(s.glow.spread,s.glow.distribution,extent);
+    }
+    used.set(key,pixels);images.push({id,key,pixels});
+   }
+  }
+  prior=next;rendered=used;return images;
+ };
+}

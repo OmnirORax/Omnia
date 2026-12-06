@@ -22,10 +22,9 @@ export function diskCoverage(diameter){
  }
  return {radius:r,values};
 }
-export function makeDiskKernel(kernel,diameter){
- if(diameter<=1)return kernel;
- const disk=diskCoverage(diameter),r=kernel.radius,s=disk.radius,R=r+s,n=2*r+1,m=2*s+1,N=2*R+1;
- const out=new Float64Array(N*N);
+export function diskKernelSampler(kernel,diameter){
+ if(diameter<=1){const {radius:r,values}=kernel,n=2*r+1;return {radius:r,at:(x,y)=>Math.abs(x)<=r&&Math.abs(y)<=r?values[(y+r)*n+x+r]:0};}
+ const disk=diskCoverage(diameter),r=kernel.radius,s=disk.radius,R=r+s,n=2*r+1,m=2*s+1;
  // Exact discrete convolution: each full horizontal disk span uses
  // a prefix sum, while fractional edge pixels retain their weights.
  const prefix=new Float64Array(n*(n+1));
@@ -36,7 +35,8 @@ export function makeDiskKernel(kernel,diameter){
   for(let x=-s;x<=s;x++){const a=disk.values[(y+s)*m+x+s];if(a===1){left=Math.min(left,x);right=Math.max(right,x);}else if(a>0)edges.push([x,a]);}
   if(left<=right||edges.length)rows.push({y,left,right,edges});
  }
- for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++){
+ function at(x,y){
+  if(Math.abs(x)>R||Math.abs(y)>R)return 0;
   let v=0;
   for(const row of rows){
    const yy=y-row.y;if(Math.abs(yy)>r)continue;
@@ -47,8 +47,14 @@ export function makeDiskKernel(kernel,diameter){
    }
    for(const [dx,a] of row.edges){const xx=x-dx;if(Math.abs(xx)<=r)v+=a*kernel.values[base+xx+r];}
   }
-  out[(y+R)*N+x+R]=Math.max(0,v);
+  return Math.max(0,v);
  }
+ return {radius:R,at};
+}
+export function makeDiskKernel(kernel,diameter){
+ if(diameter<=1)return kernel;
+ const {radius:R,at}=diskKernelSampler(kernel,diameter),N=2*R+1,out=new Float64Array(N*N);
+ for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++)out[(y+R)*N+x+R]=at(x,y);
  return {radius:R,values:out};
 }
 export function packTextSource(raw,mask,uniform=false){

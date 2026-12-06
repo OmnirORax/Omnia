@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DEFAULT_V3_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {diskKernelSampler,makeDiskKernel,makeTextKernel} from '../src/scene/bloomLabTextMath.mjs';
+import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE} from '../src/scene/uiEmissionBallPreview.mjs';
+const settings={...DEFAULT_UI_EMISSION,glow:{...DEFAULT_V3_GLOW,stops:3,spread:20}};
+const highlight={id:'highlight',overrides:[{glow:{highlight:0}},{glow:{highlight:1}}]};
+const intensity={id:'intensity',overrides:[{glow:{stops:-4}},{glow:{stops:18}}]};
+test('endpoint overrides preserve every other setting',()=>{
+ const a=endpointSettings(settings,highlight.overrides[1]);
+ assert.deepEqual(a,{...settings,glow:{...settings.glow,highlight:1}});
+ assert.equal(settings.glow.highlight,0);
+ assert.equal(endpointSettings(settings,{fillGain:.5}).glow.stops,settings.glow.stops);
+ assert.deepEqual(endpointSettings(settings,{glow:{uniform:8}}).glow,{...settings.glow,uniform:8});
+});
+test('sampled disk geometry agrees with the full lab kernel',()=>{
+ for(const spread of [0,5,20])for(const bias of [-1,0,1]){
+  const k=makeTextKernel(spread,bias),full=makeDiskKernel(k,20),sample=diskKernelSampler(k,20),r=full.radius,n=2*r+1;
+  for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++)assert.equal(sample.at(x,y),full.values[(y+r)*n+x+r]);
+ }
+});
+test('every row reacts only to the non-overridden settings; unchanged endpoints reuse pixels',()=>{
+ const render=createEmissionBallRenderer(),a=render(settings,[highlight,intensity]);
+ const b=render({...settings,glow:{...settings.glow,highlight:1}},[highlight,intensity]);
+ assert.equal(a[0].pixels,b[0].pixels);assert.equal(a[1].pixels,b[1].pixels);
+ assert.notEqual(a[3].key,b[3].key);
+ assert.notDeepEqual(a[0].pixels,a[1].pixels);
+ assert.equal(a[0].pixels.length,PREVIEW_SIZE**2*4);
+ const c=render({...settings,glow:{...settings.glow,stops:0}},[highlight,intensity]);
+ assert.notEqual(a[0].key,c[0].key);
+ assert.equal(a[2].key,c[2].key);
+ assert.equal(previewEndpointKey(settings,31),previewEndpointKey({...settings,enabled:true},31));
+});
+test('Khronos endpoints naturally coincide when nothing emits and differ at high radiance',()=>{
+ const render=createEmissionBallRenderer();
+ const dark={...settings,fillGain:0,fillOffset:0,glow:{...settings.glow,uniform:0}};
+ const a=render(dark,[highlight]);
+ assert.deepEqual(a[0].pixels,a[1].pixels);
+ const b=render(settings,[highlight]);assert.notDeepEqual(b[0].pixels,b[1].pixels);
+});
