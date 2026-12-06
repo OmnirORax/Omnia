@@ -7,11 +7,11 @@ import type {HistoryCategory} from './ui/actionHistory.ts';
 
 export const nativeLayout=createTransientStore(emptyUILayout());
 export const nativeAppearance=createTransientStore<Controller|undefined>(undefined);
-const snapshot=()=>({layout:nativeLayout.getSnapshot(),controller:nativeAppearance.getSnapshot()});
+const snapshot=()=>({layout:nativeLayout.getSnapshot(),controller:nativeAppearance.getCommittedSnapshot()});
 type Interface=ReturnType<typeof snapshot>;
 // V1 records the complete interface at its state owner, rather than inspecting
 // which particular widget happened to call an update function.
-universalHistory.register('interface',{read:snapshot,write:(state:Interface)=>{
+universalHistory.register('interface',{read:snapshot,comparison:{read:nativeAppearance.getCommittedSnapshot,show:nativeAppearance.setPreview,clear:nativeAppearance.clearPreview},write:(state:Interface)=>{
  const layout=validateUILayout(state.layout);nativeLayout.set(layout);nativeAppearance.set(state.controller);
 }});
 function commit(change:(before:Interface)=>Interface){
@@ -30,7 +30,7 @@ export function onNativeAppearanceEdit(listener:(before:Controller|undefined,aft
  appearanceEdits.add(listener);return ()=>appearanceEdits.delete(listener);
 }
 export function updateNativeAppearance(controller:Controller){
- const before=nativeAppearance.getSnapshot();
+ const before=nativeAppearance.getCommittedSnapshot();
  if(before===controller)return;
  universalHistory.transaction(()=>{
   commit(state=>({...state,controller}));

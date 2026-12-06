@@ -1,11 +1,12 @@
 import { sameValue } from "../valueEquality.ts";
 import { createTransientStore } from "./transientStore.ts";
+import {createStateComparison,type ComparisonAdapter,type StateComparison} from "./stateComparison.ts";
 
 export type HistoryMode = "recent" | "context" | "selective";
 export type HistoryCategory = "omnium" | "ui" | "appearance" | "settings" | "camera";
 export type HistoryOptions = { mode: HistoryMode; categories: HistoryCategory[]; steps: number; limit: number; minimum: number };
 type Patch = { path: string[]; before: unknown; after: unknown };
-type Adapter = { read: () => unknown; write: (value: any) => void; matches?:(path:readonly string[],actual:unknown,expected:unknown)=>boolean };
+type Adapter = { read: () => unknown; write: (value: any) => void; comparison?:ComparisonAdapter; matches?:(path:readonly string[],actual:unknown,expected:unknown)=>boolean };
 type Entry = { id: number; owner: string; categories: HistoryCategory[]; contexts: string[]; patches: Patch[]; undone: boolean; group?: string; at: number; changes?:Entry[]; actionId?:string };
 const equal = (a: unknown, b: unknown) => sameValue(a, b);
 function diff(before: any, after: any, path: string[] = [], out: Patch[] = []): Patch[] {
@@ -28,6 +29,7 @@ export type ActionHistory = {
   activeContext: string; contextPath: string[]; options: HistoryOptions; message: string;
   register: (owner: string, adapter: Adapter) => () => void;
   readonly currentActionId:string|undefined;
+  readonly comparison:StateComparison;
   transaction: (action:()=>void,actionId?:string) => void;
   configure: (patch: Partial<HistoryOptions>) => void;
   record: (owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string) => void;
@@ -35,17 +37,17 @@ export type ActionHistory = {
   travel: (direction: "undo" | "redo", options?: HistoryOptions) => number;
 };
 export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHistory {
-  const store = createTransientStore(0), adapters = new Map<string, Adapter>();
+  const store = createTransientStore(0), adapters = new Map<string, Adapter>(),comparison=createStateComparison();
   let entries: Entry[] = [], redoOrder: number[] = [], sequence = 0, replaying = false, transactionDepth=0;
   let actionId:string|undefined;
   const eventId=()=>typeof window!=='undefined'&&window.event?`${window.event.type}:${window.event.timeStamp}`:undefined;
   let pending:Entry[]=[];const pendingValues=new Map<string,{before:unknown;after:unknown}>();
   const api: ActionHistory = {
-    ...store,
+    ...store,comparison,
     activeContext: "omnium", contextPath: ["omnium"],
     options: { mode: "recent", categories: ["ui"], steps: 1, limit: 10, minimum: 1 } as HistoryOptions,
     message: "",
-    register(owner: string, adapter: Adapter) { adapters.set(owner, adapter); return () => { if (adapters.get(owner) === adapter) adapters.delete(owner); }; },
+    register(owner: string, adapter: Adapter) { const stop=comparison.register(owner,adapter.comparison);adapters.set(owner, adapter); return () => { if (adapters.get(owner) === adapter){adapters.delete(owner);stop();} }; },
     configure(patch: Partial<HistoryOptions>) {
       const next = { ...api.options, ...patch };
       next.limit = Math.max(1, Math.min(10, Math.floor(Number(next.limit) || 1)));

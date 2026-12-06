@@ -731,6 +731,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   return { update,previewPaint,previewAppearance,documentChanged(next:World){world=next;const nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));for(const [id,visual]of visuals)visual.node=nodes.get(id)??visual.node;},session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
     editOmnic(surface:OmnicSurface){if(omnic!==surface){cancelOmnic();omnic=surface;request();}return()=>{if(omnic===surface){cancelOmnic();omnic=undefined;request();}};},
     focusInput(){canvas.focus();},
+    cameraState:readCamera,restoreComparisonCamera(value:CameraState){restoreCamera(value);seenCamera=world.camera;presentation();},
     get reference(){return activeAxis();},
     operationWorld(value:World){return operationWorld(value);},
     get selectionDepth(){return selectionDepth;},

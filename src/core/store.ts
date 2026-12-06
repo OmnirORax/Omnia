@@ -24,6 +24,9 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
   let history = startHistory(world),promoted=world.version===3;
   const retainVersion=(next:typeof history)=>{if(next.present.version===3)promoted=true;return promoted&&next.present.version!==3?{...next,present:{...next.present,version:3 as const}}:next;};
   const listeners = new Set<(reason?:'document') => void>(),cameraListeners=new Set<()=>void>(),replaceListeners=new Set<()=>void>();
+  let comparisonWorld:World|undefined;
+  const presentationListeners=new Set<()=>void>();
+  const publishPresentation=()=>presentationListeners.forEach(listener=>listener());
   const slot=()=>promoted?slot3:slot2;
   const record=(before:World,after:World,group?:string)=>{
     if(!journal||group?.startsWith('composer:'))return;
@@ -50,7 +53,10 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     listeners.forEach(listener => listener());
     replaceListeners.forEach(listener=>listener());
   }
-  journal?.register('workspace',{read:()=>snapshot(history.present),write:value=>{
+  journal?.register('workspace',{read:()=>snapshot(history.present),comparison:{read:()=>history.present,show:(value:World)=>{
+    // Keep the live session and camera; only the presented workspace is replaced.
+    comparisonWorld=withCamera({...value,version:history.present.version,session:history.present.session},history.present.camera);publishPresentation();
+  },clear:()=>{comparisonWorld=undefined;publishPresentation();}},write:value=>{
     const restored=validateWorld(withCamera({...value,version:history.present.version,nodes:Object.values(value.nodes)} as World,history.present.camera));
     history=retainVersion(startHistory(structuredClone(restored)));publish();
   }});
@@ -66,13 +72,15 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
       replace(JSON.parse(saved));
     },
     get world() { return history.present; },
+    get presentationWorld(){return comparisonWorld??history.present;},
+    subscribePresentation(listener:()=>void){presentationListeners.add(listener);return()=>{presentationListeners.delete(listener);};},
     get message() { return journal?.message || message; },
     get canUndo() { return journal?journal.candidates('undo').length>0:history.past.length > 0; },
     get canRedo() { return journal?journal.candidates('redo').length>0:history.future.length > 0; },
     subscribe(listener: (reason?:'document') => void) { listeners.add(listener); return () => listeners.delete(listener); },
     subscribeCamera(listener:()=>void){cameraListeners.add(listener);return()=>cameraListeners.delete(listener);},
     subscribeReplace(listener:()=>void){replaceListeners.add(listener);return()=>replaceListeners.delete(listener);},
-    setCamera(value:CameraState){validateCameraState(value);if(sameValue(history.present.camera,value))return;history={...history,present:{...history.present,camera:structuredClone(value)}};publish(true);},
+    setCamera(value:CameraState){if(comparisonWorld)return;validateCameraState(value);if(sameValue(history.present.camera,value))return;history={...history,present:{...history.present,camera:structuredClone(value)}};publish(true);},
     change(edit: (candidate: World) => void, group?: string) {
       const candidate = structuredClone(history.present); edit(candidate); validateWorld(candidate);
       commitCandidate(candidate,group);
