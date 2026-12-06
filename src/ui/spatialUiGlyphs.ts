@@ -1,5 +1,5 @@
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
@@ -167,7 +167,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    return;
   }
   const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=v3?.spread??v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial;
-  const width=pixelContourValue('width',palette?.pixelContourTuning);
+  const width=v3?v3EdgeThickness(emission):pixelContourValue('width',palette?.pixelContourTuning);
   const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,v3?emission.paleAmount:0,v3?emission.textEffect:undefined];
   const fieldSpread=!v3&&autoGlow&&glow>0?spread:0;
   try{
@@ -272,7 +272,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   update(value:TextPalette|undefined){
    if(palette===value)return;
    const old=activeUiEmission(palette),next=activeUiEmission(value);
-   if(JSON.stringify(activeV3Glow(old))!==JSON.stringify(activeV3Glow(next))||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect)
+   if(JSON.stringify(activeV3Glow(old))!==JSON.stringify(activeV3Glow(next))||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||v3EdgeThickness(old)!==v3EdgeThickness(next))
     for(const pane of panes.values())pending.add(pane);
    palette=value;
    useDocumentWallpaper(fieldHost,value);

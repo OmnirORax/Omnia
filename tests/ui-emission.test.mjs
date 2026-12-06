@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -75,4 +75,17 @@ test('V3 contour shape is independent of core protection and retains the existin
  }
  assert.ok(validV3Glow({...DEFAULT_V3_GLOW,coreLockShape:'contour'}));
  assert.equal(validV3Glow({...DEFAULT_V3_GLOW,coreLockShape:'invalid'}),false);
+});
+
+test('shared V3 edge thickness persists for all text effects, defaults to V2 width, and validates limits',()=>{
+ assert.equal(v3EdgeThickness(),V3_EDGE_THICKNESS.initial);
+ for(const textEffect of ['contour','emboss','imprint']){
+  for(const edgeThickness of [V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.initial,V3_EDGE_THICKNESS.max]){
+   const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,textEffect,edgeThickness};
+   assert.ok(validUiEmission(uiEmission));
+   assert.ok(validImageV2Settings({uiEmission}));
+   assert.equal(v3EdgeThickness(imageV2Palette({uiEmission}).uiEmission),edgeThickness);
+  }
+ }
+ for(const edgeThickness of [0,4,NaN,'2'])assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeThickness}),false);
 });

@@ -1,4 +1,4 @@
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -64,7 +64,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.previewTheme?.(undefined,uiEmissionPalette(settings));
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'>;
  for(const [key,label,max,bitmap] of [
   ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
   ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
@@ -98,6 +98,18 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
  });
  syncs.push(()=>{effect.value=current().textEffect??'off';effect.disabled=!!draft||!active();});
+ const edgeRow=slider('Edge thickness ×',V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max,()=>v3EdgeThickness(current()),n=>{
+  host.change(world=>{
+   const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,edgeThickness:n};
+   world.appearance=glowWorld(world,settings).appearance;
+  });
+ },{step:V3_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
+  if(draft||!active())return;
+  const world=host.read();
+  if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeThickness:n}));
+  else preview(n===undefined?undefined:{edgeThickness:n});
+ }});
+ syncs.push(()=>{edgeRow.querySelector('input')!.disabled=!!draft||!active()||!current().textEffect||current().textEffect==='off';});
  const updateGlow=(delta:Partial<V3GlowSettings>)=>{
   if(draft){update({glow:{...glow(),...delta}});return;}
   host.change(world=>{

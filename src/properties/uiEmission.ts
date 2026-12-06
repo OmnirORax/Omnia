@@ -1,3 +1,4 @@
+import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type V3Propagation='separate'|'joint';
 export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'};
@@ -15,12 +16,15 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
 
 export const V3_TEXT_EFFECTS=[['off','Off'],['contour','Contour'],['emboss','Emboss'],['imprint','Imprint']] as const;
 export type V3TextEffect=typeof V3_TEXT_EFFECTS[number][0];
+export const V3_EDGE_THICKNESS=PIXEL_CONTOUR_TUNING.width;
+export const v3EdgeThickness=(settings?:{edgeThickness?:number})=>settings?.edgeThickness??V3_EDGE_THICKNESS.initial;
 export const v3TextEffectIndex=(effect?:V3TextEffect)=>Math.max(0,V3_TEXT_EFFECTS.findIndex(([id])=>id===effect));
 
 /** Independent V3 illumination settings. */
 export type UiEmissionSettings={
  glow?:V3GlowSettings;
  textEffect?:V3TextEffect;
+ edgeThickness?:number;
  enabled:boolean; backgroundMode:'global'|'highlights'; backgroundBrightness:number; backgroundOffset:number;
  fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
 };
@@ -41,8 +45,9 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect')&&(p.glow===undefined||validV3Glow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness')&&(p.glow===undefined||validV3Glow(p.glow))&&
   (p.textEffect===undefined||V3_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
+  (p.edgeThickness===undefined||inRange(p.edgeThickness,V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max))&&
   typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights')&&
   inRange(p.backgroundBrightness,0,1)&&inRange(p.backgroundOffset,0,1)&&inRange(p.fillGain,0,2)&&inRange(p.fillOffset,0,1)&&
   inRange(p.emissionFloor,0,1)&&inRange(p.brightnessInheritance,0,1)&&inRange(p.paleAmount,0,.99)&&inRange(p.saturation,0,2);

@@ -1,6 +1,6 @@
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {createV3GlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
@@ -228,6 +228,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
   render(options:MipmapGlowOptions,technique:FieldGlowTechnique='mipmap',contourWidth=1,v3?:V3GlowSettings,fieldRevision=0){
 
     const pixelRatio=options.pixelRatio??1;
+    if(v3)composite.uniforms.v3EdgeRadius.value=contourWidth*pixelRatio;
     if(composite.uniforms.shadowOpacity.value>0){
      const {width,height}=mask.image;
      composite.uniforms.shadowLod.value=sigmaToMipmapLod(SELECTIVE_CONTRAST.referenceFootprint*.5*pixelRatio,
@@ -437,7 +438,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     }
    }
    surface.render({glow:sourceGlow,spread,pixelRatio:ratio},
-    paint.fieldGlowTechnique,pixelContourValue('width',palette.pixelContourTuning),v3,colorFields.baseRevision);
+    paint.fieldGlowTechnique,v3?v3EdgeThickness(emission):pixelContourValue('width',palette.pixelContourTuning),v3,colorFields.baseRevision);
    if(marksDirty)publishMarks();
    if(!visible){
     frameHost.setAttribute(activeAttribute,'');
