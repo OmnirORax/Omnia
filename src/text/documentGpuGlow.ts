@@ -1,6 +1,6 @@
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {createV3GlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,activeV3Glow,v3Gain,V3_GLOW_MAX_SPREAD,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
@@ -244,7 +244,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     u.v3Ready.value=false;u.v3Preview.value=false;
     if(v3){
      u.v3Sharp.value=v3.sharp||!u.hasGlow.value;u.v3CoreLock.value=v3.coreLock;
-     u.v3Gain.value=v3Gain(v3);u.v3UniformIntensity.value=v3.uniform;u.v3Highlight.value=v3.highlight;u.v3Cap.value=v3.cap;
+     u.v3Gain.value=2**v3.stops;u.v3UniformIntensity.value=v3.uniform;u.v3Highlight.value=v3.highlight;u.v3Cap.value=v3.cap;
      if(u.hasGlow.value){
       v3Propagation??=createV3GlyphPropagation(renderer,onEmissionReady);
       const fields=v3Propagation.update(v3,pixelRatio,fieldRevision,u);

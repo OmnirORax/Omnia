@@ -1,8 +1,7 @@
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,activeUiEmission,v3Gain,v3IntensityMaximum,v3GainAtPercent,v3GainPercent,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,V3_GLOW_MAX_SPREAD,V3_MIN_STOPS,V3_MAX_STOPS,activeUiEmission,normalizedV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
-import {readV3IntensityStats,subscribeV3IntensityStats} from './uiEmissionIntensityStats.ts';
 import type {World} from '../core/model.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import type {Paint} from '../properties/visual.ts';
@@ -56,7 +55,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
  }
- const glow=()=>({...DEFAULT_V3_GLOW,...current().glow});
+ const glow=()=>normalizedV3Glow(current().glow);
  // Glow parameters do not change the inherited palette or image pixels.
  // Preview the actual resolved appearance directly, without awaiting the
  // sampled-palette analysis queue or re-deriving any motif colors.
@@ -82,17 +81,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  backendRow.append('Propagation',backend);body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
  syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!active();});
- // The mode selects which stored intensity is edited, not which light
- // contribution survives. Freeze the range while dragging so asynchronous
- // field statistics cannot move the thumb under the pointer.
- let uniformMode=false,rangeMaximum=0;
- const intensityMax=()=>uniformMode?(glow().cap?1:8):100;
- const intensityRead=()=>uniformMode?Math.min(glow().uniform,intensityMax()):v3GainPercent(v3Gain(glow()),rangeMaximum);
- const intensityDelta=(n:number):Partial<V3GlowSettings>=>uniformMode?{uniform:n}:{gain:v3GainAtPercent(n,rangeMaximum)};
+ // The mode selects which stored value to edit. Percent is only a
+ // relabeling of the original -4..18 stops, not a new emission curve.
+ let uniformMode=false;
+ const intensityMax=()=>uniformMode?8:100;
+ const intensityRead=()=>uniformMode?glow().uniform:100*(glow().stops-V3_MIN_STOPS)/(V3_MAX_STOPS-V3_MIN_STOPS);
+ const intensityDelta=(n:number):Partial<V3GlowSettings>=>uniformMode?{uniform:n}:{stops:V3_MIN_STOPS+(V3_MAX_STOPS-V3_MIN_STOPS)*n/100};
  const intensityIndex=syncs.length;
  const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
   step:.01,previewInterval:16,format:n=>uniformMode?String(Number(n.toFixed(2))):n.toFixed(1)+'%',
-  beforeSync:()=>{rangeMaximum=v3IntensityMaximum(glow(),readV3IntensityStats());},
   preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
  });
  const intensityInput=intensityRow.querySelector('input')!;
@@ -111,7 +108,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  });
  intensityRow.firstChild!.replaceWith(modeLabel);
  function syncIntensityMode(){
-  intensityInput.disabled=!active()||!uniformMode&&rangeMaximum<=0;
+  intensityInput.disabled=!active();
   for(const {button,uniform} of modes){
    const selected=uniformMode===uniform;
    button.disabled=!active();button.setAttribute('aria-pressed',String(selected));
@@ -121,11 +118,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    button.style.background=selected?'color-mix(in srgb, currentColor 15%, transparent)':'transparent';
   }
   intensityInput.setAttribute('aria-label',uniformMode?'Uniform intensity':'Proportional intensity');
-  intensityInput.title=uniformMode?'Uniform intensity added to each source':glow().cap?'100% = every nonblack sampled source has reached RGB 255':'100% = estimated 8-bit HDR response limit; logarithmic gain range';
+  intensityInput.title=uniformMode?'Uniform intensity added to each source':'Original proportional intensity range (-4 to +18 stops)';
  }
  function syncIntensity(){syncs[intensityIndex]();syncIntensityMode();}
  syncs.push(syncIntensityMode);
- subscriptions.push(subscribeV3IntensityStats(syncIntensity));
  for(const [key,label,min,max,step] of [
   ['spread','Glow spread (px)',0,V3_GLOW_MAX_SPREAD,1],['distribution','Intensity distribution',-1,1,.05],
   ['highlight','Khronos',0,1,.01],

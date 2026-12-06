@@ -2,47 +2,17 @@ import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type V3Propagation='separate'|'joint';
 export type V3GlowSettings={propagation:V3Propagation;stops:number;gain?:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean};
 export const V3_GLOW_MAX_SPREAD=180;
-// Keep the old stops field readable for existing saves. New controls store
-// actual linear gain, including a real zero. The upper safety bound leaves
-// room for the maximum supported raster area in a Float32 radiance field.
+// Read saves made during the dynamic-range experiment without retaining
+// its gain mapping in the renderer. The original lab stop range is restored.
+export const V3_MIN_STOPS=-4,V3_MAX_STOPS=18;
 export const MAX_V3_GAIN=2**100;
-export const v3Gain=(s:V3GlowSettings)=>s.gain??2**s.stops;
-export type V3IntensityStats={minSource:number;minRadiance:number;maxRadiance:number;maxUniform:number};
-const positive=(n:number)=>n>0&&Number.isFinite(n);
-export function v3IntensityMaximum(s:V3GlowSettings,stats?:V3IntensityStats){
- if(s.spread===0&&s.sharp&&s.coreLock)return 0;
- if(s.cap){
-  if(s.uniform>=1)return 0;
-  // Until a source has been sampled, use the darkest representable nonblack
-  // 8-bit sRGB channel, a conservative upper bound for the sampled sources.
-  const peak=stats?stats.minSource:1/(255*12.92);
-  return positive(peak)?(1-s.uniform)/peak:0;
- }
- if(!stats)return 2**18;
- const p=stats.minRadiance;
- if(!positive(p))return 0;
- // There is no finite exact HDR plateau. Bound remaining linear RGB
- // error to one 8-bit display code, using the maximum sRGB slope.
- // For g*p >= 2, the shoulder error is <= .1152/(g*p), the
- // chromatic direction error <= (1+u*maxUniform)/(g*p), and the
- // remaining highlight desaturation <= h/(.15*g*p).
- const epsilon=1/(255*12.92);
- const core=!s.coreLock&&s.sharp&&positive(stats.minSource)?stats.minSource:Infinity;
- const minimum=Math.min(p,core);
- const extra=1+s.uniform*Math.max(1,stats.maxUniform);
- return Math.min(MAX_V3_GAIN,Math.max(2,(extra+.1152+s.highlight/.15)/epsilon)/minimum);
+export function restoredV3Stops(s:V3GlowSettings){
+ return s.gain===undefined?s.stops:Math.max(V3_MIN_STOPS,Math.min(V3_MAX_STOPS,Math.log2(s.gain)));
 }
-// Logarithmic normalized range: 0 is no proportional light, 100 is
-// the data-derived ceiling. Retain useful precision near the origin.
-export function v3GainAtPercent(percent:number,maximum:number){
- if(percent<=0||maximum<=0)return 0;
- if(percent>=100)return maximum;
- return Math.expm1(Math.log1p(maximum)*percent/100);
+export function normalizedV3Glow(s?:V3GlowSettings):V3GlowSettings{
+ const {gain,...settings}={...DEFAULT_V3_GLOW,...s};
+ return {...settings,stops:restoredV3Stops({...settings,gain})};
 }
-export function v3GainPercent(gain:number,maximum:number){
- return maximum>0?Math.min(100,100*Math.log1p(Math.max(0,gain))/Math.log1p(maximum)):0;
-}
-
 export const DEFAULT_V3_GLOW:Readonly<V3GlowSettings>=Object.freeze({propagation:'joint',stops:0,uniform:0,spread:20,distribution:-1,highlight:0,cap:false,sharp:true,coreLock:true});
 export function validV3Glow(value:unknown):value is V3GlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
@@ -69,7 +39,7 @@ export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;uiEmissionV4
  return v4?{...DEFAULT_UI_EMISSION,enabled:true,backgroundMode:v4.backgroundMode,backgroundBrightness:v4.backgroundBrightness,saturation:v4.saturation,v4}:p?.uiEmission?.enabled?{...p.uiEmission,fillGain:1,fillOffset:0,backgroundOffset:0}:undefined;
 }
 /** Old saved V3 settings retain their fields and acquire the new glow defaults. */
-export function activeV3Glow(p?:ActiveUiEmission):V3GlowSettings|undefined{return p?.enabled&&!p.v4?{...DEFAULT_V3_GLOW,...p.glow}:undefined;}
+export function activeV3Glow(p?:ActiveUiEmission):V3GlowSettings|undefined{return p?.enabled&&!p.v4?normalizedV3Glow(p.glow):undefined;}
 export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
