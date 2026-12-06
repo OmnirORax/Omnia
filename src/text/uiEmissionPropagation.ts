@@ -158,7 +158,8 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   coverage.request(gKey,shape,job('coverage',w,h,ratio));
   const g=coverage.read(shape);
   if(fixed){color?.release();color=undefined;return g?{halo:g.field,uniform:null,color:null,colorUniform:null}:undefined;}
-  const cw=fill.image.width,ch=fill.image.height,scale=cw/fieldSize.x;
+  const {width:cw,height:ch}=fill.image as {width:number;height:number};
+  const scale=cw/fieldSize.x;
   const cKey=JSON.stringify([source,fieldSize.toArray(),cw,ch,kernelKey(s,scale),sourceKey(s)]);
   if(color?.key!==cKey){color?.release();color=leaseColor(renderer,cKey,notify);}
   color.cache.request(cKey,cKey,job('color',cw,ch,scale));
