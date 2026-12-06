@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createStateComparison} from '../src/composer/runtime/ui/stateComparison.ts';
 import {createActionHistory} from '../src/composer/runtime/ui/actionHistory.ts';
 import {createTransientStore} from '../src/composer/runtime/ui/transientStore.ts';
+import {createStore} from '../src/core/store.ts';
 
 test('one capture compares several state owners without modifying their committed states',()=>{
  const comparison=createStateComparison(),a=createTransientStore({saturation:1,spread:20}),b=createTransientStore({weight:400});
@@ -41,4 +42,21 @@ test('undefined is a valid captured value; unregister restores the editable stat
  const unregister=comparison.register('owner',{read:store.getCommittedSnapshot,show:store.setPreview,clear:store.clearPreview});
  comparison.capture();store.set({value:3});comparison.toggle();assert.equal(store.getSnapshot(),undefined);
  unregister();assert.equal(comparison.mode,'none');assert.deepEqual(store.getSnapshot(),{value:3});
+});
+
+test('workspace comparison is presentation-only: no persistence, history or committed subscription changes',()=>{
+ const history=createActionHistory(),saved=new Map(),storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value)};
+ const store=createStore(storage,history);let writes=0,previews=0;
+ store.subscribe(()=>writes++);store.subscribePresentation(()=>previews++);
+ const original=store.world.settings.latticeScale;
+ history.comparison.capture();store.change(world=>{world.settings.latticeScale=2;});
+ const committed=store.world,savedAfter=[...saved],undoCount=history.candidates('undo').length;
+ history.comparison.toggle();
+ assert.equal(store.presentationWorld.settings.latticeScale,original);
+ assert.equal(store.world,committed);assert.deepEqual([...saved],savedAfter);assert.equal(writes,1);assert.equal(previews,1);
+ history.comparison.toggle();
+ assert.equal(store.presentationWorld,committed);assert.deepEqual([...saved],savedAfter);
+ assert.equal(writes,1);assert.equal(previews,2);assert.equal(history.candidates('undo').length,undoCount);
+ assert.equal(history.travel('undo'),1);assert.equal(store.world.settings.latticeScale,original);
+ assert.equal(history.travel('redo'),1);assert.equal(store.world.settings.latticeScale,2);
 });
