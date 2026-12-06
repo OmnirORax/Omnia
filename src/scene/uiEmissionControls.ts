@@ -1,7 +1,8 @@
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,activeUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,activeUiEmission,v3Gain,v3IntensityMaximum,v3GainAtPercent,v3GainPercent,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
+import {readV3IntensityStats,subscribeV3IntensityStats} from './uiEmissionIntensityStats.ts';
 import type {World} from '../core/model.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import type {Paint} from '../properties/visual.ts';
@@ -18,7 +19,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const active=()=>!!rule()?.enabled&&!!rule()?.imageV2?.uiEmission?.enabled&&!activeUiEmission(rule()?.imageV2)?.v4;
  const update=(delta:Partial<UiEmissionSettings>,enable=false)=>host.change(world=>{
   const before=world.appearance?.imageColors?.default;
-  const settings={...DEFAULT_UI_EMISSION,...before?.imageV2?.uiEmission,...delta};
+  const settings={...DEFAULT_UI_EMISSION,...before?.imageV2?.uiEmission,...delta,fillGain:1,fillOffset:0,backgroundOffset:0};
   const v4=before?.imageV2?.uiEmissionV4;
   configureImageColorRule(world,undefined,{uiEmission:settings,...(enable&&v4?{uiEmissionV4:{...v4,enabled:false}}:{})},enable&&!before?.enabled?true:undefined);
  });
@@ -41,14 +42,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  function preview(delta?:Partial<UiEmissionSettings>){
   const world=host.read(),previous=rule();
   if(!delta||!previous||!active()){host.previewTheme?.(undefined);host.preview(world);return;}
-  const settings={...current(),...delta};
+  const settings={...current(),...delta,fillGain:1,fillOffset:0,backgroundOffset:0};
   host.previewTheme?.(undefined,uiEmissionPalette(settings));
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
  type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'>;
  for(const [key,label,max,bitmap] of [
-  ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
-  ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
+  ['backgroundBrightness','Background brightness %',100,false],
   ['paleAmount','Pale %',99,true],['saturation','Saturation %',200,true],
  ] as const satisfies readonly (readonly [NumericKey,string,number,boolean])[]){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
@@ -67,14 +67,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    ...(text?.palette?{text:{...text,palette:{...text.palette,uiEmission:settings}}}:{})}};
  };
  const updateGlow=(delta:Partial<V3GlowSettings>)=>host.change(world=>{
-  const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,glow:{...glow(),...delta}};
+  const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,fillGain:1,fillOffset:0,backgroundOffset:0,glow:{...glow(),...delta}};
   world.appearance=glowWorld(world,settings).appearance;
  });
  const previewGlow=(delta?:Partial<V3GlowSettings>)=>{
   if(!host.previewAppearance){preview(delta?{glow:{...glow(),...delta}}:undefined);return;}
   const world=host.read();
   if(!delta||!active()){host.previewAppearance(world);return;}
-  host.previewAppearance(glowWorld(world,{...current(),glow:{...glow(),...delta}}));
+  host.previewAppearance(glowWorld(world,{...current(),fillGain:1,fillOffset:0,backgroundOffset:0,glow:{...glow(),...delta}}));
  };
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
@@ -82,10 +82,36 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  backendRow.append('Propagation',backend);body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
  syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!active();});
+ // The mode selects which stored intensity is edited, not which light
+ // contribution survives. Freeze the range while dragging so asynchronous
+ // field statistics cannot move the thumb under the pointer.
+ let uniformMode=false,rangeMaximum=0;
+ const intensityMax=()=>uniformMode?(glow().cap?1:8):100;
+ const intensityRead=()=>uniformMode?Math.min(glow().uniform,intensityMax()):v3GainPercent(v3Gain(glow()),rangeMaximum);
+ const intensityDelta=(n:number):Partial<V3GlowSettings>=>uniformMode?{uniform:n}:{gain:v3GainAtPercent(n,rangeMaximum)};
+ const intensityIndex=syncs.length;
+ const intensityRow=slider('Intensity %/-',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
+  step:.01,previewInterval:16,format:n=>uniformMode?String(Number(n.toFixed(2))):n.toFixed(1)+'%',
+  beforeSync:()=>{rangeMaximum=v3IntensityMaximum(glow(),readV3IntensityStats());},
+  preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
+ });
+ const intensityInput=intensityRow.querySelector('input')!;
+ const toggle=document.createElement('label'),modeToggle=document.createElement('input');
+ modeToggle.type='checkbox';toggle.append(modeToggle,' Uniform (-)');
+ const intensityGroup=document.createElement('div');intensityGroup.style.cssText='display:flex;align-items:center;gap:6px;min-width:0';
+ intensityRow.before(intensityGroup);intensityGroup.append(intensityRow,toggle);intensityRow.style.flex='1';toggle.style.whiteSpace='nowrap';
+ modeToggle.onchange=()=>{uniformMode=modeToggle.checked;syncIntensity();};
+ function syncIntensityMode(){
+  intensityInput.disabled=!active()||!uniformMode&&rangeMaximum<=0;
+  modeToggle.disabled=!active();
+  intensityInput.title=uniformMode?'Uniform intensity added to each source':glow().cap?'100% = every nonblack sampled source has reached RGB 255':'100% = estimated 8-bit HDR response limit; logarithmic gain range';
+ }
+ function syncIntensity(){syncs[intensityIndex]();syncIntensityMode();}
+ syncs.push(syncIntensityMode);
+ subscriptions.push(subscribeV3IntensityStats(syncIntensity));
  for(const [key,label,min,max,step] of [
-  ['stops','Proportional intensity (stops)',-4,18,.1],['uniform','Uniform intensity',0,8,.05],
   ['spread','Glow spread (px)',0,V3_GLOW_MAX_SPREAD,1],['distribution','Intensity distribution',-1,1,.05],
-  ['highlight','Highlight desaturation',0,1,.01],
+  ['highlight','Khronos',0,1,.01],
  ] as const){
   const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});

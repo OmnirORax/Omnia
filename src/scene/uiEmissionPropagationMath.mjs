@@ -1,7 +1,7 @@
 // V3 uses the lab's actual sampled kernel and RGB packing. A tile contains
 // a full radius of source context on all sides; only its uncontaminated
 // interior is copied out of the circular FFT. This bounds scratch memory.
-import {dotProfile} from './bloomLabDot.mjs';
+import {dotProfile,linear} from './bloomLabDot.mjs';
 import {preparePropagation,radialField} from './bloomLabMath.mjs';
 import {textKernelSpectrum,packTextSource,packCappedTextSource} from './bloomLabTextMath.mjs';
 export function v3Kernel(spread,distribution,ratio,kind){
@@ -15,6 +15,8 @@ export function v3Bake(raw,w,h,kind,ratio,settings){
  const kernel=v3Kernel(settings.spread,settings.distribution,ratio,kind),r=kernel.radius;
  const field=new Float32Array(w*h*3),uniformField=kind!=='coverage'&&!settings.cap?new Float32Array(field.length):null;
  const block=Math.max(512,2**Math.ceil(Math.log2(2*r+128))),core=block-2*r;
+ let minByte=Infinity;
+ const cappedSettings={...settings,stops:Math.log2(settings.gain??2**settings.stops)};
  for(let y=0;y<h;y+=core)for(let x=0;x<w;x+=core){
   const cw=Math.min(core,w-x),ch=Math.min(core,h-y),tw=cw+2*r,th=ch+2*r;
   const pixels=new Uint8ClampedArray(tw*th*4),mask=new Float32Array(tw*th);
@@ -26,11 +28,12 @@ export function v3Bake(raw,w,h,kind,ratio,settings){
    const a=4*(sy*w+sx),b=j*tw+i,k=4*b,coverage=kind==='color'?1:raw[a+3]/255;
    if(!coverage)continue;
    occupied=true;mask[b]=coverage;
+   const peak=Math.max(raw[a],raw[a+1],raw[a+2]);if(peak>0&&peak<minByte)minByte=peak;
    if(kind==='coverage')pixels[k]=pixels[k+1]=pixels[k+2]=255;
    else{pixels[k]=raw[a];pixels[k+1]=raw[a+1];pixels[k+2]=raw[a+2];}
   }
   if(!occupied)continue;
-  const source=kind!=='coverage'&&settings.cap?packCappedTextSource(pixels,mask,settings):packTextSource(pixels,mask);
+  const source=kind!=='coverage'&&settings.cap?packCappedTextSource(pixels,mask,cappedSettings):packTextSource(pixels,mask);
   let spectrum;
   function propagate(src){
    if(!r)return src;
@@ -45,5 +48,17 @@ export function v3Bake(raw,w,h,kind,ratio,settings){
    if(unit)uniformField.set(unit.subarray(from,from+cw*3),to);
   }
  }
- return {field,uniformField};
+ // Ignore numerical FFT dust at a scale derived from the kernel's
+ // total weight and the number of butterfly stages. No display salience
+ // threshold is applied to actual source bytes.
+ const roundoff=kernel.values.reduce((a,b)=>a+b,0)*Number.EPSILON*8*Math.log2(block);
+ let minRadiance=Infinity,maxRadiance=0,maxUniform=0;
+ for(let i=0;i<field.length;i+=3){
+  const peak=Math.max(field[i],field[i+1],field[i+2]);
+  if(peak>roundoff&&peak<minRadiance)minRadiance=peak;
+  if(peak>maxRadiance)maxRadiance=peak;
+  if(uniformField)maxUniform=Math.max(maxUniform,uniformField[i],uniformField[i+1],uniformField[i+2]);
+ }
+ return {field,uniformField,stats:{minSource:Number.isFinite(minByte)?linear(minByte/255):0,
+  minRadiance:Number.isFinite(minRadiance)?minRadiance:0,maxRadiance,maxUniform}};
 }

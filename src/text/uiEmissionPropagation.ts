@@ -2,15 +2,17 @@ import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
-import type {V3GlowSettings} from '../properties/uiEmission.ts';
+import {v3Gain,type V3GlowSettings,type V3IntensityStats} from '../properties/uiEmission.ts';
+import {setV3IntensityStats} from '../scene/uiEmissionIntensityStats.ts';
+import {linear} from '../scene/bloomLabDot.mjs';
 import {createV3Preview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 
 type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
 type Kind='joint'|'coverage'|'color';
-type Result={field:Float32Array;uniformField:Float32Array|null};
+type Result={field:Float32Array;uniformField:Float32Array|null;stats:V3IntensityStats};
 type Job={w:number;h:number;kind:Kind;ratio:number;settings:V3GlowSettings;sample:()=>Promise<Uint8Array>};
-type Field={key:string;compatible:string;field:THREE.DataTexture;uniform:THREE.DataTexture|null};
+type Field={key:string;compatible:string;field:THREE.DataTexture;uniform:THREE.DataTexture|null;stats:V3IntensityStats};
 const SETTLE_MS=120;
 
 // One serial worker, not a worker per window. Stale queued jobs never sample
@@ -52,7 +54,7 @@ function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
    const run=()=>{timer=undefined;void bake(job,valid).then(result=>{
     if(!result||!valid())return;
     const linear=renderer.extensions.has('OES_texture_float_linear');
-    const next={key,compatible,field:texture(result.field,job.w,job.h,job.kind==='coverage',linear),
+    const next={key,compatible,stats:result.stats,field:texture(result.field,job.w,job.h,job.kind==='coverage',linear),
      uniform:result.uniformField?texture(result.uniformField,job.w,job.h,false,linear):null};
     disposeField(current);current=next;notify();
    }).catch(error=>{if(valid())console.warn('V3 emission bake failed',error);});};
@@ -125,7 +127,7 @@ function leaseColor(renderer:THREE.WebGLRenderer,key:string,notify:()=>void){
  const owned=entry;
  return {key,cache:owned.cache,release(){owned.listeners.delete(notify);if(!owned.listeners.size){owned.cache.dispose();map.delete(key);}}};
 }
-const sourceKey=(s:V3GlowSettings)=>s.cap?[true,s.stops,s.uniform]:[false];
+const sourceKey=(s:V3GlowSettings)=>s.cap?[true,v3Gain(s),s.uniform]:[false];
 const kernelKey=(s:V3GlowSettings,ratio:number)=>[s.spread,s.distribution,ratio];
 
 // Both alternatives implement the same contract. The separate backend owns
@@ -134,10 +136,10 @@ const kernelKey=(s:V3GlowSettings,ratio:number)=>[s.spread,s.distribution,ratio]
 export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=>void){
  let sampler=samplers.get(renderer);if(!sampler){sampler=createSampler(renderer);samplers.set(renderer,sampler);}
  sampler.users++;const owned=sampler;
- const joint=createCache(renderer,notify),coverage=createCache(renderer,notify);
+ const joint=createCache(renderer,notify),coverage=createCache(renderer,notify),statsOwner={};
  let preview:ReturnType<typeof createV3Preview>|undefined;
  let color:ReturnType<typeof leaseColor>|undefined,lastMode:V3GlowSettings['propagation']|undefined;
- function clear(){joint.clear();coverage.clear();color?.release();color=undefined;lastMode=undefined;}
+ function clear(){setV3IntensityStats(statsOwner);joint.clear();coverage.clear();color?.release();color=undefined;lastMode=undefined;}
  return {clear,update(s:V3GlowSettings,ratio:number,revision:number,u:Composite){
   if(lastMode!==s.propagation){clear();lastMode=s.propagation;}
   const mask=u.mask.value,fill=u.baseFill.value;
@@ -155,18 +157,27 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
    const compatible=JSON.stringify([shape,source,kernelKey(s,ratio),sourceKey(s)]),key=JSON.stringify([shape,source,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
    joint.request(key,compatible,job('joint',w,h,ratio),SETTLE_MS);
    const j=joint.read(compatible);
+   if(j)setV3IntensityStats(statsOwner,j.stats);
    return j?{halo:j.field,uniform:j.uniform,color:null,colorUniform:null,levels:undefined}:fallback();
   }
   const gKey=JSON.stringify([shape,kernelKey(s,ratio)]);
   coverage.request(gKey,gKey,job('coverage',w,h,ratio),SETTLE_MS);
   const g=coverage.read(gKey);
-  if(fixed){color?.release();color=undefined;return g?{halo:g.field,uniform:null,color:null,colorUniform:null,levels:undefined}:fallback();}
+  if(fixed){
+   color?.release();color=undefined;
+   if(g){
+    const peak=linear(Math.max(...u.fixedColor.value.toArray()));
+    setV3IntensityStats(statsOwner,{minSource:peak,minRadiance:g.stats.minRadiance*peak,maxRadiance:g.stats.maxRadiance*peak,maxUniform:g.stats.maxRadiance});
+   }
+   return g?{halo:g.field,uniform:null,color:null,colorUniform:null,levels:undefined}:fallback();}
   const {width:cw,height:ch}=fill.image as {width:number;height:number};
   const scale=cw/fieldSize.x;
   const cKey=JSON.stringify([source,fieldSize.toArray(),cw,ch,kernelKey(s,scale),sourceKey(s)]);
   if(color?.key!==cKey){color?.release();color=leaseColor(renderer,cKey,notify);}
   color.cache.request(cKey,cKey,job('color',cw,ch,scale),SETTLE_MS);
   const c=color.cache.read(cKey);
+  if(g&&c)setV3IntensityStats(statsOwner,{minSource:c.stats.minSource,minRadiance:g.stats.minRadiance*c.stats.minRadiance,
+   maxRadiance:g.stats.maxRadiance*c.stats.maxRadiance,maxUniform:g.stats.maxRadiance*c.stats.maxUniform});
   return g&&c?{halo:g.field,uniform:null,color:c.field,colorUniform:c.uniform,levels:undefined}:fallback();
- },dispose(){preview?.dispose();joint.dispose();coverage.dispose();color?.release();owned.users--;owned.dispose();}};
+ },dispose(){setV3IntensityStats(statsOwner);preview?.dispose();joint.dispose();coverage.dispose();color?.release();owned.users--;owned.dispose();}};
 }

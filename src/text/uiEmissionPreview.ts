@@ -4,7 +4,7 @@ import {mipmapGlowVertex,sigmaToMipmapLod} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {v3PreviewProfile,V3_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
-import type {V3GlowSettings} from '../properties/uiEmission.ts';
+import {v3Gain,type V3GlowSettings} from '../properties/uiEmission.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
 // A reduced-resolution GPU emitter image, not a propagated field. Mipmaps
@@ -54,7 +54,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
    const previewRatio=ratio*width/w;
    const filled=u.hasFilledMask.value?u.filledMask.value:null,fixed=u.fixedGlow.value;
    const key=JSON.stringify([mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
-    fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],s.cap?s.stops:null,s.cap?s.uniform:null,s.cap]);
+    fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],s.cap?v3Gain(s):null,s.cap?s.uniform:null,s.cap]);
    if(key!==previous){
     target.setSize(width,height);
     uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;
@@ -62,7 +62,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
     uniforms.extent.value.set(u.maskBounds.value.z,u.maskBounds.value.w);uniforms.fieldSize.value.copy(u.backdropSize.value);
     uniforms.useFixedColor.value=fixed;uniforms.fixedColor.value.copy(u.fixedColor.value);
     uniforms.documentBold.value=u.documentBoldStroke.value;uniforms.hasFilled.value=!!filled;
-    uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
+    uniforms.capped.value=s.cap;uniforms.gain.value=v3Gain(s);uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
     const old=renderer.getRenderTarget();
     try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
     previous=key;

@@ -84,7 +84,7 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const contrast=palette.diagnosticContrast!==false,contour=palette.diagnosticContour!==false,classification=palette.diagnosticClassification===true,linear=!!palette.diagnosticLinear,native=!!palette.diagnosticNative;
  // Background-only controls are not part of the static inheritance/propagation cache key.
  const v4=uiEmission?.v4;
- const uiFieldKey=v4?['v4',v4.intensity,v4.saturation,v4.outputMode]:uiEmission&&[uiEmission.fillGain,uiEmission.fillOffset,uiEmission.paleAmount,uiEmission.saturation,uiEmission.emissionFloor,uiEmission.brightnessInheritance];
+ const uiFieldKey=v4?['v4',v4.intensity,v4.saturation,v4.outputMode]:uiEmission&&[uiEmission.paleAmount,uiEmission.saturation,uiEmission.emissionFloor,uiEmission.brightnessInheritance];
  const sourceKey=JSON.stringify([uiFieldKey,classification,ink?.key,scale,centered,layered,strength,debug,endpointFlood,field?null:[contourTuning,whiteContrast],motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  const key=(worldField?'world-field|':'')+sourceKey+'|'+JSON.stringify(field?[contourTuning,whiteContrast,selectiveRatio,selectiveStrength,contrast,contour,linear,native]:[native]);
  let frame=cache.get(key);
