@@ -1,18 +1,36 @@
 import {makeTextKernel,makeDiskKernel,packTextSource,composeText,paintTextReference,sourcePeaks,cappedSourceSignature,packCappedTextSource} from './bloomLabTextMath.mjs';
 import {randomDots,moveDots} from './bloomLabDot.mjs';
-// One shared control bank, two independently frozen parameter snapshots.
-// Start both panels with the same light settings; their geometry differs.
-export function createLightTargets(shared){
- const state={text:{enabled:true,light:{...shared}},dot:{enabled:false,light:{...shared}}};
+// Three independent slider memories, with separate applied snapshots.
+export function createLightTargets(initial){
+ const state={text:{enabled:true,light:{...initial}},dot:{enabled:false,light:{...initial}}};
+ const presets={text:{...initial},dot:{...initial},shared:{...initial}};
+ let visible={...initial};
+ const mode=()=>state.text.enabled?(state.dot.enabled?'shared':'text'):(state.dot.enabled?'dot':'none');
+ function apply(values){for(const p of Object.values(state))if(p.enabled)p.light={...values};}
  return {
   get:target=>({...state[target].light}),
   enabled:target=>state[target].enabled,
-  update(values){for(const p of Object.values(state))if(p.enabled)p.light={...values};},
-  enable(target,on,values){const p=state[target];p.enabled=on;if(on)p.light={...values};},
-  sampleText(values){
-   const text=state.text.light,dot=state.dot;
-   dot.light={...text};
-   if(Object.keys(text).some(k=>text[k]!==values[k]))dot.enabled=false;
+  mode,
+  values:()=>({...visible}),
+  update(values){
+   const key=mode();if(key==='none')return;
+   presets[key]={...values};visible={...values};apply(values);
+  },
+  enable(target,on){
+   if(state[target].enabled===on)return {...visible};
+   state[target].enabled=on;
+   const key=mode();
+   if(key!=='none'){visible={...presets[key]};apply(visible);}
+   return {...visible};
+  },
+  sampleText(){
+   // Explicit sampling updates the dot-only memory, not the text/shared
+   // memories. In shared mode the two applied settings already agree.
+   if(mode()==='shared')return {...visible};
+   const text=state.text.light;
+   state.dot.light={...text};presets.dot={...text};
+   if(mode()==='dot')visible={...text};
+   return {...visible};
   }
  };
 }
@@ -31,9 +49,17 @@ function start(){
  const sharedLight=()=>({stops:num('intensity'),uniform:num('uniform'),spread:num('spread'),bias:num('bias'),highlight:num('highlight'),cap:el('sourceCap').checked});
  const controls=createLightTargets(sharedLight());
  const light=prefix=>controls.get(prefix);
+ function restoreSliders(values){
+  for(const [id,value] of Object.entries({intensity:values.stops,uniform:values.uniform,spread:values.spread,bias:values.bias,highlight:values.highlight}))el(id).value=value;
+  el('sourceCap').checked=!!values.cap;
+  const mode=controls.mode();
+  for(const id of [...lightIds,'sourceCap'])el(id).disabled=mode==='none';
+  el('sliderMode').textContent=({text:'Text-only preset',dot:'Dots-only preset',shared:'Shared preset',none:'Both frozen'})[mode];
+ }
+ restoreSliders(controls.values());
  const settings=()=>({...light('text'),background:num('background'),sharp:el('sharp').checked,coreLock:el('coreLock').checked});
  for(const prefix of ['text','dot'])el(prefix+'Affect').addEventListener('change',()=>{
-  controls.enable(prefix,el(prefix+'Affect').checked,sharedLight());schedule();
+  restoreSliders(controls.enable(prefix,el(prefix+'Affect').checked));schedule();
  });
  for(const id of [...lightIds,'sourceCap'])el(id).addEventListener('input',()=>{controls.update(sharedLight());schedule();});
  const many=()=>el('refMode').value==='swarm',animated=()=>many()&&el('motion').checked&&num('speed')>0;
@@ -173,10 +199,8 @@ function start(){
   if(!mask[i]){el('sampleStatus').textContent='No ink at this pixel. Click a covered glyph pixel.';return;}
   const target=el('sampleTarget').value,index=target==='A'?0:1,p=pair[index];
   p.color=Array.from(raw.slice(4*i,4*i+3));p.coverage=mask[i];
-  // Explicit sampling copies the text's actual light settings. If they
-  // differ from the shared controls, freeze dots at the sampled settings.
-  controls.sampleText(sharedLight());
-  el('dotAffect').checked=controls.enabled('dot');
+  // Explicit sampling updates the dot-only preset without changing the text or shared preset.
+  restoreSliders(controls.sampleText());
   el('color'+target).value=hex(p.color);el('refMode').value='pair';if(index===1)el('showB').checked=true;
   el('sampleStatus').textContent=`Sampled ${target} from (${x}, ${y}) · RGB ${p.color.join(', ')} · coverage ${Math.round(p.coverage*100)}%. Next click samples ${target==='A'?'B':'A'}.`;
   el('sampleTarget').value=target==='A'?'B':'A';schedule();
