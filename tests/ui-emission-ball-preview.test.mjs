@@ -65,7 +65,7 @@ test('stable endpoints ignore live settings while the current ball remains live'
  assert.notDeepEqual(a[0].pixels,b[0].pixels);
  for(let i=1;i<a.length;i++)assert.equal(a[i].pixels,b[i].pixels);
  // User-authored examples need not differ at every exposure; preserve the exact snapshots.
- assert.deepEqual(previewRowSettings(changed,current,false),[changed]);
+ assert.deepEqual(previewRowSettings(changed,current,false),[{...changed,glow:{...changed.glow,cap:false}}]);
  assert.deepEqual(previewRowSettings(changed,highlight,true).map(s=>s.glow.highlight),[0,1]);
  assert.equal(stableEndpointBase(highlight.overrides).glow.stops,3);
  const live=render(changed,rows,true);
@@ -76,7 +76,7 @@ test('stable endpoints ignore live settings while the current ball remains live'
 test('user-authored defaults preserve all ten exact endpoint configurations',()=>{
  const expected={
   stops:[[-4,0,180,-1,0,false,72,1.08,.98],[18,8,20,-1,0,false,72,1.08,.98]],
-  uniform:[[-4,0,180,-1,0,false,72,1.08,.98],[-4,8,180,-1,0,true,72,1.08,.98]],
+  uniform:[[-4,0,180,-1,0,false,72,1.08,.98],[-4,8,180,-1,0,false,72,1.08,.98]],
   spread:[[-4,3.75,20,-1,0,false,10,2,2],[-4,3.75,180,-1,0,false,11,2,2]],
   distribution:[[-4,0,180,-1,0,false,72,1.08,.98],[-4,0,180,1,0,false,72,1.08,.98]],
   highlight:[[-4,0,180,-1,0,false,72,1.08,.98],[-4,0,180,-1,1,false,72,1.08,.98]],
@@ -159,4 +159,15 @@ test('raw hue preview removes source white and invalidates only the affected pre
  assert.notEqual(previewEndpointKey(rgb,31),previewEndpointKey(hue,31));
  const render=createEmissionBallRenderer(),current={id:'current',current:true,overrides:[{}]};
  assert.notDeepEqual(render(rgb,[current],false)[0].pixels,render(hue,[current],false)[0].pixels);
+});
+
+test('retired source cap cannot affect current or saved endpoint preview pixels',()=>{
+ const current={id:'current',current:true,overrides:[{}]};
+ const old={...settings,glow:{...settings.glow,cap:true}};
+ const render=createEmissionBallRenderer();
+ const a=render(settings,[current],false)[0],b=render(old,[current],false)[0];
+ assert.equal(a.key,b.key);assert.equal(a.pixels,b.pixels);
+ const row={...intensity,customEndpoints:[old,settings]};
+ const ends=render(settings,[row],false);
+ assert.equal(ends[0].pixels,ends[1].pixels);
 });

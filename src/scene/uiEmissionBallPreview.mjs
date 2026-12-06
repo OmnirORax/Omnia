@@ -1,6 +1,6 @@
 import {linear,srgb,response} from './bloomLabDot.mjs';
-import {makeTextKernel,diskKernelSampler,cappedRadiance} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB} from '../properties/uiEmission.ts';
+import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,resolveV3Glow} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
 // reference backdrop allows background controls to influence the response.
@@ -9,7 +9,7 @@ import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB} from '../
 export const PREVIEW_SIZE=49;
 const DIAMETER=20,BLUE=[0,102/255,1],BACKGROUND=linear(32/255);
 export function endpointSettings(settings,override){
- return {...settings,...override,glow:{...settings.glow,...override.glow}};
+ return {...settings,...override,glow:resolveV3Glow({...settings.glow,...override.glow})};
 }
 // Stable endpoints are real renders of fixed reference settings, not
 // frozen screenshots or a second color model. Use the dot lab's 80px
@@ -33,7 +33,7 @@ const reference=(delta={},glow={},diameter=72)=>({
 const minimum=reference();
 export const DEFAULT_EMITTER_ENDPOINTS={
  stops:[minimum,reference({},{stops:18,uniform:8,spread:20})],
- uniform:[minimum,reference({},{uniform:8,cap:true})],
+ uniform:[minimum,reference({},{uniform:8})],
  spread:[reference({fillGain:2,saturation:2},{uniform:3.75,spread:20},10),reference({fillGain:2,saturation:2},{uniform:3.75},11)],
  distribution:[minimum,reference({},{distribution:1})],
  highlight:[minimum,reference({},{highlight:1})],
@@ -46,7 +46,7 @@ function fixedEndpoint(row,i){
 }
 export function previewRowSettings(settings,row,live){
  const base=row.current||live?settings:row.reference??stableEndpointBase(row.overrides);
- return row.overrides.map((p,i)=>(!live&&!row.current&&fixedEndpoint(row,i))||endpointSettings(base,p));
+ return row.overrides.map((p,i)=>{const fixed=!live&&!row.current&&fixedEndpoint(row,i);return fixed?{...fixed,glow:resolveV3Glow(fixed.glow)}:endpointSettings(base,p);});
 }
 export function sourceRGB(s){
  const hi=Math.max(...BLUE),lo=Math.min(...BLUE);
@@ -58,7 +58,7 @@ export function sourceRGB(s){
 }
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.cap,g.sourceMode??'rgb',s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.sourceMode??'rgb',s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
 }
 // Same signed-over compositing rule as V3 glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.
@@ -116,7 +116,7 @@ export function createEmissionBallRenderer(){
     let pixels=used.get(key)??rendered.get(key);
     if(!pixels){
      const g=s.glow,field=geometry(g.spread,g.distribution,extent,size,diameter),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
-     const light=g.cap?cappedRadiance(...rgb,gain,g.uniform):rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
+     const light=rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
      const bg=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode==='highlights');
      pixels=new Uint8ClampedArray(size*size*4);
      const base=srgb(bg);

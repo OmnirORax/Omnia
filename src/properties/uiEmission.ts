@@ -33,8 +33,9 @@ export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;uiEmissionV4
  const v4=activeUiEmissionV4(p);
  return v4?{...DEFAULT_UI_EMISSION,enabled:true,backgroundMode:v4.backgroundMode,backgroundBrightness:v4.backgroundBrightness,saturation:v4.saturation,v4}:p?.uiEmission?.enabled?p.uiEmission:undefined;
 }
-/** Old saved V3 settings retain their fields and acquire the new glow defaults. */
-export function activeV3Glow(p?:ActiveUiEmission):V3GlowSettings|undefined{return p?.enabled&&!p.v4?{...DEFAULT_V3_GLOW,...p.glow}:undefined;}
+/** Resolve legacy saved settings without re-enabling the retired source cap. */
+export function resolveV3Glow(glow?:Partial<V3GlowSettings>):V3GlowSettings{return {...DEFAULT_V3_GLOW,...glow,cap:false};}
+export function activeV3Glow(p?:ActiveUiEmission):V3GlowSettings|undefined{return p?.enabled&&!p.v4?resolveV3Glow(p.glow):undefined;}
 export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;

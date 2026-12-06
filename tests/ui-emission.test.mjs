@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -54,4 +54,12 @@ test('raw hue source removes common white while preserving peak and hue',()=>{
  assert.ok(validV3Glow({...DEFAULT_V3_GLOW,sourceMode:'hue'}));
  assert.ok(validV3Glow({...DEFAULT_V3_GLOW,sourceMode:'rgb'}));
  assert.equal(validV3Glow({...DEFAULT_V3_GLOW,sourceMode:'other'}),false);
+});
+
+test('legacy capped V3 settings remain readable but resolve to uncapped emission',()=>{
+ const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_V3_GLOW,cap:true,stops:4,uniform:2}};
+ assert.ok(validUiEmission(uiEmission));
+ assert.ok(validImageV2Settings({uiEmission}));
+ assert.deepEqual(activeV3Glow(uiEmission),{...uiEmission.glow,cap:false});
+ assert.equal(uiEmission.glow.cap,true);
 });

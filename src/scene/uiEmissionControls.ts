@@ -1,4 +1,4 @@
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,activeUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -76,7 +76,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(key==='paleAmount')balls.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
  }
- const glow=()=>({...DEFAULT_V3_GLOW,...current().glow});
+ const glow=()=>resolveV3Glow(current().glow);
  // Glow parameters do not change the inherited palette or image pixels.
  // Preview the actual resolved appearance directly, without awaiting the
  // sampled-palette analysis queue or re-deriving any motif colors.
@@ -170,7 +170,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   balls.add(row,label,()=>[{glow:{[key]:min}},{glow:{[key]:max}}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
  }
- checkbox('Limit source intensity to RGB 255',()=>glow().cap,on=>updateGlow({cap:on}),()=>!editable());
  checkbox('Sharp ink',()=>glow().sharp,on=>updateGlow({sharp:on}),()=>!!draft||!active());
  checkbox('Indestructible core',()=>glow().coreLock,on=>updateGlow({coreLock:on}),()=>!!draft||!active()||!glow().sharp);
  const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden']);
