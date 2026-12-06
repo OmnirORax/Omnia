@@ -1,6 +1,6 @@
 import {linear,srgb,response} from './bloomLabDot.mjs';
 import {makeTextKernel,diskKernelSampler,cappedRadiance} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
 // reference backdrop allows background controls to influence the response.
@@ -16,10 +16,11 @@ export function endpointSettings(settings,override){
 // demonstration spread and +3-stop highlight example when needed.
 export function stableEndpointBase(overrides){
  const key=Object.keys(overrides[0]?.glow??{})[0];
- const glow={...DEFAULT_V3_GLOW,spread:80};
- if(key==='highlight')glow.stops=3;
- // Keep the distribution readable without overwhelming the dimmer rim.
- if(key==='distribution'||key==='uniform')glow.stops=-4;
+ const glow={...DEFAULT_V3_GLOW,highlight:1};
+ // Wide examples reveal the radial shape; use the normal 20px lab
+ // spread for intensity and pale so a dim endpoint is not a tiny speck.
+ if(key==='distribution'||key==='highlight'){glow.spread=80;glow.stops=3;}
+ if(key==='uniform')glow.stops=-4;
  return {...DEFAULT_UI_EMISSION,glow};
 }
 export function previewRowSettings(settings,row,live){
@@ -78,11 +79,16 @@ export function createEmissionBallRenderer(){
   next=new Map();const images=[],used=new Map();
   for(const row of rows){
    const ends=previewRowSettings(settings,row,live),size=row.size??PREVIEW_SIZE;
-   // A fixed physical extent in the current preview makes spread changes
-   // visible as size changes, rather than automatically zooming the ball.
-   const extent=(row.current?V3_GLOW_MAX_SPREAD:Math.max(...ends.map(s=>s.glow.spread)))+DIAMETER/2+1;
+   const commonSpread=Math.max(...ends.map(s=>s.glow.spread));
+   const stableSpread=!live&&!row.current&&Object.hasOwn(row.overrides[0]?.glow??{},'spread');
    for(let i=0;i<ends.length;i++){
-    const s=ends[i],key=previewEndpointKey(s,extent,size),id=row.id+':'+i;
+    const s=ends[i];
+    // Stable spread icons show the solid core versus a wide halo. Frame
+    // them individually, but keep the default spread as the minimum view
+    // extent so the solid core still looks smaller. Live endpoints retain
+    // a common physical scale, and the current ball frames its own halo.
+    const extent=Math.max(DEFAULT_V3_GLOW.spread,stableSpread?s.glow.spread:commonSpread)+DIAMETER/2+1;
+    const key=previewEndpointKey(s,extent,size),id=row.id+':'+i;
     let pixels=used.get(key)??rendered.get(key);
     if(!pixels){
      const g=s.glow,field=geometry(g.spread,g.distribution,extent,size),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;

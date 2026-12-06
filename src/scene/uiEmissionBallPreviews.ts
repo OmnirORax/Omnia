@@ -7,12 +7,12 @@ export function createEmissionBallPreviews(){
  const rows:Row[]=[];
  const currentCanvas=document.createElement('canvas'),liveToggle=document.createElement('input');
  const header=document.createElement('div'),toggleLabel=document.createElement('label');
- const CURRENT_SIZE=193;
+ const CURRENT_SIZE=SIZE;
  currentCanvas.width=currentCanvas.height=CURRENT_SIZE;
  currentCanvas.title='Current emission · all active settings';currentCanvas.setAttribute('aria-label',currentCanvas.title);
  currentCanvas.setAttribute('data-ui-paint-owner','');
- currentCanvas.style.cssText='display:block;width:10em;height:10em;max-width:100%;object-fit:contain;background:transparent!important;border:0!important;box-shadow:none!important';
- header.style.cssText='display:flex;flex-direction:column;align-items:center;gap:4px;width:100%';
+ currentCanvas.style.cssText='display:block;width:3.1em;height:3.1em;max-width:100%;object-fit:contain;background:transparent!important;border:0!important;box-shadow:none!important';
+ header.style.cssText='display:flex;align-items:center;justify-content:center;gap:8px;width:100%';
  liveToggle.type='checkbox';liveToggle.checked=false;
  toggleLabel.append('Live endpoints',liveToggle);
  toggleLabel.title='On: min/max with current settings. Off: fixed reference demonstrations of each effect.';
@@ -49,7 +49,7 @@ export function createEmissionBallPreviews(){
  }
  return {
   add(row:HTMLElement,label:string,overrides:()=>[Override,Override],modeButtons?:HTMLElement){
-   if(!rows.length)row.before(header);
+   if(label==='Intensity')row.before(header);
    const input=row.querySelector('input')!,output=row.querySelector('output')!;
    const canvas=(side:string)=>{
     const c=document.createElement('canvas');c.width=c.height=SIZE;

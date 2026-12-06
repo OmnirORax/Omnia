@@ -72,3 +72,13 @@ test('stable endpoints ignore live settings while the current ball remains live'
  assert.equal(live[0].pixels,b[0].pixels);
  assert.notDeepEqual(live[1].pixels,b[1].pixels);
 });
+
+test('stable references enable Khronos except on its own swept endpoint',()=>{
+ const distribution={overrides:[{glow:{distribution:-1}},{glow:{distribution:1}}]};
+ const [a,b]=previewRowSettings(settings,distribution,false);
+ assert.equal(a.glow.highlight,1);assert.equal(b.glow.highlight,1);
+ assert.equal(a.glow.stops,3);assert.equal(a.glow.distribution,-1);assert.equal(b.glow.distribution,1);
+ const [lo,hi]=previewRowSettings(settings,highlight,false);
+ assert.equal(lo.glow.highlight,0);assert.equal(hi.glow.highlight,1);
+ assert.equal(stableEndpointBase(intensity.overrides).glow.spread,DEFAULT_V3_GLOW.spread);
+});
