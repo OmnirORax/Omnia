@@ -44,7 +44,12 @@ export function createEmissionBallPreviews(){
    const buttons=canvases.map((c,index)=>{
     const button=document.createElement('button');
     button.type='button';button.title=c.title;button.setAttribute('aria-label',label+' · Set '+(index===0?'minimum':'maximum'));
-    button.style.cssText='display:block;flex:none;padding:0;border:0;background:transparent;cursor:pointer';
+    // The preview already owns its pixels; do not enroll its hit target
+    // as a themed button surface or generate an automatic border/halo.
+    button.setAttribute('data-ui-paint-owner','');
+    button.style.cssText='display:block;flex:none;padding:0!important;margin:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;min-width:0!important;min-height:0!important;cursor:pointer';
+    c.style.setProperty('border','0','important');
+    c.style.setProperty('box-shadow','none','important');
     button.append(c);
     button.onclick=event=>{
      event.preventDefault();event.stopPropagation();
