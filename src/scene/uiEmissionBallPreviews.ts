@@ -23,7 +23,7 @@ export function createEmissionBallPreviews(){
     if(data.error){lastSignature='';console.warn('Emission ball preview failed',data.error);}
     else for(const i of data.images as {id:string;pixels:Uint8ClampedArray}[]){
      const [id,side]=i.id.split(':'),row=rows.find(r=>r.id===id);
-     const canvas=row?.canvases[Number(side)],ctx=canvas?.getContext('2d');
+     const canvas=row?.canvases[Number(side)],ctx=canvas?.getContext('2d',{alpha:true});
      if(ctx){const image=ctx.createImageData(SIZE,SIZE);image.data.set(i.pixels);ctx.putImageData(image,0,0);}
     }
     schedule();
@@ -37,7 +37,7 @@ export function createEmissionBallPreviews(){
    const input=row.querySelector('input')!,output=row.querySelector('output')!;
    const canvas=(side:string)=>{
     const c=document.createElement('canvas');c.width=c.height=SIZE;
-    c.style.cssText='width:3.1em;height:3.1em;flex:none;border-radius:4px;display:block';
+    c.style.cssText='width:3.1em;height:3.1em;flex:none;background:transparent;border:0;display:block';
     c.title=label+' · '+side;c.setAttribute('aria-label',c.title);return c;
    };
    const canvases:[HTMLCanvasElement,HTMLCanvasElement]=[canvas('Minimum'),canvas('Maximum')];

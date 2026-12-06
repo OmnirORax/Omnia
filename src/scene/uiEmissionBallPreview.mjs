@@ -3,7 +3,8 @@ import {makeTextKernel,diskKernelSampler,cappedRadiance} from './bloomLabTextMat
 import {uiBackgroundPeak} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
-// backdrop allows background brightness and lift to have observable effects.
+// reference backdrop allows background controls to influence the response.
+// Only the emission-induced change is drawn over the actual UI.
 // The two ends of a row share the same scale; only the selected value varies.
 export const PREVIEW_SIZE=49;
 const DIAMETER=20,BLUE=[0,102/255,1],BACKGROUND=linear(32/255);
@@ -20,6 +21,18 @@ function sourceRGB(s){
 export function previewEndpointKey(s,extent){
  const g=s.glow;
  return JSON.stringify([extent,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.cap,s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
+}
+// Same signed-over compositing rule as V3 glyphs, encoded as straight
+// alpha for Canvas2D. No light means no painted background.
+export function emissionOverlay(base,lit){
+ let alpha=0;
+ for(const v of lit){
+  const d=v-base;
+  alpha=Math.max(alpha,d>0?(base<1?d/(1-base):0):d<0?(base>0?-d/base:0):0);
+ }
+ alpha=Math.min(1,alpha);
+ if(!alpha)return [0,0,0,0];
+ return [...lit.map(v=>255*Math.max(0,Math.min(1,(v-base*(1-alpha))/alpha))),255*alpha];
 }
 export function createEmissionBallRenderer(){
  // Retain only the kernels actually used by the latest group of endpoints.
@@ -59,9 +72,11 @@ export function createEmissionBallRenderer(){
      const light=g.cap?cappedRadiance(...rgb,gain,g.uniform):rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
      const bg=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode==='highlights');
      pixels=new Uint8ClampedArray(PREVIEW_SIZE*PREVIEW_SIZE*4);
+     const base=srgb(bg);
      for(let j=0;j<field.length;j++){
-      const c=response(bg+field[j]*light[0],bg+field[j]*light[1],bg+field[j]*light[2],g.highlight);
-      pixels.set([255*srgb(c[0]),255*srgb(c[1]),255*srgb(c[2]),255],4*j);
+      if(!field[j]||!(light[0]||light[1]||light[2]))continue;
+      const c=response(bg+field[j]*light[0],bg+field[j]*light[1],bg+field[j]*light[2],g.highlight).map(srgb);
+      pixels.set(emissionOverlay(base,c),4*j);
      }
     }else{
      // Reuse cached geometry on a composition-only update as well.

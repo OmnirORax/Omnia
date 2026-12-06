@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_V3_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {diskKernelSampler,makeDiskKernel,makeTextKernel} from '../src/scene/bloomLabTextMath.mjs';
-import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE} from '../src/scene/uiEmissionBallPreview.mjs';
+import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE,emissionOverlay} from '../src/scene/uiEmissionBallPreview.mjs';
 const settings={...DEFAULT_UI_EMISSION,glow:{...DEFAULT_V3_GLOW,stops:3,spread:20}};
 const highlight={id:'highlight',overrides:[{glow:{highlight:0}},{glow:{highlight:1}}]};
 const intensity={id:'intensity',overrides:[{glow:{stops:-4}},{glow:{stops:18}}]};
@@ -37,4 +37,21 @@ test('Khronos endpoints naturally coincide when nothing emits and differ at high
  const a=render(dark,[highlight]);
  assert.deepEqual(a[0].pixels,a[1].pixels);
  const b=render(settings,[highlight]);assert.notDeepEqual(b[0].pixels,b[1].pixels);
+});
+
+test('emission is transparent outside the ball and when no light is emitted',()=>{
+ const render=createEmissionBallRenderer(),a=render(settings,[highlight]);
+ for(const image of a){
+  assert.equal(image.pixels[3],0);
+  assert.equal(image.pixels[(PREVIEW_SIZE**2-1)*4+3],0);
+  assert.ok(image.pixels[(Math.floor(PREVIEW_SIZE**2/2))*4+3]>0);
+ }
+ const dark={...settings,fillGain:0,fillOffset:0,glow:{...settings.glow,uniform:0}};
+ assert.ok(render(dark,[highlight]).every(i=>i.pixels.every(v=>v===0)));
+});
+test('transparent signed overlay reconstructs the original reference response',()=>{
+ for(const base of [0,.15,.5,1])for(const lit of [[0,0,0],[.1,.2,.9],[1,1,1],[base,base,base]]){
+  const [r,g,b,a]=emissionOverlay(base,lit),alpha=a/255;
+  for(const [i,v] of [r,g,b].entries())assert.ok(Math.abs(v/255*alpha+base*(1-alpha)-lit[i])<1e-12);
+ }
 });
