@@ -13,7 +13,7 @@ export function createEmissionBallPreviews(){
  currentCanvas.setAttribute('data-ui-paint-owner','');
  currentCanvas.style.cssText='display:block;width:10em;height:10em;max-width:100%;object-fit:contain;background:transparent!important;border:0!important;box-shadow:none!important';
  header.style.cssText='display:flex;flex-direction:column;align-items:center;gap:4px;width:100%';
- liveToggle.type='checkbox';liveToggle.checked=true;
+ liveToggle.type='checkbox';liveToggle.checked=false;
  toggleLabel.append('Live endpoints',liveToggle);
  toggleLabel.title='On: min/max with current settings. Off: fixed reference demonstrations of each effect.';
  header.append(currentCanvas,toggleLabel);
