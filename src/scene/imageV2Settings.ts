@@ -5,7 +5,7 @@ import {validPaletteSettings,type PaletteSettings} from '../properties/textPalet
 
 export type ImageV2Settings=Pick<PaletteSettings,'uiEmissionV4'|'uiEmission'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
-export const uiEmissionPalette=(emission:UiEmissionSettings):PaletteSettings=>({uiEmission:{...emission,fillGain:1,fillOffset:0,backgroundOffset:0},paleAmount:emission.paleAmount,absolutePixelSaturation:emission.saturation,pixelEndpointFlood:false});
+export const uiEmissionPalette=(emission:UiEmissionSettings):PaletteSettings=>({uiEmission:emission,paleAmount:emission.paleAmount,absolutePixelSaturation:emission.saturation,pixelEndpointFlood:false});
 export const uiEmissionV4Palette=(v4:UiEmissionV4Settings):PaletteSettings=>({uiEmissionV4:v4,paleAmount:0,absolutePixelSaturation:v4.saturation,pixelEndpointFlood:false});
 export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
  const v4=activeUiEmissionV4(settings);

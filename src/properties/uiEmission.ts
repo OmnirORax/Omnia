@@ -36,7 +36,7 @@ export type ActiveUiEmission=UiEmissionSettings&{v4?:UiEmissionV4Settings};
 // Common presentation settings, not a dependency on V3 illumination math.
 export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;uiEmissionV4?:UiEmissionV4Settings}):ActiveUiEmission|undefined{
  const v4=activeUiEmissionV4(p);
- return v4?{...DEFAULT_UI_EMISSION,enabled:true,backgroundMode:v4.backgroundMode,backgroundBrightness:v4.backgroundBrightness,saturation:v4.saturation,v4}:p?.uiEmission?.enabled?{...p.uiEmission,fillGain:1,fillOffset:0,backgroundOffset:0}:undefined;
+ return v4?{...DEFAULT_UI_EMISSION,enabled:true,backgroundMode:v4.backgroundMode,backgroundBrightness:v4.backgroundBrightness,saturation:v4.saturation,v4}:p?.uiEmission?.enabled?p.uiEmission:undefined;
 }
 /** Old saved V3 settings retain their fields and acquire the new glow defaults. */
 export function activeV3Glow(p?:ActiveUiEmission):V3GlowSettings|undefined{return p?.enabled&&!p.v4?normalizedV3Glow(p.glow):undefined;}

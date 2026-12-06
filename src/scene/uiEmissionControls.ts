@@ -18,7 +18,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const active=()=>!!rule()?.enabled&&!!rule()?.imageV2?.uiEmission?.enabled&&!activeUiEmission(rule()?.imageV2)?.v4;
  const update=(delta:Partial<UiEmissionSettings>,enable=false)=>host.change(world=>{
   const before=world.appearance?.imageColors?.default;
-  const settings={...DEFAULT_UI_EMISSION,...before?.imageV2?.uiEmission,...delta,fillGain:1,fillOffset:0,backgroundOffset:0};
+  const settings={...DEFAULT_UI_EMISSION,...before?.imageV2?.uiEmission,...delta};
   const v4=before?.imageV2?.uiEmissionV4;
   configureImageColorRule(world,undefined,{uiEmission:settings,...(enable&&v4?{uiEmissionV4:{...v4,enabled:false}}:{})},enable&&!before?.enabled?true:undefined);
  });
@@ -41,13 +41,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  function preview(delta?:Partial<UiEmissionSettings>){
   const world=host.read(),previous=rule();
   if(!delta||!previous||!active()){host.previewTheme?.(undefined);host.preview(world);return;}
-  const settings={...current(),...delta,fillGain:1,fillOffset:0,backgroundOffset:0};
+  const settings={...current(),...delta};
   host.previewTheme?.(undefined,uiEmissionPalette(settings));
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
  type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'>;
  for(const [key,label,max,bitmap] of [
-  ['backgroundBrightness','Background brightness %',100,false],
+  ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
+  ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
   ['paleAmount','Pale %',99,true],['saturation','Saturation %',200,true],
  ] as const satisfies readonly (readonly [NumericKey,string,number,boolean])[]){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
@@ -66,14 +67,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    ...(text?.palette?{text:{...text,palette:{...text.palette,uiEmission:settings}}}:{})}};
  };
  const updateGlow=(delta:Partial<V3GlowSettings>)=>host.change(world=>{
-  const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,fillGain:1,fillOffset:0,backgroundOffset:0,glow:{...glow(),...delta}};
+  const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,glow:{...glow(),...delta}};
   world.appearance=glowWorld(world,settings).appearance;
  });
  const previewGlow=(delta?:Partial<V3GlowSettings>)=>{
   if(!host.previewAppearance){preview(delta?{glow:{...glow(),...delta}}:undefined);return;}
   const world=host.read();
   if(!delta||!active()){host.previewAppearance(world);return;}
-  host.previewAppearance(glowWorld(world,{...current(),fillGain:1,fillOffset:0,backgroundOffset:0,glow:{...glow(),...delta}}));
+  host.previewAppearance(glowWorld(world,{...current(),glow:{...glow(),...delta}}));
  };
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));

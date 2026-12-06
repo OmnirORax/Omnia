@@ -18,8 +18,8 @@ test('dynamic-range experiment saves are readable and normalized to the old rang
   assert.equal('gain' in result,false);
  }
 });
-test('retired fill and background controls remain inactive',()=>{
+test('restored fill and background controls retain their original settings',()=>{
  const old={...DEFAULT_UI_EMISSION,enabled:true,fillGain:1.75,fillOffset:.5,backgroundOffset:.25};
  const p=activeUiEmission({uiEmission:old});
- assert.equal(p.fillGain,1);assert.equal(p.fillOffset,0);assert.equal(p.backgroundOffset,0);
+ assert.equal(p.fillGain,1.75);assert.equal(p.fillOffset,.5);assert.equal(p.backgroundOffset,.25);
 });

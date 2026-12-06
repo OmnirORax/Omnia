@@ -33,7 +33,7 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
      emissionField=vec4(radiance/${V4_RADIANCE_SCALE}.0,1.0);
      return;
     }
-    vec3 fill=ink;
+    vec3 fill=uiSetPeak(ink,clamp(uiPeak(ink)*tuning.x+tuning.y,0.0,1.0));
     fillField=vec4(displayColour(fill),1.0);
     backdropField=vec4(displayColour(original),0.0);
     emissionField=vec4(uiEmissionSource(fill,emissionTuning),1.0);
@@ -41,7 +41,7 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
  });
  const quad=new FullScreenQuad(material);
  return {render(target:THREE.WebGLRenderTarget,p:ActiveUiEmission){
-  tuning.value.set(1,0,p.paleAmount,p.saturation);
+  tuning.value.set(p.fillGain,p.fillOffset,p.paleAmount,p.saturation);
   emissionTuning.value.set(p.emissionFloor,p.brightnessInheritance);
   v4Tuning.value.set(p.v4?(p.v4.outputMode==='compress'?2:1):0,p.v4?.intensity??0);
   const old=renderer.getRenderTarget();
