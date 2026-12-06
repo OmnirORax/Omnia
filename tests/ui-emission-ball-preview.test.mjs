@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_V3_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {diskKernelSampler,makeDiskKernel,makeTextKernel} from '../src/scene/bloomLabTextMath.mjs';
-import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE,emissionOverlay,sourceRGB,previewRowSettings,stableEndpointBase} from '../src/scene/uiEmissionBallPreview.mjs';
+import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE,emissionOverlay,sourceRGB,previewRowSettings,stableEndpointBase,DEFAULT_EMITTER_ENDPOINTS} from '../src/scene/uiEmissionBallPreview.mjs';
 const settings={...DEFAULT_UI_EMISSION,glow:{...DEFAULT_V3_GLOW,stops:3,spread:20}};
 const highlight={id:'highlight',overrides:[{glow:{highlight:0}},{glow:{highlight:1}}]};
 const intensity={id:'intensity',overrides:[{glow:{stops:-4}},{glow:{stops:18}}]};
@@ -64,7 +64,7 @@ test('stable endpoints ignore live settings while the current ball remains live'
  assert.equal(a[0].pixels.length,65**2*4);
  assert.notDeepEqual(a[0].pixels,b[0].pixels);
  for(let i=1;i<a.length;i++)assert.equal(a[i].pixels,b[i].pixels);
- for(let i=1;i<a.length;i+=2)assert.notDeepEqual(a[i].pixels,a[i+1].pixels);
+ // User-authored examples need not differ at every exposure; preserve the exact snapshots.
  assert.deepEqual(previewRowSettings(changed,current,false),[changed]);
  assert.deepEqual(previewRowSettings(changed,highlight,true).map(s=>s.glow.highlight),[0,1]);
  assert.equal(stableEndpointBase(highlight.overrides).glow.stops,3);
@@ -73,14 +73,32 @@ test('stable endpoints ignore live settings while the current ball remains live'
  assert.notDeepEqual(live[1].pixels,b[1].pixels);
 });
 
-test('stable references enable Khronos except on its own swept endpoint',()=>{
- const distribution={overrides:[{glow:{distribution:-1}},{glow:{distribution:1}}]};
- const [a,b]=previewRowSettings(settings,distribution,false);
- assert.equal(a.glow.highlight,1);assert.equal(b.glow.highlight,1);
- assert.equal(a.glow.stops,3);assert.equal(a.glow.distribution,-1);assert.equal(b.glow.distribution,1);
- const [lo,hi]=previewRowSettings(settings,highlight,false);
- assert.equal(lo.glow.highlight,0);assert.equal(hi.glow.highlight,1);
- assert.equal(stableEndpointBase(intensity.overrides).glow.spread,DEFAULT_V3_GLOW.spread);
+test('user-authored defaults preserve all ten exact endpoint configurations',()=>{
+ const expected={
+  stops:[[-4,0,180,-1,0,false,72,1.08,.98],[18,8,20,-1,0,false,72,1.08,.98]],
+  uniform:[[-4,0,180,-1,0,false,72,1.08,.98],[-4,8,180,-1,0,true,72,1.08,.98]],
+  spread:[[-4,3.75,20,-1,0,false,10,2,2],[-4,3.75,180,-1,0,false,11,2,2]],
+  distribution:[[-4,0,180,-1,0,false,72,1.08,.98],[-4,0,180,1,0,false,72,1.08,.98]],
+  highlight:[[-4,0,180,-1,0,false,72,1.08,.98],[-4,0,180,-1,1,false,72,1.08,.98]],
+ };
+ const ranges={stops:[-4,18],uniform:[0,8],spread:[0,180],distribution:[-1,1],highlight:[0,1]};
+ const render=createEmissionBallRenderer(),current={id:'current',current:true,overrides:[{}]};
+ for(const [key,ends] of Object.entries(expected)){
+  const row={id:key,overrides:ranges[key].map(v=>({glow:{[key]:v}}))};
+  const actual=previewRowSettings(settings,row,false);
+  assert.deepEqual(actual,DEFAULT_EMITTER_ENDPOINTS[key]);
+  for(let i=0;i<2;i++){
+   const s=actual[i],g=s.glow;
+   assert.deepEqual([g.stops,g.uniform,g.spread,g.distribution,g.highlight,g.cap,s.diameter,s.fillGain,s.saturation],ends[i]);
+   assert.deepEqual({...s,glow:undefined,diameter:undefined,fillGain:undefined,saturation:undefined},{...DEFAULT_UI_EMISSION,enabled:true,backgroundBrightness:1,glow:undefined,diameter:undefined,fillGain:undefined,saturation:undefined});
+   assert.equal(g.propagation,'joint');assert.equal(g.sharp,true);assert.equal(g.coreLock,true);
+  }
+  const images=render(settings,[row],false);
+  for(let i=0;i<2;i++)assert.deepEqual(images[i].pixels,render(actual[i],[current],false)[0].pixels);
+  assert.deepEqual(previewRowSettings(settings,row,true),row.overrides.map(p=>endpointSettings(settings,p)));
+ }
+ const pale={id:'pale',overrides:[{paleAmount:0},{paleAmount:.99}]};
+ assert.deepEqual(previewRowSettings(settings,pale,false),pale.overrides.map(p=>endpointSettings(stableEndpointBase(pale.overrides),p)));
 });
 
 test('custom archetypes preserve the saved context and override only the selected endpoint',()=>{
@@ -106,7 +124,7 @@ test('independent endpoint snapshots exactly reproduce the current preview witho
  assert.deepEqual(stable[1].pixels,render(max,[current],false)[0].pixels);
  assert.deepEqual(previewRowSettings(settings,row,true),intensity.overrides.map(p=>endpointSettings(settings,p)));
  const single={...intensity,customEndpoints:[min,undefined]};
- assert.deepEqual(previewRowSettings(settings,single,false),[min,endpointSettings(stableEndpointBase(intensity.overrides),intensity.overrides[1])]);
+ assert.deepEqual(previewRowSettings(settings,single,false),[min,DEFAULT_EMITTER_ENDPOINTS.stops[1]]);
 });
 
 test('preview diameter changes the emitting disk and is preserved independently by saved endpoints',()=>{

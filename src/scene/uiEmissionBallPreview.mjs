@@ -23,9 +23,30 @@ export function stableEndpointBase(overrides){
  if(key==='uniform')glow.stops=-4;
  return {...DEFAULT_UI_EMISSION,glow};
 }
+// User-authored reference snapshots, promoted from the archetype editor.
+// These are icon configurations, not the numerical limits of the sliders.
+const reference=(delta={},glow={},diameter=72)=>({
+ enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,
+ fillGain:1.08,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:.98,
+ ...delta,glow:{propagation:'joint',stops:-4,uniform:0,spread:180,distribution:-1,highlight:0,cap:false,sharp:true,coreLock:true,...glow},diameter,
+});
+const minimum=reference();
+export const DEFAULT_EMITTER_ENDPOINTS={
+ stops:[minimum,reference({},{stops:18,uniform:8,spread:20})],
+ uniform:[minimum,reference({},{uniform:8,cap:true})],
+ spread:[reference({fillGain:2,saturation:2},{uniform:3.75,spread:20},10),reference({fillGain:2,saturation:2},{uniform:3.75},11)],
+ distribution:[minimum,reference({},{distribution:1})],
+ highlight:[minimum,reference({},{highlight:1})],
+};
+function fixedEndpoint(row,i){
+ if(row.customEndpoints?.[i])return row.customEndpoints[i];
+ if(row.reference)return;
+ const key=Object.keys(row.overrides[0]?.glow??row.overrides[0]??{})[0];
+ return DEFAULT_EMITTER_ENDPOINTS[key]?.[i];
+}
 export function previewRowSettings(settings,row,live){
  const base=row.current||live?settings:row.reference??stableEndpointBase(row.overrides);
- return row.overrides.map((p,i)=>!live&&!row.current&&row.customEndpoints?.[i]?row.customEndpoints[i]:endpointSettings(base,p));
+ return row.overrides.map((p,i)=>(!live&&!row.current&&fixedEndpoint(row,i))||endpointSettings(base,p));
 }
 export function sourceRGB(s){
  const hi=Math.max(...BLUE),lo=Math.min(...BLUE);
@@ -87,7 +108,7 @@ export function createEmissionBallRenderer(){
     // them individually, but keep the default spread as the minimum view
     // extent so the solid core still looks smaller. Live endpoints retain
     // a common physical scale, and the current ball frames its own halo.
-    const custom=!live&&!row.current&&row.customEndpoints?.[i];
+    const custom=!live&&!row.current&&fixedEndpoint(row,i);
     const diameter=s.diameter??DIAMETER;
     const extent=Math.max(DEFAULT_V3_GLOW.spread,stableSpread||custom?s.glow.spread:commonSpread)+diameter/2+1;
     const key=previewEndpointKey(s,extent,size),id=row.id+':'+i;
