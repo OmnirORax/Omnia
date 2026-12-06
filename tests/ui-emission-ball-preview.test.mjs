@@ -108,3 +108,15 @@ test('independent endpoint snapshots exactly reproduce the current preview witho
  const single={...intensity,customEndpoints:[min,undefined]};
  assert.deepEqual(previewRowSettings(settings,single,false),[min,endpointSettings(stableEndpointBase(intensity.overrides),intensity.overrides[1])]);
 });
+
+test('preview diameter changes the emitting disk and is preserved independently by saved endpoints',()=>{
+ const small={...settings,diameter:1},large={...settings,diameter:72};
+ const current={id:'current',current:true,overrides:[{}]};
+ const render=createEmissionBallRenderer();
+ const a=render(small,[current],false)[0],b=render(large,[current],false)[0];
+ assert.notEqual(a.key,b.key);assert.notDeepEqual(a.pixels,b.pixels);
+ assert.equal(previewEndpointKey(settings,31),previewEndpointKey({...settings,diameter:20},31));
+ const stable=render(settings,[{...intensity,customEndpoints:[small,large]}],false);
+ assert.deepEqual(stable[0].pixels,a.pixels);assert.deepEqual(stable[1].pixels,b.pixels);
+ assert.deepEqual(previewRowSettings(large,highlight,true).map(s=>s.diameter),[72,72]);
+});

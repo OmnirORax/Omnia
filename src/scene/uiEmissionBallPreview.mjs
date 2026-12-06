@@ -36,7 +36,7 @@ function sourceRGB(s){
 }
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.cap,s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.cap,s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
 }
 // Same signed-over compositing rule as V3 glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.
@@ -55,11 +55,11 @@ export function createEmissionBallRenderer(){
  // Geometry is sampled at thumbnail resolution, never convolved at full
  // screen resolution or read back from the document renderer.
  let prior=new Map(),next=new Map();
- function geometry(spread,bias,extent,size){
-  const key=JSON.stringify([spread,bias,extent,size]);
+ function geometry(spread,bias,extent,size,diameter){
+  const key=JSON.stringify([spread,bias,extent,size,diameter]);
   let field=next.get(key)??prior.get(key);
   if(!field){
-   const {at}=diskKernelSampler(makeTextKernel(spread,bias),DIAMETER);
+   const {at}=diskKernelSampler(makeTextKernel(spread,bias),diameter);
    const half=(size-1)/2,scale=extent/half;
    field=new Float32Array(size*size);
    // Bilinear reconstruction of the very same discrete disk convolution.
@@ -88,11 +88,12 @@ export function createEmissionBallRenderer(){
     // extent so the solid core still looks smaller. Live endpoints retain
     // a common physical scale, and the current ball frames its own halo.
     const custom=!live&&!row.current&&row.customEndpoints?.[i];
-    const extent=Math.max(DEFAULT_V3_GLOW.spread,stableSpread||custom?s.glow.spread:commonSpread)+DIAMETER/2+1;
+    const diameter=s.diameter??DIAMETER;
+    const extent=Math.max(DEFAULT_V3_GLOW.spread,stableSpread||custom?s.glow.spread:commonSpread)+diameter/2+1;
     const key=previewEndpointKey(s,extent,size),id=row.id+':'+i;
     let pixels=used.get(key)??rendered.get(key);
     if(!pixels){
-     const g=s.glow,field=geometry(g.spread,g.distribution,extent,size),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
+     const g=s.glow,field=geometry(g.spread,g.distribution,extent,size,diameter),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
      const light=g.cap?cappedRadiance(...rgb,gain,g.uniform):rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
      const bg=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode==='highlights');
      pixels=new Uint8ClampedArray(size*size*4);
@@ -104,7 +105,7 @@ export function createEmissionBallRenderer(){
      }
     }else{
      // Reuse cached geometry on a composition-only update as well.
-     geometry(s.glow.spread,s.glow.distribution,extent,size);
+     geometry(s.glow.spread,s.glow.distribution,extent,size,diameter);
     }
     used.set(key,pixels);images.push({id,key,pixels});
    }

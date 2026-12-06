@@ -1,6 +1,6 @@
 import {validUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 type Override=Partial<Omit<UiEmissionSettings,'glow'>>&{glow?:Partial<V3GlowSettings>};
-type Settings=UiEmissionSettings&{glow:V3GlowSettings};
+type Settings=UiEmissionSettings&{glow:V3GlowSettings;diameter?:number};
 type Row={id:string;overrides:()=>[Override,Override];canvases:[HTMLCanvasElement,HTMLCanvasElement];buttons:HTMLButtonElement[];input:HTMLInputElement};
 const SIZE=49;
 const REFERENCE_STORAGE='omnia.v3.emissionReferences';
@@ -12,7 +12,13 @@ function readReferences():References{
  const result:References={};
  try{
   const saved=JSON.parse(localStorage.getItem(REFERENCE_STORAGE)??'{}');
-  const checked=(value:unknown):Settings|undefined=>validUiEmission(value)&&value.glow?{...value,glow:{...value.glow}}:undefined;
+  const checked=(value:unknown):Settings|undefined=>{
+   if(!value||typeof value!=='object')return;
+   const {diameter,...settings}=value as Record<string,unknown>;
+   if(!validUiEmission(settings)||!settings.glow)return;
+   if(diameter!==undefined&&(typeof diameter!=='number'||!Number.isInteger(diameter)||diameter<1||diameter>72))return;
+   return {...settings,glow:{...settings.glow},diameter:typeof diameter==='number'?diameter:20};
+  };
   for(const [key] of targets){
    const value=saved?.[key];
    // Migrate old shared-reference presets without changing their appearance.
@@ -66,7 +72,18 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
   currentCanvas.title=previewOnly.checked?'Current emission · isolated preview':'Current emission · all active settings';
   currentCanvas.setAttribute('aria-label',currentCanvas.title);
  };
- header.append(currentButton,toggleLabel,previewOnlyLabel,editor);
+ const diameterRow=document.createElement('label'),diameterInput=document.createElement('input'),diameterOutput=document.createElement('output');
+ let diameter=20;
+ diameterInput.type='range';diameterInput.min='1';diameterInput.max='72';diameterInput.step='1';diameterInput.value=String(diameter);
+ diameterInput.setAttribute('aria-label','Emitter diameter');diameterOutput.value=String(diameter);
+ diameterRow.className='scene-slider';diameterRow.style.cssText='display:flex;align-items:center;gap:4px;flex-basis:100%';
+ diameterRow.title='Preview emitter source diameter in pixels; never changes scene geometry';
+ diameterRow.append('Diameter (px)',diameterInput,diameterOutput);
+ diameterInput.oninput=()=>{
+  diameter=diameterInput.valueAsNumber;diameterOutput.value=String(diameter);
+  if(latest){latest=pending={...latest,diameter};schedule();}
+ };
+ header.append(currentButton,toggleLabel,previewOnlyLabel,diameterRow,editor);
  let latest:Settings|undefined;
  function refreshEditor(){
   const key=target.value as ReferenceKey;
@@ -185,7 +202,7 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
   update(settings:Settings){
    if(disposed)return;
    for(const row of rows)for(const button of row.buttons)button.disabled=row.input.disabled;
-   latest=pending=settings;schedule();
+   latest=pending={...settings,diameter};schedule();
    if(!editor.hidden)saveMin.disabled=saveMax.disabled=false;
   },
   dispose(){disposed=true;cancelAnimationFrame(frame);worker?.terminate();rows.length=0;latest=pending=undefined;}
