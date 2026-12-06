@@ -241,14 +241,16 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     }
     const u=composite.uniforms;
     u.v3Mode.value=v3?(v3.propagation==='separate'?1:2):0;
-    u.v3Ready.value=false;
+    u.v3Ready.value=false;u.v3Preview.value=false;
     if(v3){
      u.v3Sharp.value=v3.sharp||!u.hasGlow.value;u.v3CoreLock.value=v3.coreLock;
      u.v3Gain.value=2**v3.stops;u.v3UniformIntensity.value=v3.uniform;u.v3Highlight.value=v3.highlight;u.v3Cap.value=v3.cap;
      if(u.hasGlow.value){
       v3Propagation??=createV3GlyphPropagation(renderer,onEmissionReady);
       const fields=v3Propagation.update(v3,pixelRatio,fieldRevision,u);
-      u.v3Ready.value=!!fields;u.v3Halo.value=fields?.halo??null;u.v3HaloUniform.value=fields?.uniform??null;
+      u.v3Ready.value=!!fields;u.v3Preview.value=!!fields?.levels;
+      if(fields?.levels)u.v3PreviewLevels.value=fields.levels;
+      u.v3Halo.value=fields?.halo??null;u.v3HaloUniform.value=fields?.uniform??null;
       u.v3Color.value=fields?.color??null;u.v3ColorUniform.value=fields?.colorUniform??null;
      }else if(v3Propagation){v3Propagation.clear();}
     }else if(v3Propagation){v3Propagation.dispose();v3Propagation=undefined;}

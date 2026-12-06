@@ -1,3 +1,4 @@
+import {V3_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {v3EmissionCompositeGLSL} from './uiEmissionV3Composite.ts';
 import {uiEmissionV4CompositeGLSL} from './uiEmissionV4Composite.ts';
 import {uiEmissionCompositeGLSL} from './uiEmissionComposite.ts';
@@ -78,7 +79,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},
-  v3Mode:{value:0},v3Ready:{value:false},v3Sharp:{value:true},v3CoreLock:{value:true},v3Cap:{value:false},
+  v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3Cap:{value:false},
   v3Gain:{value:1},v3UniformIntensity:{value:0},v3Highlight:{value:0},
   v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},
   v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
@@ -95,7 +96,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform float shadowOpacity,shadowLod;
   uniform bool glowAboveFill,uiEmission;
   uniform int uiV4Mode,v3Mode;
-  uniform bool v3Ready,v3Sharp,v3CoreLock,v3Cap;
+  uniform bool v3Ready,v3Preview,v3Sharp,v3CoreLock,v3Cap;
+  uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}];
   uniform float v3Gain,v3UniformIntensity,v3Highlight;
   uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
   uniform float uiV4Intensity;
@@ -164,7 +166,16 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     vec3 base=uiBackground(linearColour(texture(baseContour,backdrop).rgb),uiBackgroundTuning);
     vec3 light=vec3(0.0);
     if(v3Ready&&hasGlow){
-     if(v3Mode==2){
+     if(v3Preview){
+      for(int i=0;i<${V3_PREVIEW_LEVELS};i++){
+       vec2 level=v3PreviewLevels[i];
+       if(level.y==0.0)continue;
+       vec3 radiance=textureLod(v3Halo,geometry,level.x).rgb;
+       if(!v3Cap){radiance*=v3Gain;if(v3UniformIntensity>0.0)radiance+=textureLod(v3HaloUniform,geometry,level.x).rgb*v3UniformIntensity;}
+       light+=radiance*level.y;
+      }
+      light=max(light,vec3(0.0));
+     }else if(v3Mode==2){
       light=texture(v3Halo,geometry).rgb;
       if(!v3Cap)light=light*v3Gain+texture(v3HaloUniform,geometry).rgb*v3UniformIntensity;
      }else{

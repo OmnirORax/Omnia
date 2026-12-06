@@ -3,6 +3,7 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import type {V3GlowSettings} from '../properties/uiEmission.ts';
+import {createV3Preview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 
 type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
@@ -134,6 +135,7 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
  let sampler=samplers.get(renderer);if(!sampler){sampler=createSampler(renderer);samplers.set(renderer,sampler);}
  sampler.users++;const owned=sampler;
  const joint=createCache(renderer,notify),coverage=createCache(renderer,notify);
+ let preview:ReturnType<typeof createV3Preview>|undefined;
  let color:ReturnType<typeof leaseColor>|undefined,lastMode:V3GlowSettings['propagation']|undefined;
  function clear(){joint.clear();coverage.clear();color?.release();color=undefined;lastMode=undefined;}
  return {clear,update(s:V3GlowSettings,ratio:number,revision:number,u:Composite){
@@ -148,22 +150,23 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const source=fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision];
   const base={mask,filled,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value};
   const job=(kind:Kind,width:number,height:number,scale:number):Job=>({w:width,h:height,kind,ratio:scale,settings:{...s},sample:()=>owned.sample({...base,kind,w:width,h:height})});
+  const fallback=()=>{preview??=createV3Preview(renderer);return preview.update(s,ratio,revision,u);};
   if(s.propagation==='joint'){
-   const compatible=JSON.stringify([shape,s.cap]),key=JSON.stringify([shape,source,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
+   const compatible=JSON.stringify([shape,source,kernelKey(s,ratio),sourceKey(s)]),key=JSON.stringify([shape,source,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
    joint.request(key,compatible,job('joint',w,h,ratio),SETTLE_MS);
    const j=joint.read(compatible);
-   return j?{halo:j.field,uniform:j.uniform,color:null,colorUniform:null}:undefined;
+   return j?{halo:j.field,uniform:j.uniform,color:null,colorUniform:null,levels:undefined}:fallback();
   }
   const gKey=JSON.stringify([shape,kernelKey(s,ratio)]);
-  coverage.request(gKey,shape,job('coverage',w,h,ratio));
-  const g=coverage.read(shape);
-  if(fixed){color?.release();color=undefined;return g?{halo:g.field,uniform:null,color:null,colorUniform:null}:undefined;}
+  coverage.request(gKey,gKey,job('coverage',w,h,ratio),SETTLE_MS);
+  const g=coverage.read(gKey);
+  if(fixed){color?.release();color=undefined;return g?{halo:g.field,uniform:null,color:null,colorUniform:null,levels:undefined}:fallback();}
   const {width:cw,height:ch}=fill.image as {width:number;height:number};
   const scale=cw/fieldSize.x;
   const cKey=JSON.stringify([source,fieldSize.toArray(),cw,ch,kernelKey(s,scale),sourceKey(s)]);
   if(color?.key!==cKey){color?.release();color=leaseColor(renderer,cKey,notify);}
-  color.cache.request(cKey,cKey,job('color',cw,ch,scale));
+  color.cache.request(cKey,cKey,job('color',cw,ch,scale),SETTLE_MS);
   const c=color.cache.read(cKey);
-  return g&&c?{halo:g.field,uniform:null,color:c.field,colorUniform:c.uniform}:undefined;
- },dispose(){joint.dispose();coverage.dispose();color?.release();owned.users--;owned.dispose();}};
+  return g&&c?{halo:g.field,uniform:null,color:c.field,colorUniform:c.uniform,levels:undefined}:fallback();
+ },dispose(){preview?.dispose();joint.dispose();coverage.dispose();color?.release();owned.users--;owned.dispose();}};
 }

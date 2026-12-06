@@ -8,7 +8,7 @@ import type {Paint} from '../properties/visual.ts';
 import {paintForm} from '../ui/visualControls.ts';
 
 type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(listener:()=>void)=>()=>void;
- preview:(world:World)=>void;previewTheme?:(origin:undefined,settings?:PaletteSettings)=>Paint|undefined;
+ preview:(world:World)=>void;previewAppearance?:(world:World)=>void;previewTheme?:(origin:undefined,settings?:PaletteSettings)=>Paint|undefined;
  previewText?:(origin:undefined,patch?:Paint)=>void;feedback:(text:string)=>void};
 
 /** V3 controls are global. V2 retains its separate controls and saved values. */
@@ -57,8 +57,25 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
  }
  const glow=()=>({...DEFAULT_V3_GLOW,...current().glow});
- const updateGlow=(delta:Partial<V3GlowSettings>)=>update({glow:{...glow(),...delta}});
- const previewGlow=(delta?:Partial<V3GlowSettings>)=>preview(delta?{glow:{...glow(),...delta}}:undefined);
+ // Glow parameters do not change the inherited palette or image pixels.
+ // Preview the actual resolved appearance directly, without awaiting the
+ // sampled-palette analysis queue or re-deriving any motif colors.
+ const glowWorld=(world:World,settings:UiEmissionSettings):World=>{
+  const appearance=world.appearance,rule=appearance?.imageColors?.default,text=appearance?.text;
+  if(!rule)return world;
+  return {...world,appearance:{...appearance,imageColors:{...appearance?.imageColors,default:{...rule,imageV2:{...rule.imageV2,uiEmission:settings}}},
+   ...(text?.palette?{text:{...text,palette:{...text.palette,uiEmission:settings}}}:{})}};
+ };
+ const updateGlow=(delta:Partial<V3GlowSettings>)=>host.change(world=>{
+  const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,glow:{...glow(),...delta}};
+  world.appearance=glowWorld(world,settings).appearance;
+ });
+ const previewGlow=(delta?:Partial<V3GlowSettings>)=>{
+  if(!host.previewAppearance){preview(delta?{glow:{...glow(),...delta}}:undefined);return;}
+  const world=host.read();
+  if(!delta||!active()){host.previewAppearance(world);return;}
+  host.previewAppearance(glowWorld(world,{...current(),glow:{...glow(),...delta}}));
+ };
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
  backend.add(new Option('Cached joint emission (refresh at rest)','joint'));
@@ -70,7 +87,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ['spread','Glow spread (px)',0,V3_GLOW_MAX_SPREAD,1],['distribution','Intensity distribution',-1,1,.05],
   ['highlight','Highlight desaturation',0,1,.01],
  ] as const){
-  const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
+  const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
  }
  checkbox('Limit source intensity to RGB 255',()=>glow().cap,on=>updateGlow({cap:on}),()=>!active());

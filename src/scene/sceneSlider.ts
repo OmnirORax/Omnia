@@ -2,9 +2,9 @@ import {beginWallpaperSliderPreview} from './documentWallpaper.ts';
 
 export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,numberSync:(()=>void)[],register:(input:HTMLInputElement)=>void,usesPixels:()=>boolean){
  return function slider(label:string,min:number,max:number|(()=>number),read:()=>number,commit:(n:number)=>void,options:{
-    format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;
+    format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;previewInterval?:number;
   }={}){
-    const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1}=options;
+    const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1,previewInterval=110}=options;
     const row=document.createElement('label'),input=document.createElement('input'),value=document.createElement('output');
     row.className='scene-slider';input.type='range';input.min=String(min);input.step=String(step);
     input.setAttribute('aria-label',label);row.append(label,input,value);parent.append(row);
@@ -27,7 +27,7 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
       pending=input.valueAsNumber;display(pending);
       if(!preview)return;
       if(!active){active=true;if(bitmap&&usesPixels())releaseBitmap=beginWallpaperSliderPreview();}
-      const delay=110-(performance.now()-lastSent);
+      const delay=previewInterval-(performance.now()-lastSent);
       if(timer===undefined){if(delay<=0)show();else timer=setTimeout(show,delay);}
     };
     input.onchange=()=>attempt(()=>{const n=input.valueAsNumber;try{finish();if(n!==read())commit(n);}finally{sync();}});
