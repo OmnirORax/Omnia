@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -88,4 +88,26 @@ test('shared V3 edge thickness persists for all text effects, defaults to V2 wid
   }
  }
  for(const edgeThickness of [0,4,NaN,'2'])assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeThickness}),false);
+});
+
+test('independent core intensity remains constant as halo gain and uniform intensity change',()=>{
+ const coupled={...DEFAULT_V3_GLOW,coreLock:false,stops:3,uniform:1.5};
+ assert.equal(v3CoreMode(coupled),'coupled');
+ assert.deepEqual(v3CoreIntensity(coupled),{stops:3,uniform:1.5});
+ const independent={...coupled,...v3CoreModeDelta(coupled,'independent')};
+ assert.equal(v3CoreMode(independent),'independent');
+ assert.deepEqual(v3CoreIntensity(independent),v3CoreIntensity(coupled));
+ assert.deepEqual(v3CoreIntensity({...independent,stops:18,uniform:8}),{stops:3,uniform:1.5});
+ const protectedCore={...independent,...v3CoreModeDelta(independent,'protected')};
+ assert.equal(v3CoreMode(protectedCore),'protected');
+ const restored={...protectedCore,...v3CoreModeDelta(protectedCore,'independent')};
+ assert.deepEqual(v3CoreIntensity(restored),{stops:3,uniform:1.5});
+ assert.deepEqual(v3CoreIntensity({...independent,...v3CoreModeDelta(independent,'coupled'),stops:4,uniform:2}),{stops:4,uniform:2});
+ assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,enabled:true,glow:independent}));
+ assert.ok(validV3Glow(DEFAULT_V3_GLOW));
+ assert.equal(validV3Glow({...independent,coreStops:19}),false);
+ assert.equal(validV3Glow({...independent,coreUniform:9}),false);
+ assert.equal(validV3Glow({...independent,coreIndependent:'yes'}),false);
+ const first={...DEFAULT_V3_GLOW,stops:18,uniform:8};
+ assert.deepEqual(v3CoreIntensity({...first,...v3CoreModeDelta(first,'independent')}),{stops:0,uniform:0});
 });

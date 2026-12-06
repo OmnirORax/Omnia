@@ -1,17 +1,35 @@
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type V3Propagation='separate'|'joint';
-export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'};
+export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'};
 export const V3_GLOW_MAX_SPREAD=180;
 export const DEFAULT_V3_GLOW:Readonly<V3GlowSettings>=Object.freeze({propagation:'joint',stops:0,uniform:0,spread:20,distribution:-1,highlight:0,cap:false,sharp:true,coreLock:true});
 export function validV3Glow(value:unknown):value is V3GlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as V3GlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='coreLockShape')&&
+ return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform')&&
   (p.sourceMode===undefined||p.sourceMode==='rgb'||p.sourceMode==='hue')&&
   (p.coreLockShape===undefined||p.coreLockShape==='contour')&&
+  (p.coreIndependent===undefined||typeof p.coreIndependent==='boolean')&&
+  (p.coreStops===undefined||range(p.coreStops,-4,18))&&(p.coreUniform===undefined||range(p.coreUniform,0,8))&&
   (p.propagation==='separate'||p.propagation==='joint')&&range(p.stops,-4,18)&&range(p.uniform,0,8)&&range(p.spread,0,V3_GLOW_MAX_SPREAD)&&range(p.distribution,-1,1)&&range(p.highlight,0,1)&&typeof p.cap==='boolean'&&typeof p.sharp==='boolean'&&typeof p.coreLock==='boolean';
+}
+
+export type V3CoreMode='protected'|'coupled'|'independent';
+export function v3CoreMode(glow:V3GlowSettings):V3CoreMode{return glow.coreLock?'protected':glow.coreIndependent?'independent':'coupled';}
+/** Independent values are absolute, never a fraction of the halo's current strength. */
+export function v3CoreIntensity(glow:V3GlowSettings){
+ return glow.coreIndependent&&!glow.coreLock?{stops:glow.coreStops??0,uniform:glow.coreUniform??0}:{stops:glow.stops,uniform:glow.uniform};
+}
+export function v3CoreModeDelta(glow:V3GlowSettings,mode:V3CoreMode):Partial<V3GlowSettings>{
+ if(mode==='protected')return {coreLock:true,coreIndependent:false};
+ if(mode==='coupled')return {coreLock:false,coreIndependent:false};
+ // Capture coupled values on first entry so the visible ink does not jump.
+ // Entering from protected starts from the neutral gain instead.
+ return {coreLock:false,coreIndependent:true,
+  coreStops:glow.coreStops??(glow.coreLock?0:glow.stops),
+  coreUniform:glow.coreUniform??(glow.coreLock?0:glow.uniform)};
 }
 
 export const V3_TEXT_EFFECTS=[['off','Off'],['contour','Contour'],['emboss','Emboss'],['imprint','Imprint']] as const;

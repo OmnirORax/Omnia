@@ -81,7 +81,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},
   v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3ContourRevision:{value:0},v3Cap:{value:false},v3HueOnly:{value:false},
-  v3Gain:{value:1},v3UniformIntensity:{value:0},v3Highlight:{value:0},v3Pale:{value:0},v3TextEffect:{value:0},v3EdgeRadius:{value:1},
+  v3Gain:{value:1},v3UniformIntensity:{value:0},v3CoreGain:{value:1},v3CoreUniform:{value:0},v3Highlight:{value:0},v3Pale:{value:0},v3TextEffect:{value:0},v3EdgeRadius:{value:1},
   v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},
   v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
@@ -99,7 +99,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform int uiV4Mode,v3Mode,v3TextEffect;
   uniform bool v3Ready,v3Preview,v3Sharp,v3CoreLock,v3Cap,v3HueOnly;
   uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}];
-  uniform float v3Gain,v3UniformIntensity,v3Highlight,v3Pale,v3EdgeRadius;
+  uniform float v3Gain,v3UniformIntensity,v3CoreGain,v3CoreUniform,v3Highlight,v3Pale,v3EdgeRadius;
   uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
   uniform float uiV4Intensity;
   uniform vec3 uiBackgroundTuning;
@@ -214,7 +214,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float a=sharpInk?fillCoverage:0.0;
     if(a>0.0){
      vec3 ink=linearColour(fill.rgb);
-     if(!v3CoreLock)ink=v3Response(v3Source(ink,v3Gain,v3UniformIntensity,v3Cap),v3Highlight);
+     if(!v3CoreLock)ink=v3Response(v3Source(ink,v3CoreGain,v3CoreUniform,v3Cap),v3Highlight);
      if(!manualFill&&v3Pale>0.0)ink=linearColour(mix(displayColour(ink),vec3(1.0),v3Pale));
      if(v3TextEffect>=2)ink=reliefInk(ink,base,geometry,a);
      lit=mix(lit,ink,a);
