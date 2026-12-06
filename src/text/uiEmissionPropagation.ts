@@ -3,14 +3,15 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import type {V3GlowSettings} from '../properties/uiEmission.ts';
+import {createV3GpuPropagation,supportsV3Gpu,type V3GpuField} from './uiEmissionGpuPropagation.ts';
 import {createV3Preview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 
 type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
 type Kind='joint'|'coverage'|'color';
 type Result={field:Float32Array;uniformField:Float32Array|null};
-type Job={w:number;h:number;kind:Kind;ratio:number;settings:V3GlowSettings;sample:()=>Promise<Uint8Array>};
-type Field={key:string;compatible:string;field:THREE.DataTexture;uniform:THREE.DataTexture|null};
+type Job={w:number;h:number;kind:Kind;ratio:number;settings:V3GlowSettings;sample:()=>Promise<Uint8Array>;gpu?:(reuse?:V3GpuField)=>V3GpuField|undefined};
+type Field={key:string;compatible:string;field:THREE.Texture;uniform:THREE.Texture|null;gpu?:V3GpuField};
 const SETTLE_MS=120;
 
 // One serial worker, not a worker per window. Stale queued jobs never sample
@@ -40,26 +41,45 @@ function texture(data:Float32Array,w:number,h:number,scalar:boolean,linear:boole
  const t=new THREE.DataTexture(values,w,h,scalar?THREE.RedFormat:THREE.RGBAFormat,THREE.FloatType);
  t.minFilter=t.magFilter=linear?THREE.LinearFilter:THREE.NearestFilter;t.needsUpdate=true;return t;
 }
-function disposeField(field?:Field){field?.field.dispose();field?.uniform?.dispose();}
+function disposeField(field?:Field){if(field?.gpu)field.gpu.dispose();else{field?.field.dispose();field?.uniform?.dispose();}}
 function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
- let wanted='',generation=0,current:Field|undefined,timer:ReturnType<typeof setTimeout>|undefined,closed=false;
+ let wanted='',lastEffect='',generation=0,current:Field|undefined,timer:ReturnType<typeof setTimeout>|undefined,closed=false;
  return {
-  request(key:string,compatible:string,job:Job,delay=0){
+  request(key:string,compatible:string,job:Job,delay=0,effect=key){
    if(closed||wanted===key)return;
    wanted=key;const g=++generation;clearTimeout(timer);
+   const changedEffect=lastEffect!==effect;lastEffect=effect;
    if(current?.key===key)return;
    const valid=()=>!closed&&g===generation;
-   const run=()=>{timer=undefined;void bake(job,valid).then(result=>{
-    if(!result||!valid())return;
-    const linear=renderer.extensions.has('OES_texture_float_linear');
-    const next={key,compatible,field:texture(result.field,job.w,job.h,job.kind==='coverage',linear),
-     uniform:result.uniformField?texture(result.uniformField,job.w,job.h,false,linear):null};
-    disposeField(current);current=next;notify();
-   }).catch(error=>{if(valid())console.warn('V3 emission bake failed',error);});};
-   if(delay)timer=setTimeout(run,delay);else run();
+   const run=(inRender=false)=>{
+    timer=undefined;if(!valid())return;
+    if(job.gpu){
+     const result=job.gpu(current?.gpu);
+     if(result){
+      if(current?.gpu!==result)disposeField(current);
+      current={key,compatible,field:result.field,uniform:result.uniform,gpu:result};
+      if(!inRender)notify();
+      return;
+     }
+     // GPU failure may have partially overwritten a recycled output target.
+     if(current?.gpu){disposeField(current);current=undefined;}
+    }
+    void bake(job,valid).then(result=>{
+     if(!result||!valid())return;
+     const linear=renderer.extensions.has('OES_texture_float_linear');
+     const next={key,compatible,field:texture(result.field,job.w,job.h,job.kind==='coverage',linear),
+      uniform:result.uniformField?texture(result.uniformField,job.w,job.h,false,linear):null};
+     disposeField(current);current=next;notify();
+    }).catch(error=>{if(valid())console.warn('V3 emission bake failed',error);});
+   };
+   // Source/kernel parameter changes can render the final GPU field now.
+   // Position and glyph-only changes preserve the motion/typing policy.
+   if(job.gpu&&changedEffect)run(true);
+   else if(delay)timer=setTimeout(()=>run(),delay);
+   else run(true);
   },
   read(compatible:string){return current?.compatible===compatible?current:undefined;},
-  clear(){clearTimeout(timer);wanted='';generation++;disposeField(current);current=undefined;},
+  clear(){clearTimeout(timer);wanted=lastEffect='';generation++;disposeField(current);current=undefined;},
   dispose(){closed=true;clearTimeout(timer);generation++;disposeField(current);current=undefined;},
  };
 }
@@ -96,23 +116,44 @@ function createSampler(renderer:THREE.WebGLRenderer){
    outColor=vec4(useFixedColor?fixedColor:texture(fill,uv).rgb,a);
   }`});
  const quad=new FullScreenQuad(material);
+ // The old CPU path and the GPU path start with the identical RGBA8 sample.
+ // Quantization, glyph geometry and source selection therefore remain unchanged.
+ function drawSource(s:Sample){
+  target.setSize(s.w,s.h);
+  uniforms.mask.value=s.mask;uniforms.filled.value=s.filled;uniforms.fill.value=s.fill;
+  uniforms.origin.value.copy(s.origin);uniforms.extent.value.copy(s.extent);uniforms.fieldSize.value.copy(s.fieldSize);
+  uniforms.useFixedColor.value=s.fixed;uniforms.fixedColor.value.copy(s.fixedColor);uniforms.documentBold.value=s.documentBold;
+  uniforms.hasFilled.value=!!s.filled;uniforms.kind.value=s.kind==='joint'?0:s.kind==='coverage'?1:2;
+  const old=renderer.getRenderTarget();
+  try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
+  return target.texture;
+ }
+ let gpu:ReturnType<typeof createV3GpuPropagation>|undefined;
+ // Retain a diagnostic path to the original CPU reference, without
+ // introducing another saved preference or changing propagation modes.
+ let gpuEnabled=!new URLSearchParams(location.search).has('v3cpu')&&supportsV3Gpu(renderer);
  return {users:0,running:0,
+  get gpuEnabled(){return gpuEnabled;},
+  gpu(s:Sample,ratio:number,settings:V3GlowSettings,reuse?:V3GpuField){
+   if(!gpuEnabled)return;
+   try{
+    gpu??=createV3GpuPropagation(renderer);
+    return gpu.convolve(drawSource(s),s.w,s.h,s.kind,ratio,settings,reuse);
+   }catch(error){
+    gpuEnabled=false;gpu?.dispose();gpu=undefined;
+    console.warn('V3 GPU propagation unavailable; retaining CPU reference',error);
+   }
+  },
   async sample(s:Sample){
    this.running++;
    try{
-    target.setSize(s.w,s.h);
-    uniforms.mask.value=s.mask;uniforms.filled.value=s.filled;uniforms.fill.value=s.fill;
-    uniforms.origin.value.copy(s.origin);uniforms.extent.value.copy(s.extent);uniforms.fieldSize.value.copy(s.fieldSize);
-    uniforms.useFixedColor.value=s.fixed;uniforms.fixedColor.value.copy(s.fixedColor);uniforms.documentBold.value=s.documentBold;
-    uniforms.hasFilled.value=!!s.filled;uniforms.kind.value=s.kind==='joint'?0:s.kind==='coverage'?1:2;
-    const old=renderer.getRenderTarget();
-    try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
+    drawSource(s);
     const bytes=new Uint8Array(s.w*s.h*4);
     await renderer.readRenderTargetPixelsAsync(target,0,0,s.w,s.h,bytes);
     return bytes;
    }finally{this.running--;if(!this.running&&!this.users)this.dispose();}
   },
-  dispose(){if(this.running||this.users)return;target.dispose();material.dispose();quad.dispose();if(samplers.get(renderer)===this)samplers.delete(renderer);},
+  dispose(){if(this.running||this.users)return;gpu?.dispose();target.dispose();material.dispose();quad.dispose();if(samplers.get(renderer)===this)samplers.delete(renderer);},
  };
 }
 type SharedColor={cache:Cache;listeners:Set<()=>void>};
@@ -149,16 +190,20 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const shape=JSON.stringify([mask.uuid,mask.version,filled?.uuid,filled?.version,w,h,ratio,u.documentBoldStroke.value]);
   const source=fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision];
   const base={mask,filled,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value};
-  const job=(kind:Kind,width:number,height:number,scale:number):Job=>({w:width,h:height,kind,ratio:scale,settings:{...s},sample:()=>owned.sample({...base,kind,w:width,h:height})});
+  const job=(kind:Kind,width:number,height:number,scale:number):Job=>{
+   const sample={...base,kind,w:width,h:height},settings={...s};
+   return {w:width,h:height,kind,ratio:scale,settings,sample:()=>owned.sample(sample),
+    gpu:owned.gpuEnabled?reuse=>owned.gpu(sample,scale,settings,reuse):undefined};
+  };
   const fallback=()=>{preview??=createV3Preview(renderer);return preview.update(s,ratio,revision,u);};
   if(s.propagation==='joint'){
    const compatible=JSON.stringify([shape,source,kernelKey(s,ratio),sourceKey(s)]),key=JSON.stringify([shape,source,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
-   joint.request(key,compatible,job('joint',w,h,ratio),SETTLE_MS);
+   joint.request(key,compatible,job('joint',w,h,ratio),SETTLE_MS,JSON.stringify([source,kernelKey(s,ratio),sourceKey(s)]));
    const j=joint.read(compatible);
    return j?{halo:j.field,uniform:j.uniform,color:null,colorUniform:null,levels:undefined}:fallback();
   }
   const gKey=JSON.stringify([shape,kernelKey(s,ratio)]);
-  coverage.request(gKey,gKey,job('coverage',w,h,ratio),SETTLE_MS);
+  coverage.request(gKey,gKey,job('coverage',w,h,ratio),SETTLE_MS,JSON.stringify(kernelKey(s,ratio)));
   const g=coverage.read(gKey);
   if(fixed){color?.release();color=undefined;return g?{halo:g.field,uniform:null,color:null,colorUniform:null,levels:undefined}:fallback();}
   const {width:cw,height:ch}=fill.image as {width:number;height:number};

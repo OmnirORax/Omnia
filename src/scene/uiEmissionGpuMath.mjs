@@ -1,0 +1,103 @@
+// The GPU performs the same discrete circular convolution on padded
+// overlap-save tiles as the CPU reference. DIF forward / DIT inverse
+// share bit-reversed frequency order, avoiding a separate permutation.
+export const v3GpuSeedGLSL=`
+precision highp float;precision highp int;precision highp sampler2D;
+uniform sampler2D rawSource;
+uniform ivec2 sourceSize,tileOrigin;
+uniform int radius,kind;
+uniform bool capped,withUniform;
+uniform float gain,uniformIntensity;
+layout(location=0) out vec4 mainField;
+layout(location=1) out vec4 uniformField;
+vec3 linearRGB(vec3 x){
+ return mix(x/12.92,pow((x+0.055)/1.055,vec3(2.4)),greaterThan(x,vec3(0.04045)));
+}
+void main(){
+ ivec2 at=ivec2(gl_FragCoord.xy)+tileOrigin-ivec2(radius);
+ bool outside=any(lessThan(at,ivec2(0)))||any(greaterThanEqual(at,sourceSize));
+ mainField=uniformField=vec4(0.0);
+ if(kind!=2&&outside)return;
+ vec4 raw=texelFetch(rawSource,clamp(at,ivec2(0),sourceSize-1),0);
+ float a=kind==2?1.0:raw.a;
+ if(a<=0.0)return;
+ vec3 rgb=kind==1?vec3(1.0):linearRGB(raw.rgb);
+ float peak=max(rgb.r,max(rgb.g,rgb.b));
+ vec3 direction=peak>0.0?rgb/peak:vec3(1.0);
+ vec3 light=kind!=1&&capped?direction*min(1.0,gain*peak+uniformIntensity):rgb;
+ // Each vec2 is a complex number; two independent real channels can share
+ // a complex transform because the kernel is real and centrosymmetric.
+ mainField=vec4(light*a,0.0);
+ if(withUniform)uniformField=vec4(direction*a,0.0);
+}
+`;
+export const v3GpuKernelSeedGLSL=`
+precision highp float;precision highp int;precision highp sampler2D;
+uniform sampler2D kernel;
+uniform ivec2 fftSize;
+uniform int radius;
+layout(location=0) out vec4 mainField;
+layout(location=1) out vec4 uniformField;
+void main(){
+ ivec2 p=ivec2(gl_FragCoord.xy);
+ ivec2 d=ivec2(p.x>fftSize.x/2?p.x-fftSize.x:p.x,p.y>fftSize.y/2?p.y-fftSize.y:p.y);
+ float weight=0.0;
+ if(all(lessThanEqual(abs(d),ivec2(radius))))weight=texelFetch(kernel,d+radius,0).r;
+ mainField=vec4(weight,0.0,0.0,0.0);uniformField=vec4(0.0);
+}
+`;
+export const v3GpuButterflyGLSL=`
+precision highp float;precision highp int;precision highp sampler2D;
+uniform sampler2D mainSource,uniformSource,spectrum;
+uniform int span,axis;
+uniform bool inverse,withUniform,firstInverse;
+layout(location=0) out vec4 mainField;
+layout(location=1) out vec4 uniformField;
+vec2 complexMul(vec2 a,vec2 b){return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);}
+vec4 twiddle(vec4 a,vec2 phase){return vec4(complexMul(a.xy,phase),complexMul(a.zw,phase));}
+vec4 stage(sampler2D source,ivec2 lo,ivec2 hi,bool upper,vec2 phase){
+ vec4 a=texelFetch(source,lo,0),b=texelFetch(source,hi,0);
+ if(firstInverse){a*=texelFetch(spectrum,lo,0).r;b*=texelFetch(spectrum,hi,0).r;}
+ if(inverse){
+  b=twiddle(b,phase);
+  return (upper?a-b:a+b)*0.5;
+ }
+ return upper?twiddle(a-b,phase):a+b;
+}
+void main(){
+ ivec2 p=ivec2(gl_FragCoord.xy);
+ int n=axis==0?p.x:p.y;
+ int halfSpan=span/2,j=n%halfSpan;
+ bool upper=(n%span)>=halfSpan;
+ int low=n-n%span+j;
+ ivec2 lo=axis==0?ivec2(low,p.y):ivec2(p.x,low);
+ ivec2 hi=lo+(axis==0?ivec2(halfSpan,0):ivec2(0,halfSpan));
+ float angle=(inverse?1.0:-1.0)*6.283185307179586*float(j)/float(span);
+ vec2 phase=vec2(cos(angle),sin(angle));
+ mainField=stage(mainSource,lo,hi,upper,phase);
+ uniformField=withUniform?stage(uniformSource,lo,hi,upper,phase):vec4(0.0);
+}
+`;
+export const v3GpuCropGLSL=`
+precision highp float;precision highp int;precision highp sampler2D;
+uniform sampler2D mainSource,uniformSource;
+uniform ivec2 tileOrigin;
+uniform int radius;
+uniform bool withUniform;
+layout(location=0) out vec4 mainField;
+layout(location=1) out vec4 uniformField;
+void main(){
+ ivec2 p=ivec2(gl_FragCoord.xy)-tileOrigin+radius;
+ mainField=vec4(max(vec3(0.0),texelFetch(mainSource,p,0).rgb),1.0);
+ uniformField=withUniform?vec4(max(vec3(0.0),texelFetch(uniformSource,p,0).rgb),1.0):vec4(0.0);
+}
+`;
+// Match the CPU overlap-save block size, but do not allocate a 512-wide
+// FFT for a tiny pane. Extra padding can be filled from the same source.
+export function v3GpuTilePlan(w,h,radius,textureLimit){
+ const block=Math.min(2**Math.floor(Math.log2(textureLimit)),Math.max(512,2**Math.ceil(Math.log2(2*radius+128))));
+ if(block<=2*radius)throw Error('GPU FFT cannot fit the kernel support');
+ const dimension=n=>2**Math.ceil(Math.log2(Math.min(block,n+2*radius)));
+ const W=dimension(w),H=dimension(h);
+ return {W,H,coreW:W-2*radius,coreH:H-2*radius};
+}

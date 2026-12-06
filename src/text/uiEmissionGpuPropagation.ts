@@ -1,0 +1,133 @@
+import * as THREE from 'three';
+import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
+import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
+import {v3Kernel} from '../scene/uiEmissionPropagationMath.mjs';
+import {v3GpuSeedGLSL,v3GpuKernelSeedGLSL,v3GpuButterflyGLSL,v3GpuCropGLSL,v3GpuTilePlan} from '../scene/uiEmissionGpuMath.mjs';
+import type {V3GlowSettings} from '../properties/uiEmission.ts';
+
+export type V3FieldKind='joint'|'coverage'|'color';
+export type V3GpuField={target:THREE.WebGLRenderTarget;field:THREE.Texture;uniform:THREE.Texture|null;dispose:()=>void};
+export function supportsV3Gpu(renderer:THREE.WebGLRenderer){
+ const gl=renderer.getContext();
+ return renderer.extensions.has('EXT_color_buffer_float')&&gl.getParameter(gl.MAX_DRAW_BUFFERS)>=2;
+}
+export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
+ const target=(count:number)=>new THREE.WebGLRenderTarget(1,1,{count,type:THREE.FloatType,depthBuffer:false,
+  minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});
+ // Shared scratch, independent of the number of open documents/panes.
+ const ping=[target(2),target(2)],spectrum=target(1);
+ const tex=()=>({value:null as THREE.Texture|null}),vec=()=>({value:new THREE.Vector2()});
+ const seed={rawSource:tex(),sourceSize:vec(),tileOrigin:vec(),radius:{value:0},kind:{value:0},
+  capped:{value:false},withUniform:{value:false},gain:{value:1},uniformIntensity:{value:0}};
+ const kernelSeed={kernel:tex(),fftSize:vec(),radius:{value:0}};
+ const butterfly={mainSource:tex(),uniformSource:tex(),spectrum:tex(),span:{value:2},axis:{value:0},
+  inverse:{value:false},withUniform:{value:false},firstInverse:{value:false}};
+ const crop={mainSource:tex(),uniformSource:tex(),tileOrigin:vec(),radius:{value:0},withUniform:{value:false}};
+ const material=(fragmentShader:string,uniforms:Record<string,THREE.IUniform>)=>new THREE.RawShaderMaterial({
+  uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,fragmentShader,depthTest:false,depthWrite:false,
+  blending:THREE.NoBlending,toneMapped:false});
+ const seedMaterial=material(v3GpuSeedGLSL,seed),kernelMaterial=material(v3GpuKernelSeedGLSL,kernelSeed),
+  butterflyMaterial=material(v3GpuButterflyGLSL,butterfly),cropMaterial=material(v3GpuCropGLSL,crop);
+ const quad=new FullScreenQuad(seedMaterial);
+ let kernelTexture:THREE.DataTexture|undefined,kernelKey='',spectrumKey='';
+ let profile:{radius:number;values:Float32Array}|undefined;
+ const complete=new WeakMap<THREE.WebGLRenderTarget,string>();
+ function draw(m:THREE.RawShaderMaterial,destination:THREE.WebGLRenderTarget,x=0,y=0,w=destination.width,h=destination.height){
+  destination.viewport.set(x,y,w,h);
+  renderer.setRenderTarget(destination);
+  const size=destination.width+'x'+destination.height;
+  if(complete.get(destination)!==size){
+   const gl=renderer.getContext();
+   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('V3 float framebuffer unavailable');
+   complete.set(destination,size);
+  }
+  quad.material=m;quad.render(renderer);
+ }
+ function stage(index:number,span:number,axis:number,inverse:boolean,withUniform:boolean,firstInverse=false){
+  const read=ping[index],write=ping[1-index];
+  butterfly.mainSource.value=read.textures[0];butterfly.uniformSource.value=read.textures[1];
+  butterfly.spectrum.value=firstInverse?spectrum.texture:read.textures[0];
+  butterfly.span.value=span;butterfly.axis.value=axis;butterfly.inverse.value=inverse;
+  butterfly.withUniform.value=withUniform;butterfly.firstInverse.value=firstInverse;
+  draw(butterflyMaterial,write);
+  return 1-index;
+ }
+ function forward(index:number,W:number,H:number,withUniform:boolean){
+  for(let span=W;span>=2;span/=2)index=stage(index,span,0,false,withUniform);
+  for(let span=H;span>=2;span/=2)index=stage(index,span,1,false,withUniform);
+  return index;
+ }
+ function inverse(index:number,W:number,H:number,withUniform:boolean){
+  let first=true;
+  for(let span=2;span<=W;span*=2){index=stage(index,span,0,true,withUniform,first);first=false;}
+  for(let span=2;span<=H;span*=2){index=stage(index,span,1,true,withUniform,first);first=false;}
+  return index;
+ }
+ const spectrumCopy=material(`
+ precision highp float;precision highp sampler2D;
+ uniform sampler2D source;out vec4 outColor;
+ void main(){outColor=vec4(texelFetch(source,ivec2(gl_FragCoord.xy),0).r,0.0,0.0,1.0);}
+ `,{source:tex()});
+ function prepareKernel(W:number,H:number,key:string){
+  const k=profile!,r=k.radius,n=2*r+1;
+  if(!kernelTexture){
+   kernelTexture=new THREE.DataTexture(k.values,n,n,THREE.RedFormat,THREE.FloatType);
+   kernelTexture.minFilter=kernelTexture.magFilter=THREE.NearestFilter;kernelTexture.needsUpdate=true;
+  }
+  const next=JSON.stringify([key,W,H]);
+  if(spectrumKey===next)return;
+  spectrum.setSize(W,H);
+  kernelSeed.kernel.value=kernelTexture;kernelSeed.fftSize.value.set(W,H);kernelSeed.radius.value=r;
+  draw(kernelMaterial,ping[0]);
+  const index=forward(0,W,H,false);
+  spectrumCopy.uniforms.source.value=ping[index].textures[0];
+  draw(spectrumCopy,spectrum);spectrumKey=next;
+ }
+ return {
+  convolve(raw:THREE.Texture,w:number,h:number,kind:V3FieldKind,ratio:number,s:V3GlowSettings,reuse?:V3GpuField):V3GpuField{
+   const key=JSON.stringify([s.spread,s.distribution,ratio,kind==='color']);
+   if(kernelKey!==key||!profile){
+    profile=v3Kernel(s.spread,s.distribution,ratio,kind);kernelKey=key;spectrumKey='';
+    kernelTexture?.dispose();kernelTexture=undefined;
+   }
+   const r=profile.radius,{W,H,coreW,coreH}=v3GpuTilePlan(w,h,r,renderer.capabilities.maxTextureSize);
+   const withUniform=kind!=='coverage'&&!s.cap,count=withUniform?2:1;
+   const reused=reuse&&reuse.target.width===w&&reuse.target.height===h&&reuse.target.textures.length===count?reuse:undefined;
+   const output=reused?.target??target(count);
+   if(!reused){
+    output.setSize(w,h);
+    const filter=renderer.extensions.has('OES_texture_float_linear')?THREE.LinearFilter:THREE.NearestFilter;
+    for(const t of output.textures)t.minFilter=t.magFilter=filter;
+   }
+   const previous=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
+   const autoClear=renderer.autoClear;
+   try{
+    renderer.autoClear=false;
+    for(const t of ping)t.setSize(W,H);
+    if(r)prepareKernel(W,H,key);
+    seed.rawSource.value=raw;seed.sourceSize.value.set(w,h);seed.radius.value=r;seed.kind.value=kind==='joint'?0:kind==='coverage'?1:2;
+    seed.capped.value=s.cap;seed.withUniform.value=withUniform;seed.gain.value=2**s.stops;seed.uniformIntensity.value=s.uniform;
+    crop.radius.value=r;crop.withUniform.value=withUniform;
+    for(let y=0;y<h;y+=coreH)for(let x=0;x<w;x+=coreW){
+     seed.tileOrigin.value.set(x,y);draw(seedMaterial,ping[0]);
+     const index=r?inverse(forward(0,W,H,withUniform),W,H,withUniform):0;
+     crop.mainSource.value=ping[index].textures[0];crop.uniformSource.value=ping[index].textures[1];
+     crop.tileOrigin.value.set(x,y);
+     draw(cropMaterial,output,x,y,Math.min(coreW,w-x),Math.min(coreH,h-y));
+    }
+    output.viewport.set(0,0,w,h);
+    return reused??{target:output,field:output.textures[0],uniform:withUniform?output.textures[1]:null,dispose:()=>output.dispose()};
+   }catch(error){
+    if(!reused)output.dispose();
+    throw error;
+   }finally{
+    renderer.setRenderTarget(previous,face,mip);renderer.autoClear=autoClear;
+   }
+  },
+  dispose(){
+   for(const t of [...ping,spectrum])t.dispose();
+   for(const m of [seedMaterial,kernelMaterial,butterflyMaterial,cropMaterial,spectrumCopy])m.dispose();
+   kernelTexture?.dispose();quad.dispose();
+  }
+ };
+}
