@@ -5,6 +5,20 @@ type Row={id:string;overrides:()=>[Override,Override];canvases:[HTMLCanvasElemen
 const SIZE=49;
 export function createEmissionBallPreviews(){
  const rows:Row[]=[];
+ const currentCanvas=document.createElement('canvas'),liveToggle=document.createElement('input');
+ const header=document.createElement('div'),toggleLabel=document.createElement('label');
+ const CURRENT_SIZE=193;
+ currentCanvas.width=currentCanvas.height=CURRENT_SIZE;
+ currentCanvas.title='Current emission · all active settings';currentCanvas.setAttribute('aria-label',currentCanvas.title);
+ currentCanvas.setAttribute('data-ui-paint-owner','');
+ currentCanvas.style.cssText='display:block;width:10em;height:10em;max-width:100%;object-fit:contain;background:transparent!important;border:0!important;box-shadow:none!important';
+ header.style.cssText='display:flex;flex-direction:column;align-items:center;gap:4px;width:100%';
+ liveToggle.type='checkbox';liveToggle.checked=true;
+ toggleLabel.append('Live endpoints',liveToggle);
+ toggleLabel.title='On: min/max with current settings. Off: fixed reference demonstrations of each effect.';
+ header.append(currentCanvas,toggleLabel);
+ let latest:Settings|undefined;
+ liveToggle.onchange=()=>{pending=latest;schedule();};
  let worker:Worker|undefined,disposed=false,frame=0,busy=false,sequence=0;
  let pending:Settings|undefined,lastSignature='';
  function schedule(){
@@ -13,8 +27,9 @@ export function createEmissionBallPreviews(){
  function send(){
   frame=0;if(!pending||disposed)return;
   const settings=pending;pending=undefined;
-  const descriptors=rows.map(r=>({id:r.id,overrides:r.overrides()}));
-  const signature=JSON.stringify([settings,descriptors]);
+  const descriptors=[{id:'current',overrides:[{}],current:true,size:CURRENT_SIZE},...rows.map(r=>({id:r.id,overrides:r.overrides()}))];
+  const live=liveToggle.checked;
+  const signature=JSON.stringify([settings,descriptors,live]);
   if(signature===lastSignature)return;
   if(!worker){
    worker=new Worker(new URL('./uiEmissionBallPreview.worker.mjs',import.meta.url),{type:'module'});
@@ -23,17 +38,18 @@ export function createEmissionBallPreviews(){
     if(data.error){lastSignature='';console.warn('Emission ball preview failed',data.error);}
     else for(const i of data.images as {id:string;pixels:Uint8ClampedArray}[]){
      const [id,side]=i.id.split(':'),row=rows.find(r=>r.id===id);
-     const canvas=row?.canvases[Number(side)],ctx=canvas?.getContext('2d',{alpha:true});
-     if(ctx){const image=ctx.createImageData(SIZE,SIZE);image.data.set(i.pixels);ctx.putImageData(image,0,0);}
+     const canvas=id==='current'?currentCanvas:row?.canvases[Number(side)],ctx=canvas?.getContext('2d',{alpha:true});
+     if(ctx&&canvas){const image=ctx.createImageData(canvas.width,canvas.height);image.data.set(i.pixels);ctx.putImageData(image,0,0);}
     }
     schedule();
    };
    worker.onerror=e=>{busy=false;lastSignature='';console.warn('Emission ball preview worker failed',e.message);worker?.terminate();worker=undefined;};
   }
-  busy=true;lastSignature=signature;worker.postMessage({id:++sequence,settings,rows:descriptors});
+  busy=true;lastSignature=signature;worker.postMessage({id:++sequence,settings,rows:descriptors,live});
  }
  return {
   add(row:HTMLElement,label:string,overrides:()=>[Override,Override],modeButtons?:HTMLElement){
+   if(!rows.length)row.before(header);
    const input=row.querySelector('input')!,output=row.querySelector('output')!;
    const canvas=(side:string)=>{
     const c=document.createElement('canvas');c.width=c.height=SIZE;
@@ -72,8 +88,8 @@ export function createEmissionBallPreviews(){
   update(settings:Settings){
    if(disposed)return;
    for(const row of rows)for(const button of row.buttons)button.disabled=row.input.disabled;
-   pending=settings;schedule();
+   latest=pending=settings;schedule();
   },
-  dispose(){disposed=true;cancelAnimationFrame(frame);worker?.terminate();rows.length=0;pending=undefined;}
+  dispose(){disposed=true;cancelAnimationFrame(frame);worker?.terminate();rows.length=0;latest=pending=undefined;}
  };
 }

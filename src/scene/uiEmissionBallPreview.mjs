@@ -1,6 +1,6 @@
 import {linear,srgb,response} from './bloomLabDot.mjs';
 import {makeTextKernel,diskKernelSampler,cappedRadiance} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak} from '../properties/uiEmission.ts';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
 // reference backdrop allows background controls to influence the response.
@@ -11,6 +11,21 @@ const DIAMETER=20,BLUE=[0,102/255,1],BACKGROUND=linear(32/255);
 export function endpointSettings(settings,override){
  return {...settings,...override,glow:{...settings.glow,...override.glow}};
 }
+// Stable endpoints are real renders of fixed reference settings, not
+// frozen screenshots or a second color model. Use the dot lab's 80px
+// demonstration spread and +3-stop highlight example when needed.
+export function stableEndpointBase(overrides){
+ const key=Object.keys(overrides[0]?.glow??{})[0];
+ const glow={...DEFAULT_V3_GLOW,spread:80};
+ if(key==='highlight')glow.stops=3;
+ // Keep the distribution readable without overwhelming the dimmer rim.
+ if(key==='distribution'||key==='uniform')glow.stops=-4;
+ return {...DEFAULT_UI_EMISSION,glow};
+}
+export function previewRowSettings(settings,row,live){
+ const base=row.current||live?settings:stableEndpointBase(row.overrides);
+ return row.overrides.map(p=>endpointSettings(base,p));
+}
 function sourceRGB(s){
  const hi=Math.max(...BLUE),lo=Math.min(...BLUE);
  const rgb=BLUE.map(v=>s.saturation<=1?hi+(v-hi)*s.saturation:v+((v-lo)*hi/(hi-lo)-v)*(s.saturation-1));
@@ -18,9 +33,9 @@ function sourceRGB(s){
  const peak=Math.min(1,Math.max(0,p*s.fillGain+s.fillOffset));
  return p?ink.map(v=>v*peak/p):[peak,peak,peak];
 }
-export function previewEndpointKey(s,extent){
+export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([extent,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.cap,s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
+ return JSON.stringify([size,extent,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.cap,s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
 }
 // Same signed-over compositing rule as V3 glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.
@@ -39,17 +54,17 @@ export function createEmissionBallRenderer(){
  // Geometry is sampled at thumbnail resolution, never convolved at full
  // screen resolution or read back from the document renderer.
  let prior=new Map(),next=new Map();
- function geometry(spread,bias,extent){
-  const key=JSON.stringify([spread,bias,extent]);
+ function geometry(spread,bias,extent,size){
+  const key=JSON.stringify([spread,bias,extent,size]);
   let field=next.get(key)??prior.get(key);
   if(!field){
    const {at}=diskKernelSampler(makeTextKernel(spread,bias),DIAMETER);
-   const half=(PREVIEW_SIZE-1)/2,scale=extent/half;
-   field=new Float32Array(PREVIEW_SIZE*PREVIEW_SIZE);
+   const half=(size-1)/2,scale=extent/half;
+   field=new Float32Array(size*size);
    // Bilinear reconstruction of the very same discrete disk convolution.
    // Reflection means only one octant of the thumbnail is evaluated.
    const set=(x,y,v)=>{
-    for(const [a,b] of [[x,y],[y,x]])for(const sx of [-1,1])for(const sy of [-1,1])field[(half+sy*b)*PREVIEW_SIZE+half+sx*a]=v;
+    for(const [a,b] of [[x,y],[y,x]])for(const sx of [-1,1])for(const sy of [-1,1])field[(half+sy*b)*size+half+sx*a]=v;
    };
    for(let y=0;y<=half;y++)for(let x=y;x<=half;x++){
     const u=x*scale,v=y*scale,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
@@ -59,19 +74,21 @@ export function createEmissionBallRenderer(){
   next.set(key,field);return field;
  }
  let rendered=new Map();
- return function render(settings,rows){
+ return function render(settings,rows,live=true){
   next=new Map();const images=[],used=new Map();
   for(const row of rows){
-   const ends=row.overrides.map(p=>endpointSettings(settings,p));
-   const extent=Math.max(...ends.map(s=>s.glow.spread))+DIAMETER/2+1;
+   const ends=previewRowSettings(settings,row,live),size=row.size??PREVIEW_SIZE;
+   // A fixed physical extent in the current preview makes spread changes
+   // visible as size changes, rather than automatically zooming the ball.
+   const extent=(row.current?V3_GLOW_MAX_SPREAD:Math.max(...ends.map(s=>s.glow.spread)))+DIAMETER/2+1;
    for(let i=0;i<ends.length;i++){
-    const s=ends[i],key=previewEndpointKey(s,extent),id=row.id+':'+i;
+    const s=ends[i],key=previewEndpointKey(s,extent,size),id=row.id+':'+i;
     let pixels=used.get(key)??rendered.get(key);
     if(!pixels){
-     const g=s.glow,field=geometry(g.spread,g.distribution,extent),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
+     const g=s.glow,field=geometry(g.spread,g.distribution,extent,size),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
      const light=g.cap?cappedRadiance(...rgb,gain,g.uniform):rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
      const bg=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode==='highlights');
-     pixels=new Uint8ClampedArray(PREVIEW_SIZE*PREVIEW_SIZE*4);
+     pixels=new Uint8ClampedArray(size*size*4);
      const base=srgb(bg);
      for(let j=0;j<field.length;j++){
       if(!field[j]||!(light[0]||light[1]||light[2]))continue;
@@ -80,7 +97,7 @@ export function createEmissionBallRenderer(){
      }
     }else{
      // Reuse cached geometry on a composition-only update as well.
-     geometry(s.glow.spread,s.glow.distribution,extent);
+     geometry(s.glow.spread,s.glow.distribution,extent,size);
     }
     used.set(key,pixels);images.push({id,key,pixels});
    }

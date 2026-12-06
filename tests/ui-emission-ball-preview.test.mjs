@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_V3_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {diskKernelSampler,makeDiskKernel,makeTextKernel} from '../src/scene/bloomLabTextMath.mjs';
-import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE,emissionOverlay} from '../src/scene/uiEmissionBallPreview.mjs';
+import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE,emissionOverlay,previewRowSettings,stableEndpointBase} from '../src/scene/uiEmissionBallPreview.mjs';
 const settings={...DEFAULT_UI_EMISSION,glow:{...DEFAULT_V3_GLOW,stops:3,spread:20}};
 const highlight={id:'highlight',overrides:[{glow:{highlight:0}},{glow:{highlight:1}}]};
 const intensity={id:'intensity',overrides:[{glow:{stops:-4}},{glow:{stops:18}}]};
@@ -54,4 +54,21 @@ test('transparent signed overlay reconstructs the original reference response',(
   const [r,g,b,a]=emissionOverlay(base,lit),alpha=a/255;
   for(const [i,v] of [r,g,b].entries())assert.ok(Math.abs(v/255*alpha+base*(1-alpha)-lit[i])<1e-12);
  }
+});
+
+test('stable endpoints ignore live settings while the current ball remains live',()=>{
+ const render=createEmissionBallRenderer(),current={id:'current',current:true,size:65,overrides:[{}]};
+ const rows=[current,highlight,intensity,{id:'distribution',overrides:[{glow:{distribution:-1}},{glow:{distribution:1}}]}];
+ const a=render(settings,rows,false),changed={...settings,fillGain:.25,paleAmount:.8,glow:{...settings.glow,stops:-4,spread:5,highlight:1,cap:true}};
+ const b=render(changed,rows,false);
+ assert.equal(a[0].pixels.length,65**2*4);
+ assert.notDeepEqual(a[0].pixels,b[0].pixels);
+ for(let i=1;i<a.length;i++)assert.equal(a[i].pixels,b[i].pixels);
+ for(let i=1;i<a.length;i+=2)assert.notDeepEqual(a[i].pixels,a[i+1].pixels);
+ assert.deepEqual(previewRowSettings(changed,current,false),[changed]);
+ assert.deepEqual(previewRowSettings(changed,highlight,true).map(s=>s.glow.highlight),[0,1]);
+ assert.equal(stableEndpointBase(highlight.overrides).glow.stops,3);
+ const live=render(changed,rows,true);
+ assert.equal(live[0].pixels,b[0].pixels);
+ assert.notDeepEqual(live[1].pixels,b[1].pixels);
 });
