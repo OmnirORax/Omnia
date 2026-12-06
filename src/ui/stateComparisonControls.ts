@@ -43,7 +43,7 @@ export function installComparisonControls(comparison:StateComparison,prepare:()=
   }
   if(before&&!(inside(event)&&(event.key==='Enter'||event.key===' '||event.key==='Tab'))){event.preventDefault();event.stopImmediatePropagation();}
  },true);
- for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','dblclick','auxclick','contextmenu','wheel'] as const)
+ for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','dblclick','auxclick','contextmenu','wheel','beforeinput','paste','cut','drop'] as const)
   window.addEventListener(type,event=>{if(comparison.mode==='before'&&!inside(event)){event.preventDefault();event.stopImmediatePropagation();}},{capture:true,passive:false});
  return {capture,toggle,clear};
 }

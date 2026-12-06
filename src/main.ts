@@ -38,6 +38,7 @@ import {installValueDrag} from './ui/valueDrag.ts';
 import {closeActiveWindow} from './ui/windowDismissal.ts';
 import {uiPointerHeld} from './composer/runtime/ui/pointerOwnership.ts';
 import {universalHistory,travelGlobalHistory} from './core/universalHistory.ts';
+import {COMPARISON_SHORTCUTS,installComparisonControls,reserveComparisonShortcuts} from './ui/stateComparisonControls.ts';
 import {installHistoryBindings} from './ui/historyBindings.ts';
 import { transformNodes } from './core/navigation.ts';
 import {NAV_DEFAULTS,NAVIGATION_PROPERTIES,type NavigationOptions} from './navigation/options.ts';
@@ -73,6 +74,10 @@ import { field } from './ui/fields.ts';
 import { liveForm,flushLiveForms } from './ui/liveForm.ts';
 
 try{shortcuts.initialize(localStorage);}catch{/* Session-only bindings when storage is unavailable. */}
+const comparisonControls=installComparisonControls(universalHistory.comparison,()=>{
+ const active=document.activeElement;if(active instanceof HTMLElement&&active.closest('input,textarea,select,[contenteditable],.cm-editor'))active.blur();
+ flushLiveForms();releaseShortcuts.cancel();view?.cancel();
+},feedback);
 // An active numeric session gets its inputs before scene and shortcut routing.
 installValueDrag();
 installPointerBindings(()=>view?.inputContext==='rotate'?'world':view?.inputContext??'world');
@@ -132,8 +137,8 @@ onNativeAppearanceEdit((before,after)=>{
 });
 let updateSpatialInk:((world:World)=>void)|undefined;
 const enableSpatialPaint=()=>{
- if(!import.meta.env.DEV&&!store.world.appearance?.imageColors?.default?.enabled)return;
- stopSpatialStart();
+ if(!import.meta.env.DEV&&!store.presentationWorld.appearance?.imageColors?.default?.enabled)return;
+ stopSpatialStart();stopSpatialPreview();
  void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts'),import('./ui/spatialPaintDiscovery.ts')])
  .then(([{spatialGpuChrome},{createSpatialNativeInk},{createSpatialPaintDiscovery}])=>{
   const inputs=(world:World)=>[world.appearance?.imageColors?.default,world.appearance?.text] as const;
@@ -149,7 +154,7 @@ const enableSpatialPaint=()=>{
    ink.update(next[0],next[1]?.palette,worldTextPaint(world));
   };
   const update=()=>{
-   const world=store.world,next=inputs(world),[rule,text]=next;
+   const world=store.presentationWorld,next=inputs(world),[rule,text]=next;
    if(sameValue(next,committedInputs)){
     if(inkInputs!==committedInputs)updateSpatialInk?.(world);
     inkInputs=committedInputs;
@@ -162,10 +167,10 @@ const enableSpatialPaint=()=>{
    if(import.meta.env.DEV||rule?.enabled)discovery.start();
    else discovery.stop();
   };
-  store.subscribe(update);update();
+  store.subscribe(update);store.subscribePresentation(update);update();
  });
 };
-const stopSpatialStart=store.subscribe(enableSpatialPaint);
+const stopSpatialStart=store.subscribe(enableSpatialPaint),stopSpatialPreview=store.subscribePresentation(enableSpatialPaint);
 enableSpatialPaint();
 let disposeTools:(()=>void)|undefined;
 let message = '', menuPoint = { x: 20, y: 60 }, shown: Set<string> | undefined;
@@ -178,7 +183,7 @@ const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 window.addEventListener(SYSTEM_MESSAGE,event=>feedback((event as CustomEvent<string>).detail));
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
-function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
+function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
 function close(){if(viewHistory.rendering){renderClose();return;}viewHistory.hideMenu();}
 const menuFactories=new Map<string,(args:unknown[])=>void>();
 function defineMenu<Args extends unknown[]>(kind:string,render:(...args:Args)=>void,atCursor=false,dismissOnOutside=true){
@@ -187,11 +192,12 @@ function defineMenu<Args extends unknown[]>(kind:string,render:(...args:Args)=>v
 }
 function pick(origin: Origin, extend = false, toggle = false) { universalHistory.activeContext=`node:${key(origin)}`;universalHistory.contextPath=['omnium',universalHistory.activeContext]; selection.pick(origin, extend, toggle);followSelectionOrigin();refresh(); }
 function selectedNodes(world: World) { const ids=new Set(selectedOrigins().map(key));return world.nodes.filter(node=>ids.has(key(node.origin))); }
+let comparisonTransition=false;
 const view = (() => {
   try {
     return createWorld(element('world'), {
       toggleAllContent(){store.change(world=>{world.settings??={latticeScale:1,names:'selection'};world.settings.names=world.settings.names==='all'?'selection':'all';});},
-      cameraChanged:state=>store.setCamera(state),
+      cameraChanged:state=>{if(!comparisonTransition)store.setCamera(state);},
       placeOrigin(plan){attempt(()=>store.change(world=>{const reference=view!.reference,directions=planarOriginDirections(reference.directions,activeWorldAxes(reference)),frame=setSpatialOrigin(world,plan.anchor,plan.position,plan.right,plan.up,'camera');frame.directions=structuredClone(directions);frame.activeAxes=sideAxes(directions.sides!);delete frame.packing;if(plan.aim)aimFramePoint(world,frame.id,plan.aim);}));},
       originChord(){if(pointerActivation()==='gesture:origin-rotation'){releaseShortcuts.consume(originShortcutBinding());return true;}const binding=originShortcutBinding();if(!releaseShortcuts.held(binding))return false;releaseShortcuts.consume(binding);return true;},
       committedSelection:()=>selection.committed.filter(isNode),
@@ -225,27 +231,36 @@ const view = (() => {
 })();
 
 function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint,mode:'manual'|'automatic'='manual'){
+ if(store.presentationWorld!==store.world)return;
  showAppearancePreview(view?.previewPaint(target,origins,patch,mode)??store.world);
 }
 function showAppearancePreview(candidate:World){
+ if(store.presentationWorld!==store.world)return;
  updateSpatialInk?.(candidate);
  updateUIAppearance(candidate.appearance,worldTextPaint(candidate));for(const document of documents.values())document?.previewAppearance(candidate);
 }
+let comparisonCamera:ReturnType<NonNullable<typeof view>['cameraState']>|undefined;
 function refresh(reason?:'document') {
+  const world=store.presentationWorld,comparing=world!==store.world,entering=comparing&&!comparisonCamera,leaving=!comparing&&!!comparisonCamera;
+  if(entering)comparisonCamera=view?.cameraState();
   refreshContextActions();
   requestFormSync();
-  updateUIAppearance(store.world.appearance,worldTextPaint(store.world));
+  updateUIAppearance(world.appearance,worldTextPaint(world));
   for (const document of documents.values()) document?.refreshAppearance();
   const query = nodeSearchScope==='names'?search.value.trim().toLocaleLowerCase():'';
-  const atlas=visibleInAtlas(store.world);
-  shown = query ? new Set(store.world.nodes.filter(node => node.label.toLocaleLowerCase().includes(query)).map(node => key(node.origin))) : atlas;
+  const atlas=visibleInAtlas(world);
+  shown = query ? new Set(world.nodes.filter(node => node.label.toLocaleLowerCase().includes(query)).map(node => key(node.origin))) : atlas;
   if(atlas&&shown)shown=new Set([...shown].filter(id=>atlas.has(id)));
-  selection.retain(target => isNode(target) ? !!locate(store.world, target) : target.kind === 'part' ? !!locate(store.world, target.owner)?.parts[target.index] : target.kind === 'variant' ? !!locate(store.world,target.owner)?.variantOf : target.kind==='child'?!!locate(store.world,target.child)?.parent&&sameOrigin(locate(store.world,target.child)!.parent!,target.owner):!!store.world.relationships?.[target.index]);
-  if(reason==='document')view?.documentChanged(store.world);else view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target)));
-  element('empty').hidden = store.world.nodes.length > 0;
+  const exists=(target:Target)=>isNode(target) ? !!locate(world, target) : target.kind === 'part' ? !!locate(world, target.owner)?.parts[target.index] : target.kind === 'variant' ? !!locate(world,target.owner)?.variantOf : target.kind === 'child'?!!locate(world,target.child)?.parent&&sameOrigin(locate(world,target.child)!.parent!,target.owner):!!world.relationships?.[target.index];
+  if(!comparing)selection.retain(exists);
+  if(reason==='document'&&!comparing&&!leaving)view?.documentChanged(world);else view?.update(world, selectedOrigins().filter(exists), shown, selection.targets.filter((target): target is Edge => !isNode(target)&&exists(target)));
+  if((entering||leaving)&&comparisonCamera)view?.restoreComparisonCamera(comparisonCamera);
+  if(leaving)comparisonCamera=undefined;
+  element('empty').hidden = world.nodes.length > 0;
   if (view){statusText.data=store.message||message;reloadModuleButton.hidden=!reloadForModule;}
 }
 store.subscribe(refresh);
+store.subscribePresentation(()=>{comparisonTransition=true;try{refresh();}finally{comparisonTransition=false;}});
 store.subscribeReplace(()=>view?.restoreCamera(store.world.camera));
 universalHistory.subscribe(requestFormSync);
 function open(title: string,scopeSearch?:(query:string)=>void,globalOnly=false) {
@@ -509,7 +524,7 @@ const openShortcuts=defineMenu('shortcuts',()=>{
  view?.cancel();let shortcutView:ReturnType<typeof shortcutWindow>|undefined;const find=open('Shortcuts',query=>shortcutView?.filter(query));let defaults:ShortcutDefinition[]=[],omnicDefaults:()=>ShortcutDefinition[]=()=>[],ready=false;
  const read=()=>{const native=worldShortcutActions(true).flatMap(action=>(action.defaultKey||action.key===''||action.id===worldShortcutId('R')||action.id===worldShortcutId('W')||action.id===worldShortcutId('O'))?[{category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope,gesture:'gesture' in action?action.gesture:undefined}]:[]);
  const global:ShortcutDefinition[]=[['V','Content view'],['F11','Fullscreen'],['Esc','Cancel'],['.','Toggle actions'],['Ctrl+Z','Undo'],['Ctrl+Y','Redo'],['Ctrl+Shift+Z','Redo (alternate)'],['Enter','Apply alignment'],['ArrowUp','Move along axes · up'],['ArrowDown','Move along axes · down'],['ArrowLeft','Move along axes · left'],['ArrowRight','Move along axes · right']].map(([key,label])=>({category:'Omnium',id:worldShortcutId(key),defaultKey:key,label,scope:key==='F11'?'application':key.includes('Ctrl')||key==='.'?'applicationExceptDocument':undefined}));
- return [...new Map([...native,...global,...controlShortcutDefinitions(),...WORLD_GESTURES.map(item=>item.id==='gesture:hierarchy-contents'?{...item,gesture:worldBinding('V')&&worldBinding('Q')?`Hold ${worldBinding('V')} + ${worldBinding('Q')}`:''}:item),...DOCUMENT_GESTURES,...defaults,...omnicDefaults()].map(item=>[`${item.category}/${item.id}`,item])).values()].sort((a,b)=>a.label.localeCompare(b.label));};
+ return [...new Map([...native,...global,...COMPARISON_SHORTCUTS,...controlShortcutDefinitions(),...WORLD_GESTURES.map(item=>item.id==='gesture:hierarchy-contents'?{...item,gesture:worldBinding('V')&&worldBinding('Q')?`Hold ${worldBinding('V')} + ${worldBinding('Q')}`:''}:item),...DOCUMENT_GESTURES,...defaults,...omnicDefaults()].map(item=>[`${item.category}/${item.id}`,item])).values()].sort((a,b)=>a.label.localeCompare(b.label));};
  const root=document.createElement('div');root.className='shortcut-window';tools.append(root);const window=shortcutWindow(root,read,()=>ready,find);shortcutView=window;disposeTools=window.dispose;
  void Promise.all([import('./text/editor'),import('./composer/runtime/featureActions'),import('./composer/runtime/workspaceActions')]).then(([doc,features,workspace])=>{
  defaults=doc.documentShortcutCatalog();omnicDefaults=()=>features.FEATURE_ACTIONS.filter(action=>!action.id.startsWith('document.')&&!action.id.startsWith('world.')).flatMap(action=>{const key=normalizeShortcut(workspace.shortcutBinding(action.id,{})),current=normalizeShortcut(workspace.shortcutBinding(action.id,shortcuts.getSnapshot().Omnic??{}));return key||current?[{category:'Omnic' as const,id:action.id,label:action.label,defaultKey:key??'',currentKey:current??'',scope:action.scope}]:[];});ready=true;
@@ -533,6 +548,8 @@ function searchActions():SearchAction[]{return [
  {label:'World',keywords:'world lattice names labels visibility',run:worldControls},
  {label:'Camera & rotation',keywords:'camera navigation 3d orbit look pan walk rotation sensitivity',run:openNavigation},
  {label:'History',keywords:'history undo redo scope steps',run:openHistory},
+ {label:'Comparison · Capture A',keywords:'freeze checkpoint baseline before after',run:comparisonControls.capture},
+ {label:'Comparison · Toggle A/B',keywords:'freeze change compare before after baseline',run:comparisonControls.toggle},
  {label:'Undo',keywords:'undo history mb4 ctrl z control z',run:()=>travelHistory('undo')},
  {label:'Redo',keywords:'redo history mb5 ctrl y control y',run:()=>travelHistory('redo')},
  {label:'Create structure',key:'W',keywords:'add new node structure',run:()=>view?.toggleCreation(),available:!!view},
@@ -636,7 +653,7 @@ let sceneView: ReturnType<typeof scenePanel> | undefined;
 function openScene(tab:SceneTab='image',restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openScene(tab,restore));return;}
   renderClose(); if (!view) return; sceneView?.close();
-  sceneView = scenePanel({motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => view.session.update(candidate, selectedOrigins()[0]), previewAppearance: candidate=>showAppearancePreview(view.previewAppearance(candidate)), session: view.session, feedback },tab);
+  sceneView = scenePanel({motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => {if(store.presentationWorld===store.world)view.session.update(candidate, selectedOrigins()[0]);}, previewAppearance: candidate=>{if(store.presentationWorld===store.world)showAppearancePreview(view.previewAppearance(candidate));}, session: view.session, feedback },tab);
   viewHistory.adopt('scene',{kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
 }
 const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string}>();
@@ -650,7 +667,7 @@ function openDocument(requested?:Origin,restore?:ViewSpec,query?:string) {
   const opening={query};openingDocuments.set(id,opening);const epoch = documentEpoch,actionId=universalHistory.currentActionId;
   void loadEditor(()=>import('./text/editor.ts')).then(({ editDocument }) => {
     if (epoch !== documentEpoch || !locate(store.world, origin)||restore&&!viewHistory.wants(restore)) return;
-    viewHistory.perform(()=>{const document=editDocument(origin, () => store.world, text => store.changeDocument(origin,text,`document:${id}`), feedback, () => documents.delete(id));documents.set(id,document);if(document){viewHistory.adopt(`document:${id}`,{kind:'document',args:[origin]},document,restore);if(opening.query)document.revealSearchMatch(opening.query);}},actionId);
+    viewHistory.perform(()=>{const document=editDocument(origin, () => store.presentationWorld, text => {if(store.presentationWorld!==store.world)throw Error('Return to B to edit the document.');store.changeDocument(origin,text,`document:${id}`);}, feedback, () => documents.delete(id));documents.set(id,document);if(document){viewHistory.adopt(`document:${id}`,{kind:'document',args:[origin]},document,restore);if(opening.query)document.revealSearchMatch(opening.query);}},actionId);
   }).catch(error => {viewHistory.failed(restore,error);feedback(error instanceof Error ? error.message : String(error));}).finally(() => openingDocuments.delete(id));
 }
 
@@ -800,7 +817,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {label:'Mount hovered / dismount',key:'M',run:()=>view?.mountTarget()},
  {label:'Save workspace state',key:'5',run:()=>{
   flushLiveForms();view?.saveCamera();
-  const session={version:1 as const,views:viewHistory.snapshot(),layout:nativeLayout.getSnapshot(),appearance:nativeAppearance.getSnapshot(),details:navigationState.snapshot(),shortcuts:shortcuts.getSnapshot(),selection:[...selection.targets]};
+  const session={version:1 as const,views:viewHistory.snapshot(),layout:nativeLayout.getSnapshot(),appearance:nativeAppearance.getCommittedSnapshot(),details:navigationState.snapshot(),shortcuts:shortcuts.getSnapshot(),selection:[...selection.targets]};
   store.change(world=>{world.session=structuredClone(session);});void saveSharedDraft?.();feedback('Workspace state saved locally.');
  }},
  {label:'Create nodes',key:'W',run:()=>view?.toggleCreation()},
@@ -813,7 +830,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {label:'Label',key:'L',run:editLabel},
  ].map(action=>{const defaultKey=action.key&&normalizeShortcut(action.key),id=('id' in action?action.id:undefined)??worldShortcutId(defaultKey??action.key??action.label);return {...action,id,scope:'scope' in action?String(action.scope):undefined,defaultKey:defaultKey??'',execute:action.run,run:()=>runWorldAction(id),key:shortcuts.get({category:'Omnium',id,label:action.label,defaultKey:defaultKey??''})};});}
 installContextActions();
-registerControlShortcutCatalog(()=>worldShortcutActions(true).map(action=>({category:'Omnium',id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})));
+registerControlShortcutCatalog(()=>[...COMPARISON_SHORTCUTS,...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope}))]);
 registerContextActions({label:'Omnium',owns:element=>!!element.closest('#world,header'),read:()=>{
  const mode=view?.inputContext;
  if(mode==='rotate')return [{label:'Confirm rotation',key:'MB3',run:()=>view?.confirmRotation()},{label:'Aim at node',key:'MB3 on node'},{label:'Rotate preview',key:'Move mouse'},{label:'Step settings · math dial',key:'Shift'},{label:'Cancel',key:'Esc',run:()=>view?.cancel()}];
@@ -856,7 +873,8 @@ element('empty').querySelector('span')!.textContent=worldBinding('W')||'Create n
 refresh();
 
 // The catalog reads the renderer reference; reserve new defaults only after refresh.
-{const actions=worldShortcutActions(true),catalog=[...actions.map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...controlShortcutDefinitions()];
+{const actions=worldShortcutActions(true),catalog=[...actions.map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...COMPARISON_SHORTCUTS,...controlShortcutDefinitions()];
+ reserveComparisonShortcuts(catalog);
  for(const [key,candidates,message] of [
  ['U',['U'],'U is already assigned; bind Scene · UI in Shortcuts.'],
  ['Ctrl+X',['Ctrl+X'],'Ctrl+X is already assigned; bind Aim origin in Shortcuts.'],
@@ -899,7 +917,8 @@ function restoreWorkspaceSession(){
  restoredWorkspaceSession=session;
  nativeLayout.set(session.layout);nativeAppearance.set(session.appearance);
  navigationState.restore(session.details);shortcuts.restore(session.shortcuts);
- const catalog=[...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...controlShortcutDefinitions()];
+ const catalog=[...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...COMPARISON_SHORTCUTS,...controlShortcutDefinitions()];
+ reserveComparisonShortcuts(catalog);
  const sceneUi=catalog.find(item=>item.id===worldShortcutId('U'));
  if(sceneUi)assignAvailableDefault(shortcuts,sceneUi,['U'],catalog);
  selection.set(session.selection as Target[]);viewHistory.restore(session.views);refresh();

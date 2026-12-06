@@ -42,6 +42,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
   function replace(value: unknown) {
     const previous=history.present;
     const candidate = structuredClone(checkedWorld(value));
+    journal?.comparison.clear();
     if(promoted)candidate.version=3;
     // Save recovery first. A quota/storage failure must leave the active world untouched.
     const before = recovery ? storage.getItem(slot3) ?? storage.getItem(slot2) ?? storage.getItem('omnium.v2.world.1') ?? JSON.stringify(history.present) : JSON.stringify(history.present);
