@@ -90,20 +90,37 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const intensityRead=()=>uniformMode?Math.min(glow().uniform,intensityMax()):v3GainPercent(v3Gain(glow()),rangeMaximum);
  const intensityDelta=(n:number):Partial<V3GlowSettings>=>uniformMode?{uniform:n}:{gain:v3GainAtPercent(n,rangeMaximum)};
  const intensityIndex=syncs.length;
- const intensityRow=slider('Intensity %/-',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
+ const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
   step:.01,previewInterval:16,format:n=>uniformMode?String(Number(n.toFixed(2))):n.toFixed(1)+'%',
   beforeSync:()=>{rangeMaximum=v3IntensityMaximum(glow(),readV3IntensityStats());},
   preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
  });
  const intensityInput=intensityRow.querySelector('input')!;
- const toggle=document.createElement('label'),modeToggle=document.createElement('input');
- modeToggle.type='checkbox';toggle.append(modeToggle,' Uniform (-)');
- const intensityGroup=document.createElement('div');intensityGroup.style.cssText='display:flex;align-items:center;gap:6px;min-width:0';
- intensityRow.before(intensityGroup);intensityGroup.append(intensityRow,toggle);intensityRow.style.flex='1';toggle.style.whiteSpace='nowrap';
- modeToggle.onchange=()=>{uniformMode=modeToggle.checked;syncIntensity();};
+ // The mode switch is part of the intensity label. It changes which
+ // saved value the single range input displays and edits.
+ const modeLabel=document.createElement('span');
+ modeLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
+ modeLabel.append('Intensity ');
+ const modes=([['%',false,'Proportional intensity'],['-',true,'Uniform intensity']] as const).map(([symbol,uniform,title])=>{
+  const button=document.createElement('button');
+  button.type='button';button.textContent=symbol;button.title=title;button.setAttribute('aria-label',title);
+  button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
+  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityInput.blur();uniformMode=uniform;syncIntensity();};
+  modeLabel.append(button);
+  return {button,uniform};
+ });
+ intensityRow.firstChild!.replaceWith(modeLabel);
  function syncIntensityMode(){
   intensityInput.disabled=!active()||!uniformMode&&rangeMaximum<=0;
-  modeToggle.disabled=!active();
+  for(const {button,uniform} of modes){
+   const selected=uniformMode===uniform;
+   button.disabled=!active();button.setAttribute('aria-pressed',String(selected));
+   button.style.opacity=selected?'1':'.5';
+   button.style.borderColor=selected?'currentColor':'transparent';
+   button.style.fontWeight=selected?'bold':'normal';
+   button.style.background=selected?'color-mix(in srgb, currentColor 15%, transparent)':'transparent';
+  }
+  intensityInput.setAttribute('aria-label',uniformMode?'Uniform intensity':'Proportional intensity');
   intensityInput.title=uniformMode?'Uniform intensity added to each source':glow().cap?'100% = every nonblack sampled source has reached RGB 255':'100% = estimated 8-bit HDR response limit; logarithmic gain range';
  }
  function syncIntensity(){syncs[intensityIndex]();syncIntensityMode();}
