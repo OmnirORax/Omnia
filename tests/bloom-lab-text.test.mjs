@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dotProfile,paintDots,linear,srgb,response} from '../src/scene/bloomLabDot.mjs';
-import {makeTextKernel,packTextSource,scatterText,createTextConvolver,composeText,paintTextReference,previewSource,previewKernel,expandPreview,cappedRadiance,sourcePeaks,cappedSourceSignature,packCappedTextSource} from '../src/scene/bloomLabTextMath.mjs';
+import {makeTextKernel,makeDiskKernel,diskCoverage,packTextSource,scatterText,createTextConvolver,composeText,paintTextReference,previewSource,previewKernel,expandPreview,cappedRadiance,sourcePeaks,cappedSourceSignature,packCappedTextSource} from '../src/scene/bloomLabTextMath.mjs';
 const near=(a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
 const fixture=(w,h,sites)=>{
  const raw=new Uint8ClampedArray(w*h*4),mask=new Float32Array(w*h);
@@ -125,4 +125,23 @@ test('cap is applied before coverage and overlapping emission; capped text and d
  const s={stops:18,uniform:0,cap:true,spread,highlight:0,sharp:false};
  const source=packCappedTextSource(raw,mask,s);
  assert.equal(source[3*(30*size+21)+2],.5);
+});
+
+test('20px disk geometry uses real coverage, not increased spread or gain',()=>{
+ const disk=diskCoverage(20),n=2*disk.radius+1;
+ near(disk.values.reduce((a,b)=>a+b,0),Math.PI*100,1);
+ assert.equal(disk.values[disk.radius*n+disk.radius],1);
+ assert.equal(disk.values[0],0);
+ const point=makeTextKernel(0,-1),bare=makeDiskKernel(point,20);
+ for(let i=0;i<disk.values.length;i++)near(bare.values[i],disk.values[i],1e-12);
+ assert.equal(makeDiskKernel(point,1),point);
+});
+test('cached disk emission equals literal sum of its covered source pixels',()=>{
+ const size=65,half=32,disk=diskCoverage(20),s=disk.radius,n=2*s+1,source=new Float64Array(size*size*3);
+ for(let y=-s;y<=s;y++)for(let x=-s;x<=s;x++)source[3*((half+y)*size+half+x)]=disk.values[(y+s)*n+x+s];
+ for(const bias of [-1,0,1]){
+  const kernel=makeTextKernel(15,bias),expanded=makeDiskKernel(kernel,20),r=expanded.radius,N=2*r+1,field=scatterText(source,size,size,kernel);
+  for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++)near(expanded.values[(y+r)*N+x+r],field[3*((half+y)*size+half+x)],1e-9);
+  near(expanded.values.reduce((a,b)=>a+b,0),kernel.values.reduce((a,b)=>a+b,0)*disk.values.reduce((a,b)=>a+b,0),1e-6);
+ }
 });

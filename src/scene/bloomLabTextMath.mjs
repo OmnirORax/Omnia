@@ -5,6 +5,52 @@ export function makeTextKernel(spread,bias){
  const radius=spread>0?Math.ceil(spread+Math.SQRT1_2):0;
  return {radius,values:dotProfile(2*radius+1,spread,bias)};
 }
+// Disk geometry is an area of emitters, not a wider halo. Integrate
+// the circular source's pixel coverage with the dot lab's 4x4 quadrature.
+// Preconvolve the source mask once; all moving disks reuse this field.
+export function diskCoverage(diameter){
+ if(diameter<=1)return {radius:0,values:new Float64Array([1])};
+ const radius=diameter/2,r=Math.ceil(radius),n=2*r+1,values=new Float64Array(n*n);
+ const q=[-.4305681557970263,-.1699905217924281,.1699905217924281,.4305681557970263],weights=[.1739274225687269,.3260725774312731,.3260725774312731,.1739274225687269];
+ for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++){
+  const d=Math.hypot(x,y),i=(y+r)*n+x+r;
+  if(d<=radius-Math.SQRT1_2){values[i]=1;continue;}
+  if(d>=radius+Math.SQRT1_2)continue;
+  let v=0;
+  for(let j=0;j<4;j++)for(let k=0;k<4;k++)if((x+q[k])**2+(y+q[j])**2<=radius**2)v+=weights[k]*weights[j];
+  values[i]=Math.min(1,v);
+ }
+ return {radius:r,values};
+}
+export function makeDiskKernel(kernel,diameter){
+ if(diameter<=1)return kernel;
+ const disk=diskCoverage(diameter),r=kernel.radius,s=disk.radius,R=r+s,n=2*r+1,m=2*s+1,N=2*R+1;
+ const out=new Float64Array(N*N);
+ // Exact discrete convolution: each full horizontal disk span uses
+ // a prefix sum, while fractional edge pixels retain their weights.
+ const prefix=new Float64Array(n*(n+1));
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)prefix[y*(n+1)+x+1]=prefix[y*(n+1)+x]+kernel.values[y*n+x];
+ const rows=[];
+ for(let y=-s;y<=s;y++){
+  let left=Infinity,right=-Infinity;const edges=[];
+  for(let x=-s;x<=s;x++){const a=disk.values[(y+s)*m+x+s];if(a===1){left=Math.min(left,x);right=Math.max(right,x);}else if(a>0)edges.push([x,a]);}
+  if(left<=right||edges.length)rows.push({y,left,right,edges});
+ }
+ for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++){
+  let v=0;
+  for(const row of rows){
+   const yy=y-row.y;if(Math.abs(yy)>r)continue;
+   const offset=(yy+r)*(n+1),base=(yy+r)*n;
+   if(row.left<=row.right){
+    const l=Math.max(-r,x-row.right),h=Math.min(r,x-row.left);
+    if(l<=h)v+=prefix[offset+h+r+1]-prefix[offset+l+r];
+   }
+   for(const [dx,a] of row.edges){const xx=x-dx;if(Math.abs(xx)<=r)v+=a*kernel.values[base+xx+r];}
+  }
+  out[(y+R)*N+x+R]=Math.max(0,v);
+ }
+ return {radius:R,values:out};
+}
 export function packTextSource(raw,mask,uniform=false){
  const out=new Float64Array(mask.length*3);
  for(let i=0;i<mask.length;i++){

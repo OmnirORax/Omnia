@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLightTargets} from '../src/scene/bloomLabText.mjs';
 const initial={stops:0,uniform:0,spread:20,bias:-1,highlight:0};
-test('larger frozen reference at startup; only enabled targets respond',()=>{
+test('matching frozen reference at startup; only enabled targets respond',()=>{
  const c=createLightTargets(initial);
- assert.equal(c.get('dot').spread,80);assert.equal(c.get('dot').stops,3);
+ assert.equal(c.get('dot').spread,20);assert.equal(c.get('dot').stops,0);
  assert.equal(c.enabled('text'),true);assert.equal(c.enabled('dot'),false);
  const a={...initial,spread:40,stops:5};c.update(a);
- assert.deepEqual(c.get('text'),a);assert.equal(c.get('dot').spread,80);
+ assert.deepEqual(c.get('text'),a);assert.equal(c.get('dot').spread,20);
  c.enable('text',false,a);c.enable('dot',true,a);
  const b={...a,spread:60,highlight:1};c.update(b);
  assert.deepEqual(c.get('text'),a);assert.deepEqual(c.get('dot'),b);

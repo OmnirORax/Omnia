@@ -1,10 +1,9 @@
-import {makeTextKernel,packTextSource,composeText,paintTextReference,sourcePeaks,cappedSourceSignature,packCappedTextSource} from './bloomLabTextMath.mjs';
+import {makeTextKernel,makeDiskKernel,packTextSource,composeText,paintTextReference,sourcePeaks,cappedSourceSignature,packCappedTextSource} from './bloomLabTextMath.mjs';
 import {randomDots,moveDots} from './bloomLabDot.mjs';
 // One shared control bank, two independently frozen parameter snapshots.
-// Start the dot reference with its original larger, 80px spread and
-// 3-stop gain; text keeps its existing 20px/0-stop default.
+// Start both panels with the same light settings; their geometry differs.
 export function createLightTargets(shared){
- const state={text:{enabled:true,light:{...shared}},dot:{enabled:false,light:{...shared,spread:80,stops:3}}};
+ const state={text:{enabled:true,light:{...shared}},dot:{enabled:false,light:{...shared}}};
  return {
   get:target=>({...state[target].light}),
   enabled:target=>state[target].enabled,
@@ -24,11 +23,11 @@ function start(){
  const canvas=()=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
  const lightIds=['intensity','uniform','spread','bias','highlight'];
- const rangeIds=[...lightIds,'fontSize','background','count','speed'];
- let mask,raw,source,uniformSource,kernel,dotKernel,dotKernelKey='',image,revision=0,maskKey='',colorKey='',geometryKey='',peaks=[],sourceKey='',kernelKey='',geometryBuilds=0,sourceBuilds=0,kernelBuilds=0,renderCount=0;
+ const rangeIds=[...lightIds,'fontSize','background','count','speed','dotDiameter'];
+ let mask,raw,source,uniformSource,kernel,dotKernel,dotKernelKey='',diskKernel,diskKey='',image,revision=0,maskKey='',colorKey='',geometryKey='',peaks=[],sourceKey='',kernelKey='',geometryBuilds=0,sourceBuilds=0,kernelBuilds=0,renderCount=0;
  let wanted=null,result=null,previewResult=null,sequence=0,exactTimer;
  let scheduled=false,swarm=[],lastMotion=null,drag=null,lastTextKey='';
- const pair=[{x:176,y:256,color:[0,102,255],coverage:1},{x:336,y:256,color:[255,176,0],coverage:1}];
+ const pair=[{x:244,y:256,color:[0,102,255],coverage:1},{x:268,y:256,color:[255,176,0],coverage:1}];
  const sharedLight=()=>({stops:num('intensity'),uniform:num('uniform'),spread:num('spread'),bias:num('bias'),highlight:num('highlight'),cap:el('sourceCap').checked});
  const controls=createLightTargets(sharedLight());
  const light=prefix=>controls.get(prefix);
@@ -146,7 +145,9 @@ function start(){
   for(const [prefix,v] of [['text',s],['dot',d]])el(prefix+'LightStatus').textContent=`${controls.enabled(prefix)?'Live':'Frozen'} · ${v.spread}px · ${v.stops} stops · uniform ${v.uniform} · distribution ${v.bias} · highlight ${v.highlight} · cap ${v.cap?'on':'off'}`;
   if(k!==kernelKey){kernel=makeTextKernel(s.spread,s.bias);kernelKey=k;kernelBuilds++;}
   if(dk!==dotKernelKey){dotKernel=dk===k?kernel:makeTextKernel(d.spread,d.bias);dotKernelKey=dk;}
-  el('coreLock').disabled=!s.sharp;
+  const diameter=num('dotDiameter'),nextDiskKey=JSON.stringify([dk,diameter]);
+  if(nextDiskKey!==diskKey){diskKernel=makeDiskKernel(dotKernel,diameter);diskKey=nextDiskKey;}
+  el('coreLock').disabled=!s.sharp;el('showB').disabled=many();el('motion').disabled=!many();
   const signature=()=>JSON.stringify([maskKey,colorKey,el('density').value,el('density').value==='custom'?el('customText').value:'',num('fontSize'),el('source').value,revision,k,s.stops,s.uniform,s.highlight,s.cap,s.background,s.sharp,s.coreLock,result?.id,previewResult?.id]);
   if(signature()!==lastTextKey){text(s);lastTextKey=signature();}
   el('swarmControls').hidden=!many();el('pairControls').style.display=many()?'none':'contents';
@@ -159,8 +160,8 @@ function start(){
    }else lastMotion=null;
    dots=swarm.map(d=>({...d,x:Math.round(d.x),y:Math.round(d.y)}));
   }else{lastMotion=null;dots=el('showB').checked?pair:[pair[0]];}
-  const begin=performance.now();paintTextReference(dotKernel,dots,ref.width,d,refOut.data,scratch);rc.putImageData(refOut,0,0);
-  el('refStatus').textContent=`${dots.length} dots · ${(performance.now()-begin).toFixed(1)} ms · Kernel builds ${kernelBuilds} · ${controls.enabled('dot')?'Live':'Frozen'} emission settings`;
+  const begin=performance.now();paintTextReference(diskKernel,dots,ref.width,d,refOut.data,scratch);rc.putImageData(refOut,0,0);
+  el('refStatus').textContent=`${dots.length} dots · ${(performance.now()-begin).toFixed(1)} ms · ${diameter}px source diameter · Kernel builds ${kernelBuilds} · ${controls.enabled('dot')?'Live':'Frozen'} emission settings`;
   el('picked').textContent=pair.map((p,i)=>`${i?'B':'A'}: RGB ${p.color.join(', ')} · coverage ${Math.round(p.coverage*100)}%`).join(' | ');
   if(animated())schedule();
  }
@@ -197,7 +198,7 @@ function start(){
  ref.addEventListener('pointermove',e=>{if(drag&&ref.hasPointerCapture(e.pointerId))move(e);});
  ref.addEventListener('lostpointercapture',()=>{drag=null;ref.style.cursor='grab';});
  el('image').addEventListener('change',()=>{const file=el('image').files?.[0];if(!file)return;const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);image=img;revision++;el('source').value='image';schedule();};img.onerror=()=>{URL.revokeObjectURL(url);el('textStatus').textContent='Could not decode image.';};img.src=url;});
- window.textEmissionLab={stats:()=>({geometryBuilds,sourceBuilds,kernelBuilds,renderCount,propagation:result?.builds??0}),snapshot:()=>({mask,raw,kernel,field:result?.field,pixels:out.data.slice(),reference:refOut.data.slice(),w,h,pair:pair.map(p=>({...p}))})};
+ window.textEmissionLab={stats:()=>({geometryBuilds,sourceBuilds,kernelBuilds,renderCount,propagation:result?.builds??0}),snapshot:()=>({mask,raw,kernel,diskKernel,field:result?.field,pixels:out.data.slice(),reference:refOut.data.slice(),w,h,pair:pair.map(p=>({...p}))})};
  schedule();
 }
 if(typeof document!=='undefined')start();
