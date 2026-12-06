@@ -1,4 +1,4 @@
-import {DEFAULT_UI_EMISSION,V3_GLOW_MAX_SPREAD,V3_MIN_STOPS,V3_MAX_STOPS,activeUiEmission,normalizedV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,activeUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -56,7 +56,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
  }
- const glow=()=>normalizedV3Glow(current().glow);
+ const glow=()=>({...DEFAULT_V3_GLOW,...current().glow});
  // Glow parameters do not change the inherited palette or image pixels.
  // Preview the actual resolved appearance directly, without awaiting the
  // sampled-palette analysis queue or re-deriving any motif colors.
@@ -82,50 +82,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  backendRow.append('Propagation',backend);body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
  syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!active();});
- // The mode selects which stored value to edit. Percent is only a
- // relabeling of the original -4..18 stops, not a new emission curve.
- let uniformMode=false;
- const intensityMax=()=>uniformMode?8:100;
- const intensityRead=()=>uniformMode?glow().uniform:100*(glow().stops-V3_MIN_STOPS)/(V3_MAX_STOPS-V3_MIN_STOPS);
- const intensityDelta=(n:number):Partial<V3GlowSettings>=>uniformMode?{uniform:n}:{stops:V3_MIN_STOPS+(V3_MAX_STOPS-V3_MIN_STOPS)*n/100};
- const intensityIndex=syncs.length;
- const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
-  step:.01,previewInterval:16,format:n=>uniformMode?String(Number(n.toFixed(2))):n.toFixed(1)+'%',
-  preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
- });
- const intensityInput=intensityRow.querySelector('input')!;
- // The mode switch is part of the intensity label. It changes which
- // saved value the single range input displays and edits.
- const modeLabel=document.createElement('span');
- modeLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
- modeLabel.append('Intensity ');
- const modes=([['%',false,'Proportional intensity'],['-',true,'Uniform intensity']] as const).map(([symbol,uniform,title])=>{
-  const button=document.createElement('button');
-  button.type='button';button.textContent=symbol;button.title=title;button.setAttribute('aria-label',title);
-  button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityInput.blur();uniformMode=uniform;syncIntensity();};
-  modeLabel.append(button);
-  return {button,uniform};
- });
- intensityRow.firstChild!.replaceWith(modeLabel);
- function syncIntensityMode(){
-  intensityInput.disabled=!active();
-  for(const {button,uniform} of modes){
-   const selected=uniformMode===uniform;
-   button.disabled=!active();button.setAttribute('aria-pressed',String(selected));
-   button.style.opacity=selected?'1':'.5';
-   button.style.borderColor=selected?'currentColor':'transparent';
-   button.style.fontWeight=selected?'bold':'normal';
-   button.style.background=selected?'color-mix(in srgb, currentColor 15%, transparent)':'transparent';
-  }
-  intensityInput.setAttribute('aria-label',uniformMode?'Uniform intensity':'Proportional intensity');
-  intensityInput.title=uniformMode?'Uniform intensity added to each source':'Original proportional intensity range (-4 to +18 stops)';
- }
- function syncIntensity(){syncs[intensityIndex]();syncIntensityMode();}
- syncs.push(syncIntensityMode);
  for(const [key,label,min,max,step] of [
+  ['stops','Proportional intensity (stops)',-4,18,.1],['uniform','Uniform intensity',0,8,.05],
   ['spread','Glow spread (px)',0,V3_GLOW_MAX_SPREAD,1],['distribution','Intensity distribution',-1,1,.05],
-  ['highlight','Khronos',0,1,.01],
+  ['highlight','Highlight desaturation',0,1,.01],
  ] as const){
   const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
