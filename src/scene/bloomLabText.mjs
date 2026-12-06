@@ -1,5 +1,22 @@
 import {makeTextKernel,packTextSource,composeText,paintTextReference} from './bloomLabTextMath.mjs';
 import {randomDots,moveDots} from './bloomLabDot.mjs';
+// One shared control bank, two independently frozen parameter snapshots.
+// Start the dot reference with its original larger, 80px spread and
+// 3-stop gain; text keeps its existing 20px/0-stop default.
+export function createLightTargets(shared){
+ const state={text:{enabled:true,light:{...shared}},dot:{enabled:false,light:{...shared,spread:80,stops:3}}};
+ return {
+  get:target=>({...state[target].light}),
+  enabled:target=>state[target].enabled,
+  update(values){for(const p of Object.values(state))if(p.enabled)p.light={...values};},
+  enable(target,on,values){const p=state[target];p.enabled=on;if(on)p.light={...values};},
+  sampleText(values){
+   const text=state.text.light,dot=state.dot;
+   dot.light={...text};
+   if(Object.keys(text).some(k=>text[k]!==values[k]))dot.enabled=false;
+  }
+ };
+}
 function start(){
  const el=id=>document.getElementById(id),num=id=>Number(el(id).value);
  const view=el('textView'),w=view.width,h=view.height,ctx=view.getContext('2d',{alpha:false}),out=ctx.createImageData(w,h);
@@ -7,23 +24,19 @@ function start(){
  const canvas=()=>Object.assign(document.createElement('canvas'),{width:w,height:h});
  const mc=canvas().getContext('2d',{willReadFrequently:true}),cc=canvas().getContext('2d',{willReadFrequently:true});
  const lightIds=['intensity','uniform','spread','bias','highlight'];
- const rangeIds=[...lightIds,...['text','dot'].flatMap(p=>lightIds.map(id=>p+id)),'fontSize','background','count','speed'];
+ const rangeIds=[...lightIds,'fontSize','background','count','speed'];
  let mask,raw,source,uniformSource,kernel,dotKernel,dotKernelKey='',image,revision=0,maskKey='',colorKey='',sourceKey='',kernelKey='',geometryBuilds=0,sourceBuilds=0,kernelBuilds=0,renderCount=0;
  let wanted=null,result=null,previewResult=null,sequence=0,exactTimer;
  let scheduled=false,swarm=[],lastMotion=null,drag=null,lastTextKey='';
  const pair=[{x:176,y:256,color:[0,102,255],coverage:1},{x:336,y:256,color:[255,176,0],coverage:1}];
- function light(prefix=''){
-  const p=prefix&&el(prefix+'Unlock').checked?prefix:'';
-  return {stops:num(p+'intensity'),uniform:num(p+'uniform'),spread:num(p+'spread'),bias:num(p+'bias'),highlight:num(p+'highlight')};
- }
+ const sharedLight=()=>({stops:num('intensity'),uniform:num('uniform'),spread:num('spread'),bias:num('bias'),highlight:num('highlight')});
+ const controls=createLightTargets(sharedLight());
+ const light=prefix=>controls.get(prefix);
  const settings=()=>({...light('text'),background:num('background'),sharp:el('sharp').checked,coreLock:el('coreLock').checked});
- function copyLight(prefix,s){
-  for(const [id,value] of Object.entries({intensity:s.stops,uniform:s.uniform,spread:s.spread,bias:s.bias,highlight:s.highlight}))el(prefix+id).value=value;
- }
- for(const prefix of ['text','dot'])el(prefix+'Unlock').addEventListener('change',()=>{
-  if(el(prefix+'Unlock').checked)copyLight(prefix,light());
-  el(prefix+'Sliders').hidden=!el(prefix+'Unlock').checked;schedule();
+ for(const prefix of ['text','dot'])el(prefix+'Affect').addEventListener('change',()=>{
+  controls.enable(prefix,el(prefix+'Affect').checked,sharedLight());schedule();
  });
+ for(const id of lightIds)el(id).addEventListener('input',()=>{controls.update(sharedLight());schedule();});
  const many=()=>el('refMode').value==='swarm',animated=()=>many()&&el('motion').checked&&num('speed')>0;
  function paintMask(){
   const key=JSON.stringify([el('density').value,num('fontSize'),el('density').value==='custom'?el('customText').value:'']);if(key===maskKey)return;
@@ -127,6 +140,7 @@ function start(){
  function render(timestamp){
   scheduled=false;const s=settings(),d=light('dot'),k=JSON.stringify([s.spread,s.bias]),dk=JSON.stringify([d.spread,d.bias]);
   for(const id of rangeIds)el(id).nextElementSibling.value=el(id).value;
+  for(const [prefix,v] of [['text',s],['dot',d]])el(prefix+'LightStatus').textContent=`${controls.enabled(prefix)?'Live':'Frozen'} · ${v.spread}px · ${v.stops} stops · uniform ${v.uniform} · distribution ${v.bias} · highlight ${v.highlight}`;
   if(k!==kernelKey){kernel=makeTextKernel(s.spread,s.bias);kernelKey=k;kernelBuilds++;}
   if(dk!==dotKernelKey){dotKernel=dk===k?kernel:makeTextKernel(d.spread,d.bias);dotKernelKey=dk;}
   el('coreLock').disabled=!s.sharp;
@@ -143,7 +157,7 @@ function start(){
    dots=swarm.map(d=>({...d,x:Math.round(d.x),y:Math.round(d.y)}));
   }else{lastMotion=null;dots=el('showB').checked?pair:[pair[0]];}
   const begin=performance.now();paintTextReference(dotKernel,dots,ref.width,d,refOut.data,scratch);rc.putImageData(refOut,0,0);
-  el('refStatus').textContent=`${dots.length} dots · ${(performance.now()-begin).toFixed(1)} ms · Kernel builds ${kernelBuilds} · ${el('dotUnlock').checked?'Independent':'Shared'} emission settings`;
+  el('refStatus').textContent=`${dots.length} dots · ${(performance.now()-begin).toFixed(1)} ms · Kernel builds ${kernelBuilds} · ${controls.enabled('dot')?'Live':'Frozen'} emission settings`;
   el('picked').textContent=pair.map((p,i)=>`${i?'B':'A'}: RGB ${p.color.join(', ')} · coverage ${Math.round(p.coverage*100)}%`).join(' | ');
   if(animated())schedule();
  }
@@ -155,10 +169,10 @@ function start(){
   if(!mask[i]){el('sampleStatus').textContent='No ink at this pixel. Click a covered glyph pixel.';return;}
   const target=el('sampleTarget').value,index=target==='A'?0:1,p=pair[index];
   p.color=Array.from(raw.slice(4*i,4*i+3));p.coverage=mask[i];
-  // Sampling transfers effective text settings when panels are independent.
-  if(el('textUnlock').checked||el('dotUnlock').checked){
-   el('dotUnlock').checked=true;el('dotSliders').hidden=false;copyLight('dot',light('text'));
-  }
+  // Explicit sampling copies the text's actual light settings. If they
+  // differ from the shared controls, freeze dots at the sampled settings.
+  controls.sampleText(sharedLight());
+  el('dotAffect').checked=controls.enabled('dot');
   el('color'+target).value=hex(p.color);el('refMode').value='pair';if(index===1)el('showB').checked=true;
   el('sampleStatus').textContent=`Sampled ${target} from (${x}, ${y}) · RGB ${p.color.join(', ')} · coverage ${Math.round(p.coverage*100)}%. Next click samples ${target==='A'?'B':'A'}.`;
   el('sampleTarget').value=target==='A'?'B':'A';schedule();
