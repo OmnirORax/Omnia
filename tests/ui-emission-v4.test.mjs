@@ -46,7 +46,7 @@ test('propagation is normalized and zero at zero intensity or spread',()=>{
  assert.deepEqual(v4GlowWeights(1,0),[0,0,0]);
 });
 test('V4 has independent saved values and V3 is restored after switching',()=>{
- const v3={...DEFAULT_UI_EMISSION,enabled:true,paleAmount:.2,fillGain:1.75};
+ const v3={...DEFAULT_UI_EMISSION,enabled:true,paleAmount:.2,fillGain:1.75,fillOffset:.4,backgroundOffset:.25};
  const v4={...DEFAULT_UI_EMISSION_V4,enabled:true,intensity:1.25,spread:3};
  assert.ok(validUiEmissionV4(v4));
  assert.equal(validUiEmissionV4({...v4,intensity:3}),false);
@@ -57,7 +57,8 @@ test('V4 has independent saved values and V3 is restored after switching',()=>{
  assert.deepEqual(p.uiEmissionV4,v4);assert.equal(p.uiEmission,undefined);assert.equal(p.selectiveContrast,undefined);
  assert.deepEqual(activeUiEmission(p).v4,v4);
  const restored=imageV2Palette({...settings,uiEmissionV4:{...v4,enabled:false}});
- assert.deepEqual(restored.uiEmission,v3);assert.equal(restored.uiEmissionV4,undefined);
+ // Switching restores surviving V3 controls; retired adjustments remain inert.
+ assert.deepEqual(restored.uiEmission,{...v3,fillGain:1,fillOffset:0,backgroundOffset:0});assert.equal(restored.uiEmissionV4,undefined);
  const store=createStore({getItem:()=>null,setItem(){}});
  store.change(world=>configureImageColorRule(world,undefined,settings,true));
  store.change(world=>configureImageColorRule(world,undefined,{uiEmissionV4:{...v4,enabled:false}}));
