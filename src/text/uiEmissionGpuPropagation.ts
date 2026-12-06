@@ -9,7 +9,7 @@ export type V3FieldKind='joint'|'coverage'|'color';
 export type V3GpuField={target:THREE.WebGLRenderTarget;field:THREE.Texture;uniform:THREE.Texture|null;dispose:()=>void};
 export function supportsV3Gpu(renderer:THREE.WebGLRenderer){
  const gl=renderer.getContext();
- return renderer.extensions.has('EXT_color_buffer_float')&&gl.getParameter(gl.MAX_DRAW_BUFFERS)>=2;
+ return 'MAX_DRAW_BUFFERS' in gl&&renderer.extensions.has('EXT_color_buffer_float')&&gl.getParameter(gl.MAX_DRAW_BUFFERS)>=2;
 }
 export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
  const target=(count:number)=>new THREE.WebGLRenderTarget(1,1,{count,type:THREE.FloatType,depthBuffer:false,
