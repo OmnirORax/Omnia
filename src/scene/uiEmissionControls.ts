@@ -82,10 +82,47 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  backendRow.append('Propagation',backend);body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
  syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!active();});
+ // A single visible control with two independently stored values.
+ // Preserve the original slider positions and increments, not just endpoints.
+ let uniformMode=false;
+ const intensityIndex=syncs.length;
+ // 220 proportional intervals (0.1 stop) and 160 uniform intervals (0.05).
+ const intensityMax=()=>uniformMode?160:220;
+ const intensityRead=()=>uniformMode?glow().uniform/.05:(glow().stops+4)/.1;
+ const intensityDelta=(n:number):Partial<V3GlowSettings>=>uniformMode?{uniform:Number((n*.05).toFixed(2))}:{stops:Number((-4+n*.1).toFixed(1))};
+ const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
+  step:1,previewInterval:16,format:n=>uniformMode?String(Number((n*.05).toFixed(2))):(100*n/220).toFixed(1)+'%',
+  preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
+ });
+ const intensityInput=intensityRow.querySelector('input')!;
+ const modeLabel=document.createElement('span');
+ modeLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
+ modeLabel.append('Intensity ');
+ const modes=([['%',false,'Proportional intensity'],['-',true,'Uniform intensity']] as const).map(([symbol,uniform,title])=>{
+  const button=document.createElement('button');
+  button.type='button';button.textContent=symbol;button.title=title;button.setAttribute('aria-label',title);
+  button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
+  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityInput.blur();uniformMode=uniform;syncs[intensityIndex]();syncIntensityMode();};
+  modeLabel.append(button);
+  return {button,uniform};
+ });
+ intensityRow.firstChild!.replaceWith(modeLabel);
+ function syncIntensityMode(){
+  intensityInput.disabled=!active();
+  intensityInput.setAttribute('aria-label',uniformMode?'Uniform intensity':'Proportional intensity');
+  for(const {button,uniform} of modes){
+   const selected=uniformMode===uniform;
+   button.disabled=!active();button.setAttribute('aria-pressed',String(selected));
+   button.style.opacity=selected?'1':'.5';
+   button.style.borderColor=selected?'currentColor':'transparent';
+   button.style.fontWeight=selected?'bold':'normal';
+   button.style.background=selected?'color-mix(in srgb, currentColor 15%, transparent)':'transparent';
+  }
+ }
+ syncs.push(syncIntensityMode);
  for(const [key,label,min,max,step] of [
-  ['stops','Proportional intensity (stops)',-4,18,.1],['uniform','Uniform intensity',0,8,.05],
   ['spread','Glow spread (px)',0,V3_GLOW_MAX_SPREAD,1],['distribution','Intensity distribution',-1,1,.05],
-  ['highlight','Highlight desaturation',0,1,.01],
+  ['highlight','Khronos',0,1,.01],
  ] as const){
   const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
