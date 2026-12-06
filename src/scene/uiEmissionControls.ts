@@ -59,7 +59,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
   });
-  balls.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
+  if(key==='paleAmount')balls.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!active();});
  }
  const glow=()=>({...DEFAULT_V3_GLOW,...current().glow});

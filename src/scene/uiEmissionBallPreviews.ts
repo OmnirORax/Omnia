@@ -1,7 +1,7 @@
 import type {UiEmissionSettings,V3GlowSettings} from '../properties/uiEmission.ts';
 type Override=Partial<Omit<UiEmissionSettings,'glow'>>&{glow?:Partial<V3GlowSettings>};
 type Settings=UiEmissionSettings&{glow:V3GlowSettings};
-type Row={id:string;overrides:()=>[Override,Override];canvases:[HTMLCanvasElement,HTMLCanvasElement]};
+type Row={id:string;overrides:()=>[Override,Override];canvases:[HTMLCanvasElement,HTMLCanvasElement];buttons:HTMLButtonElement[];input:HTMLInputElement};
 const SIZE=49;
 export function createEmissionBallPreviews(){
  const rows:Row[]=[];
@@ -41,15 +41,34 @@ export function createEmissionBallPreviews(){
     c.title=label+' · '+side;c.setAttribute('aria-label',c.title);return c;
    };
    const canvases:[HTMLCanvasElement,HTMLCanvasElement]=[canvas('Minimum'),canvas('Maximum')];
+   const buttons=canvases.map((c,index)=>{
+    const button=document.createElement('button');
+    button.type='button';button.title=c.title;button.setAttribute('aria-label',label+' · Set '+(index===0?'minimum':'maximum'));
+    button.style.cssText='display:block;flex:none;padding:0;border:0;background:transparent;cursor:pointer';
+    button.append(c);
+    button.onclick=event=>{
+     event.preventDefault();event.stopPropagation();
+     if(input.disabled)return;
+     // Use the range's actual endpoints, including its current intensity
+     // mode, and the same commit/sync path as an ordinary slider change.
+     input.value=index===0?input.min:input.max;
+     input.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+    return button;
+   });
    const center=document.createElement('span');center.style.cssText='display:flex;flex:1;min-width:0;align-items:center;gap:4px';
    if(modeButtons)center.append(modeButtons);
    input.style.cssText='flex:1;min-width:0;width:0;margin:0';
    center.append(input,output);
-   row.replaceChildren(canvases[0],center,canvases[1]);
+   row.replaceChildren(buttons[0],center,buttons[1]);
    row.style.cssText='display:flex;align-items:center;gap:5px;min-width:0';
-   row.title=label;rows.push({id:String(rows.length),overrides,canvases});
+   row.title=label;rows.push({id:String(rows.length),overrides,canvases,buttons,input});
   },
-  update(settings:Settings){if(disposed)return;pending=settings;schedule();},
+  update(settings:Settings){
+   if(disposed)return;
+   for(const row of rows)for(const button of row.buttons)button.disabled=row.input.disabled;
+   pending=settings;schedule();
+  },
   dispose(){disposed=true;cancelAnimationFrame(frame);worker?.terminate();rows.length=0;pending=undefined;}
  };
 }
