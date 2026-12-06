@@ -5,6 +5,8 @@ type Row={id:string;overrides:()=>[Override,Override];canvases:[HTMLCanvasElemen
 const SIZE=49;
 export function createEmissionBallPreviews(){
  const rows:Row[]=[];
+ const bank=document.createElement('div');
+ bank.style.cssText='display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:4px;width:100%;min-width:0';
  let worker:Worker|undefined,disposed=false,frame=0,busy=false,sequence=0;
  let pending:Settings|undefined,lastSignature='';
  function schedule(){
@@ -61,12 +63,15 @@ export function createEmissionBallPreviews(){
     };
     return button;
    });
-   const center=document.createElement('span');center.style.cssText='display:flex;flex:1;min-width:0;align-items:center;gap:4px';
-   if(modeButtons)center.append(modeButtons);
-   input.style.cssText='flex:1;min-width:0;width:0;margin:0';
-   center.append(input,output);
-   row.replaceChildren(buttons[0],center,buttons[1]);
-   row.style.cssText='display:flex;align-items:center;gap:5px;min-width:0';
+   input.style.cssText='writing-mode:vertical-lr;direction:rtl;width:1.6em!important;height:7em;min-width:0;margin:0';
+   input.setAttribute('aria-orientation','vertical');
+   output.style.cssText='text-align:center;min-height:1.2em;white-space:nowrap';
+   row.replaceChildren(buttons[1],input,buttons[0],output);
+   if(modeButtons)row.append(modeButtons);
+   row.style.cssText='display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:3px;min-width:3.1em;flex:1 0 3.1em;border:0;background:transparent';
+   // Move the bank to the latest emitter row's position, keeping ordinary
+   // sliders and the propagation selector above the compact vertical bank.
+   row.before(bank);bank.append(row);
    row.title=label;rows.push({id:String(rows.length),overrides,canvases,buttons,input});
   },
   update(settings:Settings){
