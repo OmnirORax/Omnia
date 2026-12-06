@@ -805,6 +805,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  }},
  {label:'Create nodes',key:'W',run:()=>view?.toggleCreation()},
  {label:'Search',key:'S',run:searchSettings},
+ {label:'Scene · UI',key:'U',run:()=>openScene('image')},
  {label:'Find nodes',key:'Ctrl+S',scope:'application',run:openNodeSearch},
  ...((includeUnavailable||selectedOrigins().length>1)?[{label:'Align selection',key:'I',run:()=>view?.alignSelection()}]:[]),
  ...((includeUnavailable||selectedOrigins().length||view?.hoveredOrigin)?[{label:'Document',key:'D',run:()=>openDocument()}]:[]),
@@ -857,6 +858,7 @@ refresh();
 // The catalog reads the renderer reference; reserve new defaults only after refresh.
 {const actions=worldShortcutActions(true),catalog=[...actions.map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...controlShortcutDefinitions()];
  for(const [key,candidates,message] of [
+ ['U',['U'],'U is already assigned; bind Scene · UI in Shortcuts.'],
  ['Ctrl+X',['Ctrl+X'],'Ctrl+X is already assigned; bind Aim origin in Shortcuts.'],
  ['Shift+V',['Shift+V','Ctrl+V','Alt+V'],'Assign Hide nodes outside active hierarchy in Shortcuts.'],
  ] as const){const definition=catalog.find(item=>item.id===worldShortcutId(key));if(definition&&shortcuts.getSnapshot().Omnium?.[definition.id]===undefined&&!assignAvailableDefault(shortcuts,definition,candidates,catalog))feedback(message);}
@@ -897,6 +899,9 @@ function restoreWorkspaceSession(){
  restoredWorkspaceSession=session;
  nativeLayout.set(session.layout);nativeAppearance.set(session.appearance);
  navigationState.restore(session.details);shortcuts.restore(session.shortcuts);
+ const catalog=[...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...controlShortcutDefinitions()];
+ const sceneUi=catalog.find(item=>item.id===worldShortcutId('U'));
+ if(sceneUi)assignAvailableDefault(shortcuts,sceneUi,['U'],catalog);
  selection.set(session.selection as Target[]);viewHistory.restore(session.views);refresh();
 }
 store.subscribeReplace(restoreWorkspaceSession);
