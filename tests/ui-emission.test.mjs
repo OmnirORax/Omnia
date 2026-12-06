@@ -63,3 +63,15 @@ test('legacy capped V3 settings remain readable but resolve to uncapped emission
  assert.deepEqual(activeV3Glow(uiEmission),{...uiEmission.glow,cap:false});
  assert.equal(uiEmission.glow.cap,true);
 });
+
+test('V3 contour lock is optional and legacy boolean core locks remain valid',()=>{
+ const contour={...DEFAULT_V3_GLOW,coreLock:true,coreLockShape:'contour'};
+ const settings={...DEFAULT_UI_EMISSION,enabled:true,glow:contour};
+ assert.ok(validV3Glow(contour));
+ assert.ok(validUiEmission(settings));
+ assert.ok(validImageV2Settings({uiEmission:settings}));
+ assert.equal(activeV3Glow(settings).coreLockShape,'contour');
+ assert.equal(activeV3Glow({...settings,glow:{...contour,coreLockShape:undefined}}).coreLockShape,undefined);
+ assert.equal(validV3Glow({...contour,coreLockShape:'invalid'}),false);
+ assert.ok(validV3Glow({...DEFAULT_V3_GLOW,coreLock:false}));
+});

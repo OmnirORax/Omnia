@@ -233,7 +233,8 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      composite.uniforms.shadowLod.value=sigmaToMipmapLod(SELECTIVE_CONTRAST.referenceFootprint*.5*pixelRatio,
       Math.max(0,Math.floor(Math.log2(Math.min(width,height)))));
     }
-    if(composite.uniforms.hasContour.value&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
+    const lockContour=!!v3?.sharp&&v3.coreLock&&v3.coreLockShape==='contour';
+    if((composite.uniforms.hasContour.value||lockContour)&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
      contourMask.bake(mask,contourWidth,pixelRatio);
      bakedContourVersion=mask.version;
      bakedContourWidth=contourWidth;
@@ -243,7 +244,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     u.v3Mode.value=v3?(v3.propagation==='separate'?1:2):0;
     u.v3Ready.value=false;u.v3Preview.value=false;
     if(v3){
-     u.v3Sharp.value=v3.sharp||!u.hasGlow.value;u.v3CoreLock.value=v3.coreLock;
+     u.v3Sharp.value=v3.sharp||!u.hasGlow.value;u.v3CoreLock.value=v3.coreLock;u.v3CoreContour.value=lockContour;
      u.v3Gain.value=2**v3.stops;u.v3UniformIntensity.value=v3.uniform;u.v3Highlight.value=v3.highlight;u.v3Cap.value=v3.cap;u.v3HueOnly.value=v3.sourceMode==='hue';
      if(u.hasGlow.value){
       v3Propagation??=createV3GlyphPropagation(renderer,onEmissionReady);
