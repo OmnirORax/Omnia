@@ -2,6 +2,7 @@ import {uiEmissionV4Controls} from './uiEmissionV4Controls.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {uiEmissionControls} from './uiEmissionControls.ts';
 import {imageV2Controls} from './imageV2Controls.ts';
+import {autoColorPresetControls,type AutoColorPresetMode} from './autoColorPresets.ts';
 import {type MotifCandidate} from './colorCombo.ts';
 import type {Paint} from '../properties/visual.ts';
 import {imageTrash} from './imageTrash.ts';
@@ -34,6 +35,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   let live = true, imageVersion=0;let storage:SceneStorage=localSceneStorage,accountImages=false;const materialized=new Map<string,string>(),generationRetry:import('../backend/sceneGenerationControls.ts').GenerationRetry={}; let target: Origin | undefined = host.selected()[0];
   let imageTab:'image'|'image-v2'|'image-v4'=initialTab==='image-v2'||initialTab==='image-v4'?initialTab:'image';
   const subscriptions: (() => void)[] = [];
+  const selectedColorPresets=new Map<AutoColorPresetMode,string>();
   const view = panel('Scene', () => { live = false; for (const stop of subscriptions.splice(0)) stop(); host.previewTheme?.(target);host.preview(host.read()); });
   const navigation = document.createElement('nav'), body = document.createElement('div'); navigation.className = 'scene-tabs'; body.className = 'scene-content'; view.body.append(navigation, body);
   function attempt(action: () => void | Promise<void>) { try{void Promise.resolve(action()).catch(error => host.feedback(error instanceof Error ? error.message : String(error)));}catch(error){host.feedback(error instanceof Error ? error.message : String(error));} }
@@ -63,6 +65,11 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const scope = document.createElement('select'); scope.setAttribute('aria-label', 'Scene destination');
     for (const [value, label] of [['default','Default background'],['node','Selected node']]) { const option = document.createElement('option'); option.value = value; option.textContent = label; if (value === 'node') option.disabled = !host.selected().length; scope.append(option); }
     scope.value = target ? 'node' : 'default'; scope.onchange = () => { target = scope.value === 'node' ? host.selected()[0] : undefined; attempt(images); }; body.append(scope);
+    const mode=imageTab;
+    autoColorPresetControls(host,body,mode==='image-v2'?target:undefined,mode,selectedColorPresets.get(mode)??'',attempt,(name,applied)=>{
+      selectedColorPresets.set(mode,name);
+      if(applied)return images();
+    });
     if(imageTab==='image-v2')imageV2Controls(host,body,target,subscriptions,attempt);
     else if(imageTab==='image-v4')uiEmissionV4Controls(host,body,subscriptions,attempt);
     else uiEmissionControls(host,body,subscriptions,attempt);
