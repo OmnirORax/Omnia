@@ -113,6 +113,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(!delta||!active()){host.previewAppearance(world);return;}
   host.previewAppearance(glowWorld(world,{...current(),glow:{...glow(),...delta}}));
  };
+ const sourceRow=document.createElement('label'),sourceMode=document.createElement('select');
+ sourceMode.add(new Option('RGB','rgb'));sourceMode.add(new Option('Raw hue','hue'));
+ sourceRow.append('Glow source',sourceMode);body.append(sourceRow);
+ sourceMode.title='Raw hue removes the shared white component of chromatic colors, retaining their hue and peak brightness. Neutral colors remain neutral.';
+ sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hue'?'hue':'rgb'}));
+ syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
  backend.add(new Option('Cached joint emission (refresh at rest)','joint'));

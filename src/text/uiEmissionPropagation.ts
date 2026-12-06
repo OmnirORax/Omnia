@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
-import type {V3GlowSettings} from '../properties/uiEmission.ts';
+import {v3HueSourceGLSL,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {createV3GpuPropagation,supportsV3Gpu,type V3GpuField} from './uiEmissionGpuPropagation.ts';
 import {createV3Preview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
@@ -84,21 +84,22 @@ function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
  };
 }
 type Cache=ReturnType<typeof createCache>;
-type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean};
+type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean;hueOnly:boolean};
 const samplers=new WeakMap<THREE.WebGLRenderer,ReturnType<typeof createSampler>>();
 function createSampler(renderer:THREE.WebGLRenderer){
  const target=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
  const uniforms={mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
-  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},kind:{value:0}};
+  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},kind:{value:0}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
   uniform sampler2D mask,filled,fill;uniform vec2 origin,extent,fieldSize;
-  uniform bool useFixedColor,documentBold,hasFilled;uniform vec3 fixedColor;uniform int kind;
+  uniform bool useFixedColor,documentBold,hasFilled,hueOnly;uniform vec3 fixedColor;uniform int kind;
   in vec2 vUv;out vec4 outColor;
+  ${v3HueSourceGLSL}
   void main(){
-   if(kind==2){outColor=vec4(texture(fill,vUv).rgb,1.0);return;}
+   if(kind==2){outColor=vec4(v3HueSource(texture(fill,vUv).rgb,hueOnly),1.0);return;}
    vec4 m=textureLod(mask,vUv,0.0);
    float nativeCover=m.r,extra=(1.0-nativeCover)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY});
    float a=documentBold?nativeCover+extra*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:nativeCover;
@@ -113,7 +114,7 @@ function createSampler(renderer:THREE.WebGLRenderer){
    if(kind==1){outColor=vec4(1.0,1.0,1.0,a);return;}
    vec2 screen=origin+vec2(vUv.x,1.0-vUv.y)*extent;
    vec2 uv=fract(screen/fieldSize);uv.y=1.0-uv.y;
-   outColor=vec4(useFixedColor?fixedColor:texture(fill,uv).rgb,a);
+   outColor=vec4(v3HueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly),a);
   }`});
  const quad=new FullScreenQuad(material);
  // The old CPU path and the GPU path start with the identical RGBA8 sample.
@@ -123,7 +124,7 @@ function createSampler(renderer:THREE.WebGLRenderer){
   uniforms.mask.value=s.mask;uniforms.filled.value=s.filled;uniforms.fill.value=s.fill;
   uniforms.origin.value.copy(s.origin);uniforms.extent.value.copy(s.extent);uniforms.fieldSize.value.copy(s.fieldSize);
   uniforms.useFixedColor.value=s.fixed;uniforms.fixedColor.value.copy(s.fixedColor);uniforms.documentBold.value=s.documentBold;
-  uniforms.hasFilled.value=!!s.filled;uniforms.kind.value=s.kind==='joint'?0:s.kind==='coverage'?1:2;
+  uniforms.hasFilled.value=!!s.filled;uniforms.hueOnly.value=s.hueOnly;uniforms.kind.value=s.kind==='joint'?0:s.kind==='coverage'?1:2;
   const old=renderer.getRenderTarget();
   try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
   return target.texture;
@@ -166,7 +167,7 @@ function leaseColor(renderer:THREE.WebGLRenderer,key:string,notify:()=>void){
  const owned=entry;
  return {key,cache:owned.cache,release(){owned.listeners.delete(notify);if(!owned.listeners.size){owned.cache.dispose();map.delete(key);}}};
 }
-const sourceKey=(s:V3GlowSettings)=>s.cap?[true,s.stops,s.uniform]:[false];
+const sourceKey=(s:V3GlowSettings)=>s.cap?[s.sourceMode??'rgb',true,s.stops,s.uniform]:[s.sourceMode??'rgb',false];
 const kernelKey=(s:V3GlowSettings,ratio:number)=>[s.spread,s.distribution,ratio];
 
 // Both alternatives implement the same contract. The separate backend owns
@@ -189,7 +190,7 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const extent=new THREE.Vector2(u.maskBounds.value.z,u.maskBounds.value.w),fieldSize=u.backdropSize.value.clone();
   const shape=JSON.stringify([mask.uuid,mask.version,filled?.uuid,filled?.version,w,h,ratio,u.documentBoldStroke.value]);
   const source=fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision];
-  const base={mask,filled,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value};
+  const base={mask,filled,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:s.sourceMode==='hue'};
   const job=(kind:Kind,width:number,height:number,scale:number):Job=>{
    const sample={...base,kind,w:width,h:height},settings={...s};
    return {w:width,h:height,kind,ratio:scale,settings,sample:()=>owned.sample(sample),

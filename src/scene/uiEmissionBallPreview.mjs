@@ -1,6 +1,6 @@
 import {linear,srgb,response} from './bloomLabDot.mjs';
 import {makeTextKernel,diskKernelSampler,cappedRadiance} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW} from '../properties/uiEmission.ts';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
 // reference backdrop allows background controls to influence the response.
@@ -53,11 +53,12 @@ export function sourceRGB(s){
  const rgb=BLUE.map(v=>s.saturation<=1?hi+(v-hi)*s.saturation:v+((v-lo)*hi/(hi-lo)-v)*(s.saturation-1));
  const ink=rgb.map(linear),p=Math.max(...ink);
  const peak=Math.min(1,Math.max(0,p*s.fillGain+s.fillOffset));
- return p?ink.map(v=>v*peak/p):[peak,peak,peak];
+ const fill=p?ink.map(v=>v*peak/p):[peak,peak,peak];
+ return s.glow.sourceMode==='hue'?v3HueRGB(fill.map(srgb)).map(linear):fill;
 }
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.cap,s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.cap,g.sourceMode??'rgb',s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
 }
 // Same signed-over compositing rule as V3 glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.

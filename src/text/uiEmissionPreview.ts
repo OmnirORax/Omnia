@@ -4,7 +4,7 @@ import {mipmapGlowVertex,sigmaToMipmapLod} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {v3PreviewProfile,V3_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
-import type {V3GlowSettings} from '../properties/uiEmission.ts';
+import {v3HueSourceGLSL,type V3GlowSettings} from '../properties/uiEmission.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
 // A reduced-resolution GPU emitter image, not a propagated field. Mipmaps
@@ -18,16 +18,17 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
  const uniforms={
   mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
-  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},
+  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},
   capped:{value:false},gain:{value:1},uniformIntensity:{value:0},sourceLod:{value:0}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
   uniform sampler2D mask,filled,fill;uniform vec2 origin,extent,fieldSize;
-  uniform bool useFixedColor,documentBold,hasFilled,capped;
+  uniform bool useFixedColor,documentBold,hasFilled,capped,hueOnly;
   uniform vec3 fixedColor;uniform float gain,uniformIntensity,sourceLod;
   in vec2 vUv;layout(location=0) out vec4 proportional;layout(location=1) out vec4 unit;
   ${SCENE_COLOR_SPACE_GLSL}
+  ${v3HueSourceGLSL}
   void main(){
    vec4 m=textureLod(mask,vUv,sourceLod);
    float a=documentBold?m.r+(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY})*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:m.r;
@@ -35,7 +36,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
    if(a<=0.0){proportional=unit=vec4(0.0);return;}
    vec2 screen=origin+vec2(vUv.x,1.0-vUv.y)*extent;
    vec2 uv=fract(screen/fieldSize);uv.y=1.0-uv.y;
-   vec3 rgb=linearColour(useFixedColor?fixedColor:texture(fill,uv).rgb);
+   vec3 rgb=linearColour(v3HueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly));
    float p=max(rgb.r,max(rgb.g,rgb.b));
    vec3 direction=p>0.0?rgb/p:vec3(1.0);
    proportional=vec4(a*(capped?direction*min(1.0,p*gain+uniformIntensity):rgb),a);
@@ -54,7 +55,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
    const previewRatio=ratio*width/w;
    const filled=u.hasFilledMask.value?u.filledMask.value:null,fixed=u.fixedGlow.value;
    const key=JSON.stringify([mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
-    fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],s.cap?s.stops:null,s.cap?s.uniform:null,s.cap]);
+    fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],s.cap?s.stops:null,s.cap?s.uniform:null,s.cap,s.sourceMode??'rgb']);
    if(key!==previous){
     target.setSize(width,height);
     uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;
@@ -62,7 +63,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
     uniforms.extent.value.set(u.maskBounds.value.z,u.maskBounds.value.w);uniforms.fieldSize.value.copy(u.backdropSize.value);
     uniforms.useFixedColor.value=fixed;uniforms.fixedColor.value.copy(u.fixedColor.value);
     uniforms.documentBold.value=u.documentBoldStroke.value;uniforms.hasFilled.value=!!filled;
-    uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
+    uniforms.hueOnly.value=s.sourceMode==='hue';uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
     const old=renderer.getRenderTarget();
     try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
     previous=key;

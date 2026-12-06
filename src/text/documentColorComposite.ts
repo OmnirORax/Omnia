@@ -1,4 +1,5 @@
 import {V3_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
+import {v3HueSourceGLSL} from '../properties/uiEmission.ts';
 import {v3EmissionCompositeGLSL} from './uiEmissionV3Composite.ts';
 import {uiEmissionV4CompositeGLSL} from './uiEmissionV4Composite.ts';
 import {uiEmissionCompositeGLSL} from './uiEmissionComposite.ts';
@@ -79,7 +80,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},
-  v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3Cap:{value:false},
+  v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3Cap:{value:false},v3HueOnly:{value:false},
   v3Gain:{value:1},v3UniformIntensity:{value:0},v3Highlight:{value:0},v3Pale:{value:0},v3TextEffect:{value:0},
   v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},
   v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
@@ -96,7 +97,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform float shadowOpacity,shadowLod;
   uniform bool glowAboveFill,uiEmission;
   uniform int uiV4Mode,v3Mode,v3TextEffect;
-  uniform bool v3Ready,v3Preview,v3Sharp,v3CoreLock,v3Cap;
+  uniform bool v3Ready,v3Preview,v3Sharp,v3CoreLock,v3Cap,v3HueOnly;
   uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}];
   uniform float v3Gain,v3UniformIntensity,v3Highlight,v3Pale;
   uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
@@ -110,6 +111,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   ${uiEmissionCompositeGLSL}
   ${uiEmissionV4CompositeGLSL}
   ${v3EmissionCompositeGLSL}
+  ${v3HueSourceGLSL}
   // Evaluate the existing glyph coverage at adjacent physical pixels.
   // No extra render target, mask bake, or propagation pass.
   float reliefCoverage(vec2 uv){
@@ -204,7 +206,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      }else{
       float weight=texture(v3Halo,geometry).r;
       vec3 source;
-      if(fixedGlow)source=v3Source(linearColour(fixedColor),v3Gain,v3UniformIntensity,v3Cap);
+      if(fixedGlow)source=v3Source(linearColour(v3HueSource(fixedColor,v3HueOnly)),v3Gain,v3UniformIntensity,v3Cap);
       else{
        source=texture(v3Color,backdrop).rgb;
        if(!v3Cap)source=source*v3Gain+texture(v3ColorUniform,backdrop).rgb*v3UniformIntensity;

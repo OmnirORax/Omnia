@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -39,4 +39,19 @@ test('V3 text relief modes are optional, validated and preserved in palette sett
   assert.equal(imageV2Palette({uiEmission}).uiEmission.textEffect,id);
  }
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,textEffect:'unknown'}),false);
+});
+
+test('raw hue source removes common white while preserving peak and hue',()=>{
+ assert.deepEqual(v3HueRGB([.5,.75,1]),[0,.5,1]);
+ assert.deepEqual(v3HueRGB([.4,.4,.4]),[.4,.4,.4]);
+ assert.deepEqual(v3HueRGB([0,0,0]),[0,0,0]);
+ assert.deepEqual(v3HueRGB([1,0,1]),[1,0,1]);
+ const raw=[.2,.3,.4],hue=v3HueRGB(raw);
+ near(Math.max(...hue),Math.max(...raw));
+ near(Math.min(...hue),0);
+ near((hue[1]-hue[0])/(hue[2]-hue[0]),(raw[1]-raw[0])/(raw[2]-raw[0]));
+ assert.ok(validV3Glow(DEFAULT_V3_GLOW));
+ assert.ok(validV3Glow({...DEFAULT_V3_GLOW,sourceMode:'hue'}));
+ assert.ok(validV3Glow({...DEFAULT_V3_GLOW,sourceMode:'rgb'}));
+ assert.equal(validV3Glow({...DEFAULT_V3_GLOW,sourceMode:'other'}),false);
 });
