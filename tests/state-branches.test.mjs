@@ -97,6 +97,7 @@ test('saved disabled and skipped deltas survive reload',()=>{
 
 test('bounded workspace edits share Main immediately and retain separate branch deltas',()=>{
  const {journal,store,branches,storage}=setup();
+ const originalNames=store.world.settings.names;
  const b=branches.create('Scale only',[{owner:'workspace',path:['settings','latticeScale']}]);
  store.change(w=>{w.settings.latticeScale=3;});
  assert.equal(store.mainWorld.settings.latticeScale,1);
@@ -105,8 +106,8 @@ test('bounded workspace edits share Main immediately and retain separate branch 
  assert.equal(JSON.parse(storage.getItem('omnium.v2.world.2')).settings.names,'all');
  assert.equal(branches.inspect().length,1);assert.deepEqual(branches.inspect()[0].path,['settings','latticeScale']);
  branches.switchTo(null);assert.equal(store.world.settings.latticeScale,1);assert.equal(store.world.settings.names,'all');
- assert.equal(journal.travel('undo'),1);assert.equal(store.world.settings.names,'selection');
- branches.switchTo(b);assert.equal(store.world.settings.latticeScale,3);assert.equal(store.world.settings.names,'selection');
+ assert.equal(journal.travel('undo'),1);assert.equal(store.world.settings.names,originalNames);
+ branches.switchTo(b);assert.equal(store.world.settings.latticeScale,3);assert.equal(store.world.settings.names,originalNames);
  assert.equal(journal.travel('redo'),1);assert.equal(store.mainWorld.settings.names,'all');
  branches.switchTo(null);assert.equal(store.world.settings.names,'all');
 });
