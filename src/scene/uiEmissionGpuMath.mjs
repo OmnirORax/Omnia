@@ -27,7 +27,8 @@ void main(){
  vec3 light=kind!=1&&capped?direction*min(1.0,gain*peak+uniformIntensity):rgb;
  // Each vec2 is a complex number; two independent real channels can share
  // a complex transform because the kernel is real and centrosymmetric.
- mainField=vec4(light*a,0.0);
+ // The fourth real channel carries coverage through the same FFT.
+ mainField=vec4(light*a,a);
  if(withUniform)uniformField=vec4(direction*a,0.0);
 }
 `;
@@ -88,7 +89,7 @@ layout(location=0) out vec4 mainField;
 layout(location=1) out vec4 uniformField;
 void main(){
  ivec2 p=ivec2(gl_FragCoord.xy)-tileOrigin+radius;
- mainField=vec4(max(vec3(0.0),texelFetch(mainSource,p,0).rgb),1.0);
+ mainField=max(vec4(0.0),texelFetch(mainSource,p,0));
  uniformField=withUniform?vec4(max(vec3(0.0),texelFetch(uniformSource,p,0).rgb),1.0):vec4(0.0);
 }
 `;

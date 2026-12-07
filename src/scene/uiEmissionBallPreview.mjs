@@ -59,7 +59,7 @@ function baseRGB(s){
 export function sourceRGB(s){const fill=baseRGB(s);return s.glow.sourceMode==='hue'?v3HueRGB(fill.map(srgb)).map(linear):fill;}
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.sourceMode??'rgb',s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,v3NearTextRadius(s),g.sharp&&v3CoreMode(g)==='independent'?v3CoreRadiance(g):null]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.sourceMode??'rgb',s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,v3NearTextRadius(s),g.sharp&&v3CoreMode(g)==='independent'?v3CoreRadiance(g):null]);
 }
 // Same signed-over compositing rule as V3 glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.
@@ -134,13 +134,14 @@ export function createEmissionBallRenderer(){
      for(let j=0;j<field.length;j++){
       const coverage=core?Math.min(1,core[j]):0;
       const a=coverage*s.paleAmount;
-      const emitting=field[j]&&(light[0]||light[1]||light[2]);
+      const weight=g.textAccumulationLimit==null?field[j]:Math.min(field[j],g.textAccumulationLimit);
+      const emitting=weight&&(light[0]||light[1]||light[2]);
       const radius=v3NearTextRadius(s),scale=2*extent/size;
       const distance=Math.hypot((j%size+.5)*scale-extent,(Math.floor(j/size)+.5)*scale-extent)-diameter/2;
       const localCoverage=local&&radius>0?Math.max(0,Math.min(1,(radius-distance)/scale+.5)):0;
       if(!emitting&&!a&&!(independent&&coverage)&&!localCoverage)continue;
       const localBg=bg+(compressed-bg)*localCoverage;
-      let c=emitting?response(localBg+field[j]*light[0],localBg+field[j]*light[1],localBg+field[j]*light[2],g.highlight).map(srgb):[srgb(localBg),srgb(localBg),srgb(localBg)];
+      let c=emitting?response(localBg+weight*light[0],localBg+weight*light[1],localBg+weight*light[2],g.highlight).map(srgb):[srgb(localBg),srgb(localBg),srgb(localBg)];
       if(independent&&coverage>0)c=c.map((v,i)=>srgb(linear(v)*(1-coverage)+coreRGB[i]*coverage));
       else if(a>0)c=c.map(v=>v+(1-v)*a);
       pixels.set(emissionOverlay(base,c),4*j);

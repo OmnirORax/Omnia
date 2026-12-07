@@ -3,7 +3,7 @@ import {V3_EDGE_CONTRAST_MODES,type V3EdgeContrast} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type V3Propagation='separate'|'joint';
-export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue';auraMode?:V3AuraMode;patternMix?:number;patternAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
+export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue';auraMode?:V3AuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
 export type V3AuraMode='emission'|'pattern'|'mixed';
 // Legacy modes remain readable in saved presets. Mixed means full text emission
 // plus texture whenever its former mix was nonzero, including at 100%.
@@ -22,7 +22,7 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as V3GlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
+ return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
   (p.auraMode===undefined||p.auraMode==='emission'||p.auraMode==='pattern'||p.auraMode==='mixed')&&
   (p.patternMix===undefined||range(p.patternMix,0,1))&&
   (p.textEmissionEnabled===undefined||typeof p.textEmissionEnabled==='boolean')&&
@@ -30,6 +30,7 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
   (p.textureSpread===undefined||range(p.textureSpread,0,V3_GLOW_MAX_SPREAD))&&
   (p.patternIntensityCoupled===undefined||typeof p.patternIntensityCoupled==='boolean')&&
   (p.patternAccumulationLimit==null||(Number.isFinite(p.patternAccumulationLimit)&&p.patternAccumulationLimit>=0))&&
+  (p.textAccumulationLimit==null||(Number.isFinite(p.textAccumulationLimit)&&p.textAccumulationLimit>=0))&&
   (p.sourceMode===undefined||p.sourceMode==='rgb'||p.sourceMode==='hue')&&
   (p.coreLockShape===undefined||p.coreLockShape==='contour')&&
   (p.coreIndependent===undefined||typeof p.coreIndependent==='boolean')&&

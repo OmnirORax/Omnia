@@ -35,3 +35,13 @@ test('separate and joint agree for constant colors, but not generally',()=>{
  near(b.field[3*i],0);assert.ok(g.field[3*i]*d.field[3*i]>0);
  near(v3Kernel(6,-1,1,'color').values.reduce((a,b)=>a+b,0),1);
 });
+
+test('joint convolution carries exact scalar glyph mass without another FFT',()=>{
+ const w=17,h=11,raw=new Uint8Array(w*h*4);
+ for(let i=0;i<w*h;i++)raw.set([i%255,(i*3)%255,(i*7)%255,i%4===0?255:i%5===0?128:0],4*i);
+ for(const spread of [0,5])for(const cap of [false,true]){
+  const s={...DEFAULT_V3_GLOW,spread,cap};
+  const joint=v3Bake(raw,w,h,'joint',1,s),coverage=v3Bake(raw,w,h,'coverage',1,s);
+  for(let i=0;i<w*h;i++)near(joint.coverageField[i],coverage.field[3*i]);
+ }
+});

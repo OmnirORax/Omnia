@@ -383,3 +383,16 @@ test('text and contrast thickness are independent and old presets preserve share
  assert.equal(v3EdgeThickness(contrast),.1);assert.equal(v3ContrastThickness(contrast),.7);
  assert.ok(validUiEmission(contrast));assert.equal(validUiEmission({...contrast,edgeContrastThickness:0}),false);
 });
+
+test('text accumulation limit is independent of texture and survives presets',()=>{
+ for(const textAccumulationLimit of [null,0,.2,15]){
+  const glow={...DEFAULT_V3_GLOW,textAccumulationLimit,patternAccumulationLimit:3};
+  assert.ok(validV3Glow(glow));
+  const settings={...DEFAULT_UI_EMISSION,enabled:true,glow};
+  assert.ok(validUiEmission(settings));
+  const restored=activeV3Glow(imageV2Palette({uiEmission:settings}).uiEmission);
+  assert.equal(restored.textAccumulationLimit,textAccumulationLimit);
+  assert.equal(restored.patternAccumulationLimit,3);
+ }
+ for(const textAccumulationLimit of [-1,NaN,Infinity,'5'])assert.equal(validV3Glow({...DEFAULT_V3_GLOW,textAccumulationLimit}),false);
+});

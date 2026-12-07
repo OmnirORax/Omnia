@@ -274,7 +274,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     }else if(localMask){localMask.dispose();localMask=undefined;localMaskKey='';u.v3LocalMask.value=null;}
     u.v3Mode.value=v3?(v3.propagation==='separate'?1:2):0;
     u.halo.value=halo.texture;
-    u.v3Ready.value=false;u.v3Preview.value=false;u.v3AnchorPreview.value=false;u.v3TextEmissionEnabled.value=!!v3&&v3TextEmissionEnabled(v3);u.v3TextureGlowEnabled.value=!!v3&&v3TextureGlowEnabled(v3);u.v3PatternAccumulationLimit.value=v3?.patternAccumulationLimit??-1;u.v3PatternIntensityCoupled.value=v3?.patternIntensityCoupled===true;
+    u.v3Ready.value=false;u.v3Preview.value=false;u.v3AnchorPreview.value=false;u.v3TextEmissionEnabled.value=!!v3&&v3TextEmissionEnabled(v3);u.v3TextureGlowEnabled.value=!!v3&&v3TextureGlowEnabled(v3);u.v3PatternAccumulationLimit.value=v3?.patternAccumulationLimit??-1;u.v3TextAccumulationLimit.value=v3?.textAccumulationLimit??-1;u.v3PatternIntensityCoupled.value=v3?.patternIntensityCoupled===true;
     if(v3){
      u.hasGlow.value=u.hasGlow.value&&(u.v3TextEmissionEnabled.value||u.v3TextureGlowEnabled.value);
      u.v3Sharp.value=v3.sharp||!u.hasGlow.value;u.v3CoreLock.value=v3.coreLock;

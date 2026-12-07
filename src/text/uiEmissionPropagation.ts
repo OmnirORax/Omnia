@@ -10,7 +10,7 @@ import type {createDocumentColorComposite} from './documentColorComposite.ts';
 
 type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
 type Kind='joint'|'coverage'|'color';
-type Result={field:Float32Array;uniformField:Float32Array|null};
+type Result={field:Float32Array;uniformField:Float32Array|null;coverageField:Float32Array|null};
 type Job={w:number;h:number;kind:Kind;ratio:number;settings:V3GlowSettings;sample:()=>Promise<Uint8Array>;gpu?:(reuse?:V3GpuField)=>V3GpuField|undefined};
 type Field={key:string;compatible:string;field:THREE.Texture;uniform:THREE.Texture|null;gpu?:V3GpuField};
 const SETTLE_MS=120;
@@ -33,11 +33,11 @@ function bake(job:Job,valid:()=>boolean):Promise<Result|undefined>{
  });
  queue=work.then(()=>{},()=>{});return work;
 }
-function texture(data:Float32Array,w:number,h:number,scalar:boolean,linear:boolean){
+function texture(data:Float32Array,w:number,h:number,scalar:boolean,linear:boolean,coverage?:Float32Array|null){
  const values=new Float32Array(w*h*(scalar?1:4));
  for(let i=0;i<w*h;i++){
   if(scalar)values[i]=data[i*3];
-  else{values[i*4]=data[i*3];values[i*4+1]=data[i*3+1];values[i*4+2]=data[i*3+2];values[i*4+3]=1;}
+  else{values[i*4]=data[i*3];values[i*4+1]=data[i*3+1];values[i*4+2]=data[i*3+2];values[i*4+3]=coverage?.[i]??1;}
  }
  const t=new THREE.DataTexture(values,w,h,scalar?THREE.RedFormat:THREE.RGBAFormat,THREE.FloatType);
  t.minFilter=t.magFilter=linear?THREE.LinearFilter:THREE.NearestFilter;t.needsUpdate=true;return t;
@@ -68,7 +68,7 @@ function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
     void bake(job,valid).then(result=>{
      if(!result||!valid())return;
      const linear=renderer.extensions.has('OES_texture_float_linear');
-     const next={key,compatible,field:texture(result.field,job.w,job.h,job.kind==='coverage',linear),
+     const next={key,compatible,field:texture(result.field,job.w,job.h,job.kind==='coverage',linear,result.coverageField),
       uniform:result.uniformField?texture(result.uniformField,job.w,job.h,false,linear):null};
      disposeField(current);current=next;notify();
     }).catch(error=>{if(valid())console.warn('V3 emission bake failed',error);});

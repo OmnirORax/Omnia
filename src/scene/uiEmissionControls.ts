@@ -187,6 +187,17 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
  checkbox('Text emission',()=>v3TextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!editable());
+ const textLimitRow=document.createElement('label'),textLimitToggle=document.createElement('input');
+ textLimitToggle.type='checkbox';textLimitRow.append('Limit text accumulation',textLimitToggle);body.append(textLimitRow);
+ textLimitRow.title='Cap summed glyph influence before color amplification. Enabling captures the current text spread and distribution full-coverage upper bound until switched off.';
+ textLimitToggle.onchange=()=>attempt(()=>{
+  const g=glow();
+  updateGlow({textAccumulationLimit:textLimitToggle.checked?v3CoverageMass(g.spread,g.distribution):null});
+ });
+ syncs.push(()=>{
+  const g=glow();
+  textLimitRow.style.display=v3TextEmissionEnabled(g)?'':'none';textLimitToggle.checked=g.textAccumulationLimit!=null;textLimitToggle.disabled=!editable();
+ });
  checkbox('Texture glow',()=>v3TextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!editable());
  const textureIntensityRow=document.createElement('label'),textureIntensityToggle=document.createElement('input');
  textureIntensityToggle.type='checkbox';textureIntensityRow.append('Couple texture intensity',textureIntensityToggle);body.append(textureIntensityRow);
