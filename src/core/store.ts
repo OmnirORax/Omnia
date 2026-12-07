@@ -32,7 +32,8 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
   const publishPresentation=()=>presentationListeners.forEach(listener=>listener());
   const slot=()=>promoted?slot3:slot2;
   const record=(before:World,after:World,group?:string)=>{
-    if(!journal||group?.startsWith('composer:'))return;
+    if(!journal)return;
+    if(group?.startsWith('composer:')){journal.branches.changed('workspace');return;}
     journal.record('workspace',snapshot(before),snapshot(after),['omnium',...(!sameValue(before.appearance,after.appearance)?['appearance' as const]:[]),...(!sameValue(before.settings,after.settings)||!sameValue(before.scene,after.scene)?['settings' as const]:[])],journal.contextPath,group);
   };
   function publish(cameraOnly=false,reason?:'document') {
@@ -40,7 +41,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
       try { storage.setItem(slot(), JSON.stringify(history.present)); message = ''; }
       catch { message = 'Saving failed. This world remains in this tab; keep it open.'; }
     }
-    if(!branching()){mainWorld=history.present;mainListeners.forEach(listener=>listener());}else if(!cameraOnly)journal?.branches.changed();
+    if(!branching()){mainWorld=history.present;mainListeners.forEach(listener=>listener());}
     if(cameraOnly)cameraListeners.forEach(listener=>listener());else listeners.forEach(listener=>listener(reason));
   }
   function replace(value: unknown) {
@@ -59,9 +60,15 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     listeners.forEach(listener => listener());
     replaceListeners.forEach(listener=>listener());
   }
-  const branchWorld=(value:any)=>checkedWorld(withCamera({...value,session:mainWorld.session,nodes:Object.values(value.nodes)} as World,history.present.camera));
-  journal?.register('workspace',{read:()=>snapshot(history.present),branch:{read:()=>branchSnapshot(history.present),validate:value=>{const checked=branchSnapshot(branchWorld(structuredClone(value)));if(!sameValue(checked,value))throw Error('Some values are no longer accepted by the workspace schema.');},write:value=>{
-    history=retainVersion(startHistory(branchWorld(value)));publish();
+  const branchWorld=(value:any,camera:CameraState|undefined)=>checkedWorld(withCamera({...value,session:mainWorld.session,nodes:Object.values(value.nodes)} as World,camera));
+  function saveMainWorld(value:World){
+    if(value.version===3)promoted=true;
+    mainWorld=promoted&&value.version!==3?{...value,version:3}:value;
+    if(!recovery)try{storage.setItem(slot(),JSON.stringify(mainWorld));message='';}catch{message='Saving failed. This world remains in this tab; keep it open.';}
+    mainListeners.forEach(listener=>listener());
+  }
+  journal?.register('workspace',{read:()=>snapshot(history.present),branch:{read:()=>branchSnapshot(history.present),validate:value=>{const checked=branchSnapshot(branchWorld(structuredClone(value),history.present.camera));if(!sameValue(checked,value))throw Error('Some values are no longer accepted by the workspace schema.');},saveMain:value=>saveMainWorld(branchWorld(value,mainWorld.camera)),write:value=>{
+    history=retainVersion(startHistory(branchWorld(value,history.present.camera)));publish();
   }},comparison:{read:()=>history.present,show:(value:World)=>{
     // Keep the live session and camera; only the presented workspace is replaced.
     comparisonWorld=withCamera({...value,version:history.present.version,session:history.present.session},history.present.camera);publishPresentation();
@@ -71,7 +78,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
   }});
   function commitCandidate(candidate:World,group?:string,reason?:'document'){
     const next=journal?sameValue(history.present,candidate)?history:startHistory(candidate):recordHistory(history,candidate,group);
-    if(next!==history){const previous=history.present;history=retainVersion(next);record(previous,history.present,group);publish(false,reason);}
+    if(next!==history){const previous=history.present;history=retainVersion(next);if(previous.version!==history.present.version)journal?.branches.changed('workspace');record(previous,history.present,group);publish(false,reason);}
   }
   return {
     replace,
@@ -82,6 +89,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     },
     get world() { return history.present; },
     get mainWorld(){return mainWorld;},
+    saveMainCamera(value:CameraState){validateCameraState(value);if(!sameValue(mainWorld.camera,value))saveMainWorld(withCamera(mainWorld,structuredClone(value)));},
     subscribeMain(listener:()=>void){mainListeners.add(listener);return()=>mainListeners.delete(listener);},
     get presentationWorld(){return comparisonWorld??history.present;},
     subscribePresentation(listener:()=>void){presentationListeners.add(listener);return()=>{presentationListeners.delete(listener);};},

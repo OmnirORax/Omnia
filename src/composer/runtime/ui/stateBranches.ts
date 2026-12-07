@@ -2,16 +2,19 @@ import {sameValue} from '../valueEquality.ts';
 import {diff,atPath,put,hasPatchParent,type StatePatch} from './statePatches.ts';
 
 /** Enrolled data owners expose stable, validated JSON state, not DOM or session state. */
-export type BranchAdapter={read:()=>unknown;validate:(value:any)=>void;write:(value:any)=>void};
+export type BranchAdapter={read:()=>unknown;validate:(value:any)=>void;write:(value:any)=>void;saveMain?:(value:any)=>void};
 type SavedPatch=StatePatch&{disabled?:boolean};
 type OwnerChanges={owner:string;patches:SavedPatch[]};
-type Branch={id:string;name:string;changes:OwnerChanges[]};
+export type BranchBoundary={owner:string;path:string[]};
+type Branch={id:string;name:string;changes:OwnerChanges[];boundary?:BranchBoundary[]};
 export type BranchConflict={key:string;owner:string;path:string[];before:unknown;current:unknown;after:unknown};
 export type BranchChoice='main'|'branch';
 export type BranchChoices=Readonly<Record<string,BranchChoice>>;
 export type BranchDelta=BranchConflict&{disabled:boolean;status:'ready'|'conflict'|'applied'|'skipped'|'disabled';reason?:string};
 const patchKey=(owner:string,path:readonly string[])=>JSON.stringify([owner,...path]);
 const prefix=(a:readonly string[],b:readonly string[])=>a.length<=b.length&&a.every((v,i)=>v===b[i]);
+// A structural edit spanning a selected descendant stays atomic.
+const inside=(boundary:BranchBoundary[]|undefined,owner:string,path:readonly string[])=>!boundary?.length||boundary.some(b=>b.owner===owner&&(prefix(b.path,path)||prefix(path,b.path)));
 export type BranchWrite={owner:string;adapter:BranchAdapter;before:unknown;after:unknown};
 type State=Map<string,unknown>;
 type Storage=Pick<globalThis.Storage,'getItem'|'setItem'>;
@@ -24,19 +27,36 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
  const adapters=new Map<string,BranchAdapter>(),listeners=new Set<()=>void>(),library=new Map<string,Branch>();
  let active:string|null=null,main:State|undefined,checkoutBase:State|undefined,transitioning=false,nextId=1;
  let storage:Storage|undefined,timer:ReturnType<typeof setTimeout>|undefined,message='';
+ const dirty=new Set<string>();
+ const belongs=(branch:Branch,owner:string,path:readonly string[])=>inside(branch.boundary,owner,path)||!!branch.changes.find(c=>c.owner===owner)?.patches.some(p=>prefix(p.path,path));
  const notify=()=>{for(const listener of listeners)listener();};
  const read=():State=>new Map([...adapters].map(([owner,a])=>[owner,a.read()]));
- /** Compare only edits made since the last projection, retaining invisible deltas. */
- function saveActive(){
-  if(!active||!checkoutBase||transitioning)return;
+ /** Reuse the history patches when their paths match this owner's projection.
+  * Explicit checkout/inspection still reconciles unjournaled state, not pointer frames. */
+ function capture(owner:string,edits:StatePatch[],current?:unknown){
+  if(!active||!main||!checkoutBase||transitioning||!edits.length)return;
+  const adapter=adapters.get(owner);if(!adapter||!checkoutBase.has(owner))return;
   const branch=library.get(active)!;
-  for(const [owner,adapter]of adapters){
-   if(!checkoutBase.has(owner))continue;
-   const previous=checkoutBase.get(owner),current=adapter.read(),edits=diff(previous,current);
-   if(!edits.length)continue;
+  const previous=checkoutBase.get(owner);
+  const shared=edits.filter(p=>!belongs(branch,owner,p.path)),local=edits.filter(p=>belongs(branch,owner,p.path));
+  let mainNext=main.get(owner);
+  if(shared.length){
+   try{
+    for(const p of shared)mainNext=put(mainNext,p.path,clone(p.after));
+    adapter.validate(clone(mainNext));
+   }catch(error){
+    // A cross-boundary edit that cannot stand alone is rejected rather than
+    // silently saving an invalid Main or expanding the branch boundary.
+    transitioning=true;try{adapter.write(clone(previous));}finally{transitioning=false;}
+    throw Error('This edit crosses the branch boundary and cannot be applied independently: '+(error instanceof Error?error.message:String(error)));
+   }
+   main.set(owner,mainNext);
+   adapter.saveMain?.(clone(mainNext));
+  }
+  if(local.length){
    let change=branch.changes.find(c=>c.owner===owner);
    if(!change){change={owner,patches:[]};branch.changes.push(change);}
-   for(const edit of edits){
+   for(const edit of local){
     const ancestor=change.patches.find(p=>prefix(p.path,edit.path));
     if(ancestor){
      const tail=edit.path.slice(ancestor.path.length);
@@ -51,9 +71,33 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
      if(!sameValue(original,edit.after))change.patches.push({path:edit.path,before:clone(original),after:clone(edit.after)});
     }
    }
-   checkoutBase.set(owner,current);
+   branch.changes=branch.changes.filter(c=>c.patches.length);
   }
-  branch.changes=branch.changes.filter(c=>c.patches.length);
+  if(current!==undefined)checkoutBase.set(owner,current);
+  else{let next=previous;for(const edit of edits)next=put(next,edit.path,clone(edit.after));checkoutBase.set(owner,next);}
+ }
+ function saveActive(owners:Iterable<string>=adapters.keys()){
+  if(!active||!checkoutBase||transitioning)return;
+  for(const owner of owners){
+   const adapter=adapters.get(owner);if(!adapter||!checkoutBase.has(owner))continue;
+   const current=adapter.read(),edits=diff(checkoutBase.get(owner),current);
+   if(edits.length)capture(owner,edits,current);else checkoutBase.set(owner,current);
+   dirty.delete(owner);
+  }
+ }
+ function record(owner:string,patches:StatePatch[]){
+  if(!active||!checkoutBase||transitioning)return;
+  const adapter=adapters.get(owner);
+  if(!adapter){if(owner==='world.camera')changed('world.camera.state');return;}
+  const previous=checkoutBase.get(owner),current=adapter.read();
+  const compatible=checkoutBase.has(owner)&&patches.every(p=>hasPatchParent(previous,p.path)&&sameValue(atPath(previous,p.path),p.before)&&sameValue(atPath(current,p.path),p.after));
+  if(compatible){
+   const versionBefore=owner==='workspace'?atPath(previous,['version']):undefined,versionAfter=owner==='workspace'?atPath(current,['version']):undefined;
+   const edits=versionBefore!==versionAfter?[...patches,{path:['version'],before:versionBefore,after:versionAfter}]:patches;
+   capture(owner,edits,current);
+  }
+  else saveActive([owner]);
+  schedule();
  }
  function persist(){
   if(!storage)return !message;
@@ -64,11 +108,15 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
   if(timer!==undefined){clearTimeout(timer);timer=undefined;}
   saveActive();const saved=persist();notify();return saved;
  }
- function changed(){
+ function changed(owner?:string){
   if(!active||transitioning)return;
+  if(owner)dirty.add(owner);else for(const id of adapters.keys())dirty.add(id);
+  schedule();
+ }
+ function schedule(){
   if(timer!==undefined)clearTimeout(timer);
   // Only committed edits schedule a save, not pointer-preview frames.
-  timer=setTimeout(()=>{timer=undefined;flush();},700);
+  timer=setTimeout(()=>{timer=undefined;try{saveActive([...dirty]);persist();notify();}catch(error){message=error instanceof Error?error.message:String(error);notify();}},700);
  }
  function plan(base:State,branch:Branch,choices:BranchChoices={},preview=false){
   const values=new Map(base),conflicts:BranchConflict[]=[],deltas:BranchDelta[]=[];
@@ -155,7 +203,7 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
   host.beforeSwitch?.();saveActive();
   const parked=main??read(),target=id===null?undefined:library.get(id)!;
   project(id,target?plan(parked,target,{},true).values:parked,parked,true);
-  flush();
+  if(timer!==undefined){clearTimeout(timer);timer=undefined;}dirty.clear();persist();notify();
  }
  function getBranch(id:string){const branch=library.get(id);if(!branch)throw Error('Saved branch not found.');return branch;}
  function editDeltas(id:string,keys:readonly string[],operation:'enable'|'disable'|'remove'|'extract',name?:string){
@@ -164,7 +212,7 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
   if(operation==='extract'){
    const changes=branch.changes.map(c=>({owner:c.owner,patches:c.patches.filter(p=>selected.has(patchKey(c.owner,p.path)))})).filter(c=>c.patches.length);
    if(!changes.length)return;
-   const newId='b'+nextId++;extracted={id:newId,name:name?.trim()||'Branch '+newId.slice(1),changes:clone(changes)};library.set(newId,extracted);
+   const newId='b'+nextId++;extracted={id:newId,name:name?.trim()||'Branch '+newId.slice(1),changes:clone(changes),boundary:branch.boundary?clone(branch.boundary):undefined};library.set(newId,extracted);
   }
   try{
    for(const change of branch.changes){
@@ -174,11 +222,26 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
    branch.changes=branch.changes.filter(c=>c.patches.length);
    if(active===id&&main)project(id,plan(main,branch,{},true).values,main,false);
   }catch(error){branch.changes=previous;if(extracted)library.delete(extracted.id);throw error;}
-  flush();return extracted?.id;
+  if(timer!==undefined){clearTimeout(timer);timer=undefined;}dirty.clear();persist();notify();return extracted?.id;
  }
  return {
   get active(){return active;},get transitioning(){return transitioning;},get message(){return message;},
-  get list(){return [...library.values()].map(({id,name,changes})=>({id,name,count:changes.reduce((n,c)=>n+c.patches.length,0)}));},
+  get list(){return [...library.values()].map(({id,name,changes,boundary})=>({id,name,boundary:boundary?clone(boundary):undefined,count:changes.reduce((n,c)=>n+c.patches.length,0)}));},
+  get boundary(){const b=active?library.get(active)?.boundary:undefined;return b?clone(b):undefined;},
+  // The legacy pose history is a projection of the complete camera owner.
+  isShared(owner:string,path:readonly string[]){
+   const b=active?library.get(active)?.boundary:undefined;
+   if(!b?.length)return false;
+   if(owner==='world.camera')return !b.some(x=>x.owner==='world.camera.state');
+   return !belongs(library.get(active!)!,owner,path);
+  },
+  scopeOwners(){return [...adapters.keys()];},
+  scopeChildren(owner:string,path:string[]){
+   if(owner==='world.camera.state')return [];
+   const value=atPath(adapters.get(owner)?.read(),path);
+   return value&&typeof value==='object'&&!Array.isArray(value)?Object.keys(value).filter(key=>safePath([key])):[];
+  },
+  record,
   subscribe(listener:()=>void){listeners.add(listener);return()=>listeners.delete(listener);},
   register(owner:string,adapter:BranchAdapter){
    adapters.set(owner,adapter);
@@ -198,6 +261,7 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
     const restored=new Map<string,Branch>();
     for(const branch of parsed.branches){
      if(!branch||typeof branch.id!=='string'||!/^b[1-9][0-9]*$/.test(branch.id)||restored.has(branch.id)||typeof branch.name!=='string'||!branch.name.trim()||!Array.isArray(branch.changes))throw Error('Invalid saved branch.');
+     if(branch.boundary!==undefined&&(!Array.isArray(branch.boundary)||branch.boundary.some((b:any)=>!b||typeof b.owner!=='string'||!safePath(b.path))))throw Error('Invalid branch boundary.');
      const owners=new Set<string>();
      for(const change of branch.changes){
       if(!change||typeof change.owner!=='string'||owners.has(change.owner)||!Array.isArray(change.patches)||change.patches.some((p:any)=>!p||!safePath(p.path)))throw Error('Invalid branch delta.');
@@ -211,9 +275,13 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
    }catch{message='Saved branch library could not be read. It has not been overwritten.';storage=undefined;notify();}
   },
   changed,flush,
-  create(name?:string){
+  create(name?:string,boundary?:BranchBoundary[]){
    host.beforeSwitch?.();saveActive();const id='b'+nextId++,label=name?.trim()||'Branch '+id.slice(1);
-   const branch:Branch={id,name:label,changes:active?clone(library.get(active)!.changes):[]};
+   const parent=active?library.get(active):undefined;
+   const scope=boundary===undefined?parent?.boundary:boundary.length?boundary:undefined;
+   if(scope?.some(b=>!adapters.has(b.owner)||!safePath(b.path)))throw Error('Invalid branch boundary.');
+   const changes=parent?clone(parent.changes).map(c=>({...c,patches:c.patches.filter(p=>inside(scope,c.owner,p.path))})).filter(c=>c.patches.length):[];
+   const branch:Branch={id,name:label,changes,boundary:scope?clone(scope):undefined};
    library.set(id,branch);
    try{switchTo(id);}catch(error){library.delete(id);throw error;}
    return id;

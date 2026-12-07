@@ -75,7 +75,7 @@ import { liveForm,flushLiveForms } from './ui/liveForm.ts';
 
 try{shortcuts.initialize({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(!universalHistory.branches.active&&!universalHistory.branches.transitioning)localStorage.setItem(key,value);}});}catch{/* Session-only bindings when storage is unavailable. */}
 let writingBranchShortcuts=false,lastShortcutState=shortcuts.getSnapshot();
-universalHistory.register('ui.shortcuts',{read:shortcuts.getSnapshot,validate:validateShortcutOverrides,write:next=>{
+universalHistory.register('ui.shortcuts',{read:shortcuts.getSnapshot,validate:validateShortcutOverrides,saveMain:next=>{try{localStorage.setItem('omnium.shortcuts.1',JSON.stringify(next));}catch{/* Session-only bindings. */}},write:next=>{
  writingBranchShortcuts=true;try{shortcuts.restore(next);}finally{writingBranchShortcuts=false;}
 }});
 shortcuts.subscribe(()=>{
@@ -209,6 +209,7 @@ const view = (() => {
     return createWorld(element('world'), {
       toggleAllContent(){store.change(world=>{world.settings??={latticeScale:1,names:'selection'};world.settings.names=world.settings.names==='all'?'selection':'all';});},
       cameraChanged:state=>{if(!comparisonTransition)store.setCamera(state);},
+      saveMainCamera:state=>store.saveMainCamera(state),
       placeOrigin(plan){attempt(()=>store.change(world=>{const reference=view!.reference,directions=planarOriginDirections(reference.directions,activeWorldAxes(reference)),frame=setSpatialOrigin(world,plan.anchor,plan.position,plan.right,plan.up,'camera');frame.directions=structuredClone(directions);frame.activeAxes=sideAxes(directions.sides!);delete frame.packing;if(plan.aim)aimFramePoint(world,frame.id,plan.aim);}));},
       originChord(){if(pointerActivation()==='gesture:origin-rotation'){releaseShortcuts.consume(originShortcutBinding());return true;}const binding=originShortcutBinding();if(!releaseShortcuts.held(binding))return false;releaseShortcuts.consume(binding);return true;},
       committedSelection:()=>selection.committed.filter(isNode),

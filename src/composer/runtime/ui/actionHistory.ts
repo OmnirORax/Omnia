@@ -7,8 +7,8 @@ import {createStateBranches,type BranchAdapter,type StateBranches} from "./state
 export type HistoryMode = "recent" | "context" | "selective";
 export type HistoryCategory = "omnium" | "ui" | "appearance" | "settings" | "camera";
 export type HistoryOptions = { mode: HistoryMode; categories: HistoryCategory[]; steps: number; limit: number; minimum: number };
-type Adapter = { read: () => unknown; write: (value: any) => void; comparison?:ComparisonAdapter; branch?:BranchAdapter|false; validate?:(value:any)=>void; matches?:(path:readonly string[],actual:unknown,expected:unknown)=>boolean };
-type Entry = { id: number; owner: string; categories: HistoryCategory[]; contexts: string[]; patches: Patch[]; undone: boolean; group?: string; at: number; changes?:Entry[]; actionId?:string };
+type Adapter = { read: () => unknown; write: (value: any) => void; comparison?:ComparisonAdapter; branch?:BranchAdapter|false; validate?:(value:any)=>void; saveMain?:(value:any)=>void; matches?:(path:readonly string[],actual:unknown,expected:unknown)=>boolean };
+type Entry = { id: number; owner: string; categories: HistoryCategory[]; contexts: string[]; patches: Patch[]; undone: boolean; group?: string; at: number; changes?:Entry[]; actionId?:string; undoRank?:number };
 const equal = (a: unknown, b: unknown) => sameValue(a, b);
 export type ActionHistory = {
   getSnapshot: () => number; subscribe: (listener: () => void) => () => void; set: (value: number) => void;
@@ -26,7 +26,7 @@ export type ActionHistory = {
 export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHistory {
   const store = createTransientStore(0), adapters = new Map<string, Adapter>(),comparison=createStateComparison();
   let entries: Entry[] = [], redoOrder: number[] = [], sequence = 0, replaying = false, transactionDepth=0;
-  let actionId:string|undefined;
+  let actionId:string|undefined,undoRank=0;
   let scope:string|null=null;
   const scopes=new Map<string|null,{entries:Entry[];redoOrder:number[]}>();
   const branches=createStateBranches({
@@ -55,7 +55,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     activeContext: "omnium", contextPath: ["omnium"],
     options: { mode: "recent", categories: ["ui"], steps: 1, limit: 10, minimum: 1 } as HistoryOptions,
     message: "",
-    register(owner: string, adapter: Adapter) { const stop=comparison.register(owner,adapter.comparison),stopBranch=adapter.branch===false?()=>{}:branches.register(owner,adapter.branch??{read:adapter.read,write:adapter.write,validate:adapter.validate??(()=>{})});adapters.set(owner, adapter); return () => { if (adapters.get(owner) === adapter){adapters.delete(owner);stop();stopBranch();} }; },
+    register(owner: string, adapter: Adapter) { const stop=comparison.register(owner,adapter.comparison),stopBranch=adapter.branch===false?()=>{}:branches.register(owner,adapter.branch??{read:adapter.read,write:adapter.write,validate:adapter.validate??(()=>{}),saveMain:adapter.saveMain});adapters.set(owner, adapter); return () => { if (adapters.get(owner) === adapter){adapters.delete(owner);stop();stopBranch();} }; },
     configure(patch: Partial<HistoryOptions>) {
       const next = { ...api.options, ...patch };
       next.limit = Math.max(1, Math.min(10, Math.floor(Number(next.limit) || 1)));
@@ -74,7 +74,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     record(owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string) {
       if (replaying||branches.transitioning) return;
       const patches = diff(before, after); if (!patches.length) return;
-      branches.changed();
+      branches.record(owner,patches);
       if(transactionDepth){
         const initial=pendingValues.get(owner);pendingValues.set(owner,{before:initial?initial.before:before,after});
         const previous=pending.find(entry=>entry.owner===owner);
@@ -82,20 +82,12 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
         else pending.push({id:++sequence,owner,categories,contexts,patches,undone:false,group,at:Date.now()});
         return;
       }
-      entries = entries.filter(entry => !entry.undone); redoOrder = [];
-      const previous = entries.at(-1), now = Date.now(),id=api.currentActionId;
-      if(id&&previous?.actionId===id){mergeEntry(previous,{id:++sequence,owner,categories,contexts,patches,undone:false,at:now,actionId:id});api.message='';store.set(store.getSnapshot()+1);return;}
-      if (group && !previous?.changes && previous?.group === group && previous.owner === owner && now - previous.at < 700) {
-        let original = before;
-        for (const patch of previous.patches) original = put(original, patch.path, patch.before);
-        previous.patches = diff(original, after); previous.at = now;previous.actionId=id;
-        previous.contexts = [...new Set([...previous.contexts, ...contexts])];previous.categories = [...new Set([...previous.categories, ...categories])];
-      } else entries.push({ id: ++sequence, owner, categories, contexts, patches, undone: false, group, at: now,actionId:id });
-      entries = entries.filter(entry => entry.changes?.length||entry.patches.length).slice(-100);
-      api.message = ''; store.set(store.getSnapshot() + 1);
+      route({id:++sequence,owner,categories,contexts,patches,undone:false,group,at:Date.now(),actionId:api.currentActionId});
     },
     candidates(direction: "undo" | "redo", options = api.options) {
-      const ordered = direction === "undo" ? [...entries].reverse() : redoOrder.map(id => entries.find(entry => entry.id === id)!).filter(Boolean);
+      const shared=scope!==null&&branches.boundary?scopes.get(null):undefined;
+      const visible=shared?[...entries,...shared.entries.filter(entry=>(entry.changes??[entry]).every(c=>c.patches.every(p=>branches.isShared(c.owner,p.path))))]:entries;
+      const ordered=direction==='undo'?[...visible].sort((a,b)=>b.at-a.at||b.id-a.id):shared?visible.filter(e=>e.undone).sort((a,b)=>(b.undoRank??0)-(a.undoRank??0)):redoOrder.map(id=>entries.find(entry=>entry.id===id)!).filter(Boolean);
       return ordered.filter(entry => entry.undone === (direction === "redo") && (options.mode === "recent" || options.mode === "context" && entry.contexts.includes(api.activeContext) || options.mode === "selective" && entry.categories.some(category => options.categories.includes(category))));
     },
     travel(direction: "undo" | "redo", options = api.options) {
@@ -104,24 +96,26 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
       for (const entry of api.candidates(direction, options).slice(0, steps)) {
         const changes=entry.changes??[entry],ordered=direction==='undo'?[...changes].reverse():changes;
         const expected=direction==='undo'?'after':'before',replacement=direction==='undo'?'before':'after';
-        const prepared:{adapter:Adapter;before:unknown;after:unknown}[]=[];
+        const prepared:{owner:string;adapter:Adapter;before:unknown;after:unknown;patches:Patch[]}[]=[];
         let blocked=false;
         for(const change of ordered){const adapter=adapters.get(change.owner);if(!adapter){api.message='This action owner is unavailable.';blocked=true;break;}
           let value=adapter.read();const before=value;
           if(change.patches.some(patch=>!(adapter.matches?.(patch.path,atPath(value,patch.path),patch[expected])??equal(atPath(value,patch.path),patch[expected])))){api.message=`A later edit overlaps this action (${change.owner}). Undo the newer overlapping action first.`;blocked=true;break;}
-          for(const patch of change.patches)value=put(value,patch.path,patch[replacement]);prepared.push({adapter,before,after:value});
+          for(const patch of change.patches)value=put(value,patch.path,patch[replacement]);prepared.push({owner:change.owner,adapter,before,after:value,patches:change.patches.map(p=>({path:p.path,before:p[expected],after:p[replacement]}))});
         }
         if(blocked)break;
         replaying=true;let written=0;
-        try{for(const change of prepared){change.adapter.write(change.after);written++;}}
+        try{for(const change of prepared){change.adapter.write(change.after);written++;}for(const change of prepared)branches.record(change.owner,change.patches);}
         catch{for(const change of prepared.slice(0,written).reverse())try{change.adapter.write(change.before);}catch{/* Retain the failure message. */}api.message='This action could not be restored safely; history was left unchanged.';blocked=true;}
         finally{replaying=false;}
         if(blocked)break;
         entry.undone = direction === "undo";
-        redoOrder = redoOrder.filter(id => id !== entry.id); if (entry.undone) redoOrder.unshift(entry.id);
+        if(entry.undone)entry.undoRank=++undoRank;
+        if(entries.includes(entry)){redoOrder=redoOrder.filter(id=>id!==entry.id);if(entry.undone)redoOrder.unshift(entry.id);}
+        else{const shared=scopes.get(null);if(shared){shared.redoOrder=shared.redoOrder.filter(id=>id!==entry.id);if(entry.undone)shared.redoOrder.unshift(entry.id);}}
         count++;
       }
-      if(count)branches.changed();store.set(store.getSnapshot() + 1); return count;
+      store.set(store.getSnapshot() + 1); return count;
     },
   };
   function mergeEntry(previous:Entry,next:Entry){
@@ -140,13 +134,41 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     if(!retained.length)entries=entries.filter(entry=>entry!==previous);
     previous.at=Date.now();
   }
+  function append(entry:Entry){
+    entries=entries.filter(e=>!e.undone);redoOrder=[];
+    const previous=entries.at(-1),id=entry.actionId;
+    if(id&&previous?.actionId===id)mergeEntry(previous,entry);
+    else if(entry.group&&!entry.changes&&!previous?.changes&&previous?.group===entry.group&&previous.owner===entry.owner&&entry.at-previous.at<700){
+      mergeEntry(previous,entry);previous.actionId=id;
+    }else entries.push(entry);
+    entries=entries.filter(e=>e.changes?.length||e.patches.length).slice(-100);
+  }
+  function route(entry:Entry){
+    if(scope===null||!branches.boundary)append(entry);
+    else{
+      const changes=entry.changes??[entry],local:Entry[]=[],shared:Entry[]=[];
+      for(const change of changes){
+        const outside=change.patches.filter(p=>branches.isShared(change.owner,p.path));
+        const inside=change.patches.filter(p=>!branches.isShared(change.owner,p.path));
+        if(outside.length)shared.push({...change,patches:outside,changes:undefined});
+        if(inside.length)local.push({...change,patches:inside,changes:undefined});
+      }
+      const pack=(group:Entry[]):Entry=>group.length===1?{...group[0],id:++sequence,actionId:entry.actionId,at:entry.at}:{...entry,id:++sequence,owner:'@transaction',patches:[],changes:group,categories:[...new Set(group.flatMap(c=>c.categories))],contexts:[...new Set(group.flatMap(c=>c.contexts))]};
+      if(shared.length){
+        const branchEntries=entries,branchRedo=redoOrder,main=scopes.get(null);
+        entries=main?.entries??[];redoOrder=main?.redoOrder??[];
+        try{append(pack(shared));scopes.set(null,{entries,redoOrder});}finally{entries=branchEntries;redoOrder=branchRedo;}
+      }
+      if(local.length)append(pack(local));
+    }
+    api.message='';store.set(store.getSnapshot()+1);
+  }
   function flushPending(){
     if(!pending.length){pendingValues.clear();return;}
-    const depth=transactionDepth;transactionDepth=0;
-    try{const changes=pending;pending=[];
-      if(changes.length===1){const entry=changes[0],values=pendingValues.get(entry.owner)!;api.record(entry.owner,values.before,values.after,entry.categories,entry.contexts,entry.group);}
-      else{entries=entries.filter(entry=>!entry.undone);redoOrder=[];const entry:Entry={id:++sequence,owner:'@transaction',patches:[],changes,categories:[...new Set(changes.flatMap(c=>c.categories))],contexts:[...new Set(changes.flatMap(c=>c.contexts))],undone:false,at:Date.now(),actionId:api.currentActionId};const previous=entries.at(-1);if(entry.actionId&&previous?.actionId===entry.actionId)mergeEntry(previous,entry);else entries.push(entry);entries=entries.slice(-100);api.message='';store.set(store.getSnapshot()+1);}
-    }finally{transactionDepth=depth;pendingValues.clear();}
+    const changes=pending;pending=[];pendingValues.clear();
+    const id=api.currentActionId;
+    if(changes.length===1)route({...changes[0],actionId:id});
+    else route({id:++sequence,owner:'@transaction',patches:[],changes,categories:[...new Set(changes.flatMap(c=>c.categories))],contexts:[...new Set(changes.flatMap(c=>c.contexts))],undone:false,at:Date.now(),actionId:id});
   }
   if (initial) api.configure({
     ...(initial.mode && ["recent", "context", "selective"].includes(initial.mode) ? { mode: initial.mode } : {}),

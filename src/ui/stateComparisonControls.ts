@@ -1,4 +1,4 @@
-import type {BranchChoice,BranchDelta,StateBranches} from '../composer/runtime/ui/stateBranches.ts';
+import type {BranchBoundary,BranchChoice,BranchDelta,StateBranches} from '../composer/runtime/ui/stateBranches.ts';
 import type {StateComparison} from '../composer/runtime/ui/stateComparison.ts';
 import {assignAvailableDefault,capturingShortcut,matchesShortcut,shortcuts,type ShortcutDefinition} from './shortcuts.ts';
 
@@ -49,10 +49,43 @@ export function installComparisonControls(comparison:StateComparison,branches:St
   renameBranch.hidden=deltaButton.hidden=mergeBranch.hidden=deleteBranch.hidden=active===null;
   renameBranch.disabled=deltaButton.disabled=mergeBranch.disabled=deleteBranch.disabled=unavailable;
   root.dataset.branch=active??'main';
-  branchSelect.title=branches.message||'Switch between Main and named editable branches';
+  branchSelect.title=branches.message||(branches.boundary?.map(b=>[b.owner,...b.path].join(' / ')).join('\n')??'Switch between Main and named editable branches');
  }
  branchSelect.onchange=()=>{const target=branchSelect.value||null;branchAction(()=>{try{branches.switchTo(target);}finally{syncBranches();}});};
- newBranch.onclick=()=>branchAction(()=>{const name=window.prompt('Name this state branch','');if(name!==null)branches.create(name);});
+ function openBranchCreation(){
+  const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');dialog.setAttribute('data-ui-paint-owner','');
+  dialog.style.cssText='max-width:min(620px,94vw);width:540px;max-height:85vh;overflow:auto;background:#202025;color:#fff;border:1px solid #666;border-radius:8px;padding:12px;font:13px system-ui;';
+  const heading=document.createElement('h3');heading.textContent='Create state branch';dialog.append(heading);
+  const name=document.createElement('input');name.placeholder='Branch name (optional)';name.setAttribute('aria-label','Branch name');name.style.width='100%';dialog.append(name);
+  const note=document.createElement('p');note.textContent='Whole application by default. Add specific state boundaries to keep everything else shared with Main.';dialog.append(note);
+  let boundaries:BranchBoundary[]=branches.boundary??[];
+  const owner=document.createElement('select');owner.setAttribute('aria-label','State owner');for(const id of branches.scopeOwners())owner.append(new Option(id,id));dialog.append(owner);
+  const paths=document.createElement('div'),selection=document.createElement('div'),footer=document.createElement('div');paths.style.cssText='display:flex;flex-wrap:wrap;gap:4px;padding:6px 0;';footer.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;';dialog.append(paths,selection,footer);
+  let path:string[]=[];
+  const button=(parent:HTMLElement,label:string,fn:()=>void)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);parent.append(b);return b;};
+  function renderPath(){
+   paths.replaceChildren();
+   for(let depth=0;depth<=path.length;depth++){
+    const children=branches.scopeChildren(owner.value,path.slice(0,depth));if(!children.length)break;
+    const select=document.createElement('select');select.setAttribute('aria-label','Boundary level '+(depth+1));select.style.maxWidth='100%';select.append(new Option('Entire '+(depth?path[depth-1]:owner.value),''));
+    for(const key of children)select.append(new Option(key,key));select.value=path[depth]??'';
+    select.onchange=()=>{path=path.slice(0,depth);if(select.value)path.push(select.value);renderPath();};paths.append(select);
+   }
+   button(paths,'Add boundary',()=>{if(!owner.value)return;const next={owner:owner.value,path:[...path]};if(!boundaries.some(b=>b.owner===next.owner&&JSON.stringify(b.path)===JSON.stringify(next.path)))boundaries.push(next);renderSelected();});
+  }
+  function renderSelected(){
+   selection.replaceChildren();
+   const label=document.createElement('p');label.textContent=boundaries.length?'Isolated state:':'Whole application (no boundary)';selection.append(label);
+   boundaries.forEach((b,index)=>{const line=document.createElement('div');line.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:6px;overflow-wrap:anywhere;';line.append([b.owner,...b.path].join(' / '));button(line,'Remove',()=>{boundaries.splice(index,1);renderSelected();});selection.append(line);});
+  }
+  owner.onchange=()=>{path=[];renderPath();};
+  button(footer,'Whole application',()=>{boundaries=[];renderSelected();});
+  button(footer,'Create',()=>{branches.create(name.value,boundaries);dialog.close();});
+  button(footer,'Cancel',()=>dialog.close());
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.addEventListener('keydown',event=>event.stopPropagation());document.body.append(dialog);
+  try{renderPath();renderSelected();dialog.showModal();}catch(error){dialog.remove();throw error;}
+ }
+ newBranch.onclick=()=>branchAction(openBranchCreation);
  renameBranch.onclick=()=>branchAction(()=>{const id=branches.active;if(!id)return;const name=window.prompt('Rename branch',branches.list.find(b=>b.id===id)?.name??'');if(name!==null)branches.rename(id,name);});
  deleteBranch.onclick=()=>branchAction(()=>{const id=branches.active;if(id&&window.confirm('Delete this saved branch without merging?'))branches.remove(id);});
  function openDeltas(merging:boolean){

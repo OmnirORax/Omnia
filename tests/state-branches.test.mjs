@@ -94,3 +94,47 @@ test('saved disabled and skipped deltas survive reload',()=>{
  const next=createActionHistory();next.register('sample',{read,write});next.branches.attachStorage(storage);next.branches.switchTo(id);
  const rows=next.branches.inspect();assert.equal(rows.find(d=>d.path[0]==='a').status,'disabled');assert.equal(rows.find(d=>d.path[0]==='b').status,'skipped');next.branches.switchTo(null);
 });
+
+test('bounded workspace edits share Main immediately and retain separate branch deltas',()=>{
+ const {journal,store,branches,storage}=setup();
+ const b=branches.create('Scale only',[{owner:'workspace',path:['settings','latticeScale']}]);
+ store.change(w=>{w.settings.latticeScale=3;});
+ assert.equal(store.mainWorld.settings.latticeScale,1);
+ store.change(w=>{w.settings.names='all';});
+ assert.equal(store.mainWorld.settings.names,'all');assert.equal(store.world.settings.latticeScale,3);
+ assert.equal(JSON.parse(storage.getItem('omnium.v2.world.2')).settings.names,'all');
+ assert.equal(branches.inspect().length,1);assert.deepEqual(branches.inspect()[0].path,['settings','latticeScale']);
+ branches.switchTo(null);assert.equal(store.world.settings.latticeScale,1);assert.equal(store.world.settings.names,'all');
+ assert.equal(journal.travel('undo'),1);assert.equal(store.world.settings.names,'selection');
+ branches.switchTo(b);assert.equal(store.world.settings.latticeScale,3);assert.equal(store.world.settings.names,'selection');
+ assert.equal(journal.travel('redo'),1);assert.equal(store.mainWorld.settings.names,'all');
+ branches.switchTo(null);assert.equal(store.world.settings.names,'all');
+});
+test('bounded mixed transaction sends independent changes to the correct history scopes',()=>{
+ const journal=createActionHistory();let value={a:1,b:1};const read=()=>value,write=v=>{value=v;};
+ journal.register('sample',{read,write});
+ const branches=journal.branches,b=branches.create('A only',[{owner:'sample',path:['a']}]);
+ const edit=next=>{const before=value;value=next;journal.record('sample',before,value,['settings'],['omnium']);};
+ journal.transaction(()=>edit({a:2,b:2}));
+ assert.deepEqual(value,{a:2,b:2});assert.equal(branches.inspect().length,1);
+ branches.switchTo(null);assert.deepEqual(value,{a:1,b:2});assert.equal(journal.travel('undo'),1);assert.deepEqual(value,{a:1,b:1});
+ branches.switchTo(b);assert.deepEqual(value,{a:2,b:1});
+ assert.equal(journal.travel('undo'),1);assert.deepEqual(value,{a:1,b:1});
+ branches.switchTo(null);assert.deepEqual(value,{a:1,b:1});
+});
+test('boundary survives saved library reload and inherits the latest Main',()=>{
+ const {journal,store,branches,storage}=setup();
+ const b=branches.create('Bounded',[{owner:'workspace',path:['settings','latticeScale']}]);store.change(w=>{w.settings.latticeScale=5;});store.change(w=>{w.settings.names='all';});branches.flush();
+ const next=createActionHistory(),reopened=createStore(storage,next);next.branches.attachStorage(storage);
+ assert.equal(reopened.world.settings.names,'all');assert.equal(reopened.world.settings.latticeScale,1);
+ next.branches.switchTo(b);assert.deepEqual(next.branches.boundary,[{owner:'workspace',path:['settings','latticeScale']}]);
+ assert.equal(reopened.world.settings.latticeScale,5);assert.equal(reopened.world.settings.names,'all');next.branches.switchTo(null);branches.switchTo(null);
+});
+test('bounded changes reuse journal patches without scanning unrelated owners on edit',()=>{
+ const journal=createActionHistory();let a={v:1},b={v:1},reads=0;
+ journal.register('a',{read:()=>a,write:v=>{a=v;}});
+ journal.register('b',{read:()=>{reads++;return b;},write:v=>{b=v;}});
+ const branches=journal.branches;branches.create('A',[{owner:'a',path:[]}]);const initial=reads;
+ const before=a;a={v:2};journal.record('a',before,a,['settings'],['omnium']);
+ assert.equal(reads,initial);branches.switchTo(null);
+});

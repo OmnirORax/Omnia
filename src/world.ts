@@ -74,7 +74,7 @@ import type { Document } from './graph/geometryTypes.ts';
 import { type Paint } from './properties/visual.ts';
 
 type Point = { x: number; y: number };
-type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnly:boolean,contentOnly:boolean)=>Origin[];toggleAllContent:()=>void;committedSelection:()=>readonly Origin[];hover:(origin?:Origin,edge?:Edge)=>readonly Origin[];cameraChanged:(state:CameraState)=>void; pick: (origin: Origin, extend: boolean, toggle: boolean) => void;
+type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnly:boolean,contentOnly:boolean)=>Origin[];toggleAllContent:()=>void;committedSelection:()=>readonly Origin[];hover:(origin?:Origin,edge?:Edge)=>readonly Origin[];cameraChanged:(state:CameraState)=>void;saveMainCamera?:(state:CameraState)=>void; pick: (origin: Origin, extend: boolean, toggle: boolean) => void;
   placeOrigin:(plan:OriginSetPlan)=>void;
   origin:(id:string,position:Vec3)=>void;
   nodeOrigin:(origin:Origin)=>void;
@@ -675,7 +675,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     navigation.finish(true);cancelDrive();nativeBefore=undefined;
     pointOfView=value.pov;nodeViewDepth=value.depth;userView=value.returnView;camera.position.fromArray(value.position);camera.up.fromArray(value.up);controls.target.fromArray(value.target);camera.lookAt(controls.target);rebind();update(world,selected,filter,selectedEdges);request();
   }});
-  universalHistory.register('world.camera.state',{read:readCamera,validate:validateCameraState,write:(value:CameraState)=>{restoreCamera(value);presentation();input.cameraChanged(value);}});
+  universalHistory.register('world.camera.state',{read:readCamera,validate:validateCameraState,saveMain:input.saveMainCamera,write:(value:CameraState)=>{restoreCamera(value);presentation();input.cameraChanged(value);}});
   const navigation=createNavigationGesture({camera,scene,canvas,target:()=>controls.target,nodes:()=>visuals,
     document:()=>doc,displayPosition:id=>{const v=visuals.get(id);return v?point(xyz(displayed(v))):undefined;},viewRevision:()=>pushRevision,coordinates:()=>new Map([...grid.cells].map(([id,p])=>[id,cellPoint(p,scale)])),
     prepareLayout:ids=>prepareLatticeTransform(doc,ids,1,scale),selection:()=>selectedKeys,
