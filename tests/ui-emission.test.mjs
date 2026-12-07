@@ -99,7 +99,7 @@ test('independent core intensity remains constant as halo gain and uniform inten
  const independent={...coupled,...v3CoreModeDelta(coupled,'independent')};
  assert.equal(v3CoreMode(independent),'independent');
  assert.deepEqual(v3CoreIntensity(independent),v3CoreIntensity(coupled));
- assert.deepEqual(v3CoreIntensity({...independent,stops:18,uniform:8}),{stops:3,uniform:1.5});
+ assert.deepEqual(v3CoreIntensity({...independent,stops:V3_GLOW_STOPS.max,uniform:V3_GLOW_UNIFORM.max}),{stops:3,uniform:1.5});
  const protectedCore={...independent,...v3CoreModeDelta(independent,'protected')};
  assert.equal(v3CoreMode(protectedCore),'protected');
  const restored={...protectedCore,...v3CoreModeDelta(protectedCore,'independent')};
@@ -107,8 +107,8 @@ test('independent core intensity remains constant as halo gain and uniform inten
  assert.deepEqual(v3CoreIntensity({...independent,...v3CoreModeDelta(independent,'coupled'),stops:4,uniform:2}),{stops:4,uniform:2});
  assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,enabled:true,glow:independent}));
  assert.ok(validV3Glow(DEFAULT_V3_GLOW));
- assert.equal(validV3Glow({...independent,coreStops:19}),false);
- assert.equal(validV3Glow({...independent,coreUniform:9}),false);
+ assert.equal(validV3Glow({...independent,coreStops:V3_GLOW_STOPS.max+1}),false);
+ assert.equal(validV3Glow({...independent,coreUniform:V3_GLOW_UNIFORM.max+1}),false);
  assert.equal(validV3Glow({...independent,coreIndependent:'yes'}),false);
  const first={...DEFAULT_V3_GLOW,stops:18,uniform:8};
  assert.deepEqual(v3CoreIntensity({...first,...v3CoreModeDelta(first,'independent')}),{stops:0,uniform:0});
