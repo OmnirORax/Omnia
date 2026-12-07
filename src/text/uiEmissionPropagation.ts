@@ -3,7 +3,7 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {v3HueSourceGLSL,v3PatternMix,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {v3HueSourceGLSL,v3PatternMix,v3TextEmissionEnabled,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {createV3GpuPropagation,supportsV3Gpu,type V3GpuField} from './uiEmissionGpuPropagation.ts';
 import {createV3Preview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
@@ -184,7 +184,7 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
  let color:ReturnType<typeof leaseColor>|undefined,lastMode:V3GlowSettings['propagation']|undefined,lastPatternOnly=false;
  function clear(){joint.clear();coverage.clear();color?.release();color=undefined;lastMode=undefined;lastPatternOnly=false;}
  return {clear,update(s:V3GlowSettings,ratio:number,revision:number,u:Composite){
-  const mix=v3PatternMix(s),patternOnly=mix===1;
+  const mix=v3PatternMix(s),patternOnly=!v3TextEmissionEnabled(s);
   if(lastMode!==s.propagation){clear();lastMode=s.propagation;}
   if(patternOnly&&!lastPatternOnly){joint.clear();color?.release();color=undefined;}
   lastPatternOnly=patternOnly;
