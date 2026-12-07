@@ -75,10 +75,24 @@ export function recoverAutoColorPresets(world:World,legacy:AutoColorPresetCollec
  if(sameValue(current,merged))return;
  world.scene??=defaultScene();world.scene.autoColorPresets=merged;
 }
+/** Transfer just one mode's saved presets, independent of workspace compatibility. */
+export function encodeAutoColorPresets(world:World,mode:AutoColorPresetMode,storage?:Pick<Storage,'getItem'>){
+ const raw=storage?.getItem(storageKey(mode));
+ const legacy:unknown=raw==null?[]:JSON.parse(raw);
+ if(!Array.isArray(legacy)||!legacy.every(p=>validPreset(p,mode)))throw Error('Local presets could not be read; original data is preserved.');
+ const merged=mergeAutoColorPresets({[mode]:readPresets(world,mode)},{[mode]:legacy});
+ return JSON.stringify({format:'omnia-auto-color-presets',version:1,mode,presets:merged[mode]??[]});
+}
+export function importAutoColorPresets(world:World,mode:AutoColorPresetMode,source:string){
+ const value=JSON.parse(source);
+ if(value?.format!=='omnia-auto-color-presets'||value.version!==1||value.mode!==mode||!Array.isArray(value.presets)||
+  !validAutoColorPresets({[mode]:value.presets}))throw Error('Incompatible preset file or mode. Nothing was imported.');
+ recoverAutoColorPresets(world,{[mode]:value.presets});
+}
 type Host={read:()=>World;subscribe:(listener:()=>void)=>()=>void;change:(edit:(world:World)=>void)=>void;feedback:(message:string)=>void};
 export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin|undefined,mode:AutoColorPresetMode,
  attempt:(action:()=>void|Promise<void>)=>void){
- const row=document.createElement('div'),select=document.createElement('select'),name=document.createElement('input'),save=document.createElement('button'),remove=document.createElement('button'),recover=document.createElement('button');
+ const row=document.createElement('div'),select=document.createElement('select'),name=document.createElement('input'),save=document.createElement('button'),remove=document.createElement('button'),recover=document.createElement('button'),copy=document.createElement('button'),paste=document.createElement('button');
  row.className='preset-row';row.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px;width:100%';
  select.setAttribute('aria-label','Auto-color presets');select.style.cssText='flex:1;min-width:0';
  name.type='text';name.placeholder='Preset name';name.setAttribute('aria-label','Preset name');name.style.cssText='flex:1;min-width:0';
@@ -88,6 +102,7 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  recover.title='Import presets saved by older builds on this preview origin. Existing workspace presets are preserved.';
  let hasLegacy=false;try{hasLegacy=AUTO_COLOR_PRESET_MODES.some(mode=>localStorage.getItem(storageKey(mode))!==null);}catch{/* No access to old storage. */}
  recover.hidden=!hasLegacy;
+ copy.type=paste.type='button';copy.textContent='Copy presets';paste.textContent='Paste presets';
  let presets:AutoColorPreset[]=[],shown='',previous:World|undefined;
  function sync(force=false,preferred=shown){
   const world=host.read();
@@ -101,11 +116,20 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
   if(name.value===shown)name.value=choice;
   shown=choice;remove.disabled=!choice;
  }
- row.append(select,name,save,remove,recover);body.append(row);sync(true);
+ row.append(select,name,save,remove,recover,copy,paste);body.append(row);sync(true);
  recover.onclick=()=>attempt(()=>{
   const legacy=readLegacyAutoColorPresets(localStorage);
   host.change(world=>recoverAutoColorPresets(world,legacy));
   sync(true);host.feedback('Local presets recovered into the workspace. Original local copies retained.');
+ });
+ copy.onclick=()=>attempt(async()=>{
+  await navigator.clipboard.writeText(encodeAutoColorPresets(host.read(),mode,localStorage));
+  host.feedback('Copied '+mode+' presets only.');
+ });
+ paste.onclick=()=>attempt(async()=>{
+  const text=await navigator.clipboard.readText();
+  host.change(world=>importAutoColorPresets(world,mode,text));
+  sync(true);host.feedback('Presets imported. Other workspace data is unchanged.');
  });
  select.onchange=()=>attempt(()=>{
   const choice=select.value;
