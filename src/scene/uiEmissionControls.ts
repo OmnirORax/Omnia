@@ -119,7 +119,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
  };
  const contrastRow=document.createElement('label'),contrast=document.createElement('select');
- for(const [id,label] of V3_EDGE_CONTRAST_MODES)contrast.add(new Option(label,id));
+ const contrastGroups=new Map<string,HTMLOptGroupElement>();
+ for(const [id,label,group] of V3_EDGE_CONTRAST_MODES){
+  if(id==='off'){contrast.add(new Option(label,id));continue;}
+  let bucket=contrastGroups.get(group);
+  if(!bucket){bucket=document.createElement('optgroup');bucket.label=group;contrastGroups.set(group,bucket);contrast.append(bucket);}
+  bucket.append(new Option(label,id));
+ }
  contrastRow.append('Edge contrast',contrast);body.append(contrastRow);
  contrast.title='Fixed color relations on the existing glyph contour. No adaptive analysis.';
  contrast.onchange=()=>attempt(()=>{

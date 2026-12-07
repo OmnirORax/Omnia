@@ -1,4 +1,4 @@
-import {v3EdgeContrastIndex,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
+import {v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {createV3GlyphPropagation} from './uiEmissionPropagation.ts';
 import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3CoreRadiance,type V3GlowSettings} from '../properties/uiEmission.ts';
@@ -235,7 +235,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      composite.uniforms.shadowLod.value=sigmaToMipmapLod(SELECTIVE_CONTRAST.referenceFootprint*.5*pixelRatio,
       Math.max(0,Math.floor(Math.log2(Math.min(width,height)))));
     }
-    const contour=!!v3&&(composite.uniforms.v3TextEffect.value===1||(composite.uniforms.v3EdgeContrast.value>0&&composite.uniforms.v3EdgeStrength.value>0));
+    const contour=!!v3&&(composite.uniforms.v3TextEffect.value===1||(v3UsesInnerContour(composite.uniforms.v3EdgeContrast.value)&&composite.uniforms.v3EdgeStrength.value>0));
     if((composite.uniforms.hasContour.value||contour)&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
      contourMask.bake(mask,contourWidth,pixelRatio);
       composite.uniforms.v3ContourRevision.value++;

@@ -1,4 +1,4 @@
-import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength} from '../src/properties/uiEdgeContrast.ts';
+import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance} from '../src/properties/uiEmission.ts';
@@ -141,4 +141,11 @@ test('edge contrast categories are independent of text shape and optional in exi
  }
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrast:'invalid'}),false);
  for(const edgeContrastStrength of [-1,1.1,NaN])assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrastStrength}),false);
+});
+
+test('contrast categories preserve legacy indices and distinguish spatial effects from inner contour coloring',()=>{
+ assert.deepEqual(V3_EDGE_CONTRAST_MODES.slice(0,8).map(([id])=>id),['off','base','exclusion','dark','light','chroma','opponent','difference']);
+ assert.equal(new Set(V3_EDGE_CONTRAST_MODES.map(([id])=>id)).size,V3_EDGE_CONTRAST_MODES.length);
+ for(const id of ['multiply','screen','overlay','soft-light','invert','color','material-light'])assert.ok(v3UsesInnerContour(v3EdgeContrastIndex(id)));
+ for(const index of [0,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW])assert.equal(v3UsesInnerContour(index),false);
 });

@@ -1,4 +1,4 @@
-import {v3EdgeContrastGLSL} from '../properties/uiEdgeContrast.ts';
+import {v3EdgeContrastGLSL,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../properties/uiEdgeContrast.ts';
 import {V3_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {v3HueSourceGLSL} from '../properties/uiEmission.ts';
 import {v3EmissionCompositeGLSL} from './uiEmissionV3Composite.ts';
@@ -121,6 +121,29 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec4 m=textureLod(mask,uv,0.0);
    return documentBoldStroke?m.r+(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY})*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:m.r;
   }
+
+  // Sample the selected glyph shape, including hollow contour text.
+  float edgeShape(vec2 uv){
+   if(any(lessThan(uv,vec2(0.0)))||any(greaterThanEqual(uv,vec2(1.0))))return 0.0;
+   if(v3TextEffect!=1)return reliefCoverage(uv);
+   vec4 m=textureLod(mask,uv,0.0);
+   float extra=(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY})*(documentBoldStroke?.5:1.0);
+   return clamp(imagePixelInnerEdge(m.r,textureLod(core,uv,0.0).r)+extra,0.0,1.0);
+  }
+  // Eight-point fixed stencil, only evaluated for the selected spatial effect.
+  // No extra textures, no scene analysis, no additional render passes.
+  vec2 edgeShapeNeighbors(vec2 uv,vec2 r,float center){
+   float lo=center,hi=center;
+   for(int j=0;j<8;j++){
+    float angle=float(j)*.7853981634;
+    float n=edgeShape(uv+r*vec2(cos(angle),sin(angle)));
+    lo=min(lo,n);hi=max(hi,n);
+   }
+   return vec2(lo,hi);
+  }
+  float edgeSoftShape(vec2 uv,vec2 r){
+   return (edgeShape(uv)*4.0+edgeShape(uv+vec2(r.x,0.0))+edgeShape(uv-vec2(r.x,0.0))+edgeShape(uv+vec2(0.0,r.y))+edgeShape(uv-vec2(0.0,r.y)))*.125;
+  }
   vec3 reliefInk(vec3 ink,vec3 background,vec2 uv,float coverage){
    vec2 step=v3EdgeRadius/vec2(textureSize(mask,0));
    float l=reliefCoverage(uv-vec2(step.x,0.0)),r=reliefCoverage(uv+vec2(step.x,0.0));
@@ -150,7 +173,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0;
    bool contrastEdge=v3Mode>0&&v3EdgeContrast>0&&v3EdgeStrength>0.0;
-   if(hasContour||(v3Mode>0&&(v3TextEffect==1||contrastEdge))){
+   bool colorEdge=contrastEdge&&v3EdgeContrast<${V3_EDGE_OUTER_STROKE};
+   if(hasContour||(v3Mode>0&&(v3TextEffect==1||colorEdge))){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
     outlineCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
    }
@@ -212,28 +236,49 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
       light=weight*source;
      }
     }
-    if(uiPeak(light)<=0.0&&fillCoverage<=0.0)return;
+    bool spatialEdge=contrastEdge&&!colorEdge;
+    if(!spatialEdge&&uiPeak(light)<=0.0&&fillCoverage<=0.0)return;
     vec3 lit=uiPeak(light)>0.0?v3Response(base+light,v3Highlight):base;
+    vec3 illuminated=lit;
+    float outerEffect=0.0,innerEffect=0.0;
+    bool innerGlow=false;
+    if(spatialEdge){
+     vec2 radius=v3EdgeRadius/vec2(size);
+     if(v3EdgeContrast==${V3_EDGE_OUTER_STROKE}){
+      outerEffect=max(0.0,edgeShapeNeighbors(geometry,radius,fillCoverage).y-fillCoverage);
+     }else if(v3EdgeContrast==${V3_EDGE_DROP_SHADOW}){
+      // A soft offset shadow, composited beneath the selected glyph.
+      outerEffect=max(0.0,edgeSoftShape(geometry+vec2(-radius.x,radius.y),radius)-fillCoverage);
+     }else if(v3EdgeContrast==${V3_EDGE_INNER_SHADOW}&&fillCoverage>0.0){
+      innerEffect=1.0-edgeSoftShape(geometry+vec2(radius.x,-radius.y),radius);
+     }else if(v3EdgeContrast==${V3_EDGE_INNER_GLOW}&&fillCoverage>0.0){
+      innerEffect=1.0-edgeSoftShape(geometry,radius);
+      innerGlow=true;
+     }
+     if(outerEffect>0.0)lit=mix(lit,vec3(0.0),v3EdgeStrength*clamp(outerEffect,0.0,1.0));
+    }
     float a=sharpInk?fillCoverage:0.0;
     if(a>0.0){
      vec3 ink=linearColour(fill.rgb);
      if(!v3CoreLock)ink=v3Response(v3Source(ink,v3CoreGain,v3CoreUniform,v3Cap),v3Highlight);
      if(!manualFill&&v3Pale>0.0)ink=linearColour(mix(displayColour(ink),vec3(1.0),v3Pale));
      if(v3TextEffect>=2)ink=reliefInk(ink,base,geometry,a);
-     if(contrastEdge&&outlineCoverage>0.0){
+     if(colorEdge&&outlineCoverage>0.0){
       vec3 material=linearColour(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale));
-      ink=mix(ink,v3EdgeTarget(ink,material,base),v3EdgeStrength*clamp(outlineCoverage/a,0.0,1.0));
+      ink=mix(ink,v3EdgeTarget(ink,material,base,illuminated,ink,light),v3EdgeStrength*clamp(outlineCoverage/a,0.0,1.0));
      }
+     if(innerEffect>0.0)ink=mix(ink,vec3(innerGlow?1.0:0.0),v3EdgeStrength*clamp(innerEffect,0.0,1.0));
      lit=mix(lit,ink,a);
     }else if(v3TextEffect>=2&&fillCoverage>0.0){
      // With pure emission selected, shade only the boundary rather than
      // reinstating a solid glyph fill.
      lit=mix(lit,reliefInk(lit,base,geometry,fillCoverage),fillCoverage);
     }
-    if(!sharpInk&&contrastEdge&&outlineCoverage>0.0){
+    if(!sharpInk&&colorEdge&&outlineCoverage>0.0){
      vec3 material=linearColour(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale));
-     lit=mix(lit,v3EdgeTarget(lit,material,base),v3EdgeStrength*clamp(outlineCoverage,0.0,1.0));
+     lit=mix(lit,v3EdgeTarget(lit,material,base,illuminated,material,light),v3EdgeStrength*clamp(outlineCoverage,0.0,1.0));
     }
+    if(!sharpInk&&innerEffect>0.0)lit=mix(lit,vec3(innerGlow?1.0:0.0),v3EdgeStrength*clamp(innerEffect*fillCoverage,0.0,1.0));
     outColor=v3Overlay(displayColour(base),displayColour(lit),a);
     return;
    }
