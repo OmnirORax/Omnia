@@ -195,7 +195,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // not read back a GPU field or invalidate its cached convolution.
  const textureLimitRow=document.createElement('label'),textureLimitToggle=document.createElement('input');
  textureLimitToggle.type='checkbox';textureLimitRow.append('Limit texture accumulation',textureLimitToggle);body.append(textureLimitRow);
- textureLimitRow.title='Cap summed glyph influence before color amplification. Enabling captures the current spread and distribution's full-coverage upper bound until switched off.';
+ textureLimitRow.title='Cap summed glyph influence before color amplification. Enabling captures the current spread and distribution full-coverage upper bound until switched off.';
  textureLimitToggle.onchange=()=>attempt(()=>{
   const g=glow();
   updateGlow({patternAccumulationLimit:textureLimitToggle.checked?v3CoverageMass(g.spread,g.distribution):null});
