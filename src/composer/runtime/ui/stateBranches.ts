@@ -14,7 +14,7 @@ const clone=<T>(value:T):T=>structuredClone(value);
 const safePath=(path:unknown):path is string[]=>Array.isArray(path)&&path.every(k=>typeof k==='string'&&k!=='__proto__'&&k!=='constructor'&&k!=='prototype');
 
 /** Main is parked only during checkout. Inactive branches retain deltas, not full worlds. */
-export function createStateBranches(host:{switchScope:(id:string|null)=>void;merge:(writes:BranchWrite[])=>void;beforeSwitch?:()=>void}){
+export function createStateBranches(host:{switchScope:(id:string|null)=>void;removeScope?:(id:string)=>void;merge:(writes:BranchWrite[])=>void;beforeSwitch?:()=>void}){
  const adapters=new Map<string,BranchAdapter>(),listeners=new Set<()=>void>(),library=new Map<string,Branch>();
  let active:string|null=null,main:State|undefined,checkoutBase:State|undefined,transitioning=false,nextId=1;
  let storage:Storage|undefined,timer:ReturnType<typeof setTimeout>|undefined,message='';
@@ -32,7 +32,7 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;mer
   branch.changes=changes;
  }
  function persist(){
-  if(!storage)return true;
+  if(!storage)return !message;
   try{storage.setItem(SLOT,JSON.stringify({version:1,nextId,branches:[...library.values()]}));message='';return true;}
   catch{message='Branch storage is full or unavailable. Changes remain in this tab.';return false;}
  }
@@ -61,7 +61,7 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;mer
    values.set(change.owner,value);
   }
   if(conflicts.length&&!allowConflicts)return {values,conflicts};
-  for(const [owner,value]of values)adapters.get(owner)!.validate(clone(value));
+  for(const {owner}of branch.changes){const value=values.get(owner);if(!sameValue(base.get(owner),value))adapters.get(owner)!.validate(clone(value));}
   return {values,conflicts};
  }
  function writesTo(values:State):BranchWrite[]{
@@ -139,7 +139,7 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;mer
   },
   switchTo,
   rename(id:string,name:string){const b=library.get(id);if(!b)throw Error('Saved branch not found.');if(!name.trim())return;b.name=name.trim();flush();},
-  remove(id:string){if(active===id)switchTo(null);library.delete(id);flush();},
+  remove(id:string){if(active===id)switchTo(null);library.delete(id);host.removeScope?.(id);flush();},
   conflicts(id:string=active??''){
    saveActive();const b=library.get(id);if(!b)throw Error('Saved branch not found.');
    return plan(main??read(),b,false).conflicts;

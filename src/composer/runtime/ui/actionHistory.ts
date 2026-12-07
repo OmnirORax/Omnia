@@ -37,6 +37,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
       const next=scopes.get(id);entries=next?.entries??[];redoOrder=next?.redoOrder??[];scope=id;
       api.message='';store.set(store.getSnapshot()+1);
     },
+    removeScope(id){scopes.delete(id);},
     merge(writes){
       const prepared=writes.map(w=>({...w,historyAdapter:adapters.get(w.owner)!,historyBefore:adapters.get(w.owner)!.read()}));
       const applied:typeof prepared=[];
@@ -71,7 +72,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
       }
     },
     record(owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string) {
-      if (replaying) return;
+      if (replaying||branches.transitioning) return;
       const patches = diff(before, after); if (!patches.length) return;
       branches.changed();
       if(transactionDepth){

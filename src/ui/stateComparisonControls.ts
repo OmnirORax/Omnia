@@ -14,7 +14,7 @@ export function reserveComparisonShortcuts(catalog:readonly ShortcutDefinition[]
 export function installComparisonControls(comparison:StateComparison,branches:StateBranches,prepare:()=>void,feedback:(message:string)=>void){
  const root=document.createElement('div'),shield=document.createElement('div');
  root.setAttribute('role','group');root.setAttribute('aria-label','Global before/after comparison');root.setAttribute('data-input-owner','');root.setAttribute('data-ui-paint-owner','');
- root.style.cssText='position:fixed;right:8px;bottom:8px;z-index:2147483647;display:flex;align-items:center;gap:4px;padding:4px;background:#17171b;border-radius:6px;color:#fff;font:12px system-ui;';
+ root.style.cssText='position:fixed;right:8px;bottom:8px;z-index:2147483647;display:flex;flex-wrap:wrap;max-width:calc(100vw - 16px);align-items:center;gap:4px;padding:4px;background:#17171b;border-radius:6px;color:#fff;font:12px system-ui;';
  shield.setAttribute('aria-hidden','true');shield.setAttribute('data-ui-paint-owner','');
  shield.style.cssText='position:fixed;inset:0;z-index:2147483646;background:transparent!important;';shield.hidden=true;
  const make=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;button.style.cssText='font:inherit;min-width:0;padding:4px 7px;cursor:pointer;';root.append(button);return button;};
@@ -38,10 +38,12 @@ export function installComparisonControls(comparison:StateComparison,branches:St
   toggleButton.title='Compare A with the current editable state B'+(shortcuts.get(COMPARISON_SHORTCUTS[1])?' · '+shortcuts.get(COMPARISON_SHORTCUTS[1]):'')+(mode==='before'?' · Esc returns to B':'');
  };
  const branchAction=(action:()=>void)=>run(()=>{if(comparison.mode!=='before')prepare();comparison.clear();action();if(branches.message)feedback(branches.message);});
+ let branchOptions='';
  function syncBranches(){
   const items=branches.list,active=branches.active;
-  branchSelect.replaceChildren(new Option('Main',''),...items.map(b=>new Option(b.name,b.id)));
-  branchSelect.value=active??'';
+  const signature=JSON.stringify(items.map(b=>[b.id,b.name]));
+  if(signature!==branchOptions){branchOptions=signature;branchSelect.replaceChildren(new Option('Main',''),...items.map(b=>new Option(b.name,b.id)));}
+  if(branchSelect.value!==(active??''))branchSelect.value=active??'';
   const unavailable=comparison.mode==='before';
   branchSelect.disabled=unavailable;newBranch.disabled=unavailable;
   renameBranch.hidden=mergeBranch.hidden=deleteBranch.hidden=active===null;
@@ -49,7 +51,7 @@ export function installComparisonControls(comparison:StateComparison,branches:St
   root.dataset.branch=active??'main';
   branchSelect.title=branches.message||'Switch between Main and named editable branches';
  }
- branchSelect.onchange=()=>branchAction(()=>{try{branches.switchTo(branchSelect.value||null);}finally{syncBranches();}});
+ branchSelect.onchange=()=>{const target=branchSelect.value||null;branchAction(()=>{try{branches.switchTo(target);}finally{syncBranches();}});};
  newBranch.onclick=()=>branchAction(()=>{const name=window.prompt('Name this state branch','');if(name!==null)branches.create(name);});
  renameBranch.onclick=()=>branchAction(()=>{const id=branches.active;if(!id)return;const name=window.prompt('Rename branch',branches.list.find(b=>b.id===id)?.name??'');if(name!==null)branches.rename(id,name);});
  deleteBranch.onclick=()=>branchAction(()=>{const id=branches.active;if(id&&window.confirm('Delete this saved branch without merging?'))branches.remove(id);});
