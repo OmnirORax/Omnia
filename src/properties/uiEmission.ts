@@ -4,8 +4,7 @@ import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type V3Propagation='separate'|'joint';
 export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue';auraMode?:V3AuraMode;patternMix?:number};
 export type V3AuraMode='emission'|'pattern'|'mixed';
-export function v3PatternMix(glow:V3GlowSettings){return glow.auraMode==='pattern'?1:glow.auraMode==='mixed'?glow.patternMix??0:0;}
-export const v3TextEmissionEnabled=(glow:V3GlowSettings)=>glow.auraMode!=='pattern';
+export function v3PatternMix(glow:V3GlowSettings){return glow.auraMode==='pattern'?1:glow.auraMode==='mixed'?glow.patternMix??.5:0;}
 export const V3_GLOW_MAX_SPREAD=180;
 export const DEFAULT_V3_GLOW:Readonly<V3GlowSettings>=Object.freeze({propagation:'joint',stops:0,uniform:0,spread:20,distribution:-1,highlight:0,cap:false,sharp:true,coreLock:true});
 export function validV3Glow(value:unknown):value is V3GlowSettings{

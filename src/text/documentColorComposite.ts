@@ -83,7 +83,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},v3LocalRadius:{value:0},v3LocalMask:{value:null as THREE.Texture|null},
   v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3ContourRevision:{value:0},v3Cap:{value:false},v3HueOnly:{value:false},
   v3Gain:{value:1},v3UniformIntensity:{value:0},v3CoreGain:{value:1},v3CoreUniform:{value:0},v3Highlight:{value:0},v3Pale:{value:0},v3TextEffect:{value:0},v3EdgeRadius:{value:1},v3EdgeContrast:{value:0},v3EdgeStrength:{value:1},
-  v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},v3AnchorPreview:{value:false},v3PatternMix:{value:0},v3TextEmission:{value:true},
+  v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},v3AnchorPreview:{value:false},v3PatternMix:{value:0},
   v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
@@ -98,7 +98,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform float shadowOpacity,shadowLod;
   uniform bool glowAboveFill,uiEmission;
   uniform int uiV4Mode,v3Mode,v3TextEffect,v3EdgeContrast;
-  uniform bool v3Ready,v3Preview,v3AnchorPreview,v3TextEmission,v3Sharp,v3CoreLock,v3Cap,v3HueOnly;
+  uniform bool v3Ready,v3Preview,v3AnchorPreview,v3Sharp,v3CoreLock,v3Cap,v3HueOnly;
   uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}];
   uniform float v3Gain,v3UniformIntensity,v3CoreGain,v3CoreUniform,v3Highlight,v3Pale,v3EdgeRadius,v3EdgeStrength,v3PatternMix;
   uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
@@ -220,7 +220,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      vec3 base=local?mix(original,uiBackground(original,vec3(uiBackgroundTuning.xy,1.0)),neighborhood):uiBackground(original,uiBackgroundTuning);
      vec3 reference=local?original:base;
     vec3 light=vec3(0.0);
-    if(v3Ready&&hasGlow&&v3TextEmission){
+    if(v3Ready&&hasGlow&&v3PatternMix<1.0){
      if(v3Preview){
       for(int i=0;i<${V3_PREVIEW_LEVELS};i++){
        vec2 level=v3PreviewLevels[i];
@@ -256,15 +256,16 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
       }
      }else weight=texture(halo,geometry).r;
      // Inherit the original destination RGB, independent of all ink controls.
-     vec3 pattern=v3PatternTarget(original,base,max(weight,0.0));
+     vec3 pattern=v3PatternTarget(original,base,max(weight,0.0),v3Gain,v3UniformIntensity);
      auraDelta=(pattern-base)*(v3PatternMix*patternExterior);
     }
-    // Texture glow is independent of the text emission intensity and does
-    // not attenuate it. Do not feed texture into the glyph edge response.
+    // A crossfade still controls the strength of true glow; never route the
+    // pattern through material-light or any other glyph edge-color response.
+    if(v3PatternMix>0.0){lit=mix(lit,base,v3PatternMix);light*=1.0-v3PatternMix;}
     bool spatialEdge=contrastEdge&&!colorEdge;
     if(!spatialEdge&&uiPeak(light)<=0.0&&uiPeak(abs(auraDelta))<=0.0&&fillCoverage<=0.0&&neighborhood<=0.0)return;
     vec3 illuminated=lit;
-    if(v3PatternMix>0.0)lit=v3AddTextureGlow(lit,auraDelta);
+    lit+=auraDelta;
     float outerEffect=0.0,innerEffect=0.0;
     bool innerGlow=false;
     if(spatialEdge){

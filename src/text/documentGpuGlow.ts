@@ -2,7 +2,7 @@ import {createNearTextMask} from './nearTextMask.ts';
 import {v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {createV3GlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NearTextRadius,v3CoreRadiance,v3PatternMix,v3TextEmissionEnabled,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NearTextRadius,v3CoreRadiance,v3PatternMix,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
@@ -259,7 +259,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     }else if(localMask){localMask.dispose();localMask=undefined;localMaskKey='';u.v3LocalMask.value=null;}
     u.v3Mode.value=v3?(v3.propagation==='separate'?1:2):0;
     u.halo.value=halo.texture;
-    u.v3Ready.value=false;u.v3Preview.value=false;u.v3AnchorPreview.value=false;u.v3PatternMix.value=v3?v3PatternMix(v3):0;u.v3TextEmission.value=!!v3&&v3TextEmissionEnabled(v3);
+    u.v3Ready.value=false;u.v3Preview.value=false;u.v3AnchorPreview.value=false;u.v3PatternMix.value=v3?v3PatternMix(v3):0;
     if(v3){
      u.v3Sharp.value=v3.sharp||!u.hasGlow.value;u.v3CoreLock.value=v3.coreLock;
      const core=v3CoreRadiance(v3);
