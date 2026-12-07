@@ -1,3 +1,4 @@
+import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreLevel,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
@@ -64,7 +65,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.previewTheme?.(undefined,uiEmissionPalette(settings));
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrast'|'edgeContrastStrength'>;
  for(const [key,label,max,bitmap] of [
   ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
   ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
@@ -109,7 +110,32 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeThickness:n}));
   else preview(n===undefined?undefined:{edgeThickness:n});
  }});
- syncs.push(()=>{edgeRow.querySelector('input')!.disabled=!!draft||!active()||!current().textEffect||current().textEffect==='off';});
+ syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!!draft||!active()||((!s.textEffect||s.textEffect==='off')&&(!s.edgeContrast||s.edgeContrast==='off'));});
+ // Edge appearance is independent from glyph shape and from core/halo gain.
+ const updateEdge=(delta:Partial<UiEmissionSettings>)=>{
+  host.change(world=>{
+   const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,...delta};
+   world.appearance=glowWorld(world,settings).appearance;
+  });
+ };
+ const contrastRow=document.createElement('label'),contrast=document.createElement('select');
+ for(const [id,label] of V3_EDGE_CONTRAST_MODES)contrast.add(new Option(label,id));
+ contrastRow.append('Edge contrast',contrast);body.append(contrastRow);
+ contrast.title='Fixed color relations on the existing glyph contour. No adaptive analysis.';
+ contrast.onchange=()=>attempt(()=>{
+  const choice=V3_EDGE_CONTRAST_MODES.find(([id])=>id===contrast.value)?.[0];
+  if(choice&&!draft&&active())updateEdge({edgeContrast:choice});
+ });
+ syncs.push(()=>{contrast.value=current().edgeContrast??'off';contrast.disabled=!!draft||!active();});
+ const strengthRow=slider('Edge contrast strength %',0,100,()=>v3EdgeContrastStrength(current())*100,n=>updateEdge({edgeContrastStrength:n/100}),{
+  step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>{
+   if(draft||!active())return;
+   const world=host.read();
+   if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastStrength:n/100}));
+   else preview(n===undefined?undefined:{edgeContrastStrength:n/100});
+  },
+ });
+ syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||!current().edgeContrast||current().edgeContrast==='off';});
  const updateGlow=(delta:Partial<V3GlowSettings>)=>{
   if(draft){update({glow:{...glow(),...delta}});return;}
   host.change(world=>{

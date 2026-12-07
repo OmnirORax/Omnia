@@ -1,3 +1,4 @@
+import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance} from '../src/properties/uiEmission.ts';
@@ -123,4 +124,21 @@ test('core display-range slider spans visible brightness even if captured halo c
   assert.ok(validV3Glow(c));
  }
  assert.equal(validV3Glow({...g,coreLevel:1.1}),false);
+});
+
+test('edge contrast categories are independent of text shape and optional in existing presets',()=>{
+ assert.equal(v3EdgeContrastIndex(),0);
+ assert.equal(v3EdgeContrastStrength(),1);
+ for(const [index,[edgeContrast]] of V3_EDGE_CONTRAST_MODES.entries()){
+  assert.equal(v3EdgeContrastIndex(edgeContrast),index);
+  for(const textEffect of ['off','contour','emboss','imprint']){
+   const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,textEffect,edgeContrast,edgeContrastStrength:.5};
+   assert.ok(validUiEmission(uiEmission));
+   assert.ok(validImageV2Settings({uiEmission}));
+   assert.equal(imageV2Palette({uiEmission}).uiEmission.edgeContrast,edgeContrast);
+   assert.equal(v3EdgeContrastStrength(imageV2Palette({uiEmission}).uiEmission),.5);
+  }
+ }
+ assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrast:'invalid'}),false);
+ for(const edgeContrastStrength of [-1,1.1,NaN])assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrastStrength}),false);
 });

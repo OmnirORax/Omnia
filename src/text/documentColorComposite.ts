@@ -1,3 +1,4 @@
+import {v3EdgeContrastGLSL} from '../properties/uiEdgeContrast.ts';
 import {V3_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {v3HueSourceGLSL} from '../properties/uiEmission.ts';
 import {v3EmissionCompositeGLSL} from './uiEmissionV3Composite.ts';
@@ -81,7 +82,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},
   v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3ContourRevision:{value:0},v3Cap:{value:false},v3HueOnly:{value:false},
-  v3Gain:{value:1},v3UniformIntensity:{value:0},v3CoreGain:{value:1},v3CoreUniform:{value:0},v3Highlight:{value:0},v3Pale:{value:0},v3TextEffect:{value:0},v3EdgeRadius:{value:1},
+  v3Gain:{value:1},v3UniformIntensity:{value:0},v3CoreGain:{value:1},v3CoreUniform:{value:0},v3Highlight:{value:0},v3Pale:{value:0},v3TextEffect:{value:0},v3EdgeRadius:{value:1},v3EdgeContrast:{value:0},v3EdgeStrength:{value:1},
   v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},
   v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
@@ -96,10 +97,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
   uniform float shadowOpacity,shadowLod;
   uniform bool glowAboveFill,uiEmission;
-  uniform int uiV4Mode,v3Mode,v3TextEffect;
+  uniform int uiV4Mode,v3Mode,v3TextEffect,v3EdgeContrast;
   uniform bool v3Ready,v3Preview,v3Sharp,v3CoreLock,v3Cap,v3HueOnly;
   uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}];
-  uniform float v3Gain,v3UniformIntensity,v3CoreGain,v3CoreUniform,v3Highlight,v3Pale,v3EdgeRadius;
+  uniform float v3Gain,v3UniformIntensity,v3CoreGain,v3CoreUniform,v3Highlight,v3Pale,v3EdgeRadius,v3EdgeStrength;
   uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
   uniform float uiV4Intensity;
   uniform vec3 uiBackgroundTuning;
@@ -112,6 +113,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   ${uiEmissionV4CompositeGLSL}
   ${v3EmissionCompositeGLSL}
   ${v3HueSourceGLSL}
+  ${v3EdgeContrastGLSL}
   // Evaluate the existing glyph coverage at adjacent physical pixels.
   // No extra render target, mask bake, or propagation pass.
   float reliefCoverage(vec2 uv){
@@ -147,7 +149,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    float cover=nativeCover+extraBold;
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0;
-   if(hasContour||(v3Mode>0&&v3TextEffect==1)){
+   bool contrastEdge=v3Mode>0&&v3EdgeContrast>0&&v3EdgeStrength>0.0;
+   if(hasContour||(v3Mode>0&&(v3TextEffect==1||contrastEdge))){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
     outlineCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
    }
@@ -182,7 +185,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(v3Mode>0){
     bool sharpInk=v3Sharp||!v3Ready;
     if(v3TextEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
-    if(v3TextEffect<=1&&sharpInk&&v3CoreLock&&fillCoverage>=1.0){outColor=vec4(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale),1.0);return;}
+    if(!contrastEdge&&v3TextEffect<=1&&sharpInk&&v3CoreLock&&fillCoverage>=1.0){outColor=vec4(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale),1.0);return;}
     vec3 base=uiBackground(linearColour(texture(baseContour,backdrop).rgb),uiBackgroundTuning);
     vec3 light=vec3(0.0);
     if(v3Ready&&hasGlow){
@@ -217,11 +220,19 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      if(!v3CoreLock)ink=v3Response(v3Source(ink,v3CoreGain,v3CoreUniform,v3Cap),v3Highlight);
      if(!manualFill&&v3Pale>0.0)ink=linearColour(mix(displayColour(ink),vec3(1.0),v3Pale));
      if(v3TextEffect>=2)ink=reliefInk(ink,base,geometry,a);
+     if(contrastEdge&&outlineCoverage>0.0){
+      vec3 material=linearColour(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale));
+      ink=mix(ink,v3EdgeTarget(ink,material,base),v3EdgeStrength*clamp(outlineCoverage/a,0.0,1.0));
+     }
      lit=mix(lit,ink,a);
     }else if(v3TextEffect>=2&&fillCoverage>0.0){
      // With pure emission selected, shade only the boundary rather than
      // reinstating a solid glyph fill.
      lit=mix(lit,reliefInk(lit,base,geometry,fillCoverage),fillCoverage);
+    }
+    if(!sharpInk&&contrastEdge&&outlineCoverage>0.0){
+     vec3 material=linearColour(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale));
+     lit=mix(lit,v3EdgeTarget(lit,material,base),v3EdgeStrength*clamp(outlineCoverage,0.0,1.0));
     }
     outColor=v3Overlay(displayColour(base),displayColour(lit),a);
     return;

@@ -1,3 +1,4 @@
+import {v3EdgeContrastIndex,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {createV3GlyphPropagation} from './uiEmissionPropagation.ts';
 import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3CoreRadiance,type V3GlowSettings} from '../properties/uiEmission.ts';
@@ -234,7 +235,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      composite.uniforms.shadowLod.value=sigmaToMipmapLod(SELECTIVE_CONTRAST.referenceFootprint*.5*pixelRatio,
       Math.max(0,Math.floor(Math.log2(Math.min(width,height)))));
     }
-    const contour=!!v3&&composite.uniforms.v3TextEffect.value===1;
+    const contour=!!v3&&(composite.uniforms.v3TextEffect.value===1||(composite.uniforms.v3EdgeContrast.value>0&&composite.uniforms.v3EdgeStrength.value>0));
     if((composite.uniforms.hasContour.value||contour)&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
      contourMask.bake(mask,contourWidth,pixelRatio);
       composite.uniforms.v3ContourRevision.value++;
@@ -427,6 +428,8 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
      composite.uiEmission.value=!!emission;
      composite.v3Pale.value=v3?emission?.paleAmount??0:0;
      composite.v3TextEffect.value=v3?v3TextEffectIndex(emission?.textEffect):0;
+      composite.v3EdgeContrast.value=v3?v3EdgeContrastIndex(emission?.edgeContrast):0;
+      composite.v3EdgeStrength.value=v3EdgeContrastStrength(emission);
      composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
      composite.uiV4Intensity.value=v4?.intensity??0;
      composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,Number(emission?.backgroundMode==='highlights'));
