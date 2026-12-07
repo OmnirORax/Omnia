@@ -14,8 +14,8 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
       if(value.value!==text)value.value=text;
       if(input.getAttribute('aria-valuetext')!==text)input.setAttribute('aria-valuetext',text);
     };
-    let active=false,pending=0,lastSent=-Infinity,timer:ReturnType<typeof setTimeout>|undefined,releaseBitmap:(()=>void)|undefined;
-    const sync=()=>{if(!active){const n=read();input.max=String(typeof max==='number'?max:max());input.value=String(n);display(n);}};
+    let active=false,baseline=0,pending=0,lastSent=-Infinity,timer:ReturnType<typeof setTimeout>|undefined,releaseBitmap:(()=>void)|undefined;
+    const sync=()=>{const n=read();if(active&&!Object.is(n,baseline))finish();if(!active){input.max=String(typeof max==='number'?max:max());input.value=String(n);display(n);}};
     const finish=()=>{
       if(!active)return;
       active=false;clearTimeout(timer);timer=undefined;lastSent=-Infinity;
@@ -26,7 +26,7 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
     input.oninput=()=>{
       pending=input.valueAsNumber;display(pending);
       if(!preview)return;
-      if(!active){active=true;if(bitmap&&usesPixels())releaseBitmap=beginWallpaperSliderPreview();}
+      if(!active){baseline=read();active=true;if(bitmap&&usesPixels())releaseBitmap=beginWallpaperSliderPreview();}
       const delay=previewInterval-(performance.now()-lastSent);
       if(timer===undefined){if(delay<=0)show();else timer=setTimeout(show,delay);}
     };

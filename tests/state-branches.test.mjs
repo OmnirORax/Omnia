@@ -191,3 +191,30 @@ test('independent edits and branch checkout keep the validated node graph by ref
  assert.equal(store.world.nodes[0].color,'#ffffff');
  assert.equal(journal.candidates('undo').length>0,true);
 });
+
+test('derived palette updates do not consume undo steps or clear redo',()=>{
+ const {journal,store}=setup();
+ const rule={enabled:true,manual:[],imageV2:{paleAmount:.1}};
+ store.change(w=>{w.appearance.imageColors={default:rule};});
+ const count=journal.candidates('undo').length;
+ store.change(w=>{w.appearance.text.palette={version:2,mode:'text',colors:['#ff0000'],paleAmount:.1};},'derived:auto-palette');
+ assert.equal(journal.candidates('undo').length,count);
+ store.change(w=>{w.appearance.imageColors.default.imageV2.paleAmount=.2;w.appearance.text.palette.paleAmount=.2;});
+ store.change(w=>{w.appearance.text.palette={version:2,mode:'text',colors:['#00ff00'],paleAmount:.2};},'derived:auto-palette');
+ assert.equal(journal.candidates('undo').length,count+1);
+ assert.equal(journal.travel('undo'),1);assert.equal(store.world.appearance.imageColors.default.imageV2.paleAmount,.1);
+ store.change(w=>{w.appearance.text.palette={version:2,mode:'text',colors:['#ff0000'],paleAmount:.1};},'derived:auto-palette');
+ assert.equal(journal.candidates('redo').length,1);assert.equal(journal.travel('redo'),1);
+ assert.equal(store.world.appearance.imageColors.default.imageV2.paleAmount,.2);
+});
+test('derived cache does not become an independent branch delta',()=>{
+ const {journal,store,branches}=setup();
+ store.change(w=>{w.appearance.imageColors={default:{enabled:true,manual:[],imageV2:{paleAmount:.1}}};});
+ store.change(w=>{w.appearance.text.palette={version:2,mode:'text',colors:['#ff0000'],paleAmount:.1};},'derived:auto-palette');
+ branches.create('Color rule',[{owner:'workspace',path:['appearance']}]);
+ store.change(w=>{w.appearance.imageColors.default.imageV2.paleAmount=.2;});
+ store.change(w=>{w.appearance.text.palette={version:2,mode:'text',colors:['#00ff00'],paleAmount:.2};},'derived:auto-palette');
+ assert.deepEqual(branches.inspect().map(d=>d.path),[['appearance','imageColors','default','imageV2','paleAmount']]);
+ assert.equal(journal.travel('undo'),1);assert.equal(store.world.appearance.imageColors.default.imageV2.paleAmount,.1);
+ branches.switchTo(null);assert.equal(store.mainWorld.appearance.imageColors.default.imageV2.paleAmount,.1);
+});

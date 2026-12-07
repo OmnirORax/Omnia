@@ -1,6 +1,7 @@
 import {pointerCommandGate} from '../composer/runtime/ui/pointerCommandGate.ts';
 import {featureActionRuntime} from '../composer/runtime/featureActions.ts';
 import {matchesShortcut,worldBinding} from './shortcuts.ts';
+export function nativeTextUndo(type:string){return ['text','search','url','tel','email','password','number'].includes(type);}
 export function sideButtonAction(button:number,shift:boolean){return button===3||button===4?shift?'configure':button===3?'undo':'redo':undefined;}
 /** V1 mouse defaults: MB4 undo, MB5 redo, Shift+either configures history.
  * Consume press, release and auxclick so Chrome never navigates the tab. */
@@ -16,7 +17,11 @@ export function installHistoryBindings(actions:{undo:()=>void;redo:()=>void;conf
  const end=(event:MouseEvent)=>{if(sideButtonAction(event.button,event.shiftKey)){gate.release(event.button);event.preventDefault();event.stopImmediatePropagation();}};
  window.addEventListener('pointerup',end,true);window.addEventListener('mouseup',end,true);window.addEventListener('auxclick',end,true);
  window.addEventListener('keydown',event=>{
-   if(event.defaultPrevented||event.repeat||typeof Element!=='undefined'&&event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),.cm-editor'))return;
+   if(event.defaultPrevented||event.repeat)return;
+   if(typeof Element!=='undefined'&&event.target instanceof Element){
+    const target=event.target;
+    if(target.closest('textarea,[contenteditable]:not([contenteditable="false"]),.cm-editor')||target instanceof HTMLInputElement&&nativeTextUndo(target.type))return;
+   }
    const undo=matchesShortcut(event,worldBinding('Ctrl+Z')),redo=matchesShortcut(event,worldBinding('Ctrl+Y'))||matchesShortcut(event,worldBinding('Ctrl+Shift+Z'));if(!undo&&!redo)return;
    actions.flush?.();event.preventDefault();event.stopImmediatePropagation();actions[undo?'undo':'redo']();
  },true);

@@ -32,7 +32,7 @@ import {CAMERA_ACTIONS} from './world/cameraHUD.ts';
 import {NODE_VISUAL_PROPERTIES} from './properties/nodeVisuals.ts';
 import {searchMatches,searchIndex} from './ui/search.ts';
 import type {Property,Value} from './properties/pool.ts';
-import {watchFields,requestFormSync} from './ui/formState.ts';
+import {watchFields,requestFormSync,syncLiveForms} from './ui/formState.ts';
 import {installCursorTracking,cursorPosition} from './composer/runtime/ui/cursorPosition.ts';
 import {installValueDrag} from './ui/valueDrag.ts';
 import {closeActiveWindow} from './ui/windowDismissal.ts';
@@ -782,7 +782,8 @@ const edgeContext=defineMenu('edge',(edge: Edge)=>{
 element('workspace').onclick = ()=>openWorkspace();
 function travelHistory(direction:'undo'|'redo'){
   const field=document.activeElement,editing=field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement;
-  if(editing)field.blur();flushLiveForms();view?.cancel();selection.cancel();travelGlobalHistory(direction);
+  if(editing)field.blur();flushLiveForms();view?.cancel();selection.cancel();
+  const count=travelGlobalHistory(direction);if(count)syncLiveForms(true);
   if(editing&&field.isConnected)field.focus({preventScroll:true});refresh();
 }
 search.oninput = () => { if(nodeSearchScope==='documents')nodeSearchView?.searchDocuments();else {close();refresh();} };
@@ -939,5 +940,5 @@ function restoreWorkspaceSession(){
 store.subscribeReplace(restoreWorkspaceSession);
 if(!(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.dev'||location.hostname.endsWith('.omnia-web-bae.pages.dev')))restoreWorkspaceSession();
 
-const autoImageColors=createAutoColors({read:()=>store.world,change:edit=>store.change(edit),sample:async image=>{const [{localSceneBlob},{sceneSourceSample}]=await Promise.all([import('./scene/library.ts'),import('./scene/normalizationCache.ts')]);return await sceneSourceSample(await localSceneBlob(image));},error:error=>feedback(String(error))});
+const autoImageColors=createAutoColors({read:()=>store.world,change:edit=>store.change(edit,'derived:auto-palette'),sample:async image=>{const [{localSceneBlob},{sceneSourceSample}]=await Promise.all([import('./scene/library.ts'),import('./scene/normalizationCache.ts')]);return await sceneSourceSample(await localSceneBlob(image));},error:error=>feedback(String(error))});
 store.subscribe(autoImageColors.update);autoImageColors.update();

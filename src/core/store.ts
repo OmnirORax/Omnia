@@ -18,7 +18,31 @@ function nodeMap(nodes:World['nodes']){
  if(!value){value=Object.fromEntries(nodes.map(node=>[JSON.stringify(node.origin),node]));nodeMaps.set(nodes,value);}
  return value;
 }
-function snapshot(world:World){const {version:_,camera:_camera,...value}=world;return {...value,nodes:nodeMap(world.nodes)};}
+// Automatic palettes are generated from image rules, not independently edited
+// properties. Do not record a second action when the analysis queue finishes.
+const authoredNodeMaps=new WeakMap<World['nodes'],WeakMap<object,Record<string,World['nodes'][number]>>>();
+function snapshot(world:World){
+ const {version:_,camera:_camera,...value}=world,rules=world.appearance?.imageColors;
+ let appearance=world.appearance,nodes=nodeMap(world.nodes);
+ if(rules?.default?.imageV2&&appearance?.text?.palette!==undefined){
+  const {palette:_,...text}=appearance.text;appearance={...appearance,text};
+ }
+ if(rules){
+  let byRules=authoredNodeMaps.get(world.nodes);if(!byRules){byRules=new WeakMap();authoredNodeMaps.set(world.nodes,byRules);}
+  const cached=byRules.get(rules);
+  if(cached)nodes=cached;
+  else{
+   for(const [key,rule]of Object.entries(rules)){
+    const node=nodes[key];if(key==='default'||!rule.imageV2||node?.textAppearance?.palette===undefined)continue;
+    if(nodes===nodeMap(world.nodes))nodes={...nodes};
+    const {palette:_,...textAppearance}=node.textAppearance;nodes[key]={...node,textAppearance};
+   }
+   byRules.set(rules,nodes);
+  }
+ }
+ return {...value,appearance,nodes};
+}
+
 function branchSnapshot(world:World,value=snapshot(world)){const {session:_,...rest}=value;return {...rest,version:world.version};}
 export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journal?:ActionHistory) {
   let recovery = false, message = '';
@@ -42,7 +66,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
   const slot=()=>promoted?slot3:slot2;
   const record=(before:World,after:World,group?:string)=>{
     if(!journal)return;
-    if(group?.startsWith('composer:')){journal.branches.changed('workspace');return;}
+    if(group?.startsWith('composer:')||group==='derived:auto-palette'){journal.branches.changed('workspace');return;}
     const next=snapshot(after);
     journal.record('workspace',snapshot(before),next,['omnium',...(!sameValue(before.appearance,after.appearance)?['appearance' as const]:[]),...(!sameValue(before.settings,after.settings)||!sameValue(before.scene,after.scene)?['settings' as const]:[])],journal.contextPath,group,branchSnapshot(after,next));
   };
@@ -72,15 +96,25 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
   }
   // A branch projection is an immutable patch result. Reuse its unchanged
   // validated fields and detach only fields that might be normalized.
-  function branchWorld(value:any,camera:CameraState|undefined,previous=history.present){
-    const map=nodeMap(previous.nodes);
-    const nodes=value.nodes===map?previous.nodes:(Object.values(value.nodes) as World['nodes']).map(node=>{
-      const prior=map[JSON.stringify(node.origin)];return prior===node?prior:structuredClone(node);
+  function branchWorld(value:any,camera:CameraState|undefined,previous=history.present,session=mainWorld.session,checkBytes=true){
+    const map=nodeMap(previous.nodes),authored=snapshot(previous),rules=value.appearance?.imageColors;
+    const nodes=value.nodes===authored.nodes?previous.nodes:(Object.values(value.nodes) as World['nodes']).map(node=>{
+      const key=JSON.stringify(node.origin),prior=map[key];
+      if(prior&&sameValue(authored.nodes[key],node)&&!!rules?.[key]?.imageV2===!!previous.appearance?.imageColors?.[key]?.imageV2)return prior;
+      const copy=structuredClone(node);
+      if(rules?.[key]?.imageV2&&copy.textAppearance&&prior?.textAppearance?.palette!==undefined)
+        copy.textAppearance.palette=prior.textAppearance.palette;
+      return copy;
     });
-    const next=withCamera({...value,session:mainWorld.session,nodes} as World,camera);
-    for(const key of ['appearance','settings'] as const)if(next[key]!==previous[key]&&next[key]!==undefined)
-      Object.assign(next,{[key]:structuredClone(next[key])});
-    return checkedWorld(next,previous);
+    const next=withCamera({...value,session,nodes} as World,camera);
+    if(sameValue(authored.appearance,next.appearance))next.appearance=previous.appearance;
+    else if(next.appearance!==undefined){
+      next.appearance=structuredClone(next.appearance);
+      if(rules?.default?.imageV2&&next.appearance.text&&previous.appearance?.text?.palette!==undefined)
+        next.appearance.text.palette=previous.appearance.text.palette;
+    }
+    if(next.settings!==previous.settings&&next.settings!==undefined)next.settings=structuredClone(next.settings);
+    return checkBytes?checkedWorld(next,previous):validateWorld(next,previous);
   }
   function saveMainWorld(value:World){
     if(value.version===3)promoted=true;
@@ -94,11 +128,11 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     // Keep the live session and camera; only the presented workspace is replaced.
     comparisonWorld=withCamera({...value,version:history.present.version,session:history.present.session},history.present.camera);publishPresentation();
   },clear:()=>{comparisonWorld=undefined;publishPresentation();}},write:value=>{
-    const restored=validateWorld(withCamera({...value,version:history.present.version,nodes:Object.values(value.nodes)} as World,history.present.camera));
-    history=retainVersion(startHistory(structuredClone(restored)));publish();
+    const previous=history.present,restored=branchWorld({...value,version:previous.version},previous.camera,previous,previous.session,false);
+    history=retainVersion(startHistory(restored));publish();
   }});
   function commitCandidate(candidate:World,group?:string,reason?:'document'){
-    const next=journal?sameValue(history.present,candidate)?history:startHistory(candidate):recordHistory(history,candidate,group);
+    const next=journal?sameValue(history.present,candidate)?history:startHistory(candidate):group==='derived:auto-palette'?{...history,present:candidate}:recordHistory(history,candidate,group);
     if(next!==history){const previous=history.present;history=retainVersion(next);record(previous,history.present,group);publish(false,reason);}
   }
   return {
