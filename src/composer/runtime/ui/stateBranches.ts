@@ -108,7 +108,7 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
     const rejected:typeof candidates=[];let progress=false;
     const attempt=(group:typeof candidates)=>{
      if(!group.length)return;
-     try{value=apply(value,group);progress=true;}
+     try{value=apply(value,group);for(const {delta}of group)delete delta.reason;progress=true;}
      catch(error){
       if(group.length===1){const item=group[0];item.delta.reason=error instanceof Error?error.message:String(error);rejected.push(item);return;}
       let depth=0;while(group.every(x=>x.patch.path.length>depth&&x.patch.path[depth]===group[0].patch.path[depth]))depth++;
@@ -130,7 +130,7 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
  function writesTo(values:State):BranchWrite[]{
   const writes:BranchWrite[]=[];
   for(const [owner,after]of values){
-   const adapter=adapters.get(owner)!;const before=adapter.read();
+   const adapter=adapters.get(owner);if(!adapter)continue;const before=adapter.read();
    if(!sameValue(before,after))writes.push({owner,adapter,before,after});
   }
   return writes;

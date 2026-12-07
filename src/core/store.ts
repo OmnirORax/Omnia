@@ -60,7 +60,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     replaceListeners.forEach(listener=>listener());
   }
   const branchWorld=(value:any)=>checkedWorld(withCamera({...value,session:mainWorld.session,nodes:Object.values(value.nodes)} as World,history.present.camera));
-  journal?.register('workspace',{read:()=>snapshot(history.present),branch:{read:()=>branchSnapshot(history.present),validate:value=>{branchWorld(value);},write:value=>{
+  journal?.register('workspace',{read:()=>snapshot(history.present),branch:{read:()=>branchSnapshot(history.present),validate:value=>{const checked=branchSnapshot(branchWorld(structuredClone(value)));if(!sameValue(checked,value))throw Error('Some values are no longer accepted by the workspace schema.');},write:value=>{
     history=retainVersion(startHistory(branchWorld(value)));publish();
   }},comparison:{read:()=>history.present,show:(value:World)=>{
     // Keep the live session and camera; only the presented workspace is replaced.

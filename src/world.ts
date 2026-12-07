@@ -16,7 +16,7 @@ import {pickupSelection} from './core/selection';
 import {cameraHistoryMatches} from './world/cameraHistory.ts';
 import {beginRange,releaseRange,selectionDimension} from './world/rangeSelection.ts';
 import {sameValue} from './core/equality.ts';
-import type {CameraState} from './core/cameraState.ts';
+import {validateCameraState,type CameraState} from './core/cameraState.ts';
 import {worldConnections,type Edge} from './core/connections.ts';
 export type {Edge} from './core/connections.ts';
 import {worldBinding,matchesShortcut} from './ui/shortcuts';
@@ -670,11 +670,12 @@ export function createWorld(host: HTMLElement, input: Input) {
   function rebind(){controls=rebindOrbitControls(camera,canvas,controls);controls.addEventListener('change',request);controls.addEventListener('start',nativeStart);controls.addEventListener('end',nativeEnd);}
   controls.addEventListener('start',nativeStart);controls.addEventListener('end',nativeEnd);
   canvas.addEventListener('wheel',()=>{nativeWheel=true;},{capture:true,passive:true});
-  universalHistory.register('world.camera',{read:pose,matches:cameraHistoryMatches,validate:(value:Pose)=>{if(!value||![value.position,value.target,value.up].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)))throw Error('Invalid camera history.');},write:(value:Pose)=>{
+  universalHistory.register('world.camera',{read:pose,branch:false,matches:cameraHistoryMatches,validate:(value:Pose)=>{if(!value||![value.position,value.target,value.up].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)))throw Error('Invalid camera history.');},write:(value:Pose)=>{
     if(![value.position,value.target,value.up].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)))throw Error('Invalid camera history.');
     navigation.finish(true);cancelDrive();nativeBefore=undefined;
     pointOfView=value.pov;nodeViewDepth=value.depth;userView=value.returnView;camera.position.fromArray(value.position);camera.up.fromArray(value.up);controls.target.fromArray(value.target);camera.lookAt(controls.target);rebind();update(world,selected,filter,selectedEdges);request();
   }});
+  universalHistory.register('world.camera.state',{read:readCamera,validate:validateCameraState,write:(value:CameraState)=>{restoreCamera(value);presentation();input.cameraChanged(value);}});
   const navigation=createNavigationGesture({camera,scene,canvas,target:()=>controls.target,nodes:()=>visuals,
     document:()=>doc,displayPosition:id=>{const v=visuals.get(id);return v?point(xyz(displayed(v))):undefined;},viewRevision:()=>pushRevision,coordinates:()=>new Map([...grid.cells].map(([id,p])=>[id,cellPoint(p,scale)])),
     prepareLayout:ids=>prepareLatticeTransform(doc,ids,1,scale),selection:()=>selectedKeys,

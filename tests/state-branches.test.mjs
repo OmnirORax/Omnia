@@ -85,3 +85,12 @@ test('dependent valid changes are validated together',()=>{
  const journal=createActionHistory();let value={low:1,high:2};const read=()=>value,write=v=>{value=v;};journal.register('sample',{read,write,validate:v=>{if(v.low>=v.high)throw Error('Invalid range');}});
  const branches=journal.branches,b=branches.create();value={low:3,high:4};branches.switchTo(null);branches.switchTo(b);assert.deepEqual(value,{low:3,high:4});branches.merge();assert.deepEqual(value,{low:3,high:4});
 });
+
+test('saved disabled and skipped deltas survive reload',()=>{
+ const storage=memory(),journal=createActionHistory();let value={a:1,b:1};const read=()=>value,write=v=>{value=v;};
+ journal.register('sample',{read,write});const branches=journal.branches;branches.attachStorage(storage);
+ const id=branches.create();value={a:2,b:2};const a=branches.inspect().find(d=>d.path[0]==='a').key;
+ branches.editDeltas(id,[a],'disable');branches.switchTo(null);value={a:1};branches.switchTo(id);branches.switchTo(null);
+ const next=createActionHistory();next.register('sample',{read,write});next.branches.attachStorage(storage);next.branches.switchTo(id);
+ const rows=next.branches.inspect();assert.equal(rows.find(d=>d.path[0]==='a').status,'disabled');assert.equal(rows.find(d=>d.path[0]==='b').status,'skipped');next.branches.switchTo(null);
+});

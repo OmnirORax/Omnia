@@ -5,7 +5,7 @@ import {SYSTEM_MESSAGE} from './ui/systemMessage.ts';
 import {DEFAULT_ORIGIN_DIRECTIONS,planarOriginDirections,originSides,sideAxes,toggleOriginSide,type OriginDirections} from './core/originDirections.ts';
 import {ARROW_NUDGES} from './world/axisNudge.ts';
 import {selectionLatch} from './ui/selectionLatch.ts';
-import {capturingShortcut} from './ui/shortcuts.ts';
+import {capturingShortcut,validateShortcutOverrides} from './ui/shortcuts.ts';
 import {installPointerBindings,pointerActivation} from './ui/pointerBindings.ts';
 import {nativeLayout,nativeAppearance} from './composer/runtime/historyBridge.ts';
 import {navigationState} from './ui/navigationState.ts';
@@ -73,7 +73,15 @@ import { workspacePanel } from './ui/workspace.ts';
 import { field } from './ui/fields.ts';
 import { liveForm,flushLiveForms } from './ui/liveForm.ts';
 
-try{shortcuts.initialize(localStorage);}catch{/* Session-only bindings when storage is unavailable. */}
+try{shortcuts.initialize({getItem:key=>localStorage.getItem(key),setItem:(key,value)=>{if(!universalHistory.branches.active&&!universalHistory.branches.transitioning)localStorage.setItem(key,value);}});}catch{/* Session-only bindings when storage is unavailable. */}
+let writingBranchShortcuts=false,lastShortcutState=shortcuts.getSnapshot();
+universalHistory.register('ui.shortcuts',{read:shortcuts.getSnapshot,validate:validateShortcutOverrides,write:next=>{
+ writingBranchShortcuts=true;try{shortcuts.restore(next);}finally{writingBranchShortcuts=false;}
+}});
+shortcuts.subscribe(()=>{
+ const before=lastShortcutState,after=shortcuts.getSnapshot();lastShortcutState=after;
+ if(!writingBranchShortcuts&&(universalHistory.branches.active||window.event?.isTrusted))universalHistory.record('ui.shortcuts',before,after,['settings'],universalHistory.contextPath);
+});
 const comparisonControls=installComparisonControls(universalHistory.comparison,universalHistory.branches,()=>{
  const active=document.activeElement;if(active instanceof HTMLElement&&active.closest('input,textarea,select,[contenteditable],.cm-editor'))active.blur();
  flushLiveForms();releaseShortcuts.cancel();view?.cancel();
