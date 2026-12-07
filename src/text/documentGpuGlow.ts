@@ -444,6 +444,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     if(paintChanged){
      composite.uiEmission.value=!!emission;
      composite.v3Pale.value=v3?emission?.paleAmount??0:0;
+     composite.v3VisibleColorOnly.value=!!v3&&!!emission?.visibleColorOnly;
      composite.v3TextEffect.value=v3?v3TextEffectIndex(emission?.textEffect):0;
       composite.v3EdgeContrast.value=v3?v3EdgeContrastIndex(emission?.edgeContrast):0;
       composite.v3EdgeStrength.value=v3EdgeContrastStrength(emission);

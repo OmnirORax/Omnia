@@ -1,3 +1,4 @@
+import {PALETTE_DARK_THRESHOLD,PALETTE_CHROMA_THRESHOLD,isChromaticPixel} from '../scene/palette.ts';
 import {V3_EDGE_CONTRAST_MODES,type V3EdgeContrast} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
@@ -85,6 +86,7 @@ export type UiEmissionSettings={
  edgeContrast?:V3EdgeContrast;
  edgeContrastStrength?:number;
  enabled:boolean; backgroundMode:'global'|'highlights'|'local'; nearTextRadius?:number; backgroundBrightness:number; backgroundOffset:number;
+ visibleColorOnly?:boolean;
  fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
 };
 export const DEFAULT_UI_EMISSION:Readonly<UiEmissionSettings>=Object.freeze({
@@ -104,7 +106,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius')&&(p.glow===undefined||validV3Glow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='visibleColorOnly')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.glow===undefined||validV3Glow(p.glow))&&
   (p.textEffect===undefined||V3_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max))&&
   (p.edgeContrast===undefined||V3_EDGE_CONTRAST_MODES.some(([id])=>id===p.edgeContrast))&&
@@ -134,8 +136,19 @@ export const v3HueSourceGLSL=`
   return hi>lo?(rgb-vec3(lo))*(hi/(hi-lo)):rgb;
  }
 `;
+/** Reuse V2's eligibility rule without replacing or quantizing eligible colors.
+ * Input is the original display RGB, before saturation, lift or gain. */
+export function uiVisibleColorSource(rgb:readonly number[],enabled:boolean){
+ if(!enabled||isChromaticPixel(rgb.map(v=>v*255)))return rgb.slice();
+ const peak=Math.max(...rgb);return [peak,peak,peak];
+}
 export const uiEmissionMathGLSL=`
  float uiPeak(vec3 rgb){return max(rgb.r,max(rgb.g,rgb.b));}
+ vec3 uiVisibleColorSource(vec3 rgb,bool enabled){
+  if(!enabled)return rgb;
+  float hi=uiPeak(rgb),lo=min(rgb.r,min(rgb.g,rgb.b));
+  return hi>=${PALETTE_DARK_THRESHOLD}.0/255.0&&hi-lo>=hi*${PALETTE_CHROMA_THRESHOLD}?rgb:vec3(hi);
+ }
  vec3 uiSetPeak(vec3 rgb,float target){
   float peak=uiPeak(rgb);
   return peak>0.0?rgb*(target/peak):vec3(target);
