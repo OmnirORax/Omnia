@@ -1,35 +1,22 @@
 import { sameValue } from "../valueEquality.ts";
 import { createTransientStore } from "./transientStore.ts";
 import {createStateComparison,type ComparisonAdapter,type StateComparison} from "./stateComparison.ts";
+import {diff,atPath,put,type StatePatch as Patch} from "./statePatches.ts";
+import {createStateBranches,type BranchAdapter,type StateBranches} from "./stateBranches.ts";
 
 export type HistoryMode = "recent" | "context" | "selective";
 export type HistoryCategory = "omnium" | "ui" | "appearance" | "settings" | "camera";
 export type HistoryOptions = { mode: HistoryMode; categories: HistoryCategory[]; steps: number; limit: number; minimum: number };
-type Patch = { path: string[]; before: unknown; after: unknown };
-type Adapter = { read: () => unknown; write: (value: any) => void; comparison?:ComparisonAdapter; matches?:(path:readonly string[],actual:unknown,expected:unknown)=>boolean };
+type Adapter = { read: () => unknown; write: (value: any) => void; comparison?:ComparisonAdapter; branch?:BranchAdapter; matches?:(path:readonly string[],actual:unknown,expected:unknown)=>boolean };
 type Entry = { id: number; owner: string; categories: HistoryCategory[]; contexts: string[]; patches: Patch[]; undone: boolean; group?: string; at: number; changes?:Entry[]; actionId?:string };
 const equal = (a: unknown, b: unknown) => sameValue(a, b);
-function diff(before: any, after: any, path: string[] = [], out: Patch[] = []): Patch[] {
-  if (before === after) return out;
-  if (before && after && typeof before === "object" && typeof after === "object" && !Array.isArray(before) && !Array.isArray(after)) {
-    for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) diff(before[key], after[key], [...path, key], out);
-  } else if (!equal(before, after)) out.push({ path, before, after });
-  return out;
-}
-const atPath = (value: any, path: string[]) => path.reduce((node, key) => node?.[key], value);
-function put(value: any, path: string[], next: unknown): any {
-  if (!path.length) return next;
-  const [key, ...tail] = path, copy = { ...value };
-  if (!tail.length && next === undefined) delete copy[key];
-  else copy[key] = put(value?.[key], tail, next);
-  return copy;
-}
 export type ActionHistory = {
   getSnapshot: () => number; subscribe: (listener: () => void) => () => void; set: (value: number) => void;
   activeContext: string; contextPath: string[]; options: HistoryOptions; message: string;
   register: (owner: string, adapter: Adapter) => () => void;
   readonly currentActionId:string|undefined;
   readonly comparison:StateComparison;
+  readonly branches:StateBranches;
   transaction: (action:()=>void,actionId?:string) => void;
   configure: (patch: Partial<HistoryOptions>) => void;
   record: (owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string) => void;
@@ -40,14 +27,34 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
   const store = createTransientStore(0), adapters = new Map<string, Adapter>(),comparison=createStateComparison();
   let entries: Entry[] = [], redoOrder: number[] = [], sequence = 0, replaying = false, transactionDepth=0;
   let actionId:string|undefined;
+  let scope:string|null=null;
+  const scopes=new Map<string|null,{entries:Entry[];redoOrder:number[]}>();
+  const branches=createStateBranches({
+    beforeSwitch:()=>{comparison.clear();flushPending();},
+    switchScope(id){
+      if(scope===id)return;
+      flushPending();scopes.set(scope,{entries,redoOrder});
+      const next=scopes.get(id);entries=next?.entries??[];redoOrder=next?.redoOrder??[];scope=id;
+      api.message='';store.set(store.getSnapshot()+1);
+    },
+    merge(writes){
+      const prepared=writes.map(w=>({...w,historyAdapter:adapters.get(w.owner)!,historyBefore:adapters.get(w.owner)!.read()}));
+      const applied:typeof prepared=[];
+      api.transaction(()=>{
+        try{for(const w of prepared){w.adapter.write(structuredClone(w.after));applied.push(w);}}
+        catch(error){for(const w of applied.reverse())try{w.adapter.write(structuredClone(w.before));}catch{/* Preserve original failure. */}throw error;}
+        for(const w of prepared)api.record(w.owner,w.historyBefore,w.historyAdapter.read(),['omnium','appearance','settings'],api.contextPath);
+      });
+    }
+  });
   const eventId=()=>typeof window!=='undefined'&&window.event?`${window.event.type}:${window.event.timeStamp}`:undefined;
   let pending:Entry[]=[];const pendingValues=new Map<string,{before:unknown;after:unknown}>();
   const api: ActionHistory = {
-    ...store,comparison,
+    ...store,comparison,branches,
     activeContext: "omnium", contextPath: ["omnium"],
     options: { mode: "recent", categories: ["ui"], steps: 1, limit: 10, minimum: 1 } as HistoryOptions,
     message: "",
-    register(owner: string, adapter: Adapter) { const stop=comparison.register(owner,adapter.comparison);adapters.set(owner, adapter); return () => { if (adapters.get(owner) === adapter){adapters.delete(owner);stop();} }; },
+    register(owner: string, adapter: Adapter) { const stop=comparison.register(owner,adapter.comparison),stopBranch=adapter.branch?branches.register(owner,adapter.branch):()=>{};adapters.set(owner, adapter); return () => { if (adapters.get(owner) === adapter){adapters.delete(owner);stop();stopBranch();} }; },
     configure(patch: Partial<HistoryOptions>) {
       const next = { ...api.options, ...patch };
       next.limit = Math.max(1, Math.min(10, Math.floor(Number(next.limit) || 1)));
@@ -66,6 +73,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     record(owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string) {
       if (replaying) return;
       const patches = diff(before, after); if (!patches.length) return;
+      branches.changed();
       if(transactionDepth){
         const initial=pendingValues.get(owner);pendingValues.set(owner,{before:initial?initial.before:before,after});
         const previous=pending.find(entry=>entry.owner===owner);
@@ -112,7 +120,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
         redoOrder = redoOrder.filter(id => id !== entry.id); if (entry.undone) redoOrder.unshift(entry.id);
         count++;
       }
-      store.set(store.getSnapshot() + 1); return count;
+      if(count)branches.changed();store.set(store.getSnapshot() + 1); return count;
     },
   };
   function mergeEntry(previous:Entry,next:Entry){

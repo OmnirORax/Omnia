@@ -2,7 +2,7 @@ import {viewHistory} from '../../ui/viewHistory.ts';
 import {universalHistory} from '../../core/universalHistory.ts';
 import {createTransientStore} from './ui/transientStore.ts';
 import {emptyUILayout,validateUILayout,type UILayout} from './ui/layout.ts';
-import type {Controller} from './appearance/model.ts';
+import {normalizeController,type Controller} from './appearance/model.ts';
 import type {HistoryCategory} from './ui/actionHistory.ts';
 
 export const nativeLayout=createTransientStore(emptyUILayout());
@@ -11,7 +11,16 @@ const snapshot=()=>({layout:nativeLayout.getSnapshot(),controller:nativeAppearan
 type Interface=ReturnType<typeof snapshot>;
 // V1 records the complete interface at its state owner, rather than inspecting
 // which particular widget happened to call an update function.
-universalHistory.register('interface',{read:snapshot,comparison:{read:nativeAppearance.getCommittedSnapshot,show:nativeAppearance.setPreview,clear:nativeAppearance.clearPreview},write:(state:Interface)=>{
+universalHistory.register('interface',{read:snapshot,branch:{
+ read:()=>({controller:nativeAppearance.getCommittedSnapshot()}),
+ validate:value=>{
+  const c=value?.controller;if(c===undefined)return;
+  if(!c||c.version!==1||!c.values||!c.locks||!c.disconnected||!c.refined||!c.instances||!Array.isArray(c.sets)||!c.sets.some((set:any)=>set.id===c.activeSet))throw Error('Invalid interface appearance.');
+  const normalized=normalizeController(c,(_key,v)=>typeof v==='string'||typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v)?v:undefined);
+  if(Object.keys(c.values).length!==Object.keys(normalized.values).length||Object.entries(c.values).some(([id,values])=>!values||Object.keys(values).length!==Object.keys(normalized.values[id]??{}).length))throw Error('Invalid interface appearance values.');
+ },
+ write:value=>nativeAppearance.set(value.controller),
+},comparison:{read:nativeAppearance.getCommittedSnapshot,show:nativeAppearance.setPreview,clear:nativeAppearance.clearPreview},write:(state:Interface)=>{
  const layout=validateUILayout(state.layout);nativeLayout.set(layout);nativeAppearance.set(state.controller);
 }});
 function commit(change:(before:Interface)=>Interface){

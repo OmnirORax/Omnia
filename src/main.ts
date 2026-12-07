@@ -74,7 +74,7 @@ import { field } from './ui/fields.ts';
 import { liveForm,flushLiveForms } from './ui/liveForm.ts';
 
 try{shortcuts.initialize(localStorage);}catch{/* Session-only bindings when storage is unavailable. */}
-const comparisonControls=installComparisonControls(universalHistory.comparison,()=>{
+const comparisonControls=installComparisonControls(universalHistory.comparison,universalHistory.branches,()=>{
  const active=document.activeElement;if(active instanceof HTMLElement&&active.closest('input,textarea,select,[contenteditable],.cm-editor'))active.blur();
  flushLiveForms();releaseShortcuts.cancel();view?.cancel();
 },feedback);
@@ -120,6 +120,9 @@ const selection = createSelection<Target>((a, b) => isNode(a) && isNode(b) ? sam
 const selectedOrigins = () => selection.targets.filter(isNode);
 const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) };
 const store = createStore(storage,universalHistory);
+universalHistory.branches.attachStorage(storage);
+window.addEventListener('pagehide',()=>universalHistory.branches.flush());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)universalHistory.branches.flush();});
 onNativeAppearanceEdit((before,after)=>{
  const rule=store.world.appearance?.imageColors?.default;
  if(!rule?.enabled||!rule.imageV2)return;
@@ -817,6 +820,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {label:'Mount hovered / dismount',key:'M',run:()=>view?.mountTarget()},
  {label:'Save workspace state',key:'5',run:()=>{
   flushLiveForms();view?.saveCamera();
+  if(universalHistory.branches.active){feedback(universalHistory.branches.flush()?'Branch saved locally.':universalHistory.branches.message);return;}
   const session={version:1 as const,views:viewHistory.snapshot(),layout:nativeLayout.getSnapshot(),appearance:nativeAppearance.getCommittedSnapshot(),details:navigationState.snapshot(),shortcuts:shortcuts.getSnapshot(),selection:[...selection.targets]};
   store.change(world=>{world.session=structuredClone(session);});void saveSharedDraft?.();feedback('Workspace state saved locally.');
  }},
@@ -888,15 +892,15 @@ if(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.
  const api=createDraftClient(),indicator=document.createElement('button');indicator.type='button';indicator.setAttribute('aria-label','Shared draft');const draftRoot=document.createElement('div'),draftDetails=document.createElement('div');draftDetails.hidden=true;draftRoot.append(indicator,draftDetails);draftControl=draftRoot;
  let issue='',hasLocal=true;try{hasLocal=!!(localStorage.getItem('omnium.v2.world.3')??localStorage.getItem('omnium.v2.world.2')??localStorage.getItem('omnium.v2.world.1'));}catch{/* Preserve recovery mode. */}
  const sync=createDraftSync({
-  read:()=>store.world,hasLocal,autoLoad:location.hostname.endsWith('.omnia-web-bae.pages.dev'),
+  read:()=>store.mainWorld,hasLocal,autoLoad:location.hostname.endsWith('.omnia-web-bae.pages.dev'),
   load:()=>api.load(),save:(world,revision)=>api.save(world,revision),
   marker:()=>{try{const value=JSON.parse(localStorage.getItem('omnium.shared-draft.base.1')??'null');return value&&Number.isSafeInteger(value.revision)&&typeof value.signature==='string'?value as Marker:null;}catch{return null;}},
   remember:value=>{localStorage.setItem('omnium.shared-draft.base.1',JSON.stringify(value));},
-  replace:async world=>{const before=store.world;await api.restore(world);if(store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();sceneView?.close();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');selection.clear();store.replace(world);refresh();},
+  replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();sceneView?.close();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');selection.clear();store.replace(world);refresh();},
   status:(phase,error)=>{indicator.textContent=`Draft · ${phase}`;issue=error??'';renderDraftDetails();},
  });
  saveSharedDraft=sync.save;
- store.subscribe(sync.changed);store.subscribeCamera(sync.changed);
+ store.subscribeMain(sync.changed);
  function renderDraftDetails(){
   const output=document.createElement('output');output.setAttribute('aria-live','polite');output.textContent=issue||sync.phase;draftDetails.replaceChildren(output);
   if(sync.phase==='Loading'||sync.phase==='Saving')return;

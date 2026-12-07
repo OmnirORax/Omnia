@@ -10,6 +10,7 @@ const slot2 = 'omnium.v2.world.2',slot3='omnium.v2.world.3';
 
 function withCamera(world:World,camera:CameraState|undefined):World{const {camera:_,...data}=world;return camera===undefined?data:{...data,camera};}
 function snapshot(world:World){const {version:_,camera:_camera,...value}=world;return {...value,nodes:Object.fromEntries(world.nodes.map(node=>[JSON.stringify(node.origin),node]))};}
+function branchSnapshot(world:World){const {session:_,...value}=snapshot(world);return {...value,version:world.version};}
 export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journal?:ActionHistory) {
   let recovery = false, message = '';
   let world = emptyWorld();
@@ -21,10 +22,12 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
       world = { ...emptyWorld(), ...world, version: world.version===3?3:2 };
     }
   } catch (error) { recovery = true; message = `${error instanceof Error ? error.message : 'Storage unavailable.'} The original save is preserved; saving is paused.`; }
-  let history = startHistory(world),promoted=world.version===3;
-  const retainVersion=(next:typeof history)=>{if(next.present.version===3)promoted=true;return promoted&&next.present.version!==3?{...next,present:{...next.present,version:3 as const}}:next;};
+  let history = startHistory(world),promoted=world.version===3,mainWorld=world;
+  const branching=()=>!!journal&&(journal.branches.active!==null||journal.branches.transitioning);
+  const retainVersion=(next:typeof history)=>{if(branching())return next;if(next.present.version===3)promoted=true;return promoted&&next.present.version!==3?{...next,present:{...next.present,version:3 as const}}:next;};
   const listeners = new Set<(reason?:'document') => void>(),cameraListeners=new Set<()=>void>(),replaceListeners=new Set<()=>void>();
   let comparisonWorld:World|undefined;
+  const mainListeners=new Set<()=>void>();
   const presentationListeners=new Set<()=>void>();
   const publishPresentation=()=>presentationListeners.forEach(listener=>listener());
   const slot=()=>promoted?slot3:slot2;
@@ -33,13 +36,15 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     journal.record('workspace',snapshot(before),snapshot(after),['omnium',...(!sameValue(before.appearance,after.appearance)?['appearance' as const]:[]),...(!sameValue(before.settings,after.settings)||!sameValue(before.scene,after.scene)?['settings' as const]:[])],journal.contextPath,group);
   };
   function publish(cameraOnly=false,reason?:'document') {
-    if (!recovery) {
+    if (!branching()&&!recovery) {
       try { storage.setItem(slot(), JSON.stringify(history.present)); message = ''; }
       catch { message = 'Saving failed. This world remains in this tab; keep it open.'; }
     }
+    if(!branching()){mainWorld=history.present;mainListeners.forEach(listener=>listener());}else if(!cameraOnly)journal?.branches.changed();
     if(cameraOnly)cameraListeners.forEach(listener=>listener());else listeners.forEach(listener=>listener(reason));
   }
   function replace(value: unknown) {
+    if(branching())throw Error("Return to Main before replacing the workspace.");
     const previous=history.present;
     const candidate = structuredClone(checkedWorld(value));
     journal?.comparison.clear();
@@ -50,11 +55,14 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     storage.setItem(`${targetSlot}.before-import`, before);
     storage.setItem(candidate.version===3?slot3:slot2, JSON.stringify(candidate));
     history = retainVersion(journal?startHistory(candidate):recordHistory(history, candidate)); recovery = false; message = '';
-    record(previous,history.present);
+    record(previous,history.present);mainWorld=history.present;mainListeners.forEach(listener=>listener());
     listeners.forEach(listener => listener());
     replaceListeners.forEach(listener=>listener());
   }
-  journal?.register('workspace',{read:()=>snapshot(history.present),comparison:{read:()=>history.present,show:(value:World)=>{
+  const branchWorld=(value:any)=>checkedWorld(withCamera({...value,session:mainWorld.session,nodes:Object.values(value.nodes)} as World,history.present.camera));
+  journal?.register('workspace',{read:()=>snapshot(history.present),branch:{read:()=>branchSnapshot(history.present),validate:value=>{branchWorld(value);},write:value=>{
+    history=retainVersion(startHistory(branchWorld(value)));publish();
+  }},comparison:{read:()=>history.present,show:(value:World)=>{
     // Keep the live session and camera; only the presented workspace is replaced.
     comparisonWorld=withCamera({...value,version:history.present.version,session:history.present.session},history.present.camera);publishPresentation();
   },clear:()=>{comparisonWorld=undefined;publishPresentation();}},write:value=>{
@@ -73,6 +81,8 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
       replace(JSON.parse(saved));
     },
     get world() { return history.present; },
+    get mainWorld(){return mainWorld;},
+    subscribeMain(listener:()=>void){mainListeners.add(listener);return()=>mainListeners.delete(listener);},
     get presentationWorld(){return comparisonWorld??history.present;},
     subscribePresentation(listener:()=>void){presentationListeners.add(listener);return()=>{presentationListeners.delete(listener);};},
     get message() { return journal?.message || message; },
