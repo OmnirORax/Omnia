@@ -1,7 +1,7 @@
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -148,4 +148,14 @@ test('contrast categories preserve legacy indices and distinguish spatial effect
  assert.equal(new Set(V3_EDGE_CONTRAST_MODES.map(([id])=>id)).size,V3_EDGE_CONTRAST_MODES.length);
  for(const id of ['multiply','screen','overlay','soft-light','invert','color','material-light'])assert.ok(v3UsesInnerContour(v3EdgeContrastIndex(id)));
  for(const index of [0,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW])assert.equal(v3UsesInnerContour(index),false);
+});
+
+test('local background compression is opt-in and its radius is persisted independently of edge thickness',()=>{
+ const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,backgroundMode:'local',nearTextRadius:4.25};
+ assert.equal(v3NearTextRadius(),2);
+ assert.ok(validUiEmission(uiEmission));
+ assert.ok(validImageV2Settings({uiEmission}));
+ assert.equal(v3NearTextRadius(imageV2Palette({uiEmission}).uiEmission),4.25);
+ for(const radius of [V3_NEAR_TEXT_RADIUS.min,V3_NEAR_TEXT_RADIUS.max])assert.ok(validUiEmission({...uiEmission,nearTextRadius:radius}));
+ for(const radius of [-1,13,NaN])assert.equal(validUiEmission({...uiEmission,nearTextRadius:radius}),false);
 });

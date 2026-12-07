@@ -57,13 +57,15 @@ export const v3EdgeThickness=(settings?:{edgeThickness?:number})=>settings?.edge
 export const v3TextEffectIndex=(effect?:V3TextEffect)=>Math.max(0,V3_TEXT_EFFECTS.findIndex(([id])=>id===effect));
 
 /** Independent V3 illumination settings. */
+export const V3_NEAR_TEXT_RADIUS={min:0,max:12,initial:2,step:.25} as const;
+export const v3NearTextRadius=(settings?:{nearTextRadius?:number})=>settings?.nearTextRadius??V3_NEAR_TEXT_RADIUS.initial;
 export type UiEmissionSettings={
  glow?:V3GlowSettings;
  textEffect?:V3TextEffect;
  edgeThickness?:number;
  edgeContrast?:V3EdgeContrast;
  edgeContrastStrength?:number;
- enabled:boolean; backgroundMode:'global'|'highlights'; backgroundBrightness:number; backgroundOffset:number;
+ enabled:boolean; backgroundMode:'global'|'highlights'|'local'; nearTextRadius?:number; backgroundBrightness:number; backgroundOffset:number;
  fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
 };
 export const DEFAULT_UI_EMISSION:Readonly<UiEmissionSettings>=Object.freeze({
@@ -83,12 +85,13 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrast'||key==='edgeContrastStrength')&&(p.glow===undefined||validV3Glow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius')&&(p.glow===undefined||validV3Glow(p.glow))&&
   (p.textEffect===undefined||V3_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max))&&
   (p.edgeContrast===undefined||V3_EDGE_CONTRAST_MODES.some(([id])=>id===p.edgeContrast))&&
   (p.edgeContrastStrength===undefined||inRange(p.edgeContrastStrength,0,1))&&
-  typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights')&&
+  typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights'||p.backgroundMode==='local')&&
+  (p.nearTextRadius===undefined||inRange(p.nearTextRadius,V3_NEAR_TEXT_RADIUS.min,V3_NEAR_TEXT_RADIUS.max))&&
   inRange(p.backgroundBrightness,0,1)&&inRange(p.backgroundOffset,0,1)&&inRange(p.fillGain,0,2)&&inRange(p.fillOffset,0,1)&&
   inRange(p.emissionFloor,0,1)&&inRange(p.brightnessInheritance,0,1)&&inRange(p.paleAmount,0,.99)&&inRange(p.saturation,0,2);
 }

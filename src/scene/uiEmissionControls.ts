@@ -1,5 +1,5 @@
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreLevel,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -52,9 +52,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
   checkbox('Auto '+label,()=>active()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,undefined,channel,on)),()=>!!draft||!active());
  const modeRow=document.createElement('label'),mode=document.createElement('select');
- mode.add(new Option('Global dimming','global'));mode.add(new Option('Highlight compression','highlights'));
+ mode.add(new Option('Global dimming','global'));mode.add(new Option('Highlight compression','highlights'));mode.add(new Option('Near-text compression','local'));
  modeRow.append('Background mode',mode);body.append(modeRow);
- mode.onchange=()=>attempt(()=>update({backgroundMode:mode.value==='highlights'?'highlights':'global'}));
+ mode.onchange=()=>attempt(()=>update({backgroundMode:mode.value==='local'?'local':mode.value==='highlights'?'highlights':'global'}));
  syncs.push(()=>{mode.value=current().backgroundMode;mode.disabled=!editable();});
  function preview(delta?:Partial<UiEmissionSettings>){
   ballDelta=delta;syncBalls();
@@ -65,7 +65,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.previewTheme?.(undefined,uiEmissionPalette(settings));
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrast'|'edgeContrastStrength'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'>;
  for(const [key,label,max,bitmap] of [
   ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
   ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
@@ -87,6 +87,16 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   return {...world,appearance:{...appearance,imageColors:{...appearance?.imageColors,default:{...rule,imageV2:{...rule.imageV2,uiEmission:settings}}},
    ...(text?.palette?{text:{...text,palette:{...text.palette,uiEmission:settings}}}:{})}};
  };
+ const localRadius=slider('Near-text radius (px)',V3_NEAR_TEXT_RADIUS.min,V3_NEAR_TEXT_RADIUS.max,()=>v3NearTextRadius(current()),n=>update({nearTextRadius:n}),{
+  step:V3_NEAR_TEXT_RADIUS.step,previewInterval:16,format:n=>Number(n.toFixed(2))+' px',
+  preview:n=>{
+   if(draft||!host.previewAppearance){preview(n===undefined?undefined:{nearTextRadius:n});return;}
+   const world=host.read();
+   host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextRadius:n}));
+  },
+ });
+ modeRow.after(localRadius);
+ syncs.push(()=>{localRadius.style.display=current().backgroundMode==='local'?'':'none';localRadius.querySelector('input')!.disabled=!editable()||current().backgroundMode!=='local';});
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of V3_TEXT_EFFECTS)effect.add(new Option(label,id));
  effectRow.append('Text effect',effect);body.append(effectRow);

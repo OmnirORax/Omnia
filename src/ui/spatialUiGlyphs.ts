@@ -1,6 +1,6 @@
 import {v3EdgeContrastIndex,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NearTextRadius} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
@@ -169,7 +169,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   }
   const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=v3?.spread??v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial;
   const width=v3?v3EdgeThickness(emission):pixelContourValue('width',palette?.pixelContourTuning);
-  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,v3?emission.paleAmount:0,v3?emission.textEffect:undefined,v3?emission.edgeContrast:undefined,v3?v3EdgeContrastStrength(emission):0];
+  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,v3?emission.paleAmount:0,v3?emission.textEffect:undefined,v3?emission.edgeContrast:undefined,v3?v3EdgeContrastStrength(emission):0,v3?v3NearTextRadius(emission):0];
   const fieldSpread=!v3&&autoGlow&&glow>0?spread:0;
   try{
    if(fields&&(fieldDirty||spreadKey!==fieldSpread))updateField(fieldSpread);
@@ -247,7 +247,8 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      composite.v3EdgeStrength.value=v3EdgeContrastStrength(emission);
     composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
     composite.uiV4Intensity.value=v4?.intensity??0;
-    composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,Number(emission?.backgroundMode==='highlights'));
+    composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,emission?.backgroundMode==='local'?2:Number(emission?.backgroundMode==='highlights'));
+     composite.v3LocalRadius.value=v3?v3NearTextRadius(emission):0;
     composite.hasContour.value=autoText&&!emission;
     const layers=textGlowLayers(glow,spread);
     composite.hasGlow.value=v3?glow>0&&(spread>0||!v3.sharp):!!layers.length;
@@ -275,7 +276,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   update(value:TextPalette|undefined){
    if(palette===value)return;
    const old=activeUiEmission(palette),next=activeUiEmission(value);
-   if(JSON.stringify(activeV3Glow(old))!==JSON.stringify(activeV3Glow(next))||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||v3EdgeThickness(old)!==v3EdgeThickness(next)||v3EdgeContrastIndex(old?.edgeContrast)!==v3EdgeContrastIndex(next?.edgeContrast)||v3EdgeContrastStrength(old)!==v3EdgeContrastStrength(next))
+   if(JSON.stringify(activeV3Glow(old))!==JSON.stringify(activeV3Glow(next))||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||v3EdgeThickness(old)!==v3EdgeThickness(next)||v3NearTextRadius(old)!==v3NearTextRadius(next)||v3EdgeContrastIndex(old?.edgeContrast)!==v3EdgeContrastIndex(next?.edgeContrast)||v3EdgeContrastStrength(old)!==v3EdgeContrastStrength(next))
     for(const pane of panes.values())pending.add(pane);
    palette=value;
    useDocumentWallpaper(fieldHost,value);

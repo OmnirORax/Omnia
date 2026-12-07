@@ -1,6 +1,6 @@
 import {linear,srgb,response} from './bloomLabDot.mjs';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,resolveV3Glow,v3CoreMode,v3CoreRadiance} from '../properties/uiEmission.ts';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,resolveV3Glow,v3CoreMode,v3CoreRadiance,v3NearTextRadius} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
 // reference backdrop allows background controls to influence the response.
@@ -59,7 +59,7 @@ function baseRGB(s){
 export function sourceRGB(s){const fill=baseRGB(s);return s.glow.sourceMode==='hue'?v3HueRGB(fill.map(srgb)).map(linear):fill;}
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.sourceMode??'rgb',s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,g.sharp&&v3CoreMode(g)==='independent'?v3CoreRadiance(g):null]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.sourceMode??'rgb',s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,v3NearTextRadius(s),g.sharp&&v3CoreMode(g)==='independent'?v3CoreRadiance(g):null]);
 }
 // Same signed-over compositing rule as V3 glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.
@@ -118,7 +118,8 @@ export function createEmissionBallRenderer(){
     if(!pixels){
      const g=s.glow,field=geometry(g.spread,g.distribution,extent,size,diameter),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
      const light=rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
-     const bg=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode==='highlights');
+     const local=s.backgroundMode==='local',compressed=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode!=='global');
+     const bg=local?BACKGROUND:compressed;
      pixels=new Uint8ClampedArray(size*size*4);
      const base=srgb(bg);
      // Restrict paling to the source disk, preserving the original halo.
@@ -134,8 +135,12 @@ export function createEmissionBallRenderer(){
       const coverage=core?Math.min(1,core[j]):0;
       const a=coverage*s.paleAmount;
       const emitting=field[j]&&(light[0]||light[1]||light[2]);
-      if(!emitting&&!a&&!(independent&&coverage))continue;
-      let c=emitting?response(bg+field[j]*light[0],bg+field[j]*light[1],bg+field[j]*light[2],g.highlight).map(srgb):[base,base,base];
+      const radius=v3NearTextRadius(s),scale=2*extent/size;
+      const distance=Math.hypot((j%size+.5)*scale-extent,(Math.floor(j/size)+.5)*scale-extent)-diameter/2;
+      const localCoverage=local&&radius>0?Math.max(0,Math.min(1,(radius-distance)/scale+.5)):0;
+      if(!emitting&&!a&&!(independent&&coverage)&&!localCoverage)continue;
+      const localBg=bg+(compressed-bg)*localCoverage;
+      let c=emitting?response(localBg+field[j]*light[0],localBg+field[j]*light[1],localBg+field[j]*light[2],g.highlight).map(srgb):[srgb(localBg),srgb(localBg),srgb(localBg)];
       if(independent&&coverage>0)c=c.map((v,i)=>srgb(linear(v)*(1-coverage)+coreRGB[i]*coverage));
       else if(a>0)c=c.map(v=>v+(1-v)*a);
       pixels.set(emissionOverlay(base,c),4*j);

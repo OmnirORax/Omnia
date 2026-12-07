@@ -73,9 +73,10 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
     },
     configureUiEmission(value?:UiEmissionSettings){
       const tuning=material.uniforms.uiBackgroundTuning.value;
-      const x=value?.backgroundBrightness??1,y=value?.backgroundOffset??0,z=Number(value?.backgroundMode==='highlights');
-      if(material.uniforms.uiBackgroundEnabled.value===!!value&&tuning.x===x&&tuning.y===y&&tuning.z===z)return;
-      material.uniforms.uiBackgroundEnabled.value=!!value;tuning.set(x,y,z);requestPaint();
+      const enabled=!!value&&value.backgroundMode!=='local';
+      const x=enabled?value?.backgroundBrightness??1:1,y=enabled?value?.backgroundOffset??0:0,z=Number(enabled&&value?.backgroundMode==='highlights');
+      if(material.uniforms.uiBackgroundEnabled.value===enabled&&tuning.x===x&&tuning.y===y&&tuning.z===z)return;
+      material.uniforms.uiBackgroundEnabled.value=enabled;tuning.set(x,y,z);requestPaint();
     },
     configure(value:SceneVfx){
       const previous=settings;
