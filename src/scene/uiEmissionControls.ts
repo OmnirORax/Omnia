@@ -191,6 +191,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   mixRow.style.display=mixed?'':'none';
   mixRow.querySelector('input')!.disabled=!!draft||!active()||!mixed;
  });
+ const textureIntensityRow=document.createElement('label'),textureIntensityToggle=document.createElement('input');
+ textureIntensityToggle.type='checkbox';textureIntensityRow.append('Couple texture intensity',textureIntensityToggle);body.append(textureIntensityRow);
+ textureIntensityRow.title='Allow proportional and uniform glow intensity to affect texture glow.';
+ textureIntensityToggle.onchange=()=>attempt(()=>updateGlow({patternIntensityCoupled:textureIntensityToggle.checked}));
+ syncs.push(()=>{
+  const g=glow();
+  textureIntensityRow.style.display=g.auraMode==='pattern'||g.auraMode==='mixed'?'':'none';
+  textureIntensityToggle.checked=g.patternIntensityCoupled===true;textureIntensityToggle.disabled=!editable();
+ });
  // Capture a geometry-independent bound at the current spread. This does
  // not read back a GPU field or invalidate its cached convolution.
  const textureLimitRow=document.createElement('label'),textureLimitToggle=document.createElement('input');

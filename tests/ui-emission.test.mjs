@@ -210,7 +210,7 @@ test('pattern uses original wallpaper and is excluded before contour and edge co
  const {readFileSync}=await import('node:fs');
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  assert.ok(shader.includes('float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);'));
- assert.ok(shader.includes('v3PatternTarget(original,base,max(weight,0.0))'));
+ assert.ok(shader.includes('v3PatternTarget(original,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0)'));
  assert.ok(shader.includes('auraDelta=(pattern-base)*(v3PatternMix*patternExterior);'));
  assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('lit+=auraDelta;'));
  assert.ok(!shader.includes('light=mix(light,anchored'));
@@ -233,18 +233,31 @@ test('texture accumulation ceiling is optional, persisted and applied only to th
  const cap='if(v3PatternAccumulationLimit>=0.0)weight=min(weight,v3PatternAccumulationLimit);';
  assert.equal(shader.split(cap).length,2);
  assert.ok(shader.indexOf(cap)>shader.indexOf('if(v3Ready&&hasGlow&&v3PatternMix>0.0&&patternExterior>0.0)'));
- assert.ok(shader.indexOf(cap)<shader.indexOf('vec3 pattern=v3PatternTarget(original,base,max(weight,0.0));'));
+ assert.ok(shader.indexOf(cap)<shader.indexOf('vec3 pattern=v3PatternTarget(original,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0);'));
  const renderer=readFileSync(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  assert.ok(renderer.includes('u.v3PatternAccumulationLimit.value=v3?.patternAccumulationLimit??-1;'));
 });
 
-test('texture glow uses neutral gain and cannot consume either text emission intensity',async()=>{
+test('texture glow defaults to neutral gain and can explicitly couple both intensity controls',async()=>{
  const original=[.1,.2,.4],base=[.05,.1,.2];
  const target=v3PatternTarget(original,base,.5);
  for(let i=0;i<3;i++)assert.ok(Math.abs(target[i]-original[i])<1e-12);
  const {readFileSync}=await import('node:fs');
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  const block=shader.slice(shader.indexOf('if(v3Ready&&hasGlow&&v3PatternMix>0.0&&patternExterior>0.0)'),shader.indexOf('// A crossfade still controls'));
- assert.ok(block.includes('v3PatternTarget(original,base,max(weight,0.0))'));
- assert.ok(!/v3Gain|v3UniformIntensity/.test(block));
+ assert.ok(block.includes('v3PatternTarget(original,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0)'));
+ assert.ok(block.includes('v3PatternIntensityCoupled?v3Gain:1.0'));
+ assert.ok(block.includes('v3PatternIntensityCoupled?v3UniformIntensity:0.0'));
+ assert.ok(v3PatternTarget(original,base,.5,2,0)[2]>target[2]);
+ assert.ok(v3PatternTarget(original,base,.5,1,.1)[2]>target[2]);
+ for(const patternIntensityCoupled of [false,true]){
+  const glow={...DEFAULT_V3_GLOW,auraMode:'pattern',patternIntensityCoupled};
+  const settings={...DEFAULT_UI_EMISSION,enabled:true,glow};
+  assert.ok(validV3Glow(glow));
+  assert.ok(validImageV2Settings({uiEmission:settings}));
+  assert.equal(activeV3Glow(imageV2Palette({uiEmission:settings}).uiEmission).patternIntensityCoupled,patternIntensityCoupled);
+ }
+ assert.equal(validV3Glow({...DEFAULT_V3_GLOW,patternIntensityCoupled:1}),false);
+ const renderer=readFileSync(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ assert.ok(renderer.includes('u.v3PatternIntensityCoupled.value=v3?.patternIntensityCoupled===true;'));
 });
