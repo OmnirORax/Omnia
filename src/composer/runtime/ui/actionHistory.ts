@@ -44,7 +44,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
       api.transaction(()=>{
         try{for(const w of prepared){applied.push(w);w.adapter.write(structuredClone(w.after));}}
         catch(error){for(const w of applied.reverse())try{w.adapter.write(structuredClone(w.before));}catch{/* Preserve original failure. */}throw error;}
-        for(const w of prepared)api.record(w.owner,w.historyBefore,w.historyAdapter.read(),['omnium','appearance','settings'],api.contextPath, w.adapter.read());
+        for(const w of prepared)api.record(w.owner,w.historyBefore,w.historyAdapter.read(),['omnium','appearance','settings'],api.contextPath,undefined,w.adapter.read());
       });
     }
   });
@@ -74,7 +74,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     record(owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string,branchAfter?:unknown) {
       if (replaying||branches.transitioning) return;
       const patches = diff(before, after);
-      if(patches.length||branchAfter!==undefined)branches.record(owner,patches,branchAfter??(adapters.get(owner)?.branch===undefined?after:undefined));
+      if(patches.length||branchAfter!==undefined||owner==='world.camera')branches.record(owner,patches,branchAfter??(adapters.get(owner)?.branch===undefined?after:undefined));
       if(!patches.length)return;
       if(transactionDepth){
         const previous=pending.find(entry=>entry.owner===owner);
