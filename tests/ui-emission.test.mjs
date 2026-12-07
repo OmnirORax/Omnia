@@ -2,7 +2,7 @@ import {v3PatternTarget,v3TextureInHeadroom} from '../src/text/uiEmissionV3Compo
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiVisibleColorSource,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiVisibleColorSource,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3NeutralEdges,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -337,4 +337,17 @@ test('optional visible-color inheritance uses V2 eligibility without palette qua
  assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,visibleColorOnly:true}));
  assert.ok(validUiEmission(DEFAULT_UI_EMISSION));
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,visibleColorOnly:'true'}),false);
+});
+
+test('canonical edge width reaches .1 and neutral-only edges require both switches',()=>{
+ assert.equal(V3_EDGE_THICKNESS.min,.1);
+ assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,edgeThickness:.1}));
+ assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeThickness:.05}),false);
+ for(const visibleColorOnly of [false,true])for(const neutralEdgesOnly of [false,true]){
+  const settings={...DEFAULT_UI_EMISSION,enabled:true,visibleColorOnly,neutralEdgesOnly};
+  assert.ok(validUiEmission(settings));
+  assert.equal(v3NeutralEdges(settings),visibleColorOnly&&neutralEdgesOnly);
+  assert.equal(v3NeutralEdges(imageV2Palette({uiEmission:settings}).uiEmission),visibleColorOnly&&neutralEdgesOnly);
+ }
+ assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,neutralEdgesOnly:'true'}),false);
 });

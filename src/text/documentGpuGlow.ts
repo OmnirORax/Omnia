@@ -2,7 +2,7 @@ import {createNearTextMask} from './nearTextMask.ts';
 import {v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {createV3GlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NearTextRadius,v3CoreRadiance,v3TextEmissionEnabled,v3TextureGlowEnabled,v3ActiveSpread,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NeutralEdges,v3NearTextRadius,v3CoreRadiance,v3TextEmissionEnabled,v3TextureGlowEnabled,v3ActiveSpread,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
@@ -248,7 +248,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     const u=composite.uniforms;
     if(v3&&u.uiBackgroundTuning.value.z===2&&u.v3LocalRadius.value>0){
      localMask??=createNearTextMask(renderer);
-     const hollow=u.v3TextEffect.value===1;
+     const hollow=u.v3TextEffect.value===1&&!u.v3NeutralEdges.value;
      const filled=u.hasFilledMask.value?u.filledMask.value:null;
      const key=JSON.stringify([mask.uuid,mask.version,filled?.uuid,filled?.version,u.v3LocalRadius.value,pixelRatio,hollow,hollow?u.v3ContourRevision.value:0,u.documentBoldStroke.value]);
      if(key!==localMaskKey){
@@ -445,6 +445,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
      composite.uiEmission.value=!!emission;
      composite.v3Pale.value=v3?emission?.paleAmount??0:0;
      composite.v3VisibleColorOnly.value=!!v3&&!!emission?.visibleColorOnly;
+     composite.v3NeutralEdges.value=!!v3&&v3NeutralEdges(emission);
      composite.v3TextEffect.value=v3?v3TextEffectIndex(emission?.textEffect):0;
       composite.v3EdgeContrast.value=v3?v3EdgeContrastIndex(emission?.edgeContrast):0;
       composite.v3EdgeStrength.value=v3EdgeContrastStrength(emission);

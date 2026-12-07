@@ -72,7 +72,7 @@ export function v3CoreModeDelta(glow:V3GlowSettings,mode:V3CoreMode):Partial<V3G
 
 export const V3_TEXT_EFFECTS=[['off','Off'],['contour','Contour'],['emboss','Emboss'],['imprint','Imprint']] as const;
 export type V3TextEffect=typeof V3_TEXT_EFFECTS[number][0];
-export const V3_EDGE_THICKNESS=PIXEL_CONTOUR_TUNING.width;
+export const V3_EDGE_THICKNESS={...PIXEL_CONTOUR_TUNING.width,min:.1} as const;
 export const v3EdgeThickness=(settings?:{edgeThickness?:number})=>settings?.edgeThickness??V3_EDGE_THICKNESS.initial;
 export const v3TextEffectIndex=(effect?:V3TextEffect)=>Math.max(0,V3_TEXT_EFFECTS.findIndex(([id])=>id===effect));
 
@@ -87,12 +87,14 @@ export type UiEmissionSettings={
  edgeContrastStrength?:number;
  enabled:boolean; backgroundMode:'global'|'highlights'|'local'; nearTextRadius?:number; backgroundBrightness:number; backgroundOffset:number;
  visibleColorOnly?:boolean;
+ neutralEdgesOnly?:boolean;
  fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
 };
 export const DEFAULT_UI_EMISSION:Readonly<UiEmissionSettings>=Object.freeze({
  enabled:false,backgroundMode:'global',backgroundBrightness:.8,backgroundOffset:0,
  fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1,
 });
+export function v3NeutralEdges(settings?:UiEmissionSettings){return !!settings?.visibleColorOnly&&!!settings.neutralEdgesOnly;}
 export type ActiveUiEmission=UiEmissionSettings&{v4?:UiEmissionV4Settings};
 // Common presentation settings, not a dependency on V3 illumination math.
 export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;uiEmissionV4?:UiEmissionV4Settings}):ActiveUiEmission|undefined{
@@ -106,7 +108,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='visibleColorOnly')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.glow===undefined||validV3Glow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='visibleColorOnly'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.glow===undefined||validV3Glow(p.glow))&&
   (p.textEffect===undefined||V3_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max))&&
   (p.edgeContrast===undefined||V3_EDGE_CONTRAST_MODES.some(([id])=>id===p.edgeContrast))&&
@@ -142,12 +144,18 @@ export function uiVisibleColorSource(rgb:readonly number[],enabled:boolean){
  if(!enabled||isChromaticPixel(rgb.map(v=>v*255)))return rgb.slice();
  const peak=Math.max(...rgb);return [peak,peak,peak];
 }
+export const uiVisibleChromaticGLSL=`
+ bool uiVisibleChromatic(vec3 rgb){
+  float hi=max(rgb.r,max(rgb.g,rgb.b)),lo=min(rgb.r,min(rgb.g,rgb.b));
+  return hi>=${PALETTE_DARK_THRESHOLD}.0/255.0&&hi-lo>=hi*${PALETTE_CHROMA_THRESHOLD};
+ }
+`;
 export const uiEmissionMathGLSL=`
+ ${uiVisibleChromaticGLSL}
  float uiPeak(vec3 rgb){return max(rgb.r,max(rgb.g,rgb.b));}
  vec3 uiVisibleColorSource(vec3 rgb,bool enabled){
   if(!enabled)return rgb;
-  float hi=uiPeak(rgb),lo=min(rgb.r,min(rgb.g,rgb.b));
-  return hi>=${PALETTE_DARK_THRESHOLD}.0/255.0&&hi-lo>=hi*${PALETTE_CHROMA_THRESHOLD}?rgb:vec3(hi);
+  return uiVisibleChromatic(rgb)?rgb:vec3(uiPeak(rgb));
  }
  vec3 uiSetPeak(vec3 rgb,float target){
   float peak=uiPeak(rgb);

@@ -3,7 +3,7 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {v3HueSourceGLSL,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {v3HueSourceGLSL,uiVisibleChromaticGLSL,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {createV3GpuPropagation,supportsV3Gpu,type V3GpuField} from './uiEmissionGpuPropagation.ts';
 import {createV3Preview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
@@ -85,20 +85,21 @@ function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
  };
 }
 type Cache=ReturnType<typeof createCache>;
-type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;contour:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean;hueOnly:boolean};
+type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;contour:THREE.Texture|null;neutralBackground:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean;hueOnly:boolean};
 const samplers=new WeakMap<THREE.WebGLRenderer,ReturnType<typeof createSampler>>();
 function createSampler(renderer:THREE.WebGLRenderer){
  const target=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
- const uniforms={mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},fill:{value:null as THREE.Texture|null},
+ const uniforms={mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},neutralOnly:{value:false},neutralBackground:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
   useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},kind:{value:0}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
-  uniform sampler2D mask,filled,fill,contour;uniform vec2 origin,extent,fieldSize;
-  uniform bool useFixedColor,documentBold,hasFilled,hueOnly,useContour;uniform vec3 fixedColor;uniform int kind;
+  uniform sampler2D mask,filled,fill,contour,neutralBackground;uniform vec2 origin,extent,fieldSize;
+  uniform bool useFixedColor,documentBold,hasFilled,hueOnly,useContour,neutralOnly;uniform vec3 fixedColor;uniform int kind;
   in vec2 vUv;out vec4 outColor;
   ${v3HueSourceGLSL}
+  ${uiVisibleChromaticGLSL}
   ${imagePixelInnerEdgeGLSL}
   void main(){
    if(kind==2){outColor=vec4(v3HueSource(texture(fill,vUv).rgb,hueOnly),1.0);return;}
@@ -112,11 +113,11 @@ function createSampler(renderer:THREE.WebGLRenderer){
     float ay=min(textureLod(mask,vUv-dy,0.0).r,textureLod(mask,vUv+dy,0.0).r);
     a=mix(a,min(a,max(nativeCover,.45)),smoothstep(.1,.25,max(ax,ay)));
    }
-   if(useContour)a=clamp(imagePixelInnerEdge(nativeCover,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);
-   if(a<=0.0){outColor=vec4(0.0);return;}
-   if(kind==1){outColor=vec4(1.0,1.0,1.0,a);return;}
    vec2 screen=origin+vec2(vUv.x,1.0-vUv.y)*extent;
    vec2 uv=fract(screen/fieldSize);uv.y=1.0-uv.y;
+   if(useContour&&(!neutralOnly||!uiVisibleChromatic(texture(neutralBackground,uv).rgb)))a=clamp(imagePixelInnerEdge(nativeCover,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);
+   if(a<=0.0){outColor=vec4(0.0);return;}
+   if(kind==1){outColor=vec4(1.0,1.0,1.0,a);return;}
    outColor=vec4(v3HueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly),a);
   }`});
  const quad=new FullScreenQuad(material);
@@ -124,7 +125,7 @@ function createSampler(renderer:THREE.WebGLRenderer){
  // Quantization, glyph geometry and source selection therefore remain unchanged.
  function drawSource(s:Sample){
   target.setSize(s.w,s.h);
-  uniforms.mask.value=s.mask;uniforms.filled.value=s.filled;uniforms.fill.value=s.fill;uniforms.contour.value=s.contour;uniforms.useContour.value=!!s.contour;
+  uniforms.mask.value=s.mask;uniforms.filled.value=s.filled;uniforms.fill.value=s.fill;uniforms.contour.value=s.contour;uniforms.useContour.value=!!s.contour;uniforms.neutralOnly.value=!!s.neutralBackground;uniforms.neutralBackground.value=s.neutralBackground??s.fill;
   uniforms.origin.value.copy(s.origin);uniforms.extent.value.copy(s.extent);uniforms.fieldSize.value.copy(s.fieldSize);
   uniforms.useFixedColor.value=s.fixed;uniforms.fixedColor.value.copy(s.fixedColor);uniforms.documentBold.value=s.documentBold;
   uniforms.hasFilled.value=!!s.filled;uniforms.hueOnly.value=s.hueOnly;uniforms.kind.value=s.kind==='joint'?0:s.kind==='coverage'?1:2;
@@ -196,9 +197,11 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const origin=new THREE.Vector2(u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y);
   const extent=new THREE.Vector2(u.maskBounds.value.z,u.maskBounds.value.w),fieldSize=u.backdropSize.value.clone();
   const contour=u.v3TextEffect.value===1?u.core.value:null;
-  const shape=JSON.stringify([mask.uuid,mask.version,filled?.uuid,filled?.version,w,h,ratio,u.documentBoldStroke.value,contour?.uuid,contour?u.v3ContourRevision.value:null]);
+  const neutralBackground=contour&&u.v3NeutralEdges.value?u.baseContour.value:null;
+  const neutralPosition=neutralBackground?[origin.toArray(),extent.toArray(),fieldSize.toArray()]:null;
+  const shape=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision]:null,mask.uuid,mask.version,filled?.uuid,filled?.version,w,h,ratio,u.documentBoldStroke.value,contour?.uuid,contour?u.v3ContourRevision.value:null]);
   const source=fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision];
-  const base={mask,filled,contour,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:s.sourceMode==='hue'};
+  const base={mask,filled,contour,neutralBackground,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:s.sourceMode==='hue'};
   const job=(kind:Kind,width:number,height:number,scale:number,settings:V3GlowSettings=s):Job=>{
    const sample={...base,kind,w:width,h:height};
    return {w:width,h:height,kind,ratio:scale,settings,sample:()=>owned.sample(sample),
@@ -212,9 +215,9 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const distinct=textCoverage&&texture&&textureSpread!==s.spread;
   const anchorCache=distinct?(textureCoverage??=createCache(renderer,notify)):coverage;
   const requestCoverage=(cache:Cache,settings:V3GlowSettings)=>{
-   const key=JSON.stringify([shape,kernelKey(settings,ratio)]);
-   cache.request(key,key,job('coverage',w,h,ratio,settings),SETTLE_MS,JSON.stringify(kernelKey(settings,ratio)));
-   return cache.read(key);
+   const compatible=JSON.stringify([shape,kernelKey(settings,ratio)]),key=neutralPosition?JSON.stringify([compatible,neutralPosition]):compatible;
+   cache.request(key,compatible,job('coverage',w,h,ratio,settings),SETTLE_MS,JSON.stringify(kernelKey(settings,ratio)));
+   return cache.read(compatible);
   };
   const g=textCoverage?requestCoverage(coverage,s):undefined;
   const anchor=texture?(textCoverage&&!distinct?g:requestCoverage(anchorCache,textureSettings)):undefined;
@@ -222,7 +225,7 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const propagated=()=>{
    if(patternOnly)return anchor?{halo:anchor.field,uniform:null,color:null,colorUniform:null,levels:undefined,anchorLevels:undefined}:fallback(true);
    if(s.propagation==='joint'){
-    const compatible=JSON.stringify([shape,source,kernelKey(s,ratio),sourceKey(s)]),key=JSON.stringify([shape,source,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
+    const compatible=JSON.stringify([shape,source,kernelKey(s,ratio),sourceKey(s)]),key=JSON.stringify([shape,source,neutralPosition,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
     joint.request(key,compatible,job('joint',w,h,ratio),SETTLE_MS,JSON.stringify([source,kernelKey(s,ratio),sourceKey(s)]));
     const j=joint.read(compatible);
     return j?{halo:j.field,uniform:j.uniform,color:null,colorUniform:null,levels:undefined,anchorLevels:undefined}:fallback();
