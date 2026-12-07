@@ -21,6 +21,7 @@ import {brushShape,type Brush} from './brush.ts';
 import { SPHERE_VISUAL_DEFAULTS } from '../properties/sphereVisualDefaults.ts';
 import { validateNodeText, type NodeText } from '../text/model.ts';
 import { validateAsset, validateVisual, type Visual, type VisualAsset } from '../graph/assets.ts';
+import {validAutoColorPresets} from '../scene/autoColorPresetData.ts';
 import { defaultScene, type SceneSettings } from '../scene/state.ts';
 export type Vec3 = [number, number, number];
 export type Origin = { born: number; at: Vec3 };
@@ -134,6 +135,7 @@ export function validateWorld(value: unknown,previous?:World): World {
   }
   if(!previous||w.scene!==previous.scene){
    if(w.scene&&(!w.scene.vfx||!w.scene.normalization||typeof w.scene.prompt!=='string'||w.scene.prompt.length>4000||!['label','notes','label-and-notes'].includes(w.scene.source)))throw Error('Invalid scene settings.');
+   if(w.scene?.autoColorPresets!==undefined&&!validAutoColorPresets(w.scene.autoColorPresets))throw Error('Invalid auto-color presets.');
    if(w.scene?.vfx?.audioResponse!==undefined)validateAudioResponse(w.scene.vfx.audioResponse);
   }
   if(w.activeAtlas!==undefined&&!w.atlases)throw Error('Invalid active atlas.');
