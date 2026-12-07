@@ -173,12 +173,29 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.title='Raw hue removes the shared white component of chromatic colors, retaining their hue and peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
+ const auraRow=document.createElement('label'),auraMode=document.createElement('select');
+ for(const [id,label] of [['emission','Text emission'],['pattern','Anchored field'],['mixed','Mixed']] as const)auraMode.add(new Option(label,id));
+ auraRow.append('Aura source',auraMode);body.append(auraRow);
+ auraMode.title='Text emission spreads source colors; Anchored field spreads only influence and samples the original color field at each destination. Mixed blends their visible contributions.';
+ auraMode.onchange=()=>attempt(()=>{
+  const mode=auraMode.value;
+  if(mode==='emission'||mode==='pattern'||mode==='mixed')updateGlow({auraMode:mode});
+ });
+ const mixRow=slider('Field mix %',0,100,()=>(glow().patternMix??.5)*100,n=>updateGlow({patternMix:n/100}),{
+  step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{patternMix:n/100}),
+ });
+ syncs.push(()=>{
+  const g=glow(),mixed=g.auraMode==='mixed';
+  auraMode.value=g.auraMode??'emission';auraMode.disabled=!!draft||!active();
+  mixRow.style.display=mixed?'':'none';
+  mixRow.querySelector('input')!.disabled=!!draft||!active()||!mixed;
+ });
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
  backend.add(new Option('Cached joint emission (refresh at rest)','joint'));
  backendRow.append('Propagation',backend);body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
- syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!!draft||!active();});
+ syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!!draft||!active()||glow().auraMode==='pattern'||(glow().auraMode==='mixed'&&glow().patternMix===1);});
  // A single visible control with two independently stored values.
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;

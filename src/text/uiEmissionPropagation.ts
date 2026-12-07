@@ -3,7 +3,7 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {v3HueSourceGLSL,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {v3HueSourceGLSL,v3PatternMix,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {createV3GpuPropagation,supportsV3Gpu,type V3GpuField} from './uiEmissionGpuPropagation.ts';
 import {createV3Preview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
@@ -181,10 +181,13 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
  sampler.users++;const owned=sampler;
  const joint=createCache(renderer,notify),coverage=createCache(renderer,notify);
  let preview:ReturnType<typeof createV3Preview>|undefined;
- let color:ReturnType<typeof leaseColor>|undefined,lastMode:V3GlowSettings['propagation']|undefined;
- function clear(){joint.clear();coverage.clear();color?.release();color=undefined;lastMode=undefined;}
+ let color:ReturnType<typeof leaseColor>|undefined,lastMode:V3GlowSettings['propagation']|undefined,lastPatternOnly=false;
+ function clear(){joint.clear();coverage.clear();color?.release();color=undefined;lastMode=undefined;lastPatternOnly=false;}
  return {clear,update(s:V3GlowSettings,ratio:number,revision:number,u:Composite){
+  const mix=v3PatternMix(s),patternOnly=mix===1;
   if(lastMode!==s.propagation){clear();lastMode=s.propagation;}
+  if(patternOnly&&!lastPatternOnly){joint.clear();color?.release();color=undefined;}
+  lastPatternOnly=patternOnly;
   const mask=u.mask.value,fill=u.baseFill.value;
   if(!fill)return;
   const {width:w,height:h}=mask.image;
@@ -200,23 +203,38 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
    return {w:width,h:height,kind,ratio:scale,settings,sample:()=>owned.sample(sample),
     gpu:owned.gpuEnabled?reuse=>owned.gpu(sample,scale,settings,reuse):undefined};
   };
-  const fallback=()=>{preview??=createV3Preview(renderer);return preview.update(s,ratio,revision,u);};
-  if(s.propagation==='joint'){
-   const compatible=JSON.stringify([shape,source,kernelKey(s,ratio),sourceKey(s)]),key=JSON.stringify([shape,source,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
-   joint.request(key,compatible,job('joint',w,h,ratio),SETTLE_MS,JSON.stringify([source,kernelKey(s,ratio),sourceKey(s)]));
-   const j=joint.read(compatible);
-   return j?{halo:j.field,uniform:j.uniform,color:null,colorUniform:null,levels:undefined}:fallback();
-  }
+  const fallback=(coverageOnly=false)=>{preview??=createV3Preview(renderer);return preview.update(s,ratio,revision,u,coverageOnly);};
+  // Anchored color uses the same scalar geometry field as the separate
+  // backend. Its cache never depends on image color, position, or intensity.
   const gKey=JSON.stringify([shape,kernelKey(s,ratio)]);
-  coverage.request(gKey,gKey,job('coverage',w,h,ratio),SETTLE_MS,JSON.stringify(kernelKey(s,ratio)));
-  const g=coverage.read(gKey);
-  if(fixed){color?.release();color=undefined;return g?{halo:g.field,uniform:null,color:null,colorUniform:null,levels:undefined}:fallback();}
-  const {width:cw,height:ch}=fill.image as {width:number;height:number};
-  const scale=cw/fieldSize.x;
-  const cKey=JSON.stringify([source,fieldSize.toArray(),cw,ch,kernelKey(s,scale),sourceKey(s)]);
-  if(color?.key!==cKey){color?.release();color=leaseColor(renderer,cKey,notify);}
-  color.cache.request(cKey,cKey,job('color',cw,ch,scale),SETTLE_MS);
-  const c=color.cache.read(cKey);
-  return g&&c?{halo:g.field,uniform:null,color:c.field,colorUniform:c.uniform,levels:undefined}:fallback();
+  if(mix>0||s.propagation==='separate'){
+   coverage.request(gKey,gKey,job('coverage',w,h,ratio),SETTLE_MS,JSON.stringify(kernelKey(s,ratio)));
+  }
+  const g=mix>0||s.propagation==='separate'?coverage.read(gKey):undefined;
+  const propagated=()=>{
+   if(patternOnly)return g?{halo:g.field,uniform:null,color:null,colorUniform:null,levels:undefined}:fallback(true);
+   if(s.propagation==='joint'){
+    const compatible=JSON.stringify([shape,source,kernelKey(s,ratio),sourceKey(s)]),key=JSON.stringify([shape,source,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
+    joint.request(key,compatible,job('joint',w,h,ratio),SETTLE_MS,JSON.stringify([source,kernelKey(s,ratio),sourceKey(s)]));
+    const j=joint.read(compatible);
+    return j?{halo:j.field,uniform:j.uniform,color:null,colorUniform:null,levels:undefined}:fallback();
+   }
+   if(fixed){color?.release();color=undefined;return g?{halo:g.field,uniform:null,color:null,colorUniform:null,levels:undefined}:fallback();}
+   const {width:cw,height:ch}=fill.image as {width:number;height:number};
+   const scale=cw/fieldSize.x;
+   const cKey=JSON.stringify([source,fieldSize.toArray(),cw,ch,kernelKey(s,scale),sourceKey(s)]);
+   if(color?.key!==cKey){color?.release();color=leaseColor(renderer,cKey,notify);}
+   color.cache.request(cKey,cKey,job('color',cw,ch,scale),SETTLE_MS);
+   const c=color.cache.read(cKey);
+   return g&&c?{halo:g.field,uniform:null,color:c.field,colorUniform:c.uniform,levels:undefined}:fallback();
+  };
+  const result=propagated();
+  if(!result)return;
+  if(mix===0)return {...result,anchor:null,anchorLevels:undefined};
+  if(g)return {...result,anchor:g.field,anchorLevels:undefined};
+  // The colored preview already carries scalar coverage in its alpha.
+  // If RGB is final but coverage is pending, reuse the preview for coverage.
+  const a=result.levels?result:fallback(true);
+  return {...result,anchor:a?.halo??null,anchorLevels:a?.levels};
  },dispose(){preview?.dispose();joint.dispose();coverage.dispose();color?.release();owned.users--;owned.dispose();}};
 }

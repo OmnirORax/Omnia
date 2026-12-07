@@ -1,7 +1,7 @@
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3PatternMix} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -158,4 +158,23 @@ test('local background compression is opt-in and its radius is persisted indepen
  assert.equal(v3NearTextRadius(imageV2Palette({uiEmission}).uiEmission),4.25);
  for(const radius of [V3_NEAR_TEXT_RADIUS.min,V3_NEAR_TEXT_RADIUS.max])assert.ok(validUiEmission({...uiEmission,nearTextRadius:radius}));
  for(const radius of [-1,13,NaN])assert.equal(validUiEmission({...uiEmission,nearTextRadius:radius}),false);
+});
+
+test('pattern aura is independent of propagation, preserves legacy glow and stores hybrid mix',()=>{
+ assert.equal(v3PatternMix(DEFAULT_V3_GLOW),0);
+ for(const propagation of ['joint','separate']){
+  const g={...DEFAULT_V3_GLOW,propagation,patternMix:.27};
+  for(const [auraMode,mix] of [['emission',0],['pattern',1],['mixed',.27]]){
+   const glow={...g,auraMode};
+   assert.ok(validV3Glow(glow));
+   assert.equal(v3PatternMix(glow),mix);
+   const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,glow};
+   assert.ok(validUiEmission(uiEmission));
+   assert.equal(v3PatternMix(activeV3Glow(imageV2Palette({uiEmission}).uiEmission)),mix);
+  }
+  for(const patternMix of [0,1])assert.equal(v3PatternMix({...g,auraMode:'mixed',patternMix}),patternMix);
+ }
+ assert.equal(v3PatternMix({...DEFAULT_V3_GLOW,auraMode:'mixed'}),.5);
+ assert.equal(validV3Glow({...DEFAULT_V3_GLOW,auraMode:'unknown'}),false);
+ for(const patternMix of [-.01,1.01,NaN])assert.equal(validV3Glow({...DEFAULT_V3_GLOW,patternMix}),false);
 });

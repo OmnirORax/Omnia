@@ -20,12 +20,12 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
   mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
   useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},
-  capped:{value:false},gain:{value:1},uniformIntensity:{value:0},sourceLod:{value:0}};
+  capped:{value:false},gain:{value:1},uniformIntensity:{value:0},sourceLod:{value:0},coverageOnly:{value:false}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
   uniform sampler2D mask,filled,fill,contour;uniform vec2 origin,extent,fieldSize;
-  uniform bool useFixedColor,documentBold,hasFilled,capped,hueOnly,useContour;
+  uniform bool useFixedColor,documentBold,hasFilled,capped,hueOnly,useContour,coverageOnly;
   uniform vec3 fixedColor;uniform float gain,uniformIntensity,sourceLod;
   in vec2 vUv;layout(location=0) out vec4 proportional;layout(location=1) out vec4 unit;
   ${SCENE_COLOR_SPACE_GLSL}
@@ -41,6 +41,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
     a=clamp(imagePixelInnerEdge(nativeInk.r,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);
    }
    if(a<=0.0){proportional=unit=vec4(0.0);return;}
+   if(coverageOnly){proportional=unit=vec4(a);return;}
    vec2 screen=origin+vec2(vUv.x,1.0-vUv.y)*extent;
    vec2 uv=fract(screen/fieldSize);uv.y=1.0-uv.y;
    vec3 rgb=linearColour(v3HueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly));
@@ -53,7 +54,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
  const levels=Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2());
  let previous='',previousProfile='';
  return {
-  update(s:V3GlowSettings,ratio:number,revision:number,u:Composite){
+  update(s:V3GlowSettings,ratio:number,revision:number,u:Composite,coverageOnly=false){
    const mask=u.mask.value,fill=u.baseFill.value;
    if(!fill)return;
    const {width:w,height:h}=mask.image;
@@ -63,7 +64,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
    const filled=u.hasFilledMask.value?u.filledMask.value:null,fixed=u.fixedGlow.value;
    const contour=u.v3TextEffect.value===1?u.core.value:null;
    const key=JSON.stringify([contour?.uuid,contour?u.v3ContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
-    fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],s.cap?s.stops:null,s.cap?s.uniform:null,s.cap,s.sourceMode??'rgb']);
+    coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb']);
    if(key!==previous){
     target.setSize(width,height);
     uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;uniforms.contour.value=contour;uniforms.useContour.value=!!contour;
@@ -71,7 +72,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
     uniforms.extent.value.set(u.maskBounds.value.z,u.maskBounds.value.w);uniforms.fieldSize.value.copy(u.backdropSize.value);
     uniforms.useFixedColor.value=fixed;uniforms.fixedColor.value.copy(u.fixedColor.value);
     uniforms.documentBold.value=u.documentBoldStroke.value;uniforms.hasFilled.value=!!filled;
-    uniforms.hueOnly.value=s.sourceMode==='hue';uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
+    uniforms.coverageOnly.value=coverageOnly;uniforms.hueOnly.value=s.sourceMode==='hue';uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
     const old=renderer.getRenderTarget();
     try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
     previous=key;
