@@ -1,5 +1,5 @@
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -174,30 +174,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.title='Raw hue removes the shared white component of chromatic colors, retaining their hue and peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
- const auraRow=document.createElement('label'),auraMode=document.createElement('select');
- for(const [id,label] of [['emission','Text emission'],['pattern','Texture glow'],['mixed','Mixed']] as const)auraMode.add(new Option(label,id));
- auraRow.append('Aura source',auraMode);body.append(auraRow);
- auraMode.title='Text emission spreads source colors; Texture glow spreads only influence and samples the original color field at each destination. Mixed blends their visible contributions.';
- auraMode.onchange=()=>attempt(()=>{
-  const mode=auraMode.value;
-  if(mode==='emission'||mode==='pattern'||mode==='mixed')updateGlow({auraMode:mode});
- });
- const mixRow=slider('Field mix %',0,100,()=>(glow().patternMix??.5)*100,n=>updateGlow({patternMix:n/100}),{
-  step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{patternMix:n/100}),
- });
- syncs.push(()=>{
-  const g=glow(),mixed=g.auraMode==='mixed';
-  auraMode.value=g.auraMode??'emission';auraMode.disabled=!!draft||!active();
-  mixRow.style.display=mixed?'':'none';
-  mixRow.querySelector('input')!.disabled=!!draft||!active()||!mixed;
- });
+ checkbox('Text emission',()=>v3TextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!editable());
+ checkbox('Texture glow',()=>v3TextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!editable());
  const textureIntensityRow=document.createElement('label'),textureIntensityToggle=document.createElement('input');
  textureIntensityToggle.type='checkbox';textureIntensityRow.append('Couple texture intensity',textureIntensityToggle);body.append(textureIntensityRow);
  textureIntensityRow.title='Allow proportional and uniform glow intensity to affect texture glow.';
  textureIntensityToggle.onchange=()=>attempt(()=>updateGlow({patternIntensityCoupled:textureIntensityToggle.checked}));
  syncs.push(()=>{
   const g=glow();
-  textureIntensityRow.style.display=g.auraMode==='pattern'||g.auraMode==='mixed'?'':'none';
+  textureIntensityRow.style.display=v3TextureGlowEnabled(g)?'':'none';
   textureIntensityToggle.checked=g.patternIntensityCoupled===true;textureIntensityToggle.disabled=!editable();
  });
  // Capture a geometry-independent bound at the current spread. This does
@@ -210,7 +195,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   updateGlow({patternAccumulationLimit:textureLimitToggle.checked?v3CoverageMass(g.spread,g.distribution):null});
  });
  syncs.push(()=>{
-  const g=glow(),visible=g.auraMode==='pattern'||g.auraMode==='mixed',enabled=g.patternAccumulationLimit!=null;
+  const g=glow(),visible=v3TextureGlowEnabled(g),enabled=g.patternAccumulationLimit!=null;
   textureLimitRow.style.display=visible?'':'none';textureLimitToggle.checked=enabled;textureLimitToggle.disabled=!editable();
  });
  const backendRow=document.createElement('label'),backend=document.createElement('select');
@@ -218,7 +203,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  backend.add(new Option('Cached joint emission (refresh at rest)','joint'));
  backendRow.append('Propagation',backend);body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
- syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!!draft||!active()||glow().auraMode==='pattern'||(glow().auraMode==='mixed'&&glow().patternMix===1);});
+ syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!!draft||!active()||!v3TextEmissionEnabled(glow());});
  // A single visible control with two independently stored values.
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;

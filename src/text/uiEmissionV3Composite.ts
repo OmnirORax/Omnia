@@ -5,6 +5,12 @@ export function v3PatternTarget(original:readonly number[],base:readonly number[
  const peak=Math.min(1,Math.max(...base)+weight*(gain*p+uniform));
  return original.map(c=>c*(peak/p));
 }
+/** Preserve the complete emitted color; scale only the added texture delta. */
+export function v3TextureInHeadroom(lit:readonly number[],delta:readonly number[]){
+ let scale=1;
+ for(let i=0;i<3;i++)if(delta[i]>0)scale=Math.min(scale,(1-lit[i])/delta[i]);
+ return delta.map(v=>v*Math.max(0,scale));
+}
 // V3's display response is the lab's Khronos shoulder without black lift.
 export const v3EmissionCompositeGLSL=`
  vec3 v3Source(vec3 rgb,float gain,float uniformIntensity,bool cap){
@@ -29,6 +35,15 @@ export const v3EmissionCompositeGLSL=`
   if(p<=0.0||weight<=0.0)return base;
   float peak=min(1.0,uiPeak(base)+weight*(gain*p+uniformIntensity));
   return original*(peak/p);
+ }
+ // Emission has first claim on available brightness. Reduce only the
+ // texture contribution, by a shared RGB factor rather than channel clipping.
+ vec3 v3TextureInHeadroom(vec3 lit,vec3 delta){
+  float scale=1.0;
+  if(delta.r>0.0)scale=min(scale,(1.0-lit.r)/delta.r);
+  if(delta.g>0.0)scale=min(scale,(1.0-lit.g)/delta.g);
+  if(delta.b>0.0)scale=min(scale,(1.0-lit.b)/delta.b);
+  return delta*max(0.0,scale);
  }
  // Encode the target display color against the known wallpaper. Unlike
  // additive-only alpha encoding this can represent a hue-preserving

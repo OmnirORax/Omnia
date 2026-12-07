@@ -3,7 +3,7 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {v3HueSourceGLSL,v3PatternMix,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {v3HueSourceGLSL,v3TextEmissionEnabled,v3TextureGlowEnabled,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {createV3GpuPropagation,supportsV3Gpu,type V3GpuField} from './uiEmissionGpuPropagation.ts';
 import {createV3Preview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
@@ -184,7 +184,8 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
  let color:ReturnType<typeof leaseColor>|undefined,lastMode:V3GlowSettings['propagation']|undefined,lastPatternOnly=false;
  function clear(){joint.clear();coverage.clear();color?.release();color=undefined;lastMode=undefined;lastPatternOnly=false;}
  return {clear,update(s:V3GlowSettings,ratio:number,revision:number,u:Composite){
-  const mix=v3PatternMix(s),patternOnly=mix===1;
+  const text=v3TextEmissionEnabled(s),texture=v3TextureGlowEnabled(s),patternOnly=texture&&!text;
+  if(!text&&!texture)return;
   if(lastMode!==s.propagation){clear();lastMode=s.propagation;}
   if(patternOnly&&!lastPatternOnly){joint.clear();color?.release();color=undefined;}
   lastPatternOnly=patternOnly;
@@ -207,10 +208,10 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   // Anchored color uses the same scalar geometry field as the separate
   // backend. Its cache never depends on image color, position, or intensity.
   const gKey=JSON.stringify([shape,kernelKey(s,ratio)]);
-  if(mix>0||s.propagation==='separate'){
+  if(texture||s.propagation==='separate'){
    coverage.request(gKey,gKey,job('coverage',w,h,ratio),SETTLE_MS,JSON.stringify(kernelKey(s,ratio)));
   }
-  const g=mix>0||s.propagation==='separate'?coverage.read(gKey):undefined;
+  const g=texture||s.propagation==='separate'?coverage.read(gKey):undefined;
   const propagated=()=>{
    if(patternOnly)return g?{halo:g.field,uniform:null,color:null,colorUniform:null,levels:undefined}:fallback(true);
    if(s.propagation==='joint'){
@@ -230,7 +231,7 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   };
   const result=propagated();
   if(!result)return;
-  if(mix===0)return {...result,anchor:null,anchorLevels:undefined};
+  if(!texture)return {...result,anchor:null,anchorLevels:undefined};
   if(g)return {...result,anchor:g.field,anchorLevels:undefined};
   // The colored preview already carries scalar coverage in its alpha.
   // If RGB is final but coverage is pending, reuse the preview for coverage.

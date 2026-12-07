@@ -1,8 +1,8 @@
-import {v3PatternTarget} from '../src/text/uiEmissionV3Composite.ts';
+import {v3PatternTarget,v3TextureInHeadroom} from '../src/text/uiEmissionV3Composite.ts';
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3PatternMix} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -161,23 +161,29 @@ test('local background compression is opt-in and its radius is persisted indepen
  for(const radius of [-1,13,NaN])assert.equal(validUiEmission({...uiEmission,nearTextRadius:radius}),false);
 });
 
-test('pattern aura is independent of propagation, preserves legacy glow and stores hybrid mix',()=>{
- assert.equal(v3PatternMix(DEFAULT_V3_GLOW),0);
+test('emission and texture toggles are independent and migrate legacy modes',()=>{
+ assert.equal(v3TextEmissionEnabled(DEFAULT_V3_GLOW),true);
+ assert.equal(v3TextureGlowEnabled(DEFAULT_V3_GLOW),false);
  for(const propagation of ['joint','separate']){
-  const g={...DEFAULT_V3_GLOW,propagation,patternMix:.27};
-  for(const [auraMode,mix] of [['emission',0],['pattern',1],['mixed',.27]]){
-   const glow={...g,auraMode};
+  for(const [auraMode,patternMix,text,texture] of [['emission',1,true,false],['pattern',0,false,true],['mixed',0,true,false],['mixed',.27,true,true],['mixed',1,true,true]]){
+   const glow={...DEFAULT_V3_GLOW,propagation,auraMode,patternMix};
    assert.ok(validV3Glow(glow));
-   assert.equal(v3PatternMix(glow),mix);
-   const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,glow};
-   assert.ok(validUiEmission(uiEmission));
-   assert.equal(v3PatternMix(activeV3Glow(imageV2Palette({uiEmission}).uiEmission)),mix);
+   assert.equal(v3TextEmissionEnabled(glow),text);
+   assert.equal(v3TextureGlowEnabled(glow),texture);
+   for(const textEmissionEnabled of [false,true])for(const textureGlowEnabled of [false,true]){
+    const next={...glow,textEmissionEnabled,textureGlowEnabled};
+    const settings={...DEFAULT_UI_EMISSION,enabled:true,glow:next};
+    assert.ok(validUiEmission(settings));
+    assert.ok(validImageV2Settings({uiEmission:settings}));
+    const saved=activeV3Glow(imageV2Palette({uiEmission:settings}).uiEmission);
+    assert.equal(v3TextEmissionEnabled(saved),textEmissionEnabled);
+    assert.equal(v3TextureGlowEnabled(saved),textureGlowEnabled);
+   }
   }
-  for(const patternMix of [0,1])assert.equal(v3PatternMix({...g,auraMode:'mixed',patternMix}),patternMix);
  }
- assert.equal(v3PatternMix({...DEFAULT_V3_GLOW,auraMode:'mixed'}),.5);
  assert.equal(validV3Glow({...DEFAULT_V3_GLOW,auraMode:'unknown'}),false);
  for(const patternMix of [-.01,1.01,NaN])assert.equal(validV3Glow({...DEFAULT_V3_GLOW,patternMix}),false);
+ for(const key of ['textEmissionEnabled','textureGlowEnabled'])assert.equal(validV3Glow({...DEFAULT_V3_GLOW,[key]:1}),false);
 });
 
 test('shared glyph composite fits the WebGL2 minimum fragment sampler budget',async()=>{
@@ -211,8 +217,8 @@ test('pattern uses original wallpaper and is excluded before contour and edge co
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  assert.ok(shader.includes('float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);'));
  assert.ok(shader.includes('v3PatternTarget(original,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0)'));
- assert.ok(shader.includes('auraDelta=(pattern-base)*(v3PatternMix*patternExterior);'));
- assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('lit+=auraDelta;'));
+ assert.ok(shader.includes('auraDelta=(pattern-base)*patternExterior;'));
+ assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('lit+=uiPeak(light)>0.0?v3TextureInHeadroom(lit,auraDelta):auraDelta;'));
  assert.ok(!shader.includes('light=mix(light,anchored'));
 });
 
@@ -232,7 +238,7 @@ test('texture accumulation ceiling is optional, persisted and applied only to th
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  const cap='if(v3PatternAccumulationLimit>=0.0)weight=min(weight,v3PatternAccumulationLimit);';
  assert.equal(shader.split(cap).length,2);
- assert.ok(shader.indexOf(cap)>shader.indexOf('if(v3Ready&&hasGlow&&v3PatternMix>0.0&&patternExterior>0.0)'));
+ assert.ok(shader.indexOf(cap)>shader.indexOf('if(v3Ready&&hasGlow&&v3TextureGlowEnabled&&patternExterior>0.0)'));
  assert.ok(shader.indexOf(cap)<shader.indexOf('vec3 pattern=v3PatternTarget(original,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0);'));
  const renderer=readFileSync(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  assert.ok(renderer.includes('u.v3PatternAccumulationLimit.value=v3?.patternAccumulationLimit??-1;'));
@@ -244,7 +250,7 @@ test('texture glow defaults to neutral gain and can explicitly couple both inten
  for(let i=0;i<3;i++)assert.ok(Math.abs(target[i]-original[i])<1e-12);
  const {readFileSync}=await import('node:fs');
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
- const block=shader.slice(shader.indexOf('if(v3Ready&&hasGlow&&v3PatternMix>0.0&&patternExterior>0.0)'),shader.indexOf('// A crossfade still controls'));
+ const block=shader.slice(shader.indexOf('if(v3Ready&&hasGlow&&v3TextureGlowEnabled&&patternExterior>0.0)'),shader.indexOf('// Texture never changes'));
  assert.ok(block.includes('v3PatternTarget(original,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0)'));
  assert.ok(block.includes('v3PatternIntensityCoupled?v3Gain:1.0'));
  assert.ok(block.includes('v3PatternIntensityCoupled?v3UniformIntensity:0.0'));
@@ -260,4 +266,23 @@ test('texture glow defaults to neutral gain and can explicitly couple both inten
  assert.equal(validV3Glow({...DEFAULT_V3_GLOW,patternIntensityCoupled:1}),false);
  const renderer=readFileSync(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  assert.ok(renderer.includes('u.v3PatternIntensityCoupled.value=v3?.patternIntensityCoupled===true;'));
+});
+
+test('combined glow preserves full text emission and limits only texture to available headroom',async()=>{
+ const lit=[.9,.4,.2],delta=[.2,.1,.05];
+ const added=v3TextureInHeadroom(lit,delta);
+ for(let i=0;i<3;i++){assert.ok(Math.abs(added[i]-delta[i]*.5)<1e-12);assert.ok(lit[i]+added[i]<=1);}
+ assert.deepEqual(v3TextureInHeadroom([1,.2,.3],delta),[0,0,0]);
+ assert.deepEqual(v3TextureInHeadroom([.1,.1,.1],delta),delta);
+ const {readFileSync}=await import('node:fs');
+ const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('if(v3Ready&&hasGlow&&v3TextEmissionEnabled)'));
+ assert.ok(shader.includes('if(v3Ready&&hasGlow&&v3TextureGlowEnabled&&patternExterior>0.0)'));
+ assert.ok(!shader.includes('v3PatternMix'));
+ const propagation=readFileSync(new URL('../src/text/uiEmissionPropagation.ts',import.meta.url),'utf8');
+ assert.ok(propagation.includes('patternOnly=texture&&!text'));
+ const controls=readFileSync(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
+ assert.ok(!controls.includes('Field mix %'));
+ assert.ok(controls.includes("checkbox('Text emission'"));
+ assert.ok(controls.includes("checkbox('Texture glow'"));
 });
