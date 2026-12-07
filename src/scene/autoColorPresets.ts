@@ -1,3 +1,4 @@
+import {sameValue} from '../core/equality.ts';
 import {autoColorKey,configureImageColorRule} from './autoColors.ts';
 import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from './autoColorChannels.ts';
 import {validImageV2Settings,type ImageV2Settings} from './imageV2Settings.ts';
@@ -23,6 +24,15 @@ export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:
  const {font,fontName,fontSize,embolden,color,glowColor,glow,glowSpread}=authoredTextPaint(world,origin);
  const paint:Paint={font,fontName,fontSize,embolden,...(mode==='image-v2'?{color,glowColor,glow,glowSpread}:{})};
  return structuredClone({name,enabled,manual:rule?.manual??[],settings,paint});
+}
+
+/** The dropdown reports the live authored values, never a separate history state. */
+export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,presets:readonly AutoColorPreset[],preferred=''){
+ const current=captureAutoColorPreset(world,origin,mode,'');
+ const matches=(preset:AutoColorPreset)=>preset.enabled===current.enabled&&
+  sameValue([...preset.manual].sort(),[...current.manual].sort())&&
+  sameValue(preset.settings,current.settings)&&sameValue(preset.paint,current.paint);
+ return (presets.find(p=>p.name===preferred&&matches(p))??presets.find(matches))?.name??'';
 }
 
 export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,preset:AutoColorPreset){
@@ -58,40 +68,52 @@ function readPresets(mode:AutoColorPresetMode):AutoColorPreset[]{
  if(!Array.isArray(raw)||!raw.every(p=>validPreset(p,mode)))throw Error('Saved auto-color presets could not be read. Existing data was preserved.');
  return raw;
 }
-type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;feedback:(message:string)=>void};
-export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin|undefined,mode:AutoColorPresetMode,selected:string,
- attempt:(action:()=>void|Promise<void>)=>void,onSelect:(name:string,applied:boolean)=>void|Promise<void>){
+type Host={read:()=>World;subscribe:(listener:()=>void)=>()=>void;change:(edit:(world:World)=>void)=>void;feedback:(message:string)=>void};
+export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin|undefined,mode:AutoColorPresetMode,
+ attempt:(action:()=>void|Promise<void>)=>void){
  const row=document.createElement('div'),select=document.createElement('select'),name=document.createElement('input'),save=document.createElement('button'),remove=document.createElement('button');
  row.className='preset-row';row.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px;width:100%';
  select.setAttribute('aria-label','Auto-color presets');select.style.cssText='flex:1;min-width:0';
  name.type='text';name.placeholder='Preset name';name.setAttribute('aria-label','Preset name');name.style.cssText='flex:1;min-width:0';
  save.type=remove.type='button';save.textContent='Save';remove.textContent='×';remove.title='Delete selected preset';remove.setAttribute('aria-label',remove.title);
  save.title='Save current scene auto-color settings under this name; an existing name updates that preset.';
- function refresh(choice:string){
-  const presets=readPresets(mode);
-  select.replaceChildren(new Option('Presets…',''),...presets.map(p=>new Option(p.name,p.name)));
-  select.value=presets.some(p=>p.name===choice)?choice:'';
-  name.value=select.value;remove.disabled=!select.value;
+ let presets:AutoColorPreset[]=[],shown='',previous:World|undefined;
+ function sync(force=false,preferred=shown){
+  const world=host.read();
+  if(!force&&previous&&previous.appearance===world.appearance&&(!origin||previous.nodes===world.nodes))return;
+  previous=world;
+  const choice=matchingAutoColorPreset(world,origin,mode,presets,preferred);
+  select.value=choice;
+  // Do not discard an independently typed name on a model notification.
+  if(name.value===shown)name.value=choice;
+  shown=choice;remove.disabled=!choice;
+ }
+ function refresh(preferred=shown){
+  presets=readPresets(mode);
+  select.replaceChildren(new Option('Presets… / Custom',''),...presets.map(p=>new Option(p.name,p.name)));
+  sync(true,preferred);
  }
  row.append(select,name,save,remove);body.append(row);
- try{refresh(selected);}catch(error){save.disabled=remove.disabled=select.disabled=true;host.feedback(String(error));}
+ try{refresh();}catch(error){save.disabled=remove.disabled=select.disabled=true;host.feedback(String(error));return()=>{};}
  select.onchange=()=>attempt(()=>{
-  const choice=select.value;if(!choice){name.value='';remove.disabled=true;return onSelect('',false);}
+  const choice=select.value;
+  if(!choice){sync(true);return;}
   const preset=readPresets(mode).find(p=>p.name===choice);if(!preset)throw Error('Preset no longer exists.');
-  host.change(world=>applyAutoColorPreset(world,origin,mode,preset));
-  name.value=choice;remove.disabled=false;return onSelect(choice,true);
+  try{host.change(world=>applyAutoColorPreset(world,origin,mode,preset));}
+  finally{sync(true,choice);}
  });
  save.onclick=()=>attempt(()=>{
   const label=name.value.trim();if(!label)throw Error('Enter a preset name.');
-  const presets=readPresets(mode),preset=captureAutoColorPreset(host.read(),origin,mode,label);
+  const saved=readPresets(mode),preset=captureAutoColorPreset(host.read(),origin,mode,label);
   if(!validPreset(preset,mode))throw Error('Current auto-color settings are invalid.');
-  const index=presets.findIndex(p=>p.name===label);
-  if(index>=0)presets[index]=preset;else presets.push(preset);
-  localStorage.setItem(storageKey(mode),JSON.stringify(presets));refresh(label);return onSelect(label,false);
+  const index=saved.findIndex(p=>p.name===label);
+  if(index>=0)saved[index]=preset;else saved.push(preset);
+  localStorage.setItem(storageKey(mode),JSON.stringify(saved));refresh(label);
  });
  remove.onclick=()=>attempt(()=>{
   const choice=select.value;if(!choice||!confirm('Delete preset "'+choice+'"?'))return;
   localStorage.setItem(storageKey(mode),JSON.stringify(readPresets(mode).filter(p=>p.name!==choice)));
-  refresh('');return onSelect('',false);
+  refresh('');
  });
+ return host.subscribe(()=>sync());
 }
