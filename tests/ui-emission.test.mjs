@@ -195,22 +195,22 @@ test('shared glyph composite fits the WebGL2 minimum fragment sampler budget',as
 
 test('anchored aura preserves original RGB ratios, saturates proportionally and leaves zero influence unchanged',()=>{
  const original=[.1,.4,.8],base=original.map(c=>c*.5);
- assert.deepEqual(v3PatternTarget(original,base,0,2,1),base);
- assert.deepEqual(v3PatternTarget([0,0,0],[0,0,0],1,2,1),[0,0,0]);
+ assert.deepEqual(v3PatternTarget(original,base,0),base);
+ assert.deepEqual(v3PatternTarget([0,0,0],[0,0,0],1),[0,0,0]);
  for(const weight of [.001,.05,.5,1,100]){
-  const target=v3PatternTarget(original,base,weight,2,.3);
+  const target=v3PatternTarget(original,base,weight);
   assert.ok(Math.max(...target)<=1);
   assert.ok(Math.max(...target)>=Math.max(...base));
   for(let i=0;i<3;i++)assert.ok(Math.abs(target[i]*original[2]-target[2]*original[i])<1e-12);
  }
- const saturated=v3PatternTarget(original,base,100,2,.3);
+ const saturated=v3PatternTarget(original,base,100);
  assert.deepEqual(saturated,[.125,.5,1]);
 });
 test('pattern uses original wallpaper and is excluded before contour and edge coloring',async()=>{
  const {readFileSync}=await import('node:fs');
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  assert.ok(shader.includes('float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);'));
- assert.ok(shader.includes('v3PatternTarget(original,base,max(weight,0.0),v3Gain,v3UniformIntensity)'));
+ assert.ok(shader.includes('v3PatternTarget(original,base,max(weight,0.0))'));
  assert.ok(shader.includes('auraDelta=(pattern-base)*(v3PatternMix*patternExterior);'));
  assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('lit+=auraDelta;'));
  assert.ok(!shader.includes('light=mix(light,anchored'));
@@ -233,7 +233,18 @@ test('texture accumulation ceiling is optional, persisted and applied only to th
  const cap='if(v3PatternAccumulationLimit>=0.0)weight=min(weight,v3PatternAccumulationLimit);';
  assert.equal(shader.split(cap).length,2);
  assert.ok(shader.indexOf(cap)>shader.indexOf('if(v3Ready&&hasGlow&&v3PatternMix>0.0&&patternExterior>0.0)'));
- assert.ok(shader.indexOf(cap)<shader.indexOf('vec3 pattern=v3PatternTarget(original,base,max(weight,0.0),v3Gain,v3UniformIntensity);'));
+ assert.ok(shader.indexOf(cap)<shader.indexOf('vec3 pattern=v3PatternTarget(original,base,max(weight,0.0));'));
  const renderer=readFileSync(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  assert.ok(renderer.includes('u.v3PatternAccumulationLimit.value=v3?.patternAccumulationLimit??-1;'));
+});
+
+test('texture glow uses neutral gain and cannot consume either text emission intensity',async()=>{
+ const original=[.1,.2,.4],base=[.05,.1,.2];
+ const target=v3PatternTarget(original,base,.5);
+ for(let i=0;i<3;i++)assert.ok(Math.abs(target[i]-original[i])<1e-12);
+ const {readFileSync}=await import('node:fs');
+ const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const block=shader.slice(shader.indexOf('if(v3Ready&&hasGlow&&v3PatternMix>0.0&&patternExterior>0.0)'),shader.indexOf('// A crossfade still controls'));
+ assert.ok(block.includes('v3PatternTarget(original,base,max(weight,0.0))'));
+ assert.ok(!/v3Gain|v3UniformIntensity/.test(block));
 });

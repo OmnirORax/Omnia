@@ -1,8 +1,8 @@
 /** Reference math for destination-anchored aura: one RGB scale, never channel clipping. */
-export function v3PatternTarget(original:readonly number[],base:readonly number[],weight:number,gain:number,uniform:number){
+export function v3PatternTarget(original:readonly number[],base:readonly number[],weight:number){
  const p=Math.max(...original);
  if(p<=0||weight<=0)return base.slice();
- const peak=Math.min(1,Math.max(...base)+weight*(gain*p+uniform));
+ const peak=Math.min(1,Math.max(...base)+weight*p);
  return original.map(c=>c*(peak/p));
 }
 // V3's display response is the lab's Khronos shoulder without black lift.
@@ -22,11 +22,12 @@ export const v3EmissionCompositeGLSL=`
   return mix(c,vec3(n),a);
  }
  // Pattern is a local brightness change of the original wallpaper, not
- // additive colored light. Exact black has no color direction to brighten.
- vec3 v3PatternTarget(vec3 original,vec3 base,float weight,float gain,float uniformIntensity){
+ // additive colored light. Neutral gain (1) is intrinsic; independent of
+ // both text emission intensity controls. Exact black cannot brighten.
+ vec3 v3PatternTarget(vec3 original,vec3 base,float weight){
   float p=uiPeak(original);
   if(p<=0.0||weight<=0.0)return base;
-  float peak=min(1.0,uiPeak(base)+weight*(gain*p+uniformIntensity));
+  float peak=min(1.0,uiPeak(base)+weight*p);
   return original*(peak/p);
  }
  // Encode the target display color against the known wallpaper. Unlike

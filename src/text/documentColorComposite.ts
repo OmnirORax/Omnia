@@ -257,7 +257,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      }else weight=texture(halo,geometry).r;
      // Inherit the original destination RGB, independent of all ink controls.
      if(v3PatternAccumulationLimit>=0.0)weight=min(weight,v3PatternAccumulationLimit);
-     vec3 pattern=v3PatternTarget(original,base,max(weight,0.0),v3Gain,v3UniformIntensity);
+     vec3 pattern=v3PatternTarget(original,base,max(weight,0.0));
      auraDelta=(pattern-base)*(v3PatternMix*patternExterior);
     }
     // A crossfade still controls the strength of true glow; never route the
