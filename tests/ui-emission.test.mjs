@@ -363,3 +363,13 @@ test('conditional contour cache compatibility includes wallpaper placement in bo
  assert.ok(preview.includes('const neutralPosition=neutralBackground?['));
  assert.ok(preview.includes('neutralBackground?[neutralBackground.uuid,revision]:null,neutralPosition,contour?.uuid'));
 });
+
+test('neutral-only text effect does not restrict independent edge contrast',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('int textEffect=edgeAllowed?v3TextEffect:0;'));
+ assert.ok(!shader.includes('contrastEdge=contrastEdge&&edgeAllowed'));
+ assert.ok(!shader.includes('colorEdge=colorEdge&&edgeAllowed'));
+ assert.ok(shader.includes('edgeShapeNeighbors(geometry,radius,fillCoverage,textEffect)'));
+ assert.ok(shader.includes('if(textEffect!=1)return reliefCoverage(uv);'));
+});

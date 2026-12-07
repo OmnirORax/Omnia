@@ -125,26 +125,26 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   }
 
   // Sample the selected glyph shape, including hollow contour text.
-  float edgeShape(vec2 uv){
+  float edgeShape(vec2 uv,int textEffect){
    if(any(lessThan(uv,vec2(0.0)))||any(greaterThanEqual(uv,vec2(1.0))))return 0.0;
-   if(v3TextEffect!=1)return reliefCoverage(uv);
+   if(textEffect!=1)return reliefCoverage(uv);
    vec4 m=textureLod(mask,uv,0.0);
    float extra=(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY})*(documentBoldStroke?.5:1.0);
    return clamp(imagePixelInnerEdge(m.r,textureLod(core,uv,0.0).r)+extra,0.0,1.0);
   }
   // Eight-point fixed stencil, only evaluated for the selected spatial effect.
   // No extra textures, no scene analysis, no additional render passes.
-  vec2 edgeShapeNeighbors(vec2 uv,vec2 r,float center){
+  vec2 edgeShapeNeighbors(vec2 uv,vec2 r,float center,int textEffect){
    float lo=center,hi=center;
    for(int j=0;j<8;j++){
     float angle=float(j)*.7853981634;
-    float n=edgeShape(uv+r*vec2(cos(angle),sin(angle)));
+    float n=edgeShape(uv+r*vec2(cos(angle),sin(angle)),textEffect);
     lo=min(lo,n);hi=max(hi,n);
    }
    return vec2(lo,hi);
   }
-  float edgeSoftShape(vec2 uv,vec2 r){
-   return (edgeShape(uv)*4.0+edgeShape(uv+vec2(r.x,0.0))+edgeShape(uv-vec2(r.x,0.0))+edgeShape(uv+vec2(0.0,r.y))+edgeShape(uv-vec2(0.0,r.y)))*.125;
+  float edgeSoftShape(vec2 uv,vec2 r,int textEffect){
+   return (edgeShape(uv,textEffect)*4.0+edgeShape(uv+vec2(r.x,0.0),textEffect)+edgeShape(uv-vec2(r.x,0.0),textEffect)+edgeShape(uv+vec2(0.0,r.y),textEffect)+edgeShape(uv-vec2(0.0,r.y),textEffect))*.125;
   }
   vec3 reliefInk(vec3 ink,vec3 background,vec2 uv,float coverage){
    vec2 step=v3EdgeRadius/vec2(textureSize(mask,0));
@@ -213,7 +213,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     bool edgeAllowed=true;
     if(v3NeutralEdges){originalDisplay=texture(baseContour,backdrop).rgb;edgeAllowed=!uiVisibleChromatic(originalDisplay);}
     int textEffect=edgeAllowed?v3TextEffect:0;
-    contrastEdge=contrastEdge&&edgeAllowed;colorEdge=colorEdge&&edgeAllowed;
     bool sharpInk=v3Sharp||!v3Ready;
     // Exclude the full original glyph footprint, even with hollow text or sharp ink off.
     float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);
@@ -277,14 +276,14 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     if(spatialEdge){
      vec2 radius=v3EdgeRadius/vec2(size);
      if(v3EdgeContrast==${V3_EDGE_OUTER_STROKE}){
-      outerEffect=max(0.0,edgeShapeNeighbors(geometry,radius,fillCoverage).y-fillCoverage);
+      outerEffect=max(0.0,edgeShapeNeighbors(geometry,radius,fillCoverage,textEffect).y-fillCoverage);
      }else if(v3EdgeContrast==${V3_EDGE_DROP_SHADOW}){
       // A soft offset shadow, composited beneath the selected glyph.
-      outerEffect=max(0.0,edgeSoftShape(geometry+vec2(-radius.x,radius.y),radius)-fillCoverage);
+      outerEffect=max(0.0,edgeSoftShape(geometry+vec2(-radius.x,radius.y),radius,textEffect)-fillCoverage);
      }else if(v3EdgeContrast==${V3_EDGE_INNER_SHADOW}&&fillCoverage>0.0){
-      innerEffect=1.0-edgeSoftShape(geometry+vec2(radius.x,-radius.y),radius);
+      innerEffect=1.0-edgeSoftShape(geometry+vec2(radius.x,-radius.y),radius,textEffect);
      }else if(v3EdgeContrast==${V3_EDGE_INNER_GLOW}&&fillCoverage>0.0){
-      innerEffect=1.0-edgeSoftShape(geometry,radius);
+      innerEffect=1.0-edgeSoftShape(geometry,radius,textEffect);
       innerGlow=true;
      }
      if(outerEffect>0.0)lit=mix(lit,vec3(0.0),v3EdgeStrength*clamp(outerEffect,0.0,1.0));
