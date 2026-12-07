@@ -76,7 +76,9 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
    const filled=u.hasFilledMask.value?u.filledMask.value:null,fixed=u.fixedGlow.value;
    const contour=u.v3TextEffect.value===1?u.core.value:null;
    const neutralBackground=contour&&u.v3NeutralEdges.value?u.baseContour.value:null;
-   const key=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision]:null,contour?.uuid,contour?u.v3ContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
+   // Only conditional contour sampling depends on the wallpaper position in the preview.
+   const neutralPosition=neutralBackground?[u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y,u.maskBounds.value.z,u.maskBounds.value.w,u.backdropSize.value.x,u.backdropSize.value.y]:null;
+   const key=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision]:null,neutralPosition,contour?.uuid,contour?u.v3ContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
     coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb']);
    if(key!==previous){
     target.setSize(width,height);

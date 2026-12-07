@@ -215,9 +215,9 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const distinct=textCoverage&&texture&&textureSpread!==s.spread;
   const anchorCache=distinct?(textureCoverage??=createCache(renderer,notify)):coverage;
   const requestCoverage=(cache:Cache,settings:V3GlowSettings)=>{
-   const compatible=JSON.stringify([shape,kernelKey(settings,ratio)]),key=neutralPosition?JSON.stringify([compatible,neutralPosition]):compatible;
-   cache.request(key,compatible,job('coverage',w,h,ratio,settings),SETTLE_MS,JSON.stringify(kernelKey(settings,ratio)));
-   return cache.read(compatible);
+   const key=JSON.stringify([shape,neutralPosition,kernelKey(settings,ratio)]);
+   cache.request(key,key,job('coverage',w,h,ratio,settings),SETTLE_MS,JSON.stringify(kernelKey(settings,ratio)));
+   return cache.read(key);
   };
   const g=textCoverage?requestCoverage(coverage,s):undefined;
   const anchor=texture?(textCoverage&&!distinct?g:requestCoverage(anchorCache,textureSettings)):undefined;
@@ -225,7 +225,7 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const propagated=()=>{
    if(patternOnly)return anchor?{halo:anchor.field,uniform:null,color:null,colorUniform:null,levels:undefined,anchorLevels:undefined}:fallback(true);
    if(s.propagation==='joint'){
-    const compatible=JSON.stringify([shape,source,kernelKey(s,ratio),sourceKey(s)]),key=JSON.stringify([shape,source,neutralPosition,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
+    const compatible=JSON.stringify([shape,source,neutralPosition,kernelKey(s,ratio),sourceKey(s)]),key=JSON.stringify([shape,source,neutralPosition,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
     joint.request(key,compatible,job('joint',w,h,ratio),SETTLE_MS,JSON.stringify([source,kernelKey(s,ratio),sourceKey(s)]));
     const j=joint.read(compatible);
     return j?{halo:j.field,uniform:j.uniform,color:null,colorUniform:null,levels:undefined,anchorLevels:undefined}:fallback();
