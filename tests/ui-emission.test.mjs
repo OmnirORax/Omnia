@@ -2,7 +2,7 @@ import {v3PatternTarget,v3TextureInHeadroom} from '../src/text/uiEmissionV3Compo
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiVisibleColorSource,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3NeutralEdges,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiVisibleColorSource,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,v3NeutralEdges,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -372,4 +372,14 @@ test('neutral-only text effect does not restrict independent edge contrast',asyn
  assert.ok(!shader.includes('colorEdge=colorEdge&&edgeAllowed'));
  assert.ok(shader.includes('edgeShapeNeighbors(geometry,radius,fillCoverage,textEffect)'));
  assert.ok(shader.includes('if(textEffect!=1)return reliefCoverage(uv);'));
+});
+
+test('text and contrast thickness are independent and old presets preserve shared appearance',()=>{
+ const old={...DEFAULT_UI_EMISSION,edgeThickness:2};
+ assert.equal(v3ContrastThickness(old),2);
+ const text={...old,...v3TextThicknessDelta(old,.1)};
+ assert.equal(v3EdgeThickness(text),.1);assert.equal(v3ContrastThickness(text),2);
+ const contrast={...text,edgeContrastThickness:.7};
+ assert.equal(v3EdgeThickness(contrast),.1);assert.equal(v3ContrastThickness(contrast),.7);
+ assert.ok(validUiEmission(contrast));assert.equal(validUiEmission({...contrast,edgeContrastThickness:0}),false);
 });

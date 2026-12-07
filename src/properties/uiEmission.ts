@@ -74,6 +74,9 @@ export const V3_TEXT_EFFECTS=[['off','Off'],['contour','Contour'],['emboss','Emb
 export type V3TextEffect=typeof V3_TEXT_EFFECTS[number][0];
 export const V3_EDGE_THICKNESS={...PIXEL_CONTOUR_TUNING.width,min:.1} as const;
 export const v3EdgeThickness=(settings?:{edgeThickness?:number})=>settings?.edgeThickness??V3_EDGE_THICKNESS.initial;
+// Legacy presets used a shared width. Capture that width when either control is edited.
+export const v3ContrastThickness=(settings?:{edgeThickness?:number;edgeContrastThickness?:number})=>settings?.edgeContrastThickness??v3EdgeThickness(settings);
+export const v3TextThicknessDelta=(settings:UiEmissionSettings,width:number):Partial<UiEmissionSettings>=>({edgeThickness:width,edgeContrastThickness:v3ContrastThickness(settings)});
 export const v3TextEffectIndex=(effect?:V3TextEffect)=>Math.max(0,V3_TEXT_EFFECTS.findIndex(([id])=>id===effect));
 
 /** Independent V3 illumination settings. */
@@ -83,6 +86,7 @@ export type UiEmissionSettings={
  glow?:V3GlowSettings;
  textEffect?:V3TextEffect;
  edgeThickness?:number;
+ edgeContrastThickness?:number;
  edgeContrast?:V3EdgeContrast;
  edgeContrastStrength?:number;
  enabled:boolean; backgroundMode:'global'|'highlights'|'local'; nearTextRadius?:number; backgroundBrightness:number; backgroundOffset:number;
@@ -108,9 +112,10 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='visibleColorOnly'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.glow===undefined||validV3Glow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='visibleColorOnly'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.glow===undefined||validV3Glow(p.glow))&&
   (p.textEffect===undefined||V3_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max))&&
+  (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max))&&
   (p.edgeContrast===undefined||V3_EDGE_CONTRAST_MODES.some(([id])=>id===p.edgeContrast))&&
   (p.edgeContrastStrength===undefined||inRange(p.edgeContrastStrength,0,1))&&
   typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights'||p.backgroundMode==='local')&&

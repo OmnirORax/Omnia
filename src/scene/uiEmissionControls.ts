@@ -1,5 +1,5 @@
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_GLOW_STOPS,V3_GLOW_UNIFORM,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3SpreadDelta,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_GLOW_STOPS,V3_GLOW_UNIFORM,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3SpreadDelta,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -66,7 +66,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.previewTheme?.(undefined,uiEmissionPalette(settings));
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'|'visibleColorOnly'|'neutralEdgesOnly'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'|'visibleColorOnly'|'neutralEdgesOnly'>;
  for(const [key,label,max,bitmap] of [
   ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
   ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
@@ -111,18 +111,19 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
  });
  syncs.push(()=>{effect.value=current().textEffect??'off';effect.disabled=!!draft||!active();});
- const edgeRow=slider('Edge thickness ×',V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max,()=>v3EdgeThickness(current()),n=>{
+ const edgeRow=slider('Text effect thickness ×',V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max,()=>v3EdgeThickness(current()),n=>{
   host.change(world=>{
-   const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,edgeThickness:n};
+   const before={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission};
+   const settings={...before,...v3TextThicknessDelta(before,n)};
    world.appearance=glowWorld(world,settings).appearance;
   });
  },{step:V3_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
   if(draft||!active())return;
   const world=host.read();
-  if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeThickness:n}));
-  else preview(n===undefined?undefined:{edgeThickness:n});
+  if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),...v3TextThicknessDelta(current(),n)}));
+  else preview(n===undefined?undefined:v3TextThicknessDelta(current(),n));
  }});
- syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!!draft||!active()||((!s.textEffect||s.textEffect==='off')&&(!s.edgeContrast||s.edgeContrast==='off'));});
+ syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!!draft||!active()||!s.textEffect||s.textEffect==='off';});
  // Edge appearance is independent from glyph shape and from core/halo gain.
  const updateEdge=(delta:Partial<UiEmissionSettings>)=>{
   host.change(world=>{
@@ -146,6 +147,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(choice&&!draft&&active())updateEdge({edgeContrast:choice});
  });
  syncs.push(()=>{contrast.value=current().edgeContrast??'off';contrast.disabled=!!draft||!active();});
+ const contrastWidthRow=slider('Edge contrast thickness ×',V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max,()=>v3ContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
+  step:V3_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
+   if(draft||!active())return;
+   const world=host.read();
+   if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastThickness:n}));
+   else preview(n===undefined?undefined:{edgeContrastThickness:n});
+  },
+ });
+ syncs.push(()=>{contrastWidthRow.querySelector('input')!.disabled=!!draft||!active()||!current().edgeContrast||current().edgeContrast==='off';});
  const strengthRow=slider('Edge contrast strength %',0,100,()=>v3EdgeContrastStrength(current())*100,n=>updateEdge({edgeContrastStrength:n/100}),{
   step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>{
    if(draft||!active())return;

@@ -2,7 +2,7 @@ import {createNearTextMask} from './nearTextMask.ts';
 import {v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {createV3GlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NeutralEdges,v3NearTextRadius,v3CoreRadiance,v3TextEmissionEnabled,v3TextureGlowEnabled,v3ActiveSpread,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3ContrastThickness,v3NeutralEdges,v3NearTextRadius,v3CoreRadiance,v3TextEmissionEnabled,v3TextureGlowEnabled,v3ActiveSpread,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
@@ -198,6 +198,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  const halo=new THREE.WebGLRenderTarget(1,1,{format:THREE.RGBAFormat,depthBuffer:false});
  const contourMask=createDocumentContour(renderer);
  const composite=createDocumentColorComposite(mask,halo.texture,contourMask.texture);
+ let contrastMask:ReturnType<typeof createDocumentContour>|undefined,contrastMaskKey='';
  let localMask:ReturnType<typeof createNearTextMask>|undefined,localMaskKey='';
  let gaussian:ReturnType<typeof createGaussianTextGlow>|undefined;
  let v3Propagation:ReturnType<typeof createV3GlyphPropagation>|undefined;
@@ -228,24 +229,38 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
    output.width=width;output.height=height;
    viewportWidth=width;viewportHeight=height;
   },
-  render(options:MipmapGlowOptions,technique:FieldGlowTechnique='mipmap',contourWidth=1,v3?:V3GlowSettings,fieldRevision=0){
+  render(options:MipmapGlowOptions,technique:FieldGlowTechnique='mipmap',contourWidth=1,v3?:V3GlowSettings,fieldRevision=0,contrastWidth=contourWidth){
 
     const pixelRatio=options.pixelRatio??1;
-    if(v3)composite.uniforms.v3EdgeRadius.value=contourWidth*pixelRatio;
+    if(v3){composite.uniforms.v3EdgeRadius.value=contourWidth*pixelRatio;composite.uniforms.v3ContrastRadius.value=contrastWidth*pixelRatio;}
     if(composite.uniforms.shadowOpacity.value>0){
      const {width,height}=mask.image;
      composite.uniforms.shadowLod.value=sigmaToMipmapLod(SELECTIVE_CONTRAST.referenceFootprint*.5*pixelRatio,
       Math.max(0,Math.floor(Math.log2(Math.min(width,height)))));
     }
-    const contour=!!v3&&(composite.uniforms.v3TextEffect.value===1||(v3UsesInnerContour(composite.uniforms.v3EdgeContrast.value)&&composite.uniforms.v3EdgeStrength.value>0));
-    if((composite.uniforms.hasContour.value||contour)&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
-     contourMask.bake(mask,contourWidth,pixelRatio);
+    const textContour=!!v3&&composite.uniforms.v3TextEffect.value===1;
+    const colorContour=!!v3&&v3UsesInnerContour(composite.uniforms.v3EdgeContrast.value)&&composite.uniforms.v3EdgeStrength.value>0;
+    const contour=textContour||colorContour;
+    const primaryWidth=colorContour&&!textContour?contrastWidth:contourWidth;
+    if((composite.uniforms.hasContour.value||contour)&&(bakedContourVersion!==mask.version||bakedContourWidth!==primaryWidth||bakedContourRatio!==pixelRatio)){
+     contourMask.bake(mask,primaryWidth,pixelRatio);
       composite.uniforms.v3ContourRevision.value++;
      bakedContourVersion=mask.version;
-     bakedContourWidth=contourWidth;
+     bakedContourWidth=primaryWidth;
      bakedContourRatio=pixelRatio;
     }
     const u=composite.uniforms;
+    // V3 has no motif contour; reuse its sampler slot for a distinct contrast mask.
+    // Allocate and bake it only when two active inner contours actually differ.
+    if(textContour&&colorContour&&contrastWidth!==contourWidth){
+     contrastMask??=createDocumentContour(renderer);
+     const key=JSON.stringify([mask.uuid,mask.version,contrastWidth,pixelRatio]);
+     if(key!==contrastMaskKey){contrastMask.bake(mask,contrastWidth,pixelRatio);contrastMaskKey=key;}
+     u.motifContour.value=contrastMask.texture;
+    }else{
+     if(contrastMask){contrastMask.dispose();contrastMask=undefined;contrastMaskKey='';}
+     if(v3)u.motifContour.value=contourMask.texture;
+    }
     if(v3&&u.uiBackgroundTuning.value.z===2&&u.v3LocalRadius.value>0){
      localMask??=createNearTextMask(renderer);
      const hollow=u.v3TextEffect.value===1&&!u.v3NeutralEdges.value;
@@ -299,7 +314,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
   },
   dispose(){
    output.remove();
-   v3Propagation?.dispose();gaussian?.dispose();composite.material.dispose();contourMask.dispose();localMask?.dispose();halo.dispose();glow.dispose();coverage.dispose();filledCoverage?.dispose();
+   v3Propagation?.dispose();gaussian?.dispose();composite.material.dispose();contourMask.dispose();contrastMask?.dispose();localMask?.dispose();halo.dispose();glow.dispose();coverage.dispose();filledCoverage?.dispose();
    release();
   },
  };
@@ -463,7 +478,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     }
    }
    surface.render({glow:sourceGlow,spread,pixelRatio:ratio},
-    paint.fieldGlowTechnique,v3?v3EdgeThickness(emission):pixelContourValue('width',palette.pixelContourTuning),v3,colorFields.baseRevision);
+    paint.fieldGlowTechnique,v3?v3EdgeThickness(emission):pixelContourValue('width',palette.pixelContourTuning),v3,colorFields.baseRevision,v3ContrastThickness(emission));
    if(marksDirty)publishMarks();
    if(!visible){
     frameHost.setAttribute(activeAttribute,'');

@@ -1,6 +1,6 @@
 import {v3EdgeContrastIndex,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NeutralEdges,v3NearTextRadius,v3ActiveSpread} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3ContrastThickness,v3NeutralEdges,v3NearTextRadius,v3ActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
@@ -169,7 +169,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   }
   const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=v3?v3ActiveSpread(v3):v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial;
   const width=v3?v3EdgeThickness(emission):pixelContourValue('width',palette?.pixelContourTuning);
-  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,v3?emission.paleAmount:0,!!emission.visibleColorOnly,v3NeutralEdges(emission),v3?emission.textEffect:undefined,v3?emission.edgeContrast:undefined,v3?v3EdgeContrastStrength(emission):0,v3?v3NearTextRadius(emission):0];
+  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,v3?emission.paleAmount:0,!!emission.visibleColorOnly,v3NeutralEdges(emission),v3?emission.textEffect:undefined,v3?emission.edgeContrast:undefined,v3?v3EdgeContrastStrength(emission):0,v3?v3ContrastThickness(emission):0,v3?v3NearTextRadius(emission):0];
   const fieldSpread=!v3&&autoGlow&&glow>0?spread:0;
   try{
    if(fields&&(fieldDirty||spreadKey!==fieldSpread))updateField(fieldSpread);
@@ -257,7 +257,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     composite.glowAboveFill.value=!!palette?.glowAboveFill;
     if(v4)composite.glowOpacity.value.set(...v4GlowWeights(glow,spread));
     else if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
-    surface.render({glow,spread,pixelRatio:ratio},paint.fieldGlowTechnique,width,v3,field.baseRevision);
+    surface.render({glow,spread,pixelRatio:ratio},paint.fieldGlowTechnique,width,v3,field.baseRevision,v3ContrastThickness(emission));
     copies++;show(pane,pane.drawn);
    }
   }catch{fail();}
@@ -278,7 +278,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   update(value:TextPalette|undefined){
    if(palette===value)return;
    const old=activeUiEmission(palette),next=activeUiEmission(value);
-   if(JSON.stringify(activeV3Glow(old))!==JSON.stringify(activeV3Glow(next))||v3NeutralEdges(old)!==v3NeutralEdges(next)||!!old?.visibleColorOnly!==!!next?.visibleColorOnly||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||v3EdgeThickness(old)!==v3EdgeThickness(next)||v3NearTextRadius(old)!==v3NearTextRadius(next)||v3EdgeContrastIndex(old?.edgeContrast)!==v3EdgeContrastIndex(next?.edgeContrast)||v3EdgeContrastStrength(old)!==v3EdgeContrastStrength(next))
+   if(JSON.stringify(activeV3Glow(old))!==JSON.stringify(activeV3Glow(next))||v3NeutralEdges(old)!==v3NeutralEdges(next)||!!old?.visibleColorOnly!==!!next?.visibleColorOnly||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||v3EdgeThickness(old)!==v3EdgeThickness(next)||v3ContrastThickness(old)!==v3ContrastThickness(next)||v3NearTextRadius(old)!==v3NearTextRadius(next)||v3EdgeContrastIndex(old?.edgeContrast)!==v3EdgeContrastIndex(next?.edgeContrast)||v3EdgeContrastStrength(old)!==v3EdgeContrastStrength(next))
     for(const pane of panes.values())pending.add(pane);
    palette=value;
    useDocumentWallpaper(fieldHost,value);
