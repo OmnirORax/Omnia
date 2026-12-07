@@ -2,7 +2,7 @@ import {createNearTextMask} from './nearTextMask.ts';
 import {v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {createV3GlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NearTextRadius,v3CoreRadiance,v3TextEmissionEnabled,v3TextureGlowEnabled,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NearTextRadius,v3CoreRadiance,v3TextEmissionEnabled,v3TextureGlowEnabled,v3ActiveSpread,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
@@ -270,8 +270,8 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
       v3Propagation??=createV3GlyphPropagation(renderer,onEmissionReady);
       const fields=v3Propagation.update(v3,pixelRatio,fieldRevision,u);
       u.v3Ready.value=!!fields;u.v3Preview.value=!!fields?.levels;
-      const levels=fields?.levels??fields?.anchorLevels;
-      if(levels)u.v3PreviewLevels.value=levels;
+      if(fields?.levels)u.v3PreviewLevels.value=fields.levels;
+      if(fields?.anchorLevels)u.v3AnchorLevels.value=fields.anchorLevels;
       u.halo.value=fields?.anchor??halo.texture;u.v3AnchorPreview.value=!!fields?.anchorLevels;
       u.v3Halo.value=fields?.halo??null;u.v3HaloUniform.value=fields?.uniform??null;
       u.v3Color.value=fields?.color??null;u.v3ColorUniform.value=fields?.colorUniform??null;
@@ -376,7 +376,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    const {renderer,canvas,composite}=surface;
    composite.documentBoldStroke.value=true;
    fields??=createDocumentColorFields(renderer,frameHost,requestPosition);
-   const spread=v3?.spread??v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial,sourceGlow=v3&&!paint.fixedGlow?1:v4?.intensity??paint.glow??0;
+   const spread=v3?v3ActiveSpread(v3):v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial,sourceGlow=v3&&!paint.fixedGlow?1:v4?.intensity??paint.glow??0;
    const colorFields=fields?.update(!v3&&!(paint.fixedGlow&&paint.glowColor)&&sourceGlow>0?spread:0);
    if(!colorFields){suspend();return;}
    const [frameWidth,frameHeight]=[colorFields.width,colorFields.height];

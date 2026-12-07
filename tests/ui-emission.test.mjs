@@ -2,7 +2,7 @@ import {v3PatternTarget,v3TextureInHeadroom} from '../src/text/uiEmissionV3Compo
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -285,4 +285,32 @@ test('combined glow preserves full text emission and limits only texture to avai
  assert.ok(!controls.includes('Field mix %'));
  assert.ok(controls.includes("checkbox('Text emission'"));
  assert.ok(controls.includes("checkbox('Texture glow'"));
+});
+
+test('spread values are independent, legacy shared values migrate without altering the untouched radius',()=>{
+ const legacy={...DEFAULT_V3_GLOW,spread:40,textEmissionEnabled:true,textureGlowEnabled:true};
+ assert.equal(v3TextureSpread(legacy),40);
+ const smallEmission={...legacy,...v3SpreadDelta(legacy,'emission',10)};
+ assert.equal(smallEmission.spread,10);assert.equal(v3TextureSpread(smallEmission),40);
+ const wideTexture={...smallEmission,...v3SpreadDelta(smallEmission,'texture',180)};
+ assert.equal(wideTexture.spread,10);assert.equal(v3TextureSpread(wideTexture),180);
+ assert.equal(v3ActiveSpread(wideTexture),180);
+ assert.equal(v3ActiveSpread({...wideTexture,textureGlowEnabled:false}),10);
+ assert.equal(v3ActiveSpread({...wideTexture,textEmissionEnabled:false}),180);
+ assert.equal(v3ActiveSpread({...wideTexture,textEmissionEnabled:false,textureGlowEnabled:false}),0);
+ const settings={...DEFAULT_UI_EMISSION,enabled:true,glow:wideTexture};
+ assert.ok(validImageV2Settings({uiEmission:settings}));
+ assert.equal(v3TextureSpread(activeV3Glow(imageV2Palette({uiEmission:settings}).uiEmission)),180);
+ for(const textureSpread of [-1,181,NaN])assert.equal(validV3Glow({...legacy,textureSpread}),false);
+});
+test('independent spreads reuse compatible scalar fields and use independent preview profiles',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const propagation=readFileSync(new URL('../src/text/uiEmissionPropagation.ts',import.meta.url),'utf8');
+ assert.ok(propagation.includes('distinct=textCoverage&&texture&&textureSpread!==s.spread'));
+ assert.ok(propagation.includes('textCoverage&&!distinct?g:requestCoverage(anchorCache,textureSettings)'));
+ const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('vec2 level=v3AnchorLevels[i];'));
+ assert.ok(shader.includes('vec2 level=v3PreviewLevels[i];'));
+ const controls=readFileSync(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
+ assert.ok(controls.includes('v3CoverageMass(v3TextureSpread(g),g.distribution)'));
 });

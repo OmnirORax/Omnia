@@ -81,7 +81,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},v3LocalRadius:{value:0},v3LocalMask:{value:null as THREE.Texture|null},
-  v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3ContourRevision:{value:0},v3Cap:{value:false},v3HueOnly:{value:false},
+  v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3AnchorLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3ContourRevision:{value:0},v3Cap:{value:false},v3HueOnly:{value:false},
   v3Gain:{value:1},v3UniformIntensity:{value:0},v3CoreGain:{value:1},v3CoreUniform:{value:0},v3Highlight:{value:0},v3Pale:{value:0},v3TextEffect:{value:0},v3EdgeRadius:{value:1},v3EdgeContrast:{value:0},v3EdgeStrength:{value:1},
   v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},v3AnchorPreview:{value:false},v3TextEmissionEnabled:{value:true},v3TextureGlowEnabled:{value:false},v3PatternAccumulationLimit:{value:-1},v3PatternIntensityCoupled:{value:false},
   v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
@@ -99,7 +99,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform bool glowAboveFill,uiEmission;
   uniform int uiV4Mode,v3Mode,v3TextEffect,v3EdgeContrast;
   uniform bool v3Ready,v3Preview,v3AnchorPreview,v3PatternIntensityCoupled,v3TextEmissionEnabled,v3TextureGlowEnabled,v3Sharp,v3CoreLock,v3Cap,v3HueOnly;
-  uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}];
+  uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}],v3AnchorLevels[${V3_PREVIEW_LEVELS}];
   uniform float v3Gain,v3UniformIntensity,v3CoreGain,v3CoreUniform,v3Highlight,v3Pale,v3EdgeRadius,v3EdgeStrength,v3PatternAccumulationLimit;
   uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
   uniform float uiV4Intensity;
@@ -251,7 +251,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      float weight=0.0;
      if(v3AnchorPreview){
       for(int i=0;i<${V3_PREVIEW_LEVELS};i++){
-       vec2 level=v3PreviewLevels[i];
+       vec2 level=v3AnchorLevels[i];
        if(level.y!=0.0)weight+=textureLod(halo,geometry,level.x).a*level.y;
       }
      }else weight=texture(halo,geometry).r;

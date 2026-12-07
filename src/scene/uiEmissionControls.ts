@@ -1,5 +1,5 @@
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3SpreadDelta,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -192,7 +192,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  textureLimitRow.title='Cap summed glyph influence before color amplification. Enabling captures the current spread and distribution full-coverage upper bound until switched off.';
  textureLimitToggle.onchange=()=>attempt(()=>{
   const g=glow();
-  updateGlow({patternAccumulationLimit:textureLimitToggle.checked?v3CoverageMass(g.spread,g.distribution):null});
+  updateGlow({patternAccumulationLimit:textureLimitToggle.checked?v3CoverageMass(v3TextureSpread(g),g.distribution):null});
  });
  syncs.push(()=>{
   const g=glow(),visible=v3TextureGlowEnabled(g),enabled=g.patternAccumulationLimit!=null;
@@ -241,8 +241,45 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   }
  }
  syncs.push(syncIntensityMode);
- for(const [key,label,min,max,step] of [
-  ['spread','Glow spread (px)',0,V3_GLOW_MAX_SPREAD,1],['distribution','Intensity distribution',-1,1,.05],
+ let spreadTarget:'emission'|'texture'='emission';
+ const effectiveSpreadTarget=()=>{
+  const g=glow(),text=v3TextEmissionEnabled(g),texture=v3TextureGlowEnabled(g);
+  return texture&&!text?'texture':text&&!texture?'emission':spreadTarget;
+ };
+ const spreadIndex=syncs.length;
+ const spreadRead=()=>effectiveSpreadTarget()==='texture'?v3TextureSpread(glow()):glow().spread;
+ const spreadDelta=(n:number)=>v3SpreadDelta(glow(),effectiveSpreadTarget(),n);
+ const spreadRow=slider('Glow spread (px)',0,V3_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
+  step:1,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
+ });
+ const spreadInput=spreadRow.querySelector('input')!,spreadModes=document.createElement('span');
+ spreadModes.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
+ const spreadButtons=(['emission','texture'] as const).map(target=>{
+  const button=document.createElement('button');button.type='button';button.textContent=target==='emission'?'E':'T';
+  button.title=target==='emission'?'Text emission spread':'Texture glow spread';button.setAttribute('aria-label',button.title);
+  button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
+  button.onclick=event=>{event.preventDefault();spreadInput.blur();spreadTarget=target;syncs[spreadIndex]();syncSpreadTarget();syncBalls();};
+  spreadModes.append(button);return {button,target};
+ });
+ // Existing ball icons illustrate emission, not a wallpaper texture.
+ balls.add(spreadRow,'Glow spread (px)',()=>[{glow:{spread:0}},{glow:{spread:V3_GLOW_MAX_SPREAD}}],spreadModes);
+ function syncSpreadTarget(){
+  const g=glow(),text=v3TextEmissionEnabled(g),texture=v3TextureGlowEnabled(g),target=effectiveSpreadTarget();
+  spreadInput.disabled=!editable()||!text&&!texture;
+  spreadInput.setAttribute('aria-label',target==='emission'?'Text emission spread':'Texture glow spread');
+  spreadRow.title=spreadInput.getAttribute('aria-label')!;
+  for(const {button,target:choice} of spreadButtons){
+   const selected=target===choice;button.disabled=!editable()||(choice==='emission'?!text:!texture);
+   button.setAttribute('aria-pressed',String(selected));button.style.opacity=selected?'1':'.5';
+   button.style.borderColor=selected?'currentColor':'transparent';button.style.fontWeight=selected?'bold':'normal';
+   button.style.background=selected?'color-mix(in srgb, currentColor 15%, transparent)':'transparent';
+  }
+  // Do not display emission thumbnails as texture previews.
+  for(const button of [spreadRow.firstElementChild,spreadRow.lastElementChild])
+   if(button instanceof HTMLElement)button.style.visibility=target==='texture'?'hidden':'visible';
+ }
+ syncs.push(syncSpreadTarget);
+ for(const [key,label,min,max,step] of [['distribution','Intensity distribution',-1,1,.05],
   ['highlight','Khronos',0,1,.01],
  ] as const){
   const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});

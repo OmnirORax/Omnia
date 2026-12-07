@@ -1,6 +1,6 @@
 import {v3EdgeContrastIndex,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
-import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NearTextRadius} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3NearTextRadius,v3ActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
@@ -167,7 +167,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    pending.clear();fieldDirty=false;
    return;
   }
-  const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=v3?.spread??v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial;
+  const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=v3?v3ActiveSpread(v3):v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial;
   const width=v3?v3EdgeThickness(emission):pixelContourValue('width',palette?.pixelContourTuning);
   const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,v3?emission.paleAmount:0,v3?emission.textEffect:undefined,v3?emission.edgeContrast:undefined,v3?v3EdgeContrastStrength(emission):0,v3?v3NearTextRadius(emission):0];
   const fieldSpread=!v3&&autoGlow&&glow>0?spread:0;

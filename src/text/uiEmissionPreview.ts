@@ -52,9 +52,20 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
   }`});
  const quad=new FullScreenQuad(material);
  const levels=Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2());
- let previous='',previousProfile='';
+ const anchorLevels=Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2());
+ let previous='',previousProfile='',previousAnchorProfile='';
+ function profileFor(spread:number,bias:number,ratio:number,width:number,height:number,output:THREE.Vector2[],previousKey:string){
+  const key=JSON.stringify([spread,bias,ratio,width,height]);
+  if(key!==previousKey){
+   const profile=v3PreviewProfile(spread,bias,ratio),maxLod=Math.floor(Math.log2(Math.max(width,height)));
+   for(let i=0;i<output.length;i++){
+    const p=profile[i];output[i].set(p?sigmaToMipmapLod(p.radius*.5,maxLod):0,p?.weight??0);
+   }
+  }
+  return key;
+ }
  return {
-  update(s:V3GlowSettings,ratio:number,revision:number,u:Composite,coverageOnly=false){
+  update(s:V3GlowSettings,ratio:number,revision:number,u:Composite,coverageOnly=false,anchorSpread?:number){
    const mask=u.mask.value,fill=u.baseFill.value;
    if(!fill)return;
    const {width:w,height:h}=mask.image;
@@ -77,15 +88,11 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
     try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
     previous=key;
    }
-   const profileKey=JSON.stringify([s.spread,s.distribution,previewRatio,width,height]);
-   if(profileKey!==previousProfile){
-    const profile=v3PreviewProfile(s.spread,s.distribution,previewRatio),maxLod=Math.floor(Math.log2(Math.max(width,height)));
-    for(let i=0;i<levels.length;i++){
-     const p=profile[i];levels[i].set(p?sigmaToMipmapLod(p.radius*.5,maxLod):0,p?.weight??0);
-    }
-    previousProfile=profileKey;
-   }
-   return {halo:target.textures[0],uniform:target.textures[1],color:null,colorUniform:null,levels};
+   previousProfile=profileFor(s.spread,s.distribution,previewRatio,width,height,levels,previousProfile);
+   if(anchorSpread!==undefined&&anchorSpread!==s.spread)
+    previousAnchorProfile=profileFor(anchorSpread,s.distribution,previewRatio,width,height,anchorLevels,previousAnchorProfile);
+   return {halo:target.textures[0],uniform:target.textures[1],color:null,colorUniform:null,levels,
+    anchorLevels:anchorSpread===undefined?undefined:anchorSpread===s.spread?levels:anchorLevels};
   },
   dispose(){target.dispose();material.dispose();quad.dispose();},
  };
