@@ -170,3 +170,24 @@ test('legacy branch library migrates without losing values',()=>{
  const next=createActionHistory();next.register('sample',{read:()=>value,write:v=>{value=v;}});next.branches.attachStorage(storage);
  next.branches.switchTo('b1');assert.equal(value.a,2);next.branches.switchTo(null);
 });
+
+test('independent edits and branch checkout keep the validated node graph by reference',()=>{
+ const {journal,store,branches}=setup();
+ store.change(w=>{w.nodes.push({origin:{born:1,at:[0,0,0]},position:[0,0,0],label:'node',color:'#ffffff',invariant:false,parts:[]});});
+ const original=store.world,graph=original.nodes;
+ store.change(w=>{w.settings.latticeScale=3;});
+ assert.equal(store.world.nodes,graph);assert.equal(store.world.appearance,original.appearance);
+ const branch=branches.create('Scale only',[{owner:'workspace',path:['settings','latticeScale']}]);
+ store.change(w=>{w.settings.latticeScale=5;});
+ assert.equal(store.world.nodes,graph);
+ branches.switchTo(null);assert.equal(store.world.nodes,graph);assert.equal(store.world.settings.latticeScale,3);
+ branches.switchTo(branch);assert.equal(store.world.nodes,graph);assert.equal(store.world.settings.latticeScale,5);
+ store.change(w=>{w.settings.names='all';});
+ assert.equal(store.mainWorld.nodes,graph);assert.equal(store.mainWorld.settings.names,'all');
+ assert.throws(()=>store.change(w=>{w.settings.latticeScale=0;}),/Invalid world settings/);
+ assert.equal(store.world.settings.latticeScale,5);assert.equal(store.world.nodes,graph);
+ branches.switchTo(null);assert.equal(store.world.nodes,graph);
+ assert.throws(()=>store.change(w=>{w.nodes[0].color='bad';}),/Invalid structure/);
+ assert.equal(store.world.nodes[0].color,'#ffffff');
+ assert.equal(journal.candidates('undo').length>0,true);
+});

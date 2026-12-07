@@ -2,7 +2,7 @@ import {sameValue} from '../valueEquality.ts';
 import {diff,atPath,put,hasPatchParent,type StatePatch} from './statePatches.ts';
 
 /** Enrolled data owners expose stable, validated JSON state, not DOM or session state. */
-export type BranchAdapter={read:()=>unknown;validate:(value:any)=>void;write:(value:any)=>void;saveMain?:(value:any)=>void};
+export type BranchAdapter={immutable?:boolean;read:()=>unknown;validate:(value:any)=>void;write:(value:any)=>void;saveMain?:(value:any)=>void};
 type SavedPatch=StatePatch&{disabled?:boolean};
 type OwnerChanges={owner:string;patches:SavedPatch[]};
 export type BranchBoundary={owner:string;path:string[]};
@@ -20,6 +20,8 @@ type State=Map<string,unknown>;
 type Storage=Pick<globalThis.Storage,'getItem'|'setItem'>&Partial<Pick<globalThis.Storage,'removeItem'>>;
 const SLOT='omnium.state-branches.1';
 const clone=<T>(value:T):T=>structuredClone(value);
+// Opt in only for owners whose adapter never mutates its input.
+export const branchValue=(adapter:BranchAdapter,value:unknown)=>adapter.immutable?value:clone(value);
 const safePath=(path:unknown):path is string[]=>Array.isArray(path)&&path.every(k=>typeof k==='string'&&k!=='__proto__'&&k!=='constructor'&&k!=='prototype');
 
 /** Main is canonical throughout; only owners with active overrides have a projected value. */
@@ -49,9 +51,9 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
    if(!projected.has(owner)&&!local.length)mainNext=current;
    else{
     for(const p of shared)mainNext=put(mainNext,p.path,p.after);
-    try{adapter.validate(clone(mainNext));}
+    try{adapter.validate(branchValue(adapter,mainNext));}
     catch(error){
-     transitioning=true;try{adapter.write(clone(previous));}finally{transitioning=false;}
+     transitioning=true;try{adapter.write(branchValue(adapter,previous));}finally{transitioning=false;}
      throw Error('This edit crosses the branch boundary and cannot be applied independently: '+(error instanceof Error?error.message:String(error)));
     }
    }
@@ -154,7 +156,7 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
    const apply=(start:unknown,group:typeof candidates)=>{
     let next=start;
     for(const {patch}of group)next=put(next,patch.path,clone(patch.after));
-    adapter.validate(clone(next));
+    adapter.validate(branchValue(adapter,next));
     return next;
    };
    // First validate the complete set, so mutually dependent edits stay together.
@@ -197,12 +199,12 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
   const previous=active,writes=writesTo(values,true),applied:BranchWrite[]=[];
   transitioning=true;active=id;
   try{
-   for(const w of writes){applied.push(w);w.adapter.write(clone(w.after));}
+   for(const w of writes){applied.push(w);w.adapter.write(branchValue(w.adapter,w.after));}
    if(changeScope)host.switchScope(id);
    projected.clear();for(const [owner,value]of values)if(!sameValue(value,main.get(owner)))projected.set(owner,value);
   }catch(error){
    active=previous;
-   for(const w of applied.reverse())try{w.adapter.write(clone(w.before));}catch{/* Preserve the original failure. */}
+   for(const w of applied.reverse())try{w.adapter.write(branchValue(w.adapter,w.before));}catch{/* Preserve the original failure. */}
    throw error;
   }finally{transitioning=false;}
  }

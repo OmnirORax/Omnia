@@ -115,21 +115,33 @@ export function setInvariant(world: World, node: Structure, enabled: boolean) {
   node.invariant = enabled;
 }
 
-export function validateWorld(value: unknown): World {
+/** previous, when supplied, must be the already validated immutable state. Imports omit it. */
+export function validateWorld(value: unknown,previous?:World): World {
   const w = value as World;
   if (!w || w.format !== 'omnium-world' || ![1, 2, 3].includes(w.version) || !Array.isArray(w.nodes) || w.nodes.length > 4000) throw new Error('Unsupported world format.');
   const point = (p: unknown): p is Vec3 => Array.isArray(p) && p.length === 3 && p.every(n => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e7);
   const origin = (o: Origin) => o && Number.isFinite(o.born) && point(o.at);
-  if(w.session!==undefined)validateWorkspaceSession(w.session);
-  validateAppearance(w.appearance);
-  validateCameraState(w.camera);
-  validateAxes(w);
-  if(w.userDirections!==undefined)validateOriginDirections(w.userDirections);
-  if(w.brush!==undefined)brushShape(w.brush);
-  validateNavigation(w.settings?.navigation);
+  if(w.session!==undefined&&(!previous||w.session!==previous.session))validateWorkspaceSession(w.session);
+  if(!previous||w.appearance!==previous.appearance)validateAppearance(w.appearance);
+  if(!previous||w.camera!==previous.camera)validateCameraState(w.camera);
+  if(!previous||w.nodes!==previous.nodes||w.axes!==previous.axes||w.activeAxis!==previous.activeAxis)validateAxes(w);
+  if(w.userDirections!==undefined&&(!previous||w.userDirections!==previous.userDirections))validateOriginDirections(w.userDirections);
+  if(w.brush!==undefined&&(!previous||w.brush!==previous.brush))brushShape(w.brush);
+  if(!previous||w.settings!==previous.settings){
+   validateNavigation(w.settings?.navigation);
+   if(w.settings)delete (w.settings as World['settings']&{glowDetailProtection?:unknown}).glowDetailProtection;
+   if(w.settings&&(!Number.isFinite(w.settings.latticeScale)||w.settings.latticeScale<=0||!['all','expanded','selection'].includes(w.settings.names)))throw Error('Invalid world settings.');
+  }
+  if(!previous||w.scene!==previous.scene){
+   if(w.scene&&(!w.scene.vfx||!w.scene.normalization||typeof w.scene.prompt!=='string'||w.scene.prompt.length>4000||!['label','notes','label-and-notes'].includes(w.scene.source)))throw Error('Invalid scene settings.');
+   if(w.scene?.vfx?.audioResponse!==undefined)validateAudioResponse(w.scene.vfx.audioResponse);
+  }
   if(w.activeAtlas!==undefined&&!w.atlases)throw Error('Invalid active atlas.');
   if(w.atlases!==undefined){if(w.version!==3||!Array.isArray(w.atlases)||w.atlases.length>32||!Number.isInteger(w.activeAtlas??0)||(w.activeAtlas??0)<0||(w.activeAtlas??0)>=w.atlases.length)throw Error('Invalid atlas views.');for(const view of w.atlases){if(typeof view.name!=='string'||!view.name.trim()||view.name.length>100||!view.filter||typeof view.filter!=='object')throw Error('Invalid atlas view.');if(view.roots!==undefined&&(!Array.isArray(view.roots)||view.roots.length>4000))throw Error('Invalid atlas scope.');for(const root of view.roots??[])referenceBinding(JSON.stringify(root));validateFilter(view.filter);}}
 
+  // The graph constraints depend on these fields, not on independent paint, scene or settings edits.
+  if(previous&&w.version===previous.version&&w.nodes===previous.nodes&&w.assets===previous.assets&&w.relationships===previous.relationships)return w;
+  const knownNodes=previous?new Set(previous.nodes):undefined;
   const assets = w.assets ?? [];
   if (!Array.isArray(assets) || assets.length > 100) throw Error('Invalid visual library.');
   const assetKeys = new Set<string>();
@@ -163,7 +175,8 @@ export function validateWorld(value: unknown): World {
       size+=new TextEncoder().encode(JSON.stringify([node.omnic,node.omnicDraft,node.omnicEdits,node.omnicHistory,node.catalog,node.lexiconWords])).length;if(size>3500000)throw Error('Definition library exceeds storage budget.');
     }
     if(node.orientation!==undefined){const q=node.orientation;if(!q||!['x','y','z','w'].every(key=>typeof q[key as 'x']==='number'&&Number.isFinite(q[key as 'x']))||Math.abs(Math.hypot(q.x,q.y,q.z,q.w)-1)>.001)throw Error('Invalid node orientation.');}
-    normalizeImagePalette(node.textAppearance);retireTextChannels(node.textAppearance);validatePaint(node.textAppearance,true);
+    if(!knownNodes?.has(node)){normalizeImagePalette(node.textAppearance);retireTextChannels(node.textAppearance);}
+    validatePaint(node.textAppearance,true);
     if (node.text) validateNodeText(node.text, glyphs);
     validateVisual(node.visual, assets);
     for (const binding of node.parts) {
@@ -182,10 +195,6 @@ export function validateWorld(value: unknown): World {
       if (!current) throw Error('Missing node parent or variant source.');
     }
   }
-  if(w.settings)delete (w.settings as World['settings']&{glowDetailProtection?:unknown}).glowDetailProtection;
-  if (w.settings && (!Number.isFinite(w.settings.latticeScale) || w.settings.latticeScale <= 0 || !['all','expanded','selection'].includes(w.settings.names))) throw Error('Invalid world settings.');
-  if (w.scene && (!w.scene.vfx || !w.scene.normalization || typeof w.scene.prompt !== 'string' || w.scene.prompt.length > 4000 || !['label','notes','label-and-notes'].includes(w.scene.source))) throw Error('Invalid scene settings.');
-  if (w.scene?.vfx?.audioResponse !== undefined) validateAudioResponse(w.scene.vfx.audioResponse);
   if (w.relationships && (!Array.isArray(w.relationships) || w.relationships.length > 2000)) throw Error('Too many relationships.');
   for (const relation of w.relationships ?? []) {
     if (typeof relation.label !== 'string' || relation.label.length > 500 || typeof relation.kind !== 'string' || relation.kind.length > 100) throw Error('Invalid relationship.');

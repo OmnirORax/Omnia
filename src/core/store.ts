@@ -4,12 +4,21 @@ import { checkedWorld } from './transfer.ts';
 import { startHistory, recordHistory, undoHistory, redoHistory } from './history.ts';
 import type {ActionHistory} from '../composer/runtime/ui/actionHistory.ts';
 import {sameValue} from './equality.ts';
+import {editState} from './editState.ts';
 import {validateCameraState,type CameraState} from './cameraState.ts';
 
 const slot2 = 'omnium.v2.world.2',slot3='omnium.v2.world.3';
 
 function withCamera(world:World,camera:CameraState|undefined):World{const {camera:_,...data}=world;return camera===undefined?data:{...data,camera};}
-function snapshot(world:World){const {version:_,camera:_camera,...value}=world;return {...value,nodes:Object.fromEntries(world.nodes.map(node=>[JSON.stringify(node.origin),node]))};}
+// Node identity projections are shared by ordinary history and branches. A
+// scene/settings edit no longer rebuilds or compares the node index.
+const nodeMaps=new WeakMap<World['nodes'],Record<string,World['nodes'][number]>>();
+function nodeMap(nodes:World['nodes']){
+ let value=nodeMaps.get(nodes);
+ if(!value){value=Object.fromEntries(nodes.map(node=>[JSON.stringify(node.origin),node]));nodeMaps.set(nodes,value);}
+ return value;
+}
+function snapshot(world:World){const {version:_,camera:_camera,...value}=world;return {...value,nodes:nodeMap(world.nodes)};}
 function branchSnapshot(world:World,value=snapshot(world)){const {session:_,...rest}=value;return {...rest,version:world.version};}
 export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journal?:ActionHistory) {
   let recovery = false, message = '';
@@ -61,14 +70,25 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     listeners.forEach(listener => listener());
     replaceListeners.forEach(listener=>listener());
   }
-  const branchWorld=(value:any,camera:CameraState|undefined)=>checkedWorld(withCamera({...value,session:mainWorld.session,nodes:Object.values(value.nodes)} as World,camera));
+  // A branch projection is an immutable patch result. Reuse its unchanged
+  // validated fields and detach only fields that might be normalized.
+  function branchWorld(value:any,camera:CameraState|undefined,previous=history.present){
+    const map=nodeMap(previous.nodes);
+    const nodes=value.nodes===map?previous.nodes:(Object.values(value.nodes) as World['nodes']).map(node=>{
+      const prior=map[JSON.stringify(node.origin)];return prior===node?prior:structuredClone(node);
+    });
+    const next=withCamera({...value,session:mainWorld.session,nodes} as World,camera);
+    for(const key of ['appearance','settings'] as const)if(next[key]!==previous[key]&&next[key]!==undefined)
+      Object.assign(next,{[key]:structuredClone(next[key])});
+    return checkedWorld(next,previous);
+  }
   function saveMainWorld(value:World){
     if(value.version===3)promoted=true;
     mainWorld=promoted&&value.version!==3?{...value,version:3}:value;
     if(!recovery)try{storage.setItem(slot(),JSON.stringify(mainWorld));message='';}catch{message='Saving failed. This world remains in this tab; keep it open.';}
     mainListeners.forEach(listener=>listener());
   }
-  journal?.register('workspace',{read:()=>snapshot(history.present),branch:{read:()=>branchSnapshot(history.present),validate:value=>{const checked=branchSnapshot(branchWorld(structuredClone(value),history.present.camera));if(!sameValue(checked,value))throw Error('Some values are no longer accepted by the workspace schema.');},saveMain:value=>saveMainWorld(branchWorld(value,mainWorld.camera)),write:value=>{
+  journal?.register('workspace',{read:()=>snapshot(history.present),branch:{immutable:true,read:()=>branchSnapshot(history.present),validate:value=>{const checked=branchSnapshot(branchWorld(value,history.present.camera));if(!sameValue(checked,value))throw Error('Some values are no longer accepted by the workspace schema.');},saveMain:value=>saveMainWorld(branchWorld(value,mainWorld.camera,mainWorld)),write:value=>{
     history=retainVersion(startHistory(branchWorld(value,history.present.camera)));publish();
   }},comparison:{read:()=>history.present,show:(value:World)=>{
     // Keep the live session and camera; only the presented workspace is replaced.
@@ -102,7 +122,9 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     subscribeReplace(listener:()=>void){replaceListeners.add(listener);return()=>replaceListeners.delete(listener);},
     setCamera(value:CameraState){if(comparisonWorld)return;validateCameraState(value);if(sameValue(history.present.camera,value))return;history={...history,present:{...history.present,camera:structuredClone(value)}};publish(true);},
     change(edit: (candidate: World) => void, group?: string) {
-      const candidate = structuredClone(history.present); edit(candidate); validateWorld(candidate);
+      const previous=history.present,candidate=editState(previous,edit);
+      if(candidate===previous)return;
+      validateWorld(candidate,previous);
       commitCandidate(candidate,group);
     },
     changeDocument(origin:Origin,text:NodeText,group?:string){

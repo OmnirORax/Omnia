@@ -2,7 +2,7 @@ import { sameValue } from "../valueEquality.ts";
 import { createTransientStore } from "./transientStore.ts";
 import {createStateComparison,type ComparisonAdapter,type StateComparison} from "./stateComparison.ts";
 import {diff,atPath,put,composePatches,type StatePatch as Patch} from "./statePatches.ts";
-import {createStateBranches,type BranchAdapter,type StateBranches} from "./stateBranches.ts";
+import {createStateBranches,branchValue,type BranchAdapter,type StateBranches} from "./stateBranches.ts";
 
 export type HistoryMode = "recent" | "context" | "selective";
 export type HistoryCategory = "omnium" | "ui" | "appearance" | "settings" | "camera";
@@ -42,8 +42,8 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
       const prepared=writes.map(w=>({...w,historyAdapter:adapters.get(w.owner)!,historyBefore:adapters.get(w.owner)!.read()}));
       const applied:typeof prepared=[];
       api.transaction(()=>{
-        try{for(const w of prepared){applied.push(w);w.adapter.write(structuredClone(w.after));}}
-        catch(error){for(const w of applied.reverse())try{w.adapter.write(structuredClone(w.before));}catch{/* Preserve original failure. */}throw error;}
+        try{for(const w of prepared){applied.push(w);w.adapter.write(branchValue(w.adapter,w.after));}}
+        catch(error){for(const w of applied.reverse())try{w.adapter.write(branchValue(w.adapter,w.before));}catch{/* Preserve original failure. */}throw error;}
         for(const w of prepared)api.record(w.owner,w.historyBefore,w.historyAdapter.read(),['omnium','appearance','settings'],api.contextPath,undefined,w.adapter.read());
       });
     }
