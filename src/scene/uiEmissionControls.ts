@@ -189,7 +189,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('Text emission',()=>v3TextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!editable());
  const textLimitRow=document.createElement('label'),textLimitToggle=document.createElement('input');
  textLimitToggle.type='checkbox';textLimitRow.append('Limit text accumulation',textLimitToggle);body.append(textLimitRow);
- textLimitRow.title='Cap summed glyph influence before color amplification. Enabling captures the current text spread and distribution full-coverage upper bound until switched off.';
+ textLimitRow.title='Lock the text accumulation budget at the current spread and distribution. Wider spread redistributes that budget without increasing it. Glow intensity remains independent.';
  textLimitToggle.onchange=()=>attempt(()=>{
   const g=glow();
   updateGlow({textAccumulationLimit:textLimitToggle.checked?v3CoverageMass(g.spread,g.distribution):null});

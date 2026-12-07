@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {v3Bake,v3Kernel} from '../src/scene/uiEmissionPropagationMath.mjs';
+import {v3Bake,v3Kernel,v3CoverageMass,v3TextAccumulationScale} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {makeTextKernel,packTextSource,packCappedTextSource,scatterText} from '../src/scene/bloomLabTextMath.mjs';
 import {DEFAULT_V3_GLOW,validV3Glow,DEFAULT_UI_EMISSION,validUiEmission,activeV3Glow} from '../src/properties/uiEmission.ts';
 const near=(a,b,tol=2e-5)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
@@ -44,4 +44,21 @@ test('joint convolution carries exact scalar glyph mass without another FFT',()=
   const joint=v3Bake(raw,w,h,'joint',1,s),coverage=v3Bake(raw,w,h,'coverage',1,s);
   for(let i=0;i<w*h;i++)near(joint.coverageField[i],coverage.field[3*i]);
  }
+});
+
+test('locked accumulation budget constrains even sparse emitters before a local ceiling is reached',()=>{
+ const limit=v3CoverageMass(4,-1);
+ for(const bias of [-1,0,1])for(const spread of [4,20,40]){
+  const mass=v3CoverageMass(spread,bias),scale=v3TextAccumulationScale(spread,bias,limit);
+  near(mass*scale,Math.min(mass,limit));
+  assert.equal(v3TextAccumulationScale(spread,bias,null),1);
+ }
+ assert.equal(v3TextAccumulationScale(4,-1,limit),1);
+ assert.ok(v3TextAccumulationScale(40,-1,limit)<1);
+ const raw=new Uint8Array(4*17*17);raw.set([255,0,0,255],4*(8*17+8));
+ const g={...DEFAULT_V3_GLOW,spread:40};
+ const joint=v3Bake(raw,17,17,'joint',1,g);
+ const i=8*17+8;
+ assert.ok(joint.coverageField[i]<limit);
+ assert.ok(joint.field[3*i]*v3TextAccumulationScale(40,-1,limit)<joint.field[3*i]);
 });

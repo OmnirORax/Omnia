@@ -12,8 +12,20 @@ export function v3Kernel(spread,distribution,ratio,kind){
  return {radius:r,values};
 }
 // Full glyph coverage is the upper bound on the convolution at a point.
+let massSpread,massDistribution,massValue;
 export function v3CoverageMass(spread,distribution){
- return v3Kernel(spread,distribution,1,'coverage').values.reduce((sum,v)=>sum+v,0);
+ if(spread!==massSpread||distribution!==massDistribution||massValue===undefined){
+  massValue=v3Kernel(spread,distribution,1,'coverage').values.reduce((sum,v)=>sum+v,0);
+  massSpread=spread;massDistribution=distribution;
+ }
+ return massValue;
+}
+// A pointwise ceiling alone leaves sparse glyphs free to intensify until
+// they reach full-coverage mass. Constrain the kernel's total budget too.
+export function v3TextAccumulationScale(spread,distribution,limit){
+ if(limit==null)return 1;
+ const mass=v3CoverageMass(spread,distribution);
+ return mass>0?Math.min(1,limit/mass):1;
 }
 export function v3Bake(raw,w,h,kind,ratio,settings){
  const kernel=v3Kernel(settings.spread,settings.distribution,ratio,kind),r=kernel.radius;

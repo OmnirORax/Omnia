@@ -1,3 +1,4 @@
+import {v3TextAccumulationScale} from './uiEmissionPropagationMath.mjs';
 import {linear,srgb,response} from './bloomLabDot.mjs';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
 import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,resolveV3Glow,v3CoreMode,v3CoreRadiance,v3NearTextRadius} from '../properties/uiEmission.ts';
@@ -118,6 +119,7 @@ export function createEmissionBallRenderer(){
     if(!pixels){
      const g=s.glow,field=geometry(g.spread,g.distribution,extent,size,diameter),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
      const light=rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
+     const accumulationScale=v3TextAccumulationScale(g.spread,g.distribution,g.textAccumulationLimit);
      const local=s.backgroundMode==='local',compressed=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode!=='global');
      const bg=local?BACKGROUND:compressed;
      pixels=new Uint8ClampedArray(size*size*4);
@@ -134,7 +136,7 @@ export function createEmissionBallRenderer(){
      for(let j=0;j<field.length;j++){
       const coverage=core?Math.min(1,core[j]):0;
       const a=coverage*s.paleAmount;
-      const weight=g.textAccumulationLimit==null?field[j]:Math.min(field[j],g.textAccumulationLimit);
+      const weight=g.textAccumulationLimit==null?field[j]:Math.min(field[j]*accumulationScale,g.textAccumulationLimit);
       const emitting=weight&&(light[0]||light[1]||light[2]);
       const radius=v3NearTextRadius(s),scale=2*extent/size;
       const distance=Math.hypot((j%size+.5)*scale-extent,(Math.floor(j/size)+.5)*scale-extent)-diameter/2;
