@@ -258,6 +258,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      u.v3LocalMask.value=localMask.texture;
     }else if(localMask){localMask.dispose();localMask=undefined;localMaskKey='';u.v3LocalMask.value=null;}
     u.v3Mode.value=v3?(v3.propagation==='separate'?1:2):0;
+    u.halo.value=halo.texture;
     u.v3Ready.value=false;u.v3Preview.value=false;u.v3AnchorPreview.value=false;u.v3PatternMix.value=v3?v3PatternMix(v3):0;
     if(v3){
      u.v3Sharp.value=v3.sharp||!u.hasGlow.value;u.v3CoreLock.value=v3.coreLock;
@@ -270,7 +271,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
       u.v3Ready.value=!!fields;u.v3Preview.value=!!fields?.levels;
       const levels=fields?.levels??fields?.anchorLevels;
       if(levels)u.v3PreviewLevels.value=levels;
-      u.v3Anchor.value=fields?.anchor??null;u.v3AnchorPreview.value=!!fields?.anchorLevels;
+      u.halo.value=fields?.anchor??halo.texture;u.v3AnchorPreview.value=!!fields?.anchorLevels;
       u.v3Halo.value=fields?.halo??null;u.v3HaloUniform.value=fields?.uniform??null;
       u.v3Color.value=fields?.color??null;u.v3ColorUniform.value=fields?.colorUniform??null;
      }else if(v3Propagation){v3Propagation.clear();}

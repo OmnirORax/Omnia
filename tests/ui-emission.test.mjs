@@ -178,3 +178,16 @@ test('pattern aura is independent of propagation, preserves legacy glow and stor
  assert.equal(validV3Glow({...DEFAULT_V3_GLOW,auraMode:'unknown'}),false);
  for(const patternMix of [-.01,1.01,NaN])assert.equal(validV3Glow({...DEFAULT_V3_GLOW,patternMix}),false);
 });
+
+test('shared glyph composite fits the WebGL2 minimum fragment sampler budget',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const shader=source.slice(source.indexOf('export function createDocumentColorComposite'));
+ const samplers=[...shader.matchAll(/uniform sampler2D\s+([^;]+);/g)].flatMap(m=>m[1].split(',').map(s=>s.trim()));
+ assert.ok(samplers.length<=16,`uses ${samplers.length} fragment samplers: ${samplers.join(', ')}`);
+ assert.ok(shader.includes('textureLod(halo,geometry,level.x).a'));
+ assert.ok(shader.includes('texture(halo,geometry).r'));
+ const renderer=readFileSync(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ assert.ok(renderer.includes('u.halo.value=halo.texture;'));
+ assert.ok(renderer.includes('u.halo.value=fields?.anchor??halo.texture;'));
+});

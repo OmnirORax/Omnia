@@ -83,7 +83,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},v3LocalRadius:{value:0},v3LocalMask:{value:null as THREE.Texture|null},
   v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3ContourRevision:{value:0},v3Cap:{value:false},v3HueOnly:{value:false},
   v3Gain:{value:1},v3UniformIntensity:{value:0},v3CoreGain:{value:1},v3CoreUniform:{value:0},v3Highlight:{value:0},v3Pale:{value:0},v3TextEffect:{value:0},v3EdgeRadius:{value:1},v3EdgeContrast:{value:0},v3EdgeStrength:{value:1},
-  v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},v3Anchor:{value:null as THREE.Texture|null},v3AnchorPreview:{value:false},v3PatternMix:{value:0},
+  v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},v3AnchorPreview:{value:false},v3PatternMix:{value:0},
   v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
   glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
@@ -101,7 +101,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform bool v3Ready,v3Preview,v3AnchorPreview,v3Sharp,v3CoreLock,v3Cap,v3HueOnly;
   uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}];
   uniform float v3Gain,v3UniformIntensity,v3CoreGain,v3CoreUniform,v3Highlight,v3Pale,v3EdgeRadius,v3EdgeStrength,v3PatternMix;
-  uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform,v3Anchor;
+  uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
   uniform float uiV4Intensity;
   uniform vec3 uiBackgroundTuning;
   uniform float v3LocalRadius;
@@ -244,13 +244,14 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }
     vec3 lit=uiPeak(light)>0.0?v3Response(base+light,v3Highlight):base;
     if(v3Ready&&hasGlow&&v3PatternMix>0.0){
+     // V3 never uses the legacy halo sampler; share its slot to stay within WebGL2's guaranteed 16 fragment texture units.
      float weight=0.0;
      if(v3AnchorPreview){
       for(int i=0;i<${V3_PREVIEW_LEVELS};i++){
        vec2 level=v3PreviewLevels[i];
-       if(level.y!=0.0)weight+=textureLod(v3Anchor,geometry,level.x).a*level.y;
+       if(level.y!=0.0)weight+=textureLod(halo,geometry,level.x).a*level.y;
       }
-     }else weight=texture(v3Anchor,geometry).r;
+     }else weight=texture(halo,geometry).r;
      // V4's destination-anchored color and headroom-limited composition.
      // Do not sample the glyph's source position or blur the image field.
      vec3 anchored=v3Source(linearColour(v3HueSource(texture(baseFill,backdrop).rgb,v3HueOnly)),v3Gain,v3UniformIntensity,v3Cap)*max(weight,0.0);
