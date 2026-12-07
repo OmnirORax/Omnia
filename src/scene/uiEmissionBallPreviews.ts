@@ -1,4 +1,4 @@
-import {validUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {V3_GLOW_STOPS,V3_GLOW_UNIFORM,validUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 type Override=Partial<Omit<UiEmissionSettings,'glow'>>&{glow?:Partial<V3GlowSettings>};
 type Settings=UiEmissionSettings&{glow:V3GlowSettings;diameter?:number};
 type Row={id:string;overrides:()=>[Override,Override];canvases:[HTMLCanvasElement,HTMLCanvasElement];buttons:HTMLButtonElement[];input:HTMLInputElement};
@@ -118,7 +118,7 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
    const row=rows.find(r=>referenceKey(r.overrides())===key);
    // For an inactive intensity mode use its intrinsic endpoint directly.
    const end=other==='min'?0:1;
-   const override=row?.overrides()[end]??(key==='stops'?{glow:{stops:end?18:-4}}:key==='uniform'?{glow:{uniform:end?8:0}}:{});
+   const override=row?.overrides()[end]??(key==='stops'?{glow:{stops:end?V3_GLOW_STOPS.max:V3_GLOW_STOPS.min}}:key==='uniform'?{glow:{uniform:end?V3_GLOW_UNIFORM.max:V3_GLOW_UNIFORM.min}}:{});
    ref[other]??={...ref.base,...override,glow:{...ref.base.glow,...override.glow}};
    delete ref.base;
   }

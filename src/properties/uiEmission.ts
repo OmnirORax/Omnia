@@ -14,6 +14,8 @@ export function v3SpreadDelta(glow:V3GlowSettings,target:'emission'|'texture',sp
  return target==='texture'?{textureSpread:spread}:{spread,textureSpread:v3TextureSpread(glow)};
 }
 export const V3_GLOW_MAX_SPREAD=180;
+export const V3_GLOW_STOPS={min:-4,max:22,step:.1,referenceMax:18} as const;
+export const V3_GLOW_UNIFORM={min:0,max:32,step:.05} as const;
 export const DEFAULT_V3_GLOW:Readonly<V3GlowSettings>=Object.freeze({propagation:'joint',stops:0,uniform:0,spread:20,distribution:-1,highlight:0,cap:false,sharp:true,coreLock:true});
 export function validV3Glow(value:unknown):value is V3GlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
@@ -30,9 +32,9 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
   (p.sourceMode===undefined||p.sourceMode==='rgb'||p.sourceMode==='hue')&&
   (p.coreLockShape===undefined||p.coreLockShape==='contour')&&
   (p.coreIndependent===undefined||typeof p.coreIndependent==='boolean')&&
-  (p.coreStops===undefined||range(p.coreStops,-4,18))&&(p.coreUniform===undefined||range(p.coreUniform,0,8))&&
+  (p.coreStops===undefined||range(p.coreStops,V3_GLOW_STOPS.min,V3_GLOW_STOPS.max))&&(p.coreUniform===undefined||range(p.coreUniform,V3_GLOW_UNIFORM.min,V3_GLOW_UNIFORM.max))&&
   (p.coreLevel===undefined||range(p.coreLevel,0,1))&&
-  (p.propagation==='separate'||p.propagation==='joint')&&range(p.stops,-4,18)&&range(p.uniform,0,8)&&range(p.spread,0,V3_GLOW_MAX_SPREAD)&&range(p.distribution,-1,1)&&range(p.highlight,0,1)&&typeof p.cap==='boolean'&&typeof p.sharp==='boolean'&&typeof p.coreLock==='boolean';
+  (p.propagation==='separate'||p.propagation==='joint')&&range(p.stops,V3_GLOW_STOPS.min,V3_GLOW_STOPS.max)&&range(p.uniform,V3_GLOW_UNIFORM.min,V3_GLOW_UNIFORM.max)&&range(p.spread,0,V3_GLOW_MAX_SPREAD)&&range(p.distribution,-1,1)&&range(p.highlight,0,1)&&typeof p.cap==='boolean'&&typeof p.sharp==='boolean'&&typeof p.coreLock==='boolean';
 }
 
 export type V3CoreMode='protected'|'coupled'|'independent';
@@ -43,7 +45,7 @@ export function v3CoreIntensity(glow:V3GlowSettings){
 }
 // The existing V3 display shoulder, inverted for a display-range slider.
 // Scale both source coefficients together so neither can hide a change to the other.
-const CORE_KNEE=.76,CORE_SHOULDER=1-CORE_KNEE,CORE_MAX_RADIANCE=2**18+8;
+const CORE_KNEE=.76,CORE_SHOULDER=1-CORE_KNEE,CORE_MAX_RADIANCE=2**V3_GLOW_STOPS.max+V3_GLOW_UNIFORM.max;
 export function v3CoreLevel(glow:V3GlowSettings){
  if(glow.coreLevel!==undefined)return glow.coreLevel;
  const {stops,uniform}=v3CoreIntensity(glow),p=2**stops+uniform;

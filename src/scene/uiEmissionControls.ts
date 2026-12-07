@@ -1,5 +1,5 @@
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3SpreadDelta,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_GLOW_STOPS,V3_GLOW_UNIFORM,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3SpreadDelta,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -208,12 +208,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;
  const intensityIndex=syncs.length;
- // 220 proportional intervals (0.1 stop) and 160 uniform intervals (0.05).
- const intensityMax=()=>uniformMode?160:220;
- const intensityRead=()=>uniformMode?glow().uniform/.05:(glow().stops+4)/.1;
- const intensityDelta=(n:number):Partial<V3GlowSettings>=>uniformMode?{uniform:Number((n*.05).toFixed(2))}:{stops:Number((-4+n*.1).toFixed(1))};
+ // Keep the original 100% reference and both existing increments.
+ const intensityMax=()=>{const r=uniformMode?V3_GLOW_UNIFORM:V3_GLOW_STOPS;return Math.round((r.max-r.min)/r.step);};
+ const intensityRead=()=>uniformMode?(glow().uniform-V3_GLOW_UNIFORM.min)/V3_GLOW_UNIFORM.step:(glow().stops-V3_GLOW_STOPS.min)/V3_GLOW_STOPS.step;
+ const intensityDelta=(n:number):Partial<V3GlowSettings>=>uniformMode?{uniform:Number((V3_GLOW_UNIFORM.min+n*V3_GLOW_UNIFORM.step).toFixed(2))}:{stops:Number((V3_GLOW_STOPS.min+n*V3_GLOW_STOPS.step).toFixed(1))};
  const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
-  step:1,previewInterval:16,format:n=>uniformMode?String(Number((n*.05).toFixed(2))):(100*n/220).toFixed(1)+'%',
+  step:1,previewInterval:16,format:n=>uniformMode?String(Number((n*.05).toFixed(2))):(100*n*V3_GLOW_STOPS.step/(V3_GLOW_STOPS.referenceMax-V3_GLOW_STOPS.min)).toFixed(1)+'%',
   preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
  });
  const intensityInput=intensityRow.querySelector('input')!;
