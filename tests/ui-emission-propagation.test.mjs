@@ -55,10 +55,11 @@ test('locked accumulation budget constrains even sparse emitters before a local 
  }
  assert.equal(v3TextAccumulationScale(4,-1,limit),1);
  assert.ok(v3TextAccumulationScale(40,-1,limit)<1);
- const raw=new Uint8Array(4*17*17);raw.set([255,0,0,255],4*(8*17+8));
+ // Fractional antialiased coverage guarantees a nonzero emitter below the ceiling.
+ const raw=new Uint8Array(4*17*17);raw.set([255,0,0,1],4*(8*17+8));
  const g={...DEFAULT_V3_GLOW,spread:40};
  const joint=v3Bake(raw,17,17,'joint',1,g);
  const i=8*17+8;
- assert.ok(joint.coverageField[i]<limit);
+ assert.ok(joint.coverageField[i]>0&&joint.coverageField[i]<limit);
  assert.ok(joint.field[3*i]*v3TextAccumulationScale(40,-1,limit)<joint.field[3*i]);
 });
