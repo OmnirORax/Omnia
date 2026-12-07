@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -110,4 +110,17 @@ test('independent core intensity remains constant as halo gain and uniform inten
  assert.equal(validV3Glow({...independent,coreIndependent:'yes'}),false);
  const first={...DEFAULT_V3_GLOW,stops:18,uniform:8};
  assert.deepEqual(v3CoreIntensity({...first,...v3CoreModeDelta(first,'independent')}),{stops:0,uniform:0});
+});
+
+test('core display-range slider spans visible brightness even if captured halo contributions are huge',()=>{
+ const g={...DEFAULT_V3_GLOW,coreLock:false,coreIndependent:true,coreStops:18,coreUniform:8,stops:18,uniform:8};
+ assert.ok(v3CoreLevel(g)>.99);
+ for(const level of [0,.25,.5,.76,.9,.99,1]){
+  const c={...g,coreLevel:level},r=v3CoreRadiance(c),q=r.gain+r.uniform;
+  const displayed=q<.76?q:1-.24**2/(q+.24-.76);
+  assert.ok(Math.abs(displayed-level)<.000001);
+  assert.deepEqual(v3CoreRadiance({...c,stops:-4,uniform:0}),r);
+  assert.ok(validV3Glow(c));
+ }
+ assert.equal(validV3Glow({...g,coreLevel:1.1}),false);
 });

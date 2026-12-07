@@ -1,4 +1,4 @@
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreLevel,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -156,7 +156,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const button=document.createElement('button');
   button.type='button';button.textContent=symbol;button.title=title;button.setAttribute('aria-label',title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityInput.blur();coreIntensityInput.blur();uniformMode=uniform;syncs[intensityIndex]();syncs[coreIntensityIndex]();syncIntensityMode();syncCore();syncBalls();};
+  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityInput.blur();uniformMode=uniform;syncs[intensityIndex]();syncIntensityMode();syncBalls();};
   modeLabel.append(button);
   return {button,uniform};
  });
@@ -191,20 +191,20 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const mode=coreMode.value;
   if(mode==='protected'||mode==='coupled'||mode==='independent')updateGlow(v3CoreModeDelta(glow(),mode));
  });
- const coreIntensityIndex=syncs.length;
- const coreIntensityDelta=(n:number):Partial<V3GlowSettings>=>uniformMode?{coreUniform:Number((n*.05).toFixed(2))}:{coreStops:Number((-4+n*.1).toFixed(1))};
- const coreIntensityRow=slider('Core intensity',0,intensityMax,()=>uniformMode?(glow().coreUniform??0)/.05:((glow().coreStops??0)+4)/.1,n=>updateGlow(coreIntensityDelta(n)),{
-  step:1,previewInterval:16,format:n=>uniformMode?String(Number((n*.05).toFixed(2))):(100*n/220).toFixed(1)+'%',
-  preview:n=>previewGlow(n===undefined?undefined:coreIntensityDelta(n)),
+ // The core slider controls the entire independent radiance, not one of
+ // two potentially saturated contributions. Its range is the visible peak.
+ const coreIntensityRow=slider('Core intensity %',0,100,()=>v3CoreLevel(glow())*100,n=>updateGlow({coreLevel:n/100}),{
+  step:.1,previewInterval:16,format:n=>Number(n.toFixed(1))+'%',
+  preview:n=>previewGlow(n===undefined?undefined:{coreLevel:n/100}),
  });
  const coreIntensityInput=coreIntensityRow.querySelector('input')!;
- coreIntensityInput.title='Uses the same % / − intensity mode selector as the halo, with independent stored values.';
+ coreIntensityInput.title='Independent display-range intensity. Scales both captured source contributions together, without changing the halo.';
  function syncCore(){
   const g=glow(),mode=v3CoreMode(g),disabled=!editable()||!g.sharp;
   coreMode.value=mode;coreMode.disabled=disabled;
   coreIntensityRow.style.display=mode==='independent'?'':'none';
   coreIntensityInput.disabled=disabled||mode!=='independent';
-  coreIntensityInput.setAttribute('aria-label',uniformMode?'Core uniform intensity':'Core proportional intensity');
+  coreIntensityInput.setAttribute('aria-label','Core intensity');
  }
  syncs.push(syncCore);
  const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden']);

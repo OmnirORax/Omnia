@@ -1,18 +1,19 @@
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type V3Propagation='separate'|'joint';
-export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'};
+export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'};
 export const V3_GLOW_MAX_SPREAD=180;
 export const DEFAULT_V3_GLOW:Readonly<V3GlowSettings>=Object.freeze({propagation:'joint',stops:0,uniform:0,spread:20,distribution:-1,highlight:0,cap:false,sharp:true,coreLock:true});
 export function validV3Glow(value:unknown):value is V3GlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as V3GlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform')&&
+ return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel')&&
   (p.sourceMode===undefined||p.sourceMode==='rgb'||p.sourceMode==='hue')&&
   (p.coreLockShape===undefined||p.coreLockShape==='contour')&&
   (p.coreIndependent===undefined||typeof p.coreIndependent==='boolean')&&
   (p.coreStops===undefined||range(p.coreStops,-4,18))&&(p.coreUniform===undefined||range(p.coreUniform,0,8))&&
+  (p.coreLevel===undefined||range(p.coreLevel,0,1))&&
   (p.propagation==='separate'||p.propagation==='joint')&&range(p.stops,-4,18)&&range(p.uniform,0,8)&&range(p.spread,0,V3_GLOW_MAX_SPREAD)&&range(p.distribution,-1,1)&&range(p.highlight,0,1)&&typeof p.cap==='boolean'&&typeof p.sharp==='boolean'&&typeof p.coreLock==='boolean';
 }
 
@@ -21,6 +22,22 @@ export function v3CoreMode(glow:V3GlowSettings):V3CoreMode{return glow.coreLock?
 /** Independent values are absolute, never a fraction of the halo's current strength. */
 export function v3CoreIntensity(glow:V3GlowSettings){
  return glow.coreIndependent&&!glow.coreLock?{stops:glow.coreStops??0,uniform:glow.coreUniform??0}:{stops:glow.stops,uniform:glow.uniform};
+}
+// The existing V3 display shoulder, inverted for a display-range slider.
+// Scale both source coefficients together so neither can hide a change to the other.
+const CORE_KNEE=.76,CORE_SHOULDER=1-CORE_KNEE,CORE_MAX_RADIANCE=2**18+8;
+export function v3CoreLevel(glow:V3GlowSettings){
+ if(glow.coreLevel!==undefined)return glow.coreLevel;
+ const {stops,uniform}=v3CoreIntensity(glow),p=2**stops+uniform;
+ return p<CORE_KNEE?p:1-CORE_SHOULDER**2/(p+CORE_SHOULDER-CORE_KNEE);
+}
+export function v3CoreRadiance(glow:V3GlowSettings){
+ const {stops,uniform}=v3CoreIntensity(glow),gain=2**stops;
+ if(v3CoreMode(glow)!=='independent'||glow.coreLevel===undefined)return {gain,uniform};
+ const level=glow.coreLevel;
+ const peak=level<CORE_KNEE?level:Math.min(CORE_MAX_RADIANCE,CORE_SHOULDER**2/Math.max(1-level,Number.MIN_VALUE)+CORE_KNEE-CORE_SHOULDER);
+ const scale=peak/(gain+uniform);
+ return {gain:gain*scale,uniform:uniform*scale};
 }
 export function v3CoreModeDelta(glow:V3GlowSettings,mode:V3CoreMode):Partial<V3GlowSettings>{
  if(mode==='protected')return {coreLock:true,coreIndependent:false};

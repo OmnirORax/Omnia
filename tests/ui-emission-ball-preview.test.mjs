@@ -171,3 +171,14 @@ test('retired source cap cannot affect current or saved endpoint preview pixels'
  const ends=render(settings,[row],false);
  assert.equal(ends[0].pixels,ends[1].pixels);
 });
+
+test('independent core slider changes actual preview pixels without touching the halo',()=>{
+ const render=createEmissionBallRenderer(),current={id:'current',current:true,overrides:[{}]};
+ const a={...settings,glow:{...settings.glow,coreLock:false,coreIndependent:true,coreStops:18,coreUniform:8,coreLevel:0}};
+ const b={...a,glow:{...a.glow,coreLevel:1}};
+ const p=render(a,[current],false)[0],q=render(b,[current],false)[0];
+ assert.notEqual(p.key,q.key);
+ const half=(PREVIEW_SIZE-1)/2,center=(half*PREVIEW_SIZE+half)*4,outer=(half*PREVIEW_SIZE+half+12)*4;
+ assert.notDeepEqual(p.pixels.slice(center,center+4),q.pixels.slice(center,center+4));
+ assert.deepEqual(p.pixels.slice(outer,outer+4),q.pixels.slice(outer,outer+4));
+});

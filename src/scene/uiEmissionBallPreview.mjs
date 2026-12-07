@@ -1,6 +1,6 @@
 import {linear,srgb,response} from './bloomLabDot.mjs';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,resolveV3Glow} from '../properties/uiEmission.ts';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,resolveV3Glow,v3CoreMode,v3CoreRadiance} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
 // reference backdrop allows background controls to influence the response.
@@ -48,17 +48,18 @@ export function previewRowSettings(settings,row,live){
  const base=row.current||live?settings:row.reference??stableEndpointBase(row.overrides);
  return row.overrides.map((p,i)=>{const fixed=!live&&!row.current&&fixedEndpoint(row,i);return fixed?{...fixed,glow:resolveV3Glow(fixed.glow)}:endpointSettings(base,p);});
 }
-export function sourceRGB(s){
+function baseRGB(s){
  const hi=Math.max(...BLUE),lo=Math.min(...BLUE);
  const rgb=BLUE.map(v=>s.saturation<=1?hi+(v-hi)*s.saturation:v+((v-lo)*hi/(hi-lo)-v)*(s.saturation-1));
  const ink=rgb.map(linear),p=Math.max(...ink);
  const peak=Math.min(1,Math.max(0,p*s.fillGain+s.fillOffset));
  const fill=p?ink.map(v=>v*peak/p):[peak,peak,peak];
- return s.glow.sourceMode==='hue'?v3HueRGB(fill.map(srgb)).map(linear):fill;
+ return fill;
 }
+export function sourceRGB(s){const fill=baseRGB(s);return s.glow.sourceMode==='hue'?v3HueRGB(fill.map(srgb)).map(linear):fill;}
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.sourceMode??'rgb',s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.sourceMode??'rgb',s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,g.sharp&&v3CoreMode(g)==='independent'?v3CoreRadiance(g):null]);
 }
 // Same signed-over compositing rule as V3 glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.
@@ -121,19 +122,28 @@ export function createEmissionBallRenderer(){
      pixels=new Uint8ClampedArray(size*size*4);
      const base=srgb(bg);
      // Restrict paling to the source disk, preserving the original halo.
-     const core=s.paleAmount>0?geometry(0,0,extent,size,diameter):null;
+     const independent=g.sharp&&v3CoreMode(g)==='independent';
+     const core=independent||s.paleAmount>0?geometry(0,0,extent,size,diameter):null;
+     let coreRGB;
+     if(independent){
+      const fill=baseRGB(s),peak=Math.max(...fill),{gain,uniform}=v3CoreRadiance(g);
+      const source=fill.map(v=>gain*v+uniform*(peak?v/peak:1));
+      coreRGB=response(...source,g.highlight).map(v=>linear(srgb(v)*(1-s.paleAmount)+s.paleAmount));
+     }
      for(let j=0;j<field.length;j++){
-      const a=core?Math.min(1,core[j])*s.paleAmount:0;
+      const coverage=core?Math.min(1,core[j]):0;
+      const a=coverage*s.paleAmount;
       const emitting=field[j]&&(light[0]||light[1]||light[2]);
-      if(!emitting&&!a)continue;
+      if(!emitting&&!a&&!(independent&&coverage))continue;
       let c=emitting?response(bg+field[j]*light[0],bg+field[j]*light[1],bg+field[j]*light[2],g.highlight).map(srgb):[base,base,base];
-      if(a>0)c=c.map(v=>v+(1-v)*a);
+      if(independent&&coverage>0)c=c.map((v,i)=>srgb(linear(v)*(1-coverage)+coreRGB[i]*coverage));
+      else if(a>0)c=c.map(v=>v+(1-v)*a);
       pixels.set(emissionOverlay(base,c),4*j);
      }
     }else{
      // Reuse cached geometry on a composition-only update as well.
      geometry(s.glow.spread,s.glow.distribution,extent,size,diameter);
-     if(s.paleAmount>0)geometry(0,0,extent,size,diameter);
+     if(s.paleAmount>0||s.glow.sharp&&v3CoreMode(s.glow)==='independent')geometry(0,0,extent,size,diameter);
     }
     used.set(key,pixels);images.push({id,key,pixels});
    }
