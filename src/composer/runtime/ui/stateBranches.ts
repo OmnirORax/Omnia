@@ -64,7 +64,7 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
     const ancestor=patches.find(p=>prefix(p.path,edit.path));
     if(ancestor){
      const tail=edit.path.slice(ancestor.path.length);
-     const after=clone(tail.length?put(ancestor.after,tail,edit.after):edit.after);
+     const after=clone(tail.length?atPath(current,ancestor.path):edit.after);
      patches=patches.filter(p=>p!==ancestor);
      if(!sameValue(atPath(mainNext,ancestor.path),after))patches.push({...ancestor,after,disabled:undefined});
     }else{
@@ -91,6 +91,11 @@ export function createStateBranches(host:{switchScope:(id:string|null)=>void;rem
   const current=after===undefined?adapter.read():after;
   if(!active){main.set(owner,current);return;}
   const previous=visible(owner);
+  if(owner==='workspace'){
+   patches=patches.filter(p=>p.path[0]!=='session');
+   const before=atPath(previous,['version']),after=atPath(current,['version']);
+   if(!sameValue(before,after))patches=[...patches,{path:['version'],before,after}];
+  }
   const compatible=main.has(owner)&&patches.every(p=>hasPatchParent(previous,p.path)&&sameValue(atPath(previous,p.path),p.before)&&sameValue(atPath(current,p.path),p.after));
   // Known owners with distinct history projections notify the branch engine
   // with their native committed snapshot. Reconcile only that owner if needed.

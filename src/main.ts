@@ -80,7 +80,7 @@ universalHistory.register('ui.shortcuts',{read:shortcuts.getSnapshot,validate:va
 }});
 shortcuts.subscribe(()=>{
  const before=lastShortcutState,after=shortcuts.getSnapshot();lastShortcutState=after;
- if(!writingBranchShortcuts&&(universalHistory.branches.active||window.event?.isTrusted))universalHistory.record('ui.shortcuts',before,after,['settings'],universalHistory.contextPath);
+ if(!writingBranchShortcuts){if(universalHistory.branches.active||window.event?.isTrusted)universalHistory.record('ui.shortcuts',before,after,['settings'],universalHistory.contextPath);else universalHistory.branches.changed('ui.shortcuts');}
 });
 const comparisonControls=installComparisonControls(universalHistory.comparison,universalHistory.branches,()=>{
  const active=document.activeElement;if(active instanceof HTMLElement&&active.closest('input,textarea,select,[contenteditable],.cm-editor'))active.blur();
@@ -126,7 +126,7 @@ type Target = Origin | Edge;
 const isNode = (target: Target): target is Origin => 'born' in target;
 const selection = createSelection<Target>((a, b) => isNode(a) && isNode(b) ? sameOrigin(a, b) : !isNode(a) && !isNode(b) && JSON.stringify(a) === JSON.stringify(b));
 const selectedOrigins = () => selection.targets.filter(isNode);
-const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) };
+const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value),removeItem:(key:string)=>localStorage.removeItem(key) };
 const store = createStore(storage,universalHistory);
 universalHistory.branches.attachStorage(storage);
 window.addEventListener('pagehide',()=>universalHistory.branches.flush());
@@ -928,7 +928,7 @@ let restoredWorkspaceSession:unknown;
 function restoreWorkspaceSession(){
  const session=store.world.session;if(!session||session===restoredWorkspaceSession)return;
  restoredWorkspaceSession=session;
- nativeLayout.set(session.layout);nativeAppearance.set(session.appearance);
+ nativeLayout.set(session.layout);nativeAppearance.set(session.appearance);universalHistory.branches.changed('interface');
  navigationState.restore(session.details);shortcuts.restore(session.shortcuts);
  const catalog=[...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...COMPARISON_SHORTCUTS,...controlShortcutDefinitions()];
  reserveComparisonShortcuts(catalog);

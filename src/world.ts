@@ -398,7 +398,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       styleVisual(visual,actual,textPaint,next,inheritedNode);visual.group.userData.origin=node.origin;visual.slot.userData.origin=node.origin;visual.text.userData.origin=node.origin;
       visual.group.visible=true;
     }
-    if(!sameValue(next.camera,seenCamera)){seenCamera=next.camera;restoreCamera(next.camera);}
+    if(!sameValue(next.camera,seenCamera)){seenCamera=next.camera;restoreCamera(next.camera);if(universalHistory.comparison.mode!=='before')universalHistory.branches.changed('world.camera.state');}
     refreshNodeVisibility();
     if(!input.picking()){connectionSource=undefined;connectionLine.visible=false;}connections();presentation();session.update(next,selection[0]);drive.refresh();
   }
@@ -660,7 +660,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   }
   type Pose={position:number[];target:number[];up:number[];pov?:Origin;depth?:number;returnView?:{position:number[];target:number[];up:number[]}};
   const pose=():Pose=>({position:camera.position.toArray(),target:controls.target.toArray(),up:camera.up.toArray(),pov:pointOfView,depth:nodeViewDepth,returnView:userView?{position:userView.position,target:userView.target,up:userView.up}:undefined});
-  const recordCamera=(before:Pose,group?:string)=>{if(universalHistory.comparison.mode!=='before')universalHistory.record('world.camera',before,pose(),['camera'],universalHistory.contextPath,group);};
+  const recordCamera=(before:Pose,group?:string)=>{if(universalHistory.comparison.mode!=='before'){universalHistory.branches.changed('world.camera.state');universalHistory.record('world.camera',before,pose(),['camera'],universalHistory.contextPath,group);}};
   let nativeBefore:Pose|undefined,nativeWheel=false;
   function restoreNative(){if(!nativeBefore)return;const value=nativeBefore;nativeBefore=undefined;pointOfView=value.pov;nodeViewDepth=value.depth;userView=value.returnView;camera.position.fromArray(value.position);camera.up.fromArray(value.up);controls.target.fromArray(value.target);camera.lookAt(controls.target);update(world,selected,filter,selectedEdges);}
   canvas.addEventListener('wheel',event=>{if(middlePress&&(middlePress.origin||!boundRotation.active)){event.preventDefault();event.stopImmediatePropagation();return;}if(boundRotation.wheel(event))return;if(gesture?.volume){selectionDepth=Math.max(1,Math.min(10000,selectionDepth+(event.deltaY>0?1:-1)));event.preventDefault();event.stopImmediatePropagation();input.feedback(`Selection depth ${selectionDepth}`);if(lastPoint)processPointer();}},{capture:true,passive:false});
@@ -729,7 +729,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     pressedNudges.set(event.code||event.key,action);if(!held.size)nudgeDepth=action==='nudgeUp'||action==='nudgeDown';held.add(action);nudging.update([...held]);});
   window.addEventListener('keyup',event=>{const code=event.code||event.key,action=pressedNudges.get(code);if(action){pressedNudges.delete(code);held.delete(action);nudging.update([...held]);}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){middlePress=undefined;held.clear();nudging.finish(true);navigation.finish(true);restoreNative();restore();cancelOmnic();cancelDrive();}else request();});
-  return { update,previewPaint,previewAppearance,documentChanged(next:World){world=next;const nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));for(const [id,visual]of visuals)visual.node=nodes.get(id)??visual.node;},session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
+  return { update,previewPaint,previewAppearance,documentChanged(next:World){world=next;const nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));for(const [id,visual]of visuals)visual.node=nodes.get(id)??visual.node;},session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;universalHistory.branches.changed('world.camera.state');input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
     editOmnic(surface:OmnicSurface){if(omnic!==surface){cancelOmnic();omnic=surface;request();}return()=>{if(omnic===surface){cancelOmnic();omnic=undefined;request();}};},
     focusInput(){canvas.focus();},
     cameraState:readCamera,restoreComparisonCamera(value:CameraState){restoreCamera(value);seenCamera=world.camera;presentation();},

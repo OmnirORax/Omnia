@@ -24,3 +24,24 @@ export function hasPatchParent(value:unknown,path:readonly string[]){
  }
  return path.length===0||!!value&&typeof value==='object'&&!Array.isArray(value);
 }
+
+/** Combine consecutive deltas without reconstructing or comparing their entire owner. */
+export function composePatches(first:readonly StatePatch[],second:readonly StatePatch[]):StatePatch[]{
+ const prefix=(a:readonly string[],b:readonly string[])=>a.length<=b.length&&a.every((key,i)=>key===b[i]);
+ let result=[...first];
+ for(const p of second){
+  const ancestor=result.find(q=>prefix(q.path,p.path));
+  if(ancestor){
+   const tail=p.path.slice(ancestor.path.length),after=tail.length?put(ancestor.after,tail,p.after):p.after;
+   result=result.filter(q=>q!==ancestor);
+   if(!sameValue(ancestor.before,after))result.push({...ancestor,after});
+  }else{
+   const descendants=result.filter(q=>prefix(p.path,q.path));
+   let before=p.before;
+   for(const q of descendants)before=put(before,q.path.slice(p.path.length),q.before);
+   result=result.filter(q=>!descendants.includes(q));
+   if(!sameValue(before,p.after))result.push({...p,before});
+  }
+ }
+ return result;
+}

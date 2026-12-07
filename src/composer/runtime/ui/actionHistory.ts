@@ -1,7 +1,7 @@
 import { sameValue } from "../valueEquality.ts";
 import { createTransientStore } from "./transientStore.ts";
 import {createStateComparison,type ComparisonAdapter,type StateComparison} from "./stateComparison.ts";
-import {diff,atPath,put,type StatePatch as Patch} from "./statePatches.ts";
+import {diff,atPath,put,composePatches,type StatePatch as Patch} from "./statePatches.ts";
 import {createStateBranches,type BranchAdapter,type StateBranches} from "./stateBranches.ts";
 
 export type HistoryMode = "recent" | "context" | "selective";
@@ -19,7 +19,7 @@ export type ActionHistory = {
   readonly branches:StateBranches;
   transaction: (action:()=>void,actionId?:string) => void;
   configure: (patch: Partial<HistoryOptions>) => void;
-  record: (owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string) => void;
+  record: (owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string,branchAfter?:unknown) => void;
   candidates: (direction: "undo" | "redo", options?: HistoryOptions) => Entry[];
   travel: (direction: "undo" | "redo", options?: HistoryOptions) => number;
 };
@@ -44,12 +44,12 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
       api.transaction(()=>{
         try{for(const w of prepared){applied.push(w);w.adapter.write(structuredClone(w.after));}}
         catch(error){for(const w of applied.reverse())try{w.adapter.write(structuredClone(w.before));}catch{/* Preserve original failure. */}throw error;}
-        for(const w of prepared)api.record(w.owner,w.historyBefore,w.historyAdapter.read(),['omnium','appearance','settings'],api.contextPath);
+        for(const w of prepared)api.record(w.owner,w.historyBefore,w.historyAdapter.read(),['omnium','appearance','settings'],api.contextPath, w.adapter.read());
       });
     }
   });
   const eventId=()=>typeof window!=='undefined'&&window.event?`${window.event.type}:${window.event.timeStamp}`:undefined;
-  let pending:Entry[]=[];const pendingValues=new Map<string,{before:unknown;after:unknown}>();
+  let pending:Entry[]=[];
   const api: ActionHistory = {
     ...store,comparison,branches,
     activeContext: "omnium", contextPath: ["omnium"],
@@ -71,14 +71,14 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
         if(!transactionDepth)flushPending();actionId=previousId;
       }
     },
-    record(owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string) {
+    record(owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string,branchAfter?:unknown) {
       if (replaying||branches.transitioning) return;
-      const patches = diff(before, after); if (!patches.length) return;
-      branches.record(owner,patches);
+      const patches = diff(before, after);
+      if(patches.length||branchAfter!==undefined)branches.record(owner,patches,branchAfter??(adapters.get(owner)?.branch===undefined?after:undefined));
+      if(!patches.length)return;
       if(transactionDepth){
-        const initial=pendingValues.get(owner);pendingValues.set(owner,{before:initial?initial.before:before,after});
         const previous=pending.find(entry=>entry.owner===owner);
-        if(previous){let original=before;for(const patch of previous.patches)original=put(original,patch.path,patch.before);previous.patches=diff(original,after);previous.categories=[...new Set([...previous.categories,...categories])];previous.contexts=[...new Set([...previous.contexts,...contexts])];pending=pending.filter(entry=>entry.patches.length);}
+        if(previous){previous.patches=composePatches(previous.patches,patches);previous.categories=[...new Set([...previous.categories,...categories])];previous.contexts=[...new Set([...previous.contexts,...contexts])];pending=pending.filter(entry=>entry.patches.length);}
         else pending.push({id:++sequence,owner,categories,contexts,patches,undone:false,group,at:Date.now()});
         return;
       }
@@ -122,10 +122,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     const changes=previous.changes??[{...previous,changes:undefined}];
     for(const incoming of next.changes??[next]){
       const prior=changes.find(change=>change.owner===incoming.owner);
-      if(prior){const adapter=adapters.get(prior.owner)!;const after=adapter.read();let before=after;
-        for(const patch of incoming.patches)before=put(before,patch.path,patch.before);
-        for(const patch of prior.patches)before=put(before,patch.path,patch.before);
-        prior.patches=diff(before,after);prior.categories=[...new Set([...prior.categories,...incoming.categories])];prior.contexts=[...new Set([...prior.contexts,...incoming.contexts])];
+      if(prior){prior.patches=composePatches(prior.patches,incoming.patches);prior.categories=[...new Set([...prior.categories,...incoming.categories])];prior.contexts=[...new Set([...prior.contexts,...incoming.contexts])];
       }else changes.push(incoming);
     }
     const retained=changes.filter(change=>change.patches.length);
@@ -164,8 +161,8 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     api.message='';store.set(store.getSnapshot()+1);
   }
   function flushPending(){
-    if(!pending.length){pendingValues.clear();return;}
-    const changes=pending;pending=[];pendingValues.clear();
+    if(!pending.length)return;
+    const changes=pending;pending=[];
     const id=api.currentActionId;
     if(changes.length===1)route({...changes[0],actionId:id});
     else route({id:++sequence,owner:'@transaction',patches:[],changes,categories:[...new Set(changes.flatMap(c=>c.categories))],contexts:[...new Set(changes.flatMap(c=>c.contexts))],undone:false,at:Date.now(),actionId:id});

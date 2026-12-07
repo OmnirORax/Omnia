@@ -44,8 +44,8 @@ test('missing targets cannot be recreated by replaying a leaf delta',()=>{
  const journal=createActionHistory();let value={nodes:{a:{color:'red'}}};
  const read=()=>value,write=v=>{value=v;};
  journal.register('sample',{read,write,branch:{read,write,validate:()=>{}}});
- const b=journal.branches.create();value={nodes:{a:{color:'blue'}}};journal.branches.switchTo(null);
- value={nodes:{}};journal.branches.switchTo(b);assert.deepEqual(value,{nodes:{}});assert.equal(journal.branches.inspect(b)[0].status,'skipped');journal.branches.switchTo(null);assert.equal(journal.branches.list[0].count,1);
+ const b=journal.branches.create();value={nodes:{a:{color:'blue'}}};journal.branches.changed('sample');journal.branches.switchTo(null);
+ value={nodes:{}};journal.branches.changed('sample');journal.branches.switchTo(b);assert.deepEqual(value,{nodes:{}});assert.equal(journal.branches.inspect(b)[0].status,'skipped');journal.branches.switchTo(null);assert.equal(journal.branches.list[0].count,1);
 });
 test('Main storage and Main subscribers are not changed by checkout, branch editing or comparison',()=>{
  const {store,branches,journal,storage}=setup();let saves=0;store.subscribeMain(()=>saves++);
@@ -58,7 +58,7 @@ test('Main storage and Main subscribers are not changed by checkout, branch edit
 test('conflicts resolve individually and original values survive repeated checkout',()=>{
  const journal=createActionHistory();let value={a:1,b:1,c:1};const read=()=>value,write=v=>{value=v;};
  journal.register('sample',{read,write});const branches=journal.branches,b=branches.create();
- value={a:2,b:2,c:2};branches.switchTo(null);value={a:3,b:3,c:1};
+ value={a:2,b:2,c:2};journal.branches.changed('sample');branches.switchTo(null);value={a:3,b:3,c:1};journal.branches.changed('sample');
  branches.switchTo(b);assert.deepEqual(value,{a:2,b:2,c:2});branches.switchTo(null);branches.switchTo(b);
  const conflicts=branches.conflicts();assert.deepEqual(conflicts.map(c=>c.before),[1,1]);
  assert.throws(()=>branches.merge(b,{[conflicts[0].key]:'main'}),/overlapping/);
@@ -68,14 +68,14 @@ test('conflicts resolve individually and original values survive repeated checko
 test('invalid and removed deltas are retained without blocking compatible values',()=>{
  const journal=createActionHistory();let value={limit:10,a:1,b:1,obsolete:1};const read=()=>value,write=v=>{value=v;};
  journal.register('sample',{read,write,validate:v=>{if(v.a>v.limit)throw Error('Out of range');}});
- const branches=journal.branches,b=branches.create();value={limit:10,a:8,b:2,obsolete:2};branches.switchTo(null);value={limit:5,a:1,b:1};
+ const branches=journal.branches,b=branches.create();value={limit:10,a:8,b:2,obsolete:2};journal.branches.changed('sample');branches.switchTo(null);value={limit:5,a:1,b:1};journal.branches.changed('sample');
  branches.switchTo(b);assert.deepEqual(value,{limit:5,a:1,b:2});assert.equal(branches.inspect().filter(d=>d.status==='skipped').length,2);
  const result=branches.merge();assert.equal(result.skipped.length,2);assert.deepEqual(value,{limit:5,a:1,b:2});assert.equal(branches.list[0].count,3);
- value={limit:10,a:1,b:2,obsolete:1};branches.switchTo(b);assert.deepEqual(value,{limit:10,a:8,b:2,obsolete:2});branches.switchTo(null);
+ value={limit:10,a:1,b:2,obsolete:1};journal.branches.changed('sample');branches.switchTo(b);assert.deepEqual(value,{limit:10,a:8,b:2,obsolete:2});branches.switchTo(null);
 });
 test('disable, enable, extract and remove operate on saved deltas, not snapshots',()=>{
  const journal=createActionHistory();let value={a:1,b:1};const read=()=>value,write=v=>{value=v;};journal.register('sample',{read,write});
- const branches=journal.branches,b=branches.create();value={a:2,b:2};const rows=branches.inspect();const a=rows.find(d=>d.path[0]==='a').key,k=rows.find(d=>d.path[0]==='b').key;
+ const branches=journal.branches,b=branches.create();value={a:2,b:2};journal.branches.changed('sample');const rows=branches.inspect();const a=rows.find(d=>d.path[0]==='a').key,k=rows.find(d=>d.path[0]==='b').key;
  branches.editDeltas(b,[a],'disable');assert.deepEqual(value,{a:1,b:2});branches.switchTo(null);branches.switchTo(b);assert.equal(branches.inspect().find(d=>d.key===a).disabled,true);
  branches.editDeltas(b,[a],'enable');assert.deepEqual(value,{a:2,b:2});
  const extracted=branches.editDeltas(b,[k],'extract','B only');assert.deepEqual(value,{a:2,b:1});branches.switchTo(extracted);assert.deepEqual(value,{a:1,b:2});
@@ -83,14 +83,14 @@ test('disable, enable, extract and remove operate on saved deltas, not snapshots
 });
 test('dependent valid changes are validated together',()=>{
  const journal=createActionHistory();let value={low:1,high:2};const read=()=>value,write=v=>{value=v;};journal.register('sample',{read,write,validate:v=>{if(v.low>=v.high)throw Error('Invalid range');}});
- const branches=journal.branches,b=branches.create();value={low:3,high:4};branches.switchTo(null);branches.switchTo(b);assert.deepEqual(value,{low:3,high:4});branches.merge();assert.deepEqual(value,{low:3,high:4});
+ const branches=journal.branches,b=branches.create();value={low:3,high:4};journal.branches.changed('sample');branches.switchTo(null);branches.switchTo(b);assert.deepEqual(value,{low:3,high:4});branches.merge();assert.deepEqual(value,{low:3,high:4});
 });
 
 test('saved disabled and skipped deltas survive reload',()=>{
  const storage=memory(),journal=createActionHistory();let value={a:1,b:1};const read=()=>value,write=v=>{value=v;};
  journal.register('sample',{read,write});const branches=journal.branches;branches.attachStorage(storage);
- const id=branches.create();value={a:2,b:2};const a=branches.inspect().find(d=>d.path[0]==='a').key;
- branches.editDeltas(id,[a],'disable');branches.switchTo(null);value={a:1};branches.switchTo(id);branches.switchTo(null);
+ const id=branches.create();value={a:2,b:2};journal.branches.changed('sample');const a=branches.inspect().find(d=>d.path[0]==='a').key;
+ branches.editDeltas(id,[a],'disable');branches.switchTo(null);value={a:1};journal.branches.changed('sample');branches.switchTo(id);branches.switchTo(null);
  const next=createActionHistory();next.register('sample',{read,write});next.branches.attachStorage(storage);next.branches.switchTo(id);
  const rows=next.branches.inspect();assert.equal(rows.find(d=>d.path[0]==='a').status,'disabled');assert.equal(rows.find(d=>d.path[0]==='b').status,'skipped');next.branches.switchTo(null);
 });
@@ -138,4 +138,35 @@ test('bounded changes reuse journal patches without scanning unrelated owners on
  const branches=journal.branches;branches.create('A',[{owner:'a',path:[]}]);const initial=reads;
  const before=a;a={v:2};journal.record('a',before,a,['settings'],['omnium']);
  assert.equal(reads,initial);branches.switchTo(null);
+});
+
+test('switches and inspection do not read unrelated owners',()=>{
+ const journal=createActionHistory();let a={v:1},b={v:1},reads=0,writes=0;
+ journal.register('a',{read:()=>a,write:v=>{a=v;}});
+ journal.register('b',{read:()=>{reads++;return b;},write:v=>{writes++;b=v;}});
+ const branches=journal.branches,initial=reads,id=branches.create('A',[{owner:'a',path:[]}]);
+ const before=a;a={v:2};journal.record('a',before,a,['settings'],['omnium']);
+ branches.inspect();branches.flush();branches.switchTo(null);branches.switchTo(id);branches.switchTo(null);
+ assert.equal(reads,initial);assert.equal(writes,0);
+});
+test('forks inherit immutable deltas; only changed branch storage is rewritten',()=>{
+ const journal=createActionHistory(),storage=memory();let value={a:1,b:1};
+ journal.register('sample',{read:()=>value,write:v=>{value=v;}});
+ const branches=journal.branches;branches.attachStorage(storage);
+ const edit=next=>{const before=value;value=next;journal.record('sample',before,value,['settings'],['omnium']);};
+ const first=branches.create('First');edit({a:2,b:1});branches.flush();
+ const firstKey='omnium.state-branches.1.'+first,bytes=storage.getItem(firstKey);
+ const child=branches.create('Child');edit({a:3,b:1});branches.flush();
+ assert.equal(storage.getItem(firstKey),bytes);
+ branches.switchTo(first);assert.deepEqual(value,{a:2,b:1});
+ branches.switchTo(child);assert.deepEqual(value,{a:3,b:1});branches.switchTo(null);
+});
+test('legacy branch library migrates without losing values',()=>{
+ const journal=createActionHistory(),storage=memory();let value={a:1};
+ storage.setItem('omnium.state-branches.1',JSON.stringify({version:1,nextId:2,branches:[{id:'b1',name:'Legacy',changes:[{owner:'sample',patches:[{path:['a'],before:1,after:2}]}]}]}));
+ journal.register('sample',{read:()=>value,write:v=>{value=v;}});const branches=journal.branches;branches.attachStorage(storage);
+ branches.switchTo('b1');assert.equal(value.a,2);branches.switchTo(null);
+ assert.equal(JSON.parse(storage.getItem('omnium.state-branches.1')).version,2);
+ const next=createActionHistory();next.register('sample',{read:()=>value,write:v=>{value=v;}});next.branches.attachStorage(storage);
+ next.branches.switchTo('b1');assert.equal(value.a,2);next.branches.switchTo(null);
 });

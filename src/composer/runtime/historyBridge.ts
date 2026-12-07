@@ -32,7 +32,8 @@ function commit(change:(before:Interface)=>Interface){
  if(before.controller!==after.controller)categories.push('appearance');
  const event=typeof window==='undefined'?undefined:window.event,active=typeof document==='undefined'?undefined:document.activeElement;
  const group=event?.type==='input'?`field:${active?.getAttribute('aria-label')??''}`:event?`event:${event.type}:${event.timeStamp}`:undefined;
- if(!viewHistory.restoring||event)universalHistory.record('interface',before,after,categories,[...contexts],group);
+ if(!viewHistory.restoring||event)universalHistory.record('interface',before,after,categories,[...contexts],group,after);
+ else universalHistory.branches.changed('interface');
 }
 export function updateNativeLayout(change:(layout:UILayout)=>UILayout){commit(before=>({...before,layout:change(before.layout)}));}
 const appearanceEdits=new Set<(before:Controller|undefined,after:Controller)=>void>();

@@ -10,7 +10,7 @@ const slot2 = 'omnium.v2.world.2',slot3='omnium.v2.world.3';
 
 function withCamera(world:World,camera:CameraState|undefined):World{const {camera:_,...data}=world;return camera===undefined?data:{...data,camera};}
 function snapshot(world:World){const {version:_,camera:_camera,...value}=world;return {...value,nodes:Object.fromEntries(world.nodes.map(node=>[JSON.stringify(node.origin),node]))};}
-function branchSnapshot(world:World){const {session:_,...value}=snapshot(world);return {...value,version:world.version};}
+function branchSnapshot(world:World,value=snapshot(world)){const {session:_,...rest}=value;return {...rest,version:world.version};}
 export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journal?:ActionHistory) {
   let recovery = false, message = '';
   let world = emptyWorld();
@@ -34,7 +34,8 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
   const record=(before:World,after:World,group?:string)=>{
     if(!journal)return;
     if(group?.startsWith('composer:')){journal.branches.changed('workspace');return;}
-    journal.record('workspace',snapshot(before),snapshot(after),['omnium',...(!sameValue(before.appearance,after.appearance)?['appearance' as const]:[]),...(!sameValue(before.settings,after.settings)||!sameValue(before.scene,after.scene)?['settings' as const]:[])],journal.contextPath,group);
+    const next=snapshot(after);
+    journal.record('workspace',snapshot(before),next,['omnium',...(!sameValue(before.appearance,after.appearance)?['appearance' as const]:[]),...(!sameValue(before.settings,after.settings)||!sameValue(before.scene,after.scene)?['settings' as const]:[])],journal.contextPath,group,branchSnapshot(after,next));
   };
   function publish(cameraOnly=false,reason?:'document') {
     if (!branching()&&!recovery) {
@@ -78,7 +79,7 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
   }});
   function commitCandidate(candidate:World,group?:string,reason?:'document'){
     const next=journal?sameValue(history.present,candidate)?history:startHistory(candidate):recordHistory(history,candidate,group);
-    if(next!==history){const previous=history.present;history=retainVersion(next);if(previous.version!==history.present.version)journal?.branches.changed('workspace');record(previous,history.present,group);publish(false,reason);}
+    if(next!==history){const previous=history.present;history=retainVersion(next);record(previous,history.present,group);publish(false,reason);}
   }
   return {
     replace,
