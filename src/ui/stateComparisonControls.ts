@@ -56,7 +56,8 @@ export function installComparisonControls(comparison:StateComparison,branches:St
  renameBranch.onclick=()=>branchAction(()=>{const id=branches.active;if(!id)return;const name=window.prompt('Rename branch',branches.list.find(b=>b.id===id)?.name??'');if(name!==null)branches.rename(id,name);});
  deleteBranch.onclick=()=>branchAction(()=>{const id=branches.active;if(id&&window.confirm('Delete this saved branch without merging?'))branches.remove(id);});
  function openDeltas(merging:boolean){
-  const id=branches.active;if(!id)return;
+  const active=branches.active;if(!active)return;
+  const id:string=active;
   const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');dialog.setAttribute('data-ui-paint-owner','');
   dialog.style.cssText='max-width:min(1000px,94vw);width:850px;max-height:85vh;overflow:auto;background:#202025;color:#fff;border:1px solid #666;border-radius:8px;padding:12px;font:13px system-ui;';
   const heading=document.createElement('h3');heading.textContent=(merging?'Merge into Main · ':'Deltas · ')+(branches.list.find(b=>b.id===id)?.name??id);dialog.append(heading);
