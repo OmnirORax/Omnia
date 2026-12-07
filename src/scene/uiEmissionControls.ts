@@ -3,6 +3,7 @@ import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_TEXT_EFFECTS,V
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
+import {v3CoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
 import type {World} from '../core/model.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
@@ -174,9 +175,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
  const auraRow=document.createElement('label'),auraMode=document.createElement('select');
- for(const [id,label] of [['emission','Text emission'],['pattern','Anchored field'],['mixed','Mixed']] as const)auraMode.add(new Option(label,id));
+ for(const [id,label] of [['emission','Text emission'],['pattern','Texture glow'],['mixed','Mixed']] as const)auraMode.add(new Option(label,id));
  auraRow.append('Aura source',auraMode);body.append(auraRow);
- auraMode.title='Text emission spreads source colors; Anchored field spreads only influence and samples the original color field at each destination. Mixed blends their visible contributions.';
+ auraMode.title='Text emission spreads source colors; Texture glow spreads only influence and samples the original color field at each destination. Mixed blends their visible contributions.';
  auraMode.onchange=()=>attempt(()=>{
   const mode=auraMode.value;
   if(mode==='emission'||mode==='pattern'||mode==='mixed')updateGlow({auraMode:mode});
@@ -189,6 +190,27 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   auraMode.value=g.auraMode??'emission';auraMode.disabled=!!draft||!active();
   mixRow.style.display=mixed?'':'none';
   mixRow.querySelector('input')!.disabled=!!draft||!active()||!mixed;
+ });
+ // Capture a geometry-independent bound at the current spread. This does
+ // not read back a GPU field or invalidate its cached convolution.
+ const textureLimitRow=document.createElement('label'),textureLimitToggle=document.createElement('input');
+ textureLimitToggle.type='checkbox';textureLimitRow.append('Limit texture accumulation',textureLimitToggle);body.append(textureLimitRow);
+ textureLimitRow.title='Cap summed glyph influence before color amplification. Enabling starts at the current kernel mass (full-coverage upper bound).';
+ textureLimitToggle.onchange=()=>attempt(()=>{
+  const g=glow();
+  updateGlow({patternAccumulationLimit:textureLimitToggle.checked?v3CoverageMass(g.spread,g.distribution):null});
+ });
+ // Logarithmic display positions give fine access to low accumulation while
+ // still spanning the area of the largest supported propagation kernel.
+ const limitMax=()=>Math.log2(1+Math.max(Math.PI*(V3_GLOW_MAX_SPREAD+Math.SQRT1_2)**2,glow().patternAccumulationLimit??0));
+ const limitFromSlider=(n:number)=>2**n-1;
+ const limitRow=slider('Accumulation ceiling',0,limitMax,()=>Math.log2(1+(glow().patternAccumulationLimit??0)),n=>updateGlow({patternAccumulationLimit:limitFromSlider(n)}),{
+  step:.01,previewInterval:16,format:n=>Number(limitFromSlider(n).toPrecision(4)).toString(),preview:n=>previewGlow(n===undefined?undefined:{patternAccumulationLimit:limitFromSlider(n)}),
+ });
+ syncs.push(()=>{
+  const g=glow(),visible=g.auraMode==='pattern'||g.auraMode==='mixed',enabled=g.patternAccumulationLimit!=null;
+  textureLimitRow.style.display=visible?'':'none';textureLimitToggle.checked=enabled;textureLimitToggle.disabled=!editable();
+  limitRow.style.display=visible&&enabled?'':'none';limitRow.querySelector('input')!.disabled=!editable()||!enabled;
  });
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));

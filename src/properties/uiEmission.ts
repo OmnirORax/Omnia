@@ -2,7 +2,7 @@ import {V3_EDGE_CONTRAST_MODES,type V3EdgeContrast} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type V3Propagation='separate'|'joint';
-export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue';auraMode?:V3AuraMode;patternMix?:number};
+export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue';auraMode?:V3AuraMode;patternMix?:number;patternAccumulationLimit?:number|null};
 export type V3AuraMode='emission'|'pattern'|'mixed';
 export function v3PatternMix(glow:V3GlowSettings){return glow.auraMode==='pattern'?1:glow.auraMode==='mixed'?glow.patternMix??.5:0;}
 export const V3_GLOW_MAX_SPREAD=180;
@@ -11,9 +11,10 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as V3GlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix')&&
+ return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit')&&
   (p.auraMode===undefined||p.auraMode==='emission'||p.auraMode==='pattern'||p.auraMode==='mixed')&&
   (p.patternMix===undefined||range(p.patternMix,0,1))&&
+  (p.patternAccumulationLimit==null||(Number.isFinite(p.patternAccumulationLimit)&&p.patternAccumulationLimit>=0))&&
   (p.sourceMode===undefined||p.sourceMode==='rgb'||p.sourceMode==='hue')&&
   (p.coreLockShape===undefined||p.coreLockShape==='contour')&&
   (p.coreIndependent===undefined||typeof p.coreIndependent==='boolean')&&

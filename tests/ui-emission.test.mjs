@@ -215,3 +215,25 @@ test('pattern uses original wallpaper and is excluded before contour and edge co
  assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('lit+=auraDelta;'));
  assert.ok(!shader.includes('light=mix(light,anchored'));
 });
+
+test('texture accumulation ceiling is optional, persisted and applied only to the scalar texture field',async()=>{
+ const {v3CoverageMass}=await import('../src/scene/uiEmissionPropagationMath.mjs');
+ const {readFileSync}=await import('node:fs');
+ assert.equal(v3CoverageMass(0,-1),1);
+ assert.ok(v3CoverageMass(20,-1)>v3CoverageMass(10,-1));
+ for(const patternAccumulationLimit of [null,0,.25,5,1000]){
+  const glow={...DEFAULT_V3_GLOW,auraMode:'pattern',patternAccumulationLimit};
+  const settings={...DEFAULT_UI_EMISSION,enabled:true,glow};
+  assert.ok(validV3Glow(glow));
+  assert.ok(validImageV2Settings({uiEmission:settings}));
+  assert.equal(activeV3Glow(imageV2Palette({uiEmission:settings}).uiEmission).patternAccumulationLimit,patternAccumulationLimit);
+ }
+ for(const patternAccumulationLimit of [-1,NaN,Infinity,'5'])assert.equal(validV3Glow({...DEFAULT_V3_GLOW,patternAccumulationLimit}),false);
+ const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const cap='if(v3PatternAccumulationLimit>=0.0)weight=min(weight,v3PatternAccumulationLimit);';
+ assert.equal(shader.split(cap).length,2);
+ assert.ok(shader.indexOf(cap)>shader.indexOf('if(v3Ready&&hasGlow&&v3PatternMix>0.0&&patternExterior>0.0)'));
+ assert.ok(shader.indexOf(cap)<shader.indexOf('vec3 pattern=v3PatternTarget(original,base,max(weight,0.0),v3Gain,v3UniformIntensity);'));
+ const renderer=readFileSync(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ assert.ok(renderer.includes('u.v3PatternAccumulationLimit.value=v3?.patternAccumulationLimit??-1;'));
+});

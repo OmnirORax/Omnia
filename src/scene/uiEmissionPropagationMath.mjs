@@ -11,6 +11,10 @@ export function v3Kernel(spread,distribution,ratio,kind){
  if(divisor!==1&&divisor>0)for(let i=0;i<values.length;i++)values[i]/=divisor;
  return {radius:r,values};
 }
+// Full glyph coverage is the upper bound on the convolution at a point.
+export function v3CoverageMass(spread,distribution){
+ return v3Kernel(spread,distribution,1,'coverage').values.reduce((sum,v)=>sum+v,0);
+}
 export function v3Bake(raw,w,h,kind,ratio,settings){
  const kernel=v3Kernel(settings.spread,settings.distribution,ratio,kind),r=kernel.radius;
  const field=new Float32Array(w*h*3),uniformField=kind!=='coverage'&&!settings.cap?new Float32Array(field.length):null;
