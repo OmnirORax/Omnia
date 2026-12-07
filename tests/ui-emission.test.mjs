@@ -2,7 +2,7 @@ import {v3PatternTarget,v3TextureInHeadroom} from '../src/text/uiEmissionV3Compo
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiVisibleColorSource,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -216,7 +216,7 @@ test('pattern uses original wallpaper and is excluded before contour and edge co
  const {readFileSync}=await import('node:fs');
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  assert.ok(shader.includes('float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);'));
- assert.ok(shader.includes('v3PatternTarget(original,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0)'));
+ assert.ok(shader.includes('v3PatternTarget(textureSource,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0)'));
  assert.ok(shader.includes('auraDelta=(pattern-base)*patternExterior;'));
  assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('lit+=uiPeak(light)>0.0?v3TextureInHeadroom(lit,auraDelta):auraDelta;'));
  assert.ok(!shader.includes('light=mix(light,anchored'));
@@ -239,7 +239,7 @@ test('texture accumulation ceiling is optional, persisted and applied only to th
  const cap='if(v3PatternAccumulationLimit>=0.0)weight=min(weight,v3PatternAccumulationLimit);';
  assert.equal(shader.split(cap).length,2);
  assert.ok(shader.indexOf(cap)>shader.indexOf('if(v3Ready&&hasGlow&&v3TextureGlowEnabled&&patternExterior>0.0)'));
- assert.ok(shader.indexOf(cap)<shader.indexOf('vec3 pattern=v3PatternTarget(original,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0);'));
+ assert.ok(shader.indexOf(cap)<shader.indexOf('vec3 pattern=v3PatternTarget(textureSource,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0);'));
  const renderer=readFileSync(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  assert.ok(renderer.includes('u.v3PatternAccumulationLimit.value=v3?.patternAccumulationLimit??-1;'));
 });
@@ -251,7 +251,7 @@ test('texture glow defaults to neutral gain and can explicitly couple both inten
  const {readFileSync}=await import('node:fs');
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  const block=shader.slice(shader.indexOf('if(v3Ready&&hasGlow&&v3TextureGlowEnabled&&patternExterior>0.0)'),shader.indexOf('// Texture never changes'));
- assert.ok(block.includes('v3PatternTarget(original,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0)'));
+ assert.ok(block.includes('v3PatternTarget(textureSource,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0)'));
  assert.ok(block.includes('v3PatternIntensityCoupled?v3Gain:1.0'));
  assert.ok(block.includes('v3PatternIntensityCoupled?v3UniformIntensity:0.0'));
  assert.ok(v3PatternTarget(original,base,.5,2,0)[2]>target[2]);
@@ -324,4 +324,17 @@ test('expanded glow ranges preserve earlier settings and feed actual uncapped co
  assert.ok(validV3Glow({...next,...v3CoreModeDelta(next,'independent')}));
  assert.equal(validV3Glow({...next,stops:V3_GLOW_STOPS.max+1}),false);
  assert.equal(validV3Glow({...next,uniform:V3_GLOW_UNIFORM.max+1}),false);
+});
+
+test('optional visible-color inheritance uses V2 eligibility without palette quantization',()=>{
+ const rgb=(...channels)=>channels.map(v=>v/255);
+ for(const source of [rgb(0,0,0),rgb(10,0,0),rgb(5,10,15),rgb(100,91,90)]){
+  const peak=Math.max(...source);
+  assert.deepEqual(uiVisibleColorSource(source,true),[peak,peak,peak]);
+  assert.deepEqual(uiVisibleColorSource(source,false),source);
+ }
+ for(const source of [rgb(32,0,0),rgb(150,0,0),rgb(80,40,20)])assert.deepEqual(uiVisibleColorSource(source,true),source);
+ assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,visibleColorOnly:true}));
+ assert.ok(validUiEmission(DEFAULT_UI_EMISSION));
+ assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,visibleColorOnly:'true'}),false);
 });
