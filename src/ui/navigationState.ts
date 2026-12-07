@@ -7,7 +7,7 @@ export function createNavigationState(history:ActionHistory,activeScopes:()=>str
  let values:Record<string,unknown>={},pruneQueued=false;
  const listeners=new Map<string,Set<()=>void>>();
  const notify=(key:string)=>{for(const listener of listeners.get(key)??[])listener();};
- history.register('ui.details',{read:()=>values,write:(next:Record<string,unknown>)=>{const before=values;values=next;for(const key of listeners.keys())if(!sameValue(before[key],next[key]))notify(key);}});
+ history.register('ui.details',{read:()=>values,validate:next=>{if(!next||typeof next!=='object'||Array.isArray(next))throw Error('Invalid navigation state.');},write:(next:Record<string,unknown>)=>{const before=values;values=next;for(const key of listeners.keys())if(!sameValue(before[key],next[key]))notify(key);}});
  const prune=()=>{pruneQueued=false;const keys=new Set<string>(),scopes=new Set<string>(activeScopes());
   const inspectValue=(value:unknown)=>{if(!value||typeof value!=='object')return;if('instance'in value&&typeof value.instance==='number'){scopes.add(`menu:${value.instance}`);scopes.add(`window:${value.instance}`);}for(const child of Object.values(value))if(child&&typeof child==='object')inspectValue(child);};
   type Entry=ReturnType<ActionHistory['candidates']>[number];

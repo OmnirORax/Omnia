@@ -7,7 +7,7 @@ import {createStateBranches,type BranchAdapter,type StateBranches} from "./state
 export type HistoryMode = "recent" | "context" | "selective";
 export type HistoryCategory = "omnium" | "ui" | "appearance" | "settings" | "camera";
 export type HistoryOptions = { mode: HistoryMode; categories: HistoryCategory[]; steps: number; limit: number; minimum: number };
-type Adapter = { read: () => unknown; write: (value: any) => void; comparison?:ComparisonAdapter; branch?:BranchAdapter; matches?:(path:readonly string[],actual:unknown,expected:unknown)=>boolean };
+type Adapter = { read: () => unknown; write: (value: any) => void; comparison?:ComparisonAdapter; branch?:BranchAdapter|false; validate?:(value:any)=>void; matches?:(path:readonly string[],actual:unknown,expected:unknown)=>boolean };
 type Entry = { id: number; owner: string; categories: HistoryCategory[]; contexts: string[]; patches: Patch[]; undone: boolean; group?: string; at: number; changes?:Entry[]; actionId?:string };
 const equal = (a: unknown, b: unknown) => sameValue(a, b);
 export type ActionHistory = {
@@ -42,7 +42,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
       const prepared=writes.map(w=>({...w,historyAdapter:adapters.get(w.owner)!,historyBefore:adapters.get(w.owner)!.read()}));
       const applied:typeof prepared=[];
       api.transaction(()=>{
-        try{for(const w of prepared){w.adapter.write(structuredClone(w.after));applied.push(w);}}
+        try{for(const w of prepared){applied.push(w);w.adapter.write(structuredClone(w.after));}}
         catch(error){for(const w of applied.reverse())try{w.adapter.write(structuredClone(w.before));}catch{/* Preserve original failure. */}throw error;}
         for(const w of prepared)api.record(w.owner,w.historyBefore,w.historyAdapter.read(),['omnium','appearance','settings'],api.contextPath);
       });
@@ -55,7 +55,7 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     activeContext: "omnium", contextPath: ["omnium"],
     options: { mode: "recent", categories: ["ui"], steps: 1, limit: 10, minimum: 1 } as HistoryOptions,
     message: "",
-    register(owner: string, adapter: Adapter) { const stop=comparison.register(owner,adapter.comparison),stopBranch=adapter.branch?branches.register(owner,adapter.branch):()=>{};adapters.set(owner, adapter); return () => { if (adapters.get(owner) === adapter){adapters.delete(owner);stop();stopBranch();} }; },
+    register(owner: string, adapter: Adapter) { const stop=comparison.register(owner,adapter.comparison),stopBranch=adapter.branch===false?()=>{}:branches.register(owner,adapter.branch??{read:adapter.read,write:adapter.write,validate:adapter.validate??(()=>{})});adapters.set(owner, adapter); return () => { if (adapters.get(owner) === adapter){adapters.delete(owner);stop();stopBranch();} }; },
     configure(patch: Partial<HistoryOptions>) {
       const next = { ...api.options, ...patch };
       next.limit = Math.max(1, Math.min(10, Math.floor(Number(next.limit) || 1)));

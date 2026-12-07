@@ -26,15 +26,15 @@ export function createViewHistory(history:ActionHistory,schedule:(fn:()=>void)=>
   }catch(error){history.message=String(error);}finally{writing=false;applying=false;}
  }
  const requestApply=()=>{if(!queued){queued=true;queueMicrotask(apply);}};
- history.register('ui.views',{read:()=>state,write:(next:ViewState)=>{
-  const before=state;state=next;writing=true;
+ history.register('ui.views',{read:()=>state,validate:(next:ViewState)=>{if(!next||typeof next!=='object'||!next.windows||typeof next.windows!=='object'||Array.isArray(next.windows))throw Error('Invalid view state.');for(const spec of [...Object.values(next.windows),...(next.menu?[next.menu]:[])])if(!spec||typeof spec.kind!=='string'||!Number.isSafeInteger(spec.instance)||spec.instance!<1)throw Error('Invalid view identity.');},write:(next:ViewState)=>{
+  const before=state;state=next;sequence=Math.max(sequence,...Object.values(next.windows).map(spec=>spec.instance??0),next.menu?.instance??0);writing=true;
   try{for(const [key,slot]of [...live])if(!sameValue(state.windows[key],slot.spec))closeSlot(key);}
   catch(error){state=before;requestApply();throw error;}
   finally{writing=false;}
   for(const key of pending.keys())if(!sameValue(pending.get(key),state.windows[key]))pending.delete(key);
   requestApply();
  }});
- history.register('ui.geometry',{read:()=>poses,write:(next:Record<string,string>)=>{poses=next;for(const slot of live.values()){const css=poses[slot.spec.instance!];if(css!==undefined)slot.handle.root.style.cssText=css;}}});
+ history.register('ui.geometry',{read:()=>poses,validate:(next:Record<string,string>)=>{if(!next||typeof next!=='object'||Array.isArray(next)||Object.values(next).some(v=>typeof v!=='string'))throw Error('Invalid window geometry.');},write:(next:Record<string,string>)=>{poses=next;for(const slot of live.values()){const css=poses[slot.spec.instance!];if(css!==undefined)slot.handle.root.style.cssText=css;}}});
  const api={
   snapshot(){for(const slot of live.values())pose(slot);return structuredClone({state,poses});},
   restore(snapshot:{state:ViewState;poses:Record<string,string>}){

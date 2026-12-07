@@ -28,7 +28,7 @@ test('overlapping deltas require explicit overwrite and saved choices remain reu
  store.change(w=>{w.settings.latticeScale=3;});
  branches.switchTo(a);assert.equal(store.world.settings.latticeScale,2);assert.equal(branches.conflicts().length,1);
  assert.throws(()=>branches.merge(),/overlapping/);assert.equal(store.mainWorld.settings.latticeScale,3);
- branches.merge(a,true);assert.equal(store.mainWorld.settings.latticeScale,2);
+ branches.merge(a,Object.fromEntries(branches.conflicts(a).map(c=>[c.key,'branch'])));assert.equal(store.mainWorld.settings.latticeScale,2);
  store.change(w=>{w.settings.latticeScale=4;});branches.switchTo(a);assert.equal(store.world.settings.latticeScale,2);
  branches.switchTo(null);assert.equal(store.world.settings.latticeScale,4);
 });
@@ -45,7 +45,7 @@ test('missing targets cannot be recreated by replaying a leaf delta',()=>{
  const read=()=>value,write=v=>{value=v;};
  journal.register('sample',{read,write,branch:{read,write,validate:()=>{}}});
  const b=journal.branches.create();value={nodes:{a:{color:'blue'}}};journal.branches.switchTo(null);
- value={nodes:{}};assert.throws(()=>journal.branches.switchTo(b),/target is no longer available/);assert.deepEqual(value,{nodes:{}});
+ value={nodes:{}};journal.branches.switchTo(b);assert.deepEqual(value,{nodes:{}});assert.equal(journal.branches.inspect(b)[0].status,'skipped');journal.branches.switchTo(null);assert.equal(journal.branches.list[0].count,1);
 });
 test('Main storage and Main subscribers are not changed by checkout, branch editing or comparison',()=>{
  const {store,branches,journal,storage}=setup();let saves=0;store.subscribeMain(()=>saves++);
@@ -53,4 +53,35 @@ test('Main storage and Main subscribers are not changed by checkout, branch edit
  const a=branches.create();store.change(w=>{w.settings.latticeScale=3;});journal.comparison.capture();journal.comparison.toggle();journal.comparison.clear();
  branches.switchTo(null);assert.equal(saves,1);assert.equal(storage.getItem('omnium.v2.world.2'),bytes);
  branches.switchTo(a);branches.merge();assert.equal(saves,2);assert.equal(store.mainWorld.settings.latticeScale,3);
+});
+
+test('conflicts resolve individually and original values survive repeated checkout',()=>{
+ const journal=createActionHistory();let value={a:1,b:1,c:1};const read=()=>value,write=v=>{value=v;};
+ journal.register('sample',{read,write});const branches=journal.branches,b=branches.create();
+ value={a:2,b:2,c:2};branches.switchTo(null);value={a:3,b:3,c:1};
+ branches.switchTo(b);assert.deepEqual(value,{a:2,b:2,c:2});branches.switchTo(null);branches.switchTo(b);
+ const conflicts=branches.conflicts();assert.deepEqual(conflicts.map(c=>c.before),[1,1]);
+ assert.throws(()=>branches.merge(b,{[conflicts[0].key]:'main'}),/overlapping/);
+ branches.merge(b,{[conflicts[0].key]:'main',[conflicts[1].key]:'branch'});
+ assert.deepEqual(value,{a:3,b:2,c:2});assert.equal(journal.travel('undo'),1);assert.deepEqual(value,{a:3,b:3,c:1});
+});
+test('invalid and removed deltas are retained without blocking compatible values',()=>{
+ const journal=createActionHistory();let value={limit:10,a:1,b:1,obsolete:1};const read=()=>value,write=v=>{value=v;};
+ journal.register('sample',{read,write,validate:v=>{if(v.a>v.limit)throw Error('Out of range');}});
+ const branches=journal.branches,b=branches.create();value={limit:10,a:8,b:2,obsolete:2};branches.switchTo(null);value={limit:5,a:1,b:1};
+ branches.switchTo(b);assert.deepEqual(value,{limit:5,a:1,b:2});assert.equal(branches.inspect().filter(d=>d.status==='skipped').length,2);
+ const result=branches.merge();assert.equal(result.skipped.length,2);assert.deepEqual(value,{limit:5,a:1,b:2});assert.equal(branches.list[0].count,3);
+ value={limit:10,a:1,b:2,obsolete:1};branches.switchTo(b);assert.deepEqual(value,{limit:10,a:8,b:2,obsolete:2});branches.switchTo(null);
+});
+test('disable, enable, extract and remove operate on saved deltas, not snapshots',()=>{
+ const journal=createActionHistory();let value={a:1,b:1};const read=()=>value,write=v=>{value=v;};journal.register('sample',{read,write});
+ const branches=journal.branches,b=branches.create();value={a:2,b:2};const rows=branches.inspect();const a=rows.find(d=>d.path[0]==='a').key,k=rows.find(d=>d.path[0]==='b').key;
+ branches.editDeltas(b,[a],'disable');assert.deepEqual(value,{a:1,b:2});branches.switchTo(null);branches.switchTo(b);assert.equal(branches.inspect().find(d=>d.key===a).disabled,true);
+ branches.editDeltas(b,[a],'enable');assert.deepEqual(value,{a:2,b:2});
+ const extracted=branches.editDeltas(b,[k],'extract','B only');assert.deepEqual(value,{a:2,b:1});branches.switchTo(extracted);assert.deepEqual(value,{a:1,b:2});
+ branches.editDeltas(extracted,[k],'remove');assert.deepEqual(value,{a:1,b:1});branches.switchTo(null);
+});
+test('dependent valid changes are validated together',()=>{
+ const journal=createActionHistory();let value={low:1,high:2};const read=()=>value,write=v=>{value=v;};journal.register('sample',{read,write,validate:v=>{if(v.low>=v.high)throw Error('Invalid range');}});
+ const branches=journal.branches,b=branches.create();value={low:3,high:4};branches.switchTo(null);branches.switchTo(b);assert.deepEqual(value,{low:3,high:4});branches.merge();assert.deepEqual(value,{low:3,high:4});
 });

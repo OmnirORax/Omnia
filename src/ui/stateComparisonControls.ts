@@ -1,4 +1,4 @@
-import type {StateBranches} from '../composer/runtime/ui/stateBranches.ts';
+import type {BranchChoice,BranchDelta,StateBranches} from '../composer/runtime/ui/stateBranches.ts';
 import type {StateComparison} from '../composer/runtime/ui/stateComparison.ts';
 import {assignAvailableDefault,capturingShortcut,matchesShortcut,shortcuts,type ShortcutDefinition} from './shortcuts.ts';
 
@@ -20,7 +20,7 @@ export function installComparisonControls(comparison:StateComparison,branches:St
  const make=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;button.style.cssText='font:inherit;min-width:0;padding:4px 7px;cursor:pointer;';root.append(button);return button;};
  const captureButton=make('Capture A'),toggleButton=make('A/B'),clearButton=make('×');
  const branchSelect=document.createElement('select');branchSelect.setAttribute('aria-label','Active state branch');branchSelect.style.cssText='font:inherit;max-width:12em';root.append(branchSelect);
- const newBranch=make('+ Branch'),renameBranch=make('Rename'),mergeBranch=make('Merge'),deleteBranch=make('Delete');
+ const newBranch=make('+ Branch'),renameBranch=make('Rename'),deltaButton=make('Deltas'),mergeBranch=make('Merge'),deleteBranch=make('Delete');
  newBranch.title='Create an editable state branch from the current state';
  mergeBranch.title='Apply this branch’s deltas to Main and retain the saved branch';
  deleteBranch.title='Delete this saved branch without merging its changes';
@@ -46,8 +46,8 @@ export function installComparisonControls(comparison:StateComparison,branches:St
   if(branchSelect.value!==(active??''))branchSelect.value=active??'';
   const unavailable=comparison.mode==='before';
   branchSelect.disabled=unavailable;newBranch.disabled=unavailable;
-  renameBranch.hidden=mergeBranch.hidden=deleteBranch.hidden=active===null;
-  renameBranch.disabled=mergeBranch.disabled=deleteBranch.disabled=unavailable;
+  renameBranch.hidden=deltaButton.hidden=mergeBranch.hidden=deleteBranch.hidden=active===null;
+  renameBranch.disabled=deltaButton.disabled=mergeBranch.disabled=deleteBranch.disabled=unavailable;
   root.dataset.branch=active??'main';
   branchSelect.title=branches.message||'Switch between Main and named editable branches';
  }
@@ -55,13 +55,71 @@ export function installComparisonControls(comparison:StateComparison,branches:St
  newBranch.onclick=()=>branchAction(()=>{const name=window.prompt('Name this state branch','');if(name!==null)branches.create(name);});
  renameBranch.onclick=()=>branchAction(()=>{const id=branches.active;if(!id)return;const name=window.prompt('Rename branch',branches.list.find(b=>b.id===id)?.name??'');if(name!==null)branches.rename(id,name);});
  deleteBranch.onclick=()=>branchAction(()=>{const id=branches.active;if(id&&window.confirm('Delete this saved branch without merging?'))branches.remove(id);});
- mergeBranch.onclick=()=>branchAction(()=>{
+ function openDeltas(merging:boolean){
   const id=branches.active;if(!id)return;
-  const conflicts=branches.conflicts(id);
-  const describe=(v:unknown)=>{const s=JSON.stringify(v)??'unset';return s.length>100?s.slice(0,100)+'…':s;};
-  if(conflicts.length&&!window.confirm('Main has overlapping changes. Use this branch’s values instead?\n\n'+conflicts.map(c=>[c.owner,...c.path].join(' / ')+': '+describe(c.current)+' → '+describe(c.after)).join('\n')))return;
-  branches.merge(id,conflicts.length>0);feedback('Branch merged into Main.');
- });
+  const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');dialog.setAttribute('data-ui-paint-owner','');
+  dialog.style.cssText='max-width:min(1000px,94vw);width:850px;max-height:85vh;overflow:auto;background:#202025;color:#fff;border:1px solid #666;border-radius:8px;padding:12px;font:13px system-ui;';
+  const heading=document.createElement('h3');heading.textContent=(merging?'Merge into Main · ':'Deltas · ')+(branches.list.find(b=>b.id===id)?.name??id);dialog.append(heading);
+  const note=document.createElement('p');note.textContent=merging?'Choose Main or Branch for each overlap. Applicable non-conflicting changes merge automatically. Skipped and disabled changes remain saved.':'Select individual deltas or entire groups. Disabling restores Main’s value in this branch without deleting the saved change.';dialog.append(note);
+  const body=document.createElement('div'),footer=document.createElement('div');footer.style.cssText='display:flex;flex-wrap:wrap;gap:6px;position:sticky;bottom:0;background:#202025;padding:8px 0;';dialog.append(body,footer);
+  const selected=new Set<string>(),choices:Record<string,BranchChoice>=Object.create(null);let deltas:BranchDelta[]=[];
+  const describe=(v:unknown)=>{const s=JSON.stringify(v)??'unset';return s.length>180?s.slice(0,180)+'…':s;};
+  const action=(label:string,fn:()=>void)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);footer.append(b);return b;};
+  const close=()=>dialog.close();
+  const checkbox=(keys:string[])=>{
+   const input=document.createElement('input');input.type='checkbox';input.checked=keys.every(k=>selected.has(k));input.indeterminate=!input.checked&&keys.some(k=>selected.has(k));
+   input.onchange=()=>{for(const key of keys)if(input.checked)selected.add(key);else selected.delete(key);render(false);};return input;
+  };
+  function render(refresh=true){
+   if(refresh)deltas=branches.inspect(id);
+   body.replaceChildren();footer.replaceChildren();
+   if(!deltas.length){body.textContent='No saved differences.';action('Close',close);return;}
+   if(!merging){const all=document.createElement('label');all.append(checkbox(deltas.map(d=>d.key)),' Select all');body.append(all);}
+   const table=document.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;table-layout:fixed;overflow-wrap:anywhere;';
+   const header=table.insertRow();for(const name of [merging?'Property':'Select / property','Original','Main','Branch','Status / choice']){const th=document.createElement('th');th.textContent=name;th.style.cssText='text-align:left;padding:5px;border-bottom:1px solid #555;';header.append(th);}
+   function appendGroup(group:BranchDelta[],depth:number){
+    const leaves=group.filter(d=>d.path.length===depth);
+    for(const d of leaves){
+     const row=table.insertRow(),cell=row.insertCell();cell.style.paddingLeft=(depth*9)+'px';
+     if(!merging)cell.append(checkbox([d.key]));cell.append(d.path.at(-1)??d.owner);
+     for(const v of [d.before,d.current,d.after]){const c=row.insertCell();c.textContent=describe(v);c.title=JSON.stringify(v)??'unset';}
+     const status=row.insertCell();status.style.padding='4px';
+     if(merging&&d.status==='conflict'){
+      const select=document.createElement('select');select.setAttribute('aria-label','Resolve '+[d.owner,...d.path].join(' / '));select.append(new Option('Choose…',''),new Option('Keep Main','main'),new Option('Use Branch','branch'));select.value=choices[d.key]??'';
+      select.onchange=()=>{if(select.value)choices[d.key]=select.value as BranchChoice;else delete choices[d.key];updateMerge();};status.append(select);
+     }else{status.textContent=d.status+(d.reason?' · '+d.reason:'');}
+    }
+    const children=new Map<string,BranchDelta[]>();
+    for(const d of group)if(d.path.length>depth){const key=d.path[depth],list=children.get(key)??[];list.push(d);children.set(key,list);}
+    for(const [key,list]of children){
+     if(list.length===1&&list[0].path.length===depth+1){appendGroup(list,depth+1);continue;}
+     const row=table.insertRow(),cell=row.insertCell();cell.colSpan=5;cell.style.cssText='padding:4px 0 4px '+(depth*9)+'px;background:#ffffff09;font-weight:600;';
+     if(!merging)cell.append(checkbox(list.map(d=>d.key)));cell.append(key);appendGroup(list,depth+1);
+    }
+   }
+   const owners=new Map<string,BranchDelta[]>();for(const d of deltas){const group=owners.get(d.owner)??[];group.push(d);owners.set(d.owner,group);}
+   for(const [owner,group]of owners){const row=table.insertRow(),cell=row.insertCell();cell.colSpan=5;cell.style.cssText='padding:6px 0;font-weight:700;background:#ffffff15;';if(!merging)cell.append(checkbox(group.map(d=>d.key)));cell.append(owner);appendGroup(group,0);}
+   body.append(table);
+   let apply:HTMLButtonElement|undefined;
+   function updateMerge(){if(apply)apply.disabled=deltas.some(d=>d.status==='conflict'&&!choices[d.key]);}
+   if(merging){
+    for(const [label,choice]of [['Keep all Main','main'],['Use all Branch','branch']] as const)action(label,()=>{for(const d of deltas)if(d.status==='conflict')choices[d.key]=choice;render(false);});
+    apply=action('Merge applicable deltas',()=>{const result=branches.merge(id,choices);close();feedback('Merged into Main'+(result.skipped.length?' · '+result.skipped.length+' inapplicable delta(s) retained':'')+(result.keptMain?' · '+result.keptMain+' Main value(s) retained':'')+'.');});updateMerge();
+   }else{
+    for(const [label,op]of [['Enable','enable'],['Disable','disable'],['Remove','remove'],['Extract to branch','extract']] as const){
+     const b=action(label,()=>{const keys=[...selected];if(op==='remove'&&!window.confirm('Permanently remove selected deltas?'))return;
+      const name=op==='extract'?window.prompt('Name extracted branch',''):undefined;if(name===null)return;
+      branches.editDeltas(id,keys,op,name);selected.clear();render();
+     });b.disabled=!selected.size;
+    }
+   }
+   action(merging?'Cancel':'Close',close);
+  }
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.addEventListener('keydown',event=>event.stopPropagation());document.body.append(dialog);
+  try{render();dialog.showModal();}catch(error){dialog.remove();throw error;}
+ }
+ deltaButton.onclick=()=>branchAction(()=>openDeltas(false));
+ mergeBranch.onclick=()=>branchAction(()=>openDeltas(true));
  branches.subscribe(syncBranches);comparison.subscribe(syncBranches);
  comparison.subscribe(sync);shortcuts.subscribe(sync);sync();syncBranches();document.body.append(shield,root);
  const inside=(event:Event)=>event.target instanceof Node&&root.contains(event.target);

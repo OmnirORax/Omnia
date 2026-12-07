@@ -12,14 +12,15 @@ type Interface=ReturnType<typeof snapshot>;
 // V1 records the complete interface at its state owner, rather than inspecting
 // which particular widget happened to call an update function.
 universalHistory.register('interface',{read:snapshot,branch:{
- read:()=>({controller:nativeAppearance.getCommittedSnapshot()}),
+ read:snapshot,
  validate:value=>{
+  validateUILayout(value.layout);
   const c=value?.controller;if(c===undefined)return;
   if(!c||c.version!==1||!c.values||!c.locks||!c.disconnected||!c.refined||!c.instances||!Array.isArray(c.sets)||!c.sets.some((set:any)=>set.id===c.activeSet))throw Error('Invalid interface appearance.');
   const normalized=normalizeController(c,(_key,v)=>typeof v==='string'||typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v)?v:undefined);
   if(Object.keys(c.values).length!==Object.keys(normalized.values).length||Object.entries(c.values).some(([id,values])=>!values||Object.keys(values).length!==Object.keys(normalized.values[id]??{}).length))throw Error('Invalid interface appearance values.');
  },
- write:value=>nativeAppearance.set(value.controller),
+ write:(value:Interface)=>{nativeLayout.set(validateUILayout(value.layout));nativeAppearance.set(value.controller);},
 },comparison:{read:nativeAppearance.getCommittedSnapshot,show:nativeAppearance.setPreview,clear:nativeAppearance.clearPreview},write:(state:Interface)=>{
  const layout=validateUILayout(state.layout);nativeLayout.set(layout);nativeAppearance.set(state.controller);
 }});
