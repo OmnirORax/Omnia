@@ -1,7 +1,7 @@
 import {uiEmissionV4Controls} from './uiEmissionV4Controls.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {uiEmissionControls} from './uiEmissionControls.ts';
-import {imageV2Controls} from './imageV2Controls.ts';
+import {motifMappingControls} from './imageV2Controls.ts';
 import {autoColorPresetControls} from './autoColorPresets.ts';
 import {type MotifCandidate} from './colorCombo.ts';
 import type {Paint} from '../properties/visual.ts';
@@ -29,7 +29,7 @@ import { locate, sameOrigin, type Origin, type World } from '../core/model.ts';
 import type { createSceneSession } from './session.ts';
 
 type Host = { motifs?:(origin?:Origin,settings?:PaletteSettings)=>readonly MotifCandidate[];subscribeMotifs?:(listener:()=>void)=>()=>void; previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined; previewText?:(origin:Origin|undefined,patch?:Paint)=>void; account?:()=>void; subscribe:(listener:()=>void)=>()=>void; read: () => World; selected: () => readonly Origin[]; change: (edit: (world: World) => void, group?: string) => void; preview: (world: World) => void; previewAppearance?: (world:World)=>void; session: ReturnType<typeof createSceneSession>; feedback: (text: string) => void };
-export const SCENE_TABS=[['image','UI'],['image-v4','V4'],['image-v2','V2'],['waves','Waves'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Prompt']]as const;
+export const SCENE_TABS=[['image','UI'],['image-v4','V4'],['image-v2','Motifs'],['waves','Waves'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Prompt']]as const;
 export type SceneTab=typeof SCENE_TABS[number][0];
 export function scenePanel(host: Host,initialTab:SceneTab='image') {
   let live = true, imageVersion=0;let storage:SceneStorage=localSceneStorage,accountImages=false;const materialized=new Map<string,string>(),generationRetry:import('../backend/sceneGenerationControls.ts').GenerationRetry={}; let target: Origin | undefined = host.selected()[0];
@@ -65,8 +65,8 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     for (const [value, label] of [['default','Default background'],['node','Selected node']]) { const option = document.createElement('option'); option.value = value; option.textContent = label; if (value === 'node') option.disabled = !host.selected().length; scope.append(option); }
     scope.value = target ? 'node' : 'default'; scope.onchange = () => { target = scope.value === 'node' ? host.selected()[0] : undefined; attempt(images); }; body.append(scope);
     const mode=imageTab;
-    subscriptions.push(autoColorPresetControls(host,body,mode==='image-v2'?target:undefined,mode,attempt));
-    if(imageTab==='image-v2')imageV2Controls(host,body,target,subscriptions,attempt);
+    if(mode!=='image-v2')subscriptions.push(autoColorPresetControls(host,body,undefined,mode,attempt));
+    if(imageTab==='image-v2')motifMappingControls(host,body,target,subscriptions,attempt);
     else if(imageTab==='image-v4')uiEmissionV4Controls(host,body,subscriptions,attempt);
     else uiEmissionControls(host,body,subscriptions,attempt);
     const location=document.createElement('select');location.setAttribute('aria-label','Image storage');
