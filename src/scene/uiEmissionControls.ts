@@ -195,22 +195,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // not read back a GPU field or invalidate its cached convolution.
  const textureLimitRow=document.createElement('label'),textureLimitToggle=document.createElement('input');
  textureLimitToggle.type='checkbox';textureLimitRow.append('Limit texture accumulation',textureLimitToggle);body.append(textureLimitRow);
- textureLimitRow.title='Cap summed glyph influence before color amplification. Enabling starts at the current kernel mass (full-coverage upper bound).';
+ textureLimitRow.title='Cap summed glyph influence before color amplification. Enabling captures the current spread and distribution's full-coverage upper bound until switched off.';
  textureLimitToggle.onchange=()=>attempt(()=>{
   const g=glow();
   updateGlow({patternAccumulationLimit:textureLimitToggle.checked?v3CoverageMass(g.spread,g.distribution):null});
  });
- // Logarithmic display positions give fine access to low accumulation while
- // still spanning the area of the largest supported propagation kernel.
- const limitMax=()=>Math.log2(1+Math.max(Math.PI*(V3_GLOW_MAX_SPREAD+Math.SQRT1_2)**2,glow().patternAccumulationLimit??0));
- const limitFromSlider=(n:number)=>2**n-1;
- const limitRow=slider('Accumulation ceiling',0,limitMax,()=>Math.log2(1+(glow().patternAccumulationLimit??0)),n=>updateGlow({patternAccumulationLimit:limitFromSlider(n)}),{
-  step:.01,previewInterval:16,format:n=>Number(limitFromSlider(n).toPrecision(4)).toString(),preview:n=>previewGlow(n===undefined?undefined:{patternAccumulationLimit:limitFromSlider(n)}),
- });
  syncs.push(()=>{
   const g=glow(),visible=g.auraMode==='pattern'||g.auraMode==='mixed',enabled=g.patternAccumulationLimit!=null;
   textureLimitRow.style.display=visible?'':'none';textureLimitToggle.checked=enabled;textureLimitToggle.disabled=!editable();
-  limitRow.style.display=visible&&enabled?'':'none';limitRow.querySelector('input')!.disabled=!editable()||!enabled;
  });
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
