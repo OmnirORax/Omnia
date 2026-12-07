@@ -210,6 +210,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    }
    if(v3Mode>0){
     bool sharpInk=v3Sharp||!v3Ready;
+    // Exclude the full original glyph footprint, even with hollow text or sharp ink off.
+    float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);
     if(v3TextEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
     if(!contrastEdge&&v3TextEffect<=1&&sharpInk&&v3CoreLock&&fillCoverage>=1.0){outColor=vec4(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale),1.0);return;}
     vec3 original=linearColour(texture(baseContour,backdrop).rgb);
@@ -243,7 +245,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      }
     }
     vec3 lit=uiPeak(light)>0.0?v3Response(base+light,v3Highlight):base;
-    if(v3Ready&&hasGlow&&v3PatternMix>0.0){
+    vec3 auraDelta=vec3(0.0);
+    if(v3Ready&&hasGlow&&v3PatternMix>0.0&&patternExterior>0.0){
      // V3 never uses the legacy halo sampler; share its slot to stay within WebGL2's guaranteed 16 fragment texture units.
      float weight=0.0;
      if(v3AnchorPreview){
@@ -252,16 +255,17 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
        if(level.y!=0.0)weight+=textureLod(halo,geometry,level.x).a*level.y;
       }
      }else weight=texture(halo,geometry).r;
-     // V4's destination-anchored color and headroom-limited composition.
-     // Do not sample the glyph's source position or blur the image field.
-     vec3 anchored=v3Source(linearColour(v3HueSource(texture(baseFill,backdrop).rgb,v3HueOnly)),v3Gain,v3UniformIntensity,v3Cap)*max(weight,0.0);
-     vec3 pattern=v4AddLight(base,anchored,false);
-     lit=mix(lit,pattern,v3PatternMix);
-     light=mix(light,anchored,v3PatternMix);
+     // Inherit the original destination RGB, independent of all ink controls.
+     vec3 pattern=v3PatternTarget(original,base,max(weight,0.0),v3Gain,v3UniformIntensity);
+     auraDelta=(pattern-base)*(v3PatternMix*patternExterior);
     }
+    // A crossfade still controls the strength of true glow; never route the
+    // pattern through material-light or any other glyph edge-color response.
+    if(v3PatternMix>0.0){lit=mix(lit,base,v3PatternMix);light*=1.0-v3PatternMix;}
     bool spatialEdge=contrastEdge&&!colorEdge;
-    if(!spatialEdge&&uiPeak(light)<=0.0&&fillCoverage<=0.0&&neighborhood<=0.0)return;
+    if(!spatialEdge&&uiPeak(light)<=0.0&&uiPeak(abs(auraDelta))<=0.0&&fillCoverage<=0.0&&neighborhood<=0.0)return;
     vec3 illuminated=lit;
+    lit+=auraDelta;
     float outerEffect=0.0,innerEffect=0.0;
     bool innerGlow=false;
     if(spatialEdge){

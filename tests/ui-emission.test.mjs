@@ -1,3 +1,4 @@
+import {v3PatternTarget} from '../src/text/uiEmissionV3Composite.ts';
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -190,4 +191,27 @@ test('shared glyph composite fits the WebGL2 minimum fragment sampler budget',as
  const renderer=readFileSync(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  assert.ok(renderer.includes('u.halo.value=halo.texture;'));
  assert.ok(renderer.includes('u.halo.value=fields?.anchor??halo.texture;'));
+});
+
+test('anchored aura preserves original RGB ratios, saturates proportionally and leaves zero influence unchanged',()=>{
+ const original=[.1,.4,.8],base=original.map(c=>c*.5);
+ assert.deepEqual(v3PatternTarget(original,base,0,2,1),base);
+ assert.deepEqual(v3PatternTarget([0,0,0],[0,0,0],1,2,1),[0,0,0]);
+ for(const weight of [.001,.05,.5,1,100]){
+  const target=v3PatternTarget(original,base,weight,2,.3);
+  assert.ok(Math.max(...target)<=1);
+  assert.ok(Math.max(...target)>=Math.max(...base));
+  for(let i=0;i<3;i++)assert.ok(Math.abs(target[i]*original[2]-target[2]*original[i])<1e-12);
+ }
+ const saturated=v3PatternTarget(original,base,100,2,.3);
+ assert.deepEqual(saturated,[.125,.5,1]);
+});
+test('pattern uses original wallpaper and is excluded before contour and edge coloring',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);'));
+ assert.ok(shader.includes('v3PatternTarget(original,base,max(weight,0.0),v3Gain,v3UniformIntensity)'));
+ assert.ok(shader.includes('auraDelta=(pattern-base)*(v3PatternMix*patternExterior);'));
+ assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('lit+=auraDelta;'));
+ assert.ok(!shader.includes('light=mix(light,anchored'));
 });
