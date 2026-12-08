@@ -1,7 +1,7 @@
 import {v3TextAccumulationScale} from './uiEmissionPropagationMath.mjs';
 import {linear,srgb,response} from './bloomLabDot.mjs';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3GlowHueRGB,v3RotateHueRGB,v3HueShift,resolveV3Glow,v3CoreMode,v3CoreRadiance,v3NearTextRadius} from '../properties/uiEmission.ts';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,v3RotateHueRGB,v3HueShift,resolveV3Glow,v3CoreMode,v3CoreRadiance,v3NearTextRadius} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
 // reference backdrop allows background controls to influence the response.
@@ -57,7 +57,7 @@ function baseRGB(s){
  const fill=p?ink.map(v=>v*peak/p):[peak,peak,peak];
  return fill;
 }
-export function sourceRGB(s){const fill=baseRGB(s),shift=v3HueShift(s.glow);return s.glow.sourceMode==='hue'?v3GlowHueRGB(fill.map(srgb)).map(linear):shift?v3RotateHueRGB(fill.map(srgb),shift).map(linear):fill;}
+export function sourceRGB(s){const fill=baseRGB(s),shift=v3HueShift(s.glow);return s.glow.sourceMode==='hue'?v3HueRGB(fill.map(srgb)).map(linear):shift?v3RotateHueRGB(fill.map(srgb),shift).map(linear):fill;}
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
  return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.sourceMode??'rgb',v3HueShift(g),s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,v3NearTextRadius(s),g.sharp&&v3CoreMode(g)==='independent'?v3CoreRadiance(g):null]);

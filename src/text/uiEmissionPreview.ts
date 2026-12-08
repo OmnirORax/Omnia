@@ -5,7 +5,7 @@ import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../p
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {v3PreviewProfile,V3_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {v3HueSourceGLSL,v3EmissionInheritanceGLSL,v3HueShift,uiVisibleChromaticGLSL,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {v3HueSourceGLSL,v3HueShift,uiVisibleChromaticGLSL,type V3GlowSettings} from '../properties/uiEmission.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
 // A reduced-resolution GPU emitter image, not a propagated field. Mipmaps
@@ -19,18 +19,17 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
  const uniforms={
   mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},neutralOnly:{value:false},neutralThreshold:{value:.5},neutralBackground:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
-  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},hueShift:{value:0},average:{value:false},
+  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},hueShift:{value:0},
   capped:{value:false},gain:{value:1},uniformIntensity:{value:0},sourceLod:{value:0},coverageOnly:{value:false}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
   uniform sampler2D mask,filled,fill,contour,neutralBackground;uniform vec2 origin,extent,fieldSize;
-  uniform bool useFixedColor,documentBold,hasFilled,capped,hueOnly,useContour,coverageOnly,neutralOnly,average;
+  uniform bool useFixedColor,documentBold,hasFilled,capped,hueOnly,useContour,coverageOnly,neutralOnly;
   uniform vec3 fixedColor;uniform float gain,uniformIntensity,sourceLod,hueShift,neutralThreshold;
   in vec2 vUv;layout(location=0) out vec4 proportional;layout(location=1) out vec4 unit;
   ${SCENE_COLOR_SPACE_GLSL}
   ${v3HueSourceGLSL}
-  ${v3EmissionInheritanceGLSL}
   ${uiVisibleChromaticGLSL}
   ${imagePixelInnerEdgeGLSL}
   void main(){
@@ -46,7 +45,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
    }
    if(a<=0.0){proportional=unit=vec4(0.0);return;}
    if(coverageOnly){proportional=unit=vec4(a);return;}
-   vec3 rgb=linearColour(v3HueSource(useFixedColor?fixedColor:v3InheritedEmission(fill,uv,average),hueOnly,hueShift));
+   vec3 rgb=linearColour(v3HueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly,hueShift));
    float p=max(rgb.r,max(rgb.g,rgb.b));
    vec3 direction=p>0.0?rgb/p:vec3(1.0);
    proportional=vec4(a*(capped?direction*min(1.0,p*gain+uniformIntensity):rgb),a);
@@ -80,7 +79,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
    // Only conditional contour sampling depends on the wallpaper position in the preview.
    const neutralPosition=neutralBackground?[u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y,u.maskBounds.value.z,u.maskBounds.value.w,u.backdropSize.value.x,u.backdropSize.value.y]:null;
    const key=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision,u.v3NeutralThreshold.value]:null,neutralPosition,contour?.uuid,contour?u.v3ContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
-    coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision,s.inheritanceMode??'pixel'],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb',coverageOnly?null:v3HueShift(s)]);
+    coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb',coverageOnly?null:v3HueShift(s)]);
    if(key!==previous){
     target.setSize(width,height);
     uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;uniforms.contour.value=contour;uniforms.useContour.value=!!contour;uniforms.neutralOnly.value=!!neutralBackground;uniforms.neutralThreshold.value=u.v3NeutralThreshold.value;uniforms.neutralBackground.value=neutralBackground??fill;
@@ -88,7 +87,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
     uniforms.extent.value.set(u.maskBounds.value.z,u.maskBounds.value.w);uniforms.fieldSize.value.copy(u.backdropSize.value);
     uniforms.useFixedColor.value=fixed;uniforms.fixedColor.value.copy(u.fixedColor.value);
     uniforms.documentBold.value=u.documentBoldStroke.value;uniforms.hasFilled.value=!!filled;
-    uniforms.coverageOnly.value=coverageOnly;uniforms.average.value=!coverageOnly&&!fixed&&s.inheritanceMode==='average';uniforms.hueOnly.value=s.sourceMode==='hue';uniforms.hueShift.value=v3HueShift(s);uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
+    uniforms.coverageOnly.value=coverageOnly;uniforms.hueOnly.value=s.sourceMode==='hue';uniforms.hueShift.value=v3HueShift(s);uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
     const old=renderer.getRenderTarget();
     try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
     previous=key;

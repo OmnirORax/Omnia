@@ -150,11 +150,11 @@ test('Pale changes only the disk fill, not the inherited emission or outer halo'
  assert.ok(p[outer+3]>0);
 });
 
-test('raw hue preview continuously strengthens source chroma and invalidates only the affected preview',()=>{
+test('raw hue preview removes source white and invalidates only the affected preview',()=>{
  const rgb={...settings,saturation:.5,glow:{...settings.glow,sourceMode:'rgb'}};
  const hue={...rgb,glow:{...rgb.glow,sourceMode:'hue'}};
  assert.ok(Math.min(...sourceRGB(rgb))>0);
- assert.ok(Math.min(...sourceRGB(hue))>=0&&Math.min(...sourceRGB(hue))<Math.min(...sourceRGB(rgb)));
+ assert.equal(Math.min(...sourceRGB(hue)),0);
  assert.ok(Math.abs(Math.max(...sourceRGB(hue))-Math.max(...sourceRGB(rgb)))<1e-12);
  assert.notEqual(previewEndpointKey(rgb,31),previewEndpointKey(hue,31));
  const render=createEmissionBallRenderer(),current={id:'current',current:true,overrides:[{}]};
