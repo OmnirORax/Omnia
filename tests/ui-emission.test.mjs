@@ -411,7 +411,8 @@ test('circular source hue shift preserves saturation and peak, wraps continuousl
   }
  }
  assert.deepEqual(v3RotateHueRGB([.4,.4,.4],.2),[.4,.4,.4]);
- nearRGB(v3RotateHueRGB([1,0,1e-8],.2),v3RotateHueRGB([1,1e-8,0],.2));
+ const beforeWrap=v3RotateHueRGB([1,0,1e-8],.2),afterWrap=v3RotateHueRGB([1,1e-8,0],.2);
+ beforeWrap.forEach((v,i)=>assert.ok(Math.abs(v-afterWrap[i])<=3e-8));
  const g={...DEFAULT_V3_GLOW,sourceMode:'hueShift'};
  assert.equal(v3HueShift(g),V3_HUE_SHIFT.initial);
  for(const hueShift of [0,.2,.5]){
