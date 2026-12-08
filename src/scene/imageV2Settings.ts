@@ -1,7 +1,8 @@
 import {DEFAULT_UI_EMISSION,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
-import {validPaletteSettings,type PaletteSettings} from '../properties/textPalette.ts';
+import {validPaletteSettings,type PaletteSettings,type TextPalette} from '../properties/textPalette.ts';
+import {paletteRGB} from './palette.ts';
 
 export type ImageV2Settings=Pick<PaletteSettings,'uiEmissionV4'|'uiEmission'|'motifMapping'|'motifChannels'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
@@ -18,6 +19,17 @@ export function motifSourceSettings(settings:ImageV2Settings={}):PaletteSettings
 }
 export function motifMapped(settings:PaletteSettings|undefined,channel:AutoColorChannel){
  return !!settings?.motifMapping&&(settings.motifChannels??AUTO_COLOR_CHANNELS).includes(channel);
+}
+/** Ordinary window backgrounds use a single occupation-ranked color, not local wallpaper pixels.
+ * Explicit motif mapping can still select the mapped field for this channel.
+ */
+export function windowBackgroundInk(palette?:TextPalette):readonly [number,number,number,number]|undefined{
+ if(!palette||motifMapped(palette,'background'))return;
+ const dominant=palette.dominantColor??palette.colors.reduce<string|undefined>((best,color,index)=>
+  !best||(palette.weights?.[index]??0)>(palette.weights?.[palette.colors.indexOf(best)]??0)?color:best,undefined);
+ if(!dominant)return;
+ const [r,g,b]=paletteRGB(dominant);
+ return [r/255,g/255,b/255,1];
 }
 export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
  const emission={...DEFAULT_UI_EMISSION,...settings.uiEmission,enabled:true};

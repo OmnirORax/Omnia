@@ -1,4 +1,4 @@
-import {motifMapped} from '../scene/imageV2Settings.ts';
+import {motifMapped,windowBackgroundInk} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
@@ -39,7 +39,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const fieldHost=document.createElement('span'),batch=createSpatialGeometryBatch(renderer);
  const entries=new Map<Element,Entry>(),pending=new Set<Entry>();
  const placement=createSpatialPlacementIndex();
- let rule:AutoColorRule|undefined,palette:TextPalette|undefined;
+ let rule:AutoColorRule|undefined,palette:TextPalette|undefined,backgroundInk:ReturnType<typeof windowBackgroundInk>;
  let fill={background:false,button:false,border:false},autoGlow=false,glow=0,spread=0;
  const elementPaint=new Map<HTMLElement,{background?:'background'|'button';contour:boolean;managedGlow:boolean}>();
  const geometryReason=new WeakMap<Element,string>();
@@ -321,7 +321,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const offset=[tile.x+pad-r.left,tile.y+pad-r.top] as const;
     const tileClip=[r.left-pad,r.top-pad,r.left-pad+tile.width,r.top-pad+tile.height] as const;
     for(const local of selections.get(entry)!){
-     paints.push({...local,ink:local.ink??(motifMapped(palette,local.channel)?[0,0,0,-2]:undefined),x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
+     paints.push({...local,ink:local.ink??(motifMapped(palette,local.channel)?[0,0,0,-2]:local.channel==='background'?backgroundInk:undefined),x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
    batch.setField(field?.base[0],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
@@ -347,7 +347,9 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   rule=nextRule;
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
   const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=activeACGlow(emission);
-  const routingChanged=(['background','button','border','textGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
+  const nextBackgroundInk=windowBackgroundInk(next);
+  const routingChanged=!sameValue(backgroundInk,nextBackgroundInk)||(['background','button','border','textGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
+  backgroundInk=nextBackgroundInk;
    const canonicalChanged=routingChanged||!sameValue(before,emission);
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);

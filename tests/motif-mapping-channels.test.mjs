@@ -4,7 +4,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS} from '../src/scene/autoColorChannels.ts';
 import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
-import {imageV2Palette,motifMapped} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,motifMapped,windowBackgroundInk} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
 const mapped=world=>AUTO_COLOR_CHANNELS.filter(channel=>motifMappingChannel(rule(world),channel));
 const automatic=world=>AUTO_COLOR_CHANNELS.filter(channel=>ruleAuto(rule(world),channel));
@@ -44,4 +44,14 @@ test('pattern selection is independent of motif classification',()=>{
  const p=imageV2Palette(rule(world).imageV2);
  assert.equal(p.centerImagePixels,true);assert.equal(p.motifFit,true);
  assert.equal(p.uiEmission.enabled,true);
+});
+
+test('unmapped window backgrounds use the occupation-ranked solid color, independently of border mapping',()=>{
+ const palette={version:2,mode:'text',colors:['#ff0000','#00ff00'],weights:[.1,.9],dominantColor:'#0000ff',motifMapping:false};
+ const expected=[0,0,1,1];
+ assert.deepEqual(windowBackgroundInk(palette),expected);
+ assert.deepEqual(windowBackgroundInk({...palette,motifMapping:true,motifChannels:['border']}),expected);
+ assert.equal(windowBackgroundInk({...palette,motifMapping:true,motifChannels:['background']}),undefined);
+ assert.deepEqual(windowBackgroundInk({...palette,dominantColor:undefined}),[0,1,0,1]);
+ assert.equal(windowBackgroundInk(undefined),undefined);
 });
