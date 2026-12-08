@@ -1,3 +1,4 @@
+import {dropdown} from '../ui/dropdown.ts';
 import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,validUiEmission,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 type Override=Partial<Omit<UiEmissionSettings,'glow'>>&{glow?:Partial<ACGlowSettings>};
 type Settings=UiEmissionSettings&{glow:ACGlowSettings;diameter?:number};
@@ -62,7 +63,7 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
  resetMin.title='Restore the default minimum icon';resetMax.title='Restore the default maximum icon';
  status.setAttribute('role','status');status.style.cssText='font-size:.85em;display:block';
  const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px';
- actions.append(target,saveMin,saveMax,resetMin,resetMax);editor.append(actions,status);
+ actions.append(dropdown(target),saveMin,saveMax,resetMin,resetMax);editor.append(actions,status);
  const previewOnly=document.createElement('input'),previewOnlyLabel=document.createElement('label');
  previewOnly.type='checkbox';previewOnly.checked=false;
  previewOnlyLabel.append('Preview only',previewOnly);

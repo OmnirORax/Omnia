@@ -1,3 +1,4 @@
+import {dropdown} from '../ui/dropdown.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {uiEmissionControls} from './uiEmissionControls.ts';
 import {paintForm} from '../ui/visualControls.ts';
@@ -63,13 +64,13 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     clear();const version=++imageVersion;
     const scope = document.createElement('select'); scope.setAttribute('aria-label', 'Scene destination');
     for (const [value, label] of [['default','Default background'],['node','Selected node']]) { const option = document.createElement('option'); option.value = value; option.textContent = label; if (value === 'node') option.disabled = !host.selected().length; scope.append(option); }
-    scope.value = target ? 'node' : 'default'; scope.onchange = () => { target = scope.value === 'node' ? host.selected()[0] : undefined; attempt(images); }; body.append(scope);
+    scope.value = target ? 'node' : 'default'; scope.onchange = () => { target = scope.value === 'node' ? host.selected()[0] : undefined; attempt(images); }; body.append(dropdown(scope));
     const mode=imageTab;
     if(mode!=='image-v2')subscriptions.push(autoColorPresetControls(host,body,undefined,mode,attempt));
     if(imageTab==='image-v2')motifMappingControls(host,body,target,subscriptions,attempt);
     else uiEmissionControls(host,body,subscriptions,attempt);
     const location=document.createElement('select');location.setAttribute('aria-label','Image storage');
-    for(const [value,label] of [['local','Local'],['account','Account cloud']]){const option=document.createElement('option');option.value=value;option.textContent=label;location.append(option);}location.value=accountImages?'account':'local';location.onchange=()=>{accountImages=location.value==='account';if(!accountImages)storage=localSceneStorage;attempt(images);};body.append(location);
+    for(const [value,label] of [['local','Local'],['account','Account cloud']]){const option=document.createElement('option');option.value=value;option.textContent=label;location.append(option);}location.value=accountImages?'account':'local';location.onchange=()=>{accountImages=location.value==='account';if(!accountImages)storage=localSceneStorage;attempt(images);};body.append(dropdown(location));
     if(accountImages){
       const {workspacePicker}=await import('../backend/workspacePicker.ts'),{privateSceneStorage}=await import('../backend/sceneLibrary.ts');if(!live||version!==imageVersion)return;
       let initial=true;const picker=workspacePicker(body,context=>{if(initial){storage=privateSceneStorage(context);return;}if(live)attempt(images);},{account:host.account,error:error=>host.feedback(String(error))});initial=false;subscriptions.push(picker.dispose);

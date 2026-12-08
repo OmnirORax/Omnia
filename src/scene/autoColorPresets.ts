@@ -1,3 +1,4 @@
+import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {sameValue} from '../core/equality.ts';
 import {autoColorKey,configureImageColorRule} from './autoColors.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../properties/uiEmission.ts';
@@ -80,7 +81,7 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  attempt:(action:()=>void|Promise<void>)=>void){
  const row=document.createElement('div'),select=document.createElement('select'),name=document.createElement('input'),save=document.createElement('button'),remove=document.createElement('button'),recover=document.createElement('button'),copy=document.createElement('button'),paste=document.createElement('button');
  row.className='preset-row';row.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px;width:100%';
- select.setAttribute('aria-label','Auto-color presets');select.style.cssText='flex:1;min-width:0';
+ select.setAttribute('aria-label','Auto-color presets');const picker=dropdown(select);picker.style.flex='1';
  name.type='text';name.placeholder='Preset name';name.setAttribute('aria-label','Preset name');name.style.cssText='flex:1;min-width:0';
  save.type=remove.type='button';save.textContent='Save';remove.textContent='×';remove.title='Delete selected preset';remove.setAttribute('aria-label',remove.title);
  save.title='Save current scene auto-color settings under this name; an existing name updates that preset.';
@@ -97,12 +98,12 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
   previous=world;
   if(presets!==next||force){presets=next;select.replaceChildren(new Option('Presets… / Custom',''),...presets.map(p=>new Option(p.name,p.name)));}
   const choice=matchingAutoColorPreset(world,origin,mode,presets,preferred);
-  select.value=choice;
+  setDropdownValue(select,choice);
   // Do not discard an independently typed name on a model notification.
   if(name.value===shown)name.value=choice;
   shown=choice;remove.disabled=!choice;
  }
- row.append(select,name,save,remove,recover,copy,paste);body.append(row);sync(true);
+ row.append(picker,name,save,remove,recover,copy,paste);body.append(row);sync(true);
  recover.onclick=()=>attempt(()=>{
   const legacy=readLegacyAutoColorPresets(localStorage);
   host.change(world=>recoverAutoColorPresets(world,legacy));

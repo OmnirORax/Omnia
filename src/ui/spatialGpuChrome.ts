@@ -113,6 +113,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
      return rejectRoot('The transformed presentation clips its border and outer halo.');
     entry.localOrigin={left:parseFloat(style.borderLeftWidth),top:parseFloat(style.borderTopWidth)};
    }
+   // The top layer escapes its DOM ancestors' transforms, filters and clips.
+   if(parent.matches(':is(:popover-open,:modal,:fullscreen)'))break;
   }
   const styles=new Map<Element,CSSStyleDeclaration>();
   const styleOf=(element:Element)=>{

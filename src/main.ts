@@ -55,6 +55,8 @@ import {definitions as audioDefinitions} from './scene/audioControls.ts';
 import {defaultScene} from './scene/state.ts';
 import {NORMALIZATION_FIELDS,normalizationProperty,editNormalization} from './scene/normalization.ts';
 import './style.css';
+import './ui/dropdown.css';
+import {dismissDropdown, dropdown, setDropdownValue} from './ui/dropdown.ts';
 import { installPrimaryClickGate } from './ui/primaryClick.ts';
 import { paintForm } from './ui/visualControls.ts';
 import { TARGETS,spatialPaintChannel } from './composer/runtime/appearance/registry.ts';
@@ -83,7 +85,8 @@ shortcuts.subscribe(()=>{
  if(!writingBranchShortcuts){if(universalHistory.branches.active||window.event?.isTrusted)universalHistory.record('ui.shortcuts',before,after,['settings'],universalHistory.contextPath);else universalHistory.branches.changed('ui.shortcuts');}
 });
 const comparisonControls=installComparisonControls(universalHistory.comparison,universalHistory.branches,()=>{
- const active=document.activeElement;if(active instanceof HTMLElement&&active.closest('input,textarea,select,[contenteditable],.cm-editor'))active.blur();
+ dismissDropdown();
+ const active=document.activeElement;if(active instanceof HTMLElement&&active.closest('input,textarea,select,[role=combobox],[contenteditable],.cm-editor'))active.blur();
  flushLiveForms();releaseShortcuts.cancel();view?.cancel();
 },feedback);
 // An active numeric session gets its inputs before scene and shortcut routing.
@@ -98,8 +101,8 @@ installReleaseShortcuts(event=>{
  if(/^(Control|Shift|Alt|Meta|AltGraph)$/.test(event.key)||event.isComposing)return false;
  if(matchesShortcut(event,worldBinding('Ctrl+S')))return true;
  if(event.target instanceof Element&&event.target.closest('button,a[href]')&&(event.key==='Enter'||event.key===' '))return false;
- const element=event.target instanceof Element?event.target:undefined,editor=element?.closest('.cm-editor'),typing=element?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
- if(element?.closest('input,textarea,select')||typing&&!editor)return matchesShortcut(event,worldBinding('Esc'));
+ const element=event.target instanceof Element?event.target:undefined,editor=element?.closest('.cm-editor'),typing=element?.closest('input,textarea,select,[role=combobox],[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
+ if(element?.closest('input,textarea,select,[role=combobox]')||typing&&!editor)return matchesShortcut(event,worldBinding('Esc'));
  if(editor&&(event.ctrlKey||event.metaKey)&&!event.altKey&&/^[cxv]$/i.test(event.key))return false;
  if(editor&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&/^(Arrow|Home|End|Page)/.test(event.key))return false;
  if(editor&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key!=='Escape'&&!/^F\d+$/.test(event.key)&&!Object.values(shortcuts.getSnapshot().Document??{}).some(binding=>!!binding&&binding===shortcutEvent(event,'Document')))return false;
@@ -591,7 +594,7 @@ function searchRenderer(results:HTMLElement){
  };
 }
 const searchSettings=defineMenu('search',()=>{
- const results=document.createElement('div');results.className='settings-search-results';const render=searchRenderer(results),input=open('Search',render,true);tools.append(results);if(input.value)render(input.value);input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();results.querySelector<HTMLElement>('input,select,button:not(:disabled)')?.focus();}});positionMenu();input.focus();
+ const results=document.createElement('div');results.className='settings-search-results';const render=searchRenderer(results),input=open('Search',render,true);tools.append(results);if(input.value)render(input.value);input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();results.querySelector<HTMLElement>(':is(input,select,button):not([hidden],:disabled)')?.focus();}});positionMenu();input.focus();
 },true);
 let nodeSearchView:(ReturnType<typeof panel>&{setScope:(scope:NodeSearchScope)=>void;searchDocuments:()=>void;openFirst:()=>void})|undefined;
 const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeSearchScope='names')=>{
@@ -603,7 +606,7 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
  fields.className='node-search-fields';scope.setAttribute('aria-label','Search scope');
  scope.append(new Option('Names','names'),new Option('Documents','documents'));
  results.className='node-search-results';status.hidden=true;
- fields.append(search,scope);window.body.append(fields,results,status);window.root.classList.add('node-search-panel');
+ fields.append(search,dropdown(scope));window.body.append(fields,results,status);window.root.classList.add('node-search-panel');
  function searchDocuments(){
   clearTimeout(timer);
   const request=++revision,query=search.value.trim();
@@ -625,7 +628,7 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
   },120);
  }
  function setScope(next:NodeSearchScope){
-  nodeSearchScope=next;scope.value=next;
+  nodeSearchScope=next;setDropdownValue(scope,next);
   const label=next==='documents'?'Find in node documents':'Find nodes';
   search.placeholder=`${label}…`;search.setAttribute('aria-label',label);
   refresh();searchDocuments();
@@ -781,7 +784,8 @@ const edgeContext=defineMenu('edge',(edge: Edge)=>{
 });
 element('workspace').onclick = ()=>openWorkspace();
 function travelHistory(direction:'undo'|'redo'){
-  const field=document.activeElement,editing=field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement;
+  dismissDropdown();
+  const field=document.activeElement,editing=field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement||field instanceof HTMLElement&&field.matches('[role=combobox]');
   if(editing)field.blur();flushLiveForms();view?.cancel();selection.cancel();
   const count=travelGlobalHistory(direction);if(count)syncLiveForms(true);
   if(editing&&field.isConnected)field.focus({preventScroll:true});refresh();
@@ -794,7 +798,9 @@ search.onkeydown = event => {
 };
 tools.addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); });
 window.addEventListener('keydown',event=>{
-  if(!matchesShortcut(event,worldBinding('Esc'))||event.defaultPrevented)return;
+  if(event.defaultPrevented)return;
+  if(event.key==='Escape'&&dismissDropdown()){event.preventDefault();event.stopImmediatePropagation();return;}
+  if(!matchesShortcut(event,worldBinding('Esc')))return;
   // The document owns its search panel and editor Escape hierarchy.
   if(event.target instanceof Element&&event.target.closest('.node-document-panel .document-content'))return;
   releaseShortcuts.cancel();

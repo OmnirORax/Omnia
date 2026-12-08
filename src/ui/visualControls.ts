@@ -1,3 +1,4 @@
+import {setDropdownValue} from './dropdown.ts';
 import {bindOperationValueControl} from './operationValueControl.ts';
 import {bindColorSession} from './colorSession.ts';
 import {watchFields} from './formState.ts';
@@ -31,7 +32,7 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
   reset.onclick=()=>{
     try{
       change(world=>resetPaint(world,target,origins));const paint=readPaint(read(),target,origins[0]);
-      for(const input of inputs){input.entry.input.value=String(paint[input.key]);input.previous=input.entry.value();}
+      for(const input of inputs){if(input.entry.input.type==='select-one')setDropdownValue(input.entry.input,String(paint[input.key]));else input.entry.input.value=String(paint[input.key]);input.previous=input.entry.value();}
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
   };
   if((target==='text'||target==='nodeText')&&inputs.some(input=>input.key==='font')){
@@ -39,7 +40,7 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
     button.onclick=()=>{const input=document.createElement('input');input.type='file';input.accept='.woff,.woff2,.ttf,.otf';input.onchange=async()=>{
       if(!input.files?.[0])return;
       try{const value=await importFont(input.files[0]);if(disposed||!form.isConnected)return;const name=input.files[0].name.replace(/\.(woff2?|ttf|otf)$/i,'').slice(0,160)||'Imported font';change(world=>writePaint(world,target,origins,{font:value,fontName:name}));
-        const field=inputs.find(input=>input.key==='font')!;for(const option of Array.from((field.entry.input as HTMLSelectElement).options))if(isImportedFont(option.value))option.remove();const option=document.createElement('option');option.value=value;option.textContent=name;field.entry.input.append(option);field.entry.input.value=value;field.previous=value;
+        const field=inputs.find(input=>input.key==='font')!;for(const option of Array.from((field.entry.input as HTMLSelectElement).options))if(isImportedFont(option.value))option.remove();const option=document.createElement('option');option.value=value;option.textContent=name;field.entry.input.append(option);setDropdownValue(field.entry.input,value);field.previous=value;
       }catch(error){feedback(error instanceof Error?error.message:String(error));}
     };input.click();};form.append(button);
   }

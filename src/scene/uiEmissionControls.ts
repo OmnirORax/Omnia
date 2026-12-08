@@ -1,3 +1,4 @@
+import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {AC_EDGE_CONTRAST_MODES,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
@@ -50,9 +51,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  const modeRow=document.createElement('label'),mode=document.createElement('select');
  mode.add(new Option('Global dimming','global'));mode.add(new Option('Highlight compression','highlights'));mode.add(new Option('Near-text compression','local'));
- modeRow.append('Background mode',mode);body.append(modeRow);
+ modeRow.append('Background mode',dropdown(mode));body.append(modeRow);
  mode.onchange=()=>attempt(()=>update({backgroundMode:mode.value==='local'?'local':mode.value==='highlights'?'highlights':'global'}));
- syncs.push(()=>{mode.value=current().backgroundMode;mode.disabled=!editable();});
+ syncs.push(()=>{setDropdownValue(mode,current().backgroundMode);mode.disabled=!editable();});
  function preview(delta?:Partial<UiEmissionSettings>){
   ballDelta=delta;syncBalls();
   if(draft)return;
@@ -99,7 +100,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{localRadius.style.display=current().backgroundMode==='local'?'':'none';localRadius.querySelector('input')!.disabled=!editable()||current().backgroundMode!=='local';});
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
- effectRow.append('Text effect',effect);body.append(effectRow);
+ effectRow.append('Text effect',dropdown(effect));body.append(effectRow);
  effect.onchange=()=>attempt(()=>{
   const choice=AC_TEXT_EFFECTS.find(([id])=>id===effect.value)?.[0];
   if(!choice||draft)return;
@@ -108,7 +109,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    world.appearance=glowWorld(world,settings).appearance;
   });
  });
- syncs.push(()=>{effect.value=current().textEffect??'off';effect.disabled=!!draft||!active();});
+ syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!!draft||!active();});
  const edgeRow=slider('Text effect thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>acEdgeThickness(current()),n=>{
   host.change(world=>{
    const before={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission};
@@ -138,13 +139,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(!bucket){bucket=document.createElement('optgroup');bucket.label=group;contrastGroups.set(group,bucket);contrast.append(bucket);}
   bucket.append(new Option(label,id));
  }
- contrastRow.append('Edge contrast',contrast);body.append(contrastRow);
+ contrastRow.append('Edge contrast',dropdown(contrast));body.append(contrastRow);
  contrast.title='Fixed color relations on the existing glyph contour. No adaptive analysis.';
  contrast.onchange=()=>attempt(()=>{
   const choice=AC_EDGE_CONTRAST_MODES.find(([id])=>id===contrast.value)?.[0];
   if(choice&&!draft&&active())updateEdge({edgeContrast:choice});
  });
- syncs.push(()=>{contrast.value=current().edgeContrast??'off';contrast.disabled=!!draft||!active();});
+ syncs.push(()=>{setDropdownValue(contrast,current().edgeContrast??'off');contrast.disabled=!!draft||!active();});
  const contrastWidthRow=slider('Edge contrast thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
   step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
    if(draft||!active())return;
@@ -180,10 +181,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  };
  const sourceRow=document.createElement('label'),sourceMode=document.createElement('select');
  sourceMode.add(new Option('RGB','rgb'));sourceMode.add(new Option('Raw hue','hue'));sourceMode.add(new Option('Hue shift','hueShift'));
- sourceRow.append('Glow source',sourceMode);body.append(sourceRow);
+ sourceRow.append('Glow source',dropdown(sourceMode));body.append(sourceRow);
  sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
- syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
+ syncs.push(()=>{setDropdownValue(sourceMode,glow().sourceMode??'rgb');sourceMode.disabled=!editable();});
  const bwRow=slider('b/w %',0,100,()=>Math.round(acBWThreshold(current())*100),n=>update({bwCutoff:n/100}),{
   step:1,format:n=>Math.round(n)+'%',preview:n=>preview(n===undefined?undefined:{bwCutoff:n/100}),bitmap:true,
  });
@@ -243,9 +244,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
  backend.add(new Option('Cached joint emission (refresh at rest)','joint'));
- backendRow.append('Propagation',backend);body.append(backendRow);
+ backendRow.append('Propagation',dropdown(backend));body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
- syncs.push(()=>{backend.value=glow().propagation;backend.disabled=!!draft||!active()||!acTextEmissionEnabled(glow());});
+ syncs.push(()=>{setDropdownValue(backend,glow().propagation);backend.disabled=!!draft||!active()||!acTextEmissionEnabled(glow());});
  // A single visible control with two independently stored values.
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;
@@ -331,7 +332,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('Sharp ink',()=>glow().sharp,on=>updateGlow({sharp:on}),()=>!!draft||!active());
  const coreRow=document.createElement('label'),coreMode=document.createElement('select');
  for(const [id,label] of [['protected','Protected (indestructible)'],['coupled','Coupled to glow'],['independent','Independent']] as const)coreMode.add(new Option(label,id));
- coreRow.append('Core mode',coreMode);body.append(coreRow);
+ coreRow.append('Core mode',dropdown(coreMode));body.append(coreRow);
  coreMode.title='Protected retains the adjusted base ink; coupled follows glow intensity; independent uses its own intensity values.';
  coreMode.onchange=()=>attempt(()=>{
   const mode=coreMode.value;
@@ -347,7 +348,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  coreIntensityInput.title='Independent display-range intensity. Scales both captured source contributions together, without changing the halo.';
  function syncCore(){
   const g=glow(),mode=acCoreMode(g),disabled=!editable()||!g.sharp;
-  coreMode.value=mode;coreMode.disabled=disabled;
+  setDropdownValue(coreMode,mode);coreMode.disabled=disabled;
   coreIntensityRow.style.display=mode==='independent'?'':'none';
   coreIntensityInput.disabled=disabled||mode!=='independent';
   coreIntensityInput.setAttribute('aria-label','Core intensity');

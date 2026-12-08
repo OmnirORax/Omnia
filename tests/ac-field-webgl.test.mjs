@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,writeFileSync,rmSync,existsSync} from 'node:fs';
+import {mkdtempSync,readFileSync,writeFileSync,rmSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {build} from 'esbuild';
@@ -22,6 +22,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {textSlices} from './src/text/textSlices.ts';
    import {measureGlyphRun,rasterDocumentGlyphMask} from './src/text/documentGpuGlow.ts';
    import {sceneSlider} from './src/scene/sceneSlider.ts';
+   import {field as propertyField} from './src/ui/fields.ts';
    import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
    import {readSvgCoverage,rasterSvgCoverage} from './src/ui/svgCoverage.ts';
    try{
@@ -56,20 +57,27 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const quad=new FullScreenQuad(composite.material),output=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
     renderer.setRenderTarget(output);quad.render(renderer);
     const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,glyphs);
-    // Real wrapped slider/dropdown captions use anonymous flex text boxes.
-    // They must reach the same rasterizer as their value outputs.
+    // Wrapped captions, field values and symbols share the same glyph rasterizer.
     const host=document.createElement('div');
     host.style.cssText='width:240px;font:11px system-ui;';
     document.body.append(host);
-    const style=document.createElement('style');style.textContent='label{display:flex;align-items:center;justify-content:space-between;gap:8px}label input{width:7em;min-width:0;margin-inline-start:auto}label select{width:115px}output{font-size:10px;padding:5px 2px}';document.head.append(style);
+    const style=document.createElement('style');style.textContent='label{display:flex;align-items:center;justify-content:space-between;gap:8px}label input{width:7em;min-width:0;margin-inline-start:auto}label > .omnium-dropdown{flex:0 0 115px}output{font-size:10px;padding:5px 2px}';document.head.append(style);
     const subscriptions=[],syncs=[];
     const slider=sceneSlider(host,subscriptions,fn=>fn(),syncs,()=>{},()=>false);
     const sliderRow=slider('Background brightness %',0,100,()=>100,()=>{});
     for(const sync of syncs)sync();
-    const dropdown=document.createElement('label'),select=document.createElement('select');
-    select.add(new Option('Global dimming','global'));dropdown.append('Background compression mode',select);host.append(dropdown);
+    const fieldView=propertyField({kind:'select',key:'background',label:'Background compression mode',options:[
+     {id:'global',label:'Global dimming'},{id:'local',label:'Near-text compression'}]},'global');
+    const dropdown=fieldView.row,trigger=dropdown.querySelector('[role=combobox]');
+    host.append(dropdown);
+    trigger.click();
+    const menu=dropdown.querySelector('[role=listbox]');
+    const option=menu.querySelector('[role=option]');
+    const menuText=[...textSlices(option.firstElementChild,true)].map(slice=>slice.text);
+    for(const key of ['ArrowDown','Enter'])trigger.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    const dropdownResult={menuText,value:fieldView.value(),removed:!menu.isConnected,focus:document.activeElement===trigger};
     const pre=document.createElement('div');pre.style.cssText='white-space:pre';pre.textContent='  Preserved  spaces  ';host.append(pre);
-    const items=[sliderRow,sliderRow.querySelector('output'),dropdown,pre];
+    const items=[sliderRow,sliderRow.querySelector('output'),dropdown.firstElementChild,pre,trigger.firstElementChild,trigger.lastElementChild];
     const measured=[];
     for(const element of items){
      const parts=[...textSlices(element,true)].filter(p=>p.text.trim());
@@ -103,11 +111,11 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     icon.lastElementChild.setAttribute('stroke','blue');const incompatible=readSvgCoverage(icon,icon.getBoundingClientRect());
     const symbols={drawn:svgDrawn,pixels:svgPixels,translationReusesGeometry:plan.key===moved?.key,rejectsMulticolor:!incompatible};
     host.remove();style.remove();
-    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured,colors,symbols});
+    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured,colors,symbols,dropdownResult});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
   `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
   const html=join(folder,'test.html');
-  writeFileSync(html,'<!doctype html><body>pending<script>'+bundle.outputFiles[0].text.replaceAll('</script>','<\\/script>')+'</script>');
+  writeFileSync(html,'<!doctype html><style>'+readFileSync('src/ui/dropdown.css','utf8')+'</style><body>pending<script>'+bundle.outputFiles[0].text.replaceAll('</script>','<\\/script>')+'</script>');
   const dom=execFileSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--dump-dom','--user-data-dir='+join(folder,'profile'),'file://'+html],{encoding:'utf8',timeout:45000,maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
   const result=JSON.parse(dom.match(/<body>(\{[^<]*\})/)[1]);
   assert.equal(result.error,undefined,result.stack??result.error);
@@ -129,6 +137,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
   assert.deepEqual(result.symbols.pixels,[0,255,255,0]);
   assert.equal(result.symbols.translationReusesGeometry,true);
   assert.equal(result.symbols.rejectsMulticolor,true);
+  assert.deepEqual(result.dropdownResult,{menuText:['Global dimming'],value:'local',removed:true,focus:true});
   assert.ok(result.measured[0].texts.length>1,'fixture must actually wrap the slider caption');
   assert.ok(result.measured[2].texts.length>1,'fixture must actually wrap the dropdown caption');
   for(const item of result.measured)assert.deepEqual(item.drawn,[0],JSON.stringify(item));

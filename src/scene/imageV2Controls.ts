@@ -1,3 +1,4 @@
+import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
 import {imageV2Palette,motifSourceSettings,type ImageV2Settings} from './imageV2Settings.ts';
@@ -81,9 +82,9 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
     select(field,label,options){
       const row=document.createElement('label'),input=document.createElement('select');
       for(const [id,title] of options)input.add(new Option(title,id));
-      input.setAttribute('aria-label',label);row.append(label,input);body.append(row);
+      input.setAttribute('aria-label',label);row.append(label,dropdown(input));body.append(row);
       input.onchange=()=>attempt(()=>update({[field]:input.value}));
-      syncs.push(()=>{input.value=current()[field]??options[0][0];});
+      syncs.push(()=>{setDropdownValue(input,current()[field]??options[0][0]);});
       return row;
     },
     numeric(label,read,min,max,write){

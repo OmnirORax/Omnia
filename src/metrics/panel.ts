@@ -1,3 +1,4 @@
+import {dropdown} from '../ui/dropdown.ts';
 import {panel} from '../ui/panel.ts';
 import {infinitySystem,formatTime,clicksPerSecond} from './index.ts';
 import type {QuestData,Benchmark} from './cloud.ts';
@@ -22,7 +23,7 @@ export async function openInfinityPanel(initial='Score tracker',openAccount:()=>
  function update(){const s=system.tracker.getSnapshot();readout.textContent=`${s.phase} · ${formatTime(s.options.mode==='countdown'?Math.max(0,s.options.durationSeconds*1000-s.elapsedMs):s.elapsedMs)} · ${s.clicks} clicks · ${clicksPerSecond(s.clicks,s.elapsedMs).toFixed(2)}/s`;}
  function select(next:string){if(next==='Account'){openAccount();return;}tab=next;generation++;body.replaceChildren();for(const b of tabs.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.textContent===tab));status.textContent='';
   if(tab==='Score tracker'){
-   const preferences=system.tracker.getSnapshot().options,mode=document.createElement('select');for(const value of ['stopwatch','countdown']){const option=document.createElement('option');option.value=value;option.textContent=value;mode.append(option);}mode.value=preferences.mode;body.append(mode);
+   const preferences=system.tracker.getSnapshot().options,mode=document.createElement('select');for(const value of ['stopwatch','countdown']){const option=document.createElement('option');option.value=value;option.textContent=value;mode.append(option);}mode.value=preferences.mode;mode.setAttribute('aria-label','Score tracker mode');body.append(dropdown(mode));
    const seconds=field(body,'Seconds','number',String(preferences.durationSeconds));seconds.min='1';seconds.max='86400';seconds.step='1';
    for(const name of ['Start','Pause','Lap','Finish','Reset'])button(body,name,()=>{const tracker=system.tracker;if(name==='Start')tracker.start({mode:mode.value as 'stopwatch'|'countdown',durationSeconds:Number(seconds.value)});else if(name==='Pause')tracker.pause();else if(name==='Lap')tracker.lap();else if(name==='Finish')tracker.finish();else tracker.reset();});
    const click=button(body,'Click here',()=>{});click.className='infinity-click';click.onkeydown=event=>{if(event.repeat)event.preventDefault();};click.onclick=event=>{const state=system.tracker.getSnapshot();if(event.isTrusted&&!event.defaultPrevented&&event.button===0&&(!state.options.attemptId||event.detail>0))system.tracker.click();};

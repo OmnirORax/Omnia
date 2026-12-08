@@ -1,3 +1,4 @@
+import {dropdown} from '../ui/dropdown.ts';
 import {panel} from '../ui/panel.ts';
 import {cloud} from './cloud.ts';
 import {accountWorkspaces} from './workspaceContext.ts';
@@ -18,7 +19,7 @@ export async function openAccountPanel(){
   button('Copy account ID',()=>navigator.clipboard.writeText(session.user.id));button('Sign out',async()=>{const {error}=await client.auth.signOut({scope:'local'});if(error)throw error;});
   const picker=workspacePicker(body,()=>{});stopPicker=picker.dispose;
   if(context.state.role==='owner'){
-   const member=field(body,'Member account ID'),permission=document.createElement('select');for(const value of ['viewer','editor','remove']){const option=document.createElement('option');option.value=value;option.textContent=value;permission.append(option);}body.append(permission);
+   const member=field(body,'Member account ID'),permission=document.createElement('select');for(const value of ['viewer','editor','remove']){const option=document.createElement('option');option.value=value;option.textContent=value;permission.append(option);}permission.setAttribute('aria-label','Member permission');body.append(dropdown(permission));
    button('Set member access',async()=>{await cloud.setMember(client,context.state.id,member.value.trim(),permission.value==='remove'?null:permission.value as 'viewer'|'editor');await context.refresh();});
   }
  }

@@ -1,3 +1,4 @@
+import {dropdown,setDropdownValue} from '../ui/dropdown.ts';
 import {makeTextKernel,makeDiskKernel,packTextSource,composeText,paintTextReference,sourcePeaks,cappedSourceSignature,packCappedTextSource} from './bloomLabTextMath.mjs';
 import {randomDots,moveDots} from './bloomLabDot.mjs';
 // Three independent slider memories, with separate applied snapshots.
@@ -201,14 +202,14 @@ function start(){
   p.color=Array.from(raw.slice(4*i,4*i+3));p.coverage=mask[i];
   // Explicit sampling updates the dot-only preset without changing the text or shared preset.
   restoreSliders(controls.sampleText());
-  el('color'+target).value=hex(p.color);el('refMode').value='pair';if(index===1)el('showB').checked=true;
+  el('color'+target).value=hex(p.color);setDropdownValue(el('refMode'),'pair');if(index===1)el('showB').checked=true;
   el('sampleStatus').textContent=`Sampled ${target} from (${x}, ${y}) · RGB ${p.color.join(', ')} · coverage ${Math.round(p.coverage*100)}%. Next click samples ${target==='A'?'B':'A'}.`;
-  el('sampleTarget').value=target==='A'?'B':'A';schedule();
+  setDropdownValue(el('sampleTarget'),target==='A'?'B':'A');schedule();
  });
  for(const target of ['A','B'])el('color'+target).addEventListener('input',()=>{
   const p=pair[target==='A'?0:1],v=el('color'+target).value;p.color=[1,3,5].map(i=>parseInt(v.slice(i,i+2),16));p.coverage=1;schedule();
  });
- el('customText').addEventListener('input',()=>{el('density').value='custom';schedule();});
+ el('customText').addEventListener('input',()=>{setDropdownValue(el('density'),'custom');schedule();});
  for(const id of [...rangeIds,'source','density','sharp','coreLock','refMode','showB','motion'])el(id).addEventListener('input',schedule);
  el('randomize').addEventListener('click',()=>{swarm=randomDots(num('count'),ref.width);lastMotion=null;schedule();});
  function move(e){if(!drag)return;const [x,y]=point(e,ref);drag.x=x;drag.y=y;schedule();}
@@ -221,8 +222,11 @@ function start(){
  });
  ref.addEventListener('pointermove',e=>{if(drag&&ref.hasPointerCapture(e.pointerId))move(e);});
  ref.addEventListener('lostpointercapture',()=>{drag=null;ref.style.cursor='grab';});
- el('image').addEventListener('change',()=>{const file=el('image').files?.[0];if(!file)return;const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);image=img;revision++;el('source').value='image';schedule();};img.onerror=()=>{URL.revokeObjectURL(url);el('textStatus').textContent='Could not decode image.';};img.src=url;});
+ el('image').addEventListener('change',()=>{const file=el('image').files?.[0];if(!file)return;const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);image=img;revision++;setDropdownValue(el('source'),'image');schedule();};img.onerror=()=>{URL.revokeObjectURL(url);el('textStatus').textContent='Could not decode image.';};img.src=url;});
  window.textEmissionLab={stats:()=>({geometryBuilds,sourceBuilds,kernelBuilds,renderCount,propagation:result?.builds??0}),snapshot:()=>({mask,raw,kernel,diskKernel,field:result?.field,pixels:out.data.slice(),reference:refOut.data.slice(),w,h,pair:pair.map(p=>({...p}))})};
  schedule();
 }
-if(typeof document!=='undefined')start();
+if(typeof document!=='undefined'){
+ for(const select of document.querySelectorAll('select'))dropdown(select);
+ start();
+}

@@ -1,3 +1,4 @@
+import {setDropdownValue} from '../ui/dropdown.ts';
 import {packEmitters,packUniformEmitters,compose} from './bloomLabMath.mjs';
 export * from './bloomLabMath.mjs';
 import {createPropagationClient} from './bloomLabClient.mjs';
@@ -51,7 +52,7 @@ function start(){
  }
  function schedule(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;try{render();}catch(e){el('status').textContent=String(e);throw e;}});}
  for(const id of [...rangeIds,'source','density','mode'])el(id).addEventListener('input',schedule);
- el('image').addEventListener('change',()=>{const file=el('image').files?.[0];if(!file)return;const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);image=img;revision++;el('source').value='image';schedule();};img.onerror=()=>{URL.revokeObjectURL(url);el('status').textContent='Could not decode image.';};img.src=url;});
+ el('image').addEventListener('change',()=>{const file=el('image').files?.[0];if(!file)return;const url=URL.createObjectURL(file),img=new Image();img.onload=()=>{URL.revokeObjectURL(url);image=img;revision++;setDropdownValue(el('source'),'image');schedule();};img.onerror=()=>{URL.revokeObjectURL(url);el('status').textContent='Could not decode image.';};img.src=url;});
  // Read-only diagnostic snapshot for actual browser regression tests.
  window.emissionLab={stats:()=>({geometryBuilds,sourceBuilds,...propagation.stats(),renderCount}),snapshot:()=>({mask,raw,source,field,pixels:out.data.slice(),w,h})};
  schedule();

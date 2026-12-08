@@ -68,7 +68,8 @@ export function readSvgCoverage(svg:SVGSVGElement,rect:Bounds):SvgCoverage|undef
   ['top','right','bottom','left'].some(side=>parseFloat(root.getPropertyValue('padding-'+side))>0))return;
  // Clip at the native SVG viewport; visible overflow needs a different bounds model.
  const screen=svg.getScreenCTM();
- if(!screen||!screen.is2D||screen.b!==0||screen.c!==0||screen.a<=0||screen.d<=0)return;
+ // Chromium can return a legacy SVGMatrix, which is inherently two-dimensional.
+ if(!screen||screen.is2D===false||screen.b!==0||screen.c!==0||screen.a<=0||screen.d<=0)return;
  const clip=root.overflowX!=='visible'&&root.overflowY!=='visible';
  if(!clip)return;
  const shapes:Shape[]=[],keys:unknown[]=[];
@@ -82,7 +83,7 @@ export function readSvgCoverage(svg:SVGSVGElement,rect:Bounds):SvgCoverage|undef
   if(fill&&(fillInk!==root.color||style.getPropertyValue('fill-opacity')!=='1')||
    stroke&&(strokeInk!==root.color||style.getPropertyValue('stroke-opacity')!=='1'))return;
   if(!fill&&!stroke)continue;
-  const g=geometry(node,style),m=node.getScreenCTM();if(!g||!m||!m.is2D)return;
+  const g=geometry(node,style),m=node.getScreenCTM();if(!g||!m||m.is2D===false)return;
   const matrix=[m.a,m.b,m.c,m.d,m.e-rect.left,m.f-rect.top] as const;
   const strokeWidth=style.getPropertyValue('stroke-width');
   const width=stroke?(/^(?:\d+(?:\.\d*)?|\.\d+)px$/.test(strokeWidth)?parseFloat(strokeWidth):NaN):0,miter=Number(style.getPropertyValue('stroke-miterlimit'));
