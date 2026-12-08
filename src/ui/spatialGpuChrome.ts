@@ -251,7 +251,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   u.manualFill.value=false;u.fixedGlow.value=false;
   u.hasGlow.value=autoGlow&&(spread>0||!ac.sharp);
   configureACSurface(u,emission,ac);
-  surface.render(ratio,ac,field.baseRevision,acEdgeThickness(emission),acContrastThickness(emission);
+  surface.render(ratio,ac,field.baseRevision,acEdgeThickness(emission),acContrastThickness(emission));
   acDraws++;copies++;
  }
  function render(){
