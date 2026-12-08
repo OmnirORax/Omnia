@@ -2,9 +2,9 @@ import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,boxBorderInsets,compatibleBoxInset,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
+import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,boxBorderInsets,compatibleBoxInset,boxGlowSettings,spatialGeometryPadding,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
 import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
-import {activeUiEmission} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeV3Glow,v3ActiveSpread} from '../properties/uiEmission.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
@@ -34,11 +34,11 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const {renderer,release}=acquireSpatialRenderer(fail);
  const canvas=renderer.domElement;
 
- const fieldHost=document.createElement('span'),batch=createSpatialGeometryBatch(renderer);
+ const fieldHost=document.createElement('span'),batch=createSpatialGeometryBatch(renderer,()=>{coreRevision++;for(const entry of entries.values())if(entry.local.some(box=>box.channel==='border'&&elementPaint.get(box.element)?.managedGlow))pending.add(entry);schedule();});
  const entries=new Map<Element,Entry>(),pending=new Set<Entry>();
  const placement=createSpatialPlacementIndex();
  let rule:AutoColorRule|undefined,palette:TextPalette|undefined;
- let fill={background:false,button:false,border:false},autoGlow=false,glow=0,spread=0;
+ let fill={background:false,button:false,border:false},autoGlow=false,glow=0,spread=0,canonical=false;
  const elementPaint=new Map<HTMLElement,{background?:'background'|'button';contour:boolean;managedGlow:boolean}>();
  const geometryReason=new WeakMap<Element,string>();
  let failureReason='The spatial field is unavailable.';
@@ -222,7 +222,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     if(fieldChanged)for(const entry of entries.values())pending.add(entry);
    }
    const canPaint=!!field;
-   const pad=spread>0?Math.ceil(spread*2.4)+2:2;
+   const pad=spatialGeometryPadding(spread,canonical);
    failureReason=canPaint?'This paint could not be presented with its native stacking order.':'The spatial field is unavailable.';
    const changed=[...pending];pending.clear();
    const selections=new Map<Entry,LocalBox[]>();
@@ -273,7 +273,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
      paints.push({...local,x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
-   batch.setField(field?.base[2],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
+   batch.setField(field?.base[2],field?.base[2],field?.width??innerWidth,field?.height??innerHeight,field?.base[1],field?.baseRevision);
    if(!batch.setGeometry(paints,spread,glow,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';
     for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
@@ -287,7 +287,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     entry.presentation.present(canvas,layout.tiles[index],(origin?-origin.left:r.left)-pad,(origin?-origin.top:r.top)-pad);
     copies++;
     entry.outputKey=outputKeys.get(entry);
-    presentPaint(entry,selections.get(entry)!);
+    const selected=selections.get(entry)!;
+    presentPaint(entry,batch.haloReady?selected:selected.filter(box=>!box.glowOnly).map(box=>box.glow?{...box,glow:false}:box));
    }
    presentationMs+=performance.now()-start;
   }catch{fail();}
@@ -298,17 +299,20 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
   }
-  if(batch.setEmissionCore(activeUiEmission(next))){coreRevision++;for(const entry of entries.values())pending.add(entry);}
+  const emission=activeUiEmission(next),isCanonical=!!activeV3Glow(emission);
+  if(batch.setEmissionCore(emission)){coreRevision++;for(const entry of entries.values())pending.add(entry);}
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border')};
-  const nextAutoGlow=ruleAuto(rule,'textGlow'),nextGlow=nextAutoGlow?paint.glow??0:0;
-  // Retain the current halo mask when only the automatic glow toggle changes.
-  const nextSpread=(paint.glow??0)>0?paint.glowSpread??TEXT_GLOW_SPREAD.initial:0;
-  const glowChanged=nextGlow!==glow||nextSpread!==spread&&nextGlow>0;
+  const nextAutoGlow=ruleAuto(rule,'textGlow'),v3=boxGlowSettings(emission);
+  const nextGlow=nextAutoGlow?(isCanonical?(v3?1:0):paint.glow??0):0;
+  const nextSpread=isCanonical?(v3&&nextAutoGlow?v3ActiveSpread(v3):0):(paint.glow??0)>0?paint.glowSpread??TEXT_GLOW_SPREAD.initial:0;
+  const canonicalChanged=batch.setEmissionGlow(emission,nextAutoGlow);
+  if(canonicalChanged)coreRevision++;
+  const glowChanged=canonicalChanged||isCanonical!==canonical||nextGlow!==glow||nextSpread!==spread&&nextGlow>0;
   if(!sameValue(nextFill,fill)||glowChanged){
    for(const entry of entries.values())if(entry.local.some(box=>nextFill[box.channel]!==fill[box.channel]||
     glowChanged&&box.channel==='border'&&elementPaint.get(box.element)?.managedGlow))pending.add(entry);
   }
-  fill=nextFill;autoGlow=nextAutoGlow;glow=nextGlow;spread=nextSpread;
+  fill=nextFill;autoGlow=nextAutoGlow;glow=nextGlow;spread=nextSpread;canonical=isCanonical;
   schedule();
  }
  function remove(entry:Entry){
@@ -387,7 +391,9 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const local=owner&&entries.get(owner)?.local.find(box=>box.element===element&&box.channel===(part.source==='box-shadow'?'border':channel));
   const maskReason=part.source==='background-color'?'The background clip, ink or priority prevents a compatible solid fill mask.':
    'This paint requires a supported single-ink solid border mask.';
-  const reason=part.source==='box-shadow'&&!managedGlow?'The CSS shadow has no compatible resolved glow profile.':
+  const reason=part.source==='box-shadow'&&canonical&&!boxGlowSettings(activeUiEmission(palette))?'Position-dependent joint V3 box emission is not yet enrolled; native shadow retained.':
+   part.source==='box-shadow'&&canonical&&batch.haloReason?batch.haloReason:
+   part.source==='box-shadow'&&!managedGlow?'The CSS shadow has no compatible resolved glow profile.':
    !owner?'No compatible positioned stacking context for shared box presentation.':
    geometryReason.get(element)??(local?failureReason:maskReason);
   return {status:'unsupported',reason};

@@ -8,7 +8,9 @@ import {createV3GpuPropagation,supportsV3Gpu,type V3GpuField} from './uiEmission
 import {createV3Preview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 
-type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
+export type V3PropagationInput=Pick<ReturnType<typeof createDocumentColorComposite>['uniforms'],
+ 'mask'|'baseFill'|'baseContour'|'filledMask'|'hasFilledMask'|'fixedGlow'|'fixedColor'|'surface'|'maskBounds'|'backdropSize'|
+ 'core'|'v3TextEffect'|'v3NeutralEdges'|'v3NeutralThreshold'|'v3ContourRevision'|'documentBoldStroke'>;
 type Kind='joint'|'coverage'|'color';
 type Result={field:Float32Array;uniformField:Float32Array|null;coverageField:Float32Array|null};
 type Job={w:number;h:number;kind:Kind;ratio:number;settings:V3GlowSettings;sample:()=>Promise<Uint8Array>;gpu?:(reuse?:V3GpuField)=>V3GpuField|undefined};
@@ -184,7 +186,7 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
  let preview:ReturnType<typeof createV3Preview>|undefined,textureCoverage:Cache|undefined;
  let color:ReturnType<typeof leaseColor>|undefined,lastMode:V3GlowSettings['propagation']|undefined,lastPatternOnly=false;
  function clear(){joint.clear();coverage.clear();textureCoverage?.clear();color?.release();color=undefined;lastMode=undefined;lastPatternOnly=false;}
- return {clear,update(s:V3GlowSettings,ratio:number,revision:number,u:Composite){
+ return {clear,update(s:V3GlowSettings,ratio:number,revision:number,u:V3PropagationInput,allowPreview=true){
   const text=v3TextEmissionEnabled(s),texture=v3TextureGlowEnabled(s),patternOnly=texture&&!text;
   if(!text&&!texture)return;
   if(lastMode!==s.propagation){clear();lastMode=s.propagation;}
@@ -208,7 +210,7 @@ export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
     gpu:owned.gpuEnabled?reuse=>owned.gpu(sample,scale,settings,reuse):undefined};
   };
   const textureSpread=v3TextureSpread(s),textureSettings={...s,spread:textureSpread};
-  const fallback=(coverageOnly=false)=>{preview??=createV3Preview(renderer);return preview.update(coverageOnly?textureSettings:s,ratio,revision,u,coverageOnly,texture?textureSpread:undefined);};
+  const fallback=(coverageOnly=false)=>{if(!allowPreview)return;preview??=createV3Preview(renderer);return preview.update(coverageOnly?textureSettings:s,ratio,revision,u,coverageOnly,texture?textureSpread:undefined);};
   // Separate emission and texture share a scalar field only when their
   // kernels match. A second scalar cache exists only for distinct radii.
   const textCoverage=text&&s.propagation==='separate';

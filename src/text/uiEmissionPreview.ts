@@ -6,8 +6,7 @@ import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {v3PreviewProfile,V3_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
 import {v3HueSourceGLSL,v3HueShift,uiVisibleChromaticGLSL,type V3GlowSettings} from '../properties/uiEmission.ts';
-import type {createDocumentColorComposite} from './documentColorComposite.ts';
-type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
+import type {V3PropagationInput} from './uiEmissionPropagation.ts';
 // A reduced-resolution GPU emitter image, not a propagated field. Mipmaps
 // supply the interactive approximation. Position alone never rebakes it.
 const PREVIEW_PIXELS=320_000;
@@ -66,7 +65,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
   return key;
  }
  return {
-  update(s:V3GlowSettings,ratio:number,revision:number,u:Composite,coverageOnly=false,anchorSpread?:number){
+  update(s:V3GlowSettings,ratio:number,revision:number,u:V3PropagationInput,coverageOnly=false,anchorSpread?:number){
    const mask=u.mask.value,fill=u.baseFill.value;
    if(!fill)return;
    const {width:w,height:h}=mask.image;
