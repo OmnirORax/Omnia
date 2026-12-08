@@ -3,7 +3,7 @@ import {V3_EDGE_CONTRAST_MODES,type V3EdgeContrast} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type V3Propagation='separate'|'joint';
-export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';hueShift?:number;hueShiftReverse?:boolean;auraMode?:V3AuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
+export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:V3AuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
 export type V3AuraMode='emission'|'pattern'|'mixed';
 // Legacy modes remain readable in saved presets. Mixed means full text emission
 // plus texture whenever its former mix was nonzero, including at 100%.
@@ -24,7 +24,7 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as V3GlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
+ return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
   (p.auraMode===undefined||p.auraMode==='emission'||p.auraMode==='pattern'||p.auraMode==='mixed')&&
   (p.patternMix===undefined||range(p.patternMix,0,1))&&
   (p.textEmissionEnabled===undefined||typeof p.textEmissionEnabled==='boolean')&&
@@ -34,6 +34,8 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
   (p.patternAccumulationLimit==null||(Number.isFinite(p.patternAccumulationLimit)&&p.patternAccumulationLimit>=0))&&
   (p.textAccumulationLimit==null||(Number.isFinite(p.textAccumulationLimit)&&p.textAccumulationLimit>=0))&&
   (p.sourceMode===undefined||p.sourceMode==='rgb'||p.sourceMode==='hue'||p.sourceMode==='hueShift')&&
+  // Retired inheritance experiment may still exist in saved workspaces/presets.
+  (p.inheritanceMode===undefined||p.inheritanceMode==='pixel'||p.inheritanceMode==='average')&&
   (p.hueShift===undefined||range(p.hueShift,V3_HUE_SHIFT.min,V3_HUE_SHIFT.max))&&
   (p.hueShiftReverse===undefined||typeof p.hueShiftReverse==='boolean')&&
   (p.coreLockShape===undefined||p.coreLockShape==='contour')&&
@@ -116,8 +118,11 @@ export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;uiEmissionV4
  const v4=activeUiEmissionV4(p);
  return v4?{...DEFAULT_UI_EMISSION,enabled:true,backgroundMode:v4.backgroundMode,backgroundBrightness:v4.backgroundBrightness,saturation:v4.saturation,v4}:p?.uiEmission?.enabled?p.uiEmission:undefined;
 }
-/** Resolve legacy saved settings without re-enabling the retired source cap. */
-export function resolveV3Glow(glow?:Partial<V3GlowSettings>):V3GlowSettings{return {...DEFAULT_V3_GLOW,...glow,cap:false};}
+/** Accept retired settings on read, but never reactivate their rendering behavior. */
+export function resolveV3Glow(glow?:Partial<V3GlowSettings>):V3GlowSettings{
+ const {inheritanceMode:_retired,...active}=glow??{};
+ return {...DEFAULT_V3_GLOW,...active,cap:false};
+}
 export function activeV3Glow(p?:ActiveUiEmission):V3GlowSettings|undefined{return p?.enabled&&!p.v4?resolveV3Glow(p.glow):undefined;}
 export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;

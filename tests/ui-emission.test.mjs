@@ -522,3 +522,21 @@ test('strong red emission preserves bright warm wallpaper channels without chang
  near(v3LitBackground(base,light)[1],base[1]);
  near(v3LitBackground(base,light)[2],base[2]);
 });
+
+test('saves made during the retired inheritance experiment remain loadable without reactivating it',async()=>{
+ const {validPreset,validAutoColorPresets}=await import('../src/scene/autoColorPresetData.ts');
+ for(const inheritanceMode of ['pixel','average']){
+  const settings=JSON.parse(JSON.stringify({uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_V3_GLOW,inheritanceMode,spread:73,stops:4,sourceMode:'hueShift',hueShift:.2}}}));
+  const original=JSON.stringify(settings);
+  assert.ok(validImageV2Settings(settings));
+  const preset={name:'Existing preset',enabled:true,manual:[],settings,paint:{}};
+  assert.ok(validPreset(preset,'image'));
+  assert.ok(validAutoColorPresets({image:[preset]}));
+  const glow=activeV3Glow(imageV2Palette(settings).uiEmission);
+  assert.equal('inheritanceMode' in glow,false);
+  assert.equal(glow.spread,73);assert.equal(glow.stops,4);assert.equal(glow.sourceMode,'hueShift');assert.equal(glow.hueShift,.2);
+  assert.equal(JSON.stringify(settings),original);
+ }
+ assert.equal(validV3Glow({...DEFAULT_V3_GLOW,inheritanceMode:'unknown'}),false);
+ assert.equal(validV3Glow({...DEFAULT_V3_GLOW,unexpectedField:true}),false);
+});
