@@ -3,8 +3,7 @@ import {acEdgeContrastIndex,acEdgeContrastStrength} from '../properties/uiEdgeCo
 import {activeUiEmission,activeACGlow,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {configureACSurface,createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type CoverageRun,type MaskLayout} from '../text/documentGpuGlow.ts';
-import {readSvgCoverage,rasterSvgCoverage,type SvgCoverage} from './svgCoverage.ts';
+import {configureACSurface,createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
 import {textSlices} from '../text/textSlices.ts';
 import {emboldenStrokeEm,emboldenStrokeOpacity} from '../properties/embolden.ts';
 import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
@@ -19,12 +18,10 @@ const acPadding=Math.max(padding,AC_GLOW_MAX_SPREAD+2);
 const pixelLimit=4_194_304;
 const translation=/^matrix\(1, 0, 0, 1, -?[\d.]+, -?[\d.]+\)$/;
 const hidden='data-spatial-gpu-glyph';
-type PaintElement=HTMLElement|SVGSVGElement;
-const marker=(element:PaintElement)=>element instanceof SVGSVGElement?'data-spatial-gpu-symbol':hidden;
 type Pane={
- owner:HTMLElement;elements:Set<PaintElement>;clipped:boolean;dirty:boolean;
- surface?:ReturnType<typeof createGlyphPaintSurface>;mask?:MaskLayout<CoverageRun>;drawn:PaintElement[];
- ratio?:number;key?:string;pad?:number;active:PaintElement[];
+ owner:HTMLElement;elements:Set<HTMLElement>;clipped:boolean;dirty:boolean;
+ surface?:ReturnType<typeof createGlyphPaintSurface>;mask?:MaskLayout;drawn:HTMLElement[];
+ ratio?:number;key?:string;pad?:number;active:HTMLElement[];
 };
 
 function origin(owner:HTMLElement){
@@ -36,9 +33,8 @@ function origin(owner:HTMLElement){
 export function createSpatialUiGlyphs(schedule:()=>void){
  const panes=new Map<HTMLElement,Pane>(),pending=new Set<Pane>();
  const placement=createSpatialPlacementIndex();
- const reasons=new WeakMap<PaintElement,string>();
- const membership=new WeakMap<PaintElement,Pane>();
- const symbolPlans=new WeakMap<SVGSVGElement,{width:number;height:number;plan?:SvgCoverage}>();
+ const reasons=new WeakMap<HTMLElement,string>();
+ const membership=new WeakMap<HTMLElement,Pane>();
  const sizes=new ResizeObserver(records=>{
   for(const {target} of records){const pane=panes.get(target as HTMLElement);if(pane)enqueue(pane,true);}
  });
@@ -49,11 +45,11 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  let field:ReturnType<NonNullable<typeof fields>['update']>;
  let spreadKey=-1,fieldDirty=true;
 
- function show(pane:Pane,elements:PaintElement[]){
+ function show(pane:Pane,elements:HTMLElement[]){
   if(pane.active!==elements){
    const next=new Set(elements);
-   for(const element of pane.active)if(!next.has(element))element.removeAttribute(marker(element));
-   for(const element of elements)element.setAttribute(marker(element),'');
+   for(const element of pane.active)if(!next.has(element))element.removeAttribute(hidden);
+   for(const element of elements)element.setAttribute(hidden,'');
    pane.active=elements;
   }
   if(pane.surface)pane.surface.output.hidden=!elements.length;
@@ -85,35 +81,23 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   }
  }
 
- function withdraw(element:PaintElement){
-  if(element instanceof SVGSVGElement)symbolPlans.delete(element);
+ function withdraw(element:HTMLElement){
   const pane=membership.get(element);
   if(!pane)return;
   membership.delete(element);pane.elements.delete(element);
   if(pane.active.includes(element)){
    pane.active=pane.active.filter(child=>child!==element);pane.key=undefined;
   }
-  element.removeAttribute(marker(element));
+  element.removeAttribute(hidden);
   if(!pane.elements.size)remove(pane);
   else enqueue(pane,true);
  }
- function symbolPlan(element:SVGSVGElement,rect:DOMRect){
-  const previous=symbolPlans.get(element);
-  if(previous?.width===rect.width&&previous.height===rect.height)return previous.plan;
-  element.setAttribute('data-spatial-native-read','');
-  let plan:SvgCoverage|undefined;
-  try{plan=readSvgCoverage(element,rect);}finally{element.removeAttribute('data-spatial-native-read');}
-  symbolPlans.set(element,{width:rect.width,height:rect.height,plan});return plan;
- }
- function enroll(element:PaintElement,geometry:boolean){
-  const symbol=element instanceof SVGSVGElement;
-  if(symbol&&geometry)symbolPlans.delete(element);
+ function enroll(element:HTMLElement,geometry:boolean){
   const current=membership.get(element);
   if(current&&!geometry)return;
   let owner=document.body,clipped=false;
-  for(let p:HTMLElement|null=symbol?element.parentElement:element as HTMLElement;p&&p!==document.body;p=p.parentElement){
+  for(let p:HTMLElement|null=element;p&&p!==document.body;p=p.parentElement){
    const style=getComputedStyle(p);
-   if(symbol&&style.filter!=='none'){withdraw(element);reasons.set(element,'A native ancestor filter owns this symbol’s appearance.');return;}
    const overflow=style.overflowX!=='visible'||style.overflowY!=='visible';
    // A text-only static box with overflow configured but no clipped content
    // has no distinct glyph geometry or scroll owner to reproduce.
@@ -130,14 +114,9 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    }
    if(clips||layer){owner=p;clipped=clips;break;}
   }
-  if(symbol&&!symbolPlan(element,element.getBoundingClientRect())){
-   withdraw(element);reasons.set(element,'SVG geometry needs native color, clipping or paint order.');return;
-  }
   placement.track(owner);
   if(current?.owner===owner){current.clipped=clipped;enqueue(current,true);return;}
-  const plan=symbol?symbolPlans.get(element):undefined;
   withdraw(element);
-  if(symbol&&plan)symbolPlans.set(element,plan);
   let pane=panes.get(owner);
   if(!pane){
    pane={owner,clipped,elements:new Set(),dirty:true,drawn:[],active:[]};
@@ -148,19 +127,12 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  function measure(pane:Pane,x:number,y:number,embolden:number,pad:number){
   pane.pad=pad;
   measurements++;
-  const runs:CoverageRun[]=[];
+  const runs:GlyphRun[]=[];
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
   const ordered=[...pane.elements].sort((a,b)=>a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
   for(const element of ordered){
    reasons.delete(element);
-   const parts:CoverageRun[]=[];
-   if(element instanceof SVGSVGElement){
-    const rect=element.getBoundingClientRect();
-    const symbol=symbolPlan(element,rect);
-    if(symbol)parts.push({element,first:true,stroke:0,symbol:{key:symbol.key,draw:(ctx,x,y,ink)=>rasterSvgCoverage(ctx,symbol,x,y,ink)},x:rect.left-x,y:rect.top-y,width:rect.width,height:rect.height});
-    else reasons.set(element,'SVG geometry needs native color, clipping or paint order.');
-   }else{
-   const style=getComputedStyle(element);
+   const style=getComputedStyle(element),parts:GlyphRun[]=[];
    if(style.visibility!=='visible'||style.display==='none')continue;
    for(const {text,rect} of textSlices(element,true)){
     if(!text.trim()||!rect.width||!rect.height)continue;
@@ -172,7 +144,6 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      glyph.contourBoldWeight=documentContourBoldWeight(Number(style.fontWeight),glyph.strokeOpacity);
     }
     parts.push(glyph);
-   }
    }
    if(!parts.length&&!reasons.has(element))reasons.set(element,'There is no measurable on-page glyph coverage.');
    for(const glyph of parts){
@@ -275,8 +246,8 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   }catch{fail();}
  }
  return {enroll,withdraw,render,
-  invalidateNear(element:PaintElement){
-   for(let p:HTMLElement|null=element instanceof SVGSVGElement?element.parentElement:element;p;p=p.parentElement){
+  invalidateNear(element:HTMLElement){
+   for(let p:HTMLElement|null=element;p;p=p.parentElement){
     const pane=panes.get(p);
     if(pane){enqueue(pane,true);break;}
    }
@@ -285,8 +256,8 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   repositionWithin,
   invalidatePaint(){for(const pane of panes.values())enqueue(pane);},
   get metrics(){return {measurements,rasters,frames,visits,copies};},
-  glowApplied(element:Element){return membership.get(element as PaintElement)?.surface?.composite.hasGlow.value??false;},
-  reason(element:PaintElement){return failed?'The shared GPU glyph renderer failed.':reasons.get(element);},
+  glowApplied(element:Element){return membership.get(element as HTMLElement)?.surface?.composite.hasGlow.value??false;},
+  reason(element:HTMLElement){return failed?'The shared GPU glyph renderer failed.':reasons.get(element);},
   update(value:TextPalette|undefined){
    if(palette===value)return;
    const old=activeUiEmission(palette),next=activeUiEmission(value);
@@ -298,7 +269,6 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   },
   invalidate(fontLoaded=false){
    for(const pane of panes.values()){
-    for(const element of pane.elements)if(element instanceof SVGSVGElement)symbolPlans.delete(element);
     enqueue(pane,true);
     if(fontLoaded)pane.ratio=undefined;
    }

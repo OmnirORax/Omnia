@@ -21,7 +21,7 @@ const geometryProperties=[
  'font','lineHeight','fontKerning','fontFeatureSettings','fontVariationSettings','fontVariantCaps','letterSpacing','wordSpacing','whiteSpace',
  'textTransform','textAlign','direction','writingMode','webkitTextStrokeWidth',
 ] as const;
-const replacementAttributes=['data-spatial-gpu-background','data-spatial-gpu-border','data-spatial-glow-replaced','data-spatial-native-ink','data-spatial-gpu-glyph','data-spatial-gpu-symbol'];
+const replacementAttributes=['data-spatial-gpu-background','data-spatial-gpu-border','data-spatial-glow-replaced','data-spatial-native-ink','data-spatial-gpu-glyph'];
 const exclusionReason='An explicit paint owner or exclusion controls this subtree.';
 export type PaintReporter=(entry:PaintElement,part:PaintPart)=>{status:'automatic'|'manual'|'excluded'|'unsupported';reason:string}|undefined;
 
@@ -144,7 +144,7 @@ export function createSpatialPaintDiscovery(){
      parts.push({kind:'symbol',source:'CSS mask'});
     }
     if(element instanceof SVGElement){
-     if(element instanceof SVGSVGElement)parts.push({kind:'symbol',source:'SVG',reason:element.getAttribute('aria-hidden')!=='true'?'Interactive or semantic SVG stays native.':undefined});
+     if(element.localName==='svg')parts.push({kind:'symbol',source:'SVG',reason:'SVG fill and stroke coverage use the native renderer.'});
      replacedElement=true;
     }
     if(element.matches('img,video,canvas,iframe,object,embed')){
@@ -183,7 +183,7 @@ export function createSpatialPaintDiscovery(){
     backgroundBrightness:Number(style.getPropertyValue('--omnium-spatial-background-brightness')||1),
     borderBrightness:Number(style.getPropertyValue('--omnium-spatial-border-brightness')||1),
    };
-   const geometry=geometryProperties.map(key=>style[key]).join('\0')+(element instanceof SVGSVGElement?['color','fill','stroke','stroke-width','stroke-linecap','stroke-linejoin','stroke-dasharray','fill-opacity','stroke-opacity','fill-rule','stroke-miterlimit','vector-effect'].map(key=>style.getPropertyValue(key)).join('\0'):'');
+   const geometry=geometryProperties.map(key=>style[key]).join('\0');
    const paint=JSON.stringify([parts,background,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,native]);
    styles.set(element,{native,geometry,paint,owner});
    const geometryChanged=forceGeometry||!old||old.geometry!==geometry||old.owner!==owner;
@@ -209,7 +209,7 @@ export function createSpatialPaintDiscovery(){
    visited++;refresh.set(element,true);
   });
   for(const branch of subtrees)if(branch.isConnected)tree(branch,element=>{
-   if(!refresh.has(element))refresh.set(element,element instanceof SVGSVGElement);
+   if(!refresh.has(element))refresh.set(element,false);
   });
   for(const [element,geometry] of refresh)if(element.isConnected)read(element,geometry);
   structural.clear();removed.clear();subtrees.clear();refresh.clear();contexts.clear();
@@ -239,10 +239,6 @@ export function createSpatialPaintDiscovery(){
    const owner=target.closest('[data-ui-paint-owner]');
    if(owner&&(owner!==target||record.type!=='attributes'))continue;
    if(document.head.contains(target)){invalidateStyles();continue;}
-   // The SVG root is the discovery boundary; internal shape edits invalidate it,
-   // not its individual primitives or the surrounding subtree.
-   const svg=target instanceof SVGElement?target.closest('svg'):null;
-   if(svg&&svg!==target){invalidateElement(svg,true);continue;}
    if(record.type==='childList'){
     const nodes=[...record.addedNodes,...record.removedNodes];
     if(nodes.every(spatialOutput))continue;
