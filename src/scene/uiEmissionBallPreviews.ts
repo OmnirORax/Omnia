@@ -162,6 +162,7 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
   busy=true;lastSignature=signature;worker.postMessage({id:++sequence,settings,rows:descriptors,live});
  }
  return {
+  header,
   add(row:HTMLElement,label:string,overrides:()=>[Override,Override],modeButtons?:HTMLElement){
    if(label==='Intensity')row.before(header);
    const input=row.querySelector('input')!,output=row.querySelector('output')!;

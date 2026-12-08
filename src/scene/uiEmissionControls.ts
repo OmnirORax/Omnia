@@ -8,13 +8,12 @@ import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
 import type {World} from '../core/model.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import type {Paint} from '../properties/visual.ts';
-import {paintForm} from '../ui/visualControls.ts';
 
 type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(listener:()=>void)=>()=>void;
  preview:(world:World)=>void;previewAppearance?:(world:World)=>void;previewTheme?:(origin:undefined,settings?:PaletteSettings)=>Paint|undefined;
  previewText?:(origin:undefined,patch?:Paint)=>void;feedback:(text:string)=>void};
 
-/** AC controls are global. V2 retains its separate controls and saved values. */
+/** Global AC controls, ordered by editing frequency. */
 export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void){
  const rule=()=>host.read().appearance?.imageColors?.default;
  const sceneSettings=()=>rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION;
@@ -47,10 +46,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   input.type='checkbox';row.append(label,input);body.append(row);
   input.onchange=()=>attempt(()=>commit(input.checked));
   syncs.push(()=>{input.checked=read();input.disabled=disabled?.()??false;});
+  return row;
  }
- checkbox('Auto Colorer (AC)',active,on=>update({enabled:on},on),()=>!!draft);
- for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
-  checkbox('Auto '+label,()=>active()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,undefined,channel,on)),()=>!!draft||!active());
  const modeRow=document.createElement('label'),mode=document.createElement('select');
  mode.add(new Option('Global dimming','global'));mode.add(new Option('Highlight compression','highlights'));mode.add(new Option('Near-text compression','local'));
  modeRow.append('Background mode',mode);body.append(modeRow);
@@ -66,17 +63,20 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
  type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'>;
- for(const [key,label,max,bitmap] of [
-  ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
-  ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
-  ['paleAmount','Pale %',99,false],['saturation','Saturation %',200,true],
- ] as const satisfies readonly (readonly [NumericKey,string,number,boolean])[]){
+ function numeric(key:NumericKey,label:string,max:number,bitmap:boolean){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
   });
   if(key==='paleAmount')balls.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
+  return row;
  }
+ for(const [key,label,max,bitmap] of [
+  ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
+  ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
+  ['paleAmount','Pale %',99,false],
+ ] as const)numeric(key,label,max,bitmap);
+ const saturationRow=numeric('saturation','Saturation %',200,true);
  const glow=()=>resolveACGlow(current().glow);
  // Glow parameters do not change the inherited palette or image pixels.
  // Preview the actual resolved appearance directly, without awaiting the
@@ -205,7 +205,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   hueShiftSign.textContent=g.hueShiftReverse?'−':'+';
   hueShiftSign.setAttribute('aria-pressed',String(!!g.hueShiftReverse));
  });
- checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!editable());
+ const textEmissionRow=checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!editable());
  const textLimitRow=document.createElement('label'),textLimitToggle=document.createElement('input');
  textLimitToggle.type='checkbox';textLimitRow.append('Limit text accumulation',textLimitToggle);body.append(textLimitRow);
  textLimitRow.title='Lock the text accumulation budget at the current spread and distribution. Wider spread redistributes that budget without increasing it. Glow intensity remains independent.';
@@ -217,7 +217,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const g=glow();
   textLimitRow.style.display=acTextEmissionEnabled(g)?'':'none';textLimitToggle.checked=g.textAccumulationLimit!=null;textLimitToggle.disabled=!editable();
  });
- checkbox('Texture glow',()=>acTextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!editable());
+ const textureGlowRow=checkbox('Texture glow',()=>acTextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!editable());
  const textureIntensityRow=document.createElement('label'),textureIntensityToggle=document.createElement('input');
  textureIntensityToggle.type='checkbox';textureIntensityRow.append('Couple texture intensity',textureIntensityToggle);body.append(textureIntensityRow);
  textureIntensityRow.title='Allow proportional and uniform glow intensity to affect texture glow.';
@@ -353,7 +353,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   coreIntensityInput.setAttribute('aria-label','Core intensity');
  }
  syncs.push(syncCore);
- const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden']);
- body.append(typography.root);subscriptions.push(()=>typography.dispose());
- const sync=()=>{for(const update of syncs)update();typography.root.inert=!!draft;syncBalls();};subscriptions.push(host.subscribe(sync));sync();
+ // Move the existing controls, including the emitter header, as one compact editing group.
+ // This preserves their handlers, preview state and subscriptions.
+ modeRow.before(sourceRow,hueShiftRow,textEmissionRow,textureGlowRow,saturationRow,balls.header,intensityRow,spreadRow,effectRow,edgeRow);
+ checkbox('Auto Colorer (AC)',active,on=>update({enabled:on},on),()=>!!draft);
+ for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
+  checkbox('Auto '+label,()=>active()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,undefined,channel,on)),()=>!!draft||!active());
+ const sync=()=>{for(const update of syncs)update();syncBalls();};subscriptions.push(host.subscribe(sync));sync();
 }
