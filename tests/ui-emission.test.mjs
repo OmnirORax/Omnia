@@ -524,3 +524,15 @@ test('weighted glow hue is continuous at neutral and retains peak and hue withou
   assert.ok(Math.max(...v3HueRGB(source))-Math.min(...v3HueRGB(source))>.49);
  }
 });
+
+test('emission inheritance is an independent optional saved setting',()=>{
+ for(const inheritanceMode of ['pixel','average']){
+  const glow={...DEFAULT_V3_GLOW,inheritanceMode};
+  assert.ok(validV3Glow(glow));
+  const palette=imageV2Palette({uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow}});
+  assert.equal(activeV3Glow(palette.uiEmission).inheritanceMode,inheritanceMode);
+ }
+ assert.ok(validV3Glow(DEFAULT_V3_GLOW));
+ assert.equal(activeV3Glow({...DEFAULT_UI_EMISSION,enabled:true}).inheritanceMode,undefined);
+ for(const inheritanceMode of ['blur',1,null])assert.equal(validV3Glow({...DEFAULT_V3_GLOW,inheritanceMode}),false);
+});

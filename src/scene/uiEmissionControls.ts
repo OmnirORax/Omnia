@@ -185,6 +185,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.title='Raw hue strengthens existing hue in proportion to source saturation, preserving peak brightness without amplifying near-neutral noise into fully saturated colors. Hue shift rotates hue without changing saturation or peak brightness.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
+ const inheritanceRow=document.createElement('label'),inheritanceMode=document.createElement('select');
+ inheritanceMode.add(new Option('Pixel','pixel'));inheritanceMode.add(new Option('Local average','average'));
+ inheritanceRow.append('Text emission inheritance',inheritanceMode);body.append(inheritanceRow);
+ inheritanceMode.onchange=()=>attempt(()=>updateGlow({inheritanceMode:inheritanceMode.value==='average'?'average':'pixel'}));
+ syncs.push(()=>{inheritanceMode.value=glow().inheritanceMode??'pixel';inheritanceMode.disabled=!editable()||!v3TextEmissionEnabled(glow());});
  const bwRow=slider('b/w %',0,100,()=>Math.round(v3BWThreshold(current())*100),n=>update({bwCutoff:n/100}),{
   step:1,format:n=>Math.round(n)+'%',preview:n=>preview(n===undefined?undefined:{bwCutoff:n/100}),bitmap:true,
  });

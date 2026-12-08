@@ -3,7 +3,7 @@ import {V3_EDGE_CONTRAST_MODES,type V3EdgeContrast} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type V3Propagation='separate'|'joint';
-export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';hueShift?:number;hueShiftReverse?:boolean;auraMode?:V3AuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
+export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:V3AuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
 export type V3AuraMode='emission'|'pattern'|'mixed';
 // Legacy modes remain readable in saved presets. Mixed means full text emission
 // plus texture whenever its former mix was nonzero, including at 100%.
@@ -24,7 +24,7 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as V3GlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
+ return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
   (p.auraMode===undefined||p.auraMode==='emission'||p.auraMode==='pattern'||p.auraMode==='mixed')&&
   (p.patternMix===undefined||range(p.patternMix,0,1))&&
   (p.textEmissionEnabled===undefined||typeof p.textEmissionEnabled==='boolean')&&
@@ -34,6 +34,7 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
   (p.patternAccumulationLimit==null||(Number.isFinite(p.patternAccumulationLimit)&&p.patternAccumulationLimit>=0))&&
   (p.textAccumulationLimit==null||(Number.isFinite(p.textAccumulationLimit)&&p.textAccumulationLimit>=0))&&
   (p.sourceMode===undefined||p.sourceMode==='rgb'||p.sourceMode==='hue'||p.sourceMode==='hueShift')&&
+  (p.inheritanceMode===undefined||p.inheritanceMode==='pixel'||p.inheritanceMode==='average')&&
   (p.hueShift===undefined||range(p.hueShift,V3_HUE_SHIFT.min,V3_HUE_SHIFT.max))&&
   (p.hueShiftReverse===undefined||typeof p.hueShiftReverse==='boolean')&&
   (p.coreLockShape===undefined||p.coreLockShape==='contour')&&
@@ -165,6 +166,17 @@ export function v3RotateHueRGB(rgb:readonly number[],shift:number){
  const t=(h+6+shift*6)%6;
  return [0,4,2].map(offset=>lo+d*Math.max(0,Math.min(1,Math.abs((t+offset)%6-3)-1)));
 }
+// Sample only the inherited emitter color, never glyph coverage or destination RGB.
+ // Four bilinear taps at half-texel offsets give a centered separable tent:
+ // at a texel center its weights are [1,2,1] / 4 on each axis.
+export const v3EmissionInheritanceGLSL=`
+ vec3 v3InheritedEmission(sampler2D source,vec2 uv,bool average){
+  if(!average)return texture(source,uv).rgb;
+  vec2 d=.5/vec2(textureSize(source,0));
+  return .25*(texture(source,uv+vec2(-d.x,-d.y)).rgb+texture(source,uv+vec2(d.x,-d.y)).rgb
+             +texture(source,uv+vec2(-d.x,d.y)).rgb+texture(source,uv+vec2(d.x,d.y)).rgb);
+ }
+`;
 export const v3HueSourceGLSL=`
  vec3 v3HueSource(vec3 rgb,bool hueOnly){
   if(!hueOnly)return rgb;
