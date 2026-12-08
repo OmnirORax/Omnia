@@ -3,9 +3,9 @@ import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
 import {textGlowLayers} from '../properties/textGlow.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
-import {uiEmissionMathGLSL,activeACGlow,acCoreRadiance,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,acBWThreshold,type ActiveUiEmission,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {uiEmissionMathGLSL,activeACGlow,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,acBWThreshold,type ActiveUiEmission,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
+import {acEmissionCompositeGLSL,acCoreSettings} from './uiEmissionACComposite.ts';
 import {createACGlyphPropagation,type ACPropagationInput} from './uiEmissionPropagation.ts';
 import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {sameValue} from '../core/equality.ts';
@@ -303,10 +303,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer,onEmissi
    return true;
   },
   setEmissionCore(emission?:ActiveUiEmission){
-   const g=activeACGlow(emission),core=g?acCoreRadiance(g):{gain:1,uniform:0};
-   const enabled=!!g,locked=g?.coreLock??true,cap=g?.cap??false;
-   // Protected cores do not need a repaint when unrelated intensity changes.
-   const tuning=[locked?1:core.gain,locked?0:core.uniform,locked?0:g?.highlight??0,g?emission?.paleAmount??0:0] as const;
+   const {enabled,locked,cap,tuning}=acCoreSettings(emission);
    const u=uniforms;
    const changed=u.coreEnabled.value!==enabled||u.coreLocked.value!==locked||u.coreCap.value!==cap||
     u.coreTuning.value.x!==tuning[0]||u.coreTuning.value.y!==tuning[1]||u.coreTuning.value.z!==tuning[2]||u.coreTuning.value.w!==tuning[3];

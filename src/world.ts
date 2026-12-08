@@ -340,7 +340,9 @@ export function createWorld(host: HTMLElement, input: Input) {
     visual.actual=actual;updateLabelPaint(visual.text,textPaint);
     if(actual.visual?.character)visual.object?.userData.setAppearance?.({textPaint,opacity:1});
     visual.body.material.color.set(actual.color);visual.contour.outline.material.color.set(actual.color);
-    spatialPaint.apply(visual.body.material,automaticSurface(candidate,inheritedNode),actual.brightness);
+    const automatic=automaticSurface(candidate,inheritedNode);
+    spatialPaint.apply(visual.body.material,automatic,actual.brightness);
+    spatialPaint.apply(visual.contour.outline.material,automatic,actual.brightness);
     const autoGlow=ruleAuto(candidate.appearance?.imageColors?.default,'textGlow');
     spatialPaint.applyGlow(visual.body.material,autoGlow);spatialPaint.applyGlow(visual.contour.outline.material,autoGlow);
     updateAtomicCarrier(visual.body.material,actual.opacity??defaults.opacity,actual.translucency??defaults.translucency,actual.glow??defaults.glow,actual.translucencyRadius??defaults.translucencyRadius);

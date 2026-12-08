@@ -3,6 +3,8 @@ import {imagePixelInnerEdgeGLSL,pixelContourValue} from './properties/imagePixel
 import {acquireTextWallpaper} from './scene/documentWallpaper.ts';
 import {visibleTextCenter} from './text/visibleTextCenter.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
+import {activeUiEmission,uiEmissionMathGLSL} from './properties/uiEmission.ts';
+import {acCoreSettings,acEmissionCompositeGLSL} from './text/uiEmissionACComposite.ts';
 import {TEXT_EMISSION_THRESHOLD} from './properties/textGlow.ts';
 import type {TextPalette} from './properties/textPalette.ts';
 import * as T from 'three';
@@ -22,7 +24,7 @@ export function bindTextWallpaper(width:number,height:number){
  if(visibleTextCenter.enabled){const {left,top,right,bottom}=visibleTextCenter.bounds;wallpaperTextBounds.value.set(left,1-bottom,right-left,bottom-top);}
 }
 const emptyPattern=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1);emptyPattern.needsUpdate=true;
-type State={imageFrame?:ReturnType<typeof acquireTextWallpaper>;fixedGlow:{value:boolean};manualFill:{value:boolean};contourWidth:{value:number};debug:{value:boolean};detail:{value:number};color:{value:T.Color};paletteKey?:string};
+type State={acEnabled:{value:boolean};acLocked:{value:boolean};acCap:{value:boolean};acTuning:{value:T.Vector4};imageFrame?:ReturnType<typeof acquireTextWallpaper>;fixedGlow:{value:boolean};manualFill:{value:boolean};contourWidth:{value:number};debug:{value:boolean};detail:{value:number};color:{value:T.Color};paletteKey?:string};
 const sizes=new WeakMap<T.Material,State>();
 export function updateTextureGlowSize(material:T.MeshBasicMaterial){
  const state=sizes.get(material),image=material.map?.image as {width:number;height:number}|undefined;
@@ -31,6 +33,8 @@ export function updateTextureGlowSize(material:T.MeshBasicMaterial){
 export function updateTextureGlowColor(material:T.Material,color:T.ColorRepresentation){sizes.get(material)?.color.value.set(color);}
 export function updateTextureTextPalette(material:T.Material,palette?:TextPalette,fixedGlow=false,manualFill=false,inactiveFieldPalette?:TextPalette){
  const state=sizes.get(material);if(!state)return;
+ const ac=acCoreSettings(activeUiEmission(palette));
+ state.acEnabled.value=ac.enabled;state.acLocked.value=ac.locked;state.acCap.value=ac.cap;state.acTuning.value.set(...ac.tuning);
  const retained=!palette&&state.imageFrame&&inactiveFieldPalette?.version===2?inactiveFieldPalette:undefined;
  palette??=retained;
  state.fixedGlow.value=fixedGlow||!!retained;
@@ -45,7 +49,7 @@ export function updateTextureTextPalette(material:T.Material,palette?:TextPalett
 }
 /** Ordinary text and V2 share the original glyph/halo coverage. */
 export function packedTextureGlow(material:T.MeshBasicMaterial){
- const state:State={fixedGlow:{value:false},manualFill:{value:false},contourWidth:{value:1},debug:{value:false},detail:{value:0},color:{value:material.color.clone()}};
+ const state:State={acEnabled:{value:false},acLocked:{value:true},acCap:{value:false},acTuning:{value:new T.Vector4(1,0,0,0)},fixedGlow:{value:false},manualFill:{value:false},contourWidth:{value:1},debug:{value:false},detail:{value:0},color:{value:material.color.clone()}};
  material.addEventListener('dispose',()=>{state.imageFrame?.release();state.imageFrame=undefined;});
  sizes.set(material,state);updateTextureGlowSize(material);declareGlowDetail(material,state.detail);
  attachMaterialCoverage(material,target=>{
@@ -56,7 +60,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
    const imagePixels=target===material&&!!state.imageFrame,field=imagePixels&&state.imageFrame?.colorField;
    if(imagePixels){
     const fieldTexture=(index:number,base=false)=>({get value(){const frame=state.imageFrame;return (base?frame?.baseColorTextures:frame?.colorTextures)?.[index]??frame?.colorTextures?.[index]??emptyPattern;}});
-    Object.assign(shader.uniforms,{textFixedGlow:state.fixedGlow,textManualFill:state.manualFill,textPixelContourWidth:state.contourWidth,textPatternDebug:state.debug,
+    Object.assign(shader.uniforms,{textACEnabled:state.acEnabled,textACLocked:state.acLocked,textACCap:state.acCap,textACTuning:state.acTuning,textFixedGlow:state.fixedGlow,textManualFill:state.manualFill,textPixelContourWidth:state.contourWidth,textPatternDebug:state.debug,
      wallpaperViewport,wallpaperTextBounds,
      imagePixelFrame:{get value(){return state.imageFrame?.texture.value??emptyPattern;}},
      imagePixelFrameReady:{get value(){const frame=state.imageFrame;return Number(field?!!frame?.colorTextures&&(!frame.layered||!!frame.baseColorTextures):!!frame?.texture.value);}},
@@ -79,7 +83,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
      bool useMotif=!imagePixelLayered||inside&&texture2D(fieldFill,motifUV).a>0.0;
      vec3 fieldInk=useMotif?texture2D(fieldFill,motifUV).rgb:texture2D(baseFieldFill,screenUV).rgb;
      fieldOutline=useMotif?texture2D(fieldContour,motifUV):texture2D(baseFieldContour,screenUV);
-     localContour=!textManualFill&&imagePixelFieldHasContour(fieldOutline);
+     localContour=!textACEnabled&&!textManualFill&&imagePixelFieldHasContour(fieldOutline);
      contourColour=fieldOutline.rgb;
      if(!textManualFill)ink=linearColour(fieldInk);
      if(!textFixedGlow){
@@ -87,6 +91,8 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
       glow=linearColour(fieldEmission.rgb)*fieldEmission.a;
      }
     }
+    if(textACEnabled&&imagePixelFrameReady>.5&&(!textACLocked||(!textManualFill&&textACTuning.w>0.0)))
+     ink=acCoreInk(displayColour(ink),textACLocked,textACTuning.x,textACTuning.y,textACCap,textACTuning.z,textManualFill?0.0:textACTuning.w);
     float innerContour=0.0,fill=1.0;
     if(localContour&&!textPatternDebug){
      vec2 radius=1.5*textPixelContourWidth/vec2(textureSize(map,0));
@@ -115,7 +121,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial){
      diffuseColor.a=max(diffuseColor.a,0.4*opacity)*pixel.a;
     }`:''}
    `:'diffuseColor.a*=coverage.r;';
-   const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+`uniform vec2 wallpaperViewport;uniform vec4 wallpaperTextBounds;
+   const wallpaperShader=imagePixels?SCENE_COLOR_SPACE_GLSL+uiEmissionMathGLSL+acEmissionCompositeGLSL+`uniform bool textACEnabled,textACLocked,textACCap;uniform vec4 textACTuning;uniform vec2 wallpaperViewport;uniform vec4 wallpaperTextBounds;
     uniform bool imagePixelCentered,imagePixelLayered,textFixedGlow,textPatternDebug,textManualFill;
     uniform float imagePixelFrameReady,textPixelContourWidth;uniform sampler2D imagePixelFrame;
     uniform sampler2D fieldFill,fieldContour,fieldGlow,baseFieldFill,baseFieldContour,baseFieldGlow;`+imagePixelFieldContourGLSL+imagePixelInnerEdgeGLSL:'';
