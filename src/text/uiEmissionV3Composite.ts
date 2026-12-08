@@ -11,14 +11,15 @@ export function v3TextureInHeadroom(lit:readonly number[],delta:readonly number[
  for(let i=0;i<3;i++)if(delta[i]>0)scale=Math.min(scale,(1-lit[i])/delta[i]);
  return delta.map(v=>v*Math.max(0,scale));
 }
-/** Compress only emitted radiance; the backdrop participates only in the
- * final additive display ceiling, never in the emission response. */
+/** The black-background glow is the premultiplied source, independent of
+ * the wallpaper. Its peak is the minimum opacity that can carry that color.
+ * Stronger emission progressively obscures the destination without RGB clipping. */
 export function v3LitBackground(base:readonly number[],light:readonly number[],desaturation=0){
  const p=Math.max(...light),start=.76;
- if(p<=start)return base.map((v,i)=>Math.min(1,v+light[i]));
+ if(p<=start)return base.map((v,i)=>light[i]+v*(1-p));
  const room=1-start,excess=p-start,n=start+room*excess/(room+excess);
  const a=desaturation*(1-1/(1+.15*(p-n)));
- return base.map((v,i)=>Math.min(1,v+light[i]*n/p*(1-a)+n*a));
+ return base.map((v,i)=>light[i]*n/p*(1-a)+n*a+v*(1-n));
 }
 // V3's display response is the lab's Khronos shoulder without black lift.
 export const v3EmissionCompositeGLSL=`
@@ -37,7 +38,8 @@ export const v3EmissionCompositeGLSL=`
   return mix(c,vec3(n),a);
  }
  vec3 v3LitBackground(vec3 base,vec3 light,float desaturation){
-  return min(vec3(1.0),base+v3Response(light,desaturation));
+  vec3 emitted=v3Response(light,desaturation);
+  return emitted+base*(1.0-uiPeak(emitted));
  }
  // Pattern is a local brightness change of the original wallpaper, not
  // additive colored light. Default gain is neutral; explicit coupling
@@ -57,9 +59,8 @@ export const v3EmissionCompositeGLSL=`
   if(delta.b>0.0)scale=min(scale,(1.0-lit.b)/delta.b);
   return delta*max(0.0,scale);
  }
- // Encode the target display color against the known wallpaper. Unlike
- // additive-only alpha encoding this can represent a hue-preserving
- // shoulder that lowers one channel while raising another.
+ // Encode the target display color against the known wallpaper, including
+ // source-over emission, local backdrop, glyph fill and signed edge effects.
  vec4 v3Overlay(vec3 base,vec3 lit,float coverage){
   vec3 delta=lit-base;
   vec3 up=max(delta,vec3(0.0))/max(1.0-base,vec3(.000001));
