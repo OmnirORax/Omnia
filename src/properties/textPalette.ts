@@ -30,7 +30,7 @@ function validPaletteValues(p:PaletteSettings){
 export function validTextPalette(value:unknown):value is TextPalette{
  const p=value as TextPalette;
  return !!p&&typeof p==='object'&&!Array.isArray(p)&&p.version===2&&p.mode==='text'&&Object.keys(p).every(key=>settingKeys.includes(key)||derivedKeys.includes(key))&&
-  (p.dominantColor===undefined||typeof p.dominantColor==='string'&&/^#[\\da-f]{6}$/i.test(p.dominantColor))&&
+  (p.dominantColor===undefined||typeof p.dominantColor==='string'&&/^#[0-9a-f]{6}$/i.test(p.dominantColor))&&
   (p.pixelMotifs===undefined||validPixelMotifs(p.pixelMotifs,p.colors?.length??0))&&
   (p.strength===undefined||Number.isFinite(p.strength)&&p.strength>=.01&&p.strength<=1)&&validPaletteValues(p)&&
   Array.isArray(p.colors)&&p.colors.length>0&&p.colors.length<=PALETTE_COLOR_LIMIT&&p.colors.every(c=>typeof c==='string'&&/^#[\da-f]{6}$/i.test(c))&&
