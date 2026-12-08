@@ -1,9 +1,9 @@
-import {acEdgeContrastIndex,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
+import {acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
-import {activeUiEmission,activeACGlow,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNeutralThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeACGlow,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
+import {configureACSurface,createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
 import {textSlices} from '../text/textSlices.ts';
 import {emboldenStrokeEm,emboldenStrokeOpacity} from '../properties/embolden.ts';
 import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
@@ -240,18 +240,10 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      ink.setStyle(paint.glowColor??paint.color??'#eeeee8',THREE.LinearSRGBColorSpace);
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
-    composite.uiEmission.value=!!emission;
-     composite.acPale.value=ac?emission?.paleAmount??0:0;
-     composite.acVisibleColorOnly.value=ac?acBWThreshold(emission):0;
-     composite.acNeutralThreshold.value=acNeutralThreshold(emission);
-     composite.acNeutralEdges.value=!!ac&&acNeutralEdges(emission);
-     composite.acTextEffect.value=ac?acTextEffectIndex(emission?.textEffect):0;
-     composite.acEdgeContrast.value=ac?acEdgeContrastIndex(emission?.edgeContrast):0;
-     composite.acEdgeStrength.value=acEdgeContrastStrength(emission);
+    configureACSurface(composite,emission,ac);
     composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
     composite.uiV4Intensity.value=v4?.intensity??0;
-    composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,emission?.backgroundMode==='local'?2:Number(emission?.backgroundMode==='highlights'));
-     composite.acLocalRadius.value=ac?acNearTextRadius(emission):0;
+
     composite.hasContour.value=autoText&&!emission;
     const layers=textGlowLayers(glow,spread);
     composite.hasGlow.value=ac?glow>0&&(spread>0||!ac.sharp):!!layers.length;

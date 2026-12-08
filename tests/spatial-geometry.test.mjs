@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds,resolveBoxRadii,insetBoxCoverage,compatibleBoxInset} from '../src/text/spatialGeometryBatch.ts';
+import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds,resolveBoxRadii,insetBoxCoverage,compatibleBoxInset,rasterBoxCoverage,boxCoverageKey} from '../src/text/spatialGeometryBatch.ts';
 
 test('spatial coverage shares local shapes and leaves blur padding between distinct tiles',()=>{
  const panel={width:98,height:53,border:1,radii:[6,6,6,6]};
@@ -100,4 +100,16 @@ test('asymmetric solid border widths retain one outer and one inner mask',()=>{
  assert.equal(packSpatialGeometry([shape,{...shape,borders:[8,2,4,6]}],2).tiles.size,2);
  const sharp={...shape,width:30,height:30,radii:[15,15,0,0],radiiY:[15,15,0,0],borders:[0,0,0,22]};
  assert.equal(compatibleBoxInset(sharp),false);
+});
+
+test('AC box masks use the border ring itself, not the full rectangular silhouette',()=>{
+ const calls=[],ctx={scale:(...a)=>calls.push(['scale',...a]),translate:(...a)=>calls.push(['translate',...a]),beginPath:()=>calls.push(['begin']),roundRect:(...a)=>calls.push(['round',...a]),fill:rule=>calls.push(['fill',rule,ctx.globalAlpha])};
+ const shape={width:100,height:40,border:2,radii:[6,6,6,6]};
+ const paint={shape,x:10,y:15,ring:true,alpha:.5,brightness:1};
+ rasterBoxCoverage(ctx,[paint],0,0,2);
+ assert.deepEqual(calls.filter(c=>c[0]==='round').map(c=>c.slice(1,5)),[[10,15,100,40],[12,17,96,36]]);
+ assert.deepEqual(calls.at(-1),['fill','evenodd',.5]);
+ assert.equal(ctx.fillStyle,'#f00');
+ assert.equal(boxCoverageKey([paint],[0,0,120,60],2),boxCoverageKey([{...paint,offset:[500,100]}],[0,0,120,60],2));
+ assert.notEqual(boxCoverageKey([paint],[0,0,120,60],2),boxCoverageKey([{...paint,alpha:1}],[0,0,120,60],2));
 });

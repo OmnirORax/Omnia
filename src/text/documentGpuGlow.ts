@@ -4,7 +4,7 @@ import {createNearTextMask} from './nearTextMask.ts';
 import {acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour} from '../properties/uiEdgeContrast.ts';
 import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
 import {createACGlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,activeACGlow,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreRadiance,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeACGlow,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreRadiance,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
@@ -186,11 +186,25 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
  flush();
  return drawn;
 }
-export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmissionReady:()=>void=()=>{}){
- const output=document.createElement('canvas'),presentation=output.getContext('2d');
+/** Configure AC independently of the shape producer. */
+export function configureACSurface(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],emission?:ActiveUiEmission,ac?:ACGlowSettings){
+ u.uiEmission.value=!!emission;
+ u.acPale.value=ac?emission?.paleAmount??0:0;
+ u.acVisibleColorOnly.value=ac?acBWThreshold(emission):0;
+ u.acNeutralThreshold.value=acNeutralThreshold(emission);
+ u.acNeutralEdges.value=!!ac&&acNeutralEdges(emission);
+ u.acTextEffect.value=ac?acTextEffectIndex(emission?.textEffect):0;
+ u.acEdgeContrast.value=ac?acEdgeContrastIndex(emission?.edgeContrast):0;
+ u.acEdgeStrength.value=acEdgeContrastStrength(emission);
+ u.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,emission?.backgroundMode==='local'?2:Number(emission?.backgroundMode==='highlights'));
+ u.acLocalRadius.value=ac?acNearTextRadius(emission):0;
+}
+
+export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmissionReady:()=>void=()=>{},existingOutput?:HTMLCanvasElement){
+ const output=existingOutput??document.createElement('canvas'),presentation=output.getContext('2d');
  if(!presentation)throw Error('Document paint surface unavailable');
  const {renderer,release}=acquireSpatialRenderer(onLoss);
- layer.append(output);
+ if(!existingOutput)layer.append(output);
  const glow=createMipmapTextGlow(renderer);
  const canvas=document.createElement('canvas');
  const coverage=createSpatialCoverageMask(canvas,true,true);
@@ -207,7 +221,16 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  let bakedTechnique:FieldGlowTechnique|undefined;
  let bakedMaskVersion=-1,bakedSpread=0,bakedContourVersion=-1,bakedContourWidth=0,bakedContourRatio=0;
  let viewportWidth=0,viewportHeight=0;
+ function uploadCoverage(){
+  const next=coverage.upload();
+  if(next!==mask){mask=next;composite.uniforms.mask.value=mask;bakedMaskVersion=bakedContourVersion=-1;}
+ }
  return {renderer,canvas,output,composite:composite.uniforms,
+  rasterizeCoverage(draw:(canvas:HTMLCanvasElement)=>void){
+   filledCoverage?.dispose();filledCoverage=undefined;filledCanvas=undefined;
+   composite.uniforms.filledMask.value=null;composite.uniforms.hasFilledMask.value=false;
+   draw(canvas);uploadCoverage();
+  },
   rasterize(layout:MaskLayout,ratio:number){
    if(layout.runs.some(run=>run.stroke>0)){
     filledCanvas??=document.createElement('canvas');
@@ -218,16 +241,11 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
    const drawn=rasterDocumentGlyphMask(canvas,layout,ratio,filledCanvas);
    composite.uniforms.filledMask.value=filledCoverage?.upload()??null;
    composite.uniforms.hasFilledMask.value=!!filledCoverage;
-   const next=coverage.upload();
-   if(next!==mask){
-    mask=next;
-    composite.uniforms.mask.value=mask;
-    bakedMaskVersion=bakedContourVersion=-1;
-   }
+   uploadCoverage();
    return drawn;
   },
   setSize(width:number,height:number){
-   if(viewportWidth===width&&viewportHeight===height)return;
+   if(viewportWidth===width&&viewportHeight===height&&output.width===width&&output.height===height)return;
    output.width=width;output.height=height;
    viewportWidth=width;viewportHeight=height;
   },
@@ -315,7 +333,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
 
   },
   dispose(){
-   output.remove();
+   if(!existingOutput)output.remove();
    acPropagation?.dispose();gaussian?.dispose();composite.material.dispose();contourMask.dispose();contrastMask?.dispose();localMask?.dispose();halo.dispose();glow.dispose();coverage.dispose();filledCoverage?.dispose();
    release();
   },
