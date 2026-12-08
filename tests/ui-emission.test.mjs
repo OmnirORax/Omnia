@@ -1,8 +1,8 @@
-import {v3PatternTarget,v3TextureInHeadroom} from '../src/text/uiEmissionV3Composite.ts';
-import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
+import {v3PatternTarget,v3EmissionResponse,v3EmissionLayer} from '../src/text/uiEmissionV3Composite.ts';
+import {v3EdgeContrastGLSL,V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiVisibleColorSource,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiVisibleColorSource,v3BWThreshold,v3NeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueSourceGLSL,v3HueRGB,v3RotateHueRGB,v3HueShift,V3_HUE_SHIFT,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,v3NeutralEdges,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -218,7 +218,8 @@ test('pattern uses original wallpaper and is excluded before contour and edge co
  assert.ok(shader.includes('float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);'));
  assert.ok(shader.includes('v3PatternTarget(textureSource,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0)'));
  assert.ok(shader.includes('auraDelta=(pattern-base)*patternExterior;'));
- assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('lit+=uiPeak(light)>0.0?v3TextureInHeadroom(lit,auraDelta):auraDelta;'));
+ assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('if(!independent)lit+=auraDelta;'));
+ assert.ok(shader.includes('outColor=over(outColor,v3Overlay(displayColour(reference),displayColour(base+auraDelta),0.0));'));
  assert.ok(!shader.includes('light=mix(light,anchored'));
 });
 
@@ -268,12 +269,13 @@ test('texture glow defaults to neutral gain and can explicitly couple both inten
  assert.ok(renderer.includes('u.v3PatternIntensityCoupled.value=v3?.patternIntensityCoupled===true;'));
 });
 
-test('combined glow preserves full text emission and limits only texture to available headroom',async()=>{
- const lit=[.9,.4,.2],delta=[.2,.1,.05];
- const added=v3TextureInHeadroom(lit,delta);
- for(let i=0;i<3;i++){assert.ok(Math.abs(added[i]-delta[i]*.5)<1e-12);assert.ok(lit[i]+added[i]<=1);}
- assert.deepEqual(v3TextureInHeadroom([1,.2,.3],delta),[0,0,0]);
- assert.deepEqual(v3TextureInHeadroom([.1,.1,.1],delta),delta);
+test('combined glow keeps the independent emitted layer above the unchanged texture layer',async()=>{
+ const emission=v3EmissionLayer([.9,.4,.2]),base=[.1,.2,.3],texture=v3PatternTarget([.2,.4,.6],base,.5);
+ for(let i=0;i<3;i++){
+  const combined=emission[i]+(1-emission[3])*texture[i];
+  assert.ok(combined<=1);
+  near(combined-emission[i],(1-emission[3])*texture[i]);
+ }
  const {readFileSync}=await import('node:fs');
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  assert.ok(shader.includes('if(v3Ready&&hasGlow&&v3TextEmissionEnabled)'));
@@ -326,15 +328,210 @@ test('expanded glow ranges preserve earlier settings and feed actual uncapped co
  assert.equal(validV3Glow({...next,uniform:V3_GLOW_UNIFORM.max+1}),false);
 });
 
-test('optional visible-color inheritance uses V2 eligibility without palette quantization',()=>{
+test('optional visible-color inheritance uses actual normalized eligibility without palette quantization',()=>{
  const rgb=(...channels)=>channels.map(v=>v/255);
- for(const source of [rgb(0,0,0),rgb(10,0,0),rgb(5,10,15),rgb(100,91,90)]){
+ for(const source of [rgb(0,0,0),rgb(10,0,0),rgb(5,10,15),rgb(20,5,0),rgb(100,96,92)]){
   const peak=Math.max(...source);
   assert.deepEqual(uiVisibleColorSource(source,true),[peak,peak,peak]);
   assert.deepEqual(uiVisibleColorSource(source,false),source);
  }
- for(const source of [rgb(32,0,0),rgb(150,0,0),rgb(80,40,20)])assert.deepEqual(uiVisibleColorSource(source,true),source);
+ for(const source of [rgb(24,0,0),rgb(30,5,0),rgb(100,95,90),rgb(150,0,0),rgb(80,40,20)])assert.deepEqual(uiVisibleColorSource(source,true),source);
  assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,visibleColorOnly:true}));
  assert.ok(validUiEmission(DEFAULT_UI_EMISSION));
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,visibleColorOnly:'true'}),false);
+});
+
+test('canonical edge width reaches .1 and neutral-only edges are independent',()=>{
+ assert.equal(V3_EDGE_THICKNESS.min,.1);
+ assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,edgeThickness:.1}));
+ assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeThickness:.05}),false);
+ for(const visibleColorOnly of [false,true])for(const neutralEdgesOnly of [false,true]){
+  const settings={...DEFAULT_UI_EMISSION,enabled:true,visibleColorOnly,neutralEdgesOnly};
+  assert.ok(validUiEmission(settings));
+  assert.equal(v3NeutralEdges(settings),neutralEdgesOnly);
+  assert.equal(v3NeutralEdges(imageV2Palette({uiEmission:settings}).uiEmission),neutralEdgesOnly);
+ }
+ assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,neutralEdgesOnly:'true'}),false);
+});
+
+test('conditional contour cache compatibility includes wallpaper placement in both settled and preview paths',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const propagation=await readFile(new URL('../src/text/uiEmissionPropagation.ts',import.meta.url),'utf8');
+ const preview=await readFile(new URL('../src/text/uiEmissionPreview.ts',import.meta.url),'utf8');
+ assert.ok(propagation.includes('const neutralPosition=neutralBackground?[origin.toArray(),extent.toArray(),fieldSize.toArray()]:null;'));
+ assert.ok(propagation.includes('const key=JSON.stringify([shape,neutralPosition,kernelKey(settings,ratio)])'));
+ assert.ok(propagation.includes('cache.request(key,key,job(\'coverage\''));
+ assert.ok(propagation.includes('const compatible=JSON.stringify([shape,source,neutralPosition,kernelKey(s,ratio),sourceKey(s)])'));
+ assert.ok(preview.includes('const neutralPosition=neutralBackground?['));
+ assert.ok(preview.includes('neutralBackground?[neutralBackground.uuid,revision,u.v3NeutralThreshold.value]:null,neutralPosition,contour?.uuid'));
+});
+
+test('neutral-only text effect does not restrict independent edge contrast',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('int textEffect=edgeAllowed?v3TextEffect:0;'));
+ assert.ok(!shader.includes('contrastEdge=contrastEdge&&edgeAllowed'));
+ assert.ok(!shader.includes('colorEdge=colorEdge&&edgeAllowed'));
+ assert.ok(shader.includes('edgeShapeNeighbors(geometry,radius,fillCoverage,textEffect)'));
+ assert.ok(shader.includes('if(textEffect!=1)return reliefCoverage(uv);'));
+});
+
+test('text and contrast thickness are independent and old presets preserve shared appearance',()=>{
+ const old={...DEFAULT_UI_EMISSION,edgeThickness:2};
+ assert.equal(v3ContrastThickness(old),2);
+ const text={...old,...v3TextThicknessDelta(old,.1)};
+ assert.equal(v3EdgeThickness(text),.1);assert.equal(v3ContrastThickness(text),2);
+ const contrast={...text,edgeContrastThickness:.7};
+ assert.equal(v3EdgeThickness(contrast),.1);assert.equal(v3ContrastThickness(contrast),.7);
+ assert.ok(validUiEmission(contrast));assert.equal(validUiEmission({...contrast,edgeContrastThickness:0}),false);
+});
+
+test('text accumulation limit is independent of texture and survives presets',()=>{
+ for(const textAccumulationLimit of [null,0,.2,15]){
+  const glow={...DEFAULT_V3_GLOW,textAccumulationLimit,patternAccumulationLimit:3};
+  assert.ok(validV3Glow(glow));
+  const settings={...DEFAULT_UI_EMISSION,enabled:true,glow};
+  assert.ok(validUiEmission(settings));
+  const restored=activeV3Glow(imageV2Palette({uiEmission:settings}).uiEmission);
+  assert.equal(restored.textAccumulationLimit,textAccumulationLimit);
+  assert.equal(restored.patternAccumulationLimit,3);
+ }
+ for(const textAccumulationLimit of [-1,NaN,Infinity,'5'])assert.equal(validV3Glow({...DEFAULT_V3_GLOW,textAccumulationLimit}),false);
+});
+
+test('circular source hue shift preserves saturation and peak, wraps continuously and leaves neutrals unchanged',()=>{
+ const nearRGB=(a,b)=>a.forEach((v,i)=>near(v,b[i]));
+ nearRGB(v3RotateHueRGB([1,0,0],.2),[.8,1,0]);
+ nearRGB(v3RotateHueRGB([1,0,.6],.2),[1,.6,0]);
+ nearRGB(v3RotateHueRGB([.8,.2,.2],.5),[.2,.8,.8]);
+ for(const rgb of [[.2,.4,.7],[1,.2,.4],[0,1,0],[.4,.4,.4],[0,0,0]]){
+  assert.deepEqual(v3RotateHueRGB(rgb,0),rgb);
+  for(const shift of [.01,.2,.5]){
+   const rotated=v3RotateHueRGB(rgb,shift);
+   near(Math.max(...rotated),Math.max(...rgb));near(Math.min(...rotated),Math.min(...rgb));
+   nearRGB(v3RotateHueRGB(rotated,1-shift),rgb);
+  }
+ }
+ assert.deepEqual(v3RotateHueRGB([.4,.4,.4],.2),[.4,.4,.4]);
+ const beforeWrap=v3RotateHueRGB([1,0,1e-8],.2),afterWrap=v3RotateHueRGB([1,1e-8,0],.2);
+ beforeWrap.forEach((v,i)=>assert.ok(Math.abs(v-afterWrap[i])<=3e-8));
+ const g={...DEFAULT_V3_GLOW,sourceMode:'hueShift'};
+ assert.equal(v3HueShift(g),V3_HUE_SHIFT.initial);
+ for(const hueShift of [0,.2,.5]){
+  const glow={...g,hueShift};assert.ok(validV3Glow(glow));
+  assert.equal(v3HueShift(activeV3Glow(imageV2Palette({uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow}}).uiEmission)),hueShift);
+  assert.equal(v3HueShift({...glow,sourceMode:'rgb'}),0);
+ }
+ for(const hueShift of [-.01,.51,NaN,'20'])assert.equal(validV3Glow({...g,hueShift}),false);
+});
+
+
+test('hue shift retains the original GLSL overload required by independent edge contrast',()=>{
+ assert.ok(v3EdgeContrastGLSL.includes('v3HueSource(c,true)'));
+ assert.match(v3HueSourceGLSL,/vec3 v3HueSource\(vec3 rgb,bool hueOnly\)/);
+ assert.match(v3HueSourceGLSL,/vec3 v3HueSource\(vec3 rgb,bool hueOnly,float hueShift\)/);
+ assert.ok(v3HueSourceGLSL.includes('return v3HueSource(rgb,hueOnly);'));
+});
+
+test('hue shift direction is independent of magnitude and retained at zero',()=>{
+ const g={...DEFAULT_V3_GLOW,sourceMode:'hueShift',hueShift:.2,hueShiftReverse:true};
+ assert.ok(validV3Glow(g));assert.equal(v3HueShift(g),-.2);
+ const rgb=v3RotateHueRGB([1,0,0],v3HueShift(g));
+ rgb.forEach((v,i)=>near(v,[.8,0,1][i]));
+ const zero={...g,hueShift:0};assert.ok(validV3Glow(zero));
+ assert.equal(v3HueShift({...zero,hueShift:.1}),-.1);
+ assert.equal(v3HueShift({...g,sourceMode:'rgb'}),0);
+ const saved=activeV3Glow(imageV2Palette({uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:g}}).uiEmission);
+ assert.equal(v3HueShift(saved),-.2);
+ assert.equal(validV3Glow({...g,hueShiftReverse:'true'}),false);
+ for(const source of [[.2,.4,.7],[1,.2,.4],[.4,.4,.4]]){
+  const rotated=v3RotateHueRGB(source,-.2);
+  near(Math.max(...rotated),Math.max(...source));near(Math.min(...rotated),Math.min(...source));
+  v3RotateHueRGB(rotated,.2).forEach((v,i)=>near(v,source[i]));
+ }
+});
+
+test('canonical relaxed eligibility leaves legacy palette thresholds unchanged',async()=>{
+ const {isChromaticPixel}=await import('../src/scene/palette.ts');
+ const {uiVisibleChromaticGLSL}=await import('../src/properties/uiEmission.ts');
+ for(const source of [[16,0,0],[100,95,90]]){
+  assert.equal(isChromaticPixel(source),false);
+  assert.equal(isChromaticPixel(source,.5),true);
+ }
+ assert.ok(uiVisibleChromaticGLSL.includes('hi>=threshold'));
+ assert.ok(uiVisibleChromaticGLSL.includes('hi-lo>=hi*threshold'));
+});
+
+test('standalone emission retains the original black-background response and valid premultiplied alpha',()=>{
+ const srgb=v=>v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055;
+ for(const strength of [0,1e-8,.01,.76,1,10000])for(const highlight of [0,.5,1]){
+  const light=[strength,strength*.5,strength*.2],p=Math.max(...light);
+  let expected=light;
+  if(p>.76){const n=1-.24*.24/(p+.24-.76),a=highlight*(1-1/(1+.15*(p-n)));expected=light.map(v=>v*n/p*(1-a)+n*a);}
+  const emitted=v3EmissionResponse(light,highlight);
+  emitted.forEach((v,i)=>near(v,expected[i]));
+  for(const coverage of [0,.3,1]){
+   const layer=v3EmissionLayer(emitted.map(srgb),coverage);
+   layer.slice(0,3).forEach((v,i)=>{near(v,srgb(expected[i]));assert.ok(v>=0&&v<=layer[3]&&layer[3]<=1);});
+   near(layer[3],Math.max(coverage,...layer.slice(0,3)));
+  }
+ }
+ assert.deepEqual(v3EmissionLayer(v3EmissionResponse([0,0,0])),[0,0,0,0]);
+});
+
+test('b/w slider spans actual 0-100% cutoff and migrates legacy relative settings',()=>{
+ const s={...DEFAULT_UI_EMISSION,enabled:true,neutralEdgesOnly:true};
+ assert.equal(v3BWThreshold(s),0);assert.equal(v3BWThreshold({...s,visibleColorOnly:true}),.09);
+ near(v3BWThreshold({...s,bwThreshold:.5}),.09);
+ near(v3BWThreshold({...s,bwThreshold:1}),.18);
+ const rgb=[.2,0,0];
+ assert.deepEqual(uiVisibleColorSource(rgb,true,.1),rgb);
+ assert.deepEqual(uiVisibleColorSource(rgb,true,.3),[.2,.2,.2]);
+ for(const bwCutoff of [0,.01,.5,1]){
+  const settings={...s,visibleColorOnly:true,bwThreshold:.5,bwCutoff};
+  assert.ok(validUiEmission(settings));
+  assert.equal(v3BWThreshold(settings),bwCutoff);
+  assert.equal(v3NeutralThreshold(settings),bwCutoff||.09);
+  assert.ok(v3NeutralEdges(settings));
+  assert.equal(v3BWThreshold(imageV2Palette({uiEmission:settings}).uiEmission),bwCutoff);
+ }
+ for(const source of [[1,0,0],[0,1,1],[.2,.1,.05],[0,0,0]]){
+  assert.deepEqual(uiVisibleColorSource(source,true,0),source);
+  const peak=Math.max(...source);
+  assert.deepEqual(uiVisibleColorSource(source,true,1),[peak,peak,peak]);
+ }
+ for(const bwCutoff of [-.01,1.01,NaN,'0'])assert.equal(validUiEmission({...s,bwCutoff}),false);
+});
+
+test('text emission output is independent of the destination; texture remains a separate optional layer',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('vec3 lit=independent?v3Response(light,v3Highlight):base;'));
+ assert.ok(shader.includes('outColor=v3EmissionLayer(displayColour(lit),max(a,effectCoverage));'));
+ assert.ok(shader.includes('if(!independent)lit+=auraDelta;'));
+ assert.ok(!shader.includes('v3LitBackground('));
+ assert.ok(!shader.includes('v3TextureInHeadroom('));
+ const light=v3EmissionLayer([.85,.2,.1]);
+ for(const base of [[0,0,0],[.1,.3,.2],[.9,.2,.7],[1,1,1]]){
+  const final=base.map((v,i)=>light[i]+(1-light[3])*v);
+  final.forEach((v,i)=>near(v-base[i]*(1-light[3]),light[i]));
+ }
+});
+
+test('saves made during the retired inheritance experiment remain loadable without reactivating it',async()=>{
+ const {validPreset,validAutoColorPresets}=await import('../src/scene/autoColorPresetData.ts');
+ for(const inheritanceMode of ['pixel','average']){
+  const settings=JSON.parse(JSON.stringify({uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_V3_GLOW,inheritanceMode,spread:73,stops:4,sourceMode:'hueShift',hueShift:.2}}}));
+  const original=JSON.stringify(settings);
+  assert.ok(validImageV2Settings(settings));
+  const preset={name:'Existing preset',enabled:true,manual:[],settings,paint:{}};
+  assert.ok(validPreset(preset,'image'));
+  assert.ok(validAutoColorPresets({image:[preset]}));
+  const glow=activeV3Glow(imageV2Palette(settings).uiEmission);
+  assert.equal('inheritanceMode' in glow,false);
+  assert.equal(glow.spread,73);assert.equal(glow.stops,4);assert.equal(glow.sourceMode,'hueShift');assert.equal(glow.hueShift,.2);
+  assert.equal(JSON.stringify(settings),original);
+ }
+ assert.equal(validV3Glow({...DEFAULT_V3_GLOW,inheritanceMode:'unknown'}),false);
+ assert.equal(validV3Glow({...DEFAULT_V3_GLOW,unexpectedField:true}),false);
 });

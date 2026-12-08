@@ -5,11 +5,18 @@ export function v3PatternTarget(original:readonly number[],base:readonly number[
  const peak=Math.min(1,Math.max(...base)+weight*(gain*p+uniform));
  return original.map(c=>c*(peak/p));
 }
-/** Preserve the complete emitted color; scale only the added texture delta. */
-export function v3TextureInHeadroom(lit:readonly number[],delta:readonly number[]){
- let scale=1;
- for(let i=0;i<3;i++)if(delta[i]>0)scale=Math.min(scale,(1-lit[i])/delta[i]);
- return delta.map(v=>v*Math.max(0,scale));
+/** Existing black-background response, with no destination input. */
+export function v3EmissionResponse(light:readonly number[],desaturation=0){
+ const p=Math.max(...light),start=.76;
+ if(p<=start)return light.slice();
+ const room=1-start,excess=p-start,n=start+room*excess/(room+excess);
+ const a=desaturation*(1-1/(1+.15*(p-n)));
+ return light.map(v=>v*n/p*(1-a)+n*a);
+}
+/** Direct premultiplied display-space encoding of the standalone emission. */
+export function v3EmissionLayer(rgb:readonly number[],coverage=0){
+ const color=rgb.map(v=>Math.max(0,Math.min(1,v)));
+ return [...color,Math.max(coverage,...color)];
 }
 // V3's display response is the lab's Khronos shoulder without black lift.
 export const v3EmissionCompositeGLSL=`
@@ -20,12 +27,16 @@ export const v3EmissionCompositeGLSL=`
   return p>0.0?rgb*(q/p):vec3(q);
  }
  vec3 v3Response(vec3 rgb,float desaturation){
-  float p=uiPeak(rgb);
-  if(p<.76)return rgb;
-  float d=.24,n=1.0-d*d/(p+d-.76);
+  float start=.76,p=uiPeak(rgb);
+  if(p<=start)return rgb;
+  float room=1.0-start,excess=p-start,n=start+room*excess/(room+excess);
   vec3 c=rgb*(n/p);
   float a=desaturation*(1.0-1.0/(1.0+.15*(p-n)));
   return mix(c,vec3(n),a);
+ }
+ vec4 v3EmissionLayer(vec3 rgb,float coverage){
+  rgb=clamp(rgb,0.0,1.0);
+  return vec4(rgb,max(coverage,uiPeak(rgb)));
  }
  // Pattern is a local brightness change of the original wallpaper, not
  // additive colored light. Default gain is neutral; explicit coupling
@@ -36,18 +47,7 @@ export const v3EmissionCompositeGLSL=`
   float peak=min(1.0,uiPeak(base)+weight*(gain*p+uniformIntensity));
   return original*(peak/p);
  }
- // Emission has first claim on available brightness. Reduce only the
- // texture contribution, by a shared RGB factor rather than channel clipping.
- vec3 v3TextureInHeadroom(vec3 lit,vec3 delta){
-  float scale=1.0;
-  if(delta.r>0.0)scale=min(scale,(1.0-lit.r)/delta.r);
-  if(delta.g>0.0)scale=min(scale,(1.0-lit.g)/delta.g);
-  if(delta.b>0.0)scale=min(scale,(1.0-lit.b)/delta.b);
-  return delta*max(0.0,scale);
- }
- // Encode the target display color against the known wallpaper. Unlike
- // additive-only alpha encoding this can represent a hue-preserving
- // shoulder that lowers one channel while raising another.
+ // Signed reconstruction is only for explicitly backdrop-dependent effects.
  vec4 v3Overlay(vec3 base,vec3 lit,float coverage){
   vec3 delta=lit-base;
   vec3 up=max(delta,vec3(0.0))/max(1.0-base,vec3(.000001));

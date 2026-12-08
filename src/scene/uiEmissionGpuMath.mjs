@@ -27,7 +27,8 @@ void main(){
  vec3 light=kind!=1&&capped?direction*min(1.0,gain*peak+uniformIntensity):rgb;
  // Each vec2 is a complex number; two independent real channels can share
  // a complex transform because the kernel is real and centrosymmetric.
- mainField=vec4(light*a,0.0);
+ // The fourth real channel carries coverage through the same FFT.
+ mainField=vec4(light*a,a);
  if(withUniform)uniformField=vec4(direction*a,0.0);
 }
 `;
@@ -78,18 +79,35 @@ void main(){
  uniformField=withUniform?stage(uniformSource,lo,hi,upper,phase):vec4(0.0);
 }
 `;
+// Source samples are bounded by one, so kernel mass bounds a real
+// convolution's magnitude. Each of the two forward FFTs and the inverse
+// has log2(W)+log2(H) stages. Estimate their roundoff scale in FP32;
+// this is a numerical uncertainty floor, not a display/intensity threshold.
+export function v3GpuRoundoffFloor(W,H,radius,kernelMass){
+ if(!radius)return 0;
+ const u=2**-24,n=3*(Math.log2(W)+Math.log2(H))+1;
+ return kernelMass*(n*u)/(1-n*u);
+}
 export const v3GpuCropGLSL=`
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D mainSource,uniformSource;
 uniform ivec2 tileOrigin;
 uniform int radius;
 uniform bool withUniform;
+uniform float roundoffFloor;
 layout(location=0) out vec4 mainField;
 layout(location=1) out vec4 uniformField;
+vec3 reliableRGB(vec3 rgb){
+ float peak=max(rgb.r,max(rgb.g,rgb.b));
+ // Preserve channel ratios; leave all reliably resolved signals untouched.
+ if(peak<=roundoffFloor)return vec3(0.0);
+ return rgb;
+}
 void main(){
  ivec2 p=ivec2(gl_FragCoord.xy)-tileOrigin+radius;
- mainField=vec4(max(vec3(0.0),texelFetch(mainSource,p,0).rgb),1.0);
- uniformField=withUniform?vec4(max(vec3(0.0),texelFetch(uniformSource,p,0).rgb),1.0):vec4(0.0);
+ vec4 field=max(vec4(0.0),texelFetch(mainSource,p,0));
+ mainField=vec4(reliableRGB(field.rgb),field.a>roundoffFloor?field.a:0.0);
+ uniformField=withUniform?vec4(reliableRGB(max(vec3(0.0),texelFetch(uniformSource,p,0).rgb)),1.0):vec4(0.0);
 }
 `;
 // Match the CPU overlap-save block size, but do not allocate a 512-wide

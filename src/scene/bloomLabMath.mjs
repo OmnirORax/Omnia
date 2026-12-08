@@ -82,7 +82,7 @@ export function prepareKernel(w,h,spread,p,scale=1){
  }
  fft2(k,ki,p);return k;
 }
-export function radialField(source,w,h,spread,prepared,kernel){
+export function radialField(source,w,h,spread,prepared,kernel,auxiliary){
  const out=new Float32Array(source.length);if(spread<=0)return out;
  const p=prepared??preparePropagation(source,w,h),{W,H}=p,N=W*H,k=kernel??prepareKernel(w,h,spread,p);
  // The radial kernel is real and centrosymmetric, so its spectrum is real.
@@ -90,7 +90,7 @@ export function radialField(source,w,h,spread,prepared,kernel){
  for(const [pair,c] of [[p.rg,0],[p.b,2]]){
   for(let j=0;j<N;j++){re[j]=pair[0][j]*k[j];im[j]=pair[1][j]*k[j];}
   fft2(re,im,p,true);
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=3*(y*w+x)+c,j=y*W+x;out[i]=Math.max(0,re[j]);if(c===0)out[i+1]=Math.max(0,im[j]);}
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=3*(y*w+x)+c,j=y*W+x;out[i]=Math.max(0,re[j]);if(c===0)out[i+1]=Math.max(0,im[j]);else if(auxiliary)auxiliary[y*w+x]=Math.max(0,im[j]);}
  }
  return out;
 }

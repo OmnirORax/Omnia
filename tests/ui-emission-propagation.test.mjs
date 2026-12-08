@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {v3Bake,v3Kernel} from '../src/scene/uiEmissionPropagationMath.mjs';
+import {v3Bake,v3Kernel,v3CoverageMass,v3TextAccumulationScale} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {makeTextKernel,packTextSource,packCappedTextSource,scatterText} from '../src/scene/bloomLabTextMath.mjs';
 import {DEFAULT_V3_GLOW,validV3Glow,DEFAULT_UI_EMISSION,validUiEmission,activeV3Glow} from '../src/properties/uiEmission.ts';
 const near=(a,b,tol=2e-5)=>assert.ok(Math.abs(a-b)<=tol,`${a} != ${b}`);
@@ -34,4 +34,32 @@ test('separate and joint agree for constant colors, but not generally',()=>{
  const b=v3Bake(raw,w,h,'joint',1,s),d=v3Bake(raw,w,h,'color',1,s),i=12*w+15;
  near(b.field[3*i],0);assert.ok(g.field[3*i]*d.field[3*i]>0);
  near(v3Kernel(6,-1,1,'color').values.reduce((a,b)=>a+b,0),1);
+});
+
+test('joint convolution carries exact scalar glyph mass without another FFT',()=>{
+ const w=17,h=11,raw=new Uint8Array(w*h*4);
+ for(let i=0;i<w*h;i++)raw.set([i%255,(i*3)%255,(i*7)%255,i%4===0?255:i%5===0?128:0],4*i);
+ for(const spread of [0,5])for(const cap of [false,true]){
+  const s={...DEFAULT_V3_GLOW,spread,cap};
+  const joint=v3Bake(raw,w,h,'joint',1,s),coverage=v3Bake(raw,w,h,'coverage',1,s);
+  for(let i=0;i<w*h;i++)near(joint.coverageField[i],coverage.field[3*i]);
+ }
+});
+
+test('locked accumulation budget constrains even sparse emitters before a local ceiling is reached',()=>{
+ const limit=v3CoverageMass(4,-1);
+ for(const bias of [-1,0,1])for(const spread of [4,20,40]){
+  const mass=v3CoverageMass(spread,bias),scale=v3TextAccumulationScale(spread,bias,limit);
+  near(mass*scale,Math.min(mass,limit));
+  assert.equal(v3TextAccumulationScale(spread,bias,null),1);
+ }
+ assert.equal(v3TextAccumulationScale(4,-1,limit),1);
+ assert.ok(v3TextAccumulationScale(40,-1,limit)<1);
+ // Fractional antialiased coverage guarantees a nonzero emitter below the ceiling.
+ const raw=new Uint8Array(4*17*17);raw.set([255,0,0,1],4*(8*17+8));
+ const g={...DEFAULT_V3_GLOW,spread:40};
+ const joint=v3Bake(raw,17,17,'joint',1,g);
+ const i=8*17+8;
+ assert.ok(joint.coverageField[i]>0&&joint.coverageField[i]<limit);
+ assert.ok(joint.field[3*i]*v3TextAccumulationScale(40,-1,limit)<joint.field[3*i]);
 });

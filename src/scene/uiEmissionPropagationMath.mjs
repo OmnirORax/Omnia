@@ -12,12 +12,26 @@ export function v3Kernel(spread,distribution,ratio,kind){
  return {radius:r,values};
 }
 // Full glyph coverage is the upper bound on the convolution at a point.
+let massSpread,massDistribution,massValue;
 export function v3CoverageMass(spread,distribution){
- return v3Kernel(spread,distribution,1,'coverage').values.reduce((sum,v)=>sum+v,0);
+ if(spread!==massSpread||distribution!==massDistribution||massValue===undefined){
+  massValue=v3Kernel(spread,distribution,1,'coverage').values.reduce((sum,v)=>sum+v,0);
+  massSpread=spread;massDistribution=distribution;
+ }
+ return massValue;
+}
+// A pointwise ceiling alone leaves sparse glyphs free to intensify until
+// they reach full-coverage mass. Constrain the kernel's total budget too.
+export function v3TextAccumulationScale(spread,distribution,limit){
+ if(limit==null)return 1;
+ const mass=v3CoverageMass(spread,distribution);
+ return mass>0?Math.min(1,limit/mass):1;
 }
 export function v3Bake(raw,w,h,kind,ratio,settings){
  const kernel=v3Kernel(settings.spread,settings.distribution,ratio,kind),r=kernel.radius;
  const field=new Float32Array(w*h*3),uniformField=kind!=='coverage'&&!settings.cap?new Float32Array(field.length):null;
+ // Carry joint glyph mass in the unused imaginary component of the blue FFT.
+ const coverageField=kind==='joint'?new Float32Array(w*h):null;
  const block=Math.max(512,2**Math.ceil(Math.log2(2*r+128))),core=block-2*r;
  for(let y=0;y<h;y+=core)for(let x=0;x<w;x+=core){
   const cw=Math.min(core,w-x),ch=Math.min(core,h-y),tw=cw+2*r,th=ch+2*r;
@@ -36,18 +50,20 @@ export function v3Bake(raw,w,h,kind,ratio,settings){
   if(!occupied)continue;
   const source=kind!=='coverage'&&settings.cap?packCappedTextSource(pixels,mask,settings):packTextSource(pixels,mask);
   let spectrum;
-  function propagate(src){
-   if(!r)return src;
-   const p=preparePropagation(src,tw,th,false,0);
+  const mass=coverageField?new Float32Array(tw*th):null;
+  function propagate(src,auxiliary){
+   if(!r){if(auxiliary)auxiliary.set(mask);return src;}
+   const p=preparePropagation(src,tw,th,!!auxiliary,0,auxiliary?mask:undefined);
    spectrum??=textKernelSpectrum(kernel,p,tw,th);
-   return radialField(src,tw,th,1,p,spectrum);
+   return radialField(src,tw,th,1,p,spectrum,auxiliary);
   }
-  const main=propagate(source),unit=uniformField?propagate(packTextSource(pixels,mask,true)):null;
+  const main=propagate(source,mass),unit=uniformField?propagate(packTextSource(pixels,mask,true)):null;
   for(let j=0;j<ch;j++){
    const from=3*((j+r)*tw+r),to=3*((y+j)*w+x);
    field.set(main.subarray(from,from+cw*3),to);
    if(unit)uniformField.set(unit.subarray(from,from+cw*3),to);
+   if(mass)coverageField.set(mass.subarray(from/3,from/3+cw),to/3);
   }
  }
- return {field,uniformField};
+ return {field,uniformField,coverageField};
 }

@@ -182,3 +182,10 @@ test('independent core slider changes actual preview pixels without touching the
  assert.notDeepEqual(p.pixels.slice(center,center+4),q.pixels.slice(center,center+4));
  assert.deepEqual(p.pixels.slice(outer,outer+4),q.pixels.slice(outer,outer+4));
 });
+
+test('standalone emitter preview does not sample the destination background in global mode',()=>{
+ const render=createEmissionBallRenderer(),current={id:'current',current:true,overrides:[{}]};
+ const a=render({...settings,backgroundMode:'global',backgroundBrightness:0},[current],false)[0];
+ const b=render({...settings,backgroundMode:'global',backgroundBrightness:1},[current],false)[0];
+ assert.deepEqual(a.pixels,b.pixels);
+});

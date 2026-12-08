@@ -1,10 +1,12 @@
+import {v3TextAccumulationScale} from './uiEmissionPropagationMath.mjs';
 import {linear,srgb,response} from './bloomLabDot.mjs';
+import {v3EmissionResponse,v3EmissionLayer} from '../text/uiEmissionV3Composite.ts';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,resolveV3Glow,v3CoreMode,v3CoreRadiance,v3NearTextRadius} from '../properties/uiEmission.ts';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,v3RotateHueRGB,v3HueShift,resolveV3Glow,v3CoreMode,v3CoreRadiance,v3NearTextRadius} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
-// reference backdrop allows background controls to influence the response.
-// Only the emission-induced change is drawn over the actual UI.
+// reference backdrop is used only for the explicit local backdrop effect.
+// The emitted pixels are independent of it.
 // The two ends of a row share the same scale; only the selected value varies.
 export const PREVIEW_SIZE=49;
 const DIAMETER=20,BLUE=[0,102/255,1],BACKGROUND=linear(32/255);
@@ -56,10 +58,10 @@ function baseRGB(s){
  const fill=p?ink.map(v=>v*peak/p):[peak,peak,peak];
  return fill;
 }
-export function sourceRGB(s){const fill=baseRGB(s);return s.glow.sourceMode==='hue'?v3HueRGB(fill.map(srgb)).map(linear):fill;}
+export function sourceRGB(s){const fill=baseRGB(s),shift=v3HueShift(s.glow);return s.glow.sourceMode==='hue'?v3HueRGB(fill.map(srgb)).map(linear):shift?v3RotateHueRGB(fill.map(srgb),shift).map(linear):fill;}
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.sourceMode??'rgb',s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,v3NearTextRadius(s),g.sharp&&v3CoreMode(g)==='independent'?v3CoreRadiance(g):null]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.sourceMode??'rgb',v3HueShift(g),s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,v3NearTextRadius(s),g.sharp&&v3CoreMode(g)==='independent'?v3CoreRadiance(g):null]);
 }
 // Same signed-over compositing rule as V3 glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.
@@ -118,6 +120,7 @@ export function createEmissionBallRenderer(){
     if(!pixels){
      const g=s.glow,field=geometry(g.spread,g.distribution,extent,size,diameter),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
      const light=rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
+     const accumulationScale=v3TextAccumulationScale(g.spread,g.distribution,g.textAccumulationLimit);
      const local=s.backgroundMode==='local',compressed=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode!=='global');
      const bg=local?BACKGROUND:compressed;
      pixels=new Uint8ClampedArray(size*size*4);
@@ -134,16 +137,25 @@ export function createEmissionBallRenderer(){
      for(let j=0;j<field.length;j++){
       const coverage=core?Math.min(1,core[j]):0;
       const a=coverage*s.paleAmount;
-      const emitting=field[j]&&(light[0]||light[1]||light[2]);
+      const weight=g.textAccumulationLimit==null?field[j]:Math.min(field[j]*accumulationScale,g.textAccumulationLimit);
+      const emitting=weight&&(light[0]||light[1]||light[2]);
       const radius=v3NearTextRadius(s),scale=2*extent/size;
       const distance=Math.hypot((j%size+.5)*scale-extent,(Math.floor(j/size)+.5)*scale-extent)-diameter/2;
       const localCoverage=local&&radius>0?Math.max(0,Math.min(1,(radius-distance)/scale+.5)):0;
       if(!emitting&&!a&&!(independent&&coverage)&&!localCoverage)continue;
       const localBg=bg+(compressed-bg)*localCoverage;
-      let c=emitting?response(localBg+field[j]*light[0],localBg+field[j]*light[1],localBg+field[j]*light[2],g.highlight).map(srgb):[srgb(localBg),srgb(localBg),srgb(localBg)];
+      let c=emitting?v3EmissionResponse([weight*light[0],weight*light[1],weight*light[2]],g.highlight).map(srgb):[0,0,0];
       if(independent&&coverage>0)c=c.map((v,i)=>srgb(linear(v)*(1-coverage)+coreRGB[i]*coverage));
       else if(a>0)c=c.map(v=>v+(1-v)*a);
-      pixels.set(emissionOverlay(base,c),4*j);
+      const layer=v3EmissionLayer(c,independent?coverage:a);
+      if(localCoverage>0){
+       const behind=emissionOverlay(base,[srgb(localBg),srgb(localBg),srgb(localBg)]);
+       const remaining=(1-layer[3])*behind[3]/255;
+       for(let i=0;i<3;i++)layer[i]+=behind[i]/255*remaining;
+       layer[3]+=remaining;
+      }
+      const alpha=layer[3];
+      if(alpha>0)pixels.set([255*layer[0]/alpha,255*layer[1]/alpha,255*layer[2]/alpha,255*alpha],4*j);
      }
     }else{
      // Reuse cached geometry on a composition-only update as well.
