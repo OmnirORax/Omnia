@@ -7,7 +7,7 @@ import {uiEmissionMathGLSL,activeV3Glow,v3CoreRadiance,type ActiveUiEmission} fr
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {v3EmissionCompositeGLSL} from './uiEmissionV3Composite.ts';
 
-export type BoxCoverage={width:number;height:number;radii:readonly number[];radiiY?:readonly number[];border:number};
+export type BoxCoverage={width:number;height:number;radii:readonly number[];radiiY?:readonly number[];border:number;borders?:readonly [number,number,number,number]};
 export type DisplayInk=readonly [number,number,number,number];
 export type GeometryPaint={
  shape:BoxCoverage;x:number;y:number;ink?:DisplayInk;glowInk?:DisplayInk;
@@ -15,9 +15,11 @@ export type GeometryPaint={
  offset?:readonly [number,number];
  clip?:readonly [number,number,number,number];
 };
-const key=({width,height,radii,radiiY,border}:BoxCoverage)=>[width,height,...radii,...(radiiY??radii),border].join(',');
+export const boxBorderInsets=(shape:BoxCoverage):readonly [number,number,number,number]=>shape.borders??[shape.border,shape.border,shape.border,shape.border];
+const key=(shape:BoxCoverage)=>[shape.width,shape.height,...shape.radii,...(shape.radiiY??shape.radii),...boxBorderInsets(shape)].join(',');
 /** Resolve computed CSS corner lengths once per geometry change, not per draw. */
 export function resolveBoxRadii(width:number,height:number,values:readonly string[]){
+ if(!(width>0&&height>0))return;
  const resolve=(value:string,size:number)=>{
   if(!/^(?:\d+(?:\.\d+)?|\.\d+)(?:px|%)$/.test(value))return NaN;
   return parseFloat(value)*(value.endsWith('%')?size/100:1);
@@ -29,9 +31,20 @@ export function resolveBoxRadii(width:number,height:number,values:readonly strin
  const radii=pairs.map(p=>p[0]*scale),radiiY=pairs.map(p=>p[1]*scale);
  return {radii,radiiY};
 }
-export function insetBoxCoverage(shape:BoxCoverage,inset:number):BoxCoverage{
- return {...shape,width:shape.width-2*inset,height:shape.height-2*inset,
-  radii:shape.radii.map(r=>Math.max(0,r-inset)),radiiY:shape.radiiY?.map(r=>Math.max(0,r-inset))};
+export function insetBoxCoverage(shape:BoxCoverage,inset:number|readonly [number,number,number,number]):BoxCoverage{
+ const [top,right,bottom,left]=typeof inset==='number'?[inset,inset,inset,inset]:inset;
+ const x=[left,right,right,left],y=[top,top,bottom,bottom];
+ const radii=shape.radii.map((r,i)=>Math.max(0,r-x[i]));
+ const radiiY=(shape.radiiY??shape.radii).map((r,i)=>Math.max(0,r-y[i]));
+ return {...shape,width:shape.width-left-right,height:shape.height-top-bottom,radii,
+  radiiY:shape.radiiY||typeof inset!=='number'?radiiY:undefined};
+}
+/** A clipped inner ellipse must stay native rather than silently renormalizing it. */
+export function compatibleBoxInset(shape:BoxCoverage,insets=boxBorderInsets(shape)){
+ const inner=insetBoxCoverage(shape,insets);
+ if(inner.width<=0||inner.height<=0)return true;
+ const [a,b,c,d]=inner.radii,[e,f,g,h]=inner.radiiY??inner.radii;
+ return a+b<=inner.width&&d+c<=inner.width&&e+h<=inner.height&&f+g<=inner.height;
 }
 const EDGE=2048;
 const shapeContext=()=>{
@@ -48,7 +61,7 @@ export function spatialPaintBounds(shape:BoxCoverage,tile:Tile,pad:number,atlasW
  const trim=halo?0:Math.max(0,pad-2);
  const w=tile.w-2*trim,h=tile.h-2*trim,margin=pad-trim;
  // Leave the entire rounded corner, border and interpolation margin in the ring.
- const inset=Math.max(...shape.radii,...(shape.radiiY??shape.radii))+shape.border+1;
+ const inset=Math.max(...shape.radii,...(shape.radiiY??shape.radii))+Math.max(...boxBorderInsets(shape))+1;
  const core=margin+inset;
  const hole:Quad=edgeOnly&&shape.width>inset*2&&shape.height>inset*2?[core/w,core/h,(margin+shape.width-inset)/w,(margin+shape.height-inset)/h]:EMPTY_HOLE;
  return {margin,w,h,hole,region:[(tile.x+trim)/atlasWidth,(tile.y+trim)/atlasHeight,w/atlasWidth,h/atlasHeight]};
@@ -194,12 +207,13 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
   }
   cachedBounds.clear();
   for(const [id,shape] of unique){
-   const {width:w,height:h,radii,radiiY,border}=shape;
+   const {width:w,height:h,radii,radiiY}=shape;
+   const insets=boxBorderInsets(shape);
    const tile=tiles.get(id)!,x=tile.x+pad,y=tile.y+pad;
    cachedBounds.set(id,[false,true].flatMap(glow=>[false,true].map(edge=>
     spatialPaintBounds(shape,tile,pad,width,height,glow,edge))));
    trace(coverage.ctx,x,y,w,h,radii,radiiY);
-   if(border>0){const inset=insetBoxCoverage(shape,border);trace(inner.ctx,x+border,y+border,inset.width,inset.height,inset.radii,inset.radiiY);}
+   if(insets.some(n=>n>0)){const inset=insetBoxCoverage(shape,insets);trace(inner.ctx,x+insets[3],y+insets[0],inset.width,inset.height,inset.radii,inset.radiiY);}
   }
   const mask=coverageMask.upload();
   uniforms.mask.value=mask;uniforms.inner.value=innerMask.upload();

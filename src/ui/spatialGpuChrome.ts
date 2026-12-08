@@ -2,7 +2,7 @@ import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
+import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,boxBorderInsets,compatibleBoxInset,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
 import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {activeUiEmission} from '../properties/uiEmission.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
@@ -25,10 +25,10 @@ const px=(v:string)=>/^\d+(?:\.\d+)?px$/.test(v)?parseFloat(v):NaN;
 const quantize=(n:number)=>Math.round(n*64)/64;
 function shape(rect:DOMRect,style:CSSStyleDeclaration):(BoxCoverage&{uniform:boolean})|undefined{
  const corners=resolveBoxRadii(rect.width,rect.height,[style.borderTopLeftRadius,style.borderTopRightRadius,style.borderBottomRightRadius,style.borderBottomLeftRadius]);
- const borders=[style.borderTopWidth,style.borderRightWidth,style.borderBottomWidth,style.borderLeftWidth].map(px);
- if(!corners||!(rect.width>0&&rect.height>0))return;
+ const borders=[px(style.borderTopWidth),px(style.borderRightWidth),px(style.borderBottomWidth),px(style.borderLeftWidth)] as const;
+ if(!corners||borders.some(n=>!Number.isFinite(n)))return;
  const uniform=borders.every(border=>border===borders[0]);
- return {width:quantize(rect.width),height:quantize(rect.height),...corners,border:uniform?borders[0]:0,uniform};
+ return {width:quantize(rect.width),height:quantize(rect.height),...corners,border:uniform?borders[0]:0,borders:uniform?undefined:borders,uniform};
 }
 function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const {renderer,release}=acquireSpatialRenderer(fail);
@@ -148,21 +148,22 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    if(!coverage){geometryReason.set(element,'Box size or corner radii cannot be represented by the cached mask.');return;}
    const x=box.x,y=box.y,background=parts.background;
    const ink=parseInk(native.backgroundColor);
-   if(background&&ink&&(boxClip==='border-box'||coverage.uniform)&&element.style.getPropertyPriority('background-color')!=='important'){
-    const inset=boxClip==='padding-box'?coverage.border:0;
-    const fillShape=inset?insetBoxCoverage(coverage,inset):coverage;
-    if(fillShape.width>0&&fillShape.height>0)boxes.push({element,ancestors,shape:fillShape,x:x+inset,y:y+inset,channel:background,alpha:ink[3],
+   const insets=boxBorderInsets(coverage),insetCompatible=coverage.uniform||compatibleBoxInset(coverage,insets);
+   if(background&&ink&&(boxClip==='border-box'||insetCompatible)&&element.style.getPropertyPriority('background-color')!=='important'){
+    const inset=boxClip==='padding-box'?insets:[0,0,0,0] as const;
+    const fillShape=inset.some(n=>n>0)?insetBoxCoverage(coverage,inset):coverage;
+    if(fillShape.width>0&&fillShape.height>0)boxes.push({element,ancestors,shape:fillShape,x:x+inset[3],y:y+inset[0],channel:background,alpha:ink[3],
      brightness:native.backgroundBrightness});
    }
-   const outline=parseInk(native.borderColors[0]);
-   const uniform=['Top','Right','Bottom','Left'].every((side,i)=>style.getPropertyValue(`border-${side.toLowerCase()}-style`)==='solid'&&
-    native.borderColors[i]===native.borderColors[0]);
-   const nativeBorder=parts.contour&&coverage.border>0&&uniform&&outline&&style.borderImageSource==='none'&&
+   const first=insets.findIndex(n=>n>0),outline=first>=0?parseInk(native.borderColors[first]):undefined;
+   const solid=['top','right','bottom','left'].every((side,i)=>!insets[i]||
+    style.getPropertyValue(`border-${side}-style`)==='solid'&&native.borderColors[i]===native.borderColors[first]);
+   const nativeBorder=parts.contour&&first>=0&&solid&&insetCompatible&&outline&&style.borderImageSource==='none'&&
     !['border','border-color','border-top-color','border-left-color','border-bottom-color','border-right-color'].some(key=>element.style.getPropertyPriority(key)==='important');
    if(nativeBorder||parts.managedGlow)
     boxes.push({element,ancestors,shape:coverage,x,y,channel:'border',alpha:nativeBorder?outline[3]:0,ring:true,
      brightness:native.borderBrightness});
-   if(!boxes.length)geometryReason.set(element,'No compatible solid fill or uniform solid border mask could be generated.');
+   if(!boxes.length)geometryReason.set(element,'No compatible solid fill or single-ink solid border mask could be generated.');
   };
   const scrollX=entry.root.scrollLeft,scrollY=entry.root.scrollTop;
   const affected=geometry?entry.ordered:[...entry.paintDirty].sort((a,b)=>a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1);
@@ -175,7 +176,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    recompute(element,boxes);entry.boxes.set(element,boxes);
    if(boxes.length!==old?.length||boxes.some((box,i)=>{
     const shape=old[i].shape;
-    return box.shape.width!==shape.width||box.shape.height!==shape.height||box.shape.border!==shape.border||
+    return box.shape.width!==shape.width||box.shape.height!==shape.height||!sameValue(boxBorderInsets(box.shape),boxBorderInsets(shape))||
      box.shape.radii.some((radius,j)=>radius!==shape.radii[j])||!sameValue(box.shape.radiiY,shape.radiiY);
    }))geometryDirty=true;
   }
@@ -385,7 +386,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   if(element.hasAttribute(marker))return {status:'automatic',reason:'Shared GPU box compositor.'};
   const local=owner&&entries.get(owner)?.local.find(box=>box.element===element&&box.channel===(part.source==='box-shadow'?'border':channel));
   const maskReason=part.source==='background-color'?'The background clip, ink or priority prevents a compatible solid fill mask.':
-   'This paint requires a supported uniform solid border mask.';
+   'This paint requires a supported single-ink solid border mask.';
   const reason=part.source==='box-shadow'&&!managedGlow?'The CSS shadow has no compatible resolved glow profile.':
    !owner?'No compatible positioned stacking context for shared box presentation.':
    geometryReason.get(element)??(local?failureReason:maskReason);

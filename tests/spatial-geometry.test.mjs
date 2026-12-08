@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds,resolveBoxRadii,insetBoxCoverage} from '../src/text/spatialGeometryBatch.ts';
+import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds,resolveBoxRadii,insetBoxCoverage,compatibleBoxInset} from '../src/text/spatialGeometryBatch.ts';
 
 test('spatial coverage shares local shapes and leaves blur padding between distinct tiles',()=>{
  const panel={width:98,height:53,border:1,radii:[6,6,6,6]};
@@ -89,4 +89,15 @@ test('CSS percentage and elliptical corners resolve against each axis and normal
  assert.deepEqual(insetBoxCoverage(shape,4),{width:92,height:32,border:4,radii:[36,36,36,36],radiiY:[16,16,16,16]});
  assert.equal(packSpatialGeometry([shape,{...shape,radiiY:[10,10,10,10]}],2).tiles.size,2);
  assert.equal(resolveBoxRadii(100,40,Array(4).fill('auto')),undefined);
+});
+
+test('asymmetric solid border widths retain one outer and one inner mask',()=>{
+ const shape={width:100,height:40,border:0,borders:[2,8,4,6],radii:[12,12,12,12],radiiY:[10,10,10,10]};
+ const inner=insetBoxCoverage(shape,shape.borders);
+ assert.equal(inner.width,86);assert.equal(inner.height,34);
+ assert.deepEqual(inner.radii,[6,4,4,6]);assert.deepEqual(inner.radiiY,[8,8,6,6]);
+ assert.ok(compatibleBoxInset(shape));
+ assert.equal(packSpatialGeometry([shape,{...shape,borders:[8,2,4,6]}],2).tiles.size,2);
+ const sharp={...shape,width:30,height:30,radii:[15,15,0,0],radiiY:[15,15,0,0],borders:[0,0,0,22]};
+ assert.equal(compatibleBoxInset(sharp),false);
 });
