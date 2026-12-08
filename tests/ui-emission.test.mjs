@@ -346,8 +346,8 @@ test('canonical edge width reaches .1 and neutral-only edges require both switch
  for(const visibleColorOnly of [false,true])for(const neutralEdgesOnly of [false,true]){
   const settings={...DEFAULT_UI_EMISSION,enabled:true,visibleColorOnly,neutralEdgesOnly};
   assert.ok(validUiEmission(settings));
-  assert.equal(v3NeutralEdges(settings),visibleColorOnly&&neutralEdgesOnly);
-  assert.equal(v3NeutralEdges(imageV2Palette({uiEmission:settings}).uiEmission),visibleColorOnly&&neutralEdgesOnly);
+  assert.equal(v3NeutralEdges(settings),neutralEdgesOnly);
+  assert.equal(v3NeutralEdges(imageV2Palette({uiEmission:settings}).uiEmission),neutralEdgesOnly);
  }
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,neutralEdgesOnly:'true'}),false);
 });

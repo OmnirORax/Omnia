@@ -130,7 +130,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    world.appearance=glowWorld(world,settings).appearance;
   });
  };
- checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active()||!current().visibleColorOnly);
+ checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
  const contrastRow=document.createElement('label'),contrast=document.createElement('select');
  const contrastGroups=new Map<string,HTMLOptGroupElement>();
  for(const [id,label,group] of V3_EDGE_CONTRAST_MODES){

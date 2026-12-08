@@ -103,7 +103,7 @@ export const DEFAULT_UI_EMISSION:Readonly<UiEmissionSettings>=Object.freeze({
  enabled:false,backgroundMode:'global',backgroundBrightness:.8,backgroundOffset:0,
  fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1,
 });
-export function v3NeutralEdges(settings?:UiEmissionSettings){return !!settings?.visibleColorOnly&&!!settings.neutralEdgesOnly;}
+export function v3NeutralEdges(settings?:UiEmissionSettings){return !!settings?.neutralEdgesOnly;}
 export type ActiveUiEmission=UiEmissionSettings&{v4?:UiEmissionV4Settings};
 // Common presentation settings, not a dependency on V3 illumination math.
 export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;uiEmissionV4?:UiEmissionV4Settings}):ActiveUiEmission|undefined{
