@@ -1,4 +1,4 @@
-import {validUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
+import {validUiEmissionV4,type UiEmissionV4Settings} from '../core/compatibility/uiEmissionV4.ts';
 import {validUiEmission,type UiEmissionSettings} from './uiEmission.ts';
 import {PALETTE_FAMILIES} from '../scene/palette.ts';
 import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from '../scene/autoColorChannels.ts';

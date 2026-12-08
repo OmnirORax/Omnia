@@ -19,7 +19,7 @@ test('emission is independent by default and proportional with a controllable fl
  near(uiEmissionPower(0,0,0),1);near(uiEmissionPower(.4,0,0),1);
  near(uiEmissionPower(0,.2,1),.2);near(uiEmissionPower(.5,.2,1),.6);near(uiEmissionPower(1,.2,1),1);
 });
-test('AC settings validate and leave V2 settings intact on switching',()=>{
+test('AC remains the sole renderer while motif settings are independent',()=>{
  const uiEmission={...DEFAULT_UI_EMISSION,enabled:true};
  const settings={selectiveContrast:true,diagnosticClassification:true,paleAmount:.6,uiEmission};
  assert.ok(validUiEmission(uiEmission));assert.ok(validImageV2Settings(settings));
@@ -28,7 +28,7 @@ test('AC settings validate and leave V2 settings intact on switching',()=>{
  const ac=imageV2Palette(settings);
  assert.equal(ac.paleAmount,0);assert.equal(ac.selectiveContrast,undefined);assert.equal(ac.diagnosticClassification,undefined);assert.equal(ac.pixelEndpointFlood,false);
  const v2=imageV2Palette({...settings,uiEmission:{...uiEmission,enabled:false}});
- assert.equal(v2.paleAmount,.6);assert.equal(v2.selectiveContrast,true);assert.equal(v2.diagnosticClassification,true);assert.equal(v2.uiEmission,undefined);
+ assert.equal(v2.paleAmount,0);assert.equal(v2.selectiveContrast,undefined);assert.equal(v2.diagnosticClassification,undefined);assert.equal(v2.uiEmission.enabled,true);
 });
 
 test('AC text relief modes are optional, validated and preserved in palette settings',()=>{
