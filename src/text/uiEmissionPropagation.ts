@@ -9,7 +9,7 @@ import {createACPreview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 
 export type ACPropagationInput=Pick<ReturnType<typeof createDocumentColorComposite>['uniforms'],
- 'mask'|'baseFill'|'baseContour'|'filledMask'|'hasFilledMask'|'fixedGlow'|'fixedColor'|'surface'|'maskBounds'|'backdropSize'|
+ 'mask'|'baseFill'|'unpaledFill'|'baseContour'|'filledMask'|'hasFilledMask'|'fixedGlow'|'fixedColor'|'surface'|'maskBounds'|'backdropSize'|
  'core'|'acTextEffect'|'acNeutralEdges'|'acNeutralThreshold'|'acContourRevision'|'documentBoldStroke'>;
 type Kind='joint'|'coverage'|'color';
 type Result={field:Float32Array;uniformField:Float32Array|null;coverageField:Float32Array|null};
@@ -192,7 +192,7 @@ export function createACGlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   if(lastMode!==s.propagation){clear();lastMode=s.propagation;}
   if(patternOnly&&!lastPatternOnly){joint.clear();color?.release();color=undefined;}
   lastPatternOnly=patternOnly;
-  const mask=u.mask.value,fill=u.baseFill.value;
+  const mask=u.mask.value,fill=u.unpaledFill.value??u.baseFill.value;
   if(!fill)return;
   const {width:w,height:h}=mask.image;
   const fixed=u.fixedGlow.value,filled=u.hasFilledMask.value?u.filledMask.value:null;

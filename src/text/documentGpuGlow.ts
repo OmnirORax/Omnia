@@ -1,3 +1,4 @@
+import {motifMapped} from '../scene/imageV2Settings.ts';
 import {acHueShift} from '../properties/uiEmission.ts';
 import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
@@ -471,7 +472,8 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    }
    {
     const {base,motif,baseGlow,motifGlow}=colorFields;
-    [composite.baseFill.value,composite.baseContour.value]=base;
+    composite.baseFill.value=base[motifMapped(palette,'text')?2:0];composite.baseContour.value=base[1];
+     composite.unpaledFill.value=base[motifMapped(palette,'textGlow')?2:0];
     [composite.motifFill.value,composite.motifContour.value]=motif??base;
     composite.baseGlow.value=baseGlow;
     composite.motifGlow.value=motifGlow;

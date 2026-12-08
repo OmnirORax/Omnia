@@ -183,7 +183,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
     }
     if(fillCoverage>0.0){
      // The field alpha describes emission, while geometry supplies surface coverage.
-     vec4 fill=fillInk.a<0.0?vec4(texture(fillField,fieldUV).rgb,1.0):fillInk;
+     vec4 fill=fillInk.a<0.0?vec4((fillInk.a< -1.5?texture(glowField,fieldUV):texture(fillField,fieldUV)).rgb,1.0):fillInk;
      fill.rgb=clamp(fill.rgb*settings.y,0.0,1.0);
      color=over(spatialInk(fill,fillCoverage),color);
     }

@@ -1,3 +1,4 @@
+import {motifMapped} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
@@ -247,8 +248,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   u.maskBounds.value.set(0,0,surface.canvas.width/ratio,surface.canvas.height/ratio);
   u.backdropSize.value.set(field.width,field.height);
   u.motifBounds.value.set(0,0,field.width,field.height);
-  [u.baseFill.value,u.baseContour.value]=field.base;[u.motifFill.value,u.motifContour.value]=field.motif??field.base;
-  u.unpaledFill.value=field.base[2];u.useUnpaledFill.value=!field.motif;u.layered.value=!!field.motif;
+  u.baseFill.value=field.base[motifMapped(palette,'border')?2:0];u.baseContour.value=field.base[1];[u.motifFill.value,u.motifContour.value]=field.motif??field.base;
+  u.unpaledFill.value=field.base[motifMapped(palette,'textGlow')?2:0];u.useUnpaledFill.value=false;u.layered.value=!!field.motif;
   u.manualFill.value=false;u.fixedGlow.value=false;u.hasContour.value=false;
   u.hasGlow.value=autoGlow&&(spread>0||!ac.sharp);
   configureACSurface(u,emission,ac);
@@ -328,10 +329,10 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const offset=[tile.x+pad-r.left,tile.y+pad-r.top] as const;
     const tileClip=[r.left-pad,r.top-pad,r.left-pad+tile.width,r.top-pad+tile.height] as const;
     for(const local of selections.get(entry)!){
-     paints.push({...local,x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
+     paints.push({...local,ink:local.ink??(motifMapped(palette,local.channel)?[0,0,0,-2]:undefined),x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
-   batch.setField(field?.base[2],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
+   batch.setField(field?.base[0],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
    if(!batch.setGeometry(paints,plainSpread,plainGlow,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';
     for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
@@ -354,7 +355,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   rule=nextRule;
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
   const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=activeACGlow(emission),isCanonical=!!ac;
-  const canonicalChanged=(canonical||isCanonical)&&!sameValue(before,emission);
+  const routingChanged=(['background','button','border','textGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
+   const canonicalChanged=routingChanged||(canonical||isCanonical)&&!sameValue(before,emission);
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
   }

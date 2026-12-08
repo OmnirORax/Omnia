@@ -17,7 +17,7 @@ export function createSpatialFillSource(publish:(image:string,glow:string)=>void
       const key=base?JSON.stringify([base,glow]):'';
       if(key===subscription)return;
       subscription=key;
-      useDocumentWallpaper(host,base,undefined,glow?'spatial-glow':'spatial-fill');
+      useDocumentWallpaper(host,base,undefined,glow?'spatial-glow':'spatial-fill','icon');
     },
     stop(){
       observer.disconnect();
