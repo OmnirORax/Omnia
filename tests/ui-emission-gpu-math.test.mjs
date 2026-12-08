@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {v3GpuTilePlan} from '../src/scene/uiEmissionGpuMath.mjs';
+import {v3GpuTilePlan,v3GpuRoundoffFloor} from '../src/scene/uiEmissionGpuMath.mjs';
 import {v3Kernel,v3Bake} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {DEFAULT_V3_GLOW} from '../src/properties/uiEmission.ts';
 
@@ -32,12 +32,13 @@ function transform(field,W,H,inverse,spectrum){
  }
  return current;
 }
-function tiledModel(raw,w,h,kind,s,ratio,limit){
+function tiledModel(raw,w,h,kind,s,ratio,limit,clean=false){
  const {radius:r,values}=v3Kernel(s.spread,s.distribution,ratio,kind),n=2*r+1;
  const {W,H,coreW,coreH}=v3GpuTilePlan(w,h,r,limit);
  const kernel=new Float32Array(W*H*4);
  for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++)kernel[4*(((y+H)%H)*W+(x+W)%W)]=values[(y+r)*n+x+r];
  const spectrum=r?transform(kernel,W,H,false):null;
+ const floor=clean?v3GpuRoundoffFloor(W,H,r,values.reduce((sum,v)=>sum+v,0)):0;
  const uniform=kind!=='coverage'&&!s.cap,field=new Float32Array(w*h*3),uniformField=uniform?new Float32Array(w*h*3):null;
  const linear=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
  for(let y=0;y<h;y+=coreH)for(let x=0;x<w;x+=coreW){
@@ -51,11 +52,14 @@ function tiledModel(raw,w,h,kind,s,ratio,limit){
    const direction=peak?rgb.map(v=>v/peak):[1,1,1];
    const radiance=kind!=='coverage'&&s.cap?direction.map(v=>v*Math.min(1,2**s.stops*peak+s.uniform)):rgb;
    for(let c=0;c<3;c++){bases[0][dst+c]=alpha*radiance[c];if(uniform)bases[1][dst+c]=alpha*direction[c];}
+   bases[0][dst+3]=alpha;
   }
   for(let i=0;i<bases.length;i++){
    const result=r?transform(transform(bases[i],W,H,false),W,H,true,spectrum):bases[i],out=i?uniformField:field;
-   for(let j=0;j<Math.min(coreH,h-y);j++)for(let k=0;k<Math.min(coreW,w-x);k++)for(let c=0;c<3;c++)
-    out[3*((y+j)*w+x+k)+c]=Math.max(0,result[4*((j+r)*W+k+r)+c]);
+   for(let j=0;j<Math.min(coreH,h-y);j++)for(let k=0;k<Math.min(coreW,w-x);k++){
+    const at=4*((j+r)*W+k+r),peak=Math.max(result[at],result[at+1],result[at+2]);
+    for(let c=0;c<3;c++)out[3*((y+j)*w+x+k)+c]=peak>floor?Math.max(0,result[at+c]):0;
+   }
   }
  }
  return {field,uniformField};
@@ -80,5 +84,30 @@ test('GPU butterfly ordering, source packing and tile crops agree with the lab k
    if(!expected[key]){assert.equal(actual[key],null);continue;}
    for(let i=0;i<expected[key].length;i++)assert.ok(Math.abs(actual[key][i]-expected[key][i])<=2e-5*Math.max(1,expected[key][i]),`${kind} ${cap} ${spread} ${distribution} ${key} ${i}: ${actual[key][i]} != ${expected[key][i]}`);
   }
+ }
+});
+
+test('precision floor rejects amplified FFT leakage in empty space without changing resolved faint colors',()=>{
+ const w=65,h=57,raw=new Uint8Array(w*h*4);
+ for(let y=5;y<12;y++)for(let x=5;x<12;x++)raw.set([255,64,32,255],4*(y*w+x));
+ raw.set([8,4,2,128],4*(40*w+40));
+ const s={...DEFAULT_V3_GLOW,spread:9,distribution:-1};
+ const k=v3Kernel(s.spread,s.distribution,1,'joint');
+ const plan=v3GpuTilePlan(w,h,k.radius,128),mass=k.values.reduce((sum,v)=>sum+v,0);
+ const floor=v3GpuRoundoffFloor(plan.W,plan.H,k.radius,mass);
+ assert.equal(v3GpuRoundoffFloor(128,128,0,1),0);
+ assert.ok(floor>0);
+ for(const kind of ['joint','coverage']){
+  const dirty=tiledModel(raw,w,h,kind,s,1,128),clean=tiledModel(raw,w,h,kind,s,1,128,true);
+  let leaked=0,retained=0;
+  for(const key of ['field','uniformField']){
+   if(!dirty[key])continue;
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=3*(y*w+x),peak=Math.max(...dirty[key].subarray(i,i+3));
+    if(x>23&&x<28){if(peak>0)leaked++;assert.equal(Math.max(...clean[key].subarray(i,i+3)),0);}
+    if(peak>floor){assert.deepEqual(clean[key].subarray(i,i+3),dirty[key].subarray(i,i+3));if(peak<.01)retained++;}
+   }
+  }
+  assert.ok(leaked>0);assert.ok(retained>0);
  }
 });

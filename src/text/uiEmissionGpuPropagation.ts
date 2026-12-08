@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {v3Kernel} from '../scene/uiEmissionPropagationMath.mjs';
-import {v3GpuSeedGLSL,v3GpuKernelSeedGLSL,v3GpuButterflyGLSL,v3GpuCropGLSL,v3GpuTilePlan} from '../scene/uiEmissionGpuMath.mjs';
+import {v3GpuSeedGLSL,v3GpuKernelSeedGLSL,v3GpuButterflyGLSL,v3GpuCropGLSL,v3GpuTilePlan,v3GpuRoundoffFloor} from '../scene/uiEmissionGpuMath.mjs';
 import type {V3GlowSettings} from '../properties/uiEmission.ts';
 
 export type V3FieldKind='joint'|'coverage'|'color';
@@ -22,7 +22,7 @@ export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
  const kernelSeed={kernel:tex(),fftSize:vec(),radius:{value:0}};
  const butterfly={mainSource:tex(),uniformSource:tex(),spectrum:tex(),span:{value:2},axis:{value:0},
   inverse:{value:false},withUniform:{value:false},firstInverse:{value:false}};
- const crop={mainSource:tex(),uniformSource:tex(),tileOrigin:vec(),radius:{value:0},withUniform:{value:false}};
+ const crop={mainSource:tex(),uniformSource:tex(),tileOrigin:vec(),radius:{value:0},withUniform:{value:false},roundoffFloor:{value:0}};
  const material=(fragmentShader:string,uniforms:Record<string,THREE.IUniform>)=>new THREE.RawShaderMaterial({
   uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,fragmentShader,depthTest:false,depthWrite:false,
   blending:THREE.NoBlending,toneMapped:false});
@@ -30,7 +30,7 @@ export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
   butterflyMaterial=material(v3GpuButterflyGLSL,butterfly),cropMaterial=material(v3GpuCropGLSL,crop);
  const quad=new FullScreenQuad(seedMaterial);
  let kernelTexture:THREE.DataTexture|undefined,kernelKey='',spectrumKey='';
- let profile:{radius:number;values:Float32Array}|undefined;
+ let profile:{radius:number;values:Float32Array}|undefined,kernelMass=0;
  const complete=new WeakMap<THREE.WebGLRenderTarget,string>();
  function draw(m:THREE.RawShaderMaterial,destination:THREE.WebGLRenderTarget,x=0,y=0,w=destination.width,h=destination.height){
   destination.viewport.set(x,y,w,h);
@@ -87,7 +87,7 @@ export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
   convolve(raw:THREE.Texture,w:number,h:number,kind:V3FieldKind,ratio:number,s:V3GlowSettings,reuse?:V3GpuField):V3GpuField{
    const key=JSON.stringify([s.spread,s.distribution,ratio,kind==='color']);
    if(kernelKey!==key||!profile){
-    profile=v3Kernel(s.spread,s.distribution,ratio,kind);kernelKey=key;spectrumKey='';
+    profile=v3Kernel(s.spread,s.distribution,ratio,kind);kernelMass=profile.values.reduce((sum,value)=>sum+value,0);kernelKey=key;spectrumKey='';
     kernelTexture?.dispose();kernelTexture=undefined;
    }
    const r=profile.radius,{W,H,coreW,coreH}=v3GpuTilePlan(w,h,r,renderer.capabilities.maxTextureSize);
@@ -107,7 +107,7 @@ export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
     if(r)prepareKernel(W,H,key);
     seed.rawSource.value=raw;seed.sourceSize.value.set(w,h);seed.radius.value=r;seed.kind.value=kind==='joint'?0:kind==='coverage'?1:2;
     seed.capped.value=s.cap;seed.withUniform.value=withUniform;seed.gain.value=2**s.stops;seed.uniformIntensity.value=s.uniform;
-    crop.radius.value=r;crop.withUniform.value=withUniform;
+    crop.radius.value=r;crop.withUniform.value=withUniform;crop.roundoffFloor.value=v3GpuRoundoffFloor(W,H,r,kernelMass);
     for(let y=0;y<h;y+=coreH)for(let x=0;x<w;x+=coreW){
      seed.tileOrigin.value.set(x,y);draw(seedMaterial,ping[0]);
      const index=r?inverse(forward(0,W,H,withUniform),W,H,withUniform):0;
