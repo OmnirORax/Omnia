@@ -19,6 +19,9 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {DEFAULT_UI_EMISSION} from './src/properties/uiEmission.ts';
    import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
+   import {textSlices} from './src/text/textSlices.ts';
+   import {measureGlyphRun,rasterDocumentGlyphMask} from './src/text/documentGpuGlow.ts';
+   import {sceneSlider} from './src/scene/sceneSlider.ts';
    try{
     const renderer=new T.WebGLRenderer({antialias:false});
     renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
@@ -51,7 +54,30 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const quad=new FullScreenQuad(composite.material),output=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
     renderer.setRenderTarget(output);quad.render(renderer);
     const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,glyphs);
-    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs]});
+    // Real wrapped slider/dropdown captions use anonymous flex text boxes.
+    // They must reach the same rasterizer as their value outputs.
+    const host=document.createElement('div');
+    host.style.cssText='width:240px;font:11px system-ui;';
+    document.body.append(host);
+    const style=document.createElement('style');style.textContent='label{display:flex;align-items:center;justify-content:space-between;gap:8px}label input{width:7em;min-width:0;margin-inline-start:auto}label select{width:115px}output{font-size:10px;padding:5px 2px}';document.head.append(style);
+    const subscriptions=[],syncs=[];
+    const slider=sceneSlider(host,subscriptions,fn=>fn(),syncs,()=>{},()=>false);
+    const sliderRow=slider('Background brightness %',0,100,()=>100,()=>{});
+    for(const sync of syncs)sync();
+    const dropdown=document.createElement('label'),select=document.createElement('select');
+    select.add(new Option('Global dimming','global'));dropdown.append('Background compression mode',select);host.append(dropdown);
+    const pre=document.createElement('div');pre.style.cssText='width:73px;white-space:pre-wrap';pre.textContent='Background brightness %';host.append(pre);
+    const items=[sliderRow,sliderRow.querySelector('output'),dropdown,pre];
+    const measured=[];
+    for(const element of items){
+     const parts=[...textSlices(element,true)].filter(p=>p.text.trim());
+     const runs=parts.map((p,i)=>measureGlyphRun(element,p.text,p.rect,getComputedStyle(element),0,0,i===0));
+     if(runs.some(r=>!r))throw Error('Glyph measurement rejected '+element.textContent);
+     const canvas=document.createElement('canvas'),drawn=rasterDocumentGlyphMask(canvas,{x:0,y:0,width:innerWidth,height:innerHeight,runs},1);
+     measured.push({texts:parts.map(p=>p.text),drawn});
+    }
+    host.remove();style.remove();
+    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
   `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
   const html=join(folder,'test.html');
@@ -67,5 +93,10 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
   assert.deepEqual(result.restored,expected);
   assert.deepEqual(result.restoredGlow,expected);
   assert.deepEqual(result.glyphs,expected);
+  assert.ok(result.measured[0].texts.length>1,'fixture must actually wrap the slider caption');
+  assert.ok(result.measured[2].texts.length>1,'fixture must actually wrap the dropdown caption');
+  for(const item of result.measured)assert.deepEqual(item.drawn,[0],JSON.stringify(item));
+  assert.equal(result.measured[0].texts[0].endsWith(' '),false,'invisible line-ending space must not enter the glyph mask');
+  assert.equal(result.measured[3].texts[0].endsWith(' '),true,'visible pre-wrap spacing must survive');
  }finally{rmSync(folder,{recursive:true,force:true});}
 });
