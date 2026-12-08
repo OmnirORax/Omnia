@@ -129,6 +129,7 @@ export const motifSourceGLSL=`${imagePixelInkGLSL}
    vec3 sampled=displayColour(sampleWallpaper(fract((uv-.5)/imagePixelScale+.5)));
    selected=MotifSource(sampled,motifMapped?mapImagePixelFrom(sampled,baseImagePixelInk):sampled,1.0);
   }
-  return selected.coverage>0.0||motifDebug?selected:base;
+  if(selected.coverage>0.0||motifDebug)return selected;
+  return base;
  }
 `;
