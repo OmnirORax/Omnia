@@ -7,20 +7,20 @@ import {writePaint} from '../core/appearance.ts';
 import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
 import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
-import type {AutoColorChannel} from './autoColorChannels.ts';
+import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from './autoColorChannels.ts';
 type ColorMode='ac'|'motifs';
 export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<ColorMode,AutoColorChannel[]>>;imageV2?:ImageV2Settings};
 const colorMode=(settings?:ImageV2Settings):ColorMode=>activeUiEmission(settings)?'ac':'motifs';
 export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
  return !!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes(channel);
 }
-export function setAutoColorChannel(world:World,origin:Origin|undefined,channel:AutoColorChannel,automatic:boolean){
+export function setAutoColorChannel(world:World,origin:Origin|undefined,channel:AutoColorChannel,automatic:boolean,exclusive=false){
  const key=autoColorKey(origin);
  if(!world.appearance?.imageColors?.[key]?.imageV2)configureImageV2(world,origin,{},automatic);
  const rule=world.appearance!.imageColors![key];
  world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{
   ...rule,enabled:automatic||rule.enabled,
-  manual:automatic?rule.manual.filter(c=>c!==channel):[...new Set([...rule.manual,channel])],
+  manual:automatic?(exclusive?AUTO_COLOR_CHANNELS.filter(c=>c!==channel):rule.manual.filter(c=>c!==channel)):[...new Set([...rule.manual,channel])],
  }};
 }
 export const autoColorKey=(origin?:Origin)=>origin?JSON.stringify(origin):'default';
@@ -41,6 +41,18 @@ export function configureImageColorRule(world:World,origin:Origin|undefined,delt
 }
 /** Existing V2 callers keep the same rule owner and persisted schema. */
 export const configureImageV2=configureImageColorRule;
+/** The master and individual motif controls share the same mode transition. */
+export function configureMotifMapping(world:World,origin:Origin|undefined,delta:ImageV2Settings={},enabled?:boolean){
+ const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=rule?.imageV2;
+ const switching=enabled===true&&!!activeUiEmission(current);
+ configureImageColorRule(world,origin,switching?{...delta,...(current?.uiEmission?{uiEmission:{...current.uiEmission,enabled:false}}:{}),...(current?.uiEmissionV4?{uiEmissionV4:{...current.uiEmissionV4,enabled:false}}:{})}:delta,switching&&rule?.enabled?undefined:enabled,true);
+}
+export function motifMappingEnabled(rule?:AutoColorRule){return !!rule?.enabled&&!!rule.imageV2&&!activeUiEmission(rule.imageV2);}
+export function setMotifMappingChannel(world:World,origin:Origin|undefined,channel:AutoColorChannel,automatic:boolean){
+ const active=motifMappingEnabled(world.appearance?.imageColors?.[autoColorKey(origin)]);
+ if(!active){if(!automatic)return;configureMotifMapping(world,origin,{},true);}
+ setAutoColorChannel(world,origin,channel,automatic,!active);
+}
 const ruleSettings=(rule?:AutoColorRule)=>imageV2Palette(rule?.imageV2);
 function autoImageReader(world:World){let nodes:Map<string,World['nodes'][number]>|undefined;let inherit:ReturnType<typeof createInheritanceReader>|undefined;return(key:string)=>{if(key==='default')return world.scene?world.scene.image:DEFAULT_BACKGROUND.id;nodes??=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));const node=nodes.get(key);if(!node)return null;const actual=(inherit??=createInheritanceReader(world))(node);return actual.scene!==undefined?actual.scene:world.scene?world.scene.image:DEFAULT_BACKGROUND.id;};}
 export const autoColorImage=(world:World,key:string)=>autoImageReader(world)(key);

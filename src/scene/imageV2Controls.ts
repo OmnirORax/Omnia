@@ -1,8 +1,7 @@
-import {activeUiEmission} from '../properties/uiEmission.ts';
 import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
 import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
-import {autoColorImage,autoColorKey,configureImageV2,ruleAuto,setAutoColorChannel} from './autoColors.ts';
+import {autoColorImage,autoColorKey,configureMotifMapping,motifMappingEnabled,ruleAuto,setMotifMappingChannel} from './autoColors.ts';
 import {motifMembershipDelta} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
@@ -33,7 +32,7 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   const current=()=>rule()?.imageV2??{};
   const paint=()=>readPaint(host.read(),textTarget,origin);
   const update=(delta:ImageV2Settings={},enabled?:boolean)=>
-    host.change(world=>configureImageV2(world,origin,enabled===true&&activeUiEmission(current())?{...delta,...(current().uiEmission?{uiEmission:{...current().uiEmission!,enabled:false}}:{}),...(current().uiEmissionV4?{uiEmissionV4:{...current().uiEmissionV4!,enabled:false}}:{})}:delta,enabled===true&&rule()?.enabled&&activeUiEmission(current())?undefined:enabled,true));
+    host.change(world=>configureMotifMapping(world,origin,delta,enabled));
   const syncs:(()=>void)[]=[];
   const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
   function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void,disabled?:()=>boolean){
@@ -41,10 +40,10 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
     input.type='checkbox';row.append(label,input);body.append(row);
     input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();input.disabled=disabled?.()??false;});
   }
-  const autoEnabled=()=>!!rule()?.enabled&&!!rule()?.imageV2&&!activeUiEmission(current());
+  const autoEnabled=()=>motifMappingEnabled(rule());
   checkbox('Use motif mapping',autoEnabled,on=>update({},on));
   for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
-   checkbox('Map '+label,()=>autoEnabled()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,origin,channel,on)),()=>!autoEnabled());
+   checkbox('Map '+label,()=>autoEnabled()&&ruleAuto(rule(),channel),on=>host.change(world=>setMotifMappingChannel(world,origin,channel,on)));
   let previewPalette:Paint['palette'];
   const strip=document.createElement('div');strip.className='theme-pattern-preview';body.append(strip);
   function renderStrip(){
