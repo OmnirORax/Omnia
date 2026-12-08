@@ -78,7 +78,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(key==='paleAmount')balls.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
  }
- checkbox('Visible color only',()=>!!current().visibleColorOnly,on=>update({visibleColorOnly:on}),()=>!editable());
  const glow=()=>resolveV3Glow(current().glow);
  // Glow parameters do not change the inherited palette or image pixels.
  // Preview the actual resolved appearance directly, without awaiting the
@@ -131,7 +130,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    world.appearance=glowWorld(world,settings).appearance;
   });
  };
- checkbox('Text effect only on neutral pixels',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active()||!current().visibleColorOnly);
+ checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active()||!current().visibleColorOnly);
  const contrastRow=document.createElement('label'),contrast=document.createElement('select');
  const contrastGroups=new Map<string,HTMLOptGroupElement>();
  for(const [id,label,group] of V3_EDGE_CONTRAST_MODES){
@@ -186,6 +185,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
+ checkbox('b/w',()=>!!current().visibleColorOnly,on=>update({visibleColorOnly:on}),()=>!editable());
  const hueShiftRow=slider('Hue shift %',V3_HUE_SHIFT.min*100,V3_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??V3_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
   step:1,previewInterval:16,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
  });
