@@ -24,7 +24,7 @@ export function setAutoColorChannel(world:World,origin:Origin|undefined,channel:
  }};
 }
 export const autoColorKey=(origin?:Origin)=>origin?JSON.stringify(origin):'default';
-export function configureImageColorRule(world:World,origin:Origin|undefined,delta:ImageV2Settings={},enabled?:boolean){
+export function configureImageColorRule(world:World,origin:Origin|undefined,delta:ImageV2Settings={},enabled?:boolean,preserveChannels=false){
  if(origin&&!locate(world,origin))throw Error('Image V2 destination no longer exists.');
  const key=autoColorKey(origin),previous=world.appearance?.imageColors?.[key];
  const switching=!previous?.imageV2;
@@ -32,7 +32,7 @@ export function configureImageColorRule(world:World,origin:Origin|undefined,delt
  const modeChanged=!switching&&beforeMode!==afterMode;
  const inactiveManual=modeChanged?{...previous.inactiveManual,[beforeMode]:previous.manual}:previous?.inactiveManual;
  let manual=switching?[]:modeChanged?inactiveManual?.[afterMode]??[]:previous.manual;
- if(enabled===true&&!modeChanged)manual=manual.filter(channel=>channel!=='text'&&channel!=='textGlow');
+ if(enabled===true&&!modeChanged&&!preserveChannels)manual=manual.filter(channel=>channel!=='text'&&channel!=='textGlow');
  if(switching)writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{palette:undefined},'automatic');
  world.appearance??={};
  world.appearance.imageColors={...world.appearance.imageColors,[key]:{

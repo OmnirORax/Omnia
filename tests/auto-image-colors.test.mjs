@@ -1,10 +1,12 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {createAutoColors,configureImageV2} from '../src/scene/autoColors.ts';
-import {imageColorCombo,imageTextPalette} from '../src/scene/colorCombo.ts';
+import {createAutoColors,configureImageV2,configureImageColorRule,ruleAuto,setAutoColorChannel} from '../src/scene/autoColors.ts';
+import {imageColorCombo,imageTextPalette,dominantSceneColor,comboPalette,matchedImageColors} from '../src/scene/colorCombo.ts';
 import {colorHue,paletteRGB} from '../src/scene/palette.ts';
-import {validPaletteSettings} from '../src/properties/textPalette.ts';
+import {validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
 import {validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {createStore} from '../src/core/store.ts';import {readPaint,writePaint,paintPreview} from '../src/core/appearance.ts';import {validateWorld,addStructure} from '../src/core/model.ts';
+import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {renderedTextPaint} from '../src/properties/visual.ts';
 const sample=[];for(let i=0;i<700;i++)sample.push(20,40,180,255);for(let i=0;i<150;i++)sample.push(255,130,30,255);for(let i=0;i<150;i++)sample.push(160,40,220,255);const pixels=new Uint8ClampedArray(sample);
 function fixture(sample=async()=>pixels){const store=createStore({getItem:()=>null,setItem(){}}),errors=[];let calls=0;const controller=createAutoColors({read:()=>store.world,change:edit=>store.change(edit),sample:async id=>{calls++;return sample(id);},error:error=>errors.push(error)});store.subscribe(controller.update);return {store,controller,errors,calls:()=>calls};}
 test('auto follows image changes, preserves manual channels/strengths and can restore automatic colors',async()=>{const f=fixture(),{store,controller}=f;
@@ -227,4 +229,32 @@ test('Image Pixels diagnostics survive validation and remain independent',async(
  assert.equal(next.diagnosticContour,true);
  for(const key of ['glowAboveFill','diagnosticContrast','diagnosticClassification','diagnosticLinear','diagnosticNative'])assert.equal(next[key],switches[key]);
  controller.dispose();
+});
+
+test('native fallback uses actual dominant occupation rather than the first attention-ranked motif',()=>{
+ const raw=[];for(const [count,rgb] of [[850,[40,45,55]],[100,[10,10,10]],[50,[255,0,0]]])for(let i=0;i<count;i++)raw.push(...rgb,255);
+ const source=imageColorCombo(new Uint8ClampedArray(raw)),dominant=dominantSceneColor(source.source);
+ assert.equal(source.textGlow,'#ff0000');assert.notEqual(dominant,source.textGlow);
+ for(const inverseOccupation of [false,true]){
+  const settings={inverseOccupation},palette=comboPalette(matchedImageColors(source,settings),settings);
+  assert.ok(validTextPalette(palette));assert.equal(palette.dominantColor,dominant);
+  assert.equal(renderedTextPaint({palette},false).color,dominant);
+  assert.equal(renderedTextPaint({palette},false).glowColor,dominant);
+  assert.equal(renderedTextPaint({palette,fixedGlow:true,glowColor:'#123456'}).glowColor,'#123456');
+ }
+});
+test('AC and motif channel selections survive mode switches and disabled master toggles',()=>{
+ const store=createStore({getItem:()=>null,setItem(){}}),rule=()=>store.world.appearance.imageColors.default;
+ store.change(w=>configureImageV2(w,undefined,{},true));
+ store.change(w=>setAutoColorChannel(w,undefined,'text',false));
+ store.change(w=>configureImageColorRule(w,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true}},true,true));
+ assert.equal(ruleAuto(rule(),'text'),true);
+ store.change(w=>setAutoColorChannel(w,undefined,'border',false));
+ store.change(w=>configureImageColorRule(w,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:false}},false,true));
+ assert.equal(rule().enabled,false);assert.equal(ruleAuto(rule(),'text'),false);assert.equal(ruleAuto(rule(),'border'),false);
+ store.change(w=>configureImageColorRule(w,undefined,{},true,true));
+ assert.equal(ruleAuto(rule(),'text'),false);assert.equal(ruleAuto(rule(),'border'),true);
+ store.change(w=>configureImageColorRule(w,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true}},true,true));
+ assert.equal(ruleAuto(rule(),'text'),true);assert.equal(ruleAuto(rule(),'border'),false);
+ validateWorld(JSON.parse(JSON.stringify(store.world)));
 });

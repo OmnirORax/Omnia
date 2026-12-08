@@ -33,7 +33,7 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   const current=()=>rule()?.imageV2??{};
   const paint=()=>readPaint(host.read(),textTarget,origin);
   const update=(delta:ImageV2Settings={},enabled?:boolean)=>
-    host.change(world=>configureImageV2(world,origin,enabled===true&&activeUiEmission(current())?{...delta,...(current().uiEmission?{uiEmission:{...current().uiEmission!,enabled:false}}:{}),...(current().uiEmissionV4?{uiEmissionV4:{...current().uiEmissionV4!,enabled:false}}:{})}:delta,enabled===true&&rule()?.enabled&&activeUiEmission(current())?undefined:enabled));
+    host.change(world=>configureImageV2(world,origin,enabled===true&&activeUiEmission(current())?{...delta,...(current().uiEmission?{uiEmission:{...current().uiEmission!,enabled:false}}:{}),...(current().uiEmissionV4?{uiEmissionV4:{...current().uiEmissionV4!,enabled:false}}:{})}:delta,enabled===true&&rule()?.enabled&&activeUiEmission(current())?undefined:enabled,true));
   const syncs:(()=>void)[]=[];
   const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
   function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void,disabled?:()=>boolean){

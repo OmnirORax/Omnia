@@ -215,7 +215,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   entry.acSurface?.dispose();entry.acSurface=undefined;entry.acMaskKey=undefined;
   entry.acOutput?.remove();entry.acOutput=undefined;
  }
- function renderAC(entry:Entry,boxes:LocalBox[],outputKey:readonly number[]){
+ function renderAC(entry:Entry,boxes:LocalBox[]){
   const emission=activeUiEmission(palette),ac=activeACGlow(emission),r=entry.rect!;
   if(!ac||!field)return;
   // Same stable maximum padding as UI glyphs, only when emission is active.
@@ -296,7 +296,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     if(!fieldChanged&&sameValue(key,entry.outputKey)&&sameBoxes(entry.active,boxes))continue;
     if(canonical){
      const borders=boxes.filter(box=>box.channel==='border'),surfaces=boxes.filter(box=>box.channel!=='border');
-     if(borders.length)renderAC(entry,borders,key);else clearAC(entry);
+     if(borders.length)renderAC(entry,borders);else clearAC(entry);
      if(!surfaces.length){entry.outputKey=key;presentPaint(entry,boxes);continue;}
      combined.set(entry,boxes);selections.set(entry,surfaces);
     }else{
