@@ -445,3 +445,21 @@ test('hue shift retains the original GLSL overload required by independent edge 
  assert.match(v3HueSourceGLSL,/vec3 v3HueSource\(vec3 rgb,bool hueOnly,float hueShift\)/);
  assert.ok(v3HueSourceGLSL.includes('return v3HueSource(rgb,hueOnly);'));
 });
+
+test('hue shift direction is independent of magnitude and retained at zero',()=>{
+ const g={...DEFAULT_V3_GLOW,sourceMode:'hueShift',hueShift:.2,hueShiftReverse:true};
+ assert.ok(validV3Glow(g));assert.equal(v3HueShift(g),-.2);
+ const rgb=v3RotateHueRGB([1,0,0],v3HueShift(g));
+ rgb.forEach((v,i)=>near(v,[.8,0,1][i]));
+ const zero={...g,hueShift:0};assert.ok(validV3Glow(zero));
+ assert.equal(v3HueShift({...zero,hueShift:.1}),-.1);
+ assert.equal(v3HueShift({...g,sourceMode:'rgb'}),0);
+ const saved=activeV3Glow(imageV2Palette({uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:g}}).uiEmission);
+ assert.equal(v3HueShift(saved),-.2);
+ assert.equal(validV3Glow({...g,hueShiftReverse:'true'}),false);
+ for(const source of [[.2,.4,.7],[1,.2,.4],[.4,.4,.4]]){
+  const rotated=v3RotateHueRGB(source,-.2);
+  near(Math.max(...rotated),Math.max(...source));near(Math.min(...rotated),Math.min(...source));
+  v3RotateHueRGB(rotated,.2).forEach((v,i)=>near(v,source[i]));
+ }
+});

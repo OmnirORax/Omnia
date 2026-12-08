@@ -187,9 +187,21 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
  const hueShiftRow=slider('Hue shift %',V3_HUE_SHIFT.min*100,V3_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??V3_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
-  step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
+  step:1,previewInterval:16,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
  });
- syncs.push(()=>{hueShiftRow.style.display=glow().sourceMode==='hueShift'?'':'none';hueShiftRow.querySelector('input')!.disabled=!editable()||!v3TextEmissionEnabled(glow());});
+ const hueShiftInput=hueShiftRow.querySelector('input')!,hueShiftLabel=document.createElement('span'),hueShiftSign=document.createElement('button');
+ hueShiftLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
+ hueShiftSign.type='button';hueShiftSign.setAttribute('aria-label','Reverse hue shift');
+ hueShiftSign.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid currentColor;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
+ hueShiftSign.onclick=event=>{event.preventDefault();hueShiftInput.blur();attempt(()=>updateGlow({hueShiftReverse:!glow().hueShiftReverse}));};
+ hueShiftLabel.append('Hue shift ',hueShiftSign);hueShiftRow.firstChild!.replaceWith(hueShiftLabel);
+ syncs.push(()=>{
+  const g=glow(),disabled=!editable()||!v3TextEmissionEnabled(g);
+  hueShiftRow.style.display=g.sourceMode==='hueShift'?'':'none';
+  hueShiftInput.disabled=hueShiftSign.disabled=disabled;
+  hueShiftSign.textContent=g.hueShiftReverse?'−':'+';
+  hueShiftSign.setAttribute('aria-pressed',String(!!g.hueShiftReverse));
+ });
  checkbox('Text emission',()=>v3TextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!editable());
  const textLimitRow=document.createElement('label'),textLimitToggle=document.createElement('input');
  textLimitToggle.type='checkbox';textLimitRow.append('Limit text accumulation',textLimitToggle);body.append(textLimitRow);

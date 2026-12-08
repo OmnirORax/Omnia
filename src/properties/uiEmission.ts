@@ -3,7 +3,7 @@ import {V3_EDGE_CONTRAST_MODES,type V3EdgeContrast} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type V3Propagation='separate'|'joint';
-export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';hueShift?:number;auraMode?:V3AuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
+export type V3GlowSettings={propagation:V3Propagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';hueShift?:number;hueShiftReverse?:boolean;auraMode?:V3AuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
 export type V3AuraMode='emission'|'pattern'|'mixed';
 // Legacy modes remain readable in saved presets. Mixed means full text emission
 // plus texture whenever its former mix was nonzero, including at 100%.
@@ -16,7 +16,7 @@ export function v3SpreadDelta(glow:V3GlowSettings,target:'emission'|'texture',sp
 }
 export const V3_GLOW_MAX_SPREAD=180;
 export const V3_HUE_SHIFT={min:0,max:.5,initial:.2} as const;
-export const v3HueShift=(glow:V3GlowSettings)=>glow.sourceMode==='hueShift'?(glow.hueShift??V3_HUE_SHIFT.initial):0;
+export const v3HueShift=(glow:V3GlowSettings)=>glow.sourceMode==='hueShift'?(glow.hueShift??V3_HUE_SHIFT.initial)*(glow.hueShiftReverse?-1:1):0;
 export const V3_GLOW_STOPS={min:-4,max:22,step:.1,referenceMax:18} as const;
 export const V3_GLOW_UNIFORM={min:0,max:32,step:.05} as const;
 export const DEFAULT_V3_GLOW:Readonly<V3GlowSettings>=Object.freeze({propagation:'joint',stops:0,uniform:0,spread:20,distribution:-1,highlight:0,cap:false,sharp:true,coreLock:true});
@@ -24,7 +24,7 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as V3GlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='hueShift'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
+ return Object.keys(value).every(k=>k in DEFAULT_V3_GLOW||k==='sourceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
   (p.auraMode===undefined||p.auraMode==='emission'||p.auraMode==='pattern'||p.auraMode==='mixed')&&
   (p.patternMix===undefined||range(p.patternMix,0,1))&&
   (p.textEmissionEnabled===undefined||typeof p.textEmissionEnabled==='boolean')&&
@@ -35,6 +35,7 @@ export function validV3Glow(value:unknown):value is V3GlowSettings{
   (p.textAccumulationLimit==null||(Number.isFinite(p.textAccumulationLimit)&&p.textAccumulationLimit>=0))&&
   (p.sourceMode===undefined||p.sourceMode==='rgb'||p.sourceMode==='hue'||p.sourceMode==='hueShift')&&
   (p.hueShift===undefined||range(p.hueShift,V3_HUE_SHIFT.min,V3_HUE_SHIFT.max))&&
+  (p.hueShiftReverse===undefined||typeof p.hueShiftReverse==='boolean')&&
   (p.coreLockShape===undefined||p.coreLockShape==='contour')&&
   (p.coreIndependent===undefined||typeof p.coreIndependent==='boolean')&&
   (p.coreStops===undefined||range(p.coreStops,V3_GLOW_STOPS.min,V3_GLOW_STOPS.max))&&(p.coreUniform===undefined||range(p.coreUniform,V3_GLOW_UNIFORM.min,V3_GLOW_UNIFORM.max))&&
