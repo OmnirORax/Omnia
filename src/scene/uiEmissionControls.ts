@@ -129,7 +129,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    world.appearance=glowWorld(world,settings).appearance;
   });
  };
- checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
+ const neutralEdgesRow=checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
  const contrastRow=document.createElement('label'),contrast=document.createElement('select');
  const contrastGroups=new Map<string,HTMLOptGroupElement>();
  for(const [id,label,group] of AC_EDGE_CONTRAST_MODES){
@@ -355,7 +355,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(syncCore);
  // Move the existing controls, including the emitter header, as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- modeRow.before(sourceRow,hueShiftRow,textEmissionRow,textureGlowRow,saturationRow,balls.header,intensityRow,spreadRow,effectRow,edgeRow);
+ modeRow.before(sourceRow,hueShiftRow,textEmissionRow,textLimitRow,textureGlowRow,textureIntensityRow,textureLimitRow,saturationRow,bwRow,balls.header,intensityRow,spreadRow,effectRow,edgeRow,neutralEdgesRow,contrastRow,contrastWidthRow,strengthRow);
  checkbox('Auto Colorer (AC)',active,on=>update({enabled:on},on),()=>!!draft);
  for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
   checkbox('Auto '+label,()=>active()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,undefined,channel,on)),()=>!!draft||!active());
