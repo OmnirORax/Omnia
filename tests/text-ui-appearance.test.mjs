@@ -61,6 +61,6 @@ test('native text fallback follows AC fill and glow independently of motif class
  assert.equal(mappedGlow.color,raw.color);assert.equal(mappedGlow.glowColor,'#ff0000');
  const noGlow=nativeACTextPaint(paint,rule,{...palette,uiEmission:{...settings,glow:{textEmissionEnabled:false}}});
  assert.equal(noGlow.glow,0);
- const manual=nativeACTextPaint({color:'#abcdef',glowColor:'#123456',glow:0},{...rule,manual:['text','textGlow']},palette);
+ const manual=nativeACTextPaint(paint,{...rule,manual:['text','textGlow']},palette);
  assert.equal(manual.color,'#abcdef');assert.equal(manual.glowColor,'#123456');assert.equal(manual.glow,0);
 });

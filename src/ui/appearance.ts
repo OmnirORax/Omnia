@@ -9,7 +9,7 @@ import {createPalettePaint} from './palettePaint.ts';
 import {setTextPaint} from '../properties/textPaint.ts';
 import {textGlowShadow} from '../properties/textGlow.ts';
 import {TARGETS,UI_BORDER_SELECTOR,UI_SURFACE_SELECTOR,UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
-import { BACKGROUND_DEFAULTS, renderedTextPaint, fontFamily,fontSizeScale, paintColor, type Appearance, type Paint } from '../properties/visual.ts';
+import { BACKGROUND_DEFAULTS, renderedTextPaint, resolvedTextPaint, fontFamily,fontSizeScale, paintColor, type Appearance, type Paint } from '../properties/visual.ts';
 import { setEmboldenStroke } from '../properties/embolden.ts';
 
 export function setDOMTextPaint(target:{color:string;fontFamily:string;textShadow:string},paint:Paint={}){
@@ -41,13 +41,14 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
   const linear=rgb.map(toLinear);
   return acEmissionResponse(setPeak(linear,gain*peak(linear)+uniform),glow.highlight).map(toDisplay);
  };
- let color=base.color;
+ const authored=resolvedTextPaint(paint);
+ let color=authored.color;
  if(ruleAuto(rule,'text')){
   const fill=source('text'),core=acCoreRadiance(glow);
   const ink=glow.coreLock?fill:radiance(fill,core.gain,core.uniform);
   color=hex(ink.map(v=>v+(1-v)*emission.paleAmount));
  }
- if(!ruleAuto(rule,'textGlow'))return {...base,color};
+ if(!ruleAuto(rule,'textGlow'))return {...base,color,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  const rgb=source('textGlow');
  const hue=glow.sourceMode==='hue'?acHueRGB(rgb):acRotateHueRGB(rgb,acHueShift(glow));
  const light=radiance(hue,2**glow.stops,glow.uniform);
@@ -81,8 +82,8 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   setEmboldenStroke(root,text?.embolden);
   const rule=appearance?.imageColors?.default;
    const nativeText={...renderedTextPaint(text,false),...(ruleAuto(rule,'textGlow')?{glow:0}:{}),palette:undefined,fieldPalette:undefined};
-  const fallback=nativeACTextPaint(text,rule,appearance?.text?.palette);
-  for(const [name,value] of Object.entries(textStyle({...fallback,palette:undefined,fieldPalette:undefined}))) {
+  const fallback={...nativeACTextPaint(text,rule,appearance?.text?.palette),palette:undefined,fieldPalette:undefined};
+  for(const [name,value] of Object.entries(textStyle(fallback))) {
     root.setProperty(`--visual-text-${name}`,value);
   }
   const dominant=appearance?.text?.palette?.dominantColor;
