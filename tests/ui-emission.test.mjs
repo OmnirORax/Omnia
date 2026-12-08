@@ -1,4 +1,4 @@
-import {v3PatternTarget,v3TextureInHeadroom,v3LitBackground} from '../src/text/uiEmissionV3Composite.ts';
+import {v3PatternTarget,v3EmissionResponse,v3EmissionLayer} from '../src/text/uiEmissionV3Composite.ts';
 import {v3EdgeContrastGLSL,V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -218,7 +218,8 @@ test('pattern uses original wallpaper and is excluded before contour and edge co
  assert.ok(shader.includes('float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);'));
  assert.ok(shader.includes('v3PatternTarget(textureSource,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0)'));
  assert.ok(shader.includes('auraDelta=(pattern-base)*patternExterior;'));
- assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('lit+=uiPeak(light)>0.0?v3TextureInHeadroom(lit,auraDelta):auraDelta;'));
+ assert.ok(shader.indexOf('vec3 illuminated=lit;')<shader.indexOf('if(!independent)lit+=auraDelta;'));
+ assert.ok(shader.includes('outColor=over(outColor,v3Overlay(displayColour(reference),displayColour(base+auraDelta),0.0));'));
  assert.ok(!shader.includes('light=mix(light,anchored'));
 });
 
@@ -268,12 +269,13 @@ test('texture glow defaults to neutral gain and can explicitly couple both inten
  assert.ok(renderer.includes('u.v3PatternIntensityCoupled.value=v3?.patternIntensityCoupled===true;'));
 });
 
-test('combined glow preserves full text emission and limits only texture to available headroom',async()=>{
- const lit=[.9,.4,.2],delta=[.2,.1,.05];
- const added=v3TextureInHeadroom(lit,delta);
- for(let i=0;i<3;i++){assert.ok(Math.abs(added[i]-delta[i]*.5)<1e-12);assert.ok(lit[i]+added[i]<=1);}
- assert.deepEqual(v3TextureInHeadroom([1,.2,.3],delta),[0,0,0]);
- assert.deepEqual(v3TextureInHeadroom([.1,.1,.1],delta),delta);
+test('combined glow keeps the independent emitted layer above the unchanged texture layer',async()=>{
+ const emission=v3EmissionLayer([.9,.4,.2]),base=[.1,.2,.3],texture=v3PatternTarget([.2,.4,.6],base,.5);
+ for(let i=0;i<3;i++){
+  const combined=emission[i]+(1-emission[3])*texture[i];
+  assert.ok(combined<=1);
+  near(combined-emission[i],(1-emission[3])*texture[i]);
+ }
  const {readFileSync}=await import('node:fs');
  const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  assert.ok(shader.includes('if(v3Ready&&hasGlow&&v3TextEmissionEnabled)'));
@@ -460,28 +462,21 @@ test('canonical relaxed eligibility leaves legacy palette thresholds unchanged',
  assert.ok(uiVisibleChromaticGLSL.includes('hi-lo>=hi*threshold'));
 });
 
-test('text emission is continuous at zero and cannot darken any backdrop channel',()=>{
- for(const base of [[1,1,1],[.98,.9,.8],[.9,.9,.9],[.76,.2,.3],[0,0,0]])for(const highlight of [0,.5,1]){
-  assert.deepEqual(v3LitBackground(base,[0,0,0],highlight),base);
-  for(const strength of [1e-8,1e-6,.01,1,10000]){
-   const lit=v3LitBackground(base,[strength,strength*.5,strength*.2],highlight);
-   assert.ok(lit.every((v,i)=>v>=base[i]-1e-12));
-   assert.ok(Math.max(...lit)<=1+1e-12);
-   if(strength===1e-8)lit.forEach((v,i)=>assert.ok(Math.abs(v-base[i])<=3e-8));
-  }
-  if(base.every(v=>v===base[0]))for(const strength of [1e-8,1e-6,.01,1,10000]){
-   const lit=v3LitBackground(base,[strength,strength,strength],highlight);
-   assert.ok(lit.every(v=>v>=base[0]-1e-12));
-  }
- }
- // The emission response is independent of the backdrop until the display ceiling.
- const base=[.1,.2,.3];
- for(const strength of [0,.01,1,10000])for(const highlight of [0,.5,1]){
-  const light=[strength,strength*.5,strength*.1],p=Math.max(...light);
+test('standalone emission retains the original black-background response and valid premultiplied alpha',()=>{
+ const srgb=v=>v<=.0031308?v*12.92:1.055*v**(1/2.4)-.055;
+ for(const strength of [0,1e-8,.01,.76,1,10000])for(const highlight of [0,.5,1]){
+  const light=[strength,strength*.5,strength*.2],p=Math.max(...light);
   let expected=light;
-  if(p>=.76){const n=1-.24*.24/(p+.24-.76),a=highlight*(1-1/(1+.15*(p-n)));expected=light.map(v=>v*n/p*(1-a)+n*a);}
-  v3LitBackground(base,light,highlight).forEach((v,i)=>near(v,Math.min(1,base[i]+expected[i])));
+  if(p>.76){const n=1-.24*.24/(p+.24-.76),a=highlight*(1-1/(1+.15*(p-n)));expected=light.map(v=>v*n/p*(1-a)+n*a);}
+  const emitted=v3EmissionResponse(light,highlight);
+  emitted.forEach((v,i)=>near(v,expected[i]));
+  for(const coverage of [0,.3,1]){
+   const layer=v3EmissionLayer(emitted.map(srgb),coverage);
+   layer.slice(0,3).forEach((v,i)=>{near(v,srgb(expected[i]));assert.ok(v>=0&&v<=layer[3]&&layer[3]<=1);});
+   near(layer[3],Math.max(coverage,...layer.slice(0,3)));
+  }
  }
+ assert.deepEqual(v3EmissionLayer(v3EmissionResponse([0,0,0])),[0,0,0,0]);
 });
 
 test('b/w slider spans actual 0-100% cutoff and migrates legacy relative settings',()=>{
@@ -508,16 +503,18 @@ test('b/w slider spans actual 0-100% cutoff and migrates legacy relative setting
  for(const bwCutoff of [-.01,1.01,NaN,'0'])assert.equal(validUiEmission({...s,bwCutoff}),false);
 });
 
-test('a constant emitted field contributes the same light over varying backdrops until a channel reaches the display ceiling',()=>{
- for(const light of [[.2,.1,.05],[2,.01,.005],[10,2,1]])for(const highlight of [0,.5,1]){
-  const emitted=v3LitBackground([0,0,0],light,highlight);
-  for(const base of [[0,0,0],[.1,.2,.3],[.99,.7,.6],[.65,.3,.1],[1,1,1]]){
-   const lit=v3LitBackground(base,light,highlight);
-   lit.forEach((v,i)=>{
-    near(v-base[i],Math.min(1-base[i],emitted[i]));
-    if(base[i]+emitted[i]<=1)near(v-base[i],emitted[i]);
-   });
-  }
+test('text emission output is independent of the destination; texture remains a separate optional layer',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const shader=readFileSync(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('vec3 lit=independent?v3Response(light,v3Highlight):base;'));
+ assert.ok(shader.includes('outColor=v3EmissionLayer(displayColour(lit),max(a,effectCoverage));'));
+ assert.ok(shader.includes('if(!independent)lit+=auraDelta;'));
+ assert.ok(!shader.includes('v3LitBackground('));
+ assert.ok(!shader.includes('v3TextureInHeadroom('));
+ const light=v3EmissionLayer([.85,.2,.1]);
+ for(const base of [[0,0,0],[.1,.3,.2],[.9,.2,.7],[1,1,1]]){
+  const final=base.map((v,i)=>light[i]+(1-light[3])*v);
+  final.forEach((v,i)=>near(v-base[i]*(1-light[3]),light[i]));
  }
 });
 

@@ -1,12 +1,12 @@
 import {v3TextAccumulationScale} from './uiEmissionPropagationMath.mjs';
 import {linear,srgb,response} from './bloomLabDot.mjs';
-import {v3LitBackground} from '../text/uiEmissionV3Composite.ts';
+import {v3EmissionResponse,v3EmissionLayer} from '../text/uiEmissionV3Composite.ts';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
 import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,v3RotateHueRGB,v3HueShift,resolveV3Glow,v3CoreMode,v3CoreRadiance,v3NearTextRadius} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
-// reference backdrop allows background controls to influence the response.
-// Only the emission-induced change is drawn over the actual UI.
+// reference backdrop is used only for the explicit local backdrop effect.
+// The emitted pixels are independent of it.
 // The two ends of a row share the same scale; only the selected value varies.
 export const PREVIEW_SIZE=49;
 const DIAMETER=20,BLUE=[0,102/255,1],BACKGROUND=linear(32/255);
@@ -144,10 +144,18 @@ export function createEmissionBallRenderer(){
       const localCoverage=local&&radius>0?Math.max(0,Math.min(1,(radius-distance)/scale+.5)):0;
       if(!emitting&&!a&&!(independent&&coverage)&&!localCoverage)continue;
       const localBg=bg+(compressed-bg)*localCoverage;
-      let c=emitting?v3LitBackground([localBg,localBg,localBg],[weight*light[0],weight*light[1],weight*light[2]],g.highlight).map(srgb):[srgb(localBg),srgb(localBg),srgb(localBg)];
+      let c=emitting?v3EmissionResponse([weight*light[0],weight*light[1],weight*light[2]],g.highlight).map(srgb):[0,0,0];
       if(independent&&coverage>0)c=c.map((v,i)=>srgb(linear(v)*(1-coverage)+coreRGB[i]*coverage));
       else if(a>0)c=c.map(v=>v+(1-v)*a);
-      pixels.set(emissionOverlay(base,c),4*j);
+      const layer=v3EmissionLayer(c,independent?coverage:a);
+      if(localCoverage>0){
+       const behind=emissionOverlay(base,[srgb(localBg),srgb(localBg),srgb(localBg)]);
+       const remaining=(1-layer[3])*behind[3]/255;
+       for(let i=0;i<3;i++)layer[i]+=behind[i]/255*remaining;
+       layer[3]+=remaining;
+      }
+      const alpha=layer[3];
+      if(alpha>0)pixels.set([255*layer[0]/alpha,255*layer[1]/alpha,255*layer[2]/alpha,255*alpha],4*j);
      }
     }else{
      // Reuse cached geometry on a composition-only update as well.
