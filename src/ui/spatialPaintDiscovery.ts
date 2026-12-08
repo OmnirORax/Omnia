@@ -33,10 +33,18 @@ const withoutPlacement=(style:string)=>style.split(';').map(part=>part.trim()).f
 export const spatialOutput=(node:Node)=>node instanceof Element&&node.hasAttribute('data-spatial-presentation');
 export const nativeArtwork=/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3\uFE0F]/u;
 
+// color-mix(in srgb, ...) can serialize as color(srgb ...) rather than rgb().
+// Both forms supply the same coverage alpha; no conversion or raster is needed.
+const legacyInk=/^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/;
+const srgbInk=/^color\(srgb\s+([+\-.\deE]+)\s+([+\-.\deE]+)\s+([+\-.\deE]+)(?:\s*\/\s*([+\-.\deE]+))?\s*\)$/;
 export function parseSpatialInk(value:string):readonly [number,number,number,number]|undefined{
  if(value==='transparent')return [0,0,0,0];
- const match=value.match(/^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/);
- return match?[Number(match[1])/255,Number(match[2])/255,Number(match[3])/255,Number(match[4]??1)]:undefined;
+ const legacy=legacyInk.exec(value);
+ if(legacy)return [Number(legacy[1])/255,Number(legacy[2])/255,Number(legacy[3])/255,Number(legacy[4]??1)];
+ const srgb=srgbInk.exec(value);
+ if(!srgb)return;
+ const ink=[Number(srgb[1]),Number(srgb[2]),Number(srgb[3]),Number(srgb[4]??1)] as const;
+ return ink.every(Number.isFinite)?ink:undefined;
 }
 const visibleInk=(color:string)=>(parseSpatialInk(color)?.[3]??1)>0;
 const borderSides=['top','right','bottom','left'];

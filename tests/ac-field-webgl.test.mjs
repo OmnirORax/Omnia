@@ -22,6 +22,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {textSlices} from './src/text/textSlices.ts';
    import {measureGlyphRun,rasterDocumentGlyphMask} from './src/text/documentGpuGlow.ts';
    import {sceneSlider} from './src/scene/sceneSlider.ts';
+   import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
    try{
     const renderer=new T.WebGLRenderer({antialias:false});
     renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
@@ -76,8 +77,16 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
      const canvas=document.createElement('canvas'),drawn=rasterDocumentGlyphMask(canvas,{x:0,y:0,width:innerWidth,height:innerHeight,runs},1);
      measured.push({texts:parts.map(p=>p.text),drawn});
     }
+    // Chromium serializes Composer's color-mix fills and borders as color(srgb ...).
+    const swatch=document.createElement('div');host.append(swatch);
+    swatch.style.backgroundColor='color-mix(in srgb, rgb(255, 0, 0) 25%, transparent)';
+    swatch.style.border='1px solid color-mix(in srgb, rgb(0, 255, 0) 65%, transparent)';
+    const swatchStyle=getComputedStyle(swatch);
+    const colors={fill:parseSpatialInk(swatchStyle.backgroundColor),border:parseSpatialInk(swatchStyle.borderTopColor),
+     clear:parseSpatialInk('color(srgb 0 0 0 / 0)'),opaque:parseSpatialInk('color(srgb 0 0 1)'),
+     legacy:parseSpatialInk('rgba(255, 0, 0, 0.25)'),other:parseSpatialInk('color(display-p3 1 0 0)')};
     host.remove();style.remove();
-    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured});
+    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured,colors});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
   `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
   const html=join(folder,'test.html');
@@ -93,6 +102,12 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
   assert.deepEqual(result.restored,expected);
   assert.deepEqual(result.restoredGlow,expected);
   assert.deepEqual(result.glyphs,expected);
+  assert.deepEqual(result.colors.fill,[1,0,0,0.25]);
+  assert.deepEqual(result.colors.border,[0,1,0,0.65]);
+  assert.deepEqual(result.colors.clear,[0,0,0,0]);
+  assert.deepEqual(result.colors.opaque,[0,0,1,1]);
+  assert.deepEqual(result.colors.legacy,[1,0,0,0.25]);
+  assert.equal(result.colors.other,undefined);
   assert.ok(result.measured[0].texts.length>1,'fixture must actually wrap the slider caption');
   assert.ok(result.measured[2].texts.length>1,'fixture must actually wrap the dropdown caption');
   for(const item of result.measured)assert.deepEqual(item.drawn,[0],JSON.stringify(item));
