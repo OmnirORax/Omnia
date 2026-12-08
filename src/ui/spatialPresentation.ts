@@ -67,3 +67,11 @@ export function createSpatialPlacementIndex(){
   within(scope:Element){return scopes.get(scope)??[];},
  };
 }
+
+/** A dormant overflow declaration is not an independent glyph clip. Check only
+ * during owner selection, and keep actual scroll/ellipsis/clipping boundaries. */
+export function clipsVisibleGlyphs(style:Pick<CSSStyleDeclaration,'overflowX'|'overflowY'>,
+ box:Pick<HTMLElement,'clientWidth'|'clientHeight'|'scrollWidth'|'scrollHeight'>){
+ return style.overflowX!=='visible'&&box.scrollWidth>box.clientWidth||
+  style.overflowY!=='visible'&&box.scrollHeight>box.clientHeight;
+}

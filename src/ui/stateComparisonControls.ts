@@ -13,7 +13,7 @@ export function reserveComparisonShortcuts(catalog:readonly ShortcutDefinition[]
 }
 export function installComparisonControls(comparison:StateComparison,branches:StateBranches,prepare:()=>void,feedback:(message:string)=>void){
  const root=document.createElement('div'),shield=document.createElement('div');
- root.setAttribute('role','group');root.setAttribute('aria-label','Global before/after comparison');root.setAttribute('data-input-owner','');root.setAttribute('data-ui-paint-owner','');
+ root.setAttribute('role','group');root.setAttribute('aria-label','Global before/after comparison');root.setAttribute('data-input-owner','');
  root.style.cssText='position:fixed;right:8px;bottom:8px;z-index:2147483647;display:flex;flex-wrap:wrap;max-width:calc(100vw - 16px);align-items:center;gap:4px;padding:4px;background:#17171b;border-radius:6px;color:#fff;font:12px system-ui;';
  shield.setAttribute('aria-hidden','true');shield.setAttribute('data-ui-paint-owner','');
  shield.style.cssText='position:fixed;inset:0;z-index:2147483646;background:transparent!important;';shield.hidden=true;
@@ -53,7 +53,7 @@ export function installComparisonControls(comparison:StateComparison,branches:St
  }
  branchSelect.onchange=()=>{const target=branchSelect.value||null;branchAction(()=>{try{branches.switchTo(target);}finally{syncBranches();}});};
  function openBranchCreation(){
-  const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');dialog.setAttribute('data-ui-paint-owner','');
+  const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');
   dialog.style.cssText='max-width:min(620px,94vw);width:540px;max-height:85vh;overflow:auto;background:#202025;color:#fff;border:1px solid #666;border-radius:8px;padding:12px;font:13px system-ui;';
   const heading=document.createElement('h3');heading.textContent='Create state branch';dialog.append(heading);
   const name=document.createElement('input');name.placeholder='Branch name (optional)';name.setAttribute('aria-label','Branch name');name.style.width='100%';dialog.append(name);
@@ -91,7 +91,7 @@ export function installComparisonControls(comparison:StateComparison,branches:St
  function openDeltas(merging:boolean){
   const active=branches.active;if(!active)return;
   const id:string=active;
-  const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');dialog.setAttribute('data-ui-paint-owner','');
+  const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');
   dialog.style.cssText='max-width:min(1000px,94vw);width:850px;max-height:85vh;overflow:auto;background:#202025;color:#fff;border:1px solid #666;border-radius:8px;padding:12px;font:13px system-ui;';
   const heading=document.createElement('h3');heading.textContent=(merging?'Merge into Main · ':'Deltas · ')+(branches.list.find(b=>b.id===id)?.name??id);dialog.append(heading);
   const note=document.createElement('p');note.textContent=merging?'Choose Main or Branch for each overlap. Applicable non-conflicting changes merge automatically. Skipped and disabled changes remain saved.':'Select individual deltas or entire groups. Disabling restores Main’s value in this branch without deleting the saved change.';dialog.append(note);

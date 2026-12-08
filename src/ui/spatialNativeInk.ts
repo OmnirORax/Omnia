@@ -79,7 +79,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
    }
    if(parts?.some(part=>part.source==='DOM glyphs'&&!part.reason)){
     if(entry!.manualInk)manualText.add(element);
-    else if(entry!.nativeShadow)textReason.set(element,'The text uses a native shadow setting the shared glyph layer cannot preserve.');
+    else if(entry!.nativeShadow&&!autoGlow())textReason.set(element,'The text uses an independent native shadow while automatic glow is off.');
     else if(entry!.text.some(node=>nativeArtwork.test(node.data)))textReason.set(element,'The text contains native multicolor glyphs.');
     // The mask contains only direct text nodes. Unmarked child elements retain
     // native ink through the replacement CSS; their own coverage remains independent.
@@ -119,13 +119,13 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
   autoText()?undefined:paint.color,autoGlow()?undefined:paint.glowColor];
  return {report,get metrics(){return glyphs.metrics;},
   update(rule:AutoColorRule|undefined,value:TextPalette|undefined,appearance:ResolvedPaint){
-   const before=glyphInputs(),wasEnabled=enabled(),iconsEnabled=ruleAuto(currentRule,'icon');
+   const before=glyphInputs(),wasEnabled=enabled(),iconsEnabled=ruleAuto(currentRule,'icon'),wasAutoGlow=autoGlow();
    const fontChanged=paint.font!==appearance.font||paint.fontSize!==appearance.fontSize||paint.embolden!==appearance.embolden;
    currentRule=rule;paint=appearance;
    const screen=screenSpatialPalette(value),key=JSON.stringify(screen)??'';
    const fieldChanged=key!==paletteKey;
    if(fieldChanged){paletteKey=key;palette=screen;}
-   if(wasEnabled!==enabled()||iconsEnabled!==ruleAuto(rule,'icon')){
+   if(wasEnabled!==enabled()||iconsEnabled!==ruleAuto(rule,'icon')||wasAutoGlow!==autoGlow()){
     refresh(Array.from(discovery.elements,entry=>({element:entry.element,entry,geometry:false})));
     if(!enabled())glyphs.clear();
    }

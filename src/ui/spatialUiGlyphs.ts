@@ -9,7 +9,7 @@ import {emboldenStrokeEm,emboldenStrokeOpacity} from '../properties/embolden.ts'
 import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
 import {hasTextEmission,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
-import {createSpatialPlacementIndex} from './spatialPresentation.ts';
+import {createSpatialPlacementIndex,clipsVisibleGlyphs} from './spatialPresentation.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 
@@ -98,7 +98,11 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   let owner=document.body,clipped=false;
   for(let p:HTMLElement|null=element;p&&p!==document.body;p=p.parentElement){
    const style=getComputedStyle(p);
-   const clips=style.overflowX!=='visible'||style.overflowY!=='visible';
+   const overflow=style.overflowX!=='visible'||style.overflowY!=='visible';
+   // A text-only static box with overflow configured but no clipped content
+   // has no distinct glyph geometry or scroll owner to reproduce.
+   const clips=overflow&&!(p===element&&style.position==='static'&&p.childElementCount===0&&
+    !clipsVisibleGlyphs(style,p));
    const layer=style.position==='fixed'||style.position==='sticky'||style.zIndex!=='auto'||style.opacity!=='1'||style.isolation==='isolate'||
     style.transform!=='none'||style.filter!=='none'||style.backdropFilter!=='none';
    if(style.visibility!=='visible'||style.transform!=='none'&&!translation.test(style.transform)||
