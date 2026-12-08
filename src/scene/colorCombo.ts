@@ -51,12 +51,13 @@ function familyDestinations(source:ScenePalette,members:readonly MotifCandidate[
  }));
 }
 export function matchedImageColors(combo:ImageColorCombo,settings:PaletteSettings={},image?:string){
- const palette=imageTextPalette(combo.source,settings),first=palette[0],candidates=motifCandidates(combo.source,settings),members=candidates.filter(c=>c.enabled);
+ const sourceSettings=settings.uiEmission?.enabled?{...settings,absolutePixelSaturation:1}:settings;
+ const palette=imageTextPalette(combo.source,sourceSettings),first=palette[0],candidates=motifCandidates(combo.source,sourceSettings),members=candidates.filter(c=>c.enabled);
  let textPixelMotifs:PixelMotifs|undefined;
  const repeat=settings.repeatMotifs||settings.centerImagePixels;
  if(repeat){
   const swatches=settings.motifCrop?.image===image?settings.motifCrop?.swatches:undefined;
-  const motifSettings=swatches?cropColorSettings(settings,swatches):settings;
+  const motifSettings=swatches?cropColorSettings(sourceSettings,swatches):sourceSettings;
   const motifMembers=swatches?motifCandidates(combo.source,motifSettings).filter(c=>c.enabled):members;
   const destinations=familyDestinations(combo.source,motifMembers);
   textPixelMotifs=resolvedPixelMotifs(combo.source,PALETTE_FAMILIES.map(id=>destinations.get(id)??-1),image,settings);

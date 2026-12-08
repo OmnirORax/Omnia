@@ -100,11 +100,12 @@ export const imagePixelInkGLSL=`
   float value=inkHigh;
   return value*mix(vec3(1.0),hue,saturation);
  }
- vec3 mapImagePixel(vec3 rgb){
+ vec3 mapImagePixelFrom(vec3 rgb,sampler2D lookup){
   rgb=clamp(rgb,0.0,1.0);
   int slot=imagePixelSlot(rgb);
-  return resolveImagePixel(rgb,texelFetch(imagePixelInk,ivec2(slot,0),0),texelFetch(imagePixelInk,ivec2(slot,1),0),slot<${HUES});
+  return resolveImagePixel(rgb,texelFetch(lookup,ivec2(slot,0),0),texelFetch(lookup,ivec2(slot,1),0),slot<${HUES});
  }
+ vec3 mapImagePixel(vec3 rgb){return mapImagePixelFrom(rgb,imagePixelInk);}
  vec4 mapMotifPixel(vec4 original,vec3 corrected,vec2 uv,vec2 gridSize,bool selectedOnly){
   int slot=imagePixelSlot(clamp(original.rgb,0.0,1.0));
   vec4 mapped=texelFetch(imagePixelInk,ivec2(slot,2),0);

@@ -12,7 +12,7 @@ export const uiEmissionV4Palette=(v4:UiEmissionV4Settings):PaletteSettings=>({ui
 export function motifSourceSettings(settings:ImageV2Settings={}):PaletteSettings{
  return {
   motifMapping:settings.motifMapping,motifChannels:settings.motifChannels,
-  scale:settings.scale,inverseOccupation:settings.inverseOccupation,debugPattern:settings.debugPattern,
+  scale:settings.scale,inverseOccupation:settings.inverseOccupation,
   motifOverrides:settings.motifOverrides,repeatMotifs:settings.repeatMotifs,centerImagePixels:settings.centerImagePixels,
   motifFit:settings.motifFit,motifCrop:settings.motifCrop,motifCopies:settings.motifCopies,
   motifExtent:settings.motifExtent,motifGrouping:settings.motifGrouping,motifTuning:settings.motifTuning,
