@@ -15,7 +15,7 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
    if(colorField)gpuGlowPaints.set(frameHost,paint);else gpuGlowPaints.delete(frameHost);
    host.toggleAttribute('data-document-image-pixels',pixels);
    host.toggleAttribute('data-pattern-debug',debug);
-   if(inkEnabled)useDocumentWallpaper(frameHost,pixels?p:retained);
+   if(inkEnabled)useDocumentWallpaper(frameHost,pixels?p:undefined);
    const keepMarks=pixels||!!retained;
    const changed=keepMarks!==enabled;enabled=keepMarks;
    return changed;

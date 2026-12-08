@@ -1,3 +1,4 @@
+import {motifMapped} from '../scene/imageV2Settings.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
 import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from '../scene/autoColorChannels.ts';
 import {normalizeImageColorRule,normalizeImagePalette} from '../core/compatibility/imageColors.ts';
@@ -65,7 +66,7 @@ export function validateAppearance(value: Appearance | undefined) {
 /** The same resolved text ink is used by DOM and world labels; authored colors stay intact. */
 export function resolvedTextPaint(paint:Paint={}){const style={...TEXT_DEFAULTS,...paint};retireTextChannels(style);return {...style,glowColor:style.glowColor??style.color};}
 export function automaticTextColor(palette:TextPalette|undefined){
- if(palette?.dominantColor)return palette.dominantColor;
+ if(palette?.dominantColor&&!motifMapped(palette,'text'))return palette.dominantColor;
  const first=palette?.colors[0],strength=palette?.strength??1;
  return first?paletteHex(paletteRGB(first).map(channel=>255*(1-strength)+channel*strength)):undefined;
 }
@@ -73,6 +74,6 @@ export function automaticTextColor(palette:TextPalette|undefined){
 export function renderedTextPaint(paint:ResolvedPaint={},pale=true){
  const resolved=resolvedTextPaint(paint),field=paint.palette??paint.fieldPalette;
  if(field?.version!==2||field.debugPattern)return resolved;
- return {...resolved,color:(pale?automaticTextColor(paint.palette):paint.palette?.dominantColor??paint.palette?.colors[0])??resolved.color,
-  glowColor:(!paint.fixedGlow?(field.dominantColor??field.colors[0]):undefined)??resolved.glowColor};
+ return {...resolved,color:(pale?automaticTextColor(paint.palette):(motifMapped(paint.palette,'text')?paint.palette?.colors[0]:paint.palette?.dominantColor)??paint.palette?.colors[0])??resolved.color,
+  glowColor:(!paint.fixedGlow?((motifMapped(field,'textGlow')?field.colors[0]:field.dominantColor)??field.colors[0]):undefined)??resolved.glowColor};
 }

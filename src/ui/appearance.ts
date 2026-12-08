@@ -37,11 +37,12 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   (palettePaint??=createPalettePaint(document.documentElement)).render({...text,glow:0});
   root.setProperty('--visual-text-scale',String(fontSizeScale(text)));
   setEmboldenStroke(root,text?.embolden);
-  const nativeText={...renderedTextPaint(text,false),palette:undefined,fieldPalette:undefined};
+  const rule=appearance?.imageColors?.default;
+   const nativeText={...renderedTextPaint(text,false),...(ruleAuto(rule,'textGlow')?{glow:0}:{}),palette:undefined,fieldPalette:undefined};
   for(const [name,value] of Object.entries(textStyle(nativeText))) {
     root.setProperty(`--visual-text-${name}`,value);
   }
-  const rule=appearance?.imageColors?.default,dominant=appearance?.text?.palette?.dominantColor;
+  const dominant=appearance?.text?.palette?.dominantColor;
   const border=textBorderStyle({...nativeText,color:ruleAuto(rule,'border')?(dominant??nativeText.color):appearance?.text?.color,glowColor:ruleAuto(rule,'textGlow')?(dominant??nativeText.glowColor):appearance?.text?.glowColor});root.setProperty('--visual-text-border-color',border.borderColor);root.setProperty('--visual-text-border-shadow',border.boxShadow);
   const background=appearance?.background;
   const paint={...BACKGROUND_DEFAULTS,...background};

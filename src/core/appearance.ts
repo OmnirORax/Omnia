@@ -20,7 +20,7 @@ export function nodePaint(world:World,node?:Structure):NodePaint {
 export function connectorPaint(world:World,source:Structure,actual=inherited(source,world)) {
  const paint=nodePaint(world,actual);
  const rule=world.appearance?.imageColors?.default;
- const spatialAutomatic=!!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes('binders')&&!rule.manual.includes('nodes')&&
+ const spatialAutomatic=!!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes('binders')&&
   !(actual.colorOverride||actual.variantOf&&actual.overrides?.includes('color')||actual.color!==SPHERE_VISUAL_DEFAULTS.color);
  return {...(spatialAutomatic?{spatialAutomatic,brightness:paint.brightness}:{}),color:brightHex(paint.color!,paint.brightness!),opacity:translucentOpacity(paint.opacity!,paint.translucency),glow:paint.glow!,...(paint.glowColor?{glowColor:paint.glowColor}:{})};
 }
