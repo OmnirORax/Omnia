@@ -12,12 +12,16 @@ export const colorFieldTextures=(width:number,height:number)=>new THREE.WebGLRen
 /** One canonical field pass. Raw and mapped ink share the existing attachments. */
 export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:WallpaperSampleUniforms){
  const tuning={value:new THREE.Vector4(1,0,0,1)},visibleColorOnly={value:0};
- const motif=createMotifSourceField();
+ let motif:ReturnType<typeof createMotifSourceField>|undefined;
+ let usesMotifs=false;
  const material=new THREE.ShaderMaterial({
-  uniforms:{...source,...motif.uniforms,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},tuning,visibleColorOnly},
+  uniforms:{...source,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},tuning,visibleColorOnly},
   glslVersion:THREE.GLSL3,depthTest:false,depthWrite:false,toneMapped:false,
   vertexShader:'out vec2 screenUV;void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
-  fragmentShader:`${wallpaperSampleGLSL}${uiEmissionMathGLSL}${motifSourceGLSL}
+  fragmentShader:`${wallpaperSampleGLSL}${uiEmissionMathGLSL}
+   #ifdef MOTIF_SOURCE
+   ${motifSourceGLSL}
+   #endif
    uniform vec4 tuning;
    uniform float visibleColorOnly;
    in vec2 screenUV;
@@ -34,8 +38,9 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
    }
    void main(){
     vec3 original=displayColour(sampleWallpaper(screenUV));
-    MotifSource ink=selectMotifSource(screenUV,original);
     backdropField=vec4(original,0.0);
+    #ifdef MOTIF_SOURCE
+    MotifSource ink=selectMotifSource(screenUV,original);
     if(motifDebug){
      fillField=vec4(ink.raw,ink.coverage);
      mappedField=motifMapped?vec4(ink.mapped,ink.coverage):fillField;
@@ -43,15 +48,28 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
      fillField=vec4(resolveACInk(ink.raw),1.0);
      mappedField=motifMapped?vec4(resolveACInk(ink.mapped),1.0):fillField;
     }
+    #else
+    fillField=vec4(resolveACInk(original),1.0);
+    mappedField=fillField;
+    #endif
    }`,
  });
  const quad=new FullScreenQuad(material);
  return {render(target:THREE.WebGLRenderTarget,p:UiEmissionSettings,frame:MotifSourceFrame,sourceImage:string|undefined,aspect:number,bounds:ScreenTextBounds,textCarrier:Uint8Array|undefined,geometryChanged:boolean){
-  motif.configure(frame,sourceImage,aspect,bounds,textCarrier,geometryChanged);
+  const mapped=frame.mapped||frame.pattern||frame.debug;
+  if(mapped!==usesMotifs){
+   usesMotifs=mapped;
+   material.defines=mapped?{MOTIF_SOURCE:1}:{};
+   material.needsUpdate=true;
+  }
+  if(mapped){
+   if(!motif){motif=createMotifSourceField();Object.assign(material.uniforms,motif.uniforms);}
+   motif.configure(frame,sourceImage,aspect,bounds,textCarrier,geometryChanged);
+  }
   visibleColorOnly.value=acBWThreshold(p);
   tuning.value.set(p.fillGain,p.fillOffset,p.paleAmount,p.saturation);
   const old=renderer.getRenderTarget();
   try{renderer.setRenderTarget(target);quad.render(renderer);}
   finally{renderer.setRenderTarget(old);}
- },dispose(){motif.dispose();quad.dispose();material.dispose();}};
+ },dispose(){motif?.dispose();quad.dispose();material.dispose();}};
 }

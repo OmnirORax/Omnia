@@ -7,7 +7,11 @@ export function acquireSpatialRenderer(onLoss:()=>void){
  const entry=shared??={renderer:new WebGLRenderer({alpha:true,premultipliedAlpha:true,antialias:false,depth:false,stencil:false}),users:0};
  const {renderer}=entry;
  renderer.autoClear=false;
- renderer.debug.onShaderError=()=>{throw Error('Spatial paint shader failed');};
+ renderer.debug.onShaderError=(gl,program,vertex,fragment)=>{
+  const detail=[gl.getProgramInfoLog(program),gl.getShaderInfoLog(vertex),gl.getShaderInfoLog(fragment)].filter(Boolean).join('\n');
+  console.error('Spatial paint shader failed',detail);
+  throw Error('Spatial paint shader failed: '+detail);
+ };
  entry.users++;
  renderer.domElement.addEventListener('webglcontextlost',onLoss);
  let released=false;

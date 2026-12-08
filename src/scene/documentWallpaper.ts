@@ -50,9 +50,11 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const cache=field&&!worldField?fieldFrames:frames;
  const uiEmission={...DEFAULT_UI_EMISSION,...palette.uiEmission,enabled:true};
  const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs,cropInk=motifs?.inkPalette,layered=centered||!!cropInk;
- const scale=palette.scale??1,debug=!!palette.debugPattern;
  const mapped=!!palette.motifMapping&&(palette.motifChannels??AUTO_COLOR_CHANNELS).length>0;
- const pattern=centered||!!motifs||!!palette.repeatMotifs||scale!==1;
+ const debug=!!palette.debugPattern;
+ const selectedPattern=centered||!!motifs||!!palette.repeatMotifs;
+ const scale=mapped||selectedPattern||debug?palette.scale??1:1;
+ const pattern=selectedPattern||scale!==1;
  const ink=mapped||pattern?acquireImagePixelInk({...palette,...cropInk,absolutePixelSaturation:1}):undefined;
  const baseInk=mapped&&cropInk?acquireImagePixelInk({...palette,pixelMotifs:undefined,absolutePixelSaturation:1}):undefined;
  const extent=centered?palette.motifExtent??'finite':'finite',pitch=extent==='finite'?1:(palette.motifTuning?.pitch??100)/100;

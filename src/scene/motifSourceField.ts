@@ -23,11 +23,12 @@ export function createMotifSourceField(){
   motifRegion:{value:null as THREE.DataTexture|null},hasMotifRegion:{value:false},
  };
  const u=uniforms;
+ u.motifPatches.value.needsUpdate=true;
  let rasterizedRegion:readonly MotifPoint[]|undefined,rasterizedMask:MotifMask|undefined,previousMotifs:PixelMotifs|undefined;
  return {uniforms,configure(frame:MotifSourceFrame,sourceImage:string|undefined,aspect:number,bounds:ScreenTextBounds,textCarrier:Uint8Array|undefined,geometryChanged:boolean){
   u.motifMapped.value=frame.mapped;u.motifPattern.value=frame.pattern;u.motifDebug.value=frame.debug;
-  if(!frame.mapped&&!frame.pattern){u.motifCount.value=0;return;}
   u.imagePixelInk.value=frame.ink?.texture??null;u.baseImagePixelInk.value=frame.baseInk?.texture??frame.ink?.texture??null;
+  if(!frame.pattern){u.motifCount.value=0;return;}
   u.imagePixelScale.value=frame.scale;u.imagePixelCentered.value=frame.centered;u.imagePixelLayered.value=frame.layered;
   u.imageTextBounds.value.set(bounds.left,1-bounds.bottom,bounds.right,1-bounds.top);
   u.motifRepeat.value.set(Number(frame.extent.includes('x')),Number(frame.extent.includes('y')));u.motifPitch.value=frame.pitch;

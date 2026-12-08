@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,writeFileSync,rmSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {build} from 'esbuild';
+
+const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>p&&existsSync(p));
+
+test('WebGL AC raw and mapped fields emit actual source pixels, including after switching off mapping',{skip:!chrome,timeout:60000},async()=>{
+ const folder=mkdtempSync(join(tmpdir(),'omnium-ac-field-'));
+ try{
+  const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`
+   import * as T from 'three';
+   import {createWallpaperSampling} from './src/scene/wallpaperSample.ts';
+   import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
+   import {acquireImagePixelInk} from './src/properties/imagePixelInk.ts';
+   import {DEFAULT_UI_EMISSION} from './src/properties/uiEmission.ts';
+   import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
+   import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
+   try{
+    const renderer=new T.WebGLRenderer({antialias:false});
+    renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
+    const {uniforms}=createWallpaperSampling();
+    const source=new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255]),2,1);
+    source.needsUpdate=true;uniforms.image.value=source;
+    uniforms.imageAspect.value=uniforms.viewportAspect.value=2;
+    uniforms.pulseTintLow.value.set(1,1,1);uniforms.imageTintEnabled.value=0;
+    uniforms.sceneCorrectionEnabled.value=0;
+    const field=createUiEmissionField(renderer,uniforms),target=colorFieldTextures(2,1);
+    const frame={mapped:false,pattern:false,debug:false,scale:1,centered:false,layered:false,extent:'finite',pitch:1,fit:false};
+    const settings={...DEFAULT_UI_EMISSION,enabled:true};
+    const bounds={left:0,top:0,right:1,bottom:1};
+    function render(f){field.render(target,settings,f,undefined,2,bounds,undefined,false);}
+    function read(index){
+     const result=new Uint8Array(8);
+     renderer.readRenderTargetPixels(target,0,0,2,1,result,undefined,index);
+     return [...result];
+    }
+    render(frame);const raw=read(0),rawGlow=read(2);
+    const ink=acquireImagePixelInk({version:2,mode:'text',colors:['#0000ff'],pixelSources:['#0000ff']});
+    render({...frame,mapped:true,ink});const mappedRaw=read(0),mapped=read(2);
+    render(frame);const restored=read(0),restoredGlow=read(2);
+    // Exercise the real glyph compositor too, not just field publication.
+    const mask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255]),2,1);mask.needsUpdate=true;
+    const composite=createDocumentColorComposite(mask,mask,mask),u=composite.uniforms;
+    u.baseFill.value=target.textures[0];u.baseContour.value=target.textures[1];
+    u.maskBounds.value.set(0,0,2,1);u.surface.value.set(0,0,2,1);u.backdropSize.value.set(2,1);
+    u.acMode.value=2;u.acCoreLock.value=true;u.acSharp.value=true;
+    const quad=new FullScreenQuad(composite.material),output=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
+    renderer.setRenderTarget(output);quad.render(renderer);
+    const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,glyphs);
+    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs]});
+   }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
+  `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
+  const html=join(folder,'test.html');
+  writeFileSync(html,'<!doctype html><body>pending<script>'+bundle.outputFiles[0].text.replaceAll('</script>','<\\/script>')+'</script>');
+  const dom=execFileSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--dump-dom','--user-data-dir='+join(folder,'profile'),'file://'+html],{encoding:'utf8',timeout:45000,maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+  const result=JSON.parse(dom.match(/<body>(\{[^<]*\})/)[1]);
+  assert.equal(result.error,undefined,result.stack??result.error);
+  const expected=[255,0,0,255,0,255,0,255];
+  assert.deepEqual(result.raw,expected);
+  assert.deepEqual(result.rawGlow,expected);
+  assert.deepEqual(result.mappedRaw,expected,'mapping must never modify the raw attachment');
+  assert.notDeepEqual(result.mapped,expected,'mapping must affect its own attachment');
+  assert.deepEqual(result.restored,expected);
+  assert.deepEqual(result.restoredGlow,expected);
+  assert.deepEqual(result.glyphs,expected);
+ }finally{rmSync(folder,{recursive:true,force:true});}
+});
