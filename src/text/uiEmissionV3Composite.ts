@@ -13,14 +13,15 @@ export function v3TextureInHeadroom(lit:readonly number[],delta:readonly number[
 }
 /** Apply the highlight shoulder to the added light, not to an already visible background.
  * On bright backgrounds the shoulder starts at the existing peak, so its
- * zero-light limit is the unmodified background. Darker bases retain the lab curve.
+ * zero-light limit is the unmodified background. Preserve each existing
+ * background channel: emitted light must never subtract backdrop radiance.
  */
 export function v3LitBackground(base:readonly number[],light:readonly number[],desaturation=0){
  const rgb=base.map((v,i)=>v+light[i]),p=Math.max(...rgb),start=Math.max(.76,Math.max(...base));
  if(p<=start)return rgb;
  const room=1-start,excess=p-start,n=start+room*excess/(room+excess);
  const a=desaturation*(1-1/(1+.15*(p-n)));
- return rgb.map(v=>v*n/p*(1-a)+n*a);
+ return rgb.map((v,i)=>Math.max(base[i],v*n/p*(1-a)+n*a));
 }
 // V3's display response is the lab's Khronos shoulder without black lift.
 export const v3EmissionCompositeGLSL=`
@@ -42,7 +43,7 @@ export const v3EmissionCompositeGLSL=`
   return v3Response(rgb,desaturation,.76);
  }
  vec3 v3LitBackground(vec3 base,vec3 light,float desaturation){
-  return v3Response(base+light,desaturation,max(.76,uiPeak(base)));
+  return max(base,v3Response(base+light,desaturation,max(.76,uiPeak(base))));
  }
  // Pattern is a local brightness change of the original wallpaper, not
  // additive colored light. Default gain is neutral; explicit coupling

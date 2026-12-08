@@ -460,12 +460,12 @@ test('canonical relaxed eligibility leaves legacy palette thresholds unchanged',
  assert.ok(uiVisibleChromaticGLSL.includes('hi-lo>=hi*threshold'));
 });
 
-test('glow on an already bright background is continuous at zero emission and cannot reduce its peak',()=>{
+test('text emission is continuous at zero and cannot darken any backdrop channel',()=>{
  for(const base of [[1,1,1],[.98,.9,.8],[.9,.9,.9],[.76,.2,.3],[0,0,0]])for(const highlight of [0,.5,1]){
   assert.deepEqual(v3LitBackground(base,[0,0,0],highlight),base);
   for(const strength of [1e-8,1e-6,.01,1,10000]){
    const lit=v3LitBackground(base,[strength,strength*.5,strength*.2],highlight);
-   assert.ok(Math.max(...lit)>=Math.max(...base)-1e-12);
+   assert.ok(lit.every((v,i)=>v>=base[i]-1e-12));
    assert.ok(Math.max(...lit)<=1+1e-12);
    if(strength===1e-8)lit.forEach((v,i)=>assert.ok(Math.abs(v-base[i])<=3e-8));
   }
@@ -474,13 +474,13 @@ test('glow on an already bright background is continuous at zero emission and ca
    assert.ok(lit.every(v=>v>=base[0]-1e-12));
   }
  }
- // A dark reference keeps the original response at all intensities.
+ // Keep the existing response except where it would subtract backdrop light.
  const base=[.1,.2,.3];
  for(const strength of [0,.01,1,10000])for(const highlight of [0,.5,1]){
   const light=[strength,strength*.5,strength*.1],rgb=base.map((v,i)=>v+light[i]),p=Math.max(...rgb);
   let expected=rgb;
   if(p>=.76){const n=1-.24*.24/(p+.24-.76),a=highlight*(1-1/(1+.15*(p-n)));expected=rgb.map(v=>v*n/p*(1-a)+n*a);}
-  v3LitBackground(base,light,highlight).forEach((v,i)=>near(v,expected[i]));
+  v3LitBackground(base,light,highlight).forEach((v,i)=>near(v,Math.max(base[i],expected[i])));
  }
 });
 
@@ -506,4 +506,19 @@ test('b/w slider spans actual 0-100% cutoff and migrates legacy relative setting
   assert.deepEqual(uiVisibleColorSource(source,true,1),[peak,peak,peak]);
  }
  for(const bwCutoff of [-.01,1.01,NaN,'0'])assert.equal(validUiEmission({...s,bwCutoff}),false);
+});
+
+test('strong red emission preserves bright warm wallpaper channels without changing positive increments or peak',()=>{
+ const linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+ const base=[251,221,205].map(c=>linear(c/255)),light=[2,.01,.005];
+ const rgb=base.map((v,i)=>v+light[i]),p=Math.max(...rgb),start=Math.max(.76,Math.max(...base)),room=1-start,excess=p-start,n=start+room*excess/(room+excess);
+ for(const highlight of [0,.5,1]){
+  const a=highlight*(1-1/(1+.15*(p-n))),old=rgb.map(v=>v*n/p*(1-a)+n*a),lit=v3LitBackground(base,light,highlight);
+  lit.forEach((v,i)=>near(v,Math.max(base[i],old[i])));
+  near(Math.max(...lit),Math.max(...old));
+ }
+ assert.ok(rgb[1]*n/p<base[1]&&rgb[2]*n/p<base[2]);
+ assert.ok(v3LitBackground(base,light)[0]>base[0]);
+ near(v3LitBackground(base,light)[1],base[1]);
+ near(v3LitBackground(base,light)[2],base[2]);
 });
