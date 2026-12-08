@@ -474,13 +474,13 @@ test('text emission is continuous at zero and cannot darken any backdrop channel
    assert.ok(lit.every(v=>v>=base[0]-1e-12));
   }
  }
- // Keep the existing response except where it would subtract backdrop light.
+ // The emission response is independent of the backdrop until the display ceiling.
  const base=[.1,.2,.3];
  for(const strength of [0,.01,1,10000])for(const highlight of [0,.5,1]){
-  const light=[strength,strength*.5,strength*.1],rgb=base.map((v,i)=>v+light[i]),p=Math.max(...rgb);
-  let expected=rgb;
-  if(p>=.76){const n=1-.24*.24/(p+.24-.76),a=highlight*(1-1/(1+.15*(p-n)));expected=rgb.map(v=>v*n/p*(1-a)+n*a);}
-  v3LitBackground(base,light,highlight).forEach((v,i)=>near(v,Math.max(base[i],expected[i])));
+  const light=[strength,strength*.5,strength*.1],p=Math.max(...light);
+  let expected=light;
+  if(p>=.76){const n=1-.24*.24/(p+.24-.76),a=highlight*(1-1/(1+.15*(p-n)));expected=light.map(v=>v*n/p*(1-a)+n*a);}
+  v3LitBackground(base,light,highlight).forEach((v,i)=>near(v,Math.min(1,base[i]+expected[i])));
  }
 });
 
@@ -508,19 +508,17 @@ test('b/w slider spans actual 0-100% cutoff and migrates legacy relative setting
  for(const bwCutoff of [-.01,1.01,NaN,'0'])assert.equal(validUiEmission({...s,bwCutoff}),false);
 });
 
-test('strong red emission preserves bright warm wallpaper channels without changing positive increments or peak',()=>{
- const linear=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
- const base=[251,221,205].map(c=>linear(c/255)),light=[2,.01,.005];
- const rgb=base.map((v,i)=>v+light[i]),p=Math.max(...rgb),start=Math.max(.76,Math.max(...base)),room=1-start,excess=p-start,n=start+room*excess/(room+excess);
- for(const highlight of [0,.5,1]){
-  const a=highlight*(1-1/(1+.15*(p-n))),old=rgb.map(v=>v*n/p*(1-a)+n*a),lit=v3LitBackground(base,light,highlight);
-  lit.forEach((v,i)=>near(v,Math.max(base[i],old[i])));
-  near(Math.max(...lit),Math.max(...old));
+test('a constant emitted field contributes the same light over varying backdrops until a channel reaches the display ceiling',()=>{
+ for(const light of [[.2,.1,.05],[2,.01,.005],[10,2,1]])for(const highlight of [0,.5,1]){
+  const emitted=v3LitBackground([0,0,0],light,highlight);
+  for(const base of [[0,0,0],[.1,.2,.3],[.99,.7,.6],[.65,.3,.1],[1,1,1]]){
+   const lit=v3LitBackground(base,light,highlight);
+   lit.forEach((v,i)=>{
+    near(v-base[i],Math.min(1-base[i],emitted[i]));
+    if(base[i]+emitted[i]<=1)near(v-base[i],emitted[i]);
+   });
+  }
  }
- assert.ok(rgb[1]*n/p<base[1]&&rgb[2]*n/p<base[2]);
- assert.ok(v3LitBackground(base,light)[0]>base[0]);
- near(v3LitBackground(base,light)[1],base[1]);
- near(v3LitBackground(base,light)[2],base[2]);
 });
 
 test('saves made during the retired inheritance experiment remain loadable without reactivating it',async()=>{

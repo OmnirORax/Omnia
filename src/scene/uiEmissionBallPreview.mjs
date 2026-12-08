@@ -1,5 +1,6 @@
 import {v3TextAccumulationScale} from './uiEmissionPropagationMath.mjs';
 import {linear,srgb,response} from './bloomLabDot.mjs';
+import {v3LitBackground} from '../text/uiEmissionV3Composite.ts';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
 import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,v3RotateHueRGB,v3HueShift,resolveV3Glow,v3CoreMode,v3CoreRadiance,v3NearTextRadius} from '../properties/uiEmission.ts';
 
@@ -143,7 +144,7 @@ export function createEmissionBallRenderer(){
       const localCoverage=local&&radius>0?Math.max(0,Math.min(1,(radius-distance)/scale+.5)):0;
       if(!emitting&&!a&&!(independent&&coverage)&&!localCoverage)continue;
       const localBg=bg+(compressed-bg)*localCoverage;
-      let c=emitting?response(localBg+weight*light[0],localBg+weight*light[1],localBg+weight*light[2],g.highlight).map(srgb):[srgb(localBg),srgb(localBg),srgb(localBg)];
+      let c=emitting?v3LitBackground([localBg,localBg,localBg],[weight*light[0],weight*light[1],weight*light[2]],g.highlight).map(srgb):[srgb(localBg),srgb(localBg),srgb(localBg)];
       if(independent&&coverage>0)c=c.map((v,i)=>srgb(linear(v)*(1-coverage)+coreRGB[i]*coverage));
       else if(a>0)c=c.map(v=>v+(1-v)*a);
       pixels.set(emissionOverlay(base,c),4*j);
