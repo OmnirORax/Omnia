@@ -16,7 +16,9 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {createWallpaperSampling} from './src/scene/wallpaperSample.ts';
    import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
    import {acquireImagePixelInk} from './src/properties/imagePixelInk.ts';
-   import {DEFAULT_UI_EMISSION} from './src/properties/uiEmission.ts';
+   import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
+   import {createACGpuPropagation,supportsACGpu} from './src/text/uiEmissionGpuPropagation.ts';
+   import {mipmapGlowVertex} from './src/scene/mipmapTextGlow.ts';
    import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
@@ -56,6 +58,53 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const quad=new FullScreenQuad(composite.material),output=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
     renderer.setRenderTarget(output);quad.render(renderer);
     const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,glyphs);
+    // Independent emitters can retain their propagated fields while placement changes.
+    // Compare a GPU sum of those cached fields to the existing joint propagation.
+    if(!supportsACGpu(renderer))throw Error('AC GPU propagation unavailable in WebGL fixture');
+    const propagation=createACGpuPropagation(renderer),size=17,w=32,h=30;
+    function emitter(rgb){
+     const pixels=new Uint8Array(size*size*4);
+     for(let y=7;y<=8;y++)for(let x=7;x<=8;x++)pixels.set([...rgb,x===7?255:128],4*(y*size+x));
+     return pixels;
+    }
+    function upload(bytes,width,height){const t=new T.DataTexture(bytes,width,height);t.needsUpdate=true;return t;}
+    const red=emitter([255,32,0]),blue=emitter([0,64,255]);
+    const redSource=upload(red,size,size),blueSource=upload(blue,size,size);
+    const mergeUniforms={first:{value:null},second:{value:null},firstOffset:{value:new T.Vector2()},secondOffset:{value:new T.Vector2()}};
+    // Diagnostic only: this is not a new production rendering path.
+    const mergeMaterial=new T.RawShaderMaterial({glslVersion:T.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:T.NoBlending,uniforms:mergeUniforms,fragmentShader:[
+     'precision highp float;precision highp sampler2D;',
+     'uniform sampler2D first,second;uniform vec2 firstOffset,secondOffset;out vec4 outColor;',
+     'vec4 readAt(sampler2D source,ivec2 p){return any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,textureSize(source,0)))?vec4(0):texelFetch(source,p,0);}',
+     'void main(){ivec2 p=ivec2(gl_FragCoord.xy);outColor=readAt(first,p-ivec2(firstOffset))+readAt(second,p-ivec2(secondOffset));}'
+    ].join('')});
+    const mergeQuad=new FullScreenQuad(mergeMaterial),merged=new T.WebGLRenderTarget(w,h,{type:T.FloatType,depthBuffer:false});
+    function readFloat(rt,index=0){const bytes=new Float32Array(w*h*4);renderer.readRenderTargetPixels(rt,0,0,w,h,bytes,undefined,index);return bytes;}
+    const fieldChecks=[];
+    for(const cap of [false,true]){
+     const glow={...DEFAULT_AC_GLOW,spread:5,distribution:-.5,stops:1,uniform:.2,cap};
+     const stationary=propagation.convolve(redSource,size,size,'joint',1,glow),moving=propagation.convolve(blueSource,size,size,'joint',1,glow);
+     const a=[3,5];
+     for(const b of [[8,5],[11,8]]){
+      const together=new Uint8Array(w*h*4);
+      for(const [src,pos] of [[red,a],[blue,b]])for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+       const i=4*(y*size+x);if(src[i+3])together.set(src.subarray(i,i+4),4*((y+pos[1])*w+x+pos[0]));
+      }
+      const source=upload(together,w,h),reference=propagation.convolve(source,w,h,'joint',1,glow);
+      mergeUniforms.firstOffset.value.set(...a);mergeUniforms.secondOffset.value.set(...b);
+      let maxError=0,overlap=0;
+      for(const [index,first,second] of [[0,stationary.field,moving.field],...(!cap?[[1,stationary.uniform,moving.uniform]]:[])]){
+       mergeUniforms.first.value=first;mergeUniforms.second.value=second;
+       renderer.setRenderTarget(merged);mergeQuad.render(renderer);
+       const actual=readFloat(merged),expected=readFloat(reference.target,index);
+       for(let i=0;i<actual.length;i++)maxError=Math.max(maxError,Math.abs(actual[i]-expected[i])/Math.max(1,Math.abs(expected[i])));
+       if(index===0)for(let i=0;i<actual.length;i+=4)if(actual[i]>.01&&actual[i+2]>.01)overlap++;
+      }
+      fieldChecks.push({cap,position:b,maxError,overlap});reference.dispose();source.dispose();
+     }
+     stationary.dispose();moving.dispose();
+    }
+    renderer.setRenderTarget(null);redSource.dispose();blueSource.dispose();merged.dispose();mergeQuad.dispose();mergeMaterial.dispose();propagation.dispose();
     // Wrapped captions and field values share the same glyph rasterizer.
     const host=document.createElement('div');
     host.style.cssText='width:240px;font:11px system-ui;';
@@ -94,7 +143,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
      clear:parseSpatialInk('color(srgb 0 0 0 / 0)'),opaque:parseSpatialInk('color(srgb 0 0 1)'),
      legacy:parseSpatialInk('rgba(255, 0, 0, 0.25)'),other:parseSpatialInk('color(display-p3 1 0 0)')};
     host.remove();style.remove();
-    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured,colors,dropdownResult});
+    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured,colors,dropdownResult,fieldChecks});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
   `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
   const html=join(folder,'test.html');
@@ -110,6 +159,11 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
   assert.deepEqual(result.restored,expected);
   assert.deepEqual(result.restoredGlow,expected);
   assert.deepEqual(result.glyphs,expected);
+  assert.equal(result.fieldChecks.length,4);
+  for(const check of result.fieldChecks){
+   assert.ok(check.maxError<=2e-5,JSON.stringify(check));
+   assert.ok(check.overlap>0,'fixture halos must overlap');
+  }
   assert.deepEqual(result.colors.fill,[1,0,0,0.25]);
   assert.deepEqual(result.colors.border,[0,1,0,0.65]);
   assert.deepEqual(result.colors.clear,[0,0,0,0]);
