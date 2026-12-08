@@ -223,7 +223,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
    composite.uniforms.filledMask.value=null;composite.uniforms.hasFilledMask.value=false;
    draw(canvas);uploadCoverage();
   },
-  rasterize(layout:MaskLayout,ratio:number){
+  rasterize(layout:MaskLayout,ratio:number,appendCoverage?:(canvas:HTMLCanvasElement)=>void){
    if(layout.runs.some(run=>run.stroke>0)){
     filledCanvas??=document.createElement('canvas');
     filledCoverage??=createSpatialCoverageMask(filledCanvas);
@@ -231,6 +231,10 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     filledCoverage.dispose();filledCoverage=undefined;filledCanvas=undefined;
    }
    const drawn=rasterDocumentGlyphMask(canvas,layout,ratio,filledCanvas);
+   if(appendCoverage){
+    appendCoverage(canvas);
+    if(filledCanvas)appendCoverage(filledCanvas);
+   }
    composite.uniforms.filledMask.value=filledCoverage?.upload()??null;
    composite.uniforms.hasFilledMask.value=!!filledCoverage;
    uploadCoverage();

@@ -21,15 +21,16 @@ const geometryProperties=[
  'font','lineHeight','fontKerning','fontFeatureSettings','fontVariationSettings','fontVariantCaps','letterSpacing','wordSpacing','whiteSpace',
  'textTransform','textAlign','direction','writingMode','webkitTextStrokeWidth',
 ] as const;
-const replacementAttributes=['data-spatial-gpu-background','data-spatial-gpu-border','data-spatial-glow-replaced','data-spatial-native-ink','data-spatial-gpu-glyph'];
+const replacementAttributes=['data-spatial-gpu-background','data-spatial-gpu-border','data-spatial-glow-replaced','data-spatial-native-ink','data-spatial-gpu-glyph','data-spatial-gpu-svg'];
 const exclusionReason='An explicit paint owner or exclusion controls this subtree.';
 export type PaintReporter=(entry:PaintElement,part:PaintPart)=>{status:'automatic'|'manual'|'excluded'|'unsupported';reason:string}|undefined;
 
 const positionOnly=/^(left|right|top|bottom):/;
 const translation=/^transform:\s*translate(?:3d|X|Y)?\(\s*[-.\d]+px(?:,\s*[-.\d]+px){0,2}\)$/;
+const translateProperty=/^translate:\s*-?[\d.]+(?:px|%)?(?:\s+-?[\d.]+(?:px|%)?)?(?:\s+0(?:px)?)?$/;
 const withoutOutputStyles=(style:string)=>style.replace(/--omnium-native-spatial-(?:x|y|field):[^;]*;?/g,'').trim();
 const withoutPlacement=(style:string)=>style.split(';').map(part=>part.trim()).filter(part=>part&&!positionOnly.test(part))
- .map(part=>translation.test(part)?'transform:translate':part).join(';');
+ .map(part=>translation.test(part)?'transform:translate':translateProperty.test(part)?'translate:placement':part).join(';');
 export const spatialOutput=(node:Node)=>node instanceof Element&&node.hasAttribute('data-spatial-presentation');
 export const nativeArtwork=/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3\uFE0F]/u;
 
@@ -144,7 +145,7 @@ export function createSpatialPaintDiscovery(){
      parts.push({kind:'symbol',source:'CSS mask'});
     }
     if(element instanceof SVGElement){
-     if(element.localName==='svg')parts.push({kind:'symbol',source:'SVG',reason:'SVG fill and stroke coverage use the native renderer.'});
+     if(element.localName==='svg')parts.push({kind:'symbol',source:'SVG'});
      replacedElement=true;
     }
     if(element.matches('img,video,canvas,iframe,object,embed')){
@@ -187,7 +188,7 @@ export function createSpatialPaintDiscovery(){
    const paint=JSON.stringify([parts,background,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,native]);
    styles.set(element,{native,geometry,paint,owner});
    const geometryChanged=forceGeometry||!old||old.geometry!==geometry||old.owner!==owner;
-   if(!geometryChanged&&old.paint===paint)return;
+   if(!geometryChanged&&old.paint===paint&&!(element instanceof SVGSVGElement))return;
    if(parts.length||inventory.has(element)||geometryChanged&&old)changed(element,parts.length?{
     element,parts,text,owner,background,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,
    }:undefined,geometryChanged);
@@ -239,6 +240,12 @@ export function createSpatialPaintDiscovery(){
    const owner=target.closest('[data-ui-paint-owner]');
    if(owner&&(owner!==target||record.type!=='attributes'))continue;
    if(document.head.contains(target)){invalidateStyles();continue;}
+   if(target instanceof SVGElement&&target.ownerSVGElement){
+    let svg=target.ownerSVGElement;
+    while(svg.ownerSVGElement)svg=svg.ownerSVGElement;
+    invalidateElement(svg);
+    continue;
+   }
    if(record.type==='childList'){
     const nodes=[...record.addedNodes,...record.removedNodes];
     if(nodes.every(spatialOutput))continue;
@@ -253,7 +260,7 @@ export function createSpatialPaintDiscovery(){
     if(record.oldValue!==record.target.nodeValue)invalidateElement(target,true);
     continue;
    }
-   if(attribute==='style'&&target instanceof HTMLElement){
+   if(attribute==='style'&&(target instanceof HTMLElement||target instanceof SVGSVGElement)){
     const before=withoutOutputStyles(record.oldValue??''),after=withoutOutputStyles(target.style.cssText);
     if(before===after)continue;
     if(withoutPlacement(before)===withoutPlacement(after)){dispatchPlacement(target);continue;}
@@ -273,7 +280,7 @@ export function createSpatialPaintDiscovery(){
    if(target.closest('[data-ui-paint-owner]'))continue;
    for(let p:Element|null=target;p&&p!==document.body;p=p.parentElement){
     if(event instanceof PointerEvent&&(event.type==='pointerover'||event.type==='pointerout')&&event.relatedTarget instanceof Node&&p.contains(event.relatedTarget))break;
-    invalidateElement(p);
+    if(!(p instanceof SVGElement)||p instanceof SVGSVGElement&&!p.ownerSVGElement)invalidateElement(p);
    }
   }
  };

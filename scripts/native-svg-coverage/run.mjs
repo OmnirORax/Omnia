@@ -10,8 +10,9 @@ import {build} from 'esbuild';
 const chrome = [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium'].find(path => path && existsSync(path));
 if (!chrome) throw Error('Set CHROME_BIN to a Chromium executable.');
 
+const enrollment = process.argv.includes('--enrollment');
 const {outputFiles} = await build({
-  entryPoints: ['scripts/native-svg-coverage/fixture.tsx'],
+  entryPoints: [enrollment ? 'scripts/native-svg-coverage/enrollment.tsx' : 'scripts/native-svg-coverage/fixture.tsx'],
   outfile: 'fixture.js', write: false, bundle: true, jsx: 'automatic', format: 'esm',
 });
 const script = outputFiles.find(file => file.path.endsWith('.js')).contents;
@@ -85,31 +86,37 @@ try {
   }
   await call('Page.enable');
   await call('Emulation.setDefaultBackgroundColorOverride', {color: {r: 0, g: 0, b: 0, a: 0}});
-  for (let attempt = 0; attempt < 100 && !await evaluate('!!window.svgCoverage'); attempt++) await delay(100);
-  if (!await evaluate('!!window.svgCoverage')) throw Error('SVG fixture did not load.');
-  const report = {browser: await evaluate('navigator.userAgent'), cpu: cpus()[0]?.model, results: []};
-  for (const ratio of [1, 2]) {
-    await call('Emulation.setDeviceMetricsOverride', {width: 800, height: 600, deviceScaleFactor: ratio, mobile: false});
-    for (const name of ['appearance-eye', 'selector-symbol', 'axis-wheel', 'favicon', 'local-use', 'external-image', 'embedded-image']) {
-      const bounds = await evaluate(`svgCoverage.mount(${JSON.stringify(name)})`);
-      const {data} = await call('Page.captureScreenshot', {format: 'png', fromSurface: true, clip: {...bounds, scale: 1}});
-      const result = await evaluate(`svgCoverage.verify(${JSON.stringify(name)},${JSON.stringify(data)})`);
-      report.results.push({name, ratio, ...result});
+  const ready = enrollment ? '!!window.productionEnrollment' : '!!window.svgCoverage';
+  for (let attempt = 0; attempt < 100 && !await evaluate(ready); attempt++) await delay(100);
+  if (!await evaluate(ready)) throw Error('SVG fixture did not load.');
+  if (enrollment) {
+    await call('Emulation.setDeviceMetricsOverride', {width:800,height:600,deviceScaleFactor:1,mobile:false});
+    console.log(JSON.stringify(await evaluate('productionEnrollment()'),null,2));
+  } else {
+    const report = {browser: await evaluate('navigator.userAgent'), cpu: cpus()[0]?.model, results: []};
+    for (const ratio of [1, 2]) {
+      await call('Emulation.setDeviceMetricsOverride', {width: 800, height: 600, deviceScaleFactor: ratio, mobile: false});
+      for (const name of ['appearance-eye', 'selector-symbol', 'axis-wheel', 'favicon', 'local-use', 'external-image', 'embedded-image']) {
+        const bounds = await evaluate(`svgCoverage.mount(${JSON.stringify(name)})`);
+        const {data} = await call('Page.captureScreenshot', {format: 'png', fromSurface: true, clip: {...bounds, scale: 1}});
+        const result = await evaluate(`svgCoverage.verify(${JSON.stringify(name)},${JSON.stringify(data)})`);
+        report.results.push({name, ratio, ...result});
+      }
     }
+    report.lifecycle = await evaluate('svgCoverage.lifecycle()');
+    const heap = async () => {
+      await call('HeapProfiler.collectGarbage');
+      return call('Runtime.getHeapUsage');
+    };
+    await evaluate('svgCoverage.holdSnapshots(1)');
+    await evaluate('svgCoverage.holdSnapshots(0)');
+    const before = await heap();
+    const held = await evaluate('svgCoverage.holdSnapshots(32)');
+    const during = await heap();
+    await evaluate('svgCoverage.holdSnapshots(0)');
+    report.heap = {held, before, during, after: await heap()};
+    console.log(JSON.stringify(report, null, 2));
   }
-  report.lifecycle = await evaluate('svgCoverage.lifecycle()');
-  const heap = async () => {
-    await call('HeapProfiler.collectGarbage');
-    return call('Runtime.getHeapUsage');
-  };
-  await evaluate('svgCoverage.holdSnapshots(1)');
-  await evaluate('svgCoverage.holdSnapshots(0)');
-  const before = await heap();
-  const held = await evaluate('svgCoverage.holdSnapshots(32)');
-  const during = await heap();
-  await evaluate('svgCoverage.holdSnapshots(0)');
-  report.heap = {held, before, during, after: await heap()};
-  console.log(JSON.stringify(report, null, 2));
 } finally {
   clearTimeout(timeLimit);
   socket?.close();

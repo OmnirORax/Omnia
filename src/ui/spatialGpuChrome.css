@@ -74,3 +74,8 @@
  inherits:false;
  initial-value:no;
 }
+
+/* Preserve layout, hit testing and accessibility while the shared mask presents the ink. */
+:root [data-spatial-gpu-svg]:not([data-spatial-native-read]) {
+ opacity:0 !important;
+}

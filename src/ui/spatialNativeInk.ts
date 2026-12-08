@@ -24,6 +24,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
  let currentRule:AutoColorRule|undefined,palette:TextPalette|undefined,placementFrame=0;
  let paint:ResolvedPaint={},paletteKey='';
  const glyphs=createSpatialUiGlyphs(schedule);
+ const autoIcon=()=>ruleAuto(currentRule,'icon');
  const autoText=()=>ruleAuto(currentRule,'text'),autoGlow=()=>ruleAuto(currentRule,'textGlow');
  const enabled=()=>!!currentRule?.enabled&&!!currentRule.imageV2&&!!palette;
 
@@ -40,7 +41,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
    element.style.setProperty('--omnium-native-spatial-x',`${-left}px`);
    element.style.setProperty('--omnium-native-spatial-y',`${-top}px`);
   }
-  glyphs.render(paint,autoText(),autoGlow());
+  glyphs.render(paint,autoText(),autoGlow(),autoIcon());
  }
  function schedule(){
   if(!placementFrame)placementFrame=requestAnimationFrame(align);
@@ -64,6 +65,12 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
  function refresh(changes:Iterable<PaintChange>){
   let touched=false;
   for(const {element,entry,geometry} of changes){
+   if(element instanceof SVGSVGElement){
+    const symbol=entry?.parts.find(part=>part.source==='SVG'&&!part.reason&&!part.excluded);
+    if(enabled()&&autoIcon()&&symbol&&!entry?.manualInk){glyphs.enroll(element,geometry);touched=true;}
+    else glyphs.withdraw(element);
+    continue;
+   }
    if(!(element instanceof HTMLElement))continue;
    if(geometry)glyphs.invalidateNear(element);
    const hadIcon=icons.has(element);
@@ -101,7 +108,12 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
   if(touched)glyphs.update(palette);
   if(pending.size)schedule();
  }
- const report:PaintReporter=({element},part)=>{
+ const report:PaintReporter=({element,manualInk},part)=>{
+  if(part.source==='SVG'&&element instanceof SVGSVGElement){
+   if(!autoIcon()||manualInk)return {status:'manual',reason:'Auto icons is off or this SVG uses explicit ink.'};
+   if(element.hasAttribute('data-spatial-gpu-svg'))return {status:'automatic',reason:'Native SVG coverage in the shared AC glyph compositor.'};
+   return {status:'unsupported',reason:glyphs.reason(element)??'A valid SVG coverage snapshot or field is unavailable.'};
+  }
   if(part.source==='CSS mask'){
    if(!ruleAuto(currentRule,'icon')||manualSymbols.has(element))return {status:'manual',reason:'Auto icons is off or this symbol has explicit ink.'};
    if(icons.has(element as HTMLElement)&&root.hasAttribute('data-spatial-native-field'))return {status:'automatic',reason:'Native CSS mask samples the shared field.'};
@@ -115,7 +127,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
   return {status:'unsupported',reason:textReason.get(element)??(glow&&!glyphs.glowApplied(element)?'The native shadow has no compatible resolved text glow profile.':
    (element instanceof HTMLElement?glyphs.reason(element):undefined)??'Glyph coverage or color field is unavailable.')};
  };
- const glyphInputs=()=>[enabled(),autoText(),autoGlow(),paint.glow,paint.glowSpread,paint.fieldGlowTechnique,
+ const glyphInputs=()=>[enabled(),autoIcon(),autoText(),autoGlow(),paint.glow,paint.glowSpread,paint.fieldGlowTechnique,
   autoText()?undefined:paint.color,autoGlow()?undefined:paint.glowColor];
  return {report,get metrics(){return glyphs.metrics;},
   update(rule:AutoColorRule|undefined,value:TextPalette|undefined,appearance:ResolvedPaint){

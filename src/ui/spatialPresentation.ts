@@ -38,10 +38,10 @@ export function createWindowPaintSurface(root:HTMLElement){
 }
 
 /** Index presentation owners by their DOM scopes. Placement never walks the window's content. */
-export function createSpatialPlacementIndex(){
- const scopes=new WeakMap<Element,Set<HTMLElement>>();
- const paths=new Map<HTMLElement,Element[]>();
- function remove(owner:HTMLElement){
+export function createSpatialPlacementIndex<T extends Element=HTMLElement>(){
+ const scopes=new WeakMap<Element,Set<T>>();
+ const paths=new Map<T,Element[]>();
+ function remove(owner:T){
   for(const scope of paths.get(owner)??[]){
    const members=scopes.get(scope)!;
    members.delete(owner);
@@ -50,9 +50,9 @@ export function createSpatialPlacementIndex(){
   paths.delete(owner);
  }
  return {
-  track(owner:HTMLElement){
+  track(owner:T,stop?:Element){
    const path:Element[]=[];
-   for(let scope:Element|null=owner;scope;scope=scope.parentElement)path.push(scope);
+   for(let scope:Element|null=owner;scope&&scope!==stop;scope=scope.parentElement)path.push(scope);
    const previous=paths.get(owner);
    if(previous?.length===path.length&&path.every((scope,i)=>scope===previous[i]))return;
    remove(owner);
