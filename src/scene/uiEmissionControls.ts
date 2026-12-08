@@ -1,5 +1,5 @@
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_GLOW_STOPS,V3_GLOW_UNIFORM,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3SpreadDelta,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_HUE_SHIFT,V3_GLOW_STOPS,V3_GLOW_UNIFORM,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3SpreadDelta,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -181,11 +181,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.previewAppearance(glowWorld(world,{...current(),glow:{...glow(),...delta}}));
  };
  const sourceRow=document.createElement('label'),sourceMode=document.createElement('select');
- sourceMode.add(new Option('RGB','rgb'));sourceMode.add(new Option('Raw hue','hue'));
+ sourceMode.add(new Option('RGB','rgb'));sourceMode.add(new Option('Raw hue','hue'));sourceMode.add(new Option('Hue shift','hueShift'));
  sourceRow.append('Glow source',sourceMode);body.append(sourceRow);
- sourceMode.title='Raw hue removes the shared white component of chromatic colors, retaining their hue and peak brightness. Neutral colors remain neutral.';
- sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hue'?'hue':'rgb'}));
+ sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
+ sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
+ const hueShiftRow=slider('Hue shift %',V3_HUE_SHIFT.min*100,V3_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??V3_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
+  step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
+ });
+ syncs.push(()=>{hueShiftRow.style.display=glow().sourceMode==='hueShift'?'':'none';hueShiftRow.querySelector('input')!.disabled=!editable()||!v3TextEmissionEnabled(glow());});
  checkbox('Text emission',()=>v3TextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!editable());
  const textLimitRow=document.createElement('label'),textLimitToggle=document.createElement('input');
  textLimitToggle.type='checkbox';textLimitRow.append('Limit text accumulation',textLimitToggle);body.append(textLimitRow);

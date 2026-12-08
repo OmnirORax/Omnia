@@ -2,7 +2,7 @@ import {v3PatternTarget,v3TextureInHeadroom} from '../src/text/uiEmissionV3Compo
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiVisibleColorSource,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,v3NeutralEdges,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiVisibleColorSource,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueRGB,v3RotateHueRGB,v3HueShift,V3_HUE_SHIFT,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,v3NeutralEdges,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -395,4 +395,29 @@ test('text accumulation limit is independent of texture and survives presets',()
   assert.equal(restored.patternAccumulationLimit,3);
  }
  for(const textAccumulationLimit of [-1,NaN,Infinity,'5'])assert.equal(validV3Glow({...DEFAULT_V3_GLOW,textAccumulationLimit}),false);
+});
+
+test('circular source hue shift preserves saturation and peak, wraps continuously and leaves neutrals unchanged',()=>{
+ const nearRGB=(a,b)=>a.forEach((v,i)=>near(v,b[i]));
+ nearRGB(v3RotateHueRGB([1,0,0],.2),[.8,1,0]);
+ nearRGB(v3RotateHueRGB([1,0,.6],.2),[1,.6,0]);
+ nearRGB(v3RotateHueRGB([.8,.2,.2],.5),[.2,.8,.8]);
+ for(const rgb of [[.2,.4,.7],[1,.2,.4],[0,1,0],[.4,.4,.4],[0,0,0]]){
+  assert.deepEqual(v3RotateHueRGB(rgb,0),rgb);
+  for(const shift of [.01,.2,.5]){
+   const rotated=v3RotateHueRGB(rgb,shift);
+   near(Math.max(...rotated),Math.max(...rgb));near(Math.min(...rotated),Math.min(...rgb));
+   nearRGB(v3RotateHueRGB(rotated,1-shift),rgb);
+  }
+ }
+ assert.deepEqual(v3RotateHueRGB([.4,.4,.4],.2),[.4,.4,.4]);
+ nearRGB(v3RotateHueRGB([1,0,1e-8],.2),v3RotateHueRGB([1,1e-8,0],.2));
+ const g={...DEFAULT_V3_GLOW,sourceMode:'hueShift'};
+ assert.equal(v3HueShift(g),V3_HUE_SHIFT.initial);
+ for(const hueShift of [0,.2,.5]){
+  const glow={...g,hueShift};assert.ok(validV3Glow(glow));
+  assert.equal(v3HueShift(activeV3Glow(imageV2Palette({uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow}}).uiEmission)),hueShift);
+  assert.equal(v3HueShift({...glow,sourceMode:'rgb'}),0);
+ }
+ for(const hueShift of [-.01,.51,NaN,'20'])assert.equal(validV3Glow({...g,hueShift}),false);
 });
