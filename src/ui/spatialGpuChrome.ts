@@ -18,7 +18,7 @@ type Entry={
  rects:Map<HTMLElement,DOMRect>;boxes:Map<HTMLElement,LocalBox[]>;paintDirty:Set<HTMLElement>;
  presentation:ReturnType<typeof createWindowPaintSurface>;rect?:DOMRect;local:LocalBox[];dirty:boolean;position:boolean;
  active:LocalBox[];outputKey?:readonly number[];localOrigin?:{left:number;top:number};
- acSurface?:ReturnType<typeof createGlyphPaintSurface>;acMaskKey?:string;
+ acSurface?:ReturnType<typeof createGlyphPaintSurface>;acOutput?:HTMLCanvasElement;acMaskKey?:string;
 };
 const translationMatrix=/^matrix\(1, 0, 0, 1, -?(?:\d*\.)?\d+, -?(?:\d*\.)?\d+\)$/;
 const backdropHasEffect=(value:string)=>value!=='none'&&value!=='blur(0px)';
@@ -70,7 +70,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    }
   }
   entry.active=active;
-  entry.presentation.canvas.hidden=!active.length;
+  entry.presentation.canvas.hidden=!active.some(box=>!canonical||box.channel!=='border');
+  if(entry.acOutput)entry.acOutput.hidden=!canonical||!active.some(box=>box.channel==='border');
   entry.root.toggleAttribute('data-spatial-gpu-paint',!!active.length);
  }
  function fail(){failed=true;failureReason='The shared GPU renderer failed.';for(const entry of entries.values())presentPaint(entry,[]);}
@@ -194,11 +195,11 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     if(local.left-scrollX<0||local.top-scrollY<0||local.right-scrollX>r.width||local.bottom-scrollY>r.height)continue;
    }
    const auto=fill[box.channel];
-   const halo=!!elementPaint.get(box.element)?.managedGlow&&autoGlow&&glow>0&&(canonical||box.channel==='border');
+   const halo=box.channel==='border'&&!!elementPaint.get(box.element)?.managedGlow&&autoGlow&&glow>0;
    if(canonical?!(auto&&box.alpha):!(auto&&box.alpha)&&!halo)continue;
    if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
    const x=box.x-(box.element===entry.root?0:scrollX),y=box.y-(box.element===entry.root?0:scrollY);
-   boxes.push({...box,x,y,alpha:auto?box.alpha:0,brightness:canonical?1:box.brightness,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
+   boxes.push({...box,x,y,alpha:auto?box.alpha:0,brightness:canonical&&box.channel==='border'?1:box.brightness,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
    if(box.channel!=='border')painted.add(box.element);
   }
   return boxes;
@@ -212,7 +213,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  }
  function clearAC(entry:Entry){
   entry.acSurface?.dispose();entry.acSurface=undefined;entry.acMaskKey=undefined;
-  entry.presentation.canvas.style.width='';entry.presentation.canvas.style.height='';
+  entry.acOutput?.remove();entry.acOutput=undefined;
  }
  function renderAC(entry:Entry,boxes:LocalBox[],outputKey:readonly number[]){
   const emission=activeUiEmission(palette),ac=activeACGlow(emission),r=entry.rect!;
@@ -224,7 +225,11 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const w=right-left,h=bottom-top,edge=Math.min(4096,renderer.capabilities.maxTextureSize);
   const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(4_194_304/(w*h)),edge/Math.max(w,h));
   const maskKey=boxCoverageKey(boxes,[left,top,w,h],ratio);
-  const surface=entry.acSurface??=createGlyphPaintSurface(entry.root,fail,()=>{entry.outputKey=undefined;enqueue(entry);},entry.presentation.canvas);
+  if(!entry.acOutput){
+   entry.acOutput=createWindowPaintSurface(entry.root).canvas;
+   entry.presentation.canvas.after(entry.acOutput);
+  }
+  const surface=entry.acSurface??=createGlyphPaintSurface(entry.root,fail,()=>{entry.outputKey=undefined;enqueue(entry);},entry.acOutput);
   if(entry.acMaskKey!==maskKey){
    surface.rasterizeCoverage(canvas=>{
     canvas.width=Math.ceil(w*ratio);canvas.height=Math.ceil(h*ratio);
@@ -248,7 +253,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   u.hasGlow.value=autoGlow&&(spread>0||!ac.sharp);
   configureACSurface(u,emission,ac);
   surface.render({glow:autoGlow?1:0,spread,pixelRatio:ratio},'mipmap',acEdgeThickness(emission),ac,field.baseRevision,acContrastThickness(emission));
-  acDraws++;copies++;entry.outputKey=outputKey;presentPaint(entry,boxes);
+  acDraws++;copies++;
  }
  function render(){
   frame=0;
@@ -264,10 +269,11 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     if(fieldChanged)for(const entry of entries.values())pending.add(entry);
    }
    const canPaint=!!field;
-   const pad=spread>0?Math.ceil(spread*2.4)+2:2;
+   const plainSpread=canonical?0:spread,plainGlow=canonical?0:glow;
+   const pad=plainSpread>0?Math.ceil(plainSpread*2.4)+2:2;
    failureReason=canPaint?'This paint could not be presented with its native stacking order.':'The spatial field is unavailable.';
    const changed=[...pending];pending.clear();
-   const selections=new Map<Entry,LocalBox[]>();
+   const selections=new Map<Entry,LocalBox[]>(),combined=new Map<Entry,LocalBox[]>();
    const outputKeys=new Map<Entry,readonly number[]>();
    for(const entry of changed){
     visits++;
@@ -288,9 +294,16 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const key=[left,top,width,height,origin?.left??Infinity,origin?.top??Infinity,coreRevision,
      ...(boxes.some(box=>box.glow)?[glow,spread]:[])];
     if(!fieldChanged&&sameValue(key,entry.outputKey)&&sameBoxes(entry.active,boxes))continue;
-    if(canonical){renderAC(entry,boxes,key);continue;}
-    if(entry.acSurface)clearAC(entry);
-    selections.set(entry,boxes);outputKeys.set(entry,key);
+    if(canonical){
+     const borders=boxes.filter(box=>box.channel==='border'),surfaces=boxes.filter(box=>box.channel!=='border');
+     if(borders.length)renderAC(entry,borders,key);else clearAC(entry);
+     if(!surfaces.length){entry.outputKey=key;presentPaint(entry,boxes);continue;}
+     combined.set(entry,boxes);selections.set(entry,surfaces);
+    }else{
+     if(entry.acSurface)clearAC(entry);
+     selections.set(entry,boxes);
+    }
+    outputKeys.set(entry,key);
    }
    if(!selections.size)return;
    // The coverage atlas is shared by every group. The presentation atlas contains
@@ -319,7 +332,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     }
    }
    batch.setField(field?.base[2],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
-   if(!batch.setGeometry(paints,spread,glow,geometryShapes)){
+   if(!batch.setGeometry(paints,plainSpread,plainGlow,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';
     for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
     return;
@@ -332,7 +345,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     entry.presentation.present(canvas,layout.tiles[index],(origin?-origin.left:r.left)-pad,(origin?-origin.top:r.top)-pad);
     copies++;
     entry.outputKey=outputKeys.get(entry);
-    presentPaint(entry,selections.get(entry)!);
+    presentPaint(entry,combined.get(entry)??selections.get(entry)!);
    }
    presentationMs+=performance.now()-start;
   }catch{fail();}

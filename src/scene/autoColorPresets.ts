@@ -22,7 +22,8 @@ export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:
   {uiEmission:{...DEFAULT_UI_EMISSION,...uiEmission,enabled,glow:{...DEFAULT_AC_GLOW,...uiEmission?.glow}}};
  const {font,fontName,fontSize,embolden,color,glowColor,glow,glowSpread}=authoredTextPaint(world,origin);
  const paint:Paint={font,fontName,fontSize,embolden,...(mode==='image-v2'?{color,glowColor,glow,glowSpread}:{})};
- return structuredClone({name,enabled,manual:rule?.manual??[],settings,paint});
+ const modeKey=mode==='image-v2'?'motifs':'ac',activeKey=active?'ac':'motifs';
+ return structuredClone({name,enabled,manual:(modeKey===activeKey?rule?.manual:rule?.inactiveManual?.[modeKey])??[],settings,paint});
 }
 
 /** The dropdown reports the live authored values, never a separate history state. */
@@ -45,7 +46,7 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
   ...(mode==='image'?{uiEmission:preset.settings.uiEmission}:uiEmission?{uiEmission:{...uiEmission,enabled:false}}:{}),
   ...(mode==='image-v4'?{uiEmissionV4:preset.settings.uiEmissionV4}:uiEmissionV4?{uiEmissionV4:{...uiEmissionV4,enabled:false}}:{}),
  };
- configureImageColorRule(world,origin);
+ configureImageColorRule(world,origin,settings);
  const rule=world.appearance!.imageColors![key];
  world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,enabled:preset.enabled,manual:[...preset.manual],imageV2:structuredClone(settings)}};
  writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{...preset.paint,fontName:preset.paint.fontName},'automatic');

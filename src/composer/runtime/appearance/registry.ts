@@ -34,7 +34,7 @@ export type Binding = {
   };
 };
 /** UI surfaces inherit illumination from the native shared text appearance. */
-export const UI_DECORATION={color:'var(--visual-text-border-color)',shadow:'var(--visual-text-border-shadow)'} as const;
+export const UI_DECORATION={color:'var(--visual-text-border-color)',shadow:'var(--omnium-spatial-hide-shadow,var(--visual-text-border-shadow))'} as const;
 export const sharedUIDecoration=(binding:Binding|undefined)=>!!binding?.selector&&(binding.css==='border-color'||binding.css==='background-color');
 export type RegisteredTarget = Target & { self?: boolean; binding?: Binding; defaults?: Values; hidden?: boolean; aggregate?: boolean };
 export const SELECTOR_FEEDBACK = {

@@ -1,3 +1,4 @@
+import {ruleAuto} from '../scene/autoColors.ts';
 import {createPalettePaint} from './palettePaint.ts';
 import {setTextPaint} from '../properties/textPaint.ts';
 import {textGlowShadow} from '../properties/textGlow.ts';
@@ -40,7 +41,8 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   for(const [name,value] of Object.entries(textStyle(nativeText))) {
     root.setProperty(`--visual-text-${name}`,value);
   }
-  const border=textBorderStyle(nativeText);root.setProperty('--visual-text-border-color',border.borderColor);root.setProperty('--visual-text-border-shadow',border.boxShadow);
+  const rule=appearance?.imageColors?.default,dominant=appearance?.text?.palette?.dominantColor;
+  const border=textBorderStyle({...nativeText,color:ruleAuto(rule,'border')?(dominant??nativeText.color):appearance?.text?.color,glowColor:ruleAuto(rule,'textGlow')?(dominant??nativeText.glowColor):appearance?.text?.glowColor});root.setProperty('--visual-text-border-color',border.borderColor);root.setProperty('--visual-text-border-shadow',border.boxShadow);
   const background=appearance?.background;
   const paint={...BACKGROUND_DEFAULTS,...background};
   root.setProperty('--visual-background',background?paintColor(paint):'');

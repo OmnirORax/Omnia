@@ -1,3 +1,4 @@
+import {activeUiEmission} from '../properties/uiEmission.ts';
 import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
@@ -7,7 +8,9 @@ import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
 import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
 import type {AutoColorChannel} from './autoColorChannels.ts';
-export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];imageV2?:ImageV2Settings};
+type ColorMode='ac'|'motifs';
+export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<ColorMode,AutoColorChannel[]>>;imageV2?:ImageV2Settings};
+const colorMode=(settings?:ImageV2Settings):ColorMode=>activeUiEmission(settings)?'ac':'motifs';
 export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
  return !!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes(channel);
 }
@@ -25,12 +28,15 @@ export function configureImageColorRule(world:World,origin:Origin|undefined,delt
  if(origin&&!locate(world,origin))throw Error('Image V2 destination no longer exists.');
  const key=autoColorKey(origin),previous=world.appearance?.imageColors?.[key];
  const switching=!previous?.imageV2;
- let manual=switching?[]:previous.manual;
- if(enabled===true)manual=manual.filter(channel=>channel!=='text'&&channel!=='textGlow');
+ const imageV2={...previous?.imageV2,...delta},beforeMode=colorMode(previous?.imageV2),afterMode=colorMode(imageV2);
+ const modeChanged=!switching&&beforeMode!==afterMode;
+ const inactiveManual=modeChanged?{...previous.inactiveManual,[beforeMode]:previous.manual}:previous?.inactiveManual;
+ let manual=switching?[]:modeChanged?inactiveManual?.[afterMode]??[]:previous.manual;
+ if(enabled===true&&!modeChanged)manual=manual.filter(channel=>channel!=='text'&&channel!=='textGlow');
  if(switching)writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{palette:undefined},'automatic');
  world.appearance??={};
  world.appearance.imageColors={...world.appearance.imageColors,[key]:{
-  ...previous,enabled:enabled??previous?.enabled??true,manual,imageV2:{...previous?.imageV2,...delta},
+  ...previous,enabled:enabled??previous?.enabled??true,manual,...(inactiveManual?{inactiveManual}:{}),imageV2,
  }};
 }
 /** Existing V2 callers keep the same rule owner and persisted schema. */

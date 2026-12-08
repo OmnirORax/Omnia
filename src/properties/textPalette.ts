@@ -7,9 +7,9 @@ import {MOTIF_COPY_MODES,MOTIF_EXTENTS,MOTIF_GROUPINGS,validMotifCrop,validMotif
 const PALETTE_COLOR_LIMIT=PALETTE_FAMILIES.length;
 export const PALETTE_SCALE={min:.01,max:4096,step:.01} as const;
 export type PaletteSettings={uiEmissionV4?:UiEmissionV4Settings;uiEmission?:UiEmissionSettings;glowAboveFill?:boolean;diagnosticContrast?:boolean;diagnosticContour?:boolean;diagnosticClassification?:boolean;diagnosticLinear?:boolean;diagnosticNative?:boolean;selectiveContrast?:boolean;selectiveContrastRatio?:number;selectiveShadow?:number;pixelEndpointFlood?:boolean;pixelContourTuning?:PixelContourTuning;repeatMotifs?:boolean;centerImagePixels?:boolean;motifFit?:boolean;motifCrop?:MotifCrop;motifCopies?:MotifCopyMode;motifExtent?:MotifExtent;motifGrouping?:MotifGrouping;motifTuning?:MotifTuning;paleAmount?:number;debugPattern?:boolean;motifOverrides?:Readonly<Record<string,boolean>>;inverseOccupation?:boolean;scale?:number;absolutePixelSaturation?:number};
-export type TextPalette=PaletteSettings&{version:2;pixelMotifs?:PixelMotifs;mode:'text';colors:readonly string[];pixelSources?:readonly string[];weights?:readonly number[];strength?:number};
+export type TextPalette=PaletteSettings&{version:2;dominantColor?:string;pixelMotifs?:PixelMotifs;mode:'text';colors:readonly string[];pixelSources?:readonly string[];weights?:readonly number[];strength?:number};
 const settingKeys=['uiEmissionV4','uiEmission','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','pixelEndpointFlood','pixelContourTuning','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','paleAmount','debugPattern','motifOverrides','inverseOccupation','scale','absolutePixelSaturation'];
-const derivedKeys=['version','pixelMotifs','mode','colors','pixelSources','weights','strength'];
+const derivedKeys=['version','pixelMotifs','mode','colors','pixelSources','weights','strength','dominantColor'];
 export function validPaletteSettings(p:PaletteSettings){return !!p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).every(key=>settingKeys.includes(key))&&validPaletteValues(p);}
 function validPaletteValues(p:PaletteSettings){
  return (p.uiEmissionV4===undefined||validUiEmissionV4(p.uiEmissionV4))&&(p.uiEmission===undefined||validUiEmission(p.uiEmission))&&validPixelContourTuning(p.pixelContourTuning)&&
@@ -30,6 +30,7 @@ function validPaletteValues(p:PaletteSettings){
 export function validTextPalette(value:unknown):value is TextPalette{
  const p=value as TextPalette;
  return !!p&&typeof p==='object'&&!Array.isArray(p)&&p.version===2&&p.mode==='text'&&Object.keys(p).every(key=>settingKeys.includes(key)||derivedKeys.includes(key))&&
+  (p.dominantColor===undefined||typeof p.dominantColor==='string'&&/^#[\\da-f]{6}$/i.test(p.dominantColor))&&
   (p.pixelMotifs===undefined||validPixelMotifs(p.pixelMotifs,p.colors?.length??0))&&
   (p.strength===undefined||Number.isFinite(p.strength)&&p.strength>=.01&&p.strength<=1)&&validPaletteValues(p)&&
   Array.isArray(p.colors)&&p.colors.length>0&&p.colors.length<=PALETTE_COLOR_LIMIT&&p.colors.every(c=>typeof c==='string'&&/^#[\da-f]{6}$/i.test(c))&&

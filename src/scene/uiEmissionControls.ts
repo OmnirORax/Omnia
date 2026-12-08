@@ -28,7 +28,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const before=world.appearance?.imageColors?.default;
   const settings={...DEFAULT_UI_EMISSION,...before?.imageV2?.uiEmission,...delta};
   const v4=before?.imageV2?.uiEmissionV4;
-  configureImageColorRule(world,undefined,{uiEmission:settings,...(enable&&v4?{uiEmissionV4:{...v4,enabled:false}}:{})},enable&&!before?.enabled?true:undefined);
+  configureImageColorRule(world,undefined,{uiEmission:settings,...(enable&&v4?{uiEmissionV4:{...v4,enabled:false}}:{})},delta.enabled===false?false:enable&&!before?.enabled?true:undefined);
   });
  };
  // Preview-only edits live exclusively in this panel's draft. Neither

@@ -2,7 +2,7 @@ import {activeUiEmission} from '../properties/uiEmission.ts';
 import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
 import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
-import {autoColorImage,autoColorKey,configureImageV2} from './autoColors.ts';
+import {autoColorImage,autoColorKey,configureImageV2,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {motifMembershipDelta} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
@@ -43,6 +43,8 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   }
   const autoEnabled=()=>!!rule()?.enabled&&!!rule()?.imageV2&&!activeUiEmission(current());
   checkbox('Use motif mapping',autoEnabled,on=>update({},on));
+  for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
+   checkbox('Map '+label,()=>autoEnabled()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,origin,channel,on)),()=>!autoEnabled());
   let previewPalette:Paint['palette'];
   const strip=document.createElement('div');strip.className='theme-pattern-preview';body.append(strip);
   function renderStrip(){

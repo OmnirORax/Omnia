@@ -57,7 +57,7 @@ export function validatePaint(paint: Paint | undefined, text: boolean) {
 export function validateAppearance(value: Appearance | undefined) {
   if(value===undefined)return;
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid appearance.');
-  if(value.imageColors!==undefined){if(!value.imageColors||typeof value.imageColors!=='object'||Array.isArray(value.imageColors)||Object.keys(value.imageColors).length>1000)throw Error('Invalid image colour rules.');for(const [key,rule]of Object.entries(value.imageColors)){normalizeImageColorRule(rule);if(key.length>200||!rule||rule.imageV2!==undefined&&!validImageV2Settings(rule.imageV2)||typeof rule.enabled!=='boolean'||rule.inherit!==undefined&&typeof rule.inherit!=='boolean'||!Array.isArray(rule.manual)||rule.manual.length>AUTO_COLOR_CHANNELS.length||rule.manual.some(channel=>!AUTO_COLOR_CHANNELS.includes(channel as AutoColorChannel)))throw Error('Invalid image colour rule.');if(key!=='default'){try{const origin=JSON.parse(key);if(!Number.isFinite(origin.born)||!Array.isArray(origin.at)||origin.at.length!==3||origin.at.some((v:unknown)=>typeof v!=='number'||!Number.isFinite(v)))throw Error();}catch{throw Error('Invalid image colour target.');}}}}
+  if(value.imageColors!==undefined){if(!value.imageColors||typeof value.imageColors!=='object'||Array.isArray(value.imageColors)||Object.keys(value.imageColors).length>1000)throw Error('Invalid image colour rules.');for(const [key,rule]of Object.entries(value.imageColors)){normalizeImageColorRule(rule);if(key.length>200||!rule||rule.imageV2!==undefined&&!validImageV2Settings(rule.imageV2)||typeof rule.enabled!=='boolean'||rule.inherit!==undefined&&typeof rule.inherit!=='boolean'||rule.inactiveManual!==undefined&&(!rule.inactiveManual||typeof rule.inactiveManual!=='object'||Array.isArray(rule.inactiveManual)||Object.entries(rule.inactiveManual).some(([mode,list])=>!['ac','motifs'].includes(mode)||!Array.isArray(list)||list.length>AUTO_COLOR_CHANNELS.length||list.some(channel=>!AUTO_COLOR_CHANNELS.includes(channel as AutoColorChannel))))||!Array.isArray(rule.manual)||rule.manual.length>AUTO_COLOR_CHANNELS.length||rule.manual.some(channel=>!AUTO_COLOR_CHANNELS.includes(channel as AutoColorChannel)))throw Error('Invalid image colour rule.');if(key!=='default'){try{const origin=JSON.parse(key);if(!Number.isFinite(origin.born)||!Array.isArray(origin.at)||origin.at.length!==3||origin.at.some((v:unknown)=>typeof v!=='number'||!Number.isFinite(v)))throw Error();}catch{throw Error('Invalid image colour target.');}}}}
   normalizeImagePalette(value.text);retireTextChannels(value.text);if(value.background){delete value.background.glow;delete value.background.glowColor;}validatePaint(value.text,true);validatePaint(value.background,false);validateNodePaint(value.nodes);
   delete (value as Appearance&{animations?:unknown}).animations;
 }
@@ -65,6 +65,7 @@ export function validateAppearance(value: Appearance | undefined) {
 /** The same resolved text ink is used by DOM and world labels; authored colors stay intact. */
 export function resolvedTextPaint(paint:Paint={}){const style={...TEXT_DEFAULTS,...paint};retireTextChannels(style);return {...style,glowColor:style.glowColor??style.color};}
 export function automaticTextColor(palette:TextPalette|undefined){
+ if(palette?.dominantColor)return palette.dominantColor;
  const first=palette?.colors[0],strength=palette?.strength??1;
  return first?paletteHex(paletteRGB(first).map(channel=>255*(1-strength)+channel*strength)):undefined;
 }
@@ -72,6 +73,6 @@ export function automaticTextColor(palette:TextPalette|undefined){
 export function renderedTextPaint(paint:ResolvedPaint={},pale=true){
  const resolved=resolvedTextPaint(paint),field=paint.palette??paint.fieldPalette;
  if(field?.version!==2||field.debugPattern)return resolved;
- return {...resolved,color:(pale?automaticTextColor(paint.palette):paint.palette?.colors[0])??resolved.color,
-  glowColor:(!paint.fixedGlow?field.colors[0]:undefined)??resolved.glowColor};
+ return {...resolved,color:(pale?automaticTextColor(paint.palette):paint.palette?.dominantColor??paint.palette?.colors[0])??resolved.color,
+  glowColor:(!paint.fixedGlow?(field.dominantColor??field.colors[0]):undefined)??resolved.glowColor};
 }

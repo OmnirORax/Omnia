@@ -21,6 +21,10 @@
  syntax: "*";
  inherits: false;
 }
+@property --omnium-spatial-hide-shadow {
+ syntax: "*";
+ inherits: false;
+}
 :root [data-spatial-gpu-background]:not([data-spatial-native-read]) {
  --omnium-spatial-hide-background:transparent;
  background-color:transparent !important;
@@ -31,6 +35,7 @@
 }
 
 :root[data-visual-text] [data-spatial-glow-replaced]:not([data-spatial-native-read]) {
+ --omnium-spatial-hide-shadow:var(--omnium-custom-shadow,0 0 0 transparent);
  box-shadow:var(--omnium-custom-shadow,0 0 0 transparent) !important;
 }
 
