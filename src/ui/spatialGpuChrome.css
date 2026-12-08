@@ -59,8 +59,8 @@
  -webkit-text-stroke-color:transparent !important;
  text-shadow:none !important;
 }
-/* Control contents remain visible when their parent owns the surrounding caption. */
-:where([data-spatial-gpu-glyph]:not([data-spatial-native-read]) > :is(input,textarea,select)) {
+/* Conceal only the directly reconstructed glyphs, not an independently painted child. */
+:where([data-spatial-gpu-glyph]:not([data-spatial-native-read]) > :not([data-spatial-gpu-glyph])) {
  -webkit-text-fill-color:currentColor;
  -webkit-text-stroke-color:currentColor;
  text-shadow:var(--visual-text-textShadow,none);

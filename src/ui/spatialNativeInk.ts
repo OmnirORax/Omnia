@@ -6,7 +6,7 @@ import {screenSpatialPalette} from '../scene/documentWallpaper.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import {createSpatialPlacementIndex} from './spatialPresentation.ts';
 import {createSpatialFillSource} from './spatialFillSource.ts';
-import {nativeArtwork,spatialOutput,type createSpatialPaintDiscovery,type PaintChange,type PaintReporter} from './spatialPaintDiscovery.ts';
+import {nativeArtwork,type createSpatialPaintDiscovery,type PaintChange,type PaintReporter} from './spatialPaintDiscovery.ts';
 
 export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const root=document.documentElement;
@@ -81,9 +81,8 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
     if(entry!.manualInk)manualText.add(element);
     else if(entry!.nativeShadow)textReason.set(element,'The text uses a native shadow setting the shared glyph layer cannot preserve.');
     else if(entry!.text.some(node=>nativeArtwork.test(node.data)))textReason.set(element,'The text contains native multicolor glyphs.');
-    // Hiding direct glyphs must not suppress a child's independent native paint.
-    else if([...element.children].some(child=>!spatialOutput(child)&&!child.matches('br,wbr,input,select,textarea,img,svg,[hidden]')))
-     textReason.set(element,'This mixed inline content has no independently replaceable native text run.');
+    // The mask contains only direct text nodes. Unmarked child elements retain
+    // native ink through the replacement CSS; their own coverage remains independent.
     else glyph=true;
    }
    if(glyph){glyphs.enroll(element,geometry);touched=true;}

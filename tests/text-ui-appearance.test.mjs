@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyWorld,addStructure,validateWorld} from '../src/core/model.ts';
 import {readPaint,writePaint,paintPreview} from '../src/core/appearance.ts';
-import {textStyle,textBorderStyle,updateUIAppearance} from '../src/ui/appearance.ts';
+import {textStyle,textBorderStyle,updateUIAppearance,nativeACTextPaint} from '../src/ui/appearance.ts';
 import {visualProperties} from '../src/properties/visual.ts';
 import {TARGETS,sharedUIDecoration} from '../src/composer/runtime/appearance/registry.ts';
 
@@ -42,4 +42,25 @@ test('text and UI decoration switch together even when a legacy background has a
  assert.equal(rules.length,1);assert.ok(rules[0].textContent.includes('!important'));assert.ok(rules[0].textContent.includes('.panel'));assert.ok(rules[0].textContent.includes('input'));
  assert.equal(properties.has('--visual-background-glow'),false);
  assert.equal(textStyle({color:'#204060',brightness:0,opacity:0,translucency:1}).color,'#204060ff');
+});
+
+test('native text fallback follows AC fill and glow independently of motif classification',()=>{
+ const settings={enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1};
+ const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission:settings};
+ const rule={enabled:true,manual:[],imageV2:{uiEmission:settings}};
+ const paint={color:'#abcdef',glowColor:'#123456',glow:0, palette};
+ const raw=nativeACTextPaint(paint,rule,palette);
+ assert.equal(raw.color,'#006600');
+ assert.equal(raw.glowColor,'#00ff00');
+ assert.ok(raw.glow>0);
+ const brighter=nativeACTextPaint(paint,rule,{...palette,uiEmission:{...settings,glow:{stops:4}}});
+ assert.ok(brighter.glow>raw.glow);
+ const mapped=nativeACTextPaint(paint,rule,{...palette,motifMapping:true,motifChannels:['text']});
+ assert.equal(mapped.color,'#ff0000');assert.equal(mapped.glowColor,raw.glowColor);
+ const mappedGlow=nativeACTextPaint(paint,rule,{...palette,motifMapping:true,motifChannels:['textGlow']});
+ assert.equal(mappedGlow.color,raw.color);assert.equal(mappedGlow.glowColor,'#ff0000');
+ const noGlow=nativeACTextPaint(paint,rule,{...palette,uiEmission:{...settings,glow:{textEmissionEnabled:false}}});
+ assert.equal(noGlow.glow,0);
+ const manual=nativeACTextPaint({color:'#abcdef',glowColor:'#123456',glow:0},{...rule,manual:['text','textGlow']},palette);
+ assert.equal(manual.color,'#abcdef');assert.equal(manual.glowColor,'#123456');assert.equal(manual.glow,0);
 });

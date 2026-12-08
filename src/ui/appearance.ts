@@ -1,4 +1,10 @@
-import {ruleAuto} from '../scene/autoColors.ts';
+import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
+import {activeUiEmission,activeACGlow,acBWThreshold,acCoreRadiance,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
+import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
+import {paletteHex,paletteRGB} from '../scene/palette.ts';
+import {motifMapped} from '../scene/imageV2Settings.ts';
+import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
+import type {TextPalette} from '../properties/textPalette.ts';
 import {createPalettePaint} from './palettePaint.ts';
 import {setTextPaint} from '../properties/textPaint.ts';
 import {textGlowShadow} from '../properties/textGlow.ts';
@@ -12,6 +18,42 @@ export function setDOMTextPaint(target:{color:string;fontFamily:string;textShado
 }
 export function textStyle(paint?:Paint){const style={color:'',fontFamily:'',textShadow:''};setDOMTextPaint(style,paint);return style;}
 
+/** Native glyphs without reconstructable geometry retain the existing CSS presentation.
+ * Resolve their uniform ink from AC, independently for fill and emission.
+ * Spatially enrolled glyphs replace this native presentation, not its source settings.
+ */
+export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undefined,palette:TextPalette|undefined){
+ const base=renderedTextPaint(paint,false);
+ const emission=activeUiEmission(palette),glow=activeACGlow(emission);
+ if(!palette||!emission||!glow||!rule?.enabled)return base;
+ const hex=(rgb:readonly number[])=>paletteHex(rgb.map(v=>255*v));
+ const peak=(rgb:readonly number[])=>Math.max(...rgb);
+ const setPeak=(rgb:readonly number[],target:number)=>peak(rgb)>0?rgb.map(v=>v*target/peak(rgb)):[target,target,target];
+ const source=(channel:'text'|'textGlow')=>{
+  const selected=(motifMapped(palette,channel)?palette.colors[0]:palette.dominantColor)??palette.colors[0];
+  const rgb=uiVisibleColorSource(paletteRGB(selected).map(v=>v/255),true,acBWThreshold(emission));
+  const hi=peak(rgb),lo=Math.min(...rgb),amount=emission.saturation;
+  const adjusted=rgb.map(v=>amount<=1?hi+(v-hi)*amount:hi>lo?v+((v-lo)*hi/(hi-lo)-v)*(amount-1):v);
+  const linear=adjusted.map(toLinear);
+  return setPeak(linear,Math.max(0,Math.min(1,peak(linear)*emission.fillGain+emission.fillOffset))).map(toDisplay);
+ };
+ const radiance=(rgb:readonly number[],gain:number,uniform:number)=>{
+  const linear=rgb.map(toLinear);
+  return acEmissionResponse(setPeak(linear,gain*peak(linear)+uniform),glow.highlight).map(toDisplay);
+ };
+ let color=base.color;
+ if(ruleAuto(rule,'text')){
+  const fill=source('text'),core=acCoreRadiance(glow);
+  const ink=glow.coreLock?fill:radiance(fill,core.gain,core.uniform);
+  color=hex(ink.map(v=>v+(1-v)*emission.paleAmount));
+ }
+ if(!ruleAuto(rule,'textGlow'))return {...base,color};
+ const rgb=source('textGlow');
+ const hue=glow.sourceMode==='hue'?acHueRGB(rgb):acRotateHueRGB(rgb,acHueShift(glow));
+ const light=radiance(hue,2**glow.stops,glow.uniform);
+ const alpha=acTextEmissionEnabled(glow)?peak(light):0;
+ return {...base,color,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha,glowSpread:glow.spread};
+}
 export function textBorderStyle(paint:Paint={}){const value=renderedTextPaint(paint),halo=textGlowShadow(value.glow,value.glowColor,value.glowSpread);return {borderColor:value.color,boxShadow:halo==='none'?'var(--omnium-custom-shadow,0 0 0 transparent)':`var(--omnium-custom-shadow,0 0 0 transparent),${halo}`};}
 const scrollbarCSS=`
 :root[data-visual-text],:root[data-visual-text] *{scrollbar-color:var(--document-text-color,var(--visual-text-color)) transparent !important}
@@ -39,7 +81,8 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   setEmboldenStroke(root,text?.embolden);
   const rule=appearance?.imageColors?.default;
    const nativeText={...renderedTextPaint(text,false),...(ruleAuto(rule,'textGlow')?{glow:0}:{}),palette:undefined,fieldPalette:undefined};
-  for(const [name,value] of Object.entries(textStyle(nativeText))) {
+  const fallback=nativeACTextPaint(text,rule,appearance?.text?.palette);
+  for(const [name,value] of Object.entries(textStyle({...fallback,palette:undefined,fieldPalette:undefined}))) {
     root.setProperty(`--visual-text-${name}`,value);
   }
   const dominant=appearance?.text?.palette?.dominantColor;
