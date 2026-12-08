@@ -111,7 +111,7 @@ test('AC preserves its field settings across disable and re-enable',async()=>{
  assert.equal(readPaint(store.world,'text').palette.version,2);
  store.change(world=>configureImageV2(world,undefined,{blackWhiteFlood:true}));
  await controller.settle();
- assert.equal(readPaint(store.world,'text').palette.pixelEndpointFlood,true);
+ assert.equal(readPaint(store.world,'text').palette.pixelEndpointFlood,false,'retired flood cannot override canonical AC');
  validateWorld(JSON.parse(JSON.stringify(store.world)));
  store.change(world=>configureImageV2(world,undefined,{},false));
  await controller.settle();

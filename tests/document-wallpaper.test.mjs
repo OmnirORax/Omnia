@@ -163,7 +163,7 @@ test('CSS consumers share raw publication and request mapped publication only wh
   useDocumentWallpaper(second,palette,undefined,'spatial-fill');
   assert.equal(second.style.getPropertyValue(glow),undefined);
   await assert.rejects(fetch(glowUrl));
-  assert.deepEqual(attachments,[2]);
+  assert.deepEqual(attachments,[0,2],'switching to an already published raw field requires no new readback');
   assert.ok(first.style.getPropertyValue(fill));
  }finally{
   useDocumentWallpaper(first);useDocumentWallpaper(second);wallpaper.dispose();
