@@ -1,4 +1,4 @@
-import {PALETTE_DARK_THRESHOLD,PALETTE_CHROMA_THRESHOLD,isChromaticPixel} from '../scene/palette.ts';
+import {PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
 import {V3_EDGE_CONTRAST_MODES,type V3EdgeContrast} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
@@ -96,7 +96,8 @@ export type UiEmissionSettings={
  edgeContrastStrength?:number;
  enabled:boolean; backgroundMode:'global'|'highlights'|'local'; nearTextRadius?:number; backgroundBrightness:number; backgroundOffset:number;
  visibleColorOnly?:boolean;
- bwThreshold?:number;
+ bwThreshold?:number; // legacy V2-relative multiplier
+ bwCutoff?:number; // actual normalized brightness and saturation cutoff
  neutralEdgesOnly?:boolean;
  fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
 };
@@ -104,8 +105,9 @@ export const DEFAULT_UI_EMISSION:Readonly<UiEmissionSettings>=Object.freeze({
  enabled:false,backgroundMode:'global',backgroundBrightness:.8,backgroundOffset:0,
  fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1,
 });
-export const V3_BW_DEFAULT=.5;
-export const v3BWThreshold=(settings?:UiEmissionSettings)=>settings?.bwThreshold??(settings?.visibleColorOnly?V3_BW_DEFAULT:0);
+export const V3_BW_DEFAULT=.09;
+// Interpret previously saved multipliers as their actual saturation cutoff.
+export const v3BWThreshold=(settings?:UiEmissionSettings)=>settings?.bwCutoff??(settings?.bwThreshold!==undefined?settings.bwThreshold*PALETTE_CHROMA_THRESHOLD:settings?.visibleColorOnly?V3_BW_DEFAULT:0);
 export const v3NeutralThreshold=(settings?:UiEmissionSettings)=>v3BWThreshold(settings)||V3_BW_DEFAULT;
 export function v3NeutralEdges(settings?:UiEmissionSettings){return !!settings?.neutralEdgesOnly;}
 export type ActiveUiEmission=UiEmissionSettings&{v4?:UiEmissionV4Settings};
@@ -121,7 +123,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='visibleColorOnly'||key==='bwThreshold'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.glow===undefined||validV3Glow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validV3Glow(p.glow))&&
   (p.textEffect===undefined||V3_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max))&&
   (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,V3_EDGE_THICKNESS.min,V3_EDGE_THICKNESS.max))&&
@@ -170,16 +172,18 @@ export const v3HueSourceGLSL=`
   return vec3(lo)+d*unit;
  }
 `;
-/** Reuse V2's eligibility rule at relaxed thresholds without quantizing eligible colors.
- * Input is the original display RGB, before saturation, lift or gain. */
+/** Actual normalized peak and relative chroma thresholds, independent of V2.
+ * Input is original display RGB before saturation, lift or gain. */
 export function uiVisibleColorSource(rgb:readonly number[],enabled:boolean,threshold=V3_BW_DEFAULT){
- if(!enabled||threshold===0||isChromaticPixel(rgb.map(v=>v*255),threshold))return rgb.slice();
- const peak=Math.max(...rgb);return [peak,peak,peak];
+ if(!enabled||threshold<=0)return rgb.slice();
+ const peak=Math.max(...rgb),low=Math.min(...rgb);
+ if(threshold<1&&peak>=threshold&&peak-low>=peak*threshold)return rgb.slice();
+ return [peak,peak,peak];
 }
 export const uiVisibleChromaticGLSL=`
  bool uiVisibleChromatic(vec3 rgb,float threshold){
   float hi=max(rgb.r,max(rgb.g,rgb.b)),lo=min(rgb.r,min(rgb.g,rgb.b));
-  return hi>=${PALETTE_DARK_THRESHOLD}.0/255.0*threshold&&hi-lo>=hi*${PALETTE_CHROMA_THRESHOLD}*threshold;
+  return threshold<1.0&&hi>=threshold&&hi-lo>=hi*threshold;
  }
 `;
 export const uiEmissionMathGLSL=`

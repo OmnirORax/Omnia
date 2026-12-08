@@ -326,14 +326,14 @@ test('expanded glow ranges preserve earlier settings and feed actual uncapped co
  assert.equal(validV3Glow({...next,uniform:V3_GLOW_UNIFORM.max+1}),false);
 });
 
-test('optional visible-color inheritance uses half V2 eligibility thresholds without palette quantization',()=>{
+test('optional visible-color inheritance uses actual normalized eligibility without palette quantization',()=>{
  const rgb=(...channels)=>channels.map(v=>v/255);
- for(const source of [rgb(0,0,0),rgb(10,0,0),rgb(5,10,15),rgb(100,96,92)]){
+ for(const source of [rgb(0,0,0),rgb(10,0,0),rgb(5,10,15),rgb(20,5,0),rgb(100,96,92)]){
   const peak=Math.max(...source);
   assert.deepEqual(uiVisibleColorSource(source,true),[peak,peak,peak]);
   assert.deepEqual(uiVisibleColorSource(source,false),source);
  }
- for(const source of [rgb(16,0,0),rgb(20,5,0),rgb(100,95,90),rgb(150,0,0),rgb(80,40,20)])assert.deepEqual(uiVisibleColorSource(source,true),source);
+ for(const source of [rgb(24,0,0),rgb(30,5,0),rgb(100,95,90),rgb(150,0,0),rgb(80,40,20)])assert.deepEqual(uiVisibleColorSource(source,true),source);
  assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,visibleColorOnly:true}));
  assert.ok(validUiEmission(DEFAULT_UI_EMISSION));
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,visibleColorOnly:'true'}),false);
@@ -456,8 +456,8 @@ test('canonical relaxed eligibility leaves legacy palette thresholds unchanged',
   assert.equal(isChromaticPixel(source),false);
   assert.equal(isChromaticPixel(source,.5),true);
  }
- assert.ok(uiVisibleChromaticGLSL.includes('32.0/255.0*threshold'));
- assert.ok(uiVisibleChromaticGLSL.includes('hi*0.18*threshold'));
+ assert.ok(uiVisibleChromaticGLSL.includes('hi>=threshold'));
+ assert.ok(uiVisibleChromaticGLSL.includes('hi-lo>=hi*threshold'));
 });
 
 test('glow on an already bright background is continuous at zero emission and cannot reduce its peak',()=>{
@@ -484,20 +484,26 @@ test('glow on an already bright background is continuous at zero emission and ca
  }
 });
 
-test('b/w slider migrates legacy toggles, adjusts the shared classification and leaves independent contour targeting active at zero',()=>{
+test('b/w slider spans actual 0-100% cutoff and migrates legacy relative settings',()=>{
  const s={...DEFAULT_UI_EMISSION,enabled:true,neutralEdgesOnly:true};
- assert.equal(v3BWThreshold(s),0);assert.equal(v3BWThreshold({...s,visibleColorOnly:true}),.5);
- const rgb=[20/255,0,0];
- assert.deepEqual(uiVisibleColorSource(rgb,true,.5),rgb);
- assert.deepEqual(uiVisibleColorSource(rgb,true,1),[20/255,20/255,20/255]);
- for(const bwThreshold of [0,.01,.5,1]){
-  const settings={...s,visibleColorOnly:true,bwThreshold};
+ assert.equal(v3BWThreshold(s),0);assert.equal(v3BWThreshold({...s,visibleColorOnly:true}),.09);
+ near(v3BWThreshold({...s,bwThreshold:.5}),.09);
+ near(v3BWThreshold({...s,bwThreshold:1}),.18);
+ const rgb=[.2,0,0];
+ assert.deepEqual(uiVisibleColorSource(rgb,true,.1),rgb);
+ assert.deepEqual(uiVisibleColorSource(rgb,true,.3),[.2,.2,.2]);
+ for(const bwCutoff of [0,.01,.5,1]){
+  const settings={...s,visibleColorOnly:true,bwThreshold:.5,bwCutoff};
   assert.ok(validUiEmission(settings));
-  assert.equal(v3BWThreshold(settings),bwThreshold);
-  assert.equal(v3NeutralThreshold(settings),bwThreshold||.5);
+  assert.equal(v3BWThreshold(settings),bwCutoff);
+  assert.equal(v3NeutralThreshold(settings),bwCutoff||.09);
   assert.ok(v3NeutralEdges(settings));
-  assert.equal(v3BWThreshold(imageV2Palette({uiEmission:settings}).uiEmission),bwThreshold);
+  assert.equal(v3BWThreshold(imageV2Palette({uiEmission:settings}).uiEmission),bwCutoff);
  }
- assert.deepEqual(uiVisibleColorSource(rgb,true,0),rgb);
- for(const bwThreshold of [-.01,1.01,NaN,'0'])assert.equal(validUiEmission({...s,bwThreshold}),false);
+ for(const source of [[1,0,0],[0,1,1],[.2,.1,.05],[0,0,0]]){
+  assert.deepEqual(uiVisibleColorSource(source,true,0),source);
+  const peak=Math.max(...source);
+  assert.deepEqual(uiVisibleColorSource(source,true,1),[peak,peak,peak]);
+ }
+ for(const bwCutoff of [-.01,1.01,NaN,'0'])assert.equal(validUiEmission({...s,bwCutoff}),false);
 });
