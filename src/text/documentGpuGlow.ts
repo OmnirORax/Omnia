@@ -202,7 +202,6 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  const composite=createDocumentColorComposite(mask,halo.texture,contourMask.texture);
  let contrastMask:ReturnType<typeof createDocumentContour>|undefined,contrastMaskKey='';
  let localMask:ReturnType<typeof createNearTextMask>|undefined,localMaskKey='';
- let localLayout:MaskLayout|undefined,localDrawn:readonly number[]=[];
  let gaussian:ReturnType<typeof createGaussianTextGlow>|undefined;
  let v3Propagation:ReturnType<typeof createV3GlyphPropagation>|undefined;
  let bakedTechnique:FieldGlowTechnique|undefined;
@@ -217,7 +216,6 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     filledCoverage.dispose();filledCoverage=undefined;filledCanvas=undefined;
    }
    const drawn=rasterDocumentGlyphMask(canvas,layout,ratio,filledCanvas);
-   localLayout=layout;localDrawn=drawn;localMaskKey='';
    composite.uniforms.filledMask.value=filledCoverage?.upload()??null;
    composite.uniforms.hasFilledMask.value=!!filledCoverage;
    const next=coverage.upload();
@@ -265,12 +263,13 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      if(contrastMask){contrastMask.dispose();contrastMask=undefined;contrastMaskKey='';}
      if(v3)u.motifContour.value=contourMask.texture;
     }
-    if(v3&&u.uiBackgroundTuning.value.z===2&&u.v3LocalRadius.value>0&&localLayout){
-     localMask??=createNearTextMask();
-     const key=JSON.stringify([mask.uuid,mask.version,u.v3LocalRadius.value,pixelRatio]);
+    if(v3&&u.uiBackgroundTuning.value.z===2&&u.v3LocalRadius.value>0){
+     localMask??=createNearTextMask(renderer);
+     const hollow=u.v3TextEffect.value===1&&!u.v3NeutralEdges.value;
+     const filled=u.hasFilledMask.value?u.filledMask.value:null;
+     const key=JSON.stringify([mask.uuid,mask.version,filled?.uuid,filled?.version,u.v3LocalRadius.value,pixelRatio,hollow,hollow?u.v3ContourRevision.value:0,u.documentBoldStroke.value]);
      if(key!==localMaskKey){
-      const {width,height}=mask.image;
-      localMask.bake(localLayout,localDrawn,width,height,pixelRatio,u.v3LocalRadius.value);
+      localMask.bake(mask,filled,hollow?contourMask.texture:null,u.documentBoldStroke.value,u.v3LocalRadius.value*pixelRatio);
       localMaskKey=key;
      }
      u.v3LocalMask.value=localMask.texture;
