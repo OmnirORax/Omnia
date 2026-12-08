@@ -4,7 +4,6 @@ import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,boxBorderInsets,compatibleBoxInset,rasterBoxCoverage,boxCoverageKey,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
-import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {activeUiEmission,activeACGlow,acActiveSpread,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNearTextRadius} from '../properties/uiEmission.ts';
 import {createGlyphPaintSurface,configureACSurface} from '../text/documentGpuGlow.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
@@ -41,7 +40,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const entries=new Map<Element,Entry>(),pending=new Set<Entry>();
  const placement=createSpatialPlacementIndex();
  let rule:AutoColorRule|undefined,palette:TextPalette|undefined;
- let fill={background:false,button:false,border:false},autoGlow=false,glow=0,spread=0,canonical=false;
+ let fill={background:false,button:false,border:false},autoGlow=false,glow=0,spread=0;
  const elementPaint=new Map<HTMLElement,{background?:'background'|'button';contour:boolean;managedGlow:boolean}>();
  const geometryReason=new WeakMap<Element,string>();
  let failureReason='The spatial field is unavailable.';
@@ -71,8 +70,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    }
   }
   entry.active=active;
-  entry.presentation.canvas.hidden=!active.some(box=>!canonical||box.channel!=='border');
-  if(entry.acOutput)entry.acOutput.hidden=!canonical||!active.some(box=>box.channel==='border');
+  entry.presentation.canvas.hidden=!active.some(box=>box.channel!=='border');
+  if(entry.acOutput)entry.acOutput.hidden=!active.some(box=>box.channel==='border');
   entry.root.toggleAttribute('data-spatial-gpu-paint',!!active.length);
  }
  function fail(){failed=true;failureReason='The shared GPU renderer failed.';for(const entry of entries.values())presentPaint(entry,[]);}
@@ -197,10 +196,10 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    }
    const auto=fill[box.channel];
    const halo=box.channel==='border'&&!!elementPaint.get(box.element)?.managedGlow&&autoGlow&&glow>0;
-   if(canonical?!(auto&&box.alpha):!(auto&&box.alpha)&&!halo)continue;
+   if(!(auto&&box.alpha))continue;
    if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
    const x=box.x-(box.element===entry.root?0:scrollX),y=box.y-(box.element===entry.root?0:scrollY);
-   boxes.push({...box,x,y,alpha:auto?box.alpha:0,brightness:canonical&&box.channel==='border'?1:box.brightness,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
+   boxes.push({...box,x,y,alpha:auto?box.alpha:0,brightness:box.channel==='border'?1:box.brightness,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
    if(box.channel!=='border')painted.add(box.element);
   }
   return boxes;
@@ -247,13 +246,12 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   u.surface.value.set(r.left+left,r.top+top,w,h);
   u.maskBounds.value.set(0,0,surface.canvas.width/ratio,surface.canvas.height/ratio);
   u.backdropSize.value.set(field.width,field.height);
-  u.motifBounds.value.set(0,0,field.width,field.height);
-  u.baseFill.value=field.base[motifMapped(palette,'border')?2:0];u.baseContour.value=field.base[1];[u.motifFill.value,u.motifContour.value]=field.motif??field.base;
-  u.unpaledFill.value=field.base[motifMapped(palette,'textGlow')?2:0];u.useUnpaledFill.value=false;u.layered.value=!!field.motif;
-  u.manualFill.value=false;u.fixedGlow.value=false;u.hasContour.value=false;
+  u.baseFill.value=field.base[motifMapped(palette,'border')?2:0];u.baseContour.value=field.base[1];
+  u.emissionFill.value=field.base[motifMapped(palette,'textGlow')?2:0];
+  u.manualFill.value=false;u.fixedGlow.value=false;
   u.hasGlow.value=autoGlow&&(spread>0||!ac.sharp);
   configureACSurface(u,emission,ac);
-  surface.render({glow:autoGlow?1:0,spread,pixelRatio:ratio},'mipmap',acEdgeThickness(emission),ac,field.baseRevision,acContrastThickness(emission));
+  surface.render(ratio,ac,field.baseRevision,acEdgeThickness(emission),acContrastThickness(emission);
   acDraws++;copies++;
  }
  function render(){
@@ -270,8 +268,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     if(fieldChanged)for(const entry of entries.values())pending.add(entry);
    }
    const canPaint=!!field;
-   const plainSpread=canonical?0:spread,plainGlow=canonical?0:glow;
-   const pad=plainSpread>0?Math.ceil(plainSpread*2.4)+2:2;
+   const pad=2;
    failureReason=canPaint?'This paint could not be presented with its native stacking order.':'The spatial field is unavailable.';
    const changed=[...pending];pending.clear();
    const selections=new Map<Entry,LocalBox[]>(),combined=new Map<Entry,LocalBox[]>();
@@ -295,15 +292,10 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const key=[left,top,width,height,origin?.left??Infinity,origin?.top??Infinity,coreRevision,
      ...(boxes.some(box=>box.glow)?[glow,spread]:[])];
     if(!fieldChanged&&sameValue(key,entry.outputKey)&&sameBoxes(entry.active,boxes))continue;
-    if(canonical){
-     const borders=boxes.filter(box=>box.channel==='border'),surfaces=boxes.filter(box=>box.channel!=='border');
-     if(borders.length)renderAC(entry,borders);else clearAC(entry);
-     if(!surfaces.length){entry.outputKey=key;presentPaint(entry,boxes);continue;}
-     combined.set(entry,boxes);selections.set(entry,surfaces);
-    }else{
-     if(entry.acSurface)clearAC(entry);
-     selections.set(entry,boxes);
-    }
+    const borders=boxes.filter(box=>box.channel==='border'),surfaces=boxes.filter(box=>box.channel!=='border');
+    if(borders.length)renderAC(entry,borders);else clearAC(entry);
+    if(!surfaces.length){entry.outputKey=key;presentPaint(entry,boxes);continue;}
+    combined.set(entry,boxes);selections.set(entry,surfaces);
     outputKeys.set(entry,key);
    }
    if(!selections.size)return;
@@ -333,7 +325,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     }
    }
    batch.setField(field?.base[0],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
-   if(!batch.setGeometry(paints,plainSpread,plainGlow,geometryShapes)){
+   if(!batch.setGeometry(paints,0,0,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';
     for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
     return;
@@ -351,27 +343,27 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    presentationMs+=performance.now()-start;
   }catch{fail();}
  }
- function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,paint:ResolvedPaint){
+ function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
-  const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=activeACGlow(emission),isCanonical=!!ac;
+  const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=activeACGlow(emission);
   const routingChanged=(['background','button','border','textGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
-   const canonicalChanged=routingChanged||(canonical||isCanonical)&&!sameValue(before,emission);
+   const canonicalChanged=routingChanged||!sameValue(before,emission);
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
   }
   if(canonicalChanged){coreRevision++;for(const entry of entries.values())pending.add(entry);}
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border')};
   const nextAutoGlow=ruleAuto(rule,'textGlow');
-  const nextGlow=nextAutoGlow?(isCanonical?(ac?1:0):paint.glow??0):0;
-  const nextSpread=isCanonical?(ac&&nextAutoGlow?acActiveSpread(ac):0):(paint.glow??0)>0?paint.glowSpread??TEXT_GLOW_SPREAD.initial:0;
-  const glowChanged=canonicalChanged||isCanonical!==canonical||nextGlow!==glow||nextSpread!==spread&&nextGlow>0;
-  if(isCanonical&&nextAutoGlow!==autoGlow)coreRevision++;
+  const nextGlow=nextAutoGlow&&ac?1:0;
+  const nextSpread=ac&&nextAutoGlow?acActiveSpread(ac):0;
+  const glowChanged=canonicalChanged||nextGlow!==glow||nextSpread!==spread&&nextGlow>0;
+  if(nextAutoGlow!==autoGlow)coreRevision++;
   if(!sameValue(nextFill,fill)||glowChanged){
    for(const entry of entries.values())if(entry.local.some(box=>nextFill[box.channel]!==fill[box.channel]||
-    glowChanged&&(isCanonical||canonical||box.channel==='border'&&elementPaint.get(box.element)?.managedGlow)))pending.add(entry);
+    glowChanged&&box.channel==='border'))pending.add(entry);
   }
-  fill=nextFill;autoGlow=nextAutoGlow;glow=nextGlow;spread=nextSpread;canonical=isCanonical;
+  fill=nextFill;autoGlow=nextAutoGlow;glow=nextGlow;spread=nextSpread;
   schedule();
  }
  function remove(entry:Entry){
@@ -446,7 +438,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const channel=part.source==='background-color'?background??'background':part.source==='border'?'border':'textGlow';
   if(!ruleAuto(rule,channel))return {status:'manual',reason:`Auto ${channel} is off.`};
   const marker=part.source==='background-color'?'data-spatial-gpu-background':part.source==='border'?'data-spatial-gpu-border':'data-spatial-glow-replaced';
-  if(element.hasAttribute(marker))return {status:'automatic',reason:canonical?'Shared AC coverage compositor.':'Shared GPU box compositor.'};
+  if(element.hasAttribute(marker))return {status:'automatic',reason:'Shared AC coverage compositor.'};
   const local=owner&&entries.get(owner)?.local.find(box=>box.element===element&&box.channel===(part.source==='box-shadow'?'border':channel));
   const maskReason=part.source==='background-color'?'The background clip, ink or priority prevents a compatible solid fill mask.':
    'This paint requires a supported single-ink solid border mask.';

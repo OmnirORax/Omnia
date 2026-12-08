@@ -1,7 +1,6 @@
 import {PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
 import {AC_EDGE_CONTRAST_MODES,type ACEdgeContrast} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
-import {activeUiEmissionV4,type UiEmissionV4Settings} from './uiEmissionV4.ts';
 export type ACPropagation='separate'|'joint';
 export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
 export type ACAuraMode='emission'|'pattern'|'mixed';
@@ -112,18 +111,17 @@ export const AC_BW_DEFAULT=.09;
 export const acBWThreshold=(settings?:UiEmissionSettings)=>settings?.bwCutoff??(settings?.bwThreshold!==undefined?settings.bwThreshold*PALETTE_CHROMA_THRESHOLD:settings?.visibleColorOnly?AC_BW_DEFAULT:0);
 export const acNeutralThreshold=(settings?:UiEmissionSettings)=>acBWThreshold(settings)||AC_BW_DEFAULT;
 export function acNeutralEdges(settings?:UiEmissionSettings){return !!settings?.neutralEdgesOnly;}
-export type ActiveUiEmission=UiEmissionSettings&{v4?:UiEmissionV4Settings};
+export type ActiveUiEmission=UiEmissionSettings;
 // Common presentation settings, not a dependency on AC illumination math.
-export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;uiEmissionV4?:UiEmissionV4Settings}):ActiveUiEmission|undefined{
- const v4=activeUiEmissionV4(p);
- return v4?{...DEFAULT_UI_EMISSION,enabled:true,backgroundMode:v4.backgroundMode,backgroundBrightness:v4.backgroundBrightness,saturation:v4.saturation,v4}:p?.uiEmission?.enabled?p.uiEmission:undefined;
+export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;version?:number}):ActiveUiEmission|undefined{
+ return p?.uiEmission?.enabled?p.uiEmission:p?.version===2?{...DEFAULT_UI_EMISSION,...p.uiEmission,enabled:true}:undefined;
 }
 /** Accept retired settings on read, but never reactivate their rendering behavior. */
 export function resolveACGlow(glow?:Partial<ACGlowSettings>):ACGlowSettings{
  const {inheritanceMode:_retired,...active}=glow??{};
  return {...DEFAULT_AC_GLOW,...active,cap:false};
 }
-export function activeACGlow(p?:ActiveUiEmission):ACGlowSettings|undefined{return p?.enabled&&!p.v4?resolveACGlow(p.glow):undefined;}
+export function activeACGlow(p?:ActiveUiEmission):ACGlowSettings|undefined{return p?.enabled?resolveACGlow(p.glow):undefined;}
 export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;

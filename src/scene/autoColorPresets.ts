@@ -1,11 +1,8 @@
 import {sameValue} from '../core/equality.ts';
 import {autoColorKey,configureImageColorRule} from './autoColors.ts';
-import {type ImageV2Settings} from './imageV2Settings.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,activeUiEmission} from '../properties/uiEmission.ts';
-import {DEFAULT_UI_EMISSION_V4} from '../properties/uiEmissionV4.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../properties/uiEmission.ts';
 import {authoredTextPaint,writePaint} from '../core/appearance.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
-import type {Paint} from '../properties/visual.ts';
 import {defaultScene} from './state.ts';
 import {AUTO_COLOR_PRESET_MODES,mergeAutoColorPresets,validAutoColorPresets,validPreset,type AutoColorPresetCollection,type AutoColorPreset,type AutoColorPresetMode} from './autoColorPresetData.ts';
 export type {AutoColorPreset,AutoColorPresetMode} from './autoColorPresetData.ts';
@@ -14,16 +11,11 @@ const storageKey=(mode:AutoColorPresetMode)=>'omnia.autoColorPresets.'+mode;
 
 export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,name:string):AutoColorPreset{
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=rule?.imageV2??{};
- const {uiEmission,uiEmissionV4,...v2}=current;
- const active=activeUiEmission(current);
- const enabled=!!rule?.enabled&&!!rule.imageV2&&(mode==='image-v2'?!active:mode==='image-v4'?!!active?.v4:!!active&&!active.v4);
- const settings:ImageV2Settings=mode==='image-v2'?v2:mode==='image-v4'?
-  {uiEmissionV4:{...DEFAULT_UI_EMISSION_V4,...uiEmissionV4,enabled}}:
-  {uiEmission:{...DEFAULT_UI_EMISSION,...uiEmission,enabled,glow:{...DEFAULT_AC_GLOW,...uiEmission?.glow}}};
- const {font,fontName,fontSize,embolden,color,glowColor,glow,glowSpread}=authoredTextPaint(world,origin);
- const paint:Paint={font,fontName,fontSize,embolden,...(mode==='image-v2'?{color,glowColor,glow,glowSpread}:{})};
- const modeKey=mode==='image-v2'?'motifs':'ac',activeKey=active?'ac':'motifs';
- return structuredClone({name,enabled,manual:(modeKey===activeKey?rule?.manual:rule?.inactiveManual?.[modeKey])??[],settings,paint});
+ if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
+ const uiEmission=current.uiEmission,enabled=!!rule?.enabled&&!!rule.imageV2;
+ const settings={uiEmission:{...DEFAULT_UI_EMISSION,...uiEmission,enabled,glow:{...DEFAULT_AC_GLOW,...uiEmission?.glow}}};
+ const {font,fontName,fontSize,embolden}=authoredTextPaint(world,origin);
+ return structuredClone({name,enabled,manual:rule?.manual??[],settings,paint:{font,fontName,fontSize,embolden}});
 }
 
 /** The dropdown reports the live authored values, never a separate history state. */
@@ -37,18 +29,11 @@ export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode
 
 export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,preset:AutoColorPreset){
  if(origin&&!locate(world,origin))throw Error('Auto-color destination no longer exists.');
- const key=autoColorKey(origin),before=world.appearance?.imageColors?.[key],current=before?.imageV2??{};
- const {uiEmission,uiEmissionV4,...v2}=current;
- // Keep other versions' parameters, but deactivate their rendering when
- // restoring this version. Replace (not merge) the saved version's settings.
- const settings:ImageV2Settings={
-  ...(mode==='image-v2'?preset.settings:v2),
-  ...(mode==='image'?{uiEmission:preset.settings.uiEmission}:uiEmission?{uiEmission:{...uiEmission,enabled:false}}:{}),
-  ...(mode==='image-v4'?{uiEmissionV4:preset.settings.uiEmissionV4}:uiEmissionV4?{uiEmissionV4:{...uiEmissionV4,enabled:false}}:{}),
- };
- configureImageColorRule(world,origin,settings);
+ if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
+ const key=autoColorKey(origin);
+ configureImageColorRule(world,origin,{uiEmission:structuredClone(preset.settings.uiEmission)},preset.enabled,true);
  const rule=world.appearance!.imageColors![key];
- world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,enabled:preset.enabled,manual:[...preset.manual],imageV2:structuredClone(settings)}};
+ world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,manual:[...preset.manual]}};
  writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{...preset.paint,fontName:preset.paint.fontName},'automatic');
 }
 

@@ -66,7 +66,7 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
  }
  return {
   update(s:ACGlowSettings,ratio:number,revision:number,u:ACPropagationInput,coverageOnly=false,anchorSpread?:number){
-   const mask=u.mask.value,fill=u.unpaledFill.value??u.baseFill.value;
+   const mask=u.mask.value,fill=u.emissionFill.value??u.baseFill.value;
    if(!fill)return;
    const {width:w,height:h}=mask.image;
    const scale=Math.min(1,1/ratio,Math.sqrt(PREVIEW_PIXELS/(w*h)));

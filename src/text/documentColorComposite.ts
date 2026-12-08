@@ -2,10 +2,7 @@ import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE,AC_EDGE_DROP_SHADOW,AC_EDGE_INNE
 import {AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acHueSourceGLSL} from '../properties/uiEmission.ts';
 import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
-import {uiEmissionV4CompositeGLSL} from './uiEmissionV4Composite.ts';
-import {uiEmissionCompositeGLSL} from './uiEmissionComposite.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
-import {imagePixelFieldContourGLSL} from '../scene/imagePixelColorField.ts';
 import {imagePixelInnerEdgeGLSL,PIXEL_CONTOUR_TUNING} from '../properties/imagePixelContour.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import * as THREE from 'three';
@@ -74,45 +71,37 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
 export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE.Texture,core:THREE.Texture){
  const uniforms={
   mask:{value:mask},halo:{value:halo},core:{value:core},filledMask:{value:null as THREE.Texture|null},
-  baseFill:{value:null as THREE.Texture|null},unpaledFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},baseGlow:{value:null as THREE.Texture|null},
-  motifFill:{value:null as THREE.Texture|null},motifContour:{value:null as THREE.Texture|null},motifGlow:{value:null as THREE.Texture|null},
-  surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},motifBounds:{value:new THREE.Vector4()},
+  baseFill:{value:null as THREE.Texture|null},emissionFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},contrastCore:{value:null as THREE.Texture|null},
+  surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
-  useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
-  documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
-  uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
+  exactCoverage:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},
+  uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
   acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:false},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},
   acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
-  glowOpacity:{value:new THREE.Vector3()},manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
+  manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
   precision highp sampler2D;
-  uniform sampler2D mask,halo,core,filledMask,baseFill,unpaledFill,baseContour,baseGlow,motifFill,motifContour,motifGlow;
-  uniform vec4 surface,maskBounds,motifBounds;
+  uniform sampler2D mask,halo,core,filledMask,baseFill,baseContour,contrastCore;
+  uniform vec4 surface,maskBounds;
   uniform vec2 backdropSize,padding;
-  uniform vec3 fixedColor,glowOpacity,manualFillColor;
-  uniform bool useUnpaledFill,exactCoverage,layered,fixedGlow,hasGlow,hasContour,hasFilledMask,manualFill,documentBoldStroke;
-  uniform float shadowOpacity,shadowLod;
-  uniform bool glowAboveFill,uiEmission;
-  uniform int uiV4Mode,acMode,acTextEffect,acEdgeContrast;
+  uniform vec3 fixedColor,manualFillColor;
+  uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
+  uniform int acMode,acTextEffect,acEdgeContrast;
   uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges;
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
   uniform float acVisibleColorOnly,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
   uniform sampler2D acHalo,acHaloUniform,acColor,acColorUniform;
-  uniform float uiV4Intensity;
   uniform vec3 uiBackgroundTuning;
   uniform float acLocalRadius;
   uniform sampler2D acLocalMask;
   in vec2 vUv;
   out vec4 outColor;
-  ${imagePixelFieldContourGLSL}
   ${imagePixelInnerEdgeGLSL}
   ${spatialCoverageCompositeGLSL}
-  ${uiEmissionCompositeGLSL}
-  ${uiEmissionV4CompositeGLSL}
   ${acEmissionCompositeGLSL}
   ${acHueSourceGLSL}
   ${acEdgeContrastGLSL}
@@ -171,38 +160,23 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    // The document stroke uses one mask for both the filled letter and its softer contour.
    float fillCoverage=documentBoldStroke?nativeCover+extraBold*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:nativeCover;
    if(documentBoldStroke)extraBold*=.5;
-   float cover=nativeCover+extraBold;
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0,contrastCoverage=0.0;
    bool contrastEdge=acMode>0&&acEdgeContrast>0&&acEdgeStrength>0.0;
    bool colorEdge=contrastEdge&&acEdgeContrast<${AC_EDGE_OUTER_STROKE};
-   if(hasContour||(acMode>0&&acTextEffect==1)){
+   if(acTextEffect==1){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
     outlineCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
    }
    if(colorEdge){
-    float interior=exactCoverage?texelFetch(motifContour,texel,0).r:texture(motifContour,geometry).r;
+    float interior=exactCoverage?texelFetch(contrastCore,texel,0).r:texture(contrastCore,geometry).r;
     contrastCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
    }
-   vec3 haloCover=hasGlow&&acMode==0?texture(halo,geometry).rgb*glowOpacity:vec3(0.0);
-   float haloAlpha=spatialHaloAlpha(haloCover);
-   float shadowCoverage=shadowOpacity>0.0?textureLod(mask,geometry,shadowLod).r*shadowOpacity:0.0;
-   if(acMode==0&&max(max(max(cover,fillCoverage),haloAlpha),shadowCoverage)<=0.0)return;
-
    vec2 screen=panel+surface.xy;
    vec2 backdrop=spatialFieldUV(screen,backdropSize);
    vec4 fill=texture(baseFill,backdrop);
-   vec2 motif=(screen-motifBounds.xy)/motifBounds.zw;
-   bool inside=layered&&all(greaterThanEqual(motif,vec2(0.0)))&&all(lessThan(motif,vec2(1.0)));
-   motif=flip(motif);
-   bool useMotif=inside&&texture(motifFill,motif).a>0.0;
-   if(useMotif)fill=texture(motifFill,motif);
-
-   if(useUnpaledFill)fill=texture(unpaledFill,backdrop);
    if(manualFill)fill=vec4(manualFillColor,1.0);
-   vec4 outline=hasContour?(useMotif?texture(motifContour,motif):texture(baseContour,backdrop)):vec4(0.0);
-   bool contoured=imagePixelFieldHasContour(outline);
-   if(documentBoldStroke&&!contoured&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){
+   if(documentBoldStroke&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){
     // Keep room for a counter or a gap when the original glyph faces itself.
     vec2 sampleUV=exactCoverage?(vec2(texel)+.5)/vec2(size):geometry;
     vec2 step=1.0/vec2(size);
@@ -348,38 +322,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }else outColor=acOverlay(displayColour(reference),displayColour(lit),a);
     return;
    }
-   if(uiEmission){
-    if(fillCoverage>=1.0||haloAlpha<=0.0){outColor=vec4(fill.rgb*fillCoverage,fillCoverage);return;}
-    vec3 original=texture(baseContour,backdrop).rgb;
-    if(uiV4Mode>0){
-     vec3 radiance=fixedGlow?v4Source(linearColour(fixedColor),uiV4Intensity):v4DecodeRadiance(texture(baseGlow,backdrop).rgb);
-     outColor=uiEmissionV4Composite(fill,fillCoverage,original,radiance,haloCover,uiBackgroundTuning,uiV4Mode==2);
-    }else{
-     vec4 emission=fixedGlow?vec4(linearColour(fixedColor),1.0):texture(baseGlow,backdrop);
-     outColor=uiEmissionComposite(fill,fillCoverage,original,emission,haloCover,uiBackgroundTuning);
-    }
-    return;
    }
-   vec4 glowLayer=vec4(0.0);
-   if(haloAlpha>0.0){
-    vec4 ink=fixedGlow?vec4(fixedColor,1.0):useMotif?texture(motifGlow,motif):texture(baseGlow,backdrop);
-    // Keep the halo from obscuring small gaps around hollow glyphs.
-    if(contoured)haloAlpha=min(haloAlpha,.25);
-    float glowCoverage=haloAlpha*(glowAboveFill?1.0:imagePixelFieldHalo(outline,cover));
-    // The halo is a colored layer, not physical light. Premultiplied over
-    // can decrease or increase any channel of the actual DOM backdrop.
-    glowLayer=ink*glowCoverage;
-    if(!glowAboveFill)outColor=glowLayer;
-   }
-   if(shadowCoverage>0.0){
-    // Separate, narrow readability shadow; no coupling to luminous glow strength or spread.
-    vec4 shadow=useMotif?texture(motifContour,motif):texture(baseContour,backdrop);
-    outColor=over(vec4(shadow.rgb,1.0)*(shadowCoverage*shadow.a),outColor);
-   }
-   outColor=over(vec4(fill.rgb,1.0)*imagePixelFieldFill(outline,fillCoverage),outColor);
-   if(outlineCoverage>0.0&&contoured)outColor=over(vec4(outline.rgb,1.0)*outlineCoverage,outColor);
-   if(glowAboveFill&&haloAlpha>0.0)outColor=over(glowLayer,outColor);
-  }
  `});
  return {material,uniforms};
 }
