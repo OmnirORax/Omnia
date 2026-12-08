@@ -133,7 +133,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    if(style.visibility!=='visible'||style.display==='none')continue;
    for(const {text,rect} of textSlices(element,true)){
     if(!text.trim()||!rect.width||!rect.height)continue;
-    const glyph=measureGlyphRun(element,text.trim(),rect,style,x,y,parts.length===0);
+    const glyph=measureGlyphRun(element,text,rect,style,x,y,parts.length===0);
     if(!glyph){parts.length=0;reasons.set(element,'Text shaping or transformation cannot be reconstructed by Canvas2D.');break;}
     if(!glyph.stroke&&embolden>0){
      glyph.stroke=emboldenStrokeEm(embolden)*parseFloat(style.fontSize);

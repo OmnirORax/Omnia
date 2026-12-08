@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds} from '../src/text/spatialGeometryBatch.ts';
+import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds,resolveBoxRadii,insetBoxCoverage} from '../src/text/spatialGeometryBatch.ts';
 
 test('spatial coverage shares local shapes and leaves blur padding between distinct tiles',()=>{
  const panel={width:98,height:53,border:1,radii:[6,6,6,6]};
@@ -79,4 +79,14 @@ test('growing the instanced batch releases its original draw limit without rebak
  batch.render(500,500);
  assert.deepEqual(draws,[1,3]);
  assert.equal(batch.metrics.bakes,1);
+});
+
+test('CSS percentage and elliptical corners resolve against each axis and normalize overlap',()=>{
+ assert.deepEqual(resolveBoxRadii(100,40,Array(4).fill('50%')), {radii:[50,50,50,50],radiiY:[20,20,20,20]});
+ const corners=resolveBoxRadii(100,40,Array(4).fill('80px 40px'));
+ assert.deepEqual(corners,{radii:[40,40,40,40],radiiY:[20,20,20,20]});
+ const shape={width:100,height:40,border:4,...corners};
+ assert.deepEqual(insetBoxCoverage(shape,4),{width:92,height:32,border:4,radii:[36,36,36,36],radiiY:[16,16,16,16]});
+ assert.equal(packSpatialGeometry([shape,{...shape,radiiY:[10,10,10,10]}],2).tiles.size,2);
+ assert.equal(resolveBoxRadii(100,40,Array(4).fill('auto')),undefined);
 });

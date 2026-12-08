@@ -2,7 +2,7 @@ import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {createSpatialGeometryBatch,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
+import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
 import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
@@ -23,11 +23,11 @@ const boxAttr=(channel:LocalBox['channel'])=>channel==='border'?'data-spatial-gp
 const px=(v:string)=>/^\d+(?:\.\d+)?px$/.test(v)?parseFloat(v):NaN;
 const quantize=(n:number)=>Math.round(n*64)/64;
 function shape(rect:DOMRect,style:CSSStyleDeclaration):(BoxCoverage&{uniform:boolean})|undefined{
- const radii=[style.borderTopLeftRadius,style.borderTopRightRadius,style.borderBottomRightRadius,style.borderBottomLeftRadius].map(px);
+ const corners=resolveBoxRadii(rect.width,rect.height,[style.borderTopLeftRadius,style.borderTopRightRadius,style.borderBottomRightRadius,style.borderBottomLeftRadius]);
  const borders=[style.borderTopWidth,style.borderRightWidth,style.borderBottomWidth,style.borderLeftWidth].map(px);
- if(radii.some(n=>!Number.isFinite(n))||!(rect.width>0&&rect.height>0))return;
+ if(!corners||!(rect.width>0&&rect.height>0))return;
  const uniform=borders.every(border=>border===borders[0]);
- return {width:quantize(rect.width),height:quantize(rect.height),radii,border:uniform?borders[0]:0,uniform};
+ return {width:quantize(rect.width),height:quantize(rect.height),...corners,border:uniform?borders[0]:0,uniform};
 }
 function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const {renderer,release}=acquireSpatialRenderer(fail);
@@ -149,8 +149,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    const ink=parseInk(native.backgroundColor);
    if(background&&ink&&(boxClip==='border-box'||coverage.uniform)&&element.style.getPropertyPriority('background-color')!=='important'){
     const inset=boxClip==='padding-box'?coverage.border:0;
-    const fillShape=inset?{...coverage,width:coverage.width-inset*2,height:coverage.height-inset*2,
-     radii:coverage.radii.map(radius=>Math.max(0,radius-inset))}:coverage;
+    const fillShape=inset?insetBoxCoverage(coverage,inset):coverage;
     if(fillShape.width>0&&fillShape.height>0)boxes.push({element,ancestors,shape:fillShape,x:x+inset,y:y+inset,channel:background,alpha:ink[3],
      brightness:native.backgroundBrightness});
    }
@@ -176,7 +175,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    if(boxes.length!==old?.length||boxes.some((box,i)=>{
     const shape=old[i].shape;
     return box.shape.width!==shape.width||box.shape.height!==shape.height||box.shape.border!==shape.border||
-     box.shape.radii.some((radius,j)=>radius!==shape.radii[j]);
+     box.shape.radii.some((radius,j)=>radius!==shape.radii[j])||!sameValue(box.shape.radiiY,shape.radiiY);
    }))geometryDirty=true;
   }
   entry.paintDirty.clear();
