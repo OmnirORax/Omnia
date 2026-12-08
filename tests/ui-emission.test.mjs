@@ -460,22 +460,27 @@ test('canonical relaxed eligibility leaves legacy palette thresholds unchanged',
  assert.ok(uiVisibleChromaticGLSL.includes('hi-lo>=hi*threshold'));
 });
 
-test('emission is continuous at zero and preserves the black-background light response',()=>{
- for(const strength of [0,1e-8,1e-6,.01,.76,1,10000])for(const highlight of [0,.5,1]){
-  const light=[strength,strength*.5,strength*.2],p=Math.max(...light);
-  let emitted=light;
-  if(p>.76){const n=1-.24*.24/(p+.24-.76),a=highlight*(1-1/(1+.15*(p-n)));emitted=light.map(v=>v*n/p*(1-a)+n*a);}
-  const alpha=Math.max(...emitted);
-  v3LitBackground([0,0,0],light,highlight).forEach((v,i)=>near(v,emitted[i]));
-  for(const base of [[1,1,1],[.98,.9,.8],[.9,.9,.9],[.76,.2,.3],[0,0,0]]){
-   const lit=v3LitBackground(base,light,highlight);
-   lit.forEach((v,i)=>{
-    near(v,emitted[i]+base[i]*(1-alpha));
-    assert.ok(v>=-1e-12&&v<=1+1e-12);
-    if(strength===0)near(v,base[i]);
-    if(strength===1e-8)assert.ok(Math.abs(v-base[i])<=1e-8+1e-12);
-   });
+test('text emission is continuous at zero and cannot darken any backdrop channel',()=>{
+ for(const base of [[1,1,1],[.98,.9,.8],[.9,.9,.9],[.76,.2,.3],[0,0,0]])for(const highlight of [0,.5,1]){
+  assert.deepEqual(v3LitBackground(base,[0,0,0],highlight),base);
+  for(const strength of [1e-8,1e-6,.01,1,10000]){
+   const lit=v3LitBackground(base,[strength,strength*.5,strength*.2],highlight);
+   assert.ok(lit.every((v,i)=>v>=base[i]-1e-12));
+   assert.ok(Math.max(...lit)<=1+1e-12);
+   if(strength===1e-8)lit.forEach((v,i)=>assert.ok(Math.abs(v-base[i])<=3e-8));
   }
+  if(base.every(v=>v===base[0]))for(const strength of [1e-8,1e-6,.01,1,10000]){
+   const lit=v3LitBackground(base,[strength,strength,strength],highlight);
+   assert.ok(lit.every(v=>v>=base[0]-1e-12));
+  }
+ }
+ // The emission response is independent of the backdrop until the display ceiling.
+ const base=[.1,.2,.3];
+ for(const strength of [0,.01,1,10000])for(const highlight of [0,.5,1]){
+  const light=[strength,strength*.5,strength*.1],p=Math.max(...light);
+  let expected=light;
+  if(p>=.76){const n=1-.24*.24/(p+.24-.76),a=highlight*(1-1/(1+.15*(p-n)));expected=light.map(v=>v*n/p*(1-a)+n*a);}
+  v3LitBackground(base,light,highlight).forEach((v,i)=>near(v,Math.min(1,base[i]+expected[i])));
  }
 });
 
@@ -503,20 +508,16 @@ test('b/w slider spans actual 0-100% cutoff and migrates legacy relative setting
  for(const bwCutoff of [-.01,1.01,NaN,'0'])assert.equal(validUiEmission({...s,bwCutoff}),false);
 });
 
-test('destination detail is uniformly attenuated by the glow opacity, with no cross-channel coupling or clipping',()=>{
- const dark=[.02,.08,.17],bright=[.99,.65,.82];
- for(const highlight of [0,.5,1]){
-  let previous=1;
-  for(const strength of [0,.01,.2,.76,1,2,10,10000]){
-   const light=[strength,strength*.1,strength*.3];
-   const emitted=v3LitBackground([0,0,0],light,highlight),transmission=1-Math.max(...emitted);
-   const a=v3LitBackground(dark,light,highlight),b=v3LitBackground(bright,light,highlight);
-   a.forEach((v,k)=>near(b[k]-v,(bright[k]-dark[k])*transmission));
-   assert.ok(transmission<=previous+1e-12);previous=transmission;
-   const altered=v3LitBackground([bright[0],dark[1],dark[2]],light,highlight);
-   near(altered[1],a[1]);near(altered[2],a[2]);
+test('a constant emitted field contributes the same light over varying backdrops until a channel reaches the display ceiling',()=>{
+ for(const light of [[.2,.1,.05],[2,.01,.005],[10,2,1]])for(const highlight of [0,.5,1]){
+  const emitted=v3LitBackground([0,0,0],light,highlight);
+  for(const base of [[0,0,0],[.1,.2,.3],[.99,.7,.6],[.65,.3,.1],[1,1,1]]){
+   const lit=v3LitBackground(base,light,highlight);
+   lit.forEach((v,i)=>{
+    near(v-base[i],Math.min(1-base[i],emitted[i]));
+    if(base[i]+emitted[i]<=1)near(v-base[i],emitted[i]);
+   });
   }
-  assert.ok(previous<.00001);
  }
 });
 
