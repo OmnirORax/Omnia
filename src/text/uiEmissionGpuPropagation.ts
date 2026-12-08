@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
-import {v3Kernel} from '../scene/uiEmissionPropagationMath.mjs';
-import {v3GpuSeedGLSL,v3GpuKernelSeedGLSL,v3GpuButterflyGLSL,v3GpuCropGLSL,v3GpuTilePlan,v3GpuRoundoffFloor} from '../scene/uiEmissionGpuMath.mjs';
-import type {V3GlowSettings} from '../properties/uiEmission.ts';
+import {acKernel} from '../scene/uiEmissionPropagationMath.mjs';
+import {acGpuSeedGLSL,acGpuKernelSeedGLSL,acGpuButterflyGLSL,acGpuCropGLSL,acGpuTilePlan,acGpuRoundoffFloor} from '../scene/uiEmissionGpuMath.mjs';
+import type {ACGlowSettings} from '../properties/uiEmission.ts';
 
-export type V3FieldKind='joint'|'coverage'|'color';
-export type V3GpuField={target:THREE.WebGLRenderTarget;field:THREE.Texture;uniform:THREE.Texture|null;dispose:()=>void};
-export function supportsV3Gpu(renderer:THREE.WebGLRenderer){
+export type ACFieldKind='joint'|'coverage'|'color';
+export type ACGpuField={target:THREE.WebGLRenderTarget;field:THREE.Texture;uniform:THREE.Texture|null;dispose:()=>void};
+export function supportsACGpu(renderer:THREE.WebGLRenderer){
  const gl=renderer.getContext();
  return 'MAX_DRAW_BUFFERS' in gl&&renderer.extensions.has('EXT_color_buffer_float')&&gl.getParameter(gl.MAX_DRAW_BUFFERS)>=2;
 }
-export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
+export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
  const target=(count:number)=>new THREE.WebGLRenderTarget(1,1,{count,type:THREE.FloatType,depthBuffer:false,
   minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});
  // Shared scratch, independent of the number of open documents/panes.
@@ -26,8 +26,8 @@ export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
  const material=(fragmentShader:string,uniforms:Record<string,THREE.IUniform>)=>new THREE.RawShaderMaterial({
   uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,fragmentShader,depthTest:false,depthWrite:false,
   blending:THREE.NoBlending,toneMapped:false});
- const seedMaterial=material(v3GpuSeedGLSL,seed),kernelMaterial=material(v3GpuKernelSeedGLSL,kernelSeed),
-  butterflyMaterial=material(v3GpuButterflyGLSL,butterfly),cropMaterial=material(v3GpuCropGLSL,crop);
+ const seedMaterial=material(acGpuSeedGLSL,seed),kernelMaterial=material(acGpuKernelSeedGLSL,kernelSeed),
+  butterflyMaterial=material(acGpuButterflyGLSL,butterfly),cropMaterial=material(acGpuCropGLSL,crop);
  const quad=new FullScreenQuad(seedMaterial);
  let kernelTexture:THREE.DataTexture|undefined,kernelKey='',spectrumKey='';
  let profile:{radius:number;values:Float32Array}|undefined,kernelMass=0;
@@ -38,7 +38,7 @@ export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
   const size=destination.width+'x'+destination.height;
   if(complete.get(destination)!==size){
    const gl=renderer.getContext();
-   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('V3 float framebuffer unavailable');
+   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('AC float framebuffer unavailable');
    complete.set(destination,size);
   }
   quad.material=m;quad.render(renderer);
@@ -84,13 +84,13 @@ export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
   draw(spectrumCopy,spectrum);spectrumKey=next;
  }
  return {
-  convolve(raw:THREE.Texture,w:number,h:number,kind:V3FieldKind,ratio:number,s:V3GlowSettings,reuse?:V3GpuField):V3GpuField{
+  convolve(raw:THREE.Texture,w:number,h:number,kind:ACFieldKind,ratio:number,s:ACGlowSettings,reuse?:ACGpuField):ACGpuField{
    const key=JSON.stringify([s.spread,s.distribution,ratio,kind==='color']);
    if(kernelKey!==key||!profile){
-    profile=v3Kernel(s.spread,s.distribution,ratio,kind);kernelMass=profile.values.reduce((sum,value)=>sum+value,0);kernelKey=key;spectrumKey='';
+    profile=acKernel(s.spread,s.distribution,ratio,kind);kernelMass=profile.values.reduce((sum,value)=>sum+value,0);kernelKey=key;spectrumKey='';
     kernelTexture?.dispose();kernelTexture=undefined;
    }
-   const r=profile.radius,{W,H,coreW,coreH}=v3GpuTilePlan(w,h,r,renderer.capabilities.maxTextureSize);
+   const r=profile.radius,{W,H,coreW,coreH}=acGpuTilePlan(w,h,r,renderer.capabilities.maxTextureSize);
    const withUniform=kind!=='coverage'&&!s.cap,count=withUniform?2:1;
    const reused=reuse&&reuse.target.width===w&&reuse.target.height===h&&reuse.target.textures.length===count?reuse:undefined;
    const output=reused?.target??target(count);
@@ -107,7 +107,7 @@ export function createV3GpuPropagation(renderer:THREE.WebGLRenderer){
     if(r)prepareKernel(W,H,key);
     seed.rawSource.value=raw;seed.sourceSize.value.set(w,h);seed.radius.value=r;seed.kind.value=kind==='joint'?0:kind==='coverage'?1:2;
     seed.capped.value=s.cap;seed.withUniform.value=withUniform;seed.gain.value=2**s.stops;seed.uniformIntensity.value=s.uniform;
-    crop.radius.value=r;crop.withUniform.value=withUniform;crop.roundoffFloor.value=v3GpuRoundoffFloor(W,H,r,kernelMass);
+    crop.radius.value=r;crop.withUniform.value=withUniform;crop.roundoffFloor.value=acGpuRoundoffFloor(W,H,r,kernelMass);
     for(let y=0;y<h;y+=coreH)for(let x=0;x<w;x+=coreW){
      seed.tileOrigin.value.set(x,y);draw(seedMaterial,ping[0]);
      const index=r?inverse(forward(0,W,H,withUniform),W,H,withUniform):0;

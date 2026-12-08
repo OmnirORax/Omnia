@@ -45,22 +45,22 @@ test('propagation is normalized and zero at zero intensity or spread',()=>{
  }
  assert.deepEqual(v4GlowWeights(1,0),[0,0,0]);
 });
-test('V4 has independent saved values and V3 is restored after switching',()=>{
- const v3={...DEFAULT_UI_EMISSION,enabled:true,paleAmount:.2,fillGain:1.75};
+test('V4 has independent saved values and AC is restored after switching',()=>{
+ const ac={...DEFAULT_UI_EMISSION,enabled:true,paleAmount:.2,fillGain:1.75};
  const v4={...DEFAULT_UI_EMISSION_V4,enabled:true,intensity:1.25,spread:3};
  assert.ok(validUiEmissionV4(v4));
  assert.equal(validUiEmissionV4({...v4,intensity:3}),false);
  assert.equal(validUiEmissionV4({...v4,outputMode:'other'}),false);
- const settings={uiEmission:v3,uiEmissionV4:v4,selectiveContrast:true};
+ const settings={uiEmission:ac,uiEmissionV4:v4,selectiveContrast:true};
  assert.ok(validImageV2Settings(settings));
  const p=imageV2Palette(settings);
  assert.deepEqual(p.uiEmissionV4,v4);assert.equal(p.uiEmission,undefined);assert.equal(p.selectiveContrast,undefined);
  assert.deepEqual(activeUiEmission(p).v4,v4);
  const restored=imageV2Palette({...settings,uiEmissionV4:{...v4,enabled:false}});
- assert.deepEqual(restored.uiEmission,v3);assert.equal(restored.uiEmissionV4,undefined);
+ assert.deepEqual(restored.uiEmission,ac);assert.equal(restored.uiEmissionV4,undefined);
  const store=createStore({getItem:()=>null,setItem(){}});
  store.change(world=>configureImageColorRule(world,undefined,settings,true));
  store.change(world=>configureImageColorRule(world,undefined,{uiEmissionV4:{...v4,enabled:false}}));
- assert.deepEqual(store.world.appearance.imageColors.default.imageV2.uiEmission,v3);
+ assert.deepEqual(store.world.appearance.imageColors.default.imageV2.uiEmission,ac);
  validateWorld(JSON.parse(JSON.stringify(store.world)));
 });

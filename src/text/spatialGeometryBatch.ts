@@ -3,11 +3,11 @@ import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
 import {textGlowLayers} from '../properties/textGlow.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
-import {uiEmissionMathGLSL,activeV3Glow,v3CoreRadiance,v3TextEmissionEnabled,v3TextureGlowEnabled,v3ActiveSpread,v3BWThreshold,type ActiveUiEmission,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {uiEmissionMathGLSL,activeACGlow,acCoreRadiance,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,acBWThreshold,type ActiveUiEmission,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-import {v3EmissionCompositeGLSL} from './uiEmissionV3Composite.ts';
-import {createV3GlyphPropagation,type V3PropagationInput} from './uiEmissionPropagation.ts';
-import {v3TextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
+import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
+import {createACGlyphPropagation,type ACPropagationInput} from './uiEmissionPropagation.ts';
+import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {sameValue} from '../core/equality.ts';
 
 export type BoxCoverage={width:number;height:number;radii:readonly number[];radiiY?:readonly number[];border:number;borders?:readonly [number,number,number,number]};
@@ -51,8 +51,8 @@ export function compatibleBoxInset(shape:BoxCoverage,insets=boxBorderInsets(shap
 }
 const EDGE=2048;
 export function boxGlowSettings(emission?:ActiveUiEmission){
- const g=activeV3Glow(emission);
- if(!g||v3TextEmissionEnabled(g)&&g.propagation==='joint'||!v3ActiveSpread(g))return;
+ const g=activeACGlow(emission);
+ if(!g||acTextEmissionEnabled(g)&&g.propagation==='joint'||!acActiveSpread(g))return;
  return g;
 }
 export function spatialGeometryPadding(spread:number,canonical=false){
@@ -100,8 +100,8 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer,onEmissi
  const coverageMask=createSpatialCoverageMask(coverage.canvas),innerMask=createSpatialCoverageMask(inner.canvas);
  const halo=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
  let blur:ReturnType<typeof createGaussianTextGlow>|undefined;
- let propagation:ReturnType<typeof createV3GlyphPropagation>|undefined,propagationInput:V3PropagationInput|undefined;
- let v3:V3GlowSettings|undefined,canonical=false,canonicalAtlas=false,haloReady=true,fieldRevision=0;
+ let propagation:ReturnType<typeof createACGlyphPropagation>|undefined,propagationInput:ACPropagationInput|undefined;
+ let ac:ACGlowSettings|undefined,canonical=false,canonicalAtlas=false,haloReady=true,fieldRevision=0;
  let haloReason='';
  const blank=new THREE.DataTexture(new Uint8Array([0,0,0,0]),1,1);blank.needsUpdate=true;
  const uniforms={
@@ -110,11 +110,11 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer,onEmissi
   viewport:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2(1,1)},
   glowOpacity:{value:new THREE.Vector3()},hasHalo:{value:false},
   coreEnabled:{value:false},coreLocked:{value:true},coreCap:{value:false},coreTuning:{value:new THREE.Vector4(1,0,0,0)},
-  v3HaloEnabled:{value:false},v3Text:{value:false},v3Texture:{value:false},
-  v3Coverage:{value:blank as THREE.Texture},v3Color:{value:blank as THREE.Texture},v3Unit:{value:blank as THREE.Texture},
-  v3Anchor:{value:blank as THREE.Texture},v3Backdrop:{value:blank as THREE.Texture},
-  v3Gain:{value:1},v3Uniform:{value:0},v3Highlight:{value:0},v3TextLimit:{value:-1},v3Scale:{value:1},
-  v3PatternLimit:{value:-1},v3PatternCoupled:{value:false},v3VisibleThreshold:{value:0},v3Background:{value:new THREE.Vector3(1,0,0)},
+  acHaloEnabled:{value:false},acText:{value:false},acTexture:{value:false},
+  acCoverage:{value:blank as THREE.Texture},acColor:{value:blank as THREE.Texture},acUnit:{value:blank as THREE.Texture},
+  acAnchor:{value:blank as THREE.Texture},acBackdrop:{value:blank as THREE.Texture},
+  acGain:{value:1},acUniform:{value:0},acHighlight:{value:0},acTextLimit:{value:-1},acScale:{value:1},
+  acPatternLimit:{value:-1},acPatternCoupled:{value:false},acVisibleThreshold:{value:0},acBackground:{value:new THREE.Vector3(1,0,0)},
  };
  const geometry=new THREE.InstancedBufferGeometry();
  const vertices:number[]=[],indices:number[]=[];
@@ -159,17 +159,17 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer,onEmissi
    uniform vec3 glowOpacity;
    uniform bool hasHalo,coreEnabled,coreLocked,coreCap;
    uniform vec4 coreTuning;
-   uniform bool v3HaloEnabled,v3Text,v3Texture,v3PatternCoupled;
-   uniform sampler2D v3Coverage,v3Color,v3Unit,v3Anchor,v3Backdrop;
-   uniform float v3Gain,v3Uniform,v3Highlight,v3TextLimit,v3Scale,v3PatternLimit,v3VisibleThreshold;
-   uniform vec3 v3Background;
+   uniform bool acHaloEnabled,acText,acTexture,acPatternCoupled;
+   uniform sampler2D acCoverage,acColor,acUnit,acAnchor,acBackdrop;
+   uniform float acGain,acUniform,acHighlight,acTextLimit,acScale,acPatternLimit,acVisibleThreshold;
+   uniform vec3 acBackground;
    in vec2 screen,uv;
    flat in vec4 fillInk,glowInk,settings,clip;
    out vec4 color;
    ${spatialCoverageCompositeGLSL}
    ${SCENE_COLOR_SPACE_GLSL}
    ${uiEmissionMathGLSL}
-   ${v3EmissionCompositeGLSL}
+   ${acEmissionCompositeGLSL}
    void main(){
     if(any(lessThan(screen,clip.xy))||any(greaterThanEqual(screen,clip.zw)))discard;
     vec2 sampleUV=flip(uv);
@@ -177,35 +177,35 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer,onEmissi
     float fillCoverage=0.0,haloCoverage=0.0;
     if(settings.x>0.0&&fillInk.a!=0.0&&shape>0.0)
      fillCoverage=(settings.z>0.0?max(0.0,shape-texture(inner,sampleUV).a):shape)*settings.x;
-    if(hasHalo&&!v3HaloEnabled&&settings.w>0.0&&glowInk.a!=0.0&&shape<1.0)
+    if(hasHalo&&!acHaloEnabled&&settings.w>0.0&&glowInk.a!=0.0&&shape<1.0)
      haloCoverage=spatialHaloAlpha(texture(halo,sampleUV).rgb*glowOpacity)*(1.0-shape);
-    bool canonicalHalo=v3HaloEnabled&&settings.w>0.0&&shape<1.0;
+    bool canonicalHalo=acHaloEnabled&&settings.w>0.0&&shape<1.0;
     if(max(fillCoverage,haloCoverage)<=0.0&&!canonicalHalo)discard;
     vec2 fieldUV=spatialFieldUV(screen,fieldSize);
     color=vec4(0.0);
     if(canonicalHalo){
      float exterior=1.0-shape;
      // Managed box shadows are exterior paint. Preserve their native silhouette,
-     // while sourcing light and texture with the same V3 math as glyphs.
-     if(v3Texture){
-      float weight=texture(v3Anchor,sampleUV).r;
-      if(v3PatternLimit>=0.0)weight=min(weight,v3PatternLimit);
+     // while sourcing light and texture with the same AC math as glyphs.
+     if(acTexture){
+      float weight=texture(acAnchor,sampleUV).r;
+      if(acPatternLimit>=0.0)weight=min(weight,acPatternLimit);
       if(weight>0.0){
-       vec3 original=linearColour(texture(v3Backdrop,fieldUV).rgb);
-       vec3 base=v3Background.z>1.5?original:uiBackground(original,v3Background);
-       vec3 source=v3VisibleThreshold>0.0?linearColour(uiVisibleColorSource(displayColour(original),v3VisibleThreshold)):original;
-       vec3 pattern=v3PatternTarget(source,base,weight,v3PatternCoupled?v3Gain:1.0,v3PatternCoupled?v3Uniform:0.0);
-       color=v3Overlay(displayColour(base),displayColour(mix(base,pattern,exterior)),0.0);
+       vec3 original=linearColour(texture(acBackdrop,fieldUV).rgb);
+       vec3 base=acBackground.z>1.5?original:uiBackground(original,acBackground);
+       vec3 source=acVisibleThreshold>0.0?linearColour(uiVisibleColorSource(displayColour(original),acVisibleThreshold)):original;
+       vec3 pattern=acPatternTarget(source,base,weight,acPatternCoupled?acGain:1.0,acPatternCoupled?acUniform:0.0);
+       color=acOverlay(displayColour(base),displayColour(mix(base,pattern,exterior)),0.0);
       }
      }
-     if(v3Text){
-      float weight=texture(v3Coverage,sampleUV).r*v3Scale;
-      if(v3TextLimit>=0.0)weight=min(weight,v3TextLimit);
+     if(acText){
+      float weight=texture(acCoverage,sampleUV).r*acScale;
+      if(acTextLimit>=0.0)weight=min(weight,acTextLimit);
       if(weight>0.0){
-       vec3 light=texture(v3Color,fieldUV).rgb*v3Gain;
-       if(v3Uniform>0.0)light+=texture(v3Unit,fieldUV).rgb*v3Uniform;
-       vec3 rgb=displayColour(v3Response(weight*light,v3Highlight));
-       color=over(v3EmissionLayer(rgb,0.0)*exterior,color);
+       vec3 light=texture(acColor,fieldUV).rgb*acGain;
+       if(acUniform>0.0)light+=texture(acUnit,fieldUV).rgb*acUniform;
+       vec3 rgb=displayColour(acResponse(weight*light,acHighlight));
+       color=over(acEmissionLayer(rgb,0.0)*exterior,color);
       }
      }
     }
@@ -219,7 +219,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer,onEmissi
      vec4 fill=fillInk.a<0.0?vec4(texture(fillField,fieldUV).rgb,1.0):fillInk;
      fill.rgb=clamp(fill.rgb*settings.y,0.0,1.0);
      if(coreEnabled&&(!coreLocked||coreTuning.w>0.0))
-      fill.rgb=displayColour(v3CoreInk(fill.rgb,coreLocked,coreTuning.x,coreTuning.y,coreCap,coreTuning.z,fillInk.a<0.0?coreTuning.w:0.0));
+      fill.rgb=displayColour(acCoreInk(fill.rgb,coreLocked,coreTuning.x,coreTuning.y,coreCap,coreTuning.z,fillInk.a<0.0?coreTuning.w:0.0));
      color=over(spatialInk(fill,fillCoverage),color);
     }
    }`,
@@ -247,8 +247,8 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer,onEmissi
   if(!(w>0&&h>0))return;
   ctx.beginPath();ctx.roundRect(x,y,w,h,radiiY?radii.map((r,i)=>({x:r,y:radiiY[i]})):[...radii]);ctx.fill();
  }
- function rebuild(shapes:readonly BoxCoverage[],spread:number,useV3=false){
-  pad=spatialGeometryPadding(spread,useV3);
+ function rebuild(shapes:readonly BoxCoverage[],spread:number,useAC=false){
+  pad=spatialGeometryPadding(spread,useAC);
   atlas=packSpatialGeometry(shapes,pad);
   if(!atlas)return false;
   const {width,height,tiles,unique}=atlas;
@@ -267,8 +267,8 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer,onEmissi
   }
   const mask=coverageMask.upload();
   uniforms.mask.value=mask;uniforms.inner.value=innerMask.upload();
-  uniforms.hasHalo.value=spread>0&&!useV3;
-  if(spread>0&&!useV3){
+  uniforms.hasHalo.value=spread>0&&!useAC;
+  if(spread>0&&!useAC){
    blur??=createGaussianTextGlow(renderer);
    blur.bake(mask,halo,spread,1);
    uniforms.halo.value=halo.texture;
@@ -286,24 +286,24 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer,onEmissi
   get haloReady(){return haloReady;},
   get haloReason(){return haloReason;},
   setEmissionGlow(emission?:ActiveUiEmission,automatic=true){
-   const next=automatic?boxGlowSettings(emission):undefined,nextCanonical=!!activeV3Glow(emission);
+   const next=automatic?boxGlowSettings(emission):undefined,nextCanonical=!!activeACGlow(emission);
    const u=uniforms;
    const background=[emission?.backgroundBrightness??1,emission?.backgroundOffset??0,emission?.backgroundMode==='local'?2:Number(emission?.backgroundMode==='highlights')] as const;
-   const threshold=v3BWThreshold(emission);
-   const changed=canonical!==nextCanonical||!sameValue(v3,next)||
-    !!next&&(u.v3VisibleThreshold.value!==threshold||!sameValue(u.v3Background.value.toArray(),background));
+   const threshold=acBWThreshold(emission);
+   const changed=canonical!==nextCanonical||!sameValue(ac,next)||
+    !!next&&(u.acVisibleThreshold.value!==threshold||!sameValue(u.acBackground.value.toArray(),background));
    if(!changed)return false;
-   canonical=nextCanonical;v3=next;
-   u.v3Text.value=!!next&&v3TextEmissionEnabled(next);u.v3Texture.value=!!next&&v3TextureGlowEnabled(next);
-   u.v3Gain.value=2**(next?.stops??0);u.v3Uniform.value=next?.uniform??0;u.v3Highlight.value=next?.highlight??0;
-   u.v3TextLimit.value=next?.textAccumulationLimit??-1;u.v3PatternLimit.value=next?.patternAccumulationLimit??-1;
-   u.v3Scale.value=next&&u.v3Text.value?v3TextAccumulationScale(next.spread,next.distribution,next.textAccumulationLimit):1;
-   u.v3PatternCoupled.value=next?.patternIntensityCoupled===true;u.v3VisibleThreshold.value=threshold;u.v3Background.value.set(...background);
-   if(!next){propagation?.clear();u.v3HaloEnabled.value=false;}
+   canonical=nextCanonical;ac=next;
+   u.acText.value=!!next&&acTextEmissionEnabled(next);u.acTexture.value=!!next&&acTextureGlowEnabled(next);
+   u.acGain.value=2**(next?.stops??0);u.acUniform.value=next?.uniform??0;u.acHighlight.value=next?.highlight??0;
+   u.acTextLimit.value=next?.textAccumulationLimit??-1;u.acPatternLimit.value=next?.patternAccumulationLimit??-1;
+   u.acScale.value=next&&u.acText.value?acTextAccumulationScale(next.spread,next.distribution,next.textAccumulationLimit):1;
+   u.acPatternCoupled.value=next?.patternIntensityCoupled===true;u.acVisibleThreshold.value=threshold;u.acBackground.value.set(...background);
+   if(!next){propagation?.clear();u.acHaloEnabled.value=false;}
    return true;
   },
   setEmissionCore(emission?:ActiveUiEmission){
-   const g=activeV3Glow(emission),core=g?v3CoreRadiance(g):{gain:1,uniform:0};
+   const g=activeACGlow(emission),core=g?acCoreRadiance(g):{gain:1,uniform:0};
    const enabled=!!g,locked=g?.coreLock??true,cap=g?.cap??false;
    // Protected cores do not need a repaint when unrelated intensity changes.
    const tuning=[locked?1:core.gain,locked?0:core.uniform,locked?0:g?.highlight??0,g?emission?.paleAmount??0:0] as const;
@@ -317,48 +317,48 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer,onEmissi
   },
   setField(fill:THREE.Texture|undefined,glow:THREE.Texture|undefined,w:number,h:number,backdrop?:THREE.Texture,revision=0){
    uniforms.fillField.value=fill??blank;uniforms.glowField.value=glow??blank;uniforms.fieldSize.value.set(w,h);
-   uniforms.v3Backdrop.value=backdrop??blank;fieldRevision=revision;
+   uniforms.acBackdrop.value=backdrop??blank;fieldRevision=revision;
   },
   setGeometry(items:readonly GeometryPaint[],spread:number,strength:number,allShapes=items.map(i=>i.shape)){
-   const useV3=canonical&&!!v3&&spread>0&&strength>0;
-   if(allShapes!==previousShapes||spread!==previousSpread||useV3!==previousCanonical||!atlas){
-    const signature=[spread,useV3,...new Set(allShapes.map(key))].join(';');
+   const useAC=canonical&&!!ac&&spread>0&&strength>0;
+   if(allShapes!==previousShapes||spread!==previousSpread||useAC!==previousCanonical||!atlas){
+    const signature=[spread,useAC,...new Set(allShapes.map(key))].join(';');
     if(signature!==atlasKey){
-     canonicalAtlas=useV3;
-     if(!rebuild(allShapes,spread,useV3)){
+     canonicalAtlas=useAC;
+     if(!rebuild(allShapes,spread,useAC)){
       canonicalAtlas=false;
-      // Do not discard existing fills just because the larger V3 halo cannot fit.
-      if(!useV3||!rebuild(allShapes,0)){geometry.instanceCount=0;count=0;atlasKey='';return false;}
+      // Do not discard existing fills just because the larger AC halo cannot fit.
+      if(!useAC||!rebuild(allShapes,0)){geometry.instanceCount=0;count=0;atlasKey='';return false;}
      }
      atlasKey=signature;
     }
-    previousShapes=allShapes;previousSpread=spread;previousCanonical=useV3;
+    previousShapes=allShapes;previousSpread=spread;previousCanonical=useAC;
    }
    haloReady=!canonical;haloReason='';
-   uniforms.v3HaloEnabled.value=false;
-   if(useV3&&v3&&canonicalAtlas&&items.some(item=>item.glow)){
+   uniforms.acHaloEnabled.value=false;
+   if(useAC&&ac&&canonicalAtlas&&items.some(item=>item.glow)){
     const mask=coverageMask.texture,u=uniforms;
-    propagation??=createV3GlyphPropagation(renderer,onEmissionReady);
+    propagation??=createACGlyphPropagation(renderer,onEmissionReady);
     propagationInput??={
-     mask:{value:mask},baseFill:{value:u.fillField.value},baseContour:{value:u.v3Backdrop.value},
+     mask:{value:mask},baseFill:{value:u.fillField.value},baseContour:{value:u.acBackdrop.value},
      filledMask:{value:mask},hasFilledMask:{value:true},fixedGlow:{value:false},fixedColor:{value:new THREE.Vector3()},
      surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},backdropSize:{value:u.fieldSize.value},
-     core:{value:blank},v3TextEffect:{value:0},v3NeutralEdges:{value:false},v3NeutralThreshold:{value:.5},
-     v3ContourRevision:{value:0},documentBoldStroke:{value:false},
+     core:{value:blank},acTextEffect:{value:0},acNeutralEdges:{value:false},acNeutralThreshold:{value:.5},
+     acContourRevision:{value:0},documentBoldStroke:{value:false},
     };
     const input=propagationInput;
-    input.mask.value=mask;input.filledMask.value=mask;input.baseFill.value=u.fillField.value;input.baseContour.value=u.v3Backdrop.value;
+    input.mask.value=mask;input.filledMask.value=mask;input.baseFill.value=u.fillField.value;input.baseContour.value=u.acBackdrop.value;
     input.maskBounds.value.set(0,0,mask.image.width,mask.image.height);
     // Atlas tiles have a full kernel radius of separation. Their positions on
     // the screen are irrelevant to scalar coverage; the color field is leased
     // from the same renderer-wide cache as text's separate propagation.
-    const fields=propagation.update(v3,1,fieldRevision,input,false);
-    haloReady=!!fields&&(!u.v3Texture.value||!!fields.anchor)&&(!u.v3Text.value||!!fields.color);
+    const fields=propagation.update(ac,1,fieldRevision,input,false);
+    haloReady=!!fields&&(!u.acTexture.value||!!fields.anchor)&&(!u.acText.value||!!fields.color);
     if(haloReady&&fields){
-     u.v3HaloEnabled.value=true;u.v3Coverage.value=fields.halo;u.v3Color.value=fields.color??blank;
-     u.v3Unit.value=fields.colorUniform??blank;u.v3Anchor.value=fields.anchor??blank;
-    }else haloReason='The canonical V3 box coverage field is pending.';
-   }else if(useV3&&!canonicalAtlas)haloReason='The V3 box halo atlas exceeds the existing coverage budget.';
+     u.acHaloEnabled.value=true;u.acCoverage.value=fields.halo;u.acColor.value=fields.color??blank;
+     u.acUnit.value=fields.colorUniform??blank;u.acAnchor.value=fields.anchor??blank;
+    }else haloReason='The canonical AC box coverage field is pending.';
+   }else if(useAC&&!canonicalAtlas)haloReason='The AC box halo atlas exceeds the existing coverage budget.';
    else if(canonical)haloReason='This geometry has no supported canonical halo mode.';
    count=items.length;geometry.instanceCount=count;
    if(!count||!atlas)return true;

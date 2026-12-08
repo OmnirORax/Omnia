@@ -1,8 +1,8 @@
-import {v3TextAccumulationScale} from './uiEmissionPropagationMath.mjs';
+import {acTextAccumulationScale} from './uiEmissionPropagationMath.mjs';
 import {linear,srgb,response} from './bloomLabDot.mjs';
-import {v3EmissionResponse,v3EmissionLayer} from '../text/uiEmissionV3Composite.ts';
+import {acEmissionResponse,acEmissionLayer} from '../text/uiEmissionACComposite.ts';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,v3RotateHueRGB,v3HueShift,resolveV3Glow,v3CoreMode,v3CoreRadiance,v3NearTextRadius} from '../properties/uiEmission.ts';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acHueRGB,acRotateHueRGB,acHueShift,resolveACGlow,acCoreMode,acCoreRadiance,acNearTextRadius} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
 // reference backdrop is used only for the explicit local backdrop effect.
@@ -11,14 +11,14 @@ import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,v3HueRGB,v3RotateHu
 export const PREVIEW_SIZE=49;
 const DIAMETER=20,BLUE=[0,102/255,1],BACKGROUND=linear(32/255);
 export function endpointSettings(settings,override){
- return {...settings,...override,glow:resolveV3Glow({...settings.glow,...override.glow})};
+ return {...settings,...override,glow:resolveACGlow({...settings.glow,...override.glow})};
 }
 // Stable endpoints are real renders of fixed reference settings, not
 // frozen screenshots or a second color model. Use the dot lab's 80px
 // demonstration spread and +3-stop highlight example when needed.
 export function stableEndpointBase(overrides){
  const key=Object.keys(overrides[0]?.glow??{})[0];
- const glow={...DEFAULT_V3_GLOW,highlight:1};
+ const glow={...DEFAULT_AC_GLOW,highlight:1};
  // Wide examples reveal the radial shape; use the normal 20px lab
  // spread for intensity and pale so a dim endpoint is not a tiny speck.
  if(key==='distribution'||key==='highlight'){glow.spread=80;glow.stops=3;}
@@ -48,7 +48,7 @@ function fixedEndpoint(row,i){
 }
 export function previewRowSettings(settings,row,live){
  const base=row.current||live?settings:row.reference??stableEndpointBase(row.overrides);
- return row.overrides.map((p,i)=>{const fixed=!live&&!row.current&&fixedEndpoint(row,i);return fixed?{...fixed,glow:resolveV3Glow(fixed.glow)}:endpointSettings(base,p);});
+ return row.overrides.map((p,i)=>{const fixed=!live&&!row.current&&fixedEndpoint(row,i);return fixed?{...fixed,glow:resolveACGlow(fixed.glow)}:endpointSettings(base,p);});
 }
 function baseRGB(s){
  const hi=Math.max(...BLUE),lo=Math.min(...BLUE);
@@ -58,12 +58,12 @@ function baseRGB(s){
  const fill=p?ink.map(v=>v*peak/p):[peak,peak,peak];
  return fill;
 }
-export function sourceRGB(s){const fill=baseRGB(s),shift=v3HueShift(s.glow);return s.glow.sourceMode==='hue'?v3HueRGB(fill.map(srgb)).map(linear):shift?v3RotateHueRGB(fill.map(srgb),shift).map(linear):fill;}
+export function sourceRGB(s){const fill=baseRGB(s),shift=acHueShift(s.glow);return s.glow.sourceMode==='hue'?acHueRGB(fill.map(srgb)).map(linear):shift?acRotateHueRGB(fill.map(srgb),shift).map(linear):fill;}
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.sourceMode??'rgb',v3HueShift(g),s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,v3NearTextRadius(s),g.sharp&&v3CoreMode(g)==='independent'?v3CoreRadiance(g):null]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.sourceMode??'rgb',acHueShift(g),s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,acNearTextRadius(s),g.sharp&&acCoreMode(g)==='independent'?acCoreRadiance(g):null]);
 }
-// Same signed-over compositing rule as V3 glyphs, encoded as straight
+// Same signed-over compositing rule as AC glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.
 export function emissionOverlay(base,lit){
  let alpha=0;
@@ -114,23 +114,23 @@ export function createEmissionBallRenderer(){
     // a common physical scale, and the current ball frames its own halo.
     const custom=!live&&!row.current&&fixedEndpoint(row,i);
     const diameter=s.diameter??DIAMETER;
-    const extent=Math.max(DEFAULT_V3_GLOW.spread,stableSpread||custom?s.glow.spread:commonSpread)+diameter/2+1;
+    const extent=Math.max(DEFAULT_AC_GLOW.spread,stableSpread||custom?s.glow.spread:commonSpread)+diameter/2+1;
     const key=previewEndpointKey(s,extent,size),id=row.id+':'+i;
     let pixels=used.get(key)??rendered.get(key);
     if(!pixels){
      const g=s.glow,field=geometry(g.spread,g.distribution,extent,size,diameter),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
      const light=rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
-     const accumulationScale=v3TextAccumulationScale(g.spread,g.distribution,g.textAccumulationLimit);
+     const accumulationScale=acTextAccumulationScale(g.spread,g.distribution,g.textAccumulationLimit);
      const local=s.backgroundMode==='local',compressed=uiBackgroundPeak(BACKGROUND,s.backgroundBrightness,s.backgroundOffset,s.backgroundMode!=='global');
      const bg=local?BACKGROUND:compressed;
      pixels=new Uint8ClampedArray(size*size*4);
      const base=srgb(bg);
      // Restrict paling to the source disk, preserving the original halo.
-     const independent=g.sharp&&v3CoreMode(g)==='independent';
+     const independent=g.sharp&&acCoreMode(g)==='independent';
      const core=independent||s.paleAmount>0?geometry(0,0,extent,size,diameter):null;
      let coreRGB;
      if(independent){
-      const fill=baseRGB(s),peak=Math.max(...fill),{gain,uniform}=v3CoreRadiance(g);
+      const fill=baseRGB(s),peak=Math.max(...fill),{gain,uniform}=acCoreRadiance(g);
       const source=fill.map(v=>gain*v+uniform*(peak?v/peak:1));
       coreRGB=response(...source,g.highlight).map(v=>linear(srgb(v)*(1-s.paleAmount)+s.paleAmount));
      }
@@ -139,15 +139,15 @@ export function createEmissionBallRenderer(){
       const a=coverage*s.paleAmount;
       const weight=g.textAccumulationLimit==null?field[j]:Math.min(field[j]*accumulationScale,g.textAccumulationLimit);
       const emitting=weight&&(light[0]||light[1]||light[2]);
-      const radius=v3NearTextRadius(s),scale=2*extent/size;
+      const radius=acNearTextRadius(s),scale=2*extent/size;
       const distance=Math.hypot((j%size+.5)*scale-extent,(Math.floor(j/size)+.5)*scale-extent)-diameter/2;
       const localCoverage=local&&radius>0?Math.max(0,Math.min(1,(radius-distance)/scale+.5)):0;
       if(!emitting&&!a&&!(independent&&coverage)&&!localCoverage)continue;
       const localBg=bg+(compressed-bg)*localCoverage;
-      let c=emitting?v3EmissionResponse([weight*light[0],weight*light[1],weight*light[2]],g.highlight).map(srgb):[0,0,0];
+      let c=emitting?acEmissionResponse([weight*light[0],weight*light[1],weight*light[2]],g.highlight).map(srgb):[0,0,0];
       if(independent&&coverage>0)c=c.map((v,i)=>srgb(linear(v)*(1-coverage)+coreRGB[i]*coverage));
       else if(a>0)c=c.map(v=>v+(1-v)*a);
-      const layer=v3EmissionLayer(c,independent?coverage:a);
+      const layer=acEmissionLayer(c,independent?coverage:a);
       if(localCoverage>0){
        const behind=emissionOverlay(base,[srgb(localBg),srgb(localBg),srgb(localBg)]);
        const remaining=(1-layer[3])*behind[3]/255;
@@ -160,7 +160,7 @@ export function createEmissionBallRenderer(){
     }else{
      // Reuse cached geometry on a composition-only update as well.
      geometry(s.glow.spread,s.glow.distribution,extent,size,diameter);
-     if(s.paleAmount>0||s.glow.sharp&&v3CoreMode(s.glow)==='independent')geometry(0,0,extent,size,diameter);
+     if(s.paleAmount>0||s.glow.sharp&&acCoreMode(s.glow)==='independent')geometry(0,0,extent,size,diameter);
     }
     used.set(key,pixels);images.push({id,key,pixels});
    }

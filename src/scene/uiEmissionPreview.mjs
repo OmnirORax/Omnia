@@ -2,14 +2,14 @@ import {boundedRadiance,dotProfile} from './bloomLabDot.mjs';
 // Approximate the radial kernel as nested area averages. Differences of
 // annular means allow increasing as well as decreasing radial profiles.
 // The last mip is derived from spread; unused shader slots have zero weight.
-export const V3_PREVIEW_LEVELS=12;
-export function v3PreviewProfile(spread,bias,ratio){
+export const AC_PREVIEW_LEVELS=12;
+export function acPreviewProfile(spread,bias,ratio){
  const out=[];
  if(!(spread>0)){out.push({radius:0,weight:1});return out;}
  const edge=spread*ratio,base=Math.sqrt(1/Math.PI),shells=[];
  let inner=0;
- for(let i=0;i<V3_PREVIEW_LEVELS&&inner<edge;i++){
-  const radius=i===V3_PREVIEW_LEVELS-1?edge:Math.min(edge,base*2**i);
+ for(let i=0;i<AC_PREVIEW_LEVELS&&inner<edge;i++){
+  const radius=i===AC_PREVIEW_LEVELS-1?edge:Math.min(edge,base*2**i);
   const a=inner*inner,b=radius*radius;
   let mean=0;
   // Equal-area midpoint quadrature: no expensive per-pixel kernel generation.

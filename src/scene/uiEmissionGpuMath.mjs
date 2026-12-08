@@ -1,7 +1,7 @@
 // The GPU performs the same discrete circular convolution on padded
 // overlap-save tiles as the CPU reference. DIF forward / DIT inverse
 // share bit-reversed frequency order, avoiding a separate permutation.
-export const v3GpuSeedGLSL=`
+export const acGpuSeedGLSL=`
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D rawSource;
 uniform ivec2 sourceSize,tileOrigin;
@@ -32,7 +32,7 @@ void main(){
  if(withUniform)uniformField=vec4(direction*a,0.0);
 }
 `;
-export const v3GpuKernelSeedGLSL=`
+export const acGpuKernelSeedGLSL=`
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D kernel;
 uniform ivec2 fftSize;
@@ -47,7 +47,7 @@ void main(){
  mainField=vec4(weight,0.0,0.0,0.0);uniformField=vec4(0.0);
 }
 `;
-export const v3GpuButterflyGLSL=`
+export const acGpuButterflyGLSL=`
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D mainSource,uniformSource,spectrum;
 uniform int span,axis;
@@ -83,12 +83,12 @@ void main(){
 // convolution's magnitude. Each of the two forward FFTs and the inverse
 // has log2(W)+log2(H) stages. Estimate their roundoff scale in FP32;
 // this is a numerical uncertainty floor, not a display/intensity threshold.
-export function v3GpuRoundoffFloor(W,H,radius,kernelMass){
+export function acGpuRoundoffFloor(W,H,radius,kernelMass){
  if(!radius)return 0;
  const u=2**-24,n=3*(Math.log2(W)+Math.log2(H))+1;
  return kernelMass*(n*u)/(1-n*u);
 }
-export const v3GpuCropGLSL=`
+export const acGpuCropGLSL=`
 precision highp float;precision highp int;precision highp sampler2D;
 uniform sampler2D mainSource,uniformSource;
 uniform ivec2 tileOrigin;
@@ -112,7 +112,7 @@ void main(){
 `;
 // Match the CPU overlap-save block size, but do not allocate a 512-wide
 // FFT for a tiny pane. Extra padding can be filled from the same source.
-export function v3GpuTilePlan(w,h,radius,textureLimit){
+export function acGpuTilePlan(w,h,radius,textureLimit){
  const block=Math.min(2**Math.floor(Math.log2(textureLimit)),Math.max(512,2**Math.ceil(Math.log2(2*radius+128))));
  if(block<=2*radius)throw Error('GPU FFT cannot fit the kernel support');
  const dimension=n=>2**Math.ceil(Math.log2(Math.min(block,n+2*radius)));

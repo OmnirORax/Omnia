@@ -1,12 +1,12 @@
 /** Reference math for destination-anchored aura: one RGB scale, never channel clipping. */
-export function v3PatternTarget(original:readonly number[],base:readonly number[],weight:number,gain=1,uniform=0){
+export function acPatternTarget(original:readonly number[],base:readonly number[],weight:number,gain=1,uniform=0){
  const p=Math.max(...original);
  if(p<=0||weight<=0)return base.slice();
  const peak=Math.min(1,Math.max(...base)+weight*(gain*p+uniform));
  return original.map(c=>c*(peak/p));
 }
 /** Existing black-background response, with no destination input. */
-export function v3EmissionResponse(light:readonly number[],desaturation=0){
+export function acEmissionResponse(light:readonly number[],desaturation=0){
  const p=Math.max(...light),start=.76;
  if(p<=start)return light.slice();
  const room=1-start,excess=p-start,n=start+room*excess/(room+excess);
@@ -14,19 +14,19 @@ export function v3EmissionResponse(light:readonly number[],desaturation=0){
  return light.map(v=>v*n/p*(1-a)+n*a);
 }
 /** Direct premultiplied display-space encoding of the standalone emission. */
-export function v3EmissionLayer(rgb:readonly number[],coverage=0){
+export function acEmissionLayer(rgb:readonly number[],coverage=0){
  const color=rgb.map(v=>Math.max(0,Math.min(1,v)));
  return [...color,Math.max(coverage,...color)];
 }
-// V3's display response is the lab's Khronos shoulder without black lift.
-export const v3EmissionCompositeGLSL=`
- vec3 v3Source(vec3 rgb,float gain,float uniformIntensity,bool cap){
+// AC's display response is the lab's Khronos shoulder without black lift.
+export const acEmissionCompositeGLSL=`
+ vec3 acSource(vec3 rgb,float gain,float uniformIntensity,bool cap){
   float p=uiPeak(rgb);
   float q=gain*p+uniformIntensity;
   if(cap)q=min(1.0,q);
   return p>0.0?rgb*(q/p):vec3(q);
  }
- vec3 v3Response(vec3 rgb,float desaturation){
+ vec3 acResponse(vec3 rgb,float desaturation){
   float start=.76,p=uiPeak(rgb);
   if(p<=start)return rgb;
   float room=1.0-start,excess=p-start,n=start+room*excess/(room+excess);
@@ -35,27 +35,27 @@ export const v3EmissionCompositeGLSL=`
   return mix(c,vec3(n),a);
  }
  // Shared core material response, independent of geometry or propagation.
- vec3 v3CoreInk(vec3 displayInk,bool locked,float gain,float uniformIntensity,bool cap,float desaturation,float pale){
+ vec3 acCoreInk(vec3 displayInk,bool locked,float gain,float uniformIntensity,bool cap,float desaturation,float pale){
   vec3 ink=linearColour(displayInk);
-  if(!locked)ink=v3Response(v3Source(ink,gain,uniformIntensity,cap),desaturation);
+  if(!locked)ink=acResponse(acSource(ink,gain,uniformIntensity,cap),desaturation);
   if(pale>0.0)ink=linearColour(mix(displayColour(ink),vec3(1.0),pale));
   return ink;
  }
- vec4 v3EmissionLayer(vec3 rgb,float coverage){
+ vec4 acEmissionLayer(vec3 rgb,float coverage){
   rgb=clamp(rgb,0.0,1.0);
   return vec4(rgb,max(coverage,uiPeak(rgb)));
  }
  // Pattern is a local brightness change of the original wallpaper, not
  // additive colored light. Default gain is neutral; explicit coupling
  // can supply the text emission intensity coefficients.
- vec3 v3PatternTarget(vec3 original,vec3 base,float weight,float gain,float uniformIntensity){
+ vec3 acPatternTarget(vec3 original,vec3 base,float weight,float gain,float uniformIntensity){
   float p=uiPeak(original);
   if(p<=0.0||weight<=0.0)return base;
   float peak=min(1.0,uiPeak(base)+weight*(gain*p+uniformIntensity));
   return original*(peak/p);
  }
  // Signed reconstruction is only for explicitly backdrop-dependent effects.
- vec4 v3Overlay(vec3 base,vec3 lit,float coverage){
+ vec4 acOverlay(vec3 base,vec3 lit,float coverage){
   vec3 delta=lit-base;
   vec3 up=max(delta,vec3(0.0))/max(1.0-base,vec3(.000001));
   vec3 down=max(-delta,vec3(0.0))/max(base,vec3(.000001));

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {v3GpuTilePlan,v3GpuRoundoffFloor} from '../src/scene/uiEmissionGpuMath.mjs';
-import {v3Kernel,v3Bake} from '../src/scene/uiEmissionPropagationMath.mjs';
-import {DEFAULT_V3_GLOW} from '../src/properties/uiEmission.ts';
+import {acGpuTilePlan,acGpuRoundoffFloor} from '../src/scene/uiEmissionGpuMath.mjs';
+import {acKernel,acBake} from '../src/scene/uiEmissionPropagationMath.mjs';
+import {DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 
 // Model the shader's two complex channels in a Float32 array. Forward
 // decimation-in-frequency and inverse decimation-in-time must agree with
@@ -33,12 +33,12 @@ function transform(field,W,H,inverse,spectrum){
  return current;
 }
 function tiledModel(raw,w,h,kind,s,ratio,limit,clean=false){
- const {radius:r,values}=v3Kernel(s.spread,s.distribution,ratio,kind),n=2*r+1;
- const {W,H,coreW,coreH}=v3GpuTilePlan(w,h,r,limit);
+ const {radius:r,values}=acKernel(s.spread,s.distribution,ratio,kind),n=2*r+1;
+ const {W,H,coreW,coreH}=acGpuTilePlan(w,h,r,limit);
  const kernel=new Float32Array(W*H*4);
  for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++)kernel[4*(((y+H)%H)*W+(x+W)%W)]=values[(y+r)*n+x+r];
  const spectrum=r?transform(kernel,W,H,false):null;
- const floor=clean?v3GpuRoundoffFloor(W,H,r,values.reduce((sum,v)=>sum+v,0)):0;
+ const floor=clean?acGpuRoundoffFloor(W,H,r,values.reduce((sum,v)=>sum+v,0)):0;
  const uniform=kind!=='coverage'&&!s.cap,field=new Float32Array(w*h*3),uniformField=uniform?new Float32Array(w*h*3):null;
  const linear=x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4;
  for(let y=0;y<h;y+=coreH)for(let x=0;x<w;x+=coreW){
@@ -66,20 +66,20 @@ function tiledModel(raw,w,h,kind,s,ratio,limit,clean=false){
 }
 test('GPU tiling covers every output pixel with full kernel context',()=>{
  for(const [w,h,r,limit] of [[1,1,0,4096],[33,19,4,4096],[2048,1024,21,4096],[1919,1080,362,4096],[57,27,9,32]]){
-  const {W,H,coreW,coreH}=v3GpuTilePlan(w,h,r,limit);
+  const {W,H,coreW,coreH}=acGpuTilePlan(w,h,r,limit);
   assert.ok(W<=limit&&H<=limit);
   assert.equal(W&(W-1),0);assert.equal(H&(H-1),0);
   assert.ok(coreW>0&&coreH>0);
   assert.equal(coreW+2*r,W);assert.equal(coreH+2*r,H);
  }
- assert.throws(()=>v3GpuTilePlan(128,128,64,128));
+ assert.throws(()=>acGpuTilePlan(128,128,64,128));
 });
 test('GPU butterfly ordering, source packing and tile crops agree with the lab kernel',()=>{
  const w=43,h=19,raw=new Uint8Array(w*h*4);
  for(const [x,y,c] of [[0,0,[255,0,0,255]],[14,3,[0,0,255,128]],[28,9,[64,128,0,255]],[42,18,[255,255,0,255]],[22,10,[0,0,0,255]]])raw.set(c,4*(y*w+x));
  for(const kind of ['joint','coverage','color'])for(const cap of [false,true])for(const spread of [0,5,9])for(const distribution of [-1,0,1]){
-  const s={...DEFAULT_V3_GLOW,cap,spread,distribution,stops:3,uniform:.5};
-  const actual=tiledModel(raw,w,h,kind,s,1,32),expected=v3Bake(raw,w,h,kind,1,s);
+  const s={...DEFAULT_AC_GLOW,cap,spread,distribution,stops:3,uniform:.5};
+  const actual=tiledModel(raw,w,h,kind,s,1,32),expected=acBake(raw,w,h,kind,1,s);
   for(const key of ['field','uniformField']){
    if(!expected[key]){assert.equal(actual[key],null);continue;}
    for(let i=0;i<expected[key].length;i++)assert.ok(Math.abs(actual[key][i]-expected[key][i])<=2e-5*Math.max(1,expected[key][i]),`${kind} ${cap} ${spread} ${distribution} ${key} ${i}: ${actual[key][i]} != ${expected[key][i]}`);
@@ -91,11 +91,11 @@ test('precision floor rejects amplified FFT leakage in empty space without chang
  const w=65,h=57,raw=new Uint8Array(w*h*4);
  for(let y=5;y<12;y++)for(let x=5;x<12;x++)raw.set([255,64,32,255],4*(y*w+x));
  raw.set([8,4,2,128],4*(40*w+40));
- const s={...DEFAULT_V3_GLOW,spread:9,distribution:-1};
- const k=v3Kernel(s.spread,s.distribution,1,'joint');
- const plan=v3GpuTilePlan(w,h,k.radius,128),mass=k.values.reduce((sum,v)=>sum+v,0);
- const floor=v3GpuRoundoffFloor(plan.W,plan.H,k.radius,mass);
- assert.equal(v3GpuRoundoffFloor(128,128,0,1),0);
+ const s={...DEFAULT_AC_GLOW,spread:9,distribution:-1};
+ const k=acKernel(s.spread,s.distribution,1,'joint');
+ const plan=acGpuTilePlan(w,h,k.radius,128),mass=k.values.reduce((sum,v)=>sum+v,0);
+ const floor=acGpuRoundoffFloor(plan.W,plan.H,k.radius,mass);
+ assert.equal(acGpuRoundoffFloor(128,128,0,1),0);
  assert.ok(floor>0);
  for(const kind of ['joint','coverage']){
   const dirty=tiledModel(raw,w,h,kind,s,1,128),clean=tiledModel(raw,w,h,kind,s,1,128,true);

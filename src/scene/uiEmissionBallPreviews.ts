@@ -1,9 +1,9 @@
-import {V3_GLOW_STOPS,V3_GLOW_UNIFORM,validUiEmission,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
-type Override=Partial<Omit<UiEmissionSettings,'glow'>>&{glow?:Partial<V3GlowSettings>};
-type Settings=UiEmissionSettings&{glow:V3GlowSettings;diameter?:number};
+import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,validUiEmission,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
+type Override=Partial<Omit<UiEmissionSettings,'glow'>>&{glow?:Partial<ACGlowSettings>};
+type Settings=UiEmissionSettings&{glow:ACGlowSettings;diameter?:number};
 type Row={id:string;overrides:()=>[Override,Override];canvases:[HTMLCanvasElement,HTMLCanvasElement];buttons:HTMLButtonElement[];input:HTMLInputElement};
 const SIZE=49;
-const REFERENCE_STORAGE='omnia.v3.emissionReferences';
+const REFERENCE_STORAGE='omnia.ac.emissionReferences';
 const targets=[['paleAmount','Pale'],['stops','Intensity %'],['uniform','Intensity -'],['spread','Spread'],['distribution','Distribution'],['highlight','Khronos']] as const;
 type ReferenceKey=typeof targets[number][0];
 type Reference={base?:Settings;min?:Settings;max?:Settings};
@@ -11,7 +11,7 @@ type References=Partial<Record<ReferenceKey,Reference>>;
 function readReferences():References{
  const result:References={};
  try{
-  const saved=JSON.parse(localStorage.getItem(REFERENCE_STORAGE)??'{}');
+  const saved=JSON.parse(localStorage.getItem(REFERENCE_STORAGE)??localStorage.getItem('omnia.v3.emissionReferences')??'{}');
   const checked=(value:unknown):Settings|undefined=>{
    if(!value||typeof value!=='object')return;
    const {diameter,...settings}=value as Record<string,unknown>;
@@ -118,7 +118,7 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
    const row=rows.find(r=>referenceKey(r.overrides())===key);
    // For an inactive intensity mode use its intrinsic endpoint directly.
    const end=other==='min'?0:1;
-   const override=row?.overrides()[end]??(key==='stops'?{glow:{stops:end?V3_GLOW_STOPS.max:V3_GLOW_STOPS.min}}:key==='uniform'?{glow:{uniform:end?V3_GLOW_UNIFORM.max:V3_GLOW_UNIFORM.min}}:{});
+   const override=row?.overrides()[end]??(key==='stops'?{glow:{stops:end?AC_GLOW_STOPS.max:AC_GLOW_STOPS.min}}:key==='uniform'?{glow:{uniform:end?AC_GLOW_UNIFORM.max:AC_GLOW_UNIFORM.min}}:{});
    ref[other]??={...ref.base,...override,glow:{...ref.base.glow,...override.glow}};
    delete ref.base;
   }

@@ -4,7 +4,7 @@ import {acquireSpatialRenderer} from './spatialRenderer.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,boxBorderInsets,compatibleBoxInset,boxGlowSettings,spatialGeometryPadding,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
 import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
-import {activeUiEmission,activeV3Glow,v3ActiveSpread} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeACGlow,acActiveSpread} from '../properties/uiEmission.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
@@ -299,12 +299,12 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
   }
-  const emission=activeUiEmission(next),isCanonical=!!activeV3Glow(emission);
+  const emission=activeUiEmission(next),isCanonical=!!activeACGlow(emission);
   if(batch.setEmissionCore(emission)){coreRevision++;for(const entry of entries.values())pending.add(entry);}
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border')};
-  const nextAutoGlow=ruleAuto(rule,'textGlow'),v3=boxGlowSettings(emission);
-  const nextGlow=nextAutoGlow?(isCanonical?(v3?1:0):paint.glow??0):0;
-  const nextSpread=isCanonical?(v3&&nextAutoGlow?v3ActiveSpread(v3):0):(paint.glow??0)>0?paint.glowSpread??TEXT_GLOW_SPREAD.initial:0;
+  const nextAutoGlow=ruleAuto(rule,'textGlow'),ac=boxGlowSettings(emission);
+  const nextGlow=nextAutoGlow?(isCanonical?(ac?1:0):paint.glow??0):0;
+  const nextSpread=isCanonical?(ac&&nextAutoGlow?acActiveSpread(ac):0):(paint.glow??0)>0?paint.glowSpread??TEXT_GLOW_SPREAD.initial:0;
   const canonicalChanged=batch.setEmissionGlow(emission,nextAutoGlow);
   if(canonicalChanged)coreRevision++;
   const glowChanged=canonicalChanged||isCanonical!==canonical||nextGlow!==glow||nextSpread!==spread&&nextGlow>0;
@@ -391,7 +391,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const local=owner&&entries.get(owner)?.local.find(box=>box.element===element&&box.channel===(part.source==='box-shadow'?'border':channel));
   const maskReason=part.source==='background-color'?'The background clip, ink or priority prevents a compatible solid fill mask.':
    'This paint requires a supported single-ink solid border mask.';
-  const reason=part.source==='box-shadow'&&canonical&&!boxGlowSettings(activeUiEmission(palette))?'Position-dependent joint V3 box emission is not yet enrolled; native shadow retained.':
+  const reason=part.source==='box-shadow'&&canonical&&!boxGlowSettings(activeUiEmission(palette))?'Position-dependent joint AC box emission is not yet enrolled; native shadow retained.':
    part.source==='box-shadow'&&canonical&&batch.haloReason?batch.haloReason:
    part.source==='box-shadow'&&!managedGlow?'The CSS shadow has no compatible resolved glow profile.':
    !owner?'No compatible positioned stacking context for shared box presentation.':

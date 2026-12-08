@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
-import {V3_NEAR_TEXT_RADIUS} from '../properties/uiEmission.ts';
+import {AC_NEAR_TEXT_RADIUS} from '../properties/uiEmission.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 
 // Bounded separable Euclidean distance to the glyph. The horizontal pass
 // stores distance in RG8 (16-bit), the vertical pass finishes the circular
 // neighborhood with one antialiased pixel of falloff. Only rebaked when
 // glyph coverage, radius or physical pixel ratio changes.
-const maxPixels=Math.ceil(V3_NEAR_TEXT_RADIUS.max*2)+1;
+const maxPixels=Math.ceil(AC_NEAR_TEXT_RADIUS.max*2)+1;
 const fragment=`
 precision highp float;
 uniform sampler2D glyphs,filled,interior,horizontal;

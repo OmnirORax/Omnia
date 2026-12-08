@@ -1,5 +1,5 @@
 /** First-pass contrast categories. Existing ids and indices are stable for saved presets. */
-export const V3_EDGE_CONTRAST_MODES=[
+export const AC_EDGE_CONTRAST_MODES=[
  ["off","Off","Reference"],
  ["base","Base ink","Original experiments"],
  ["exclusion","Light exclusion","Original experiments"],
@@ -30,15 +30,15 @@ export const V3_EDGE_CONTRAST_MODES=[
  ["inner-shadow","Inner shadow","Spatial effects"],
  ["inner-glow","Inner glow","Spatial effects"],
 ] as const;
-export type V3EdgeContrast=typeof V3_EDGE_CONTRAST_MODES[number][0];
-export const v3EdgeContrastIndex=(mode?:V3EdgeContrast)=>Math.max(0,V3_EDGE_CONTRAST_MODES.findIndex(([id])=>id===mode));
-export const v3EdgeContrastStrength=(settings?:{edgeContrastStrength?:number})=>settings?.edgeContrastStrength??1;
-export const V3_EDGE_OUTER_STROKE=v3EdgeContrastIndex('outer-stroke');
-export const V3_EDGE_DROP_SHADOW=v3EdgeContrastIndex('drop-shadow');
-export const V3_EDGE_INNER_SHADOW=v3EdgeContrastIndex('inner-shadow');
-export const V3_EDGE_INNER_GLOW=v3EdgeContrastIndex('inner-glow');
-export const v3UsesInnerContour=(mode:number)=>mode>0&&mode<V3_EDGE_OUTER_STROKE;
-export const v3EdgeContrastGLSL=`
+export type ACEdgeContrast=typeof AC_EDGE_CONTRAST_MODES[number][0];
+export const acEdgeContrastIndex=(mode?:ACEdgeContrast)=>Math.max(0,AC_EDGE_CONTRAST_MODES.findIndex(([id])=>id===mode));
+export const acEdgeContrastStrength=(settings?:{edgeContrastStrength?:number})=>settings?.edgeContrastStrength??1;
+export const AC_EDGE_OUTER_STROKE=acEdgeContrastIndex('outer-stroke');
+export const AC_EDGE_DROP_SHADOW=acEdgeContrastIndex('drop-shadow');
+export const AC_EDGE_INNER_SHADOW=acEdgeContrastIndex('inner-shadow');
+export const AC_EDGE_INNER_GLOW=acEdgeContrastIndex('inner-glow');
+export const acUsesInnerContour=(mode:number)=>mode>0&&mode<AC_EDGE_OUTER_STROKE;
+export const acEdgeContrastGLSL=`
  float edgeLum(vec3 c){return dot(c,vec3(.3,.59,.11));}
  float edgeSat(vec3 c){return max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));}
  vec3 edgeSetLum(vec3 c,float l){
@@ -61,36 +61,36 @@ export const v3EdgeContrastGLSL=`
  }
  // Legacy experiments keep their original operands. Standard blend modes use the
  // visible glyph as source and the actual illuminated surroundings as backdrop.
- vec3 v3EdgeTarget(vec3 ink,vec3 material,vec3 backdrop,vec3 illuminated,vec3 source,vec3 light){
-  if(v3EdgeContrast==1)return material;
-  if(v3EdgeContrast==2)return backdrop;
-  if(v3EdgeContrast==3)return vec3(0.0);
-  if(v3EdgeContrast==4)return vec3(1.0);
+ vec3 acEdgeTarget(vec3 ink,vec3 material,vec3 backdrop,vec3 illuminated,vec3 source,vec3 light){
+  if(acEdgeContrast==1)return material;
+  if(acEdgeContrast==2)return backdrop;
+  if(acEdgeContrast==3)return vec3(0.0);
+  if(acEdgeContrast==4)return vec3(1.0);
   vec3 c=displayColour(ink);
-  if(v3EdgeContrast==5)return linearColour(v3HueSource(c,true));
-  if(v3EdgeContrast==6){
+  if(acEdgeContrast==5)return linearColour(acHueSource(c,true));
+  if(acEdgeContrast==6){
    float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));
    return linearColour(vec3(hi+lo)-c);
   }
-  if(v3EdgeContrast==7)return linearColour(abs(c-displayColour(material)));
-  if(v3EdgeContrast==24)return v3Response(material+light,v3Highlight);
+  if(acEdgeContrast==7)return linearColour(abs(c-displayColour(material)));
+  if(acEdgeContrast==24)return acResponse(material+light,acHighlight);
   vec3 b=clamp(displayColour(illuminated),0.0,1.0),s=clamp(displayColour(source),0.0,1.0),r=s;
-  if(v3EdgeContrast==8)r=b*s;
-  else if(v3EdgeContrast==9)r=min(b,s);
-  else if(v3EdgeContrast==10)r=vec3(edgeBurn(b.r,s.r),edgeBurn(b.g,s.g),edgeBurn(b.b,s.b));
-  else if(v3EdgeContrast==11)r=1.0-(1.0-b)*(1.0-s);
-  else if(v3EdgeContrast==12)r=max(b,s);
-  else if(v3EdgeContrast==13)r=vec3(edgeDodge(b.r,s.r),edgeDodge(b.g,s.g),edgeDodge(b.b,s.b));
-  else if(v3EdgeContrast==14)r=edgeHardLight(s,b);
-  else if(v3EdgeContrast==15)r=vec3(edgeSoftLight(b.r,s.r),edgeSoftLight(b.g,s.g),edgeSoftLight(b.b,s.b));
-  else if(v3EdgeContrast==16)r=edgeHardLight(b,s);
-  else if(v3EdgeContrast==17)r=1.0-b;
-  else if(v3EdgeContrast==18)r=abs(b-s);
-  else if(v3EdgeContrast==19)r=b+s-2.0*b*s;
-  else if(v3EdgeContrast==20)r=edgeSetLum(edgeSetSat(s,edgeSat(b)),edgeLum(b));
-  else if(v3EdgeContrast==21)r=edgeSetLum(edgeSetSat(b,edgeSat(s)),edgeLum(b));
-  else if(v3EdgeContrast==22)r=edgeSetLum(s,edgeLum(b));
-  else if(v3EdgeContrast==23)r=edgeSetLum(b,edgeLum(s));
+  if(acEdgeContrast==8)r=b*s;
+  else if(acEdgeContrast==9)r=min(b,s);
+  else if(acEdgeContrast==10)r=vec3(edgeBurn(b.r,s.r),edgeBurn(b.g,s.g),edgeBurn(b.b,s.b));
+  else if(acEdgeContrast==11)r=1.0-(1.0-b)*(1.0-s);
+  else if(acEdgeContrast==12)r=max(b,s);
+  else if(acEdgeContrast==13)r=vec3(edgeDodge(b.r,s.r),edgeDodge(b.g,s.g),edgeDodge(b.b,s.b));
+  else if(acEdgeContrast==14)r=edgeHardLight(s,b);
+  else if(acEdgeContrast==15)r=vec3(edgeSoftLight(b.r,s.r),edgeSoftLight(b.g,s.g),edgeSoftLight(b.b,s.b));
+  else if(acEdgeContrast==16)r=edgeHardLight(b,s);
+  else if(acEdgeContrast==17)r=1.0-b;
+  else if(acEdgeContrast==18)r=abs(b-s);
+  else if(acEdgeContrast==19)r=b+s-2.0*b*s;
+  else if(acEdgeContrast==20)r=edgeSetLum(edgeSetSat(s,edgeSat(b)),edgeLum(b));
+  else if(acEdgeContrast==21)r=edgeSetLum(edgeSetSat(b,edgeSat(s)),edgeLum(b));
+  else if(acEdgeContrast==22)r=edgeSetLum(s,edgeLum(b));
+  else if(acEdgeContrast==23)r=edgeSetLum(b,edgeLum(s));
   else return ink;
   return linearColour(clamp(r,0.0,1.0));
  }

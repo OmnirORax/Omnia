@@ -1,7 +1,7 @@
 import {sameValue} from '../core/equality.ts';
 import {autoColorKey,configureImageColorRule} from './autoColors.ts';
 import {type ImageV2Settings} from './imageV2Settings.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,activeUiEmission} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,activeUiEmission} from '../properties/uiEmission.ts';
 import {DEFAULT_UI_EMISSION_V4} from '../properties/uiEmissionV4.ts';
 import {authoredTextPaint,writePaint} from '../core/appearance.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
@@ -19,7 +19,7 @@ export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:
  const enabled=!!rule?.enabled&&!!rule.imageV2&&(mode==='image-v2'?!active:mode==='image-v4'?!!active?.v4:!!active&&!active.v4);
  const settings:ImageV2Settings=mode==='image-v2'?v2:mode==='image-v4'?
   {uiEmissionV4:{...DEFAULT_UI_EMISSION_V4,...uiEmissionV4,enabled}}:
-  {uiEmission:{...DEFAULT_UI_EMISSION,...uiEmission,enabled,glow:{...DEFAULT_V3_GLOW,...uiEmission?.glow}}};
+  {uiEmission:{...DEFAULT_UI_EMISSION,...uiEmission,enabled,glow:{...DEFAULT_AC_GLOW,...uiEmission?.glow}}};
  const {font,fontName,fontSize,embolden,color,glowColor,glow,glowSpread}=authoredTextPaint(world,origin);
  const paint:Paint={font,fontName,fontSize,embolden,...(mode==='image-v2'?{color,glowColor,glow,glowSpread}:{})};
  return structuredClone({name,enabled,manual:rule?.manual??[],settings,paint});

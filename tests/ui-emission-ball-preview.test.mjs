@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_V3_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {diskKernelSampler,makeDiskKernel,makeTextKernel} from '../src/scene/bloomLabTextMath.mjs';
 import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE,emissionOverlay,sourceRGB,previewRowSettings,stableEndpointBase,DEFAULT_EMITTER_ENDPOINTS} from '../src/scene/uiEmissionBallPreview.mjs';
-const settings={...DEFAULT_UI_EMISSION,glow:{...DEFAULT_V3_GLOW,stops:3,spread:20}};
+const settings={...DEFAULT_UI_EMISSION,glow:{...DEFAULT_AC_GLOW,stops:3,spread:20}};
 const highlight={id:'highlight',overrides:[{glow:{highlight:0}},{glow:{highlight:1}}]};
 const intensity={id:'intensity',overrides:[{glow:{stops:-4}},{glow:{stops:18}}]};
 test('endpoint overrides preserve every other setting',()=>{

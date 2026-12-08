@@ -1,4 +1,4 @@
-import {activeUiEmission,v3BWThreshold,type ActiveUiEmission} from '../properties/uiEmission.ts';
+import {activeUiEmission,acBWThreshold,type ActiveUiEmission} from '../properties/uiEmission.ts';
 import {createUiEmissionField} from './uiEmissionField.ts';
 import {colorFieldTextures,createImagePixelColorField} from './imagePixelColorField.ts';
 import {createGaussianTextGlow} from './gaussianTextGlow.ts';
@@ -16,7 +16,7 @@ import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 import {createTextWork} from '../text/textWork.ts';
 
 type Frame={uiEmission?:ActiveUiEmission;contrast:boolean;contour:boolean;classification:boolean;linear:boolean;native:boolean;selectiveRatio:number;selectiveStrength:number;field:boolean;fieldKey?:string;emissionRevision?:number;outlineAspect?:number;fieldTarget?:THREE.WebGLRenderTarget;key:string;sourceKey:string;scale:number;centered:boolean;layered:boolean;extent:MotifExtent;pitch:number;fit:boolean;ink?:ImagePixelInk;strength:number;debug:boolean;endpointFlood:boolean;contourTuning?:Required<Omit<PixelContourTuning,'width'>>;whiteContrast:boolean;bounds?:ScreenTextBounds;motifs?:PixelMotifs;copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};carrierMask?:Uint8Array;fitAspect?:number;layout?:PixelMotifs;texture:{value:THREE.Texture|null};uses:number;revision?:number;target?:THREE.WebGLRenderTarget;url?:string;glowUrl?:string};
-// Attachment two is private linear emission in V3. Other consumers retain the shared display-ink contract.
+// Attachment two is private linear emission in AC. Other consumers retain the shared display-ink contract.
 function presentationTextures(frame:Frame){
  const textures=frame.fieldTarget?.textures;
  return frame.uiEmission&&textures?[textures[0],textures[1],textures[0]]:textures;
@@ -84,7 +84,7 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const contrast=palette.diagnosticContrast!==false,contour=palette.diagnosticContour!==false,classification=palette.diagnosticClassification===true,linear=!!palette.diagnosticLinear,native=!!palette.diagnosticNative;
  // Background-only controls are not part of the static inheritance/propagation cache key.
  const v4=uiEmission?.v4;
- const uiFieldKey=v4?['v4',v4.intensity,v4.saturation,v4.outputMode]:uiEmission&&[uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,uiEmission.emissionFloor,uiEmission.brightnessInheritance,v3BWThreshold(uiEmission)];
+ const uiFieldKey=v4?['v4',v4.intensity,v4.saturation,v4.outputMode]:uiEmission&&[uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,uiEmission.emissionFloor,uiEmission.brightnessInheritance,acBWThreshold(uiEmission)];
  const sourceKey=JSON.stringify([uiFieldKey,classification,ink?.key,scale,centered,layered,strength,debug,endpointFlood,field?null:[contourTuning,whiteContrast],motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  const key=(worldField?'world-field|':'')+sourceKey+'|'+JSON.stringify(field?[contourTuning,whiteContrast,selectiveRatio,selectiveStrength,contrast,contour,linear,native]:[native]);
  let frame=cache.get(key);
