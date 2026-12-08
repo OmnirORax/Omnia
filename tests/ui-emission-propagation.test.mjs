@@ -63,3 +63,40 @@ test('locked accumulation budget constrains even sparse emitters before a local 
  assert.ok(joint.coverageField[i]>0&&joint.coverageField[i]<limit);
  assert.ok(joint.field[3*i]*acTextAccumulationScale(40,-1,limit)<joint.field[3*i]);
 });
+
+// The production CPU reference establishes the pre-response superposition
+// invariant independently of any GPU accumulation implementation.
+test('independently translated disjoint sources preserve joint radiance and mass',()=>{
+ const size=17,w=32,h=30;
+ function emitter(rgb){
+  const pixels=new Uint8Array(size*size*4);
+  for(let y=7;y<=8;y++)for(let x=7;x<=8;x++)pixels.set([...rgb,x===7?255:128],4*(y*size+x));
+  return pixels;
+ }
+ const red=emitter([255,32,0]),blue=emitter([0,64,255]),a=[3,5];
+ for(const cap of [false,true]){
+  const settings={...DEFAULT_AC_GLOW,spread:5,distribution:-.5,stops:1,uniform:.2,cap};
+  const fixed=acBake(red,size,size,'joint',1,settings),moving=acBake(blue,size,size,'joint',1,settings);
+  for(const b of [[8,5],[9,7]]){
+   const raw=new Uint8Array(w*h*4);
+   for(const [src,pos] of [[red,a],[blue,b]])for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const i=4*(y*size+x);if(src[i+3])raw.set(src.subarray(i,i+4),4*((y+pos[1])*w+x+pos[0]));
+   }
+   const expected=acBake(raw,w,h,'joint',1,settings);
+   const at=(field,pos,x,y,channels,c)=>{
+    x-=pos[0];y-=pos[1];
+    return x>=0&&y>=0&&x<size&&y<size?field[channels*(y*size+x)+c]:0;
+   };
+   let overlap=0;
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x;
+    for(const key of ['field','coverageField',...(!cap?['uniformField']:[])]){
+     const n=key==='coverageField'?1:3;
+     for(let c=0;c<n;c++)near(at(fixed[key],a,x,y,n,c)+at(moving[key],b,x,y,n,c),expected[key][n*i+c]);
+    }
+    if(at(fixed.field,a,x,y,3,0)>.01&&at(moving.field,b,x,y,3,2)>.01)overlap++;
+   }
+   assert.ok(overlap>0,'the propagated fields must overlap');
+  }
+ }
+});
