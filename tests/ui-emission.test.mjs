@@ -1,4 +1,4 @@
-import {v3PatternTarget,v3TextureInHeadroom} from '../src/text/uiEmissionV3Composite.ts';
+import {v3PatternTarget,v3TextureInHeadroom,v3LitBackground} from '../src/text/uiEmissionV3Composite.ts';
 import {v3EdgeContrastGLSL,V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -458,4 +458,28 @@ test('canonical relaxed eligibility leaves legacy palette thresholds unchanged',
  }
  assert.ok(uiVisibleChromaticGLSL.includes('16.0/255.0'));
  assert.ok(uiVisibleChromaticGLSL.includes('hi*0.09'));
+});
+
+test('glow on an already bright background is continuous at zero emission and cannot reduce its peak',()=>{
+ for(const base of [[1,1,1],[.98,.9,.8],[.9,.9,.9],[.76,.2,.3],[0,0,0]])for(const highlight of [0,.5,1]){
+  assert.deepEqual(v3LitBackground(base,[0,0,0],highlight),base);
+  for(const strength of [1e-8,1e-6,.01,1,10000]){
+   const lit=v3LitBackground(base,[strength,strength*.5,strength*.2],highlight);
+   assert.ok(Math.max(...lit)>=Math.max(...base)-1e-12);
+   assert.ok(Math.max(...lit)<=1+1e-12);
+   if(strength===1e-8)lit.forEach((v,i)=>assert.ok(Math.abs(v-base[i])<=3e-8));
+  }
+  if(base.every(v=>v===base[0]))for(const strength of [1e-8,1e-6,.01,1,10000]){
+   const lit=v3LitBackground(base,[strength,strength,strength],highlight);
+   assert.ok(lit.every(v=>v>=base[0]-1e-12));
+  }
+ }
+ // A dark reference keeps the original response at all intensities.
+ const base=[.1,.2,.3];
+ for(const strength of [0,.01,1,10000])for(const highlight of [0,.5,1]){
+  const light=[strength,strength*.5,strength*.1],rgb=base.map((v,i)=>v+light[i]),p=Math.max(...rgb);
+  let expected=rgb;
+  if(p>=.76){const n=1-.24*.24/(p+.24-.76),a=highlight*(1-1/(1+.15*(p-n)));expected=rgb.map(v=>v*n/p*(1-a)+n*a);}
+  v3LitBackground(base,light,highlight).forEach((v,i)=>near(v,expected[i]));
+ }
 });

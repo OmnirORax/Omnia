@@ -11,6 +11,17 @@ export function v3TextureInHeadroom(lit:readonly number[],delta:readonly number[
  for(let i=0;i<3;i++)if(delta[i]>0)scale=Math.min(scale,(1-lit[i])/delta[i]);
  return delta.map(v=>v*Math.max(0,scale));
 }
+/** Apply the highlight shoulder to the added light, not to an already visible background.
+ * On bright backgrounds the shoulder starts at the existing peak, so its
+ * zero-light limit is the unmodified background. Darker bases retain the lab curve.
+ */
+export function v3LitBackground(base:readonly number[],light:readonly number[],desaturation=0){
+ const rgb=base.map((v,i)=>v+light[i]),p=Math.max(...rgb),start=Math.max(.76,Math.max(...base));
+ if(p<=start)return rgb;
+ const room=1-start,excess=p-start,n=start+room*excess/(room+excess);
+ const a=desaturation*(1-1/(1+.15*(p-n)));
+ return rgb.map(v=>v*n/p*(1-a)+n*a);
+}
 // V3's display response is the lab's Khronos shoulder without black lift.
 export const v3EmissionCompositeGLSL=`
  vec3 v3Source(vec3 rgb,float gain,float uniformIntensity,bool cap){
@@ -19,13 +30,19 @@ export const v3EmissionCompositeGLSL=`
   if(cap)q=min(1.0,q);
   return p>0.0?rgb*(q/p):vec3(q);
  }
- vec3 v3Response(vec3 rgb,float desaturation){
+ vec3 v3Response(vec3 rgb,float desaturation,float start){
   float p=uiPeak(rgb);
-  if(p<.76)return rgb;
-  float d=.24,n=1.0-d*d/(p+d-.76);
+  if(p<=start)return rgb;
+  float room=1.0-start,excess=p-start,n=start+room*excess/(room+excess);
   vec3 c=rgb*(n/p);
   float a=desaturation*(1.0-1.0/(1.0+.15*(p-n)));
   return mix(c,vec3(n),a);
+ }
+ vec3 v3Response(vec3 rgb,float desaturation){
+  return v3Response(rgb,desaturation,.76);
+ }
+ vec3 v3LitBackground(vec3 base,vec3 light,float desaturation){
+  return v3Response(base+light,desaturation,max(.76,uiPeak(base)));
  }
  // Pattern is a local brightness change of the original wallpaper, not
  // additive colored light. Default gain is neutral; explicit coupling

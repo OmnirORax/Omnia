@@ -265,7 +265,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
       light=weight*source;
      }
     }
-    vec3 lit=uiPeak(light)>0.0?v3Response(base+light,v3Highlight):base;
+    vec3 lit=uiPeak(light)>0.0?v3LitBackground(base,light,v3Highlight):base;
     vec3 auraDelta=vec3(0.0);
     if(v3Ready&&hasGlow&&v3TextureGlowEnabled&&patternExterior>0.0){
      // V3 never uses the legacy halo sampler; share its slot to stay within WebGL2's guaranteed 16 fragment texture units.
