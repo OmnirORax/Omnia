@@ -248,7 +248,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      }else if(v3Mode==2){
       vec4 fieldLight=texture(v3Halo,geometry);
       light=fieldLight.rgb;
-      if(!v3Cap)light=light*v3Gain+texture(v3HaloUniform,geometry).rgb*v3UniformIntensity;
+      if(!v3Cap){light*=v3Gain;if(v3UniformIntensity>0.0)light+=texture(v3HaloUniform,geometry).rgb*v3UniformIntensity;}
       float scale=v3TextAccumulationScale;
       if(v3TextAccumulationLimit>=0.0&&fieldLight.a>0.0)scale=min(scale,v3TextAccumulationLimit/fieldLight.a);
       light*=scale;
@@ -260,7 +260,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
       if(fixedGlow)source=v3Source(linearColour(v3HueSource(fixedColor,v3HueOnly,v3HueShift)),v3Gain,v3UniformIntensity,v3Cap);
       else{
        source=texture(v3Color,backdrop).rgb;
-       if(!v3Cap)source=source*v3Gain+texture(v3ColorUniform,backdrop).rgb*v3UniformIntensity;
+       if(!v3Cap){source*=v3Gain;if(v3UniformIntensity>0.0)source+=texture(v3ColorUniform,backdrop).rgb*v3UniformIntensity;}
       }
       light=weight*source;
      }
@@ -278,7 +278,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      }else weight=texture(halo,geometry).r;
      // Inherit the original destination RGB, independent of all ink controls.
      if(v3PatternAccumulationLimit>=0.0)weight=min(weight,v3PatternAccumulationLimit);
-     vec3 textureSource=v3VisibleColorOnly>0.0?linearColour(uiVisibleColorSource(displayColour(original),v3VisibleColorOnly)):original;
+     vec3 textureSource=v3VisibleColorOnly>0.0&&!uiVisibleChromatic(originalDisplay,v3VisibleColorOnly)?vec3(uiPeak(original)):original;
      vec3 pattern=v3PatternTarget(textureSource,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0);
      auraDelta=(pattern-base)*patternExterior;
     }

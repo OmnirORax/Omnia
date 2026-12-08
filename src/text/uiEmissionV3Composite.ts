@@ -1,9 +1,9 @@
-/** Reference math for destination-anchored aura: one RGB scale, never channel clipping. */
+/** Tint only the added brightness, never replace the existing wallpaper. */
 export function v3PatternTarget(original:readonly number[],base:readonly number[],weight:number,gain=1,uniform=0){
  const p=Math.max(...original);
  if(p<=0||weight<=0)return base.slice();
- const peak=Math.min(1,Math.max(...base)+weight*(gain*p+uniform));
- return original.map(c=>c*(peak/p));
+ const added=Math.min(Math.max(0,1-Math.max(...base)),weight*(gain*p+uniform));
+ return base.map((c,i)=>c+original[i]*(added/p));
 }
 /** Preserve the complete emitted color; scale only the added texture delta. */
 export function v3TextureInHeadroom(lit:readonly number[],delta:readonly number[]){
@@ -50,8 +50,8 @@ export const v3EmissionCompositeGLSL=`
  vec3 v3PatternTarget(vec3 original,vec3 base,float weight,float gain,float uniformIntensity){
   float p=uiPeak(original);
   if(p<=0.0||weight<=0.0)return base;
-  float peak=min(1.0,uiPeak(base)+weight*(gain*p+uniformIntensity));
-  return original*(peak/p);
+  float added=min(max(0.0,1.0-uiPeak(base)),weight*(gain*p+uniformIntensity));
+  return base+original*(added/p);
  }
  // Emission has first claim on available brightness. Reduce only the
  // texture contribution, by a shared RGB factor rather than channel clipping.

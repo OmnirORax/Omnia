@@ -2,7 +2,7 @@ import {v3PatternTarget,v3TextureInHeadroom,v3LitBackground} from '../src/text/u
 import {v3EdgeContrastGLSL,V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiVisibleColorSource,v3BWThreshold,v3NeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueSourceGLSL,v3HueRGB,v3RotateHueRGB,v3HueShift,V3_HUE_SHIFT,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,v3NeutralEdges,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiVisibleColorSource,v3BWThreshold,v3NeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueSourceGLSL,v3HueRGB,v3GlowHueRGB,v3RotateHueRGB,v3HueShift,V3_HUE_SHIFT,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,v3NeutralEdges,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -428,7 +428,7 @@ test('hue shift retains the original GLSL overload required by independent edge 
  assert.ok(v3EdgeContrastGLSL.includes('v3HueSource(c,true)'));
  assert.match(v3HueSourceGLSL,/vec3 v3HueSource\(vec3 rgb,bool hueOnly\)/);
  assert.match(v3HueSourceGLSL,/vec3 v3HueSource\(vec3 rgb,bool hueOnly,float hueShift\)/);
- assert.ok(v3HueSourceGLSL.includes('return v3HueSource(rgb,hueOnly);'));
+ assert.ok(v3HueSourceGLSL.includes('if(hueOnly)return vec3(hi)-(vec3(hi)-rgb)*(1.0+lo/hi);'));
 });
 
 test('hue shift direction is independent of magnitude and retained at zero',()=>{
@@ -506,4 +506,35 @@ test('b/w slider spans actual 0-100% cutoff and migrates legacy relative setting
   assert.deepEqual(uiVisibleColorSource(source,true,1),[peak,peak,peak]);
  }
  for(const bwCutoff of [-.01,1.01,NaN,'0'])assert.equal(validUiEmission({...s,bwCutoff}),false);
+});
+
+test('weighted glow hue is continuous at neutral and retains peak and hue without a chroma threshold',()=>{
+ for(const source of [[0,0,0],[.4,.4,.4],[1,0,.5],[.6,.59,.58],[.8,.4,.2]]){
+  const result=v3GlowHueRGB(source),hi=Math.max(...source),lo=Math.min(...source);
+  near(Math.max(...result),hi);
+  if(hi===lo||lo===0){assert.deepEqual(result,source);continue;}
+  const s=(hi-lo)/hi;
+  near((hi-Math.min(...result))/hi,s*(2-s));
+  const raw=v3HueRGB(source);
+  result.forEach((v,i)=>near(v,source[i]+s*(raw[i]-source[i])));
+ }
+ for(const delta of [1/255,1e-5,1e-8]){
+  const source=[.5,.5+delta,.5],rgb=v3GlowHueRGB(source);
+  assert.ok(Math.max(...rgb)-Math.min(...rgb)<=2*delta+1e-12);
+  assert.ok(Math.max(...v3HueRGB(source))-Math.min(...v3HueRGB(source))>.49);
+ }
+});
+test('classified texture tint changes only the increment, including at the zero-weight boundary',()=>{
+ const base=[.18,.15,.13],neutral=[.21,.21,.21];
+ assert.deepEqual(v3PatternTarget(neutral,base,0),base);
+ for(const w of [1e-8,.1,1,1e6]){
+  const result=v3PatternTarget(neutral,base,w),added=Math.min(1-Math.max(...base),w*.21);
+  for(let i=0;i<3;i++){near(result[i]-base[i],added);assert.ok(result[i]>=base[i]&&result[i]<=1+1e-12);}
+  near(result[0]-result[2],base[0]-base[2]);
+ }
+ const original=[.1,.4,.8],proportional=original.map(v=>v*.6);
+ for(const w of [0,.001,.1,1,10]){
+  const peak=Math.min(1,Math.max(...proportional)+w*.8);
+  v3PatternTarget(original,proportional,w).forEach((v,i)=>near(v,original[i]*peak/.8));
+ }
 });

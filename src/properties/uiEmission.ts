@@ -147,6 +147,15 @@ export function v3HueRGB(rgb:readonly number[]){
  const hi=Math.max(...rgb),lo=Math.min(...rgb);
  return hi>lo?rgb.map(v=>(v-lo)*hi/(hi-lo)):rgb.slice();
 }
+// Weight the move toward pure hue by the source's own saturation.
+ // Algebraic form of mix(rgb, rawHue(rgb), saturation): no unstable
+ // division by near-zero chroma. Saturation becomes s*(2-s).
+export function v3GlowHueRGB(rgb:readonly number[]){
+ const hi=Math.max(...rgb),lo=Math.min(...rgb);
+ if(hi<=0||hi===lo)return rgb.slice();
+ const gain=1+lo/hi;
+ return rgb.map(v=>hi-(hi-v)*gain);
+}
 // Rotate display-space HSV hue on its circle, retaining both extrema.
 export function v3RotateHueRGB(rgb:readonly number[],shift:number){
  if(!shift)return rgb.slice();
@@ -164,9 +173,10 @@ export const v3HueSourceGLSL=`
  }
  // Keep the original raw-hue function available to independent edge contrast.
  vec3 v3HueSource(vec3 rgb,bool hueOnly,float hueShift){
-  if(hueOnly||hueShift==0.0)return v3HueSource(rgb,hueOnly);
+  if(!hueOnly&&hueShift==0.0)return rgb;
   float hi=max(rgb.r,max(rgb.g,rgb.b)),lo=min(rgb.r,min(rgb.g,rgb.b)),d=hi-lo;
   if(d<=0.0)return rgb;
+  if(hueOnly)return vec3(hi)-(vec3(hi)-rgb)*(1.0+lo/hi);
   float h=hi==rgb.r?(rgb.g-rgb.b)/d:hi==rgb.g?(rgb.b-rgb.r)/d+2.0:(rgb.r-rgb.g)/d+4.0;
   vec3 unit=clamp(abs(mod(vec3(h+6.0*hueShift)+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0);
   return vec3(lo)+d*unit;
