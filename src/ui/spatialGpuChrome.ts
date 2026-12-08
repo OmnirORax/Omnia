@@ -4,6 +4,7 @@ import {acquireSpatialRenderer} from './spatialRenderer.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
 import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
+import {activeUiEmission} from '../properties/uiEmission.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
@@ -44,7 +45,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  let field:ReturnType<ReturnType<typeof createDocumentColorFields>['update']>;
  let frame=0,fieldDirty=true,closed=false,failed=false;
  let width=0,height=0,measurements=0,paintUpdates=0,geometryDirty=true;
- let geometryShapes:BoxCoverage[]=[];
+ let geometryShapes:BoxCoverage[]=[],coreRevision=0;
  let layout:ReturnType<typeof packWindowPaint>,layoutKey='';
  let presentationMs=0,frames=0,visits=0,copies=0;
  const metrics={get draws(){return batch.metrics.draws;},get bakes(){return batch.metrics.bakes;},get measurements(){return measurements;},get paintUpdates(){return paintUpdates;},get presentationMs(){return presentationMs;},get frames(){return frames;},get visits(){return visits;},get copies(){return copies;}};
@@ -240,7 +241,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
      continue;
     }
     const {left,top,width,height}=entry.rect!,origin=entry.localOrigin;
-    const key=[left,top,width,height,origin?.left??Infinity,origin?.top??Infinity,
+    const key=[left,top,width,height,origin?.left??Infinity,origin?.top??Infinity,coreRevision,
      ...(boxes.some(box=>box.glow)?[glow,spread]:[])];
     if(!fieldChanged&&sameValue(key,entry.outputKey)&&sameBoxes(entry.active,boxes))continue;
     selections.set(entry,boxes);outputKeys.set(entry,key);
@@ -296,6 +297,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
   }
+  if(batch.setEmissionCore(activeUiEmission(next))){coreRevision++;for(const entry of entries.values())pending.add(entry);}
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border')};
   const nextAutoGlow=ruleAuto(rule,'textGlow'),nextGlow=nextAutoGlow?paint.glow??0:0;
   // Retain the current halo mask when only the automatic glow toggle changes.

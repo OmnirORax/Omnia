@@ -314,9 +314,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }
     float a=sharpInk?fillCoverage:0.0;
     if(a>0.0){
-     vec3 ink=linearColour(fill.rgb);
-     if(!v3CoreLock)ink=v3Response(v3Source(ink,v3CoreGain,v3CoreUniform,v3Cap),v3Highlight);
-     if(!manualFill&&v3Pale>0.0)ink=linearColour(mix(displayColour(ink),vec3(1.0),v3Pale));
+     vec3 ink=v3CoreInk(fill.rgb,v3CoreLock,v3CoreGain,v3CoreUniform,v3Cap,v3Highlight,manualFill?0.0:v3Pale);
      if(textEffect>=2)ink=reliefInk(ink,base,geometry,a);
      if(colorEdge&&contrastCoverage>0.0){
       vec3 material=linearColour(mix(fill.rgb,vec3(1.0),manualFill?0.0:v3Pale));

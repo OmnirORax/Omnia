@@ -34,6 +34,13 @@ export const v3EmissionCompositeGLSL=`
   float a=desaturation*(1.0-1.0/(1.0+.15*(p-n)));
   return mix(c,vec3(n),a);
  }
+ // Shared core material response, independent of geometry or propagation.
+ vec3 v3CoreInk(vec3 displayInk,bool locked,float gain,float uniformIntensity,bool cap,float desaturation,float pale){
+  vec3 ink=linearColour(displayInk);
+  if(!locked)ink=v3Response(v3Source(ink,gain,uniformIntensity,cap),desaturation);
+  if(pale>0.0)ink=linearColour(mix(displayColour(ink),vec3(1.0),pale));
+  return ink;
+ }
  vec4 v3EmissionLayer(vec3 rgb,float coverage){
   rgb=clamp(rgb,0.0,1.0);
   return vec4(rgb,max(coverage,uiPeak(rgb)));

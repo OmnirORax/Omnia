@@ -3,6 +3,9 @@ import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
 import {textGlowLayers} from '../properties/textGlow.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
+import {uiEmissionMathGLSL,activeV3Glow,v3CoreRadiance,type ActiveUiEmission} from '../properties/uiEmission.ts';
+import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
+import {v3EmissionCompositeGLSL} from './uiEmissionV3Composite.ts';
 
 export type BoxCoverage={width:number;height:number;radii:readonly number[];radiiY?:readonly number[];border:number};
 export type DisplayInk=readonly [number,number,number,number];
@@ -79,6 +82,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
   fillField:{value:blank as THREE.Texture},glowField:{value:blank as THREE.Texture},
   viewport:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2(1,1)},
   glowOpacity:{value:new THREE.Vector3()},hasHalo:{value:false},
+  coreEnabled:{value:false},coreLocked:{value:true},coreCap:{value:false},coreTuning:{value:new THREE.Vector4(1,0,0,0)},
  };
  const geometry=new THREE.InstancedBufferGeometry();
  const vertices:number[]=[],indices:number[]=[];
@@ -121,11 +125,15 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
    uniform sampler2D mask,inner,halo,fillField,glowField;
    uniform vec2 fieldSize;
    uniform vec3 glowOpacity;
-   uniform bool hasHalo;
+   uniform bool hasHalo,coreEnabled,coreLocked,coreCap;
+   uniform vec4 coreTuning;
    in vec2 screen,uv;
    flat in vec4 fillInk,glowInk,settings,clip;
    out vec4 color;
    ${spatialCoverageCompositeGLSL}
+   ${SCENE_COLOR_SPACE_GLSL}
+   ${uiEmissionMathGLSL}
+   ${v3EmissionCompositeGLSL}
    void main(){
     if(any(lessThan(screen,clip.xy))||any(greaterThanEqual(screen,clip.zw)))discard;
     vec2 sampleUV=flip(uv);
@@ -147,6 +155,8 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
      // The field alpha describes emission, while geometry supplies surface coverage.
      vec4 fill=fillInk.a<0.0?vec4(texture(fillField,fieldUV).rgb,1.0):fillInk;
      fill.rgb=clamp(fill.rgb*settings.y,0.0,1.0);
+     if(coreEnabled&&(!coreLocked||coreTuning.w>0.0))
+      fill.rgb=displayColour(v3CoreInk(fill.rgb,coreLocked,coreTuning.x,coreTuning.y,coreCap,coreTuning.z,fillInk.a<0.0?coreTuning.w:0.0));
      color=over(spatialInk(fill,fillCoverage),color);
     }
    }`,
@@ -209,6 +219,19 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
  }
  return {
   metrics,
+  setEmissionCore(emission?:ActiveUiEmission){
+   const g=activeV3Glow(emission),core=g?v3CoreRadiance(g):{gain:1,uniform:0};
+   const enabled=!!g,locked=g?.coreLock??true,cap=g?.cap??false;
+   // Protected cores do not need a repaint when unrelated intensity changes.
+   const tuning=[locked?1:core.gain,locked?0:core.uniform,locked?0:g?.highlight??0,g?emission?.paleAmount??0:0] as const;
+   const u=uniforms;
+   const changed=u.coreEnabled.value!==enabled||u.coreLocked.value!==locked||u.coreCap.value!==cap||
+    u.coreTuning.value.x!==tuning[0]||u.coreTuning.value.y!==tuning[1]||u.coreTuning.value.z!==tuning[2]||u.coreTuning.value.w!==tuning[3];
+   if(changed){
+    u.coreEnabled.value=enabled;u.coreLocked.value=locked;u.coreCap.value=cap;u.coreTuning.value.set(...tuning);
+   }
+   return changed;
+  },
   setField(fill:THREE.Texture|undefined,glow:THREE.Texture|undefined,w:number,h:number){
    uniforms.fillField.value=fill??blank;uniforms.glowField.value=glow??blank;uniforms.fieldSize.value.set(w,h);
   },
