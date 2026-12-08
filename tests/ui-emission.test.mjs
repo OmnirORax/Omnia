@@ -2,7 +2,7 @@ import {v3PatternTarget,v3TextureInHeadroom,v3LitBackground} from '../src/text/u
 import {v3EdgeContrastGLSL,V3_EDGE_CONTRAST_MODES,v3EdgeContrastIndex,v3EdgeContrastStrength,v3UsesInnerContour,V3_EDGE_OUTER_STROKE,V3_EDGE_DROP_SHADOW,V3_EDGE_INNER_SHADOW,V3_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiVisibleColorSource,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueSourceGLSL,v3HueRGB,v3RotateHueRGB,v3HueShift,V3_HUE_SHIFT,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,v3NeutralEdges,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiVisibleColorSource,v3BWThreshold,v3NeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,v3TextEffectIndex,V3_TEXT_EFFECTS,v3HueSourceGLSL,v3HueRGB,v3RotateHueRGB,v3HueShift,V3_HUE_SHIFT,validV3Glow,DEFAULT_V3_GLOW,V3_GLOW_STOPS,V3_GLOW_UNIFORM,activeV3Glow,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,v3NeutralEdges,v3CoreMode,v3CoreModeDelta,v3CoreIntensity,v3CoreLevel,v3CoreRadiance,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3ActiveSpread,v3SpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -361,7 +361,7 @@ test('conditional contour cache compatibility includes wallpaper placement in bo
  assert.ok(propagation.includes('cache.request(key,key,job(\'coverage\''));
  assert.ok(propagation.includes('const compatible=JSON.stringify([shape,source,neutralPosition,kernelKey(s,ratio),sourceKey(s)])'));
  assert.ok(preview.includes('const neutralPosition=neutralBackground?['));
- assert.ok(preview.includes('neutralBackground?[neutralBackground.uuid,revision]:null,neutralPosition,contour?.uuid'));
+ assert.ok(preview.includes('neutralBackground?[neutralBackground.uuid,revision,u.v3NeutralThreshold.value]:null,neutralPosition,contour?.uuid'));
 });
 
 test('neutral-only text effect does not restrict independent edge contrast',async()=>{
@@ -456,8 +456,8 @@ test('canonical relaxed eligibility leaves legacy palette thresholds unchanged',
   assert.equal(isChromaticPixel(source),false);
   assert.equal(isChromaticPixel(source,.5),true);
  }
- assert.ok(uiVisibleChromaticGLSL.includes('16.0/255.0'));
- assert.ok(uiVisibleChromaticGLSL.includes('hi*0.09'));
+ assert.ok(uiVisibleChromaticGLSL.includes('32.0/255.0*threshold'));
+ assert.ok(uiVisibleChromaticGLSL.includes('hi*0.18*threshold'));
 });
 
 test('glow on an already bright background is continuous at zero emission and cannot reduce its peak',()=>{
@@ -482,4 +482,22 @@ test('glow on an already bright background is continuous at zero emission and ca
   if(p>=.76){const n=1-.24*.24/(p+.24-.76),a=highlight*(1-1/(1+.15*(p-n)));expected=rgb.map(v=>v*n/p*(1-a)+n*a);}
   v3LitBackground(base,light,highlight).forEach((v,i)=>near(v,expected[i]));
  }
+});
+
+test('b/w slider migrates legacy toggles, adjusts the shared classification and leaves independent contour targeting active at zero',()=>{
+ const s={...DEFAULT_UI_EMISSION,enabled:true,neutralEdgesOnly:true};
+ assert.equal(v3BWThreshold(s),0);assert.equal(v3BWThreshold({...s,visibleColorOnly:true}),.5);
+ const rgb=[20/255,0,0];
+ assert.deepEqual(uiVisibleColorSource(rgb,true,.5),rgb);
+ assert.deepEqual(uiVisibleColorSource(rgb,true,1),[20/255,20/255,20/255]);
+ for(const bwThreshold of [0,.01,.5,1]){
+  const settings={...s,visibleColorOnly:true,bwThreshold};
+  assert.ok(validUiEmission(settings));
+  assert.equal(v3BWThreshold(settings),bwThreshold);
+  assert.equal(v3NeutralThreshold(settings),bwThreshold||.5);
+  assert.ok(v3NeutralEdges(settings));
+  assert.equal(v3BWThreshold(imageV2Palette({uiEmission:settings}).uiEmission),bwThreshold);
+ }
+ assert.deepEqual(uiVisibleColorSource(rgb,true,0),rgb);
+ for(const bwThreshold of [-.01,1.01,NaN,'0'])assert.equal(validUiEmission({...s,bwThreshold}),false);
 });

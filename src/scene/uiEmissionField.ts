@@ -2,11 +2,11 @@ import {uiEmissionV4MathGLSL,V4_RADIANCE_SCALE} from '../properties/uiEmissionV4
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
-import {uiEmissionMathGLSL,type ActiveUiEmission} from '../properties/uiEmission.ts';
+import {uiEmissionMathGLSL,v3BWThreshold,type ActiveUiEmission} from '../properties/uiEmission.ts';
 
 /** Independent raw-image V3 field. Resolve emission before convolution, once per source texel. */
 export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:WallpaperSampleUniforms){
- const tuning={value:new THREE.Vector4(1,0,0,1)},emissionTuning={value:new THREE.Vector2()},v4Tuning={value:new THREE.Vector2()},visibleColorOnly={value:false};
+ const tuning={value:new THREE.Vector4(1,0,0,1)},emissionTuning={value:new THREE.Vector2()},v4Tuning={value:new THREE.Vector2()},visibleColorOnly={value:0};
  const material=new THREE.ShaderMaterial({
   uniforms:{...source,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0},tuning,emissionTuning,v4Tuning,visibleColorOnly},
   glslVersion:THREE.GLSL3,depthTest:false,depthWrite:false,toneMapped:false,
@@ -14,7 +14,7 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
   fragmentShader:`${wallpaperSampleGLSL}${uiEmissionMathGLSL}${uiEmissionV4MathGLSL}
    uniform vec4 tuning;
    uniform vec2 emissionTuning,v4Tuning;
-   uniform bool visibleColorOnly;
+   uniform float visibleColorOnly;
    in vec2 screenUV;
    layout(location=0) out vec4 fillField;
    layout(location=1) out vec4 backdropField;
@@ -42,7 +42,7 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
  });
  const quad=new FullScreenQuad(material);
  return {render(target:THREE.WebGLRenderTarget,p:ActiveUiEmission){
-  visibleColorOnly.value=!p.v4&&!!p.visibleColorOnly;
+  visibleColorOnly.value=p.v4?0:v3BWThreshold(p);
   tuning.value.set(p.fillGain,p.fillOffset,p.paleAmount,p.saturation);
   emissionTuning.value.set(p.emissionFloor,p.brightnessInheritance);
   v4Tuning.value.set(p.v4?(p.v4.outputMode==='compress'?2:1):0,p.v4?.intensity??0);

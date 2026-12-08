@@ -1,5 +1,5 @@
 import {V3_EDGE_CONTRAST_MODES,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_HUE_SHIFT,V3_GLOW_STOPS,V3_GLOW_UNIFORM,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3SpreadDelta,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,V3_GLOW_MAX_SPREAD,V3_HUE_SHIFT,v3BWThreshold,V3_GLOW_STOPS,V3_GLOW_UNIFORM,V3_TEXT_EFFECTS,V3_EDGE_THICKNESS,v3EdgeThickness,v3ContrastThickness,v3TextThicknessDelta,V3_NEAR_TEXT_RADIUS,v3NearTextRadius,v3CoreMode,v3CoreModeDelta,v3CoreLevel,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,v3SpreadDelta,activeUiEmission,resolveV3Glow,type UiEmissionSettings,type V3GlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
 import {uiEmissionPalette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -66,7 +66,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.previewTheme?.(undefined,uiEmissionPalette(settings));
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'|'visibleColorOnly'|'neutralEdgesOnly'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'|'visibleColorOnly'|'bwThreshold'|'neutralEdgesOnly'>;
  for(const [key,label,max,bitmap] of [
   ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
   ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
@@ -185,7 +185,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{sourceMode.value=glow().sourceMode??'rgb';sourceMode.disabled=!editable();});
- checkbox('b/w',()=>!!current().visibleColorOnly,on=>update({visibleColorOnly:on}),()=>!editable());
+ const bwRow=slider('b/w %',0,100,()=>Math.round(v3BWThreshold(current())*100),n=>update({bwThreshold:n/100}),{
+  step:1,format:n=>Math.round(n)+'%',preview:n=>preview(n===undefined?undefined:{bwThreshold:n/100}),bitmap:true,
+ });
+ bwRow.title='0% disables neutralization; 50% is the previous rule; 100% is the original V2 threshold. Only on b/w remains independent and uses the previous 50% threshold when neutralization is off.';
+ syncs.push(()=>{bwRow.querySelector('input')!.disabled=!editable();});
  const hueShiftRow=slider('Hue shift %',V3_HUE_SHIFT.min*100,V3_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??V3_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
   step:1,previewInterval:16,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
  });

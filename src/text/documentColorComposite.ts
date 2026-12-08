@@ -81,7 +81,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   useUnpaledFill:{value:false},exactCoverage:{value:false},layered:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasContour:{value:false},hasFilledMask:{value:false},
   documentBoldStroke:{value:false},glowAboveFill:{value:false},shadowOpacity:{value:0},shadowLod:{value:0},
   uiEmission:{value:false},uiV4Mode:{value:0},uiV4Intensity:{value:0},uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},v3LocalRadius:{value:0},v3LocalMask:{value:null as THREE.Texture|null},
-  v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3AnchorLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3ContourRevision:{value:0},v3Cap:{value:false},v3HueOnly:{value:false},v3HueShift:{value:0},v3VisibleColorOnly:{value:false},v3NeutralEdges:{value:false},
+  v3Mode:{value:0},v3Ready:{value:false},v3Preview:{value:false},v3PreviewLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3AnchorLevels:{value:Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2())},v3Sharp:{value:true},v3CoreLock:{value:true},v3ContourRevision:{value:0},v3Cap:{value:false},v3HueOnly:{value:false},v3HueShift:{value:0},v3VisibleColorOnly:{value:0},v3NeutralThreshold:{value:.5},v3NeutralEdges:{value:false},
   v3Gain:{value:1},v3UniformIntensity:{value:0},v3CoreGain:{value:1},v3CoreUniform:{value:0},v3Highlight:{value:0},v3Pale:{value:0},v3TextEffect:{value:0},v3EdgeRadius:{value:1},v3ContrastRadius:{value:1},v3EdgeContrast:{value:0},v3EdgeStrength:{value:1},
   v3Halo:{value:null as THREE.Texture|null},v3HaloUniform:{value:null as THREE.Texture|null},v3AnchorPreview:{value:false},v3TextEmissionEnabled:{value:true},v3TextureGlowEnabled:{value:false},v3PatternAccumulationLimit:{value:-1},v3TextAccumulationLimit:{value:-1},v3TextAccumulationScale:{value:1},v3PatternIntensityCoupled:{value:false},
   v3Color:{value:null as THREE.Texture|null},v3ColorUniform:{value:null as THREE.Texture|null},
@@ -98,9 +98,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform float shadowOpacity,shadowLod;
   uniform bool glowAboveFill,uiEmission;
   uniform int uiV4Mode,v3Mode,v3TextEffect,v3EdgeContrast;
-  uniform bool v3Ready,v3Preview,v3AnchorPreview,v3PatternIntensityCoupled,v3TextEmissionEnabled,v3TextureGlowEnabled,v3Sharp,v3CoreLock,v3Cap,v3HueOnly,v3VisibleColorOnly,v3NeutralEdges;
+  uniform bool v3Ready,v3Preview,v3AnchorPreview,v3PatternIntensityCoupled,v3TextEmissionEnabled,v3TextureGlowEnabled,v3Sharp,v3CoreLock,v3Cap,v3HueOnly,v3NeutralEdges;
   uniform vec2 v3PreviewLevels[${V3_PREVIEW_LEVELS}],v3AnchorLevels[${V3_PREVIEW_LEVELS}];
-  uniform float v3HueShift,v3Gain,v3UniformIntensity,v3CoreGain,v3CoreUniform,v3Highlight,v3Pale,v3EdgeRadius,v3ContrastRadius,v3EdgeStrength,v3PatternAccumulationLimit,v3TextAccumulationLimit,v3TextAccumulationScale;
+  uniform float v3VisibleColorOnly,v3NeutralThreshold,v3HueShift,v3Gain,v3UniformIntensity,v3CoreGain,v3CoreUniform,v3Highlight,v3Pale,v3EdgeRadius,v3ContrastRadius,v3EdgeStrength,v3PatternAccumulationLimit,v3TextAccumulationLimit,v3TextAccumulationScale;
   uniform sampler2D v3Halo,v3HaloUniform,v3Color,v3ColorUniform;
   uniform float uiV4Intensity;
   uniform vec3 uiBackgroundTuning;
@@ -215,7 +215,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(v3Mode>0){
     vec3 originalDisplay=vec3(0.0);
     bool edgeAllowed=true;
-    if(v3NeutralEdges){originalDisplay=texture(baseContour,backdrop).rgb;edgeAllowed=!uiVisibleChromatic(originalDisplay);}
+    if(v3NeutralEdges){originalDisplay=texture(baseContour,backdrop).rgb;edgeAllowed=!uiVisibleChromatic(originalDisplay,v3NeutralThreshold);}
     int textEffect=edgeAllowed?v3TextEffect:0;
     bool sharpInk=v3Sharp||!v3Ready;
     // Exclude the full original glyph footprint, even with hollow text or sharp ink off.
@@ -278,7 +278,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      }else weight=texture(halo,geometry).r;
      // Inherit the original destination RGB, independent of all ink controls.
      if(v3PatternAccumulationLimit>=0.0)weight=min(weight,v3PatternAccumulationLimit);
-     vec3 textureSource=v3VisibleColorOnly?linearColour(uiVisibleColorSource(displayColour(original),true)):original;
+     vec3 textureSource=v3VisibleColorOnly>0.0?linearColour(uiVisibleColorSource(displayColour(original),v3VisibleColorOnly)):original;
      vec3 pattern=v3PatternTarget(textureSource,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0);
      auraDelta=(pattern-base)*patternExterior;
     }
