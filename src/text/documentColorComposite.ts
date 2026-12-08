@@ -70,11 +70,14 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
  },dispose(){for(const target of targets)target.dispose();material.dispose();quad.dispose();}};
 }
 
-export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE.Texture,core:THREE.Texture){
+// Opt-in until the placement owners and propagation share the affine coordinate contract.
+export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE.Texture,core:THREE.Texture,affinePlacement=false){
  const uniforms={
   mask:{value:mask},halo:{value:halo},core:{value:core},filledMask:{value:null as THREE.Texture|null},
   baseFill:{value:null as THREE.Texture|null},emissionFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},contrastCore:{value:null as THREE.Texture|null},
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},
+  // Columns of the local CSS-pixel to screen-pixel linear map. surface.xy is its origin.
+  screenBasis:{value:new THREE.Vector4(1,0,0,1)},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
   exactCoverage:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},
   uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
@@ -84,7 +87,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
  };
- const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
+ // An affine screen coordinate is interpolated across the existing fullscreen
+ // primitive: no per-fragment matrix multiplication, new pass or mask upload.
+ const vertexShader=affinePlacement?mipmapGlowVertex
+  .replace('out vec2 vUv;', 'out vec2 vUv; out vec2 vScreen; uniform vec4 surface,screenBasis; uniform vec2 padding;')
+  .replace('vUv = uv;', 'vUv = uv; vec2 panel=vec2(uv.x,1.0-uv.y)*(surface.zw+2.0*padding)-padding; vScreen=surface.xy+mat2(screenBasis.xy,screenBasis.zw)*panel;')
+  :mipmapGlowVertex;
+ const material=new THREE.RawShaderMaterial({...common,vertexShader,defines:affinePlacement?{AC_AFFINE_PLACEMENT:1}:{},uniforms,fragmentShader:`
   precision highp float;
   precision highp sampler2D;
   uniform sampler2D mask,halo,core,filledMask,baseFill,baseContour,contrastCore;
@@ -101,6 +110,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform float acLocalRadius;
   uniform sampler2D acLocalMask;
   in vec2 vUv;
+  #ifdef AC_AFFINE_PLACEMENT
+  in vec2 vScreen;
+  #endif
   out vec4 outColor;
   ${imagePixelInnerEdgeGLSL}
   ${spatialCoverageCompositeGLSL}
@@ -176,7 +188,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float interior=exactCoverage?texelFetch(contrastCore,texel,0).r:texture(contrastCore,geometry).r;
     contrastCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
    }
+   #ifdef AC_AFFINE_PLACEMENT
+   vec2 screen=vScreen;
+   #else
    vec2 screen=panel+surface.xy;
+   #endif
    vec2 backdrop=spatialFieldUV(screen,backdropSize);
    vec4 fill=texture(baseFill,backdrop);
    if(manualFill)fill=vec4(manualFillColor,1.0);
