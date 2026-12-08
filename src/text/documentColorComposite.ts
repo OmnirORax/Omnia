@@ -1,3 +1,5 @@
+import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
+import {uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE,AC_EDGE_DROP_SHADOW,AC_EDGE_INNER_SHADOW,AC_EDGE_INNER_GLOW} from '../properties/uiEdgeContrast.ts';
 import {AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acHueSourceGLSL} from '../properties/uiEmission.ts';
@@ -102,6 +104,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   out vec4 outColor;
   ${imagePixelInnerEdgeGLSL}
   ${spatialCoverageCompositeGLSL}
+  ${SCENE_COLOR_SPACE_GLSL}
+  ${uiEmissionMathGLSL}
   ${acEmissionCompositeGLSL}
   ${acHueSourceGLSL}
   ${acEdgeContrastGLSL}

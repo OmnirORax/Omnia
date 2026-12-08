@@ -25,7 +25,7 @@ type ImageV2Host={
  feedback:(text:string)=>void;
 };
 
-/** Preserve the motif-specific editor and its original mapping renderer. */
+/** Motif classification and pattern geometry feed the shared AC source field. */
 export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Origin|undefined,subscriptions:(()=>void)[],attempt:(action:()=>void|Promise<void>)=>void){
   const origin=target,key=autoColorKey(origin),textTarget=origin?'nodeText':'text';
   const rule=()=>host.read().appearance?.imageColors?.[key];
