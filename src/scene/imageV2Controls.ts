@@ -1,7 +1,7 @@
 import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
-import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
-import {autoColorImage,autoColorKey,configureMotifMapping,motifMappingEnabled,ruleAuto,setMotifMappingChannel} from './autoColors.ts';
+import {imageV2Palette,motifSourceSettings,type ImageV2Settings} from './imageV2Settings.ts';
+import {autoColorImage,autoColorKey,configureMotifMapping,motifMappingEnabled,motifMappingChannel,setMotifMappingChannel} from './autoColors.ts';
 import {motifMembershipDelta} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
@@ -43,7 +43,7 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   const autoEnabled=()=>motifMappingEnabled(rule());
   checkbox('Use motif mapping',autoEnabled,on=>update({},on));
   for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
-   checkbox('Map '+label,()=>autoEnabled()&&ruleAuto(rule(),channel),on=>host.change(world=>setMotifMappingChannel(world,origin,channel,on)));
+   checkbox('Map '+label,()=>motifMappingChannel(rule(),channel),on=>host.change(world=>setMotifMappingChannel(world,origin,channel,on)));
   let previewPalette:Paint['palette'];
   const strip=document.createElement('div');strip.className='theme-pattern-preview';body.append(strip);
   function renderStrip(){
@@ -69,11 +69,11 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   showPattern.onclick=()=>attempt(()=>update({debugPattern:!current().debugPattern}));
   syncs.push(()=>{showPattern.setAttribute('aria-pressed',String(!!current().debugPattern));});
   motifControls({
-    body,current:()=>imageV2Palette(current()),edit:delta=>update(delta),image:()=>autoColorImage(host.read(),key),
-    enabled:autoEnabled,slider(...args){const row=slider(...args);syncs.push(()=>{row.querySelector('input')!.disabled=!autoEnabled();});return row;},showThemePreview:preview,attempt,numberSync:syncs,subscriptions,
-    candidates:ids=>host.motifs?.(origin,cropColorSettings(imageV2Palette(current()),ids))??[],
+    body,current:()=>motifSourceSettings(current()),edit:delta=>update(delta),image:()=>autoColorImage(host.read(),key),
+    enabled:()=>!!rule()?.enabled,slider,showThemePreview:preview,attempt,numberSync:syncs,subscriptions,
+    candidates:ids=>host.motifs?.(origin,cropColorSettings(motifSourceSettings(current()),ids))??[],
     subscribe:host.subscribeMotifs,feedback:host.feedback,
-    register:(...controls)=>syncs.push(()=>{for(const control of controls)control.disabled=!autoEnabled();}),
+    register:()=>{},
     button(label,action,parent=body){
       const control=document.createElement('button');control.textContent=label;
       control.onclick=()=>attempt(action);parent.append(control);return control;
@@ -83,7 +83,7 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
       for(const [id,title] of options)input.add(new Option(title,id));
       input.setAttribute('aria-label',label);row.append(label,input);body.append(row);
       input.onchange=()=>attempt(()=>update({[field]:input.value}));
-      syncs.push(()=>{input.value=current()[field]??options[0][0];input.disabled=!autoEnabled();});
+      syncs.push(()=>{input.value=current()[field]??options[0][0];});
       return row;
     },
     numeric(label,read,min,max,write){
@@ -92,12 +92,12 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
       subscriptions.push(bindOperationValueControl(input,{label,min,get max(){return max();},integer:true,step:1,read,
         preview:n=>preview(n===undefined?undefined:write(n)),commit:n=>update(write(n)),feedback:host.feedback,
         loadDial:()=>import('../ui/operationMathDial.tsx')}));
-      syncs.push(()=>{input.value=String(read());input.disabled=!autoEnabled();});
+      syncs.push(()=>{input.value=String(read());});
       return row;
     },
   });
   checkbox('Inverse occupation',()=>!!current().inverseOccupation,on=>update({inverseOccupation:on}));
-  const candidates=()=>host.motifs?.(origin,imageV2Palette(current()))??[];
+  const candidates=()=>host.motifs?.(origin,motifSourceSettings(current()))??[];
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
     const delta=motifMembershipDelta(candidate.id,enabled,candidates());
     if(delta)update({motifOverrides:{...current().motifOverrides,...delta}});

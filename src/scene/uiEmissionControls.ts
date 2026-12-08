@@ -1,7 +1,7 @@
 import {AC_EDGE_CONTRAST_MODES,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,activeUiEmission,resolveACGlow,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
-import {uiEmissionPalette} from './imageV2Settings.ts';
+import {imageV2Palette} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
@@ -20,15 +20,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const sceneSettings=()=>rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION;
  let draft:UiEmissionSettings|undefined;
  const current=()=>draft??sceneSettings();
- const active=()=>!!rule()?.enabled&&!!rule()?.imageV2?.uiEmission?.enabled&&!activeUiEmission(rule()?.imageV2)?.v4;
+ const active=()=>!!rule()?.enabled&&!!rule()?.imageV2;
  const editable=()=>!!draft||active();
  const update=(delta:Partial<UiEmissionSettings>,enable=false)=>{
   if(draft){draft={...draft,...delta};sync();return;}
   host.change(world=>{
   const before=world.appearance?.imageColors?.default;
   const settings={...DEFAULT_UI_EMISSION,...before?.imageV2?.uiEmission,...delta};
-  const v4=before?.imageV2?.uiEmissionV4;
-  configureImageColorRule(world,undefined,{uiEmission:settings,...(enable&&v4?{uiEmissionV4:{...v4,enabled:false}}:{})},delta.enabled===false?false:enable&&!before?.enabled?true:undefined,true);
+  configureImageColorRule(world,undefined,{uiEmission:settings},delta.enabled===false?false:enable&&!before?.enabled?true:undefined,true);
   });
  };
  // Preview-only edits live exclusively in this panel's draft. Neither
@@ -63,7 +62,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const world=host.read(),previous=rule();
   if(!delta||!previous||!active()){host.previewTheme?.(undefined);host.preview(world);return;}
   const settings={...current(),...delta};
-  host.previewTheme?.(undefined,uiEmissionPalette(settings));
+  host.previewTheme?.(undefined,imageV2Palette({...previous.imageV2,uiEmission:settings}));
   host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
  type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'>;
