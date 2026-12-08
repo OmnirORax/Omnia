@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   base: './',
+  build: { rollupOptions: { input: { main: 'index.html', bloomLab: 'bloom-lab.html', bloomTextLab: 'bloom-text-lab.html' } } },
   optimizeDeps: { entries: ['index.html'] },
   server: {
     watch: { ignored: ['**/reuse/**'] },

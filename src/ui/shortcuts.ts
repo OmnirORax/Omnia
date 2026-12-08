@@ -23,6 +23,13 @@ export const worldShortcutId=(key:string)=>`world:${normalizeShortcut(key)??key}
 const overlaps=(a:ShortcutDefinition,b:ShortcutDefinition)=>a.scope==='application'||b.scope==='application'||(a.scope==='applicationExceptDocument'||b.scope==='applicationExceptDocument')&&a.category!=='Document'&&b.category!=='Document'||a.category===b.category&&(a.scope??'main')===(b.scope??'main');
 const normalizeBinding=(value:string)=>normalizeShortcut(value)??normalizeActivation(value);
 const address=(d:ShortcutDefinition)=>`${d.category}/${d.id}`;
+export function validateShortcutOverrides(value:ShortcutOverrides){
+ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid shortcut state.');
+ for(const [category,entries]of Object.entries(value)){
+  if(!SHORTCUT_CATEGORIES.includes(category as ShortcutCategory)||!entries||typeof entries!=='object'||Array.isArray(entries)||Object.keys(entries).length>5000)throw Error('Invalid shortcut category.');
+  for(const [id,binding]of Object.entries(entries))if(!id||id.length>200||typeof binding!=='string'||binding!==''&&normalizeBinding(binding)!==binding||binding==='Ctrl+F4')throw Error('Invalid shortcut binding.');
+ }
+}
 export function createShortcutStore(){
  let state:ShortcutOverrides={},storage:Pick<Storage,'getItem'|'setItem'>|undefined;const listeners=new Set<()=>void>();
  const get=(d:ShortcutDefinition)=>state[d.category]?.[d.id]??normalizeBinding(d.currentKey??d.defaultKey)??'';

@@ -146,8 +146,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(latest)view.setTitle(latest.label||'Document');
       const current=fromSource(sliceSource(editor.state));
       if(node&&JSON.stringify(current)!==JSON.stringify(text??{version:1,content:[]})){
-        const next=toSource(text??{version:1,content:[]});
-        queueMicrotask(()=>{if(!view.root.isConnected||!editor)return;syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,next),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
+        queueMicrotask(()=>{if(!view.root.isConnected||!editor)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,next),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
       }
     }
 

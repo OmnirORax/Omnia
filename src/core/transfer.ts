@@ -9,10 +9,10 @@ export type WorkspaceFile = { format: 'omnium-v2-workspace'; version: 1; world: 
 export function sceneReferences(world: World): Set<string> {
   return new Set([world.scene?.image, ...world.nodes.map(node => node.scene)].filter((id): id is string => typeof id === 'string'));
 }
-export function checkedWorld(value: unknown): World {
+export function checkedWorld(value: unknown,previous?:World): World {
   const text = JSON.stringify(value);
   if (new TextEncoder().encode(text).length > WORLD_BYTES) throw Error('Workspace structure exceeds 4 MB.');
-  return validateWorld(value);
+  return validateWorld(value,previous);
 }
 export function encodeBytes(bytes: Uint8Array): string {
   const chunks: string[] = [];

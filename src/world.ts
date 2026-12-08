@@ -16,7 +16,7 @@ import {pickupSelection} from './core/selection';
 import {cameraHistoryMatches} from './world/cameraHistory.ts';
 import {beginRange,releaseRange,selectionDimension} from './world/rangeSelection.ts';
 import {sameValue} from './core/equality.ts';
-import type {CameraState} from './core/cameraState.ts';
+import {validateCameraState,type CameraState} from './core/cameraState.ts';
 import {worldConnections,type Edge} from './core/connections.ts';
 export type {Edge} from './core/connections.ts';
 import {worldBinding,matchesShortcut} from './ui/shortcuts';
@@ -74,7 +74,7 @@ import type { Document } from './graph/geometryTypes.ts';
 import { type Paint } from './properties/visual.ts';
 
 type Point = { x: number; y: number };
-type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnly:boolean,contentOnly:boolean)=>Origin[];toggleAllContent:()=>void;committedSelection:()=>readonly Origin[];hover:(origin?:Origin,edge?:Edge)=>readonly Origin[];cameraChanged:(state:CameraState)=>void; pick: (origin: Origin, extend: boolean, toggle: boolean) => void;
+type Input = {originChord:()=>boolean;hierarchy:(roots:readonly Origin[],nextOnly:boolean,contentOnly:boolean)=>Origin[];toggleAllContent:()=>void;committedSelection:()=>readonly Origin[];hover:(origin?:Origin,edge?:Edge)=>readonly Origin[];cameraChanged:(state:CameraState)=>void;saveMainCamera?:(state:CameraState)=>void; pick: (origin: Origin, extend: boolean, toggle: boolean) => void;
   placeOrigin:(plan:OriginSetPlan)=>void;
   origin:(id:string,position:Vec3)=>void;
   nodeOrigin:(origin:Origin)=>void;
@@ -398,7 +398,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       styleVisual(visual,actual,textPaint,next,inheritedNode);visual.group.userData.origin=node.origin;visual.slot.userData.origin=node.origin;visual.text.userData.origin=node.origin;
       visual.group.visible=true;
     }
-    if(!sameValue(next.camera,seenCamera)){seenCamera=next.camera;restoreCamera(next.camera);}
+    if(!sameValue(next.camera,seenCamera)){seenCamera=next.camera;restoreCamera(next.camera);if(universalHistory.comparison.mode!=='before')universalHistory.branches.changed('world.camera.state');}
     refreshNodeVisibility();
     if(!input.picking()){connectionSource=undefined;connectionLine.visible=false;}connections();presentation();session.update(next,selection[0]);drive.refresh();
   }
@@ -660,7 +660,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   }
   type Pose={position:number[];target:number[];up:number[];pov?:Origin;depth?:number;returnView?:{position:number[];target:number[];up:number[]}};
   const pose=():Pose=>({position:camera.position.toArray(),target:controls.target.toArray(),up:camera.up.toArray(),pov:pointOfView,depth:nodeViewDepth,returnView:userView?{position:userView.position,target:userView.target,up:userView.up}:undefined});
-  const recordCamera=(before:Pose,group?:string)=>universalHistory.record('world.camera',before,pose(),['camera'],universalHistory.contextPath,group);
+  const recordCamera=(before:Pose,group?:string)=>{if(universalHistory.comparison.mode!=='before')universalHistory.record('world.camera',before,pose(),['camera'],universalHistory.contextPath,group);};
   let nativeBefore:Pose|undefined,nativeWheel=false;
   function restoreNative(){if(!nativeBefore)return;const value=nativeBefore;nativeBefore=undefined;pointOfView=value.pov;nodeViewDepth=value.depth;userView=value.returnView;camera.position.fromArray(value.position);camera.up.fromArray(value.up);controls.target.fromArray(value.target);camera.lookAt(controls.target);update(world,selected,filter,selectedEdges);}
   canvas.addEventListener('wheel',event=>{if(middlePress&&(middlePress.origin||!boundRotation.active)){event.preventDefault();event.stopImmediatePropagation();return;}if(boundRotation.wheel(event))return;if(gesture?.volume){selectionDepth=Math.max(1,Math.min(10000,selectionDepth+(event.deltaY>0?1:-1)));event.preventDefault();event.stopImmediatePropagation();input.feedback(`Selection depth ${selectionDepth}`);if(lastPoint)processPointer();}},{capture:true,passive:false});
@@ -670,11 +670,12 @@ export function createWorld(host: HTMLElement, input: Input) {
   function rebind(){controls=rebindOrbitControls(camera,canvas,controls);controls.addEventListener('change',request);controls.addEventListener('start',nativeStart);controls.addEventListener('end',nativeEnd);}
   controls.addEventListener('start',nativeStart);controls.addEventListener('end',nativeEnd);
   canvas.addEventListener('wheel',()=>{nativeWheel=true;},{capture:true,passive:true});
-  universalHistory.register('world.camera',{read:pose,matches:cameraHistoryMatches,write:(value:Pose)=>{
+  universalHistory.register('world.camera',{read:pose,branch:false,matches:cameraHistoryMatches,validate:(value:Pose)=>{if(!value||![value.position,value.target,value.up].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)))throw Error('Invalid camera history.');},write:(value:Pose)=>{
     if(![value.position,value.target,value.up].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)))throw Error('Invalid camera history.');
     navigation.finish(true);cancelDrive();nativeBefore=undefined;
     pointOfView=value.pov;nodeViewDepth=value.depth;userView=value.returnView;camera.position.fromArray(value.position);camera.up.fromArray(value.up);controls.target.fromArray(value.target);camera.lookAt(controls.target);rebind();update(world,selected,filter,selectedEdges);request();
   }});
+  universalHistory.register('world.camera.state',{read:readCamera,validate:validateCameraState,saveMain:input.saveMainCamera,write:(value:CameraState)=>{restoreCamera(value);presentation();input.cameraChanged(value);}});
   const navigation=createNavigationGesture({camera,scene,canvas,target:()=>controls.target,nodes:()=>visuals,
     document:()=>doc,displayPosition:id=>{const v=visuals.get(id);return v?point(xyz(displayed(v))):undefined;},viewRevision:()=>pushRevision,coordinates:()=>new Map([...grid.cells].map(([id,p])=>[id,cellPoint(p,scale)])),
     prepareLayout:ids=>prepareLatticeTransform(doc,ids,1,scale),selection:()=>selectedKeys,
@@ -728,9 +729,10 @@ export function createWorld(host: HTMLElement, input: Input) {
     pressedNudges.set(event.code||event.key,action);if(!held.size)nudgeDepth=action==='nudgeUp'||action==='nudgeDown';held.add(action);nudging.update([...held]);});
   window.addEventListener('keyup',event=>{const code=event.code||event.key,action=pressedNudges.get(code);if(action){pressedNudges.delete(code);held.delete(action);nudging.update([...held]);}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){middlePress=undefined;held.clear();nudging.finish(true);navigation.finish(true);restoreNative();restore();cancelOmnic();cancelDrive();}else request();});
-  return { update,previewPaint,previewAppearance,documentChanged(next:World){world=next;const nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));for(const [id,visual]of visuals)visual.node=nodes.get(id)??visual.node;},session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
+  return { update,previewPaint,previewAppearance,documentChanged(next:World){world=next;const nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));for(const [id,visual]of visuals)visual.node=nodes.get(id)??visual.node;},session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;universalHistory.branches.changed('world.camera.state');input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
     editOmnic(surface:OmnicSurface){if(omnic!==surface){cancelOmnic();omnic=surface;request();}return()=>{if(omnic===surface){cancelOmnic();omnic=undefined;request();}};},
     focusInput(){canvas.focus();},
+    cameraState:readCamera,restoreComparisonCamera(value:CameraState){restoreCamera(value);seenCamera=world.camera;presentation();},
     get reference(){return activeAxis();},
     operationWorld(value:World){return operationWorld(value);},
     get selectionDepth(){return selectionDepth;},

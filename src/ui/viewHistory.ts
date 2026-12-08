@@ -13,7 +13,7 @@ export function createViewHistory(history:ActionHistory,schedule:(fn:()=>void)=>
  const live=new Map<string,{spec:ViewSpec;handle:Handle;stop:()=>void}>();let queued=false;
  const record=(before:ViewState,group?:string)=>history.record('ui.views',before,state,['ui'],['omnium'],group);
  const change=(next:ViewState,group?:string)=>{const before=state;state=next;if(!writing)record(before,group);};
- const pose=(slot:{spec:ViewSpec;handle:Handle})=>{poses={...poses,[slot.spec.instance!]:slot.handle.root.style.cssText};};
+ const pose=(slot:{spec:ViewSpec;handle:Handle},recorded=false)=>{const key=slot.spec.instance!,value=slot.handle.root.style.cssText;if(poses[key]===value)return;poses={...poses,[key]:value};if(!recorded&&!writing)history.branches.changed('ui.geometry');};
  function closeSlot(key:string){const slot=live.get(key);if(!slot)return;pose(slot);slot.handle.close();if(slot.handle.root.isConnected)throw Error('The window is busy and could not close.');slot.stop();live.delete(key);initializing.delete(slot.spec.instance!);}
  function apply(){
   queued=false;writing=true;applying=true;
@@ -26,20 +26,20 @@ export function createViewHistory(history:ActionHistory,schedule:(fn:()=>void)=>
   }catch(error){history.message=String(error);}finally{writing=false;applying=false;}
  }
  const requestApply=()=>{if(!queued){queued=true;queueMicrotask(apply);}};
- history.register('ui.views',{read:()=>state,write:(next:ViewState)=>{
-  const before=state;state=next;writing=true;
+ history.register('ui.views',{read:()=>state,validate:(next:ViewState)=>{if(!next||typeof next!=='object'||!next.windows||typeof next.windows!=='object'||Array.isArray(next.windows))throw Error('Invalid view state.');for(const spec of [...Object.values(next.windows),...(next.menu?[next.menu]:[])])if(!spec||typeof spec.kind!=='string'||!Number.isSafeInteger(spec.instance)||spec.instance!<1)throw Error('Invalid view identity.');},write:(next:ViewState)=>{
+  const before=state;state=next;sequence=Math.max(sequence,...Object.values(next.windows).map(spec=>spec.instance??0),next.menu?.instance??0);writing=true;
   try{for(const [key,slot]of [...live])if(!sameValue(state.windows[key],slot.spec))closeSlot(key);}
   catch(error){state=before;requestApply();throw error;}
   finally{writing=false;}
   for(const key of pending.keys())if(!sameValue(pending.get(key),state.windows[key]))pending.delete(key);
   requestApply();
  }});
- history.register('ui.geometry',{read:()=>poses,write:(next:Record<string,string>)=>{poses=next;for(const slot of live.values()){const css=poses[slot.spec.instance!];if(css!==undefined)slot.handle.root.style.cssText=css;}}});
+ history.register('ui.geometry',{read:()=>poses,validate:(next:Record<string,string>)=>{if(!next||typeof next!=='object'||Array.isArray(next)||Object.values(next).some(v=>typeof v!=='string'))throw Error('Invalid window geometry.');},write:(next:Record<string,string>)=>{poses=next;for(const slot of live.values()){const css=poses[slot.spec.instance!];if(css!==undefined)slot.handle.root.style.cssText=css;}}});
  const api={
   snapshot(){for(const slot of live.values())pose(slot);return structuredClone({state,poses});},
   restore(snapshot:{state:ViewState;poses:Record<string,string>}){
    writing=true;try{for(const key of [...live.keys()])closeSlot(key);}finally{writing=false;}
-   pending.clear();initializing.clear();state=structuredClone(snapshot.state);poses={...snapshot.poses};
+   pending.clear();initializing.clear();state=structuredClone(snapshot.state);poses={...snapshot.poses};history.branches.changed('ui.views');history.branches.changed('ui.geometry');
    sequence=Math.max(sequence,...Object.values(state.windows).map(spec=>spec.instance??0),state.menu?.instance??0);requestApply();
   },
   defineWindow<Args extends unknown[]>(kind:string,create:(...args:Args)=>Handle){
@@ -63,14 +63,14 @@ export function createViewHistory(history:ActionHistory,schedule:(fn:()=>void)=>
    live.get(key)?.stop();handle.root.dataset.historyWindow=key;
    if(restore){handle.root.dataset.historyPlacement='restore';const css=poses[spec.instance!];if(css!==undefined)handle.root.style.cssText=css;}
    const closed=()=>{const slot=live.get(key);if(slot?.handle!==handle)return;pose(slot);if(writing)return;slot.stop();live.delete(key);initializing.delete(spec.instance!);const windows={...state.windows};delete windows[key];change({...state,windows});};
-   const moved=()=>{const before=poses;pose({spec,handle});history.record('ui.geometry',before,poses,['ui'],['omnium',key]);};
+   const moved=()=>{const before=poses;pose({spec,handle},true);history.record('ui.geometry',before,poses,['ui'],['omnium',key]);};
    const routed=(event:Event)=>{const slot=live.get(key);if(!slot||writing)return;slot.spec={...slot.spec,args:(event as CustomEvent).detail};change({...state,windows:{...state.windows,[key]:slot.spec}});};
    handle.root.addEventListener(VIEW_CLOSE,closed);handle.root.addEventListener(VIEW_GEOMETRY,moved);handle.root.addEventListener(VIEW_ROUTE,routed);
    live.set(key,{spec,handle,stop:()=>{handle.root.removeEventListener(VIEW_CLOSE,closed);handle.root.removeEventListener(VIEW_GEOMETRY,moved);handle.root.removeEventListener(VIEW_ROUTE,routed);}});
    initializing.add(spec.instance!);
-   if(!restore){const next={menu:initial?state.menu:null,windows:{...state.windows,[key]:spec}};if(initial)state=next;else change(next);if(!initial)renderMenu(null);}
+   if(!restore){const next={menu:initial?state.menu:null,windows:{...state.windows,[key]:spec}};if(initial){state=next;history.branches.changed('ui.views');}else change(next);if(!initial)renderMenu(null);}
    const placed=()=>schedule(()=>{initializing.delete(spec.instance!);if(live.get(key)?.handle!==handle)return;if(poses[spec.instance!]===undefined)pose({spec,handle});else if(restore)handle.root.style.cssText=poses[spec.instance!];
-    const active=new Set([...live.values()].map(slot=>String(slot.spec.instance)));const keys=Object.keys(poses).filter(id=>!active.has(id));if(keys.length>256){const next={...poses};for(const id of keys.slice(0,keys.length-256))delete next[id];poses=next;}
+    const active=new Set([...live.values()].map(slot=>String(slot.spec.instance)));const keys=Object.keys(poses).filter(id=>!active.has(id));if(keys.length>256){const next={...poses};for(const id of keys.slice(0,keys.length-256))delete next[id];poses=next;history.branches.changed('ui.geometry');}
    });
    if(handle.ready)void handle.ready.then(placed);else placed();
   },

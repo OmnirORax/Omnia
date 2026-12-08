@@ -11,9 +11,9 @@ export function sampleSceneGrid(pixels:Uint8ClampedArray,width:number,height:num
  return {pixels:out,width:w,height:h};
 }
 export const PALETTE_DARK_THRESHOLD=32,PALETTE_CHROMA_THRESHOLD=.18;
-export function isChromaticPixel(rgb:readonly number[]){
+export function isChromaticPixel(rgb:readonly number[],thresholdScale=1){
  const hi=Math.max(...rgb);
- return hi>=PALETTE_DARK_THRESHOLD&&(hi-Math.min(...rgb))/hi>=PALETTE_CHROMA_THRESHOLD;
+ return hi>=PALETTE_DARK_THRESHOLD*thresholdScale&&(hi-Math.min(...rgb))/hi>=PALETTE_CHROMA_THRESHOLD*thresholdScale;
 }
 type PaletteColorTraits={hue:number;value:number;chromatic:boolean};
 export function paletteColorTraits(rgb:readonly number[]):PaletteColorTraits{

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
-import {decodeImagePixelFillGLSL,imagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
+import {decodeImagePixelFillGLSL,imagePixelContrastGLSL,SELECTIVE_CONTRAST,selectiveImagePixelContrastGLSL} from '../properties/imagePixelContrast.ts';
 import {imagePixelContourGLSL,pixelContourUnpackGLSL} from '../properties/imagePixelContour.ts';
 import {TEXT_EMISSION_THRESHOLD} from '../properties/textGlow.ts';
 import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from './wallpaperSample.ts';
@@ -17,11 +17,13 @@ export const colorFieldTextures=(width:number,height:number)=>new THREE.WebGLRen
 });
 
 /** Resolve the packed palette, background contrast and separate glow ink once per image field. */
-export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
+export function createImagePixelColorField(uniforms:WallpaperSampleUniforms,emissiveGlyphs=false){
+ // The glyph blur needs true source coverage even for pure black. Other consumers retain their original raw field semantics.
+ const glowCoverage=emissiveGlyphs?'packedInk.a':`step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b)))`;
  const settings={
   ink:{value:null as THREE.Texture|null},strength:{value:1},
-  whiteContrast:{value:true},thresholds:{value:new THREE.Vector3()},outlineTuning:{value:new THREE.Vector2()},
-  bounds:{value:new THREE.Vector4()},
+  rawInk:{value:false},whiteContrast:{value:true},contrast:{value:true},contour:{value:true},thresholds:{value:new THREE.Vector3()},outlineTuning:{value:new THREE.Vector2()},
+  bounds:{value:new THREE.Vector4()},selectiveRatio:{value:0},selectiveStrength:{value:1},viewportSize:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.ShaderMaterial({
   uniforms:{...uniforms,...settings,time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0}},
@@ -29,10 +31,11 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
   vertexShader:'out vec2 screenUV;void main(){screenUV=uv;gl_Position=vec4(position.xy,1.0,1.0);}',
   fragmentShader:`
    ${wallpaperSampleGLSL}${imagePixelContrastGLSL}${imagePixelContourGLSL}
-   ${decodeImagePixelFillGLSL}${pixelContourUnpackGLSL}
+   ${decodeImagePixelFillGLSL}${pixelContourUnpackGLSL}${selectiveImagePixelContrastGLSL}
    uniform sampler2D ink;
-   uniform float strength;
-   uniform bool whiteContrast;
+   uniform float strength,selectiveRatio,selectiveStrength;
+   uniform vec2 viewportSize;
+   uniform bool rawInk,whiteContrast,contrast,contour;
    uniform vec3 thresholds;
    uniform vec2 outlineTuning;
    uniform vec4 bounds;
@@ -43,11 +46,34 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
    void main(){
     vec4 packedInk=texelFetch(ink,ivec2(gl_FragCoord.xy),0);
     if(packedInk.a<=0.0){fillField=contourField=glowField=vec4(0.0);return;}
-    bool endpoint=imagePixelContourMask(packedInk.r)>.5;
-    vec3 encoded=unpackImagePixelContour(packedInk.rgb,strength);
-    vec3 fill=imagePixelFill(encoded,strength);
-    // Both borrowed endpoint ink and decoded glow retain the palette color before Pale.
-    vec3 glow=endpoint?unpackImagePixelOutline(packedInk.rgb):imagePixelGlow(encoded,strength);
+    bool endpoint=!rawInk&&imagePixelContourMask(packedInk.r)>.5;
+    vec3 fill,glow;
+    if(rawInk){
+     // No endpoint tags or palette encoding: preserve all three RGB channels.
+     glow=packedInk.rgb;
+     fill=mix(vec3(1.0),glow,strength);
+    }else{
+     vec3 encoded=unpackImagePixelContour(packedInk.rgb,strength);
+     fill=imagePixelFill(encoded,strength);
+     // Both borrowed endpoint ink and decoded glow retain the color before Pale.
+     glow=endpoint?unpackImagePixelOutline(packedInk.rgb):imagePixelGlow(encoded,strength);
+    }
+    if(selectiveRatio>0.0){
+     vec2 uv=mix(bounds.xy,bounds.zw,screenUV);
+     // Existing image mip sampling approximates the prototype's local Gaussian
+     // luminance estimate without another full-screen blur or render target.
+     float localLight=contourLight(sampleStaticWallpaperDisplay(uv,vec2(${SELECTIVE_CONTRAST.referenceFootprint})/viewportSize));
+     vec3 lifted,halo;
+     float shadowNeed;
+     selectiveImagePixelColours(glow,localLight,selectiveRatio,selectiveStrength,lifted,halo,shadowNeed);
+     fillField=vec4(lifted,packedInk.a);
+     // Reuse the otherwise idle contour RGB for the inner readability shadow.
+     // In selective mode alpha represents shadow need, never a hollow contour.
+     contourField=vec4(halo,shadowNeed);
+     // Preserve the actual inherited luminous ink for the existing color blur.
+     glowField=vec4(glow,${glowCoverage});
+     return;
+    }
     vec3 outline=glow;
     bool outlined=endpoint;
     {
@@ -56,20 +82,20 @@ export function createImagePixelColorField(uniforms:WallpaperSampleUniforms){
      float light=contourLight(background);
      float ratio=imagePixelContrastRatio(contourLight(fill),light);
      bool white=whiteContrast&&imageWhiteWeight(background)>.5&&imageWhiteWeight(glow)>.5;
-     if(!endpoint&&(ratio<thresholds.x||white))
+     if(contrast&&!endpoint&&(ratio<thresholds.x||white))
       fill=readableContourColour(fill,light,thresholds.x,1.0);
-     if(endpoint)
+     if(contrast&&endpoint)
       outline=readableContourColour(outline,light,outlineTuning.x,outlineTuning.y);
      // Keep the corrected fill when it already meets the contrast target.
-     else if(imagePixelContrastRatio(contourLight(fill),light)<thresholds.x-.01&&
+     else if(contour&&!endpoint&&imagePixelContrastRatio(contourLight(fill),light)<thresholds.x-.01&&
              needsColoredImagePixelContour(glow,background,strength,thresholds)){
       outlined=true;
-      outline=readableContourColour(outline,light,outlineTuning.x,outlineTuning.y);
+      if(contrast)outline=readableContourColour(outline,light,outlineTuning.x,outlineTuning.y);
      }
     }
     fillField=vec4(fill,packedInk.a);
-    contourField=vec4(outline,endpoint?.5:float(outlined));
-    glowField=vec4(glow,step(${TEXT_EMISSION_THRESHOLD},max(glow.r,max(glow.g,glow.b))));
+    contourField=vec4(outline,contour?(endpoint?.5:float(outlined)):0.0);
+    glowField=vec4(glow,${glowCoverage});
    }`,
  });
  const quad=new FullScreenQuad(material);

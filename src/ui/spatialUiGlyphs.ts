@@ -1,3 +1,6 @@
+import {v3EdgeContrastIndex,v3EdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
+import {v4GlowWeights} from '../properties/uiEmissionV4.ts';
+import {activeUiEmission,activeV3Glow,V3_GLOW_MAX_SPREAD,v3TextEffectIndex,v3EdgeThickness,v3ContrastThickness,v3NeutralEdges,v3BWThreshold,v3NeutralThreshold,v3NearTextRadius,v3ActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
@@ -12,13 +15,14 @@ import type {TextPalette} from '../properties/textPalette.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 
 const padding=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
+const v3Padding=Math.max(padding,V3_GLOW_MAX_SPREAD+2);
 const pixelLimit=4_194_304;
 const translation=/^matrix\(1, 0, 0, 1, -?[\d.]+, -?[\d.]+\)$/;
 const hidden='data-spatial-gpu-glyph';
 type Pane={
  owner:HTMLElement;elements:Set<HTMLElement>;clipped:boolean;dirty:boolean;
  surface?:ReturnType<typeof createGlyphPaintSurface>;mask?:MaskLayout;drawn:HTMLElement[];
- ratio?:number;key?:string;active:HTMLElement[];
+ ratio?:number;key?:string;pad?:number;active:HTMLElement[];
 };
 
 function origin(owner:HTMLElement){
@@ -117,7 +121,8 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   }
   membership.set(element,pane);pane.elements.add(element);enqueue(pane,true);
  }
- function measure(pane:Pane,x:number,y:number,embolden:number){
+ function measure(pane:Pane,x:number,y:number,embolden:number,pad:number){
+  pane.pad=pad;
   measurements++;
   const runs:GlyphRun[]=[];
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
@@ -146,8 +151,8 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   }
   pane.dirty=false;
   if(!runs.length){pane.mask=undefined;pane.ratio=undefined;return;}
-  left=Math.floor(left)-padding;top=Math.floor(top)-padding;
-  const mask={x:left,y:top,width:Math.ceil(right)+padding-left,height:Math.ceil(bottom)+padding-top,runs};
+  left=Math.floor(left)-pad;top=Math.floor(top)-pad;
+  const mask={x:left,y:top,width:Math.ceil(right)+pad-left,height:Math.ceil(bottom)+pad-top,runs};
   if(!sameGlyphMask(pane.mask,mask)||pane.mask?.runs.some((run,i)=>run.element!==runs[i].element)){
    pane.mask=mask;pane.ratio=undefined;
   }
@@ -155,14 +160,17 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean){
   if(failed||!panes.size||!pending.size&&(!fields||!fieldDirty))return;
   frames++;
-  if(!autoText&&(!autoGlow||!(paint.glow??0))){
+  const emission=activeUiEmission(palette),v4=emission?.v4,v3=activeV3Glow(emission),pad=v3?v3Padding:padding;
+  const sourceGlow=v3&&autoGlow?1:v4?.intensity??paint.glow??0;
+  if(!autoText&&(!autoGlow||!sourceGlow)){
    for(const pane of pending)if(pane.active.length)show(pane,[]);
    pending.clear();fieldDirty=false;
    return;
   }
-  const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?paint.glow??0:0,spread=paint.glowSpread??TEXT_GLOW_SPREAD.initial;
-  const width=pixelContourValue('width',palette?.pixelContourTuning);
-  const fieldSpread=autoGlow&&glow>0?spread:0;
+  const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=v3?v3ActiveSpread(v3):v4?.spread??paint.glowSpread??TEXT_GLOW_SPREAD.initial;
+  const width=v3?v3EdgeThickness(emission):pixelContourValue('width',palette?.pixelContourTuning);
+  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,v3?emission.paleAmount:0,v3BWThreshold(emission),v3NeutralEdges(emission),v3?emission.textEffect:undefined,v3?emission.edgeContrast:undefined,v3?v3EdgeContrastStrength(emission):0,v3?v3ContrastThickness(emission):0,v3?v3NearTextRadius(emission):0];
+  const fieldSpread=!v3&&autoGlow&&glow>0?spread:0;
   try{
    if(fields&&(fieldDirty||spreadKey!==fieldSpread))updateField(fieldSpread);
    // A first surface initializes the field for the remaining queued groups.
@@ -171,11 +179,11 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     const {owner}=pane;
     if(!owner.isConnected){remove(pane);continue;}
     const {x,y}=origin(owner),scrollX=owner===document.body?0:owner.scrollLeft,scrollY=owner===document.body?0:owner.scrollTop;
-    if(pane.dirty)measure(pane,x-scrollX,y-scrollY,paint.embolden??0);
+    if(pane.dirty||pane.pad!==pad)measure(pane,x-scrollX,y-scrollY,paint.embolden??0,pad);
     const mask=pane.mask;
     if(!mask){show(pane,[]);continue;}
     if(!pane.surface){
-     pane.surface=createGlyphPaintSurface(owner,fail);
+     pane.surface=createGlyphPaintSurface(owner,fail,()=>{pane.key=undefined;enqueue(pane);});
      pane.surface.output.className='spatial-ui-glyph-paint';
      pane.surface.output.setAttribute('data-spatial-presentation','');
      // Keep the text overlay below positioned descendants such as sticky headers.
@@ -206,7 +214,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     if(!pane.drawn.length||right<=left||bottom<=top){show(pane,[]);continue;}
     const screenX=x-scrollX+left,screenY=y-scrollY+top;
     const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
-     autoText?null:paint.color,autoGlow?null:paint.glowColor]);
+     autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,v3]);
     if(key===pane.key&&!output.hidden)continue;
     pane.key=key;
     output.style.left=`${left}px`;output.style.top=`${top}px`;
@@ -232,11 +240,25 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      ink.setStyle(paint.glowColor??paint.color??'#eeeee8',THREE.LinearSRGBColorSpace);
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
-    composite.hasContour.value=autoText;
+    composite.uiEmission.value=!!emission;
+     composite.v3Pale.value=v3?emission?.paleAmount??0:0;
+     composite.v3VisibleColorOnly.value=v3?v3BWThreshold(emission):0;
+     composite.v3NeutralThreshold.value=v3NeutralThreshold(emission);
+     composite.v3NeutralEdges.value=!!v3&&v3NeutralEdges(emission);
+     composite.v3TextEffect.value=v3?v3TextEffectIndex(emission?.textEffect):0;
+     composite.v3EdgeContrast.value=v3?v3EdgeContrastIndex(emission?.edgeContrast):0;
+     composite.v3EdgeStrength.value=v3EdgeContrastStrength(emission);
+    composite.uiV4Mode.value=v4?(v4.outputMode==='compress'?2:1):0;
+    composite.uiV4Intensity.value=v4?.intensity??0;
+    composite.uiBackgroundTuning.value.set(emission?.backgroundBrightness??1,emission?.backgroundOffset??0,emission?.backgroundMode==='local'?2:Number(emission?.backgroundMode==='highlights'));
+     composite.v3LocalRadius.value=v3?v3NearTextRadius(emission):0;
+    composite.hasContour.value=autoText&&!emission;
     const layers=textGlowLayers(glow,spread);
-    composite.hasGlow.value=!!layers.length;
-    if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
-    surface.render({glow,spread,pixelRatio:ratio},paint.fieldGlowTechnique,width);
+    composite.hasGlow.value=v3?glow>0&&(spread>0||!v3.sharp):!!layers.length;
+    composite.glowAboveFill.value=!!palette?.glowAboveFill;
+    if(v4)composite.glowOpacity.value.set(...v4GlowWeights(glow,spread));
+    else if(layers.length)composite.glowOpacity.value.set(layers[0].opacity,layers[1].opacity,layers[2].opacity);
+    surface.render({glow,spread,pixelRatio:ratio},paint.fieldGlowTechnique,width,v3,field.baseRevision,v3ContrastThickness(emission));
     copies++;show(pane,pane.drawn);
    }
   }catch{fail();}
@@ -256,6 +278,9 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   reason(element:HTMLElement){return failed?'The shared GPU glyph renderer failed.':reasons.get(element);},
   update(value:TextPalette|undefined){
    if(palette===value)return;
+   const old=activeUiEmission(palette),next=activeUiEmission(value);
+   if(JSON.stringify(activeV3Glow(old))!==JSON.stringify(activeV3Glow(next))||v3NeutralEdges(old)!==v3NeutralEdges(next)||v3BWThreshold(old)!==v3BWThreshold(next)||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||v3EdgeThickness(old)!==v3EdgeThickness(next)||v3ContrastThickness(old)!==v3ContrastThickness(next)||v3NearTextRadius(old)!==v3NearTextRadius(next)||v3EdgeContrastIndex(old?.edgeContrast)!==v3EdgeContrastIndex(next?.edgeContrast)||v3EdgeContrastStrength(old)!==v3EdgeContrastStrength(next))
+    for(const pane of panes.values())pending.add(pane);
    palette=value;
    useDocumentWallpaper(fieldHost,value);
    changed();
