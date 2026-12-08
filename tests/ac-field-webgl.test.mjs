@@ -23,6 +23,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {measureGlyphRun,rasterDocumentGlyphMask} from './src/text/documentGpuGlow.ts';
    import {sceneSlider} from './src/scene/sceneSlider.ts';
    import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
+   import {readSvgCoverage,rasterSvgCoverage} from './src/ui/svgCoverage.ts';
    try{
     const renderer=new T.WebGLRenderer({antialias:false});
     renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
@@ -85,8 +86,24 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const colors={fill:parseSpatialInk(swatchStyle.backgroundColor),border:parseSpatialInk(swatchStyle.borderTopColor),
      clear:parseSpatialInk('color(srgb 0 0 0 / 0)'),opaque:parseSpatialInk('color(srgb 0 0 1)'),
      legacy:parseSpatialInk('rgba(255, 0, 0, 0.25)'),other:parseSpatialInk('color(display-p3 1 0 0)')};
+    // A real monochrome SVG shares the document coverage raster, including strokes.
+    const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    icon.setAttribute('aria-hidden','true');icon.setAttribute('viewBox','0 0 20 20');
+    icon.style.cssText='display:block;width:40px;height:40px;color:rgb(255,0,0);fill:none;stroke:currentColor;stroke-width:2px;overflow:hidden';
+    icon.innerHTML='<rect x="4" y="4" width="12" height="12" rx="2"/><path d="M7 10H13"/>';
+    host.append(icon);
+    const plan=readSvgCoverage(icon,icon.getBoundingClientRect());
+    if(!plan)throw Error('Decorative SVG coverage was rejected: '+getComputedStyle(icon).cssText);
+    const maskCanvas=document.createElement('canvas');
+    const symbol={element:icon,first:true,stroke:0,x:0,y:0,width:40,height:40,symbol:{key:plan.key,draw:(ctx,x,y,ink)=>rasterSvgCoverage(ctx,plan,x,y,ink)}};
+    const svgDrawn=rasterDocumentGlyphMask(maskCanvas,{x:0,y:0,width:40,height:40,runs:[symbol]},1);
+    const pixels=maskCanvas.getContext('2d');const alpha=(x,y)=>pixels.getImageData(x,y,1,1).data[3];
+    const svgPixels=[alpha(0,0),alpha(8,20),alpha(20,20),alpha(20,12)];
+    host.style.marginLeft='30px';const moved=readSvgCoverage(icon,icon.getBoundingClientRect());
+    icon.lastElementChild.setAttribute('stroke','blue');const incompatible=readSvgCoverage(icon,icon.getBoundingClientRect());
+    const symbols={drawn:svgDrawn,pixels:svgPixels,translationReusesGeometry:plan.key===moved?.key,rejectsMulticolor:!incompatible};
     host.remove();style.remove();
-    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured,colors});
+    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured,colors,symbols});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
   `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
   const html=join(folder,'test.html');
@@ -108,6 +125,10 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
   assert.deepEqual(result.colors.opaque,[0,0,1,1]);
   assert.deepEqual(result.colors.legacy,[1,0,0,0.25]);
   assert.equal(result.colors.other,undefined);
+  assert.deepEqual(result.symbols.drawn,[0]);
+  assert.deepEqual(result.symbols.pixels,[0,255,255,0]);
+  assert.equal(result.symbols.translationReusesGeometry,true);
+  assert.equal(result.symbols.rejectsMulticolor,true);
   assert.ok(result.measured[0].texts.length>1,'fixture must actually wrap the slider caption');
   assert.ok(result.measured[2].texts.length>1,'fixture must actually wrap the dropdown caption');
   for(const item of result.measured)assert.deepEqual(item.drawn,[0],JSON.stringify(item));

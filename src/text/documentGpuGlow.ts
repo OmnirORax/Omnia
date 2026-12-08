@@ -28,7 +28,9 @@ const MAX_FIELD_COVERAGE_PIXELS=4_194_304;
 type Bounds={x:number;y:number;width:number;height:number};
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
 export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
-export type MaskLayout=Bounds&{runs:GlyphRun[]};
+export type SymbolRun=Bounds&{element:SVGSVGElement;first:true;stroke:0;symbol:{key:string;draw:(ctx:CanvasRenderingContext2D,x:number,y:number,ink:string)=>void}};
+export type CoverageRun=GlyphRun|SymbolRun;
+export type MaskLayout<R extends CoverageRun=GlyphRun>=Bounds&{runs:R[]};
 type MeasuredGlow={position:Position;layout:MaskLayout};
 
 function readPosition(view:EditorView,point:PixelLayout['point']):Position|undefined{
@@ -101,14 +103,15 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
   direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
   letterSpacing:style.letterSpacing==='normal'?'0px':style.letterSpacing,wordSpacing:style.wordSpacing==='normal'?'0px':style.wordSpacing};
 }
-export function sameGlyphMask(a:MaskLayout|undefined,b:MaskLayout){
+export function sameGlyphMask(a:MaskLayout<CoverageRun>|undefined,b:MaskLayout<CoverageRun>){
  return a?.x===b.x&&a.y===b.y&&a.width===b.width&&a.height===b.height&&a.runs.length===b.runs.length&&a.runs.every((old,i)=>{
   const next=b.runs[i];
+  if('symbol' in old||'symbol' in next)return 'symbol' in old&&'symbol' in next&&old.symbol.key===next.symbol.key&&old.x===next.x&&old.y===next.y;
   return old.first===next.first&&old.stroke===next.stroke&&old.contourStroke===next.contourStroke&&old.strokeOpacity===next.strokeOpacity&&old.contourBoldWeight===next.contourBoldWeight&&old.text===next.text&&old.font===next.font&&old.x===next.x&&old.y===next.y&&old.width===next.width&&old.height===next.height&&
    old.direction===next.direction&&old.kerning===next.kerning&&old.letterSpacing===next.letterSpacing&&old.wordSpacing===next.wordSpacing;
  });
 }
-export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayout,ratio:number,filledCanvas?:HTMLCanvasElement){
+export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayout<CoverageRun>,ratio:number,filledCanvas?:HTMLCanvasElement){
  canvas.width=Math.ceil(layout.width*ratio);canvas.height=Math.ceil(layout.height*ratio);
  const ctx=canvas.getContext('2d');
  if(!ctx)return [];
@@ -171,6 +174,11 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
  };
  for(const [index,run] of layout.runs.entries()){
   if(run.first){flush();first=index;pending=[];supported=true;}
+  if('symbol' in run){
+   run.symbol.draw(ctx,run.x-layout.x,run.y-layout.y,'#f00');
+   if(filled)run.symbol.draw(filled,run.x-layout.x,run.y-layout.y,'#fff');
+   drawn.push(index);continue;
+  }
   if(!supported)continue;
   configure(run);
   const metrics=ctx.measureText(run.text);
@@ -223,7 +231,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
    composite.uniforms.filledMask.value=null;composite.uniforms.hasFilledMask.value=false;
    draw(canvas);uploadCoverage();
   },
-  rasterize(layout:MaskLayout,ratio:number){
+  rasterize(layout:MaskLayout<CoverageRun>,ratio:number){
    if(layout.runs.some(run=>run.stroke>0)){
     filledCanvas??=document.createElement('canvas');
     filledCoverage??=createSpatialCoverageMask(filledCanvas);

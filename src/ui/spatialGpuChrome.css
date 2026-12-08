@@ -74,3 +74,6 @@
  inherits:false;
  initial-value:no;
 }
+
+/* Preserve SVG layout and hit geometry; replace visible coverage only. */
+:root svg[data-spatial-gpu-symbol]:not([data-spatial-native-read]) { opacity:0 !important; }
