@@ -89,7 +89,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   return {...world,appearance:{...appearance,imageColors:{...appearance?.imageColors,default:{...rule,imageV2:{...rule.imageV2,uiEmission:settings}}},
    ...(text?.palette?{text:{...text,palette:{...text.palette,uiEmission:settings}}}:{})}};
  };
- const localRadius=slider('Near-text radius (px)',V3_NEAR_TEXT_RADIUS.min,V3_NEAR_TEXT_RADIUS.max,()=>v3NearTextRadius(current()),n=>update({nearTextRadius:n}),{
+ const localRadius=slider('Near-text padding (px)',V3_NEAR_TEXT_RADIUS.min,V3_NEAR_TEXT_RADIUS.max,()=>v3NearTextRadius(current()),n=>update({nearTextRadius:n}),{
   step:V3_NEAR_TEXT_RADIUS.step,previewInterval:16,format:n=>Number(n.toFixed(2))+' px',
   preview:n=>{
    if(draft||!host.previewAppearance){preview(n===undefined?undefined:{nearTextRadius:n});return;}

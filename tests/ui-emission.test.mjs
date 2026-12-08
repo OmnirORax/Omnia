@@ -422,3 +422,19 @@ test('circular source hue shift preserves saturation and peak, wraps continuousl
  }
  for(const hueShift of [-.01,.51,NaN,'20'])assert.equal(validV3Glow({...g,hueShift}),false);
 });
+
+test('near-text compression covers measured rectangles with padding, not individual glyphs or native fallback',async()=>{
+ const {nearTextRectangles}=await import('../src/text/nearTextMask.ts');
+ const layout={x:10,y:20,width:200,height:100,runs:[
+  {first:true,x:20,y:25,width:60,height:12},
+  {first:false,x:20,y:39,width:40,height:12},
+  {first:true,x:100,y:25,width:50,height:12},
+  {first:true,x:20,y:65,width:30,height:10},
+ ]};
+ assert.deepEqual([...nearTextRectangles(layout,[0,3],2)],[
+  {x:8,y:3,width:64,height:16},
+  {x:8,y:17,width:44,height:16},
+  {x:8,y:43,width:34,height:14},
+ ]);
+ assert.deepEqual([...nearTextRectangles(layout,[],2)],[]);
+});

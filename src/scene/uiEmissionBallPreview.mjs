@@ -139,7 +139,7 @@ export function createEmissionBallRenderer(){
       const weight=g.textAccumulationLimit==null?field[j]:Math.min(field[j]*accumulationScale,g.textAccumulationLimit);
       const emitting=weight&&(light[0]||light[1]||light[2]);
       const radius=v3NearTextRadius(s),scale=2*extent/size;
-      const distance=Math.hypot((j%size+.5)*scale-extent,(Math.floor(j/size)+.5)*scale-extent)-diameter/2;
+      const distance=Math.max(Math.abs((j%size+.5)*scale-extent),Math.abs((Math.floor(j/size)+.5)*scale-extent))-diameter/2;
       const localCoverage=local&&radius>0?Math.max(0,Math.min(1,(radius-distance)/scale+.5)):0;
       if(!emitting&&!a&&!(independent&&coverage)&&!localCoverage)continue;
       const localBg=bg+(compressed-bg)*localCoverage;
