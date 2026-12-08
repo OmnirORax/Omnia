@@ -97,7 +97,12 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
        mergeUniforms.first.value=first;mergeUniforms.second.value=second;
        renderer.setRenderTarget(merged);mergeQuad.render(renderer);
        const actual=readFloat(merged),expected=readFloat(reference.target,index);
-       for(let i=0;i<actual.length;i++)maxError=Math.max(maxError,Math.abs(actual[i]-expected[i])/Math.max(1,Math.abs(expected[i])));
+       // Main alpha is propagated coverage mass. Uniform-source alpha is merely
+       // an opaque storage sentinel (the compositor reads only uniform RGB).
+       for(let i=0;i<actual.length;i++){
+        if(index===1&&i%4===3)continue;
+        maxError=Math.max(maxError,Math.abs(actual[i]-expected[i])/Math.max(1,Math.abs(expected[i])));
+       }
        if(index===0)for(let i=0;i<actual.length;i+=4)if(actual[i]>.01&&actual[i+2]>.01)overlap++;
       }
       fieldChecks.push({cap,position:b,maxError,overlap});reference.dispose();source.dispose();
