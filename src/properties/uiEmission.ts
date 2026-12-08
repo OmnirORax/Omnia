@@ -166,16 +166,17 @@ export const v3HueSourceGLSL=`
   return vec3(lo)+d*unit;
  }
 `;
-/** Reuse V2's eligibility rule without replacing or quantizing eligible colors.
+const UI_COLOR_ELIGIBILITY_SCALE=.5;
+/** Reuse V2's eligibility rule at relaxed thresholds without quantizing eligible colors.
  * Input is the original display RGB, before saturation, lift or gain. */
 export function uiVisibleColorSource(rgb:readonly number[],enabled:boolean){
- if(!enabled||isChromaticPixel(rgb.map(v=>v*255)))return rgb.slice();
+ if(!enabled||isChromaticPixel(rgb.map(v=>v*255),UI_COLOR_ELIGIBILITY_SCALE))return rgb.slice();
  const peak=Math.max(...rgb);return [peak,peak,peak];
 }
 export const uiVisibleChromaticGLSL=`
  bool uiVisibleChromatic(vec3 rgb){
   float hi=max(rgb.r,max(rgb.g,rgb.b)),lo=min(rgb.r,min(rgb.g,rgb.b));
-  return hi>=${PALETTE_DARK_THRESHOLD}.0/255.0&&hi-lo>=hi*${PALETTE_CHROMA_THRESHOLD};
+  return hi>=${(PALETTE_DARK_THRESHOLD*UI_COLOR_ELIGIBILITY_SCALE).toFixed(1)}/255.0&&hi-lo>=hi*${PALETTE_CHROMA_THRESHOLD*UI_COLOR_ELIGIBILITY_SCALE};
  }
 `;
 export const uiEmissionMathGLSL=`

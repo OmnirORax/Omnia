@@ -326,20 +326,20 @@ test('expanded glow ranges preserve earlier settings and feed actual uncapped co
  assert.equal(validV3Glow({...next,uniform:V3_GLOW_UNIFORM.max+1}),false);
 });
 
-test('optional visible-color inheritance uses V2 eligibility without palette quantization',()=>{
+test('optional visible-color inheritance uses half V2 eligibility thresholds without palette quantization',()=>{
  const rgb=(...channels)=>channels.map(v=>v/255);
- for(const source of [rgb(0,0,0),rgb(10,0,0),rgb(5,10,15),rgb(100,91,90)]){
+ for(const source of [rgb(0,0,0),rgb(10,0,0),rgb(5,10,15),rgb(100,96,92)]){
   const peak=Math.max(...source);
   assert.deepEqual(uiVisibleColorSource(source,true),[peak,peak,peak]);
   assert.deepEqual(uiVisibleColorSource(source,false),source);
  }
- for(const source of [rgb(32,0,0),rgb(150,0,0),rgb(80,40,20)])assert.deepEqual(uiVisibleColorSource(source,true),source);
+ for(const source of [rgb(16,0,0),rgb(20,5,0),rgb(100,95,90),rgb(150,0,0),rgb(80,40,20)])assert.deepEqual(uiVisibleColorSource(source,true),source);
  assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,visibleColorOnly:true}));
  assert.ok(validUiEmission(DEFAULT_UI_EMISSION));
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,visibleColorOnly:'true'}),false);
 });
 
-test('canonical edge width reaches .1 and neutral-only edges require both switches',()=>{
+test('canonical edge width reaches .1 and neutral-only edges are independent',()=>{
  assert.equal(V3_EDGE_THICKNESS.min,.1);
  assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,edgeThickness:.1}));
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeThickness:.05}),false);
@@ -447,4 +447,15 @@ test('hue shift direction is independent of magnitude and retained at zero',()=>
   near(Math.max(...rotated),Math.max(...source));near(Math.min(...rotated),Math.min(...source));
   v3RotateHueRGB(rotated,.2).forEach((v,i)=>near(v,source[i]));
  }
+});
+
+test('canonical relaxed eligibility leaves legacy palette thresholds unchanged',async()=>{
+ const {isChromaticPixel}=await import('../src/scene/palette.ts');
+ const {uiVisibleChromaticGLSL}=await import('../src/properties/uiEmission.ts');
+ for(const source of [[16,0,0],[100,95,90]]){
+  assert.equal(isChromaticPixel(source),false);
+  assert.equal(isChromaticPixel(source,.5),true);
+ }
+ assert.ok(uiVisibleChromaticGLSL.includes('16.0/255.0'));
+ assert.ok(uiVisibleChromaticGLSL.includes('hi*0.09'));
 });
