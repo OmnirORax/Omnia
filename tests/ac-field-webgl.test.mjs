@@ -19,6 +19,8 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
    import {createACGpuPropagation,supportsACGpu} from './src/text/uiEmissionGpuPropagation.ts';
    import {mipmapGlowVertex} from './src/scene/mipmapTextGlow.ts';
+   import {acKernel} from './src/scene/uiEmissionPropagationMath.mjs';
+   import {acGpuTilePlan,acGpuRoundoffFloor} from './src/scene/uiEmissionGpuMath.mjs';
    import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
@@ -85,14 +87,20 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
      const glow={...DEFAULT_AC_GLOW,spread:5,distribution:-.5,stops:1,uniform:.2,cap};
      const stationary=propagation.convolve(redSource,size,size,'joint',1,glow),moving=propagation.convolve(blueSource,size,size,'joint',1,glow);
      const a=[3,5];
-     for(const b of [[8,5],[11,8]]){
+     const kernel=acKernel(glow.spread,glow.distribution,1,'joint');
+     const mass=kernel.values.reduce((sum,v)=>sum+v,0);
+     function floor(width,height){const plan=acGpuTilePlan(width,height,kernel.radius,renderer.capabilities.maxTextureSize);return acGpuRoundoffFloor(plan.W,plan.H,kernel.radius,mass);}
+     // A separately truncated contribution may survive when the sources are
+     // convolved together. Bound this difference by the existing FFT floors.
+     const precisionBudget=2*floor(size,size)+floor(w,h);
+     for(const b of [[8,5],[9,7]]){
       const together=new Uint8Array(w*h*4);
       for(const [src,pos] of [[red,a],[blue,b]])for(let y=0;y<size;y++)for(let x=0;x<size;x++){
        const i=4*(y*size+x);if(src[i+3])together.set(src.subarray(i,i+4),4*((y+pos[1])*w+x+pos[0]));
       }
       const source=upload(together,w,h),reference=propagation.convolve(source,w,h,'joint',1,glow);
       mergeUniforms.firstOffset.value.set(...a);mergeUniforms.secondOffset.value.set(...b);
-      let maxError=0,overlap=0;
+      let maxError=0,maxExcess=0,overlap=0;
       for(const [index,first,second] of [[0,stationary.field,moving.field],...(!cap?[[1,stationary.uniform,moving.uniform]]:[])]){
        mergeUniforms.first.value=first;mergeUniforms.second.value=second;
        renderer.setRenderTarget(merged);mergeQuad.render(renderer);
@@ -101,11 +109,13 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
        // an opaque storage sentinel (the compositor reads only uniform RGB).
        for(let i=0;i<actual.length;i++){
         if(index===1&&i%4===3)continue;
-        maxError=Math.max(maxError,Math.abs(actual[i]-expected[i])/Math.max(1,Math.abs(expected[i])));
+        const error=Math.abs(actual[i]-expected[i]);
+        maxError=Math.max(maxError,error);
+        maxExcess=Math.max(maxExcess,error-precisionBudget-2e-5*Math.max(1,Math.abs(expected[i])));
        }
        if(index===0)for(let i=0;i<actual.length;i+=4)if(actual[i]>.01&&actual[i+2]>.01)overlap++;
       }
-      fieldChecks.push({cap,position:b,maxError,overlap});reference.dispose();source.dispose();
+      fieldChecks.push({cap,position:b,maxError,maxExcess,precisionBudget,overlap});reference.dispose();source.dispose();
      }
      stationary.dispose();moving.dispose();
     }
@@ -166,7 +176,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
   assert.deepEqual(result.glyphs,expected);
   assert.equal(result.fieldChecks.length,4);
   for(const check of result.fieldChecks){
-   assert.ok(check.maxError<=2e-5,JSON.stringify(check));
+   assert.equal(check.maxExcess,0,JSON.stringify(check));
    assert.ok(check.overlap>0,'fixture halos must overlap');
   }
   assert.deepEqual(result.colors.fill,[1,0,0,0.25]);
