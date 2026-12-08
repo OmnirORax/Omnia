@@ -60,10 +60,10 @@ test('Pale amount changes fill while keeping the same resolved image-pixel glow 
  assert.notDeepEqual(plain.map(entry=>entry.text),pale.map(entry=>entry.text));
 });
 
-test('Images V2 preserves its field settings across disable and re-enable',async()=>{
+test('AC preserves its field settings across disable and re-enable',async()=>{
  const {store,controller,errors}=fixture();
  store.change(world=>{
-  configureImageV2(world,undefined,{paleAmount:.6,absolutePixelSaturation:.4,pixelContourTuning:{width:1.75}},true);
+  configureImageV2(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,paleAmount:.6,saturation:.4,edgeThickness:1.75}},true);
   writePaint(world,'text',[],{glowColor:'#123456'});
  });
  await controller.settle();
@@ -71,10 +71,10 @@ test('Images V2 preserves its field settings across disable and re-enable',async
  assert.equal(v2.palette.version,2);
  assert.equal(v2.palette.paleAmount,.6);
  assert.equal(v2.palette.absolutePixelSaturation,.4);
- assert.equal(v2.palette.pixelContourTuning.width,1.75);
- const candidate=paintPreview(store.world,'text',[],{palette:{...v2.palette,pixelContourTuning:{width:.5}}});
- assert.equal(readPaint(candidate,'text').palette.pixelContourTuning.width,.5);
- assert.equal(readPaint(store.world,'text').palette.pixelContourTuning.width,1.75);
+ assert.equal(v2.palette.uiEmission.edgeThickness,1.75);
+ const candidate=paintPreview(store.world,'text',[],{palette:{...v2.palette,uiEmission:{...v2.palette.uiEmission,edgeThickness:.5}}});
+ assert.equal(readPaint(candidate,'text').palette.uiEmission.edgeThickness,.5);
+ assert.equal(readPaint(store.world,'text').palette.uiEmission.edgeThickness,1.75);
 
  assert.equal(v2.fixedGlow,true);
  assert.equal(v2.glowColor,'#123456');
@@ -86,7 +86,7 @@ test('Images V2 preserves its field settings across disable and re-enable',async
  store.change(world=>configureImageV2(world,undefined,{},true));
  await controller.settle();
  assert.equal(readPaint(store.world,'text').palette.paleAmount,.6);
- assert.equal(readPaint(store.world,'text').palette.pixelContourTuning.width,1.75);
+ assert.equal(readPaint(store.world,'text').palette.uiEmission.edgeThickness,1.75);
  assert.equal(readPaint(store.world,'text').fixedGlow,undefined);
  store.change(world=>configureImageV2(world,undefined,{centerImagePixels:true,motifFit:true,motifCopies:'uniform',motifTuning:{pitch:80}}));
  await controller.settle();
@@ -191,44 +191,15 @@ test('appearance channels select paint sources independently without replacing a
 });
 
 
-test('selective document contrast is opt-in and retains the legacy Pale setting on reversal',async()=>{
+test('retired contrast and diagnostics do not enter the AC field',async()=>{
  const {store,controller,calls}=fixture();
- store.change(world=>configureImageV2(world,undefined,{paleAmount:.5},true));await controller.settle();
- assert.equal(readPaint(store.world,'text').palette.selectiveContrast,undefined);
- store.change(world=>configureImageV2(world,undefined,{selectiveContrast:true,selectiveContrastRatio:4.5,selectiveShadow:.7}));await controller.settle();
- const active=readPaint(store.world,'text').palette;
- assert.equal(active.selectiveContrast,true);assert.equal(active.selectiveContrastRatio,4.5);assert.equal(active.paleAmount,.5);assert.equal(active.selectiveShadow,.7);
- store.change(world=>configureImageV2(world,undefined,{paleAmount:0,selectiveShadow:0}));await controller.settle();
- assert.equal(readPaint(store.world,'text').palette.paleAmount,0);
- assert.equal(readPaint(store.world,'text').palette.selectiveShadow,0);
- store.change(world=>configureImageV2(world,undefined,{paleAmount:.5}));await controller.settle();
- validateWorld(JSON.parse(JSON.stringify(store.world)));
- store.change(world=>configureImageV2(world,undefined,{selectiveContrast:false}));await controller.settle();
- const reversed=readPaint(store.world,'text').palette;
- assert.equal(reversed.selectiveContrast,false);assert.equal(reversed.selectiveContrastRatio,4.5);assert.equal(reversed.paleAmount,.5);
- assert.equal(calls(),1);controller.dispose();
- assert.equal(validImageV2Settings({selectiveContrast:true,selectiveContrastRatio:7}),true);
- assert.equal(validImageV2Settings({selectiveContrast:true,selectiveContrastRatio:8}),false);
- assert.equal(validPaletteSettings({selectiveContrastRatio:NaN}),false);
- assert.equal(validPaletteSettings({selectiveShadow:1.1}),false);
- assert.equal(validImageV2Settings({absolutePixelSaturation:2}),true);
- assert.equal(validPaletteSettings({absolutePixelSaturation:2.01}),false);
-});
-
-test('Image Pixels diagnostics survive validation and remain independent',async()=>{
- const {store,controller}=fixture();
- const switches={glowAboveFill:true,diagnosticContrast:false,diagnosticContour:false,diagnosticClassification:false,diagnosticLinear:true,diagnosticNative:true};
- store.change(world=>configureImageV2(world,undefined,switches,true));
+ store.change(world=>configureImageV2(world,undefined,{selectiveContrast:true,selectiveContrastRatio:4.5,diagnosticClassification:true,uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,paleAmount:.5}},true));
  await controller.settle();
  const palette=readPaint(store.world,'text').palette;
- for(const [key,value] of Object.entries(switches))assert.equal(palette[key],value);
- validateWorld(JSON.parse(JSON.stringify(store.world)));
- store.change(world=>configureImageV2(world,undefined,{diagnosticContour:true}));
- await controller.settle();
- const next=readPaint(store.world,'text').palette;
- assert.equal(next.diagnosticContour,true);
- for(const key of ['glowAboveFill','diagnosticContrast','diagnosticClassification','diagnosticLinear','diagnosticNative'])assert.equal(next[key],switches[key]);
- controller.dispose();
+ assert.equal(palette.selectiveContrast,undefined);
+ assert.equal(palette.diagnosticClassification,undefined);
+ assert.equal(palette.paleAmount,.5);
+ assert.equal(calls(),1);controller.dispose();
 });
 
 test('native fallback uses actual dominant occupation rather than the first attention-ranked motif',()=>{
@@ -243,18 +214,18 @@ test('native fallback uses actual dominant occupation rather than the first atte
   assert.equal(renderedTextPaint({palette,fixedGlow:true,glowColor:'#123456'}).glowColor,'#123456');
  }
 });
-test('AC and motif channel selections survive mode switches and disabled master toggles',()=>{
+test('AC channel selections survive master toggles without obsolete mode switches',()=>{
  const store=createStore({getItem:()=>null,setItem(){}}),rule=()=>store.world.appearance.imageColors.default;
  store.change(w=>configureImageV2(w,undefined,{},true));
  store.change(w=>setAutoColorChannel(w,undefined,'text',false));
  store.change(w=>configureImageColorRule(w,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true}},true,true));
- assert.equal(ruleAuto(rule(),'text'),true);
+ assert.equal(ruleAuto(rule(),'text'),false);
  store.change(w=>setAutoColorChannel(w,undefined,'border',false));
  store.change(w=>configureImageColorRule(w,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:false}},false,true));
  assert.equal(rule().enabled,false);assert.equal(ruleAuto(rule(),'text'),false);assert.equal(ruleAuto(rule(),'border'),false);
  store.change(w=>configureImageColorRule(w,undefined,{},true,true));
- assert.equal(ruleAuto(rule(),'text'),false);assert.equal(ruleAuto(rule(),'border'),true);
+ assert.equal(ruleAuto(rule(),'text'),false);assert.equal(ruleAuto(rule(),'border'),false);
  store.change(w=>configureImageColorRule(w,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true}},true,true));
- assert.equal(ruleAuto(rule(),'text'),true);assert.equal(ruleAuto(rule(),'border'),false);
+ assert.equal(ruleAuto(rule(),'text'),false);assert.equal(ruleAuto(rule(),'border'),false);
  validateWorld(JSON.parse(JSON.stringify(store.world)));
 });

@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import {createGaussianTextGlow} from '../scene/gaussianTextGlow.ts';
-import {textGlowLayers} from '../properties/textGlow.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 
@@ -109,14 +107,11 @@ export function packSpatialGeometry(shapes:readonly BoxCoverage[],pad:number,lim
 export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
  const coverage=shapeContext(),inner=shapeContext();
  const coverageMask=createSpatialCoverageMask(coverage.canvas),innerMask=createSpatialCoverageMask(inner.canvas);
- const halo=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
- let blur:ReturnType<typeof createGaussianTextGlow>|undefined;
  const blank=new THREE.DataTexture(new Uint8Array([0,0,0,0]),1,1);blank.needsUpdate=true;
  const uniforms={
-  mask:{value:blank as THREE.Texture},inner:{value:blank as THREE.Texture},halo:{value:blank as THREE.Texture},
-  fillField:{value:blank as THREE.Texture},glowField:{value:blank as THREE.Texture},
+  mask:{value:blank as THREE.Texture},inner:{value:blank as THREE.Texture},
+  fillField:{value:blank as THREE.Texture},mappedField:{value:blank as THREE.Texture},
   viewport:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2(1,1)},
-  glowOpacity:{value:new THREE.Vector3()},hasHalo:{value:false},
  };
  const geometry=new THREE.InstancedBufferGeometry();
  const vertices:number[]=[],indices:number[]=[];
@@ -132,10 +127,10 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
    precision highp float;
    in vec3 position;
    in vec4 hole,placement;
-   in vec4 box,region,fillColor,glowColor,options,clipRect;
+   in vec4 box,region,fillColor,options,clipRect;
    uniform vec2 viewport;
    out vec2 screen,uv;
-   flat out vec4 fillInk,glowInk,settings,clip;
+   flat out vec4 fillInk,settings,clip;
    void main(){
     vec2 point=position.xy;
     // Four nonoverlapping strips around a conservative, fully covered core.
@@ -150,50 +145,40 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
     point=mix(strip.xy,strip.zw,point);
     screen=box.xy+point*box.zw;
     uv=region.xy+point*region.zw;
-    fillInk=fillColor;glowInk=glowColor;settings=options;clip=clipRect;
+    fillInk=fillColor;settings=options;clip=clipRect;
     vec2 outputPoint=screen+placement.xy;
     gl_Position=vec4(outputPoint.x/viewport.x*2.0-1.0,1.0-outputPoint.y/viewport.y*2.0,0.0,1.0);
    }`,
   fragmentShader:`
    precision highp float;
-   uniform sampler2D mask,inner,halo,fillField,glowField;
+   uniform sampler2D mask,inner,fillField,mappedField;
    uniform vec2 fieldSize;
-   uniform vec3 glowOpacity;
-   uniform bool hasHalo;
    in vec2 screen,uv;
-   flat in vec4 fillInk,glowInk,settings,clip;
+   flat in vec4 fillInk,settings,clip;
    out vec4 color;
    ${spatialCoverageCompositeGLSL}
    void main(){
     if(any(lessThan(screen,clip.xy))||any(greaterThanEqual(screen,clip.zw)))discard;
     vec2 sampleUV=flip(uv);
     float shape=texture(mask,sampleUV).a;
-    float fillCoverage=0.0,haloCoverage=0.0;
+    float fillCoverage=0.0;
     if(settings.x>0.0&&fillInk.a!=0.0&&shape>0.0)
      fillCoverage=(settings.z>0.0?max(0.0,shape-texture(inner,sampleUV).a):shape)*settings.x;
-    if(hasHalo&&settings.w>0.0&&glowInk.a!=0.0&&shape<1.0)
-     haloCoverage=spatialHaloAlpha(texture(halo,sampleUV).rgb*glowOpacity)*(1.0-shape);
-    if(max(fillCoverage,haloCoverage)<=0.0)discard;
+    if(fillCoverage<=0.0)discard;
     vec2 fieldUV=spatialFieldUV(screen,fieldSize);
-    color=vec4(0.0);
-    if(haloCoverage>0.0){
-     vec4 glow=glowInk.a<0.0?texture(glowField,fieldUV):glowInk;
-     glow.rgb=clamp(glow.rgb*settings.y,0.0,1.0);
-     color=spatialInk(glow,haloCoverage);
-    }
-    if(fillCoverage>0.0){
+    {
      // The field alpha describes emission, while geometry supplies surface coverage.
-     vec4 fill=fillInk.a<0.0?vec4((fillInk.a< -1.5?texture(glowField,fieldUV):texture(fillField,fieldUV)).rgb,1.0):fillInk;
+     vec4 fill=fillInk.a<0.0?vec4((fillInk.a< -1.5?texture(mappedField,fieldUV):texture(fillField,fieldUV)).rgb,1.0):fillInk;
      fill.rgb=clamp(fill.rgb*settings.y,0.0,1.0);
-     color=over(spatialInk(fill,fillCoverage),color);
+     color=spatialInk(fill,fillCoverage);
     }
    }`,
  });
  const scene=new THREE.Scene(),camera=new THREE.Camera();
  const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;scene.add(mesh);
- const names=['box','region','fillColor','glowColor','options','clipRect','hole','placement'] as const;
+ const names=['box','region','fillColor','options','clipRect','hole','placement'] as const;
  let capacity=0,atlas:ReturnType<typeof packSpatialGeometry>,atlasKey='',pad=1,bakes=0;
- let previousShapes:readonly BoxCoverage[]|undefined,previousSpread=-1,count=0;
+ let previousShapes:readonly BoxCoverage[]|undefined,count=0;
  const changed=new Set<typeof names[number]>();
  const cachedBounds=new Map<string,readonly PaintBounds[]>();
  const boundSlots:PaintBounds[]=[];
@@ -212,8 +197,8 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
   if(!(w>0&&h>0))return;
   ctx.beginPath();ctx.roundRect(x,y,w,h,radiiY?radii.map((r,i)=>({x:r,y:radiiY[i]})):[...radii]);ctx.fill();
  }
- function rebuild(shapes:readonly BoxCoverage[],spread:number){
-  pad=spread>0?Math.ceil(spread*2.4)+2:2;
+ function rebuild(shapes:readonly BoxCoverage[]){
+  pad=2;
   atlas=packSpatialGeometry(shapes,pad);
   if(!atlas)return false;
   const {width,height,tiles,unique}=atlas;
@@ -225,19 +210,12 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
    const {width:w,height:h,radii,radiiY}=shape;
    const insets=boxBorderInsets(shape);
    const tile=tiles.get(id)!,x=tile.x+pad,y=tile.y+pad;
-   cachedBounds.set(id,[false,true].flatMap(glow=>[false,true].map(edge=>
-    spatialPaintBounds(shape,tile,pad,width,height,glow,edge))));
+   cachedBounds.set(id,[false,true].map(edge=>spatialPaintBounds(shape,tile,pad,width,height,false,edge)));
    trace(coverage.ctx,x,y,w,h,radii,radiiY);
    if(insets.some(n=>n>0)){const inset=insetBoxCoverage(shape,insets);trace(inner.ctx,x+insets[3],y+insets[0],inset.width,inset.height,inset.radii,inset.radiiY);}
   }
   const mask=coverageMask.upload();
   uniforms.mask.value=mask;uniforms.inner.value=innerMask.upload();
-  uniforms.hasHalo.value=spread>0;
-  if(spread>0){
-   blur??=createGaussianTextGlow(renderer);
-   blur.bake(mask,halo,spread,1);
-   uniforms.halo.value=halo.texture;
-  }
   bakes++;
   return true;
  }
@@ -248,29 +226,26 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
  }
  return {
   metrics,
-  setField(fill:THREE.Texture|undefined,glow:THREE.Texture|undefined,w:number,h:number){
-   uniforms.fillField.value=fill??blank;uniforms.glowField.value=glow??blank;uniforms.fieldSize.value.set(w,h);
+  setField(fill:THREE.Texture|undefined,mapped:THREE.Texture|undefined,w:number,h:number){
+   uniforms.fillField.value=fill??blank;uniforms.mappedField.value=mapped??blank;uniforms.fieldSize.value.set(w,h);
   },
-  setGeometry(items:readonly GeometryPaint[],spread:number,strength:number,allShapes=items.map(i=>i.shape)){
-   if(allShapes!==previousShapes||spread!==previousSpread||!atlas){
-    const signature=[spread,...new Set(allShapes.map(key))].join(';');
+  setGeometry(items:readonly GeometryPaint[],allShapes=items.map(i=>i.shape)){
+   if(allShapes!==previousShapes||!atlas){
+    const signature=[...new Set(allShapes.map(key))].join(';');
     if(signature!==atlasKey){
-     if(!rebuild(allShapes,spread)){geometry.instanceCount=0;count=0;atlasKey='';return false;}
+     if(!rebuild(allShapes)){geometry.instanceCount=0;count=0;atlasKey='';return false;}
      atlasKey=signature;
     }
-    previousShapes=allShapes;previousSpread=spread;
+    previousShapes=allShapes;
    }
    count=items.length;geometry.instanceCount=count;
    if(!count||!atlas)return true;
    attributes(count);
-   const layers=textGlowLayers(strength,spread);
-   uniforms.glowOpacity.value.set(layers[0]?.opacity??0,layers[1]?.opacity??0,layers[2]?.opacity??0);
    let i=0;
    for(const item of items){
     const fill=item.alpha>0&&item.ink?.[3]!==0;
-    const glow=spread>0&&strength>0&&item.glow&&item.glowInk?.[3]!==0;
-    if(!fill&&!glow)continue;
-    const box=cachedBounds.get(key(item.shape))![(glow?2:0)+(!fill||item.ring?1:0)];
+    if(!fill)continue;
+    const box=cachedBounds.get(key(item.shape))![item.ring?1:0];
     set('box',i,item.x-box.margin,item.y-box.margin,box.w,box.h);
     if(boundSlots[i]!==box){
      boundSlots[i]=box;
@@ -280,8 +255,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
     set('placement',i,item.offset?.[0]??0,item.offset?.[1]??0,0,0);
     set('clipRect',i,...(item.clip??[-1e5,-1e5,1e5,1e5]));
     set('fillColor',i,...(item.ink??[0,0,0,-1]));
-    set('glowColor',i,...(item.glowInk??[0,0,0,-1]));
-    set('options',i,item.alpha,item.brightness,+!!item.ring,+!!item.glow);
+    set('options',i,item.alpha,item.brightness,+!!item.ring,0);
     i++;
    }
    count=i;geometry.instanceCount=count;
@@ -295,7 +269,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
    if(count){renderer.render(scene,camera);metrics.draws++;}
   },
   dispose(){
-   geometry.dispose();material.dispose();coverageMask.dispose();innerMask.dispose();halo.dispose();blur?.dispose();blank.dispose();
+   geometry.dispose();material.dispose();coverageMask.dispose();innerMask.dispose();blank.dispose();
   },
  };
 }

@@ -13,7 +13,7 @@ test('native text pass uses output pixels, graph depth and restores renderer sta
  renderWorldText(renderer,scene,camera,depth);assert.equal(draws,1);assert.equal(camera.layers.mask,mask);assert.equal(scene.background,background);assert.equal(renderer.autoClear,true);assert.equal(shader.uniforms.worldTextDepthEnabled.value,0);
  renderer.render=()=>{throw Error('gpu failure');};assert.throws(()=>renderWorldText(renderer,scene,camera,depth));assert.equal(camera.layers.mask,mask);assert.equal(scene.background,background);assert.equal(shader.uniforms.worldTextDepthEnabled.value,0);depth.dispose();material.dispose();
 });
-test('V2 world labels use the shared color field and keep inward glyph coverage',()=>{
+test('World labels use the canonical source field and switch mappings without recompilation',()=>{
  const material=new T.MeshBasicMaterial();packedTextureGlow(material);
  const defaultKey=material.customProgramCacheKey();
  const palette={version:2,mode:'text',pixelSources:['#a15555','#3366bb'],colors:['#ff0000','#0000ff']};
@@ -22,25 +22,15 @@ test('V2 world labels use the shared color field and keep inward glyph coverage'
  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});
  assert.ok(!shader.fragmentShader.includes(wallpaperSampleGLSL));
  assert.equal(shader.uniforms.imagePixelFrameReady.value,0);
- const edge=shader.fragmentShader.match(/float imagePixelInnerEdge\([^)]*\)\{\s*return ([^;]+);/)[1];
- const core=shader.fragmentShader.match(/float core=([^;]+);/)[1];
- const inner=shader.fragmentShader.match(/innerContour=(imagePixelInnerEdge\([^;]+);/)[1];
- const coverage=new Function('clean','left','right','below','above','min','max',`const imagePixelInnerEdge=(coverage,core)=>${edge}; const core=${core}; return ${inner}`);
- const alpha=(clean,neighbors)=>coverage(clean,...neighbors,Math.min,Math.max);
- assert.equal(alpha(0,[1,1,1,1]),0);assert.equal(alpha(.25,[0,1,.25,.25]),.25);assert.equal(alpha(1,[1,1,1,1]),0);
- updateTextureTextPalette(material,{...palette,pixelContourTuning:{width:2.25}},true);
- assert.equal(shader.uniforms.textPixelContourWidth.value,2.25);
+ assert.ok(shader.uniforms.fieldFill);assert.ok(shader.uniforms.fieldGlow);
+ updateTextureTextPalette(material,{...palette,motifMapping:true,motifChannels:['text']},true);
  assert.equal(shader.uniforms.textFixedGlow.value,true);
  const fieldKey=material.customProgramCacheKey();
  const fieldVersion=material.version;
- updateTextureTextPalette(material,undefined,false,false,{...palette,pixelContourTuning:{width:2.25}});
+ updateTextureTextPalette(material,{...palette,motifMapping:true,motifChannels:['textGlow']},false,true);
  assert.equal(material.customProgramCacheKey(),fieldKey);
  assert.equal(material.version,fieldVersion);
  assert.equal(shader.uniforms.textManualFill.value,true);
- assert.equal(shader.uniforms.textFixedGlow.value,true);
- updateTextureTextPalette(material,{...palette,pixelContourTuning:{width:2.25}});
- assert.equal(material.version,fieldVersion);
- assert.equal(shader.uniforms.textManualFill.value,false);
  assert.equal(shader.uniforms.textFixedGlow.value,false);
  updateTextureTextPalette(material);assert.equal(material.customProgramCacheKey(),defaultKey);
  material.dispose();

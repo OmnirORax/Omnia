@@ -73,9 +73,9 @@ test('growing the instanced batch releases its original draw limit without rebak
  t.after(()=>batch.dispose());
  const shape={width:98,height:53,border:1,radii:[6,6,6,6]};
  const shapes=[shape],paint={shape,x:0,y:0,alpha:1,brightness:1};
- assert.equal(batch.setGeometry([paint],0,0,shapes),true);
+ assert.equal(batch.setGeometry([paint],shapes),true);
  batch.render(500,500);
- assert.equal(batch.setGeometry([paint,{...paint,x:100},{...paint,x:200}],0,0,shapes),true);
+ assert.equal(batch.setGeometry([paint,{...paint,x:100},{...paint,x:200}],shapes),true);
  batch.render(500,500);
  assert.deepEqual(draws,[1,3]);
  assert.equal(batch.metrics.bakes,1);

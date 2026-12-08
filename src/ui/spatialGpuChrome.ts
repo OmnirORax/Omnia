@@ -325,7 +325,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     }
    }
    batch.setField(field?.base[0],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
-   if(!batch.setGeometry(paints,0,0,geometryShapes)){
+   if(!batch.setGeometry(paints,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';
     for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
     return;
