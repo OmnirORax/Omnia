@@ -150,11 +150,16 @@ export function v3RotateHueRGB(rgb:readonly number[],shift:number){
  return [0,4,2].map(offset=>lo+d*Math.max(0,Math.min(1,Math.abs((t+offset)%6-3)-1)));
 }
 export const v3HueSourceGLSL=`
+ vec3 v3HueSource(vec3 rgb,bool hueOnly){
+  if(!hueOnly)return rgb;
+  float hi=max(rgb.r,max(rgb.g,rgb.b)),lo=min(rgb.r,min(rgb.g,rgb.b));
+  return hi>lo?(rgb-vec3(lo))*(hi/(hi-lo)):rgb;
+ }
+ // Keep the original raw-hue function available to independent edge contrast.
  vec3 v3HueSource(vec3 rgb,bool hueOnly,float hueShift){
-  if(!hueOnly&&hueShift==0.0)return rgb;
+  if(hueOnly||hueShift==0.0)return v3HueSource(rgb,hueOnly);
   float hi=max(rgb.r,max(rgb.g,rgb.b)),lo=min(rgb.r,min(rgb.g,rgb.b)),d=hi-lo;
   if(d<=0.0)return rgb;
-  if(hueOnly)return (rgb-vec3(lo))*(hi/d);
   float h=hi==rgb.r?(rgb.g-rgb.b)/d:hi==rgb.g?(rgb.b-rgb.r)/d+2.0:(rgb.r-rgb.g)/d+4.0;
   vec3 unit=clamp(abs(mod(vec3(h+6.0*hueShift)+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0);
   return vec3(lo)+d*unit;
