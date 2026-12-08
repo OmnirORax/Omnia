@@ -66,7 +66,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     for(const sync of syncs)sync();
     const dropdown=document.createElement('label'),select=document.createElement('select');
     select.add(new Option('Global dimming','global'));dropdown.append('Background compression mode',select);host.append(dropdown);
-    const pre=document.createElement('div');pre.style.cssText='width:73px;white-space:pre-wrap';pre.textContent='Background brightness %';host.append(pre);
+    const pre=document.createElement('div');pre.style.cssText='white-space:pre';pre.textContent='  Preserved  spaces  ';host.append(pre);
     const items=[sliderRow,sliderRow.querySelector('output'),dropdown,pre];
     const measured=[];
     for(const element of items){
@@ -97,6 +97,6 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
   assert.ok(result.measured[2].texts.length>1,'fixture must actually wrap the dropdown caption');
   for(const item of result.measured)assert.deepEqual(item.drawn,[0],JSON.stringify(item));
   assert.equal(result.measured[0].texts[0].endsWith(' '),false,'invisible line-ending space must not enter the glyph mask');
-  assert.equal(result.measured[3].texts[0].endsWith(' '),true,'visible pre-wrap spacing must survive');
+  assert.deepEqual(result.measured[3].texts,['  Preserved  spaces  '],'visible preserved whitespace must survive');
  }finally{rmSync(folder,{recursive:true,force:true});}
 });
