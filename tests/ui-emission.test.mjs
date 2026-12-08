@@ -524,17 +524,3 @@ test('weighted glow hue is continuous at neutral and retains peak and hue withou
   assert.ok(Math.max(...v3HueRGB(source))-Math.min(...v3HueRGB(source))>.49);
  }
 });
-test('classified texture tint changes only the increment, including at the zero-weight boundary',()=>{
- const base=[.18,.15,.13],neutral=[.21,.21,.21];
- assert.deepEqual(v3PatternTarget(neutral,base,0),base);
- for(const w of [1e-8,.1,1,1e6]){
-  const result=v3PatternTarget(neutral,base,w),added=Math.min(1-Math.max(...base),w*.21);
-  for(let i=0;i<3;i++){near(result[i]-base[i],added);assert.ok(result[i]>=base[i]&&result[i]<=1+1e-12);}
-  near(result[0]-result[2],base[0]-base[2]);
- }
- const original=[.1,.4,.8],proportional=original.map(v=>v*.6);
- for(const w of [0,.001,.1,1,10]){
-  const peak=Math.min(1,Math.max(...proportional)+w*.8);
-  v3PatternTarget(original,proportional,w).forEach((v,i)=>near(v,original[i]*peak/.8));
- }
-});

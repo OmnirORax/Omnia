@@ -278,7 +278,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      }else weight=texture(halo,geometry).r;
      // Inherit the original destination RGB, independent of all ink controls.
      if(v3PatternAccumulationLimit>=0.0)weight=min(weight,v3PatternAccumulationLimit);
-     vec3 textureSource=v3VisibleColorOnly>0.0&&!uiVisibleChromatic(originalDisplay,v3VisibleColorOnly)?vec3(uiPeak(original)):original;
+     vec3 textureSource=v3VisibleColorOnly>0.0?linearColour(uiVisibleColorSource(displayColour(original),v3VisibleColorOnly)):original;
      vec3 pattern=v3PatternTarget(textureSource,base,max(weight,0.0),v3PatternIntensityCoupled?v3Gain:1.0,v3PatternIntensityCoupled?v3UniformIntensity:0.0);
      auraDelta=(pattern-base)*patternExterior;
     }
