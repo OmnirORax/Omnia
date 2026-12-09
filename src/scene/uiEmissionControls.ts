@@ -130,7 +130,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    applyAppearance(world,glowWorld(world,settings));
   });
  };
- const neutralEdgesRow=checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
+ checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
  const contrastRow=document.createElement('label'),contrast=document.createElement('select');
  const contrastGroups=new Map<string,HTMLOptGroupElement>();
  for(const [id,label,group] of AC_EDGE_CONTRAST_MODES){
@@ -167,7 +167,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const textSync=()=>{for(const update of syncs)update();};subscriptions.push(host.subscribe(textSync));textSync();return;
  }
  if(!balls)return;
- const targetRow=document.createElement('label'),targetButtons=document.createElement('span');
+ const targetRow=document.createElement('div'),targetButtons=document.createElement('span');
+ targetRow.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:6px';targetButtons.style.cssText='display:inline-flex;align-items:center;gap:6px';
  targetRow.append('Edit glow',targetButtons);body.append(targetRow);
  for(const [target,label] of [['ordinary','AC'],['motif','Motifs']] as const){
   const toggle=document.createElement('input'),item=document.createElement('label');toggle.type='checkbox';item.append(label,toggle);targetButtons.append(item);
@@ -222,17 +223,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   hueShiftSign.setAttribute('aria-pressed',String(!!g.hueShiftReverse));
  });
  const textEmissionRow=checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!editable());
- const textLimitRow=document.createElement('label'),textLimitToggle=document.createElement('input');
- textLimitToggle.type='checkbox';textLimitRow.append('Limit text accumulation',textLimitToggle);body.append(textLimitRow);
- textLimitRow.title='Lock the text accumulation budget at the current spread and distribution. Wider spread redistributes that budget without increasing it. Glow intensity remains independent.';
- textLimitToggle.onchange=()=>attempt(()=>{
-  const on=textLimitToggle.checked;
-  updateGlow(g=>({textAccumulationLimit:on?acCoverageMass(g.spread,g.distribution):null}));
- });
- syncs.push(()=>{
-  const g=glow();
-  textLimitRow.style.display=acTextEmissionEnabled(g)?'':'none';textLimitToggle.checked=g.textAccumulationLimit!=null;textLimitToggle.disabled=!editable();
- });
  const textureGlowRow=checkbox('Texture glow',()=>acTextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!editable());
  const textureIntensityRow=document.createElement('label'),textureIntensityToggle=document.createElement('input');
  textureIntensityToggle.type='checkbox';textureIntensityRow.append('Couple texture intensity',textureIntensityToggle);body.append(textureIntensityRow);
@@ -242,19 +232,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const g=glow();
   textureIntensityRow.style.display=acTextureGlowEnabled(g)?'':'none';
   textureIntensityToggle.checked=g.patternIntensityCoupled===true;textureIntensityToggle.disabled=!editable();
- });
- // Capture a geometry-independent bound at the current spread. This does
- // not read back a GPU field or invalidate its cached convolution.
- const textureLimitRow=document.createElement('label'),textureLimitToggle=document.createElement('input');
- textureLimitToggle.type='checkbox';textureLimitRow.append('Limit texture accumulation',textureLimitToggle);body.append(textureLimitRow);
- textureLimitRow.title='Cap summed glyph influence before color amplification. Enabling captures the current spread and distribution full-coverage upper bound until switched off.';
- textureLimitToggle.onchange=()=>attempt(()=>{
-  const on=textureLimitToggle.checked;
-  updateGlow(g=>({patternAccumulationLimit:on?acCoverageMass(acTextureSpread(g),g.distribution):null}));
- });
- syncs.push(()=>{
-  const g=glow(),visible=acTextureGlowEnabled(g),enabled=g.patternAccumulationLimit!=null;
-  textureLimitRow.style.display=visible?'':'none';textureLimitToggle.checked=enabled;textureLimitToggle.disabled=!editable();
  });
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
@@ -299,14 +276,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   }
  }
  syncs.push(syncIntensityMode);
- let spreadTarget:'emission'|'texture'='emission';
- const effectiveSpreadTarget=()=>{
-  const g=glow(),text=acTextEmissionEnabled(g),texture=acTextureGlowEnabled(g);
+ let spreadTarget:'emission'|'texture'|'both'='emission';
+ const effectiveSpreadTarget=(g=glow())=>{
+  const text=acTextEmissionEnabled(g),texture=acTextureGlowEnabled(g);
   return texture&&!text?'texture':text&&!texture?'emission':spreadTarget;
  };
- const spreadIndex=syncs.length;
  const spreadRead=()=>effectiveSpreadTarget()==='texture'?acTextureSpread(glow()):glow().spread;
- const spreadDelta=(n:number):GlowEdit=>g=>acSpreadDelta(g,effectiveSpreadTarget(),n);
+ const spreadDelta=(n:number):GlowEdit=>g=>{const target=effectiveSpreadTarget(g);return target==='both'?{spread:n,textureSpread:n}:acSpreadDelta(g,target,n);};
  const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
   step:1,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
  });
@@ -314,9 +290,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  spreadModes.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
  const spreadButtons=(['emission','texture'] as const).map(target=>{
   const button=document.createElement('button');button.type='button';button.textContent=target==='emission'?'E':'T';
-  button.title=target==='emission'?'Text emission spread':'Texture glow spread';button.setAttribute('aria-label',button.title);
+  button.title=target==='emission'?'Edit emission field':'Edit texture field';button.setAttribute('aria-label',button.title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();spreadInput.blur();spreadTarget=target;syncs[spreadIndex]();syncSpreadTarget();syncBalls();};
+  button.onclick=event=>{event.preventDefault();spreadInput.blur();const selected=effectiveSpreadTarget();spreadTarget=selected==='both'?(target==='emission'?'texture':'emission'):selected===target?target:'both';sync();};
   spreadModes.append(button);return {button,target};
  });
  // Existing ball icons illustrate emission, not a wallpaper texture.
@@ -324,10 +300,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  function syncSpreadTarget(){
   const g=glow(),text=acTextEmissionEnabled(g),texture=acTextureGlowEnabled(g),target=effectiveSpreadTarget();
   spreadInput.disabled=!editable()||!text&&!texture;
-  spreadInput.setAttribute('aria-label',target==='emission'?'Text emission spread':'Texture glow spread');
+  spreadInput.setAttribute('aria-label',target==='both'?'Emission and texture spread':target==='emission'?'Text emission spread':'Texture glow spread');
   spreadRow.title=spreadInput.getAttribute('aria-label')!;
   for(const {button,target:choice} of spreadButtons){
-   const selected=target===choice;button.disabled=!editable()||(choice==='emission'?!text:!texture);
+   const selected=target==='both'||target===choice;button.disabled=!editable()||(choice==='emission'?!text:!texture);
    button.setAttribute('aria-pressed',String(selected));button.style.opacity=selected?'1':'.5';
    button.style.borderColor=selected?'currentColor':'transparent';button.style.fontWeight=selected?'bold':'normal';
    button.style.background=selected?'color-mix(in srgb, currentColor 15%, transparent)':'transparent';
@@ -337,6 +313,20 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    if(button instanceof HTMLElement)button.style.visibility=target==='texture'?'hidden':'visible';
  }
  syncs.push(syncSpreadTarget);
+ const limitRow=document.createElement('label'),limitToggle=document.createElement('input');
+ limitToggle.type='checkbox';limitRow.append('Limit accumulation',limitToggle);body.append(limitRow);
+ limitToggle.onchange=()=>attempt(()=>{
+  const on=limitToggle.checked;
+  updateGlow(g=>{
+   const target=effectiveSpreadTarget(g);
+   return {...(target!=='texture'?{textAccumulationLimit:on?acCoverageMass(g.spread,g.distribution):null}:{}),...(target!=='emission'?{patternAccumulationLimit:on?acCoverageMass(acTextureSpread(g),g.distribution):null}:{})};
+  });
+ });
+ syncs.push(()=>{
+  const profiles=draft?[glow()]:[...(targets.ordinary?[resolveACGlow(current().glow)]:[]),...(targets.motif?[motifGlowProfile(rule()?.imageV2)]:[])];
+  const values=profiles.flatMap(g=>{const target=effectiveSpreadTarget(g);return [...(target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
+  limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.disabled=!editable()||!values.length;
+ });
  for(const [key,label,min,max,step] of [['distribution','Intensity distribution',-1,1,.05],
   ['highlight','Khronos',0,1,.01],
  ] as const){
@@ -371,9 +361,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(syncCore);
  // Move the existing controls, including the emitter header, as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,hueShiftRow,textEmissionRow,textLimitRow,textureGlowRow,textureIntensityRow,textureLimitRow,saturationRow,bwRow,balls.header,intensityRow,spreadRow);
+ paleRow.before(sourceRow,hueShiftRow,textEmissionRow,textureGlowRow,textureIntensityRow,saturationRow,bwRow,balls.header,intensityRow,spreadRow,limitRow);
  checkbox('Auto Colorer (AC)',active,on=>update({enabled:on},on),()=>!!draft);
  for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
   checkbox('Auto '+label,()=>active()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,origin,channel,on)),()=>!!draft||!active());
- const sync=()=>{for(const update of syncs)update();syncBalls();};subscriptions.push(host.subscribe(sync));sync();
+ const sync=()=>{if(!draft&&!rule()?.imageV2?.motifMapping&&!rule()?.imageV2?.motifGlow)targets={ordinary:true,motif:false};for(const update of syncs)update();syncBalls();};subscriptions.push(host.subscribe(sync));sync();
 }

@@ -115,3 +115,9 @@ test('shared glow editor isolates unselected motif settings and edits both profi
  assert.equal(both.glow.uniform,base.uniform+1);assert.equal(both.motifGlow.uniform,4);
  assert.equal(motifGlowProfile({...next,motifGlow:JSON.parse(JSON.stringify(motif.motifGlow))}).textAccumulationLimit,null);
 });
+
+test('accumulation capture is evaluated separately for selected profiles',()=>{
+ const settings={motifMapping:true,uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_AC_GLOW,spread:10}},motifGlow:{stops:0,uniform:0,spread:40}};
+ const edited=editGlowProfiles(settings,{ordinary:true,motif:true},g=>({textAccumulationLimit:g.spread*g.spread}));
+ assert.equal(edited.glow.textAccumulationLimit,100);assert.equal(edited.motifGlow.textAccumulationLimit,1600);
+});
