@@ -85,6 +85,7 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
   function sync() {
     const option = select.selectedOptions[0];
     setText(value, option?.label ?? '');
+    value.title = option?.label ?? '';
     if (trigger.disabled !== select.disabled) trigger.disabled = select.disabled;
     for (const name of ['aria-label', 'aria-labelledby', 'aria-describedby', 'title'] as const) {
       const current = select.getAttribute(name);
@@ -165,8 +166,9 @@ export function bindDropdown(root: HTMLElement, select: HTMLSelectElement) {
     const zoom = menu.currentCSSZoom || 1;
     const below = Math.max(0, innerHeight - bounds.bottom - gap - margin);
     const above = Math.max(0, bounds.top - gap - margin);
-    menu.style.maxWidth = `${(innerWidth - 2 * margin) / zoom}px`;
-    menu.style.minWidth = `${Math.min(bounds.width, innerWidth - 2 * margin) / zoom}px`;
+    const availableWidth=Math.max(0,innerWidth-2*margin)/zoom;
+    menu.style.maxWidth = `min(36ch, ${availableWidth}px)`;
+    menu.style.minWidth = `min(36ch, ${Math.min(bounds.width/zoom,availableWidth)}px)`;
     menu.style.setProperty('--dropdown-available-height', `${Math.max(below, above) / zoom}px`);
     const size = menu.getBoundingClientRect();
     const point = popupBelowButton(bounds, size, [], gap);
