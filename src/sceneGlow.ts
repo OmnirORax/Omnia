@@ -7,16 +7,20 @@ import * as THREE from "three";
 import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 
+export type GraphGlowExperiment={
+ render:(renderer:THREE.WebGLRenderer,source:THREE.WebGLRenderTarget,base:THREE.WebGLRenderTarget,output:THREE.WebGLRenderTarget|null)=>void;
+ dispose:()=>void;
+};
 type Colored = THREE.Material & { color?: THREE.Color; map?: THREE.Texture | null; alphaMap?: THREE.Texture | null };
 /** Selective, narrow bloom. The base image stays untouched, including at zero glow. */
 export class SceneGlow extends Pass {
   private target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-  private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0, 0);
+  private bloom:UnrealBloomPass|null=null;
   private cache = new Map<THREE.Object3D,Map<THREE.Material,{material:THREE.Material;frame:number}>>();
   private frame=0;private outputHeight=0;
   private instance=new THREE.Matrix4();private instanceWorld=new THREE.Matrix4();private zero=new THREE.Vector3();
   private mix = new THREE.ShaderMaterial({
-    uniforms: { base: { value: null }, glow: { value: this.bloom.renderTargetsHorizontal[0].texture } },
+    uniforms: { base: { value: null }, glow: { value: null as THREE.Texture|null } },
     vertexShader: 'varying vec2 uv0; void main(){uv0=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `uniform sampler2D base; uniform sampler2D glow; varying vec2 uv0; void main(){vec4 center=texture2D(base,uv0);gl_FragColor=vec4(center.rgb+texture2D(glow,uv0).rgb,center.a);}`,
     depthTest: false, depthWrite: false,
@@ -24,8 +28,18 @@ export class SceneGlow extends Pass {
   private quad = new FullScreenQuad(this.mix);
   private scene:THREE.Scene;
   private camera:THREE.Camera;
-  constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number) {
-    super();this.scene=scene;this.camera=camera;this.target.samples = 0;
+  private experiment?:GraphGlowExperiment;
+  constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment) {
+    super();
+    this.experiment=experiment;
+    if(experiment){
+      this.target.dispose();
+      this.target=new THREE.WebGLRenderTarget(1,1,{count:2,type:THREE.HalfFloatType});
+    }
+    this.scene=scene;this.camera=camera;this.target.samples = 0;
+    if(experiment)return;
+    this.bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.22,0,0);
+    this.mix.uniforms.glow.value=this.bloom.renderTargetsHorizontal[0].texture;
     // Only these two levels have ever contributed to configure()'s halo.
     // Remove the unused shader terms before releasing their buffers; merely
     // changing nMips would leave the composite sampling stale textures.
@@ -44,6 +58,7 @@ export class SceneGlow extends Pass {
     }
   }
   configure(strength: number, spread: number) {
+    if(!this.bloom)return;
     this.bloom.strength = strength;
     // Keep only the close blur scales. Broad, low-resolution layers create haze.
     this.bloom.compositeMaterial.uniforms.bloomFactors.value = this.bloom.nMips===2?[1,spread*.12]:[1,spread*.12,0,0,0];
@@ -64,6 +79,18 @@ export class SceneGlow extends Pass {
       if (original instanceof THREE.ShaderMaterial || original instanceof THREE.LineBasicMaterial || original instanceof THREE.PointsMaterial || original instanceof THREE.SpriteMaterial) material = original.clone();
       else material = new THREE.MeshBasicMaterial({ map: (original as Colored).map, alphaMap: (original as Colored).alphaMap, side: original.side });
       inheritMaterialCoverage(original,material);
+      if(this.experiment){
+       const before=material.onBeforeCompile,enabled={value:0};
+       material.userData.acEmissionEnabled=enabled;
+       material.onBeforeCompile=(shader,renderer)=>{
+        before.call(material!,shader,renderer);
+        shader.uniforms.acEmissionEnabled=enabled;
+        shader.fragmentShader='layout(location=1) out vec4 acCoverage;uniform float acEmissionEnabled;\n'+shader.fragmentShader;
+        const end=shader.fragmentShader.lastIndexOf('}');
+        shader.fragmentShader=shader.fragmentShader.slice(0,end)+'acCoverage=vec4(vec3(acEmissionEnabled),gl_FragColor.a);\n'+shader.fragmentShader.slice(end);
+       };
+       const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|ac-source-mrt';
+      }
       sources.set(original,{material,frame:this.frame});
     }
     if('map' in material)(material as Colored).map=(original as Colored).map;
@@ -81,6 +108,7 @@ export class SceneGlow extends Pass {
     }
     if (material instanceof THREE.ShaderMaterial && original instanceof THREE.ShaderMaterial && material.uniforms.resolution && original.uniforms.resolution) material.uniforms.resolution.value.copy(original.uniforms.resolution.value);
     paintWorldSpatialEmission(original,material,intensity);
+    if(this.experiment)material.userData.acEmissionEnabled.value=intensity>0?1:0;
     return material;
   }
   override render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, delta: number) {
@@ -110,10 +138,11 @@ export class SceneGlow extends Pass {
       this.scene.background = background;
     }
     for(const [owner,sources]of this.cache){for(const [original,entry]of sources)if(entry.frame!==this.frame){entry.material.dispose();sources.delete(original);}if(!sources.size)this.cache.delete(owner);}
-    this.bloom.render(renderer, write, this.target, delta, false);
+    if(this.experiment){this.experiment.render(renderer,this.target,read,this.renderToScreen?null:write);return;}
+    this.bloom!.render(renderer, write, this.target, delta, false);
     this.mix.uniforms.base.value = read.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : write); this.quad.render(renderer);
   }
-  override setSize(width: number, height: number) { this.outputHeight=Math.max(1,height); const size = bloomSize(width, height); this.target.setSize(size.width, size.height); this.bloom.setSize(size.width, size.height); }
-  override dispose() { this.target.dispose(); this.bloom.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
+  override setSize(width: number, height: number) { this.outputHeight=Math.max(1,height); const size = bloomSize(width, height); this.target.setSize(size.width, size.height); this.bloom?.setSize(size.width, size.height); }
+  override dispose() { this.experiment?.dispose();this.target.dispose(); this.bloom?.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
 }
