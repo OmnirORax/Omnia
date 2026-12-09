@@ -152,7 +152,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const window=document.createElement('div');window.className='ac-paint-window';targets.append(window);
   button(window,'Window border',['border','borderGlow'],'');
   button(window,'Window background',['background'],'');
-  button(targets,'Button surface',['button'],'●').classList.add('ac-paint-button');
+  button(targets,'Button surface',['button'],'').classList.add('ac-paint-button');
   button(targets,'Checkbox mark',['checkbox'],'✓').classList.add('ac-paint-check');
   const world=document.createElement('div');world.className='ac-paint-world';targets.append(world);
   button(world,'Node and Omnic',['nodes','nodeGlow'],'').classList.add('ac-paint-circle');

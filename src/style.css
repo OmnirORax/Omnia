@@ -227,7 +227,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  .ac-paint-window>.ac-paint-node:last-child>.ac-paint-face{width:100%;height:100%;min-width:0;min-height:0;background:currentColor;opacity:.65}
   .ac-paint-window>.ac-paint-node:first-child::after{right:52%}
  .ac-paint-window>.ac-paint-node:last-child::after{bottom:-.52em;left:52%;right:-.2em}
- .ac-paint-button>.ac-paint-face{border:1px solid currentColor;border-radius:.2em;padding:.1em .2em}
+ .ac-paint-button>.ac-paint-face{width:1em;height:1em;background:currentColor;border-radius:.08em}
  .ac-paint-check>.ac-paint-face{border:1px solid currentColor;border-radius:.1em;font-size:.8em}
  .ac-paint-world>.ac-paint-node{min-width:0;padding:0}
  .ac-paint-circle>.ac-paint-face{width:1em;height:1em;border:1px solid currentColor;border-radius:50%;background:currentColor}
