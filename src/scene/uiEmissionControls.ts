@@ -108,9 +108,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const keys=(s= root??source)=>paintHierarchyKeys(s,leaves);
    const allActive=(k:PaintLeafKey[])=>k.length>0&&k.every(v=>paintLeafActive(rule(),...paintKeyParts(v)));
    const allEditable=(k:PaintLeafKey[])=>k.length>0&&k.every(v=>!paintLeafLocked(rule(),...paintKeyParts(v)));
-   b.title=label+(root?' · Click: toggle all; Shift-click: choose source':' · Click: toggle in selected source')+' · Right-click: toggle editing';
+   b.title=label+(root?' · Click: switch source or toggle all if already selected':' · Click: toggle in selected source')+' · Right-click: toggle editing';
    b.onclick=e=>{
-    if(root){source=root;if(e.shiftKey){sync();return;}}
+    if(root){const switching=source!==root;source=root;if(switching||e.shiftKey){sync();return;}}
     const k=keys();if(k.length)attempt(()=>host.change(world=>setPaintHierarchyActive(world,origin,k,!allActive(k))));sync();
    };
    const edit=()=>{
