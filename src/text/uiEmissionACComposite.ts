@@ -1,9 +1,9 @@
-import {activeACGlow,acCoreRadiance,type ActiveUiEmission} from '../properties/uiEmission.ts';
+import {activeACGlow,acCoreRadiance,acCoreHighlight,type ActiveUiEmission} from '../properties/uiEmission.ts';
 
 /** Common core settings; locked cores have no intensity-dependent invalidation. */
 export function acCoreSettings(emission?:ActiveUiEmission){
  const g=activeACGlow(emission),locked=g?.coreLock??true,core=g&&!locked?acCoreRadiance(g):{gain:1,uniform:0};
- return {enabled:!!g,locked,cap:g?.cap??false,tuning:[core.gain,core.uniform,locked?0:g?.highlight??0,g?emission?.paleAmount??0:0] as const};
+ return {enabled:!!g,locked,cap:g?.cap??false,tuning:[core.gain,core.uniform,g&&!locked?acCoreHighlight(g):0,g?emission?.paleAmount??0:0] as const};
 }
 /** Reference math for destination-anchored aura: one RGB scale, never channel clipping. */
 export function acPatternTarget(original:readonly number[],base:readonly number[],weight:number,gain=1,uniform=0){

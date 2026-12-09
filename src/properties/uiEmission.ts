@@ -2,7 +2,7 @@ import {PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
 import {AC_EDGE_CONTRAST_MODES,type ACEdgeContrast} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 export type ACPropagation='separate'|'joint';
-export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
+export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreProtected?:{gain:number;uniform:number;highlight:number};coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
 export type ACAuraMode='emission'|'pattern'|'mixed';
 // Legacy modes remain readable in saved presets. Mixed means full text emission
 // plus texture whenever its former mix was nonzero, including at 100%.
@@ -23,7 +23,7 @@ export function validACGlow(value:unknown):value is ACGlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as ACGlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_AC_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
+ return Object.keys(value).every(k=>k in DEFAULT_AC_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='coreProtected'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
   (p.auraMode===undefined||p.auraMode==='emission'||p.auraMode==='pattern'||p.auraMode==='mixed')&&
   (p.patternMix===undefined||range(p.patternMix,0,1))&&
   (p.textEmissionEnabled===undefined||typeof p.textEmissionEnabled==='boolean')&&
@@ -41,11 +41,13 @@ export function validACGlow(value:unknown):value is ACGlowSettings{
   (p.coreIndependent===undefined||typeof p.coreIndependent==='boolean')&&
   (p.coreStops===undefined||range(p.coreStops,AC_GLOW_STOPS.min,AC_GLOW_STOPS.max))&&(p.coreUniform===undefined||range(p.coreUniform,AC_GLOW_UNIFORM.min,AC_GLOW_UNIFORM.max))&&
   (p.coreLevel===undefined||range(p.coreLevel,0,1))&&
+  (p.coreProtected===undefined||!!p.coreProtected&&typeof p.coreProtected==='object'&&Object.keys(p.coreProtected).length===3&&range(p.coreProtected.gain,0,CORE_MAX_RADIANCE)&&range(p.coreProtected.uniform,0,CORE_MAX_RADIANCE)&&range(p.coreProtected.highlight,0,1))&&
   (p.propagation==='separate'||p.propagation==='joint')&&range(p.stops,AC_GLOW_STOPS.min,AC_GLOW_STOPS.max)&&range(p.uniform,AC_GLOW_UNIFORM.min,AC_GLOW_UNIFORM.max)&&range(p.spread,0,AC_GLOW_MAX_SPREAD)&&range(p.distribution,-1,1)&&range(p.highlight,0,1)&&typeof p.cap==='boolean'&&typeof p.sharp==='boolean'&&typeof p.coreLock==='boolean';
 }
 
-export type ACCoreMode='protected'|'coupled'|'independent';
-export function acCoreMode(glow:ACGlowSettings):ACCoreMode{return glow.coreLock?'protected':glow.coreIndependent?'independent':'coupled';}
+export type ACCoreMode='protected'|'protectedCurrent'|'coupled'|'independent';
+export function acCoreMode(glow:ACGlowSettings):ACCoreMode{return glow.coreProtected?'protectedCurrent':glow.coreLock?'protected':glow.coreIndependent?'independent':'coupled';}
+export function acCoreHighlight(glow:ACGlowSettings){return glow.coreProtected?.highlight??glow.highlight;}
 /** Independent values are absolute, never a fraction of the halo's current strength. */
 export function acCoreIntensity(glow:ACGlowSettings){
  return glow.coreIndependent&&!glow.coreLock?{stops:glow.coreStops??0,uniform:glow.coreUniform??0}:{stops:glow.stops,uniform:glow.uniform};
@@ -59,6 +61,7 @@ export function acCoreLevel(glow:ACGlowSettings){
  return p<CORE_KNEE?p:1-CORE_SHOULDER**2/(p+CORE_SHOULDER-CORE_KNEE);
 }
 export function acCoreRadiance(glow:ACGlowSettings){
+ if(glow.coreProtected){const {gain,uniform}=glow.coreProtected;return {gain,uniform};}
  const {stops,uniform}=acCoreIntensity(glow),gain=2**stops;
  if(acCoreMode(glow)!=='independent'||glow.coreLevel===undefined)return {gain,uniform};
  const level=glow.coreLevel;
@@ -67,11 +70,12 @@ export function acCoreRadiance(glow:ACGlowSettings){
  return {gain:gain*scale,uniform:uniform*scale};
 }
 export function acCoreModeDelta(glow:ACGlowSettings,mode:ACCoreMode):Partial<ACGlowSettings>{
- if(mode==='protected')return {coreLock:true,coreIndependent:false};
- if(mode==='coupled')return {coreLock:false,coreIndependent:false};
+ if(mode==='protected')return {coreLock:true,coreIndependent:false,coreProtected:undefined};
+ if(mode==='protectedCurrent')return {coreLock:glow.coreLock,coreIndependent:false,coreProtected:{...(glow.coreLock?{gain:1,uniform:0}:acCoreRadiance(glow)),highlight:acCoreHighlight(glow)}};
+ if(mode==='coupled')return {coreLock:false,coreIndependent:false,coreProtected:undefined};
  // Capture coupled values on first entry so the visible ink does not jump.
  // Entering from protected starts from the neutral gain instead.
- return {coreLock:false,coreIndependent:true,
+ return {coreLock:false,coreIndependent:true,coreProtected:undefined,
   coreStops:glow.coreStops??(glow.coreLock?0:glow.stops),
   coreUniform:glow.coreUniform??(glow.coreLock?0:glow.uniform)};
 }

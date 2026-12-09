@@ -331,12 +331,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  checkbox('Sharp ink',()=>glow().sharp,on=>updateGlow({sharp:on}),()=>!!draft||!active());
  const coreRow=document.createElement('label'),coreMode=document.createElement('select');
- for(const [id,label] of [['protected','Protected (indestructible)'],['coupled','Coupled to glow'],['independent','Independent']] as const)coreMode.add(new Option(label,id));
+ for(const [id,label] of [['protectedCurrent','Protected (current)'],['protected','Protected (base)'],['coupled','Coupled to glow'],['independent','Independent']] as const)coreMode.add(new Option(label,id));
  coreRow.append('Core mode',dropdown(coreMode));body.append(coreRow);
- coreMode.title='Protected retains the adjusted base ink; coupled follows glow intensity; independent uses its own intensity values.';
+ coreMode.title='Protected (current) captures the current core illumination; protected (base) retains adjusted base ink. Coupled follows glow intensity; independent uses its own intensity values.';
  coreMode.onchange=()=>attempt(()=>{
   const mode=coreMode.value;
-  if(mode==='protected'||mode==='coupled'||mode==='independent')updateGlow(acCoreModeDelta(glow(),mode));
+  if(mode==='protected'||mode==='protectedCurrent'||mode==='coupled'||mode==='independent')updateGlow(acCoreModeDelta(glow(),mode));
  });
  // The core slider controls the entire independent radiance, not one of
  // two potentially saturated contributions. Its range is the visible peak.

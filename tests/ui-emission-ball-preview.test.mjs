@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION,acCoreModeDelta} from '../src/properties/uiEmission.ts';
 import {diskKernelSampler,makeDiskKernel,makeTextKernel} from '../src/scene/bloomLabTextMath.mjs';
 import {createEmissionBallRenderer,endpointSettings,previewEndpointKey,PREVIEW_SIZE,emissionOverlay,sourceRGB,previewRowSettings,stableEndpointBase,DEFAULT_EMITTER_ENDPOINTS} from '../src/scene/uiEmissionBallPreview.mjs';
 const settings={...DEFAULT_UI_EMISSION,glow:{...DEFAULT_AC_GLOW,stops:3,spread:20}};
@@ -188,4 +188,14 @@ test('standalone emitter preview does not sample the destination background in g
  const a=render({...settings,backgroundMode:'global',backgroundBrightness:0},[current],false)[0];
  const b=render({...settings,backgroundMode:'global',backgroundBrightness:1},[current],false)[0];
  assert.deepEqual(a.pixels,b.pixels);
+});
+
+test('protected current keeps the center of the preview unchanged as halo controls change',()=>{
+ const start={...DEFAULT_AC_GLOW,coreLock:false,stops:1,uniform:.5,highlight:.25,spread:20};
+ const glow={...start,...acCoreModeDelta(start,'protectedCurrent')};
+ const a={...settings,glow},b={...a,glow:{...glow,stops:8,uniform:3,highlight:1,spread:20}};
+ const current={id:'current',current:true,overrides:[{}]},render=createEmissionBallRenderer();
+ const first=render(a,[current],false)[0],next=render(b,[current],false)[0],center=Math.floor(PREVIEW_SIZE**2/2)*4;
+ assert.deepEqual(first.pixels.slice(center,center+4),next.pixels.slice(center,center+4));
+ assert.notDeepEqual(first.pixels,next.pixels);
 });

@@ -1,8 +1,8 @@
-import {acPatternTarget,acEmissionResponse,acEmissionLayer} from '../src/text/uiEmissionACComposite.ts';
+import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from '../src/text/uiEmissionACComposite.ts';
 import {acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour,AC_EDGE_OUTER_STROKE,AC_EDGE_DROP_SHADOW,AC_EDGE_INNER_SHADOW,AC_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -534,4 +534,30 @@ test('saves made during the retired inheritance experiment remain loadable witho
  }
  assert.equal(validACGlow({...DEFAULT_AC_GLOW,inheritanceMode:'unknown'}),false);
  assert.equal(validACGlow({...DEFAULT_AC_GLOW,unexpectedField:true}),false);
+});
+
+test('protected current snapshots the actual core response and preserves legacy base protection',()=>{
+ const coupled={...DEFAULT_AC_GLOW,coreLock:false,stops:2,uniform:1.5,highlight:.4};
+ const independent={...coupled,...acCoreModeDelta(coupled,'independent'),coreLevel:.85};
+ const settings=g=>({...DEFAULT_UI_EMISSION,enabled:true,glow:g});
+ for(const start of [coupled,independent,DEFAULT_AC_GLOW]){
+  const frozen={...start,...acCoreModeDelta(start,'protectedCurrent')};
+  assert.equal(acCoreMode(frozen),'protectedCurrent');
+  assert.deepEqual(acCoreSettings(settings(frozen)),acCoreSettings(settings(start)));
+  const changed={...frozen,stops:18,uniform:8,highlight:1,spread:180,distribution:1};
+  assert.deepEqual(acCoreSettings(settings(changed)),acCoreSettings(settings(frozen)));
+  assert.equal(acCoreHighlight(changed),start.highlight);
+  const saved=JSON.parse(JSON.stringify(settings(changed)));
+  assert.ok(validUiEmission(saved));
+  assert.ok(validImageV2Settings({uiEmission:saved}));
+  assert.deepEqual(acCoreSettings(imageV2Palette({uiEmission:saved}).uiEmission),acCoreSettings(settings(frozen)));
+  const base={...changed,...acCoreModeDelta(changed,'protected')};
+  assert.equal(acCoreMode(base),'protected');assert.equal(base.coreProtected,undefined);
+  assert.deepEqual(acCoreSettings(settings(base)).tuning,[1,0,0,DEFAULT_UI_EMISSION.paleAmount]);
+  const live={...changed,...acCoreModeDelta(changed,'coupled')};
+  assert.equal(acCoreMode(live),'coupled');assert.deepEqual(acCoreRadiance(live),{gain:2**18,uniform:8});
+  const restored={...changed,...acCoreModeDelta(changed,'independent')};
+  assert.equal(acCoreMode(restored),'independent');assert.equal(restored.coreProtected,undefined);
+ }
+ for(const coreProtected of [null,{}, {gain:-1,uniform:0,highlight:0},{gain:1,uniform:Infinity,highlight:0},{gain:1,uniform:0,highlight:2}])assert.equal(validACGlow({...DEFAULT_AC_GLOW,coreProtected}),false);
 });

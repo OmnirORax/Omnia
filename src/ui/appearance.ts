@@ -1,5 +1,5 @@
 import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
-import {activeUiEmission,activeACGlow,acBWThreshold,acCoreRadiance,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeACGlow,acBWThreshold,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
 import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
 import {motifMapped} from '../scene/imageV2Settings.ts';
@@ -37,15 +37,15 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
   const linear=adjusted.map(toLinear);
   return setPeak(linear,Math.max(0,Math.min(1,peak(linear)*emission.fillGain+emission.fillOffset))).map(toDisplay);
  };
- const radiance=(rgb:readonly number[],gain:number,uniform:number)=>{
+ const radiance=(rgb:readonly number[],gain:number,uniform:number,highlight=glow.highlight)=>{
   const linear=rgb.map(toLinear);
-  return acEmissionResponse(setPeak(linear,gain*peak(linear)+uniform),glow.highlight).map(toDisplay);
+  return acEmissionResponse(setPeak(linear,gain*peak(linear)+uniform),highlight).map(toDisplay);
  };
  const authored=resolvedTextPaint(paint);
  let color=authored.color;
  if(ruleAuto(rule,'text')){
   const fill=source('text'),core=acCoreRadiance(glow);
-  const ink=glow.coreLock?fill:radiance(fill,core.gain,core.uniform);
+  const ink=glow.coreLock?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(glow));
   color=hex(ink.map(v=>v+(1-v)*emission.paleAmount));
  }
  if(!ruleAuto(rule,'textGlow'))return {...base,color,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};

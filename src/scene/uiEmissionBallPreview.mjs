@@ -2,7 +2,7 @@ import {acTextAccumulationScale} from './uiEmissionPropagationMath.mjs';
 import {linear,srgb,response} from './bloomLabDot.mjs';
 import {acEmissionResponse,acEmissionLayer} from '../text/uiEmissionACComposite.ts';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acHueRGB,acRotateHueRGB,acHueShift,resolveACGlow,acCoreMode,acCoreRadiance,acNearTextRadius} from '../properties/uiEmission.ts';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acHueRGB,acRotateHueRGB,acHueShift,resolveACGlow,acCoreMode,acCoreRadiance,acCoreHighlight,acNearTextRadius} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
 // reference backdrop is used only for the explicit local backdrop effect.
@@ -61,7 +61,7 @@ function baseRGB(s){
 export function sourceRGB(s){const fill=baseRGB(s),shift=acHueShift(s.glow);return s.glow.sourceMode==='hue'?acHueRGB(fill.map(srgb)).map(linear):shift?acRotateHueRGB(fill.map(srgb),shift).map(linear):fill;}
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.sourceMode??'rgb',acHueShift(g),s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,acNearTextRadius(s),g.sharp&&acCoreMode(g)==='independent'?acCoreRadiance(g):null]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.sourceMode??'rgb',acHueShift(g),s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,acNearTextRadius(s),g.sharp&&g.coreProtected?{locked:g.coreLock,...acCoreRadiance(g),highlight:acCoreHighlight(g)}:g.sharp&&acCoreMode(g)==='independent'?acCoreRadiance(g):null]);
 }
 // Same signed-over compositing rule as AC glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.
@@ -126,13 +126,13 @@ export function createEmissionBallRenderer(){
      pixels=new Uint8ClampedArray(size*size*4);
      const base=srgb(bg);
      // Restrict paling to the source disk, preserving the original halo.
-     const independent=g.sharp&&acCoreMode(g)==='independent';
+     const independent=g.sharp&&(acCoreMode(g)==='independent'||!!g.coreProtected);
      const core=independent||s.paleAmount>0?geometry(0,0,extent,size,diameter):null;
      let coreRGB;
      if(independent){
       const fill=baseRGB(s),peak=Math.max(...fill),{gain,uniform}=acCoreRadiance(g);
       const source=fill.map(v=>gain*v+uniform*(peak?v/peak:1));
-      coreRGB=response(...source,g.highlight).map(v=>linear(srgb(v)*(1-s.paleAmount)+s.paleAmount));
+      coreRGB=(g.coreLock?fill:response(...source,acCoreHighlight(g))).map(v=>linear(srgb(v)*(1-s.paleAmount)+s.paleAmount));
      }
      for(let j=0;j<field.length;j++){
       const coverage=core?Math.min(1,core[j]):0;
@@ -160,7 +160,7 @@ export function createEmissionBallRenderer(){
     }else{
      // Reuse cached geometry on a composition-only update as well.
      geometry(s.glow.spread,s.glow.distribution,extent,size,diameter);
-     if(s.paleAmount>0||s.glow.sharp&&acCoreMode(s.glow)==='independent')geometry(0,0,extent,size,diameter);
+     if(s.paleAmount>0||s.glow.sharp&&(acCoreMode(s.glow)==='independent'||!!s.glow.coreProtected))geometry(0,0,extent,size,diameter);
     }
     used.set(key,pixels);images.push({id,key,pixels});
    }
