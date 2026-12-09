@@ -1,4 +1,4 @@
-import {BUTTON_CONTOUR_SELECTOR} from '../composer/runtime/appearance/registry.ts';
+import {BUTTON_CONTOUR_SELECTOR,UI_BORDER_SELECTOR} from '../composer/runtime/appearance/registry.ts';
 import {nativeAppearance} from '../composer/runtime/historyBridge.ts';
 
 export type PaintKind='text'|'fill'|'contour'|'symbol'|'glow';
@@ -119,7 +119,7 @@ export function createSpatialPaintDiscovery(){
  }
  function read(element:Element,forceGeometry:boolean){
   const restore:(()=>void)[]=[];
-  if(replacementAttributes.some(attribute=>element.hasAttribute(attribute))){
+  if(replacementAttributes.some(attribute=>element.hasAttribute(attribute))||root.hasAttribute('data-spatial-contour-alpha')&&element.matches(UI_BORDER_SELECTOR)){
    element.setAttribute('data-spatial-native-read','');
    restore.push(()=>element.removeAttribute('data-spatial-native-read'));
   }

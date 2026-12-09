@@ -43,6 +43,19 @@ export function normalizeImageColorRule(rule:unknown){
    const manual=legacyMotifs?rule.manual:record(rule.inactiveManual)?rule.inactiveManual.motifs:undefined;
    if(Array.isArray(manual))s.motifChannels=AUTO_COLOR_CHANNELS.filter(c=>!manual.includes(c));
   }
+  // Existing compact hierarchies used one contour target. Split its values once,
+  // recognizing the new schema by its explicit participation or manual gate.
+  if(Array.isArray(rule.acChannels)&&Array.isArray(rule.manual)&&!rule.manual.includes('buttonBorder')&&!rule.acChannels.includes('buttonBorder')&&!(Array.isArray(s.motifChannels)&&s.motifChannels.includes('buttonBorder'))){
+   const extend=(list:unknown[],from:string,to:string)=>{if(list.includes(from)&&!list.includes(to))list.push(to);};
+   extend(rule.acChannels,'border','buttonBorder');extend(rule.acChannels,'borderGlow','buttonBorderGlow');
+   if(Array.isArray(s.motifChannels)){extend(s.motifChannels,'border','buttonBorder');extend(s.motifChannels,'borderGlow','buttonBorderGlow');}
+   if(!rule.acChannels.includes('buttonBorder')&&!(s.motifMapping&&Array.isArray(s.motifChannels)&&s.motifChannels.includes('buttonBorder')))rule.manual.push('buttonBorder');
+   if(Array.isArray(rule.paintLocks))for(const source of ['ordinary','motif']){extend(rule.paintLocks,source+':border',source+':buttonBorder');extend(rule.paintLocks,source+':borderGlow',source+':buttonBorderGlow');}
+   for(const source of ['ordinary','motif']){
+    if(record(s.paintTuning)&&s.paintTuning[source+':border']!==undefined)s.paintTuning[source+':buttonBorder']??=structuredClone(s.paintTuning[source+':border']);
+    if(record(s.glowProfiles)&&s.glowProfiles[source+':borderGlow']!==undefined)s.glowProfiles[source+':buttonBorderGlow']??=structuredClone(s.glowProfiles[source+':borderGlow']);
+   }
+  }
   s.uiEmission={...DEFAULT_UI_EMISSION,...ac,enabled:rule.enabled===true};
   delete s.uiEmissionV4;
  }

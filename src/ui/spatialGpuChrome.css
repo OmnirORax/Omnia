@@ -93,3 +93,13 @@
  filter:brightness(var(--omnium-native-spatial-icon-brightness,1));
  opacity:var(--omnium-native-spatial-icon-opacity,1);
 }
+
+/* Contour ink is local to the paint owner; a button must not recolor a nested window. */
+@property --omnium-contour-ink {
+ syntax:"*";
+ inherits:false;
+}
+@property --omnium-contour-halo {
+ syntax:"*";
+ inherits:false;
+}

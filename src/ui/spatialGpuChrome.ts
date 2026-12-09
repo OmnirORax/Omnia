@@ -13,7 +13,6 @@ import {createSpatialPlacementIndex,createWindowPaintSurface,packWindowPaint} fr
 import {ruleAuto,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
 
 type ContourChannel='border'|'buttonBorder';
-const contourChannels=['border','buttonBorder'] as const;
 const glowChannel=(channel:ContourChannel)=>channel==='border'?'borderGlow':'buttonBorderGlow';
 const isContour=(channel:LocalBox['channel']):channel is ContourChannel=>channel==='border'||channel==='buttonBorder';
 type LocalBox=GeometryPaint&{element:HTMLElement;channel:'background'|'button'|ContourChannel;ancestors?:HTMLElement[];glowOnly?:boolean};

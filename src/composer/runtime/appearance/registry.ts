@@ -34,7 +34,7 @@ export type Binding = {
   };
 };
 /** UI surfaces inherit illumination from the native shared text appearance. */
-export const UI_DECORATION={color:'var(--visual-text-border-color)',shadow:'var(--omnium-spatial-hide-shadow,var(--visual-text-border-shadow))'} as const;
+export const UI_DECORATION={color:'var(--omnium-contour-ink,var(--visual-text-border-color))',shadow:'var(--omnium-spatial-hide-shadow,var(--omnium-contour-halo,var(--visual-text-border-shadow)))'} as const;
 export const sharedUIDecoration=(binding:Binding|undefined)=>!!binding?.selector&&(binding.css==='border-color'||binding.css==='background-color');
 export type RegisteredTarget = Target & { self?: boolean; binding?: Binding; defaults?: Values; hidden?: boolean; aggregate?: boolean };
 export const SELECTOR_FEEDBACK = {
@@ -443,7 +443,7 @@ entries.push({id:'geometry.environment',parent:'all',label:'Rendered environment
 export const TARGETS: readonly RegisteredTarget[] = groupVisualRoles(entries);
 /** UI borders inherit the shared global text paint through their existing capabilities. */
 export const BUTTON_CONTOUR_SELECTOR='button,[role="button"],input[type=checkbox],input[type=radio]';
-export const UI_BORDER_SELECTOR=[...new Set(['.panel','#tools','.context-actions','body>header','#status','.panel>header','input','textarea','select','button',...TARGETS.flatMap(target=>target.binding?.css==='border-color'&&target.binding.selector?[target.binding.selector]:[])])].join(',');
+export const UI_BORDER_SELECTOR=[...new Set([BUTTON_CONTOUR_SELECTOR,'.panel','#tools','.context-actions','body>header','#status','.panel>header','input','textarea','select','button',...TARGETS.flatMap(target=>target.binding?.css==='border-color'&&target.binding.selector?[target.binding.selector]:[])])].join(',');
 export const UI_SURFACE_SELECTOR=[...new Set(TARGETS.flatMap(target=>target.binding?.css==='background-color'&&target.binding.selector?[target.binding.selector]:[]))].join(',');
 const baseTargets = new Map(TARGETS.map(target => [target.id, target]));
 export function spatialPaintChannel(target: RegisteredTarget) {
