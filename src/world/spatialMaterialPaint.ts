@@ -59,8 +59,8 @@ export function createWorldSpatialPaint(){
  const core:CoreUniforms={worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}};
  const field=(channel:'nodes'|'binders')=>({get value(){return frame?.colorTextures?.[motifMapped(activePalette,channel)?2:0]??empty;}});
  const ready={get value(){return frame?.colorTextures?1:0;}};
- const glowField={get value(){return frame?.colorTextures?.[motifMapped(activePalette,'textGlow')?2:0]??empty;}};
- const glow={field:glowField,ready};
+ const glow=(channel:'nodeGlow'|'binderGlow')=>({field:{get value(){return frame?.colorTextures?.[motifMapped(activePalette,channel)?2:0]??empty;}},ready});
+ const glows={nodeGlow:glow('nodeGlow'),binderGlow:glow('binderGlow')};
  return {
   update(palette?:TextPalette){
    const source=screenSpatialPalette(palette),next=JSON.stringify(source)??'';
@@ -77,8 +77,8 @@ export function createWorldSpatialPaint(){
    const weight={value:brightness};materials.set(material,weight);
    bindField(material,field(channel),ready,weight,viewport,false,core);
   },
-  applyGlow(material:Material,automatic:boolean){
-   if(automatic)emission.set(material,glow);else emission.delete(material);
+  applyGlow(material:Material,automatic:boolean,channel:'nodeGlow'|'binderGlow'='nodeGlow'){
+   if(automatic)emission.set(material,glows[channel]);else emission.delete(material);
   },
  };
 }

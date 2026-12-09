@@ -22,14 +22,14 @@ export function textStyle(paint?:Paint){const style={color:'',fontFamily:'',text
  * Resolve their uniform ink from AC, independently for fill and emission.
  * Spatially enrolled glyphs replace this native presentation, not its source settings.
  */
-export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undefined,palette:TextPalette|undefined){
+export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undefined,palette:TextPalette|undefined,fillChannel:'text'|'checkbox'='text'){
  const base=renderedTextPaint(paint,false);
  const emission=activeUiEmission(palette),glow=activeACGlow(emission);
  if(!palette||!emission||!glow||!rule?.enabled)return base;
  const hex=(rgb:readonly number[])=>paletteHex(rgb.map(v=>255*v));
  const peak=(rgb:readonly number[])=>Math.max(...rgb);
  const setPeak=(rgb:readonly number[],target:number)=>peak(rgb)>0?rgb.map(v=>v*target/peak(rgb)):[target,target,target];
- const source=(channel:'text'|'textGlow')=>{
+ const source=(channel:'text'|'textGlow'|'checkbox')=>{
   const selected=(motifMapped(palette,channel)?palette.colors[0]:palette.dominantColor)??palette.colors[0];
   const rgb=uiVisibleColorSource(paletteRGB(selected).map(v=>v/255),true,acBWThreshold(emission));
   const hi=peak(rgb),lo=Math.min(...rgb),amount=emission.saturation;
@@ -43,8 +43,8 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  };
  const authored=resolvedTextPaint(paint);
  let color=authored.color;
- if(ruleAuto(rule,'text')){
-  const fill=source('text'),core=acCoreRadiance(glow);
+ if(ruleAuto(rule,'text')||fillChannel==='checkbox'&&motifMapped(palette,'checkbox')){
+  const fill=source(fillChannel),core=acCoreRadiance(glow);
   const ink=glow.coreLock?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(glow));
   color=hex(ink.map(v=>v+(1-v)*emission.paleAmount));
  }
@@ -86,6 +86,7 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   for(const [name,value] of Object.entries(textStyle(fallback))) {
     root.setProperty(`--visual-text-${name}`,value);
   }
+  root.setProperty('--visual-checkbox-ink',nativeACTextPaint(text,rule,appearance?.text?.palette,'checkbox').color);
   const dominant=appearance?.text?.palette?.dominantColor;
   const border=textBorderStyle({...nativeText,color:ruleAuto(rule,'border')?(dominant??nativeText.color):appearance?.text?.color,glowColor:ruleAuto(rule,'textGlow')?(dominant??nativeText.glowColor):appearance?.text?.glowColor});root.setProperty('--visual-text-border-color',border.borderColor);root.setProperty('--visual-text-border-shadow',border.boxShadow);
   const background=appearance?.background;

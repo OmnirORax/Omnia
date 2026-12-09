@@ -7,7 +7,7 @@ import {writePaint} from '../core/appearance.ts';
 import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
 import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
-import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from './autoColorChannels.ts';
+import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,expandedMotifChannels,motifChannelSelected,type MotifColorChannel,type AutoColorChannel} from './autoColorChannels.ts';
 export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<'ac'|'motifs',AutoColorChannel[]>>;imageV2?:ImageV2Settings};
 export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
  return !!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes(channel);
@@ -41,22 +41,30 @@ export function configureImageColorRule(world:World,origin:Origin|undefined,delt
 export const configureImageV2=configureImageColorRule;
 /** Motif classification is a source choice, never a renderer choice. */
 export function motifMappingEnabled(rule?:AutoColorRule){return !!rule?.imageV2?.motifMapping;}
-export function motifMappingChannel(rule:AutoColorRule|undefined,channel:AutoColorChannel){
- return motifMappingEnabled(rule)&&(rule?.imageV2?.motifChannels??AUTO_COLOR_CHANNELS).includes(channel);
+export function motifMappingChannel(rule:AutoColorRule|undefined,channel:MotifColorChannel){
+ return motifMappingEnabled(rule)&&motifChannelSelected(rule?.imageV2?.motifChannels,channel);
 }
 export function configureMotifMapping(world:World,origin:Origin|undefined,delta:ImageV2Settings={},enabled?:boolean){
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=rule?.imageV2;
- const channels=current?.motifChannels?.length?current.motifChannels:[...AUTO_COLOR_CHANNELS];
+ const channels=current?.motifChannels?.length?current.motifChannels:expandedMotifChannels();
  const activate=enabled===true||delta.repeatMotifs===true||delta.centerImagePixels===true;
  configureImageColorRule(world,origin,{...delta,...(enabled===undefined?{}:{motifMapping:enabled,motifChannels:channels})},activate?true:rule?.enabled??false,true);
 }
-export function setMotifMappingChannel(world:World,origin:Origin|undefined,channel:AutoColorChannel,automatic:boolean){
+export function setMotifMappingChannel(world:World,origin:Origin|undefined,channel:MotifColorChannel,automatic:boolean){
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],active=motifMappingEnabled(rule);
  if(!active&&!automatic)return;
- const previous=active?rule?.imageV2?.motifChannels??AUTO_COLOR_CHANNELS:[];
- const channels=automatic?[...new Set([...previous,channel])]:previous.filter(c=>c!==channel);
+ const previous=active?expandedMotifChannels(rule?.imageV2?.motifChannels):[];
+ const targets:readonly MotifColorChannel[]=channel==='textGlow'?MOTIF_GLOW_CHANNELS:[channel];
+ const channels=automatic?[...new Set([...previous,...targets])]:previous.filter(c=>!targets.includes(c));
  configureImageColorRule(world,origin,{motifMapping:channels.length>0,motifChannels:channels},automatic?true:rule?.enabled??false,true);
- if(automatic)setAutoColorChannel(world,origin,channel,true,!rule?.enabled);
+ if(automatic){
+  if(channel==='checkbox'){
+   if(!rule?.enabled)world.appearance!.imageColors![autoColorKey(origin)].manual=[...AUTO_COLOR_CHANNELS];
+  }else{
+   const acChannel:AutoColorChannel=channel==='glyphGlow'||channel==='borderGlow'||channel==='nodeGlow'||channel==='binderGlow'?'textGlow':channel;
+   setAutoColorChannel(world,origin,acChannel,true,!rule?.enabled);
+  }
+ }
 }
 const ruleSettings=(rule?:AutoColorRule)=>imageV2Palette(rule?.imageV2);
 function autoImageReader(world:World){let nodes:Map<string,World['nodes'][number]>|undefined;let inherit:ReturnType<typeof createInheritanceReader>|undefined;return(key:string)=>{if(key==='default')return world.scene?world.scene.image:DEFAULT_BACKGROUND.id;nodes??=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));const node=nodes.get(key);if(!node)return null;const actual=(inherit??=createInheritanceReader(world))(node);return actual.scene!==undefined?actual.scene:world.scene?world.scene.image:DEFAULT_BACKGROUND.id;};}

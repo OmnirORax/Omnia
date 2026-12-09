@@ -1,5 +1,5 @@
 import {DEFAULT_UI_EMISSION,type UiEmissionSettings} from '../properties/uiEmission.ts';
-import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from './autoColorChannels.ts';
+import {motifChannelSelected,type MotifColorChannel} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette} from '../properties/textPalette.ts';
 import {paletteRGB} from './palette.ts';
@@ -17,8 +17,8 @@ export function motifSourceSettings(settings:ImageV2Settings={}):PaletteSettings
   motifExtent:settings.motifExtent,motifGrouping:settings.motifGrouping,motifTuning:settings.motifTuning,
  };
 }
-export function motifMapped(settings:PaletteSettings|undefined,channel:AutoColorChannel){
- return !!settings?.motifMapping&&(settings.motifChannels??AUTO_COLOR_CHANNELS).includes(channel);
+export function motifMapped(settings:PaletteSettings|undefined,channel:MotifColorChannel){
+ return !!settings?.motifMapping&&motifChannelSelected(settings.motifChannels,channel);
 }
 /** Ordinary window backgrounds use a single occupation-ranked color, not local wallpaper pixels.
  * Explicit motif mapping can still select the mapped field for this channel.

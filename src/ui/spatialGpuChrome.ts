@@ -249,7 +249,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   u.maskBounds.value.set(0,0,surface.canvas.width/ratio,surface.canvas.height/ratio);
   u.backdropSize.value.set(field.width,field.height);
   u.baseFill.value=field.base[motifMapped(palette,'border')?2:0];u.baseContour.value=field.base[1];
-  u.emissionFill.value=field.base[motifMapped(palette,'textGlow')?2:0];
+  u.emissionFill.value=field.base[motifMapped(palette,'borderGlow')?2:0];
   u.manualFill.value=false;u.fixedGlow.value=false;
   u.hasGlow.value=autoGlow&&(spread>0||!ac.sharp);
   configureACSurface(u,emission,ac);
@@ -350,7 +350,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
   const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=activeACGlow(emission);
   const nextBackgroundInk=windowBackgroundInk(next);
-  const routingChanged=!sameValue(backgroundInk,nextBackgroundInk)||(['background','button','border','textGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
+  const routingChanged=!sameValue(backgroundInk,nextBackgroundInk)||(['background','button','border','borderGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
   backgroundInk=nextBackgroundInk;
    const canonicalChanged=routingChanged||!sameValue(before,emission);
   if(!sameValue(next,palette)){

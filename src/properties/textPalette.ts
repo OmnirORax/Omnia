@@ -1,20 +1,20 @@
 import {validUiEmissionV4,type UiEmissionV4Settings} from '../core/compatibility/uiEmissionV4.ts';
 import {validUiEmission,type UiEmissionSettings} from './uiEmission.ts';
 import {PALETTE_FAMILIES} from '../scene/palette.ts';
-import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from '../scene/autoColorChannels.ts';
+import {MOTIF_COLOR_CHANNELS,type MotifColorChannel} from '../scene/autoColorChannels.ts';
 import {SELECTIVE_CONTRAST} from './imagePixelContrast.ts';
 import {validPixelContourTuning,type PixelContourTuning} from './imagePixelContour.ts';
 import {MOTIF_COPY_MODES,MOTIF_EXTENTS,MOTIF_GROUPINGS,validMotifCrop,validMotifTuning,validPixelMotifs,type MotifCopyMode,type MotifCrop,type MotifExtent,type MotifGrouping,type MotifTuning,type PixelMotifs} from './pixelMotifs.ts';
 const PALETTE_COLOR_LIMIT=PALETTE_FAMILIES.length;
 export const PALETTE_SCALE={min:.01,max:4096,step:.01} as const;
-export type PaletteSettings={motifMapping?:boolean;motifChannels?:readonly AutoColorChannel[];uiEmissionV4?:UiEmissionV4Settings;uiEmission?:UiEmissionSettings;glowAboveFill?:boolean;diagnosticContrast?:boolean;diagnosticContour?:boolean;diagnosticClassification?:boolean;diagnosticLinear?:boolean;diagnosticNative?:boolean;selectiveContrast?:boolean;selectiveContrastRatio?:number;selectiveShadow?:number;pixelEndpointFlood?:boolean;pixelContourTuning?:PixelContourTuning;repeatMotifs?:boolean;centerImagePixels?:boolean;motifFit?:boolean;motifCrop?:MotifCrop;motifCopies?:MotifCopyMode;motifExtent?:MotifExtent;motifGrouping?:MotifGrouping;motifTuning?:MotifTuning;paleAmount?:number;debugPattern?:boolean;motifOverrides?:Readonly<Record<string,boolean>>;inverseOccupation?:boolean;scale?:number;absolutePixelSaturation?:number};
+export type PaletteSettings={motifMapping?:boolean;motifChannels?:readonly MotifColorChannel[];uiEmissionV4?:UiEmissionV4Settings;uiEmission?:UiEmissionSettings;glowAboveFill?:boolean;diagnosticContrast?:boolean;diagnosticContour?:boolean;diagnosticClassification?:boolean;diagnosticLinear?:boolean;diagnosticNative?:boolean;selectiveContrast?:boolean;selectiveContrastRatio?:number;selectiveShadow?:number;pixelEndpointFlood?:boolean;pixelContourTuning?:PixelContourTuning;repeatMotifs?:boolean;centerImagePixels?:boolean;motifFit?:boolean;motifCrop?:MotifCrop;motifCopies?:MotifCopyMode;motifExtent?:MotifExtent;motifGrouping?:MotifGrouping;motifTuning?:MotifTuning;paleAmount?:number;debugPattern?:boolean;motifOverrides?:Readonly<Record<string,boolean>>;inverseOccupation?:boolean;scale?:number;absolutePixelSaturation?:number};
 export type TextPalette=PaletteSettings&{version:2;dominantColor?:string;pixelMotifs?:PixelMotifs;mode:'text';colors:readonly string[];pixelSources?:readonly string[];weights?:readonly number[];strength?:number};
 const settingKeys=['motifMapping','motifChannels','uiEmissionV4','uiEmission','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','pixelEndpointFlood','pixelContourTuning','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','paleAmount','debugPattern','motifOverrides','inverseOccupation','scale','absolutePixelSaturation'];
 const derivedKeys=['version','pixelMotifs','mode','colors','pixelSources','weights','strength','dominantColor'];
 export function validPaletteSettings(p:PaletteSettings){return !!p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).every(key=>settingKeys.includes(key))&&validPaletteValues(p);}
 function validPaletteValues(p:PaletteSettings){
  return (p.motifMapping===undefined||typeof p.motifMapping==='boolean')&&
-  (p.motifChannels===undefined||Array.isArray(p.motifChannels)&&p.motifChannels.length<=AUTO_COLOR_CHANNELS.length&&new Set(p.motifChannels).size===p.motifChannels.length&&p.motifChannels.every(channel=>AUTO_COLOR_CHANNELS.includes(channel)))&&
+  (p.motifChannels===undefined||Array.isArray(p.motifChannels)&&p.motifChannels.length<=MOTIF_COLOR_CHANNELS.length&&new Set(p.motifChannels).size===p.motifChannels.length&&p.motifChannels.every(channel=>MOTIF_COLOR_CHANNELS.includes(channel)))&&
   (p.uiEmissionV4===undefined||validUiEmissionV4(p.uiEmissionV4))&&(p.uiEmission===undefined||validUiEmission(p.uiEmission))&&validPixelContourTuning(p.pixelContourTuning)&&
   (p.selectiveShadow===undefined||Number.isFinite(p.selectiveShadow)&&p.selectiveShadow>=0&&p.selectiveShadow<=1)&&
   (p.selectiveContrast===undefined||typeof p.selectiveContrast==='boolean')&&

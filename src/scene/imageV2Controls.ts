@@ -43,7 +43,7 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   }
   const autoEnabled=()=>motifMappingEnabled(rule());
   checkbox('Use motif mapping',autoEnabled,on=>update({},on));
-  for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
+  for(const [channel,label] of [['text','text'],['checkbox','checkbox marks'],['glyphGlow','text / icon glow'],['borderGlow','border glow'],['nodeGlow','node / Omnic glow'],['binderGlow','binder glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
    checkbox('Map '+label,()=>motifMappingChannel(rule(),channel),on=>host.change(world=>setMotifMappingChannel(world,origin,channel,on)));
   let previewPalette:Paint['palette'];
   const strip=document.createElement('div');strip.className='theme-pattern-preview';body.append(strip);

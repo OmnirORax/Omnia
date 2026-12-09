@@ -55,3 +55,26 @@ test('unmapped window backgrounds use the occupation-ranked solid color, indepen
  assert.deepEqual(windowBackgroundInk({...palette,dominantColor:undefined}),[0,1,0,1]);
  assert.equal(windowBackgroundInk(undefined),undefined);
 });
+
+test('legacy glow mapping expands to independent source routes without changing AC participation',()=>{
+ const world=emptyWorld();
+ configureImageColorRule(world,undefined,{motifMapping:true,motifChannels:['text','textGlow']},true);
+ const palette=()=>imageV2Palette(rule(world).imageV2);
+ for(const channel of ['glyphGlow','borderGlow','nodeGlow','binderGlow'])assert.ok(motifMapped(palette(),channel));
+ assert.equal(motifMapped(palette(),'checkbox'),false);
+ setMotifMappingChannel(world,undefined,'borderGlow',false);
+ assert.equal(motifMapped(palette(),'borderGlow'),false);
+ for(const channel of ['glyphGlow','nodeGlow','binderGlow'])assert.ok(motifMapped(palette(),channel));
+ assert.equal(ruleAuto(rule(world),'textGlow'),true);
+ setMotifMappingChannel(world,undefined,'checkbox',true);
+ setMotifMappingChannel(world,undefined,'text',false);
+ assert.equal(motifMapped(palette(),'checkbox'),true);
+ assert.equal(motifMapped(palette(),'text'),false);
+});
+test('checkbox mapping can be activated independently of automatic text',()=>{
+ const world=emptyWorld();
+ setMotifMappingChannel(world,undefined,'checkbox',true);
+ assert.ok(motifMappingChannel(rule(world),'checkbox'));
+ assert.equal(ruleAuto(rule(world),'text'),false);
+ assert.equal(motifMappingChannel(rule(world),'text'),false);
+});
