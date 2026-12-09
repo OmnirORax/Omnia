@@ -22,7 +22,7 @@ export function exposeACIntensity(world:World,destination:Origin|undefined,posit
  const ac=ensure('ac','AC',position);
  const intensity=ensure('ac.intensity','Intensity',offset(ac.position,0,-2),ac);
  const proportional=ensure('ac.intensity.proportional','%',offset(intensity.position,-2,-2),intensity,'%',[ -1,-1,0]);
- const uniform=ensure('ac.intensity.uniform','−',offset(intensity.position,2,-2),intensity,'−',[1,-1,0]);
+ ensure('ac.intensity.uniform','−',offset(intensity.position,2,-2),intensity,'−',[1,-1,0]);
  ac.collapsed=false;intensity.collapsed=false;
  return proportional.origin;
 }
@@ -34,7 +34,7 @@ export function acIntensityOrigins(world:World,origin:Origin){
 export function functionalSelection(world:World,committed:readonly Origin[],hovered?:Origin){
  if(committed.length>1)return;
  const node=hovered&&locate(world,hovered);
- if(node&&hasFunctionalDegree(node))return node;
+ if(node)return hasFunctionalDegree(node)?node:undefined;
  const selected=committed[0]&&locate(world,committed[0]);
  return selected&&hasFunctionalDegree(selected)?selected:undefined;
 }

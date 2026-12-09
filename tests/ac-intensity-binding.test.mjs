@@ -55,5 +55,15 @@ test('both intensity modes are native, distinct glyph nodes under the same paren
  assert.equal(acIntensityOrigins(w,id).length,4);
  assert.equal(functionalSelection(w,[a.origin],undefined),a);
  assert.equal(functionalSelection(w,[a.origin],b.origin),b);
+ assert.equal(functionalSelection(w,[a.origin],a.parent),undefined);
  assert.equal(functionalSelection(w,[a.origin,b.origin],a.origin),undefined);
+});
+
+test('re-exposure upgrades old generated text children without duplicating them',()=>{
+ const w=emptyWorld(),id=exposeACIntensity(w,undefined,[0,0,0]);
+ const parent=w.nodes.find(n=>n.functional?.id==='ac.intensity'),a=w.nodes.find(n=>n.functional?.id==='ac.intensity.proportional'),b=w.nodes.find(n=>n.functional?.id==='ac.intensity.uniform');
+ for(const [node,x] of [[a,-1],[b,1]]){delete node.visual;node.position=[parent.position[0]+x,parent.position[1]-1,parent.position[2]];}
+ const before=a.position.slice();assert.deepEqual(exposeACIntensity(w,undefined,[0,0,0]),id);
+ assert.equal(w.nodes.length,4);assert.notDeepEqual(a.position,before);assert.equal(a.visual.character,'%');assert.equal(b.visual.character,'−');
+ assert.doesNotThrow(()=>validateWorld(w));
 });
