@@ -1,9 +1,15 @@
+import {DEFAULT_TEXT_FONT} from '../properties/defaultFont.ts';
 import type {AutoColorRule} from './autoColors.ts';
 import {validateAppearance,validatePaint,type Paint} from '../properties/visual.ts';
 
 /** Saved authored AC/M configuration; derived wallpaper pixels and UI sessions
  * never enter this payload. Node origin supplies identity. */
 export type AppearanceState={kind:'ac';version:1;rule:AutoColorRule|null;typography:Pick<Paint,'font'|'fontName'|'fontSize'|'embolden'>};
+// The bundled font is already part of the application, not snapshot payload.
+export const DEFAULT_STATE_FONT='builtin:default';
+export function appearanceStateTypography(typography:AppearanceState['typography']):Paint{
+ return {...typography,font:typography.font===DEFAULT_STATE_FONT?DEFAULT_TEXT_FONT:typography.font,fontName:typography.fontName};
+}
 export function validateAppearanceState(value:unknown):asserts value is AppearanceState{
  const s=value as AppearanceState;
  if(!s||typeof s!=='object'||Array.isArray(s)||s.kind!=='ac'||s.version!==1||!Object.hasOwn(s,'rule')||Object.keys(s).some(k=>!['kind','version','rule','typography'].includes(k))||
@@ -12,5 +18,5 @@ export function validateAppearanceState(value:unknown):asserts value is Appearan
   if(!s.rule||typeof s.rule!=='object'||Array.isArray(s.rule)||Object.keys(s.rule).some(k=>!['enabled','inherit','manual','inactiveManual','imageV2','acChannels','paintLocks'].includes(k)))throw Error('Invalid saved appearance rule.');
   validateAppearance({imageColors:{default:s.rule}});
  }
- validatePaint(s.typography,true);
+ validatePaint(appearanceStateTypography(s.typography),true);
 }

@@ -13,6 +13,7 @@ test('appearance state nodes preserve the entire authored rule and restore witho
  let rule=world.appearance.imageColors.default;
  configureImageColorRule(world,undefined,{paintTuning:editPaintTuning(rule.imageV2,['motif:buttonBorder'],{brightness:1.2}),glowProfiles:editGlowLeaves(rule.imageV2,['motif:buttonBorderGlow'],{spread:42})},undefined,true);
  const first=saveAppearanceStateNode(world,undefined,[0,0,0]),captured=structuredClone(first.appearanceState);
+ assert.equal(captured.typography.font,'builtin:default');
  assert.equal(saveAppearanceStateNode(world,undefined,[1,0,0]),first);
  configureImageColorRule(world,undefined,{uiEmission:{...world.appearance.imageColors.default.imageV2.uiEmission,saturation:.7}},undefined,true);
  const second=saveAppearanceStateNode(world,undefined,[1,0,0]);

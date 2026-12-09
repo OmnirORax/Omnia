@@ -23,7 +23,7 @@ export function appearanceStateControls(host:Host,body:HTMLElement,origin:Origin
   const rows=compareAppearanceStates(scope).filter(r=>!r.shared);
   const table=document.createElement('table'),header=table.insertRow();
   header.insertCell().textContent='Property';for(const n of scope){header.insertCell().textContent=n.label+' '+(saved.indexOf(n)+1);}
-  for(const entry of rows){const line=table.insertRow();line.insertCell().textContent=entry.path.join(' / ');for(const v of entry.values)line.insertCell().textContent=v===undefined?'Absent':typeof v==='string'?v:JSON.stringify(v);}
+  for(const entry of rows){const line=table.insertRow();line.insertCell().textContent=entry.path.join(' / ');for(const v of entry.values)line.insertCell().textContent=v===undefined?'Absent':typeof v==='string'?(v.startsWith('data:font/')?'Imported font':v==='builtin:default'?'Default font':v):JSON.stringify(v);}
   if(rows.length)diffs.append(table);else diffs.textContent='Identical configurations.';
  }
  function sync(){

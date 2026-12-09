@@ -1,16 +1,17 @@
+import {DEFAULT_TEXT_FONT} from '../properties/defaultFont.ts';
 import {addStructure,locate,type World,type Origin,type Vec3,type Structure} from '../core/model.ts';
 import {authoredTextPaint,writePaint} from '../core/appearance.ts';
 import {autoColorKey} from './autoColors.ts';
 import {sameValue} from '../core/equality.ts';
 import {compareStates} from '../composer/runtime/ui/statePatches.ts';
-import {validateAppearanceState,type AppearanceState} from './appearanceStateData.ts';
+import {validateAppearanceState,appearanceStateTypography,DEFAULT_STATE_FONT,type AppearanceState} from './appearanceStateData.ts';
 
 /** Capture only the appearance owner, not the whole world or its generated palette. */
 export function captureAppearanceState(world:World,origin?:Origin):AppearanceState{
  if(origin&&!locate(world,origin))throw Error('Appearance destination no longer exists.');
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)]??null;
  const {font,fontName,fontSize,embolden}=authoredTextPaint(world,origin);
- const state=structuredClone<AppearanceState>({kind:'ac',version:1,rule,typography:{font,fontName,fontSize,embolden}});
+ const state=JSON.parse(JSON.stringify({kind:'ac',version:1,rule,typography:{font:font===DEFAULT_TEXT_FONT?DEFAULT_STATE_FONT:font,fontName,fontSize,embolden}})) as AppearanceState;
  validateAppearanceState(state);
  return state;
 }
@@ -24,7 +25,7 @@ export function applyAppearanceState(world:World,state:AppearanceState,origin?:O
   if(saved.rule)rules[key]=saved.rule;else delete rules[key];
   world.appearance.imageColors=rules;
  }
- writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{...saved.typography,fontName:saved.typography.fontName},'automatic');
+ writePaint(world,origin?'nodeText':'text',origin?[origin]:[],appearanceStateTypography(saved.typography),'automatic');
 }
 /** A node owns its own immutable-by-convention capture; no live link to Main. */
 export function saveAppearanceStateNode(world:World,origin:Origin|undefined,position:Vec3):Structure{
