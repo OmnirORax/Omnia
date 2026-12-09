@@ -14,6 +14,8 @@ export type GraphGlowExperiment={
  readonly frame?:WorldACFrame;
  readonly externalComposite?:boolean;
  readonly directSource?:boolean;
+ readonly sourceMipmaps?:boolean;
+ sourceNormalization?:()=>number;
  sourceSettings?:(channel:ReturnType<typeof worldSpatialGlowChannel>)=>ACGlowSettings|undefined;
  render:(renderer:THREE.WebGLRenderer,source:THREE.WebGLRenderTarget,base:THREE.WebGLRenderTarget,output:THREE.WebGLRenderTarget|null)=>void;
  dispose:()=>void;
@@ -42,7 +44,7 @@ export class SceneGlow extends Pass {
     if(experiment){
       this.target.dispose();
       this.target=new THREE.WebGLRenderTarget(1,1,{count:2,type:THREE.HalfFloatType});
-      if(experiment.directSource)for(const texture of this.target.textures){texture.generateMipmaps=true;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.magFilter=THREE.LinearFilter;}
+      if(experiment.sourceMipmaps)for(const texture of this.target.textures){texture.generateMipmaps=true;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.magFilter=THREE.LinearFilter;}
       if(experiment.externalComposite)this.needsSwap=false;
     }
     this.scene=scene;this.camera=camera;this.target.samples = 0;
@@ -126,7 +128,7 @@ export class SceneGlow extends Pass {
     if (material instanceof THREE.ShaderMaterial && original instanceof THREE.ShaderMaterial && material.uniforms.resolution && original.uniforms.resolution) material.uniforms.resolution.value.copy(original.uniforms.resolution.value);
     paintWorldSpatialEmission(original,material,maskGain,!direct||!tint);
     if(this.experiment){material.userData.acEmissionEnabled.value=local>0?1:0;
-      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local,ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?.sourceMode==='hue';}
+      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local/(this.experiment.sourceNormalization?.()??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?.sourceMode==='hue';}
     }
     return material;
   }

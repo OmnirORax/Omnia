@@ -18,7 +18,7 @@ export function worldACMode():WorldACMode|undefined{
 const tex=()=>({value:null as T.Texture|null});
 function frameUniforms(){return {
  worldACHalo:tex(),worldACCoverage:tex(),worldACLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new T.Vector2())},
- worldACPreview:{value:true},worldACSharp:{value:true},worldACHighlight:{value:0},worldACAccumulation:{value:new T.Vector2(1,-1)},
+ worldACPreview:{value:true},worldACSharp:{value:true},worldACHighlight:{value:0},worldACRadianceScale:{value:1},worldACAccumulation:{value:new T.Vector2(1,-1)},
 };}
 export type WorldACFrame=ReturnType<typeof frameUniforms>;
 // The identical display-space emission overlay is used with or without a wallpaper.
@@ -28,7 +28,7 @@ export const worldACCompositionGLSL=`
  uniform sampler2D worldACHalo,worldACCoverage;
  uniform vec2 worldACLevels[${AC_PREVIEW_LEVELS}],worldACAccumulation;
  uniform bool worldACPreview,worldACSharp;
- uniform float worldACHighlight;
+ uniform float worldACHighlight,worldACRadianceScale;
  vec3 worldACComposite(vec3 base,vec2 uv){
   vec3 light=vec3(0.0);float mass=0.0;
   if(worldACPreview){
@@ -40,7 +40,7 @@ export const worldACCompositionGLSL=`
   }else{vec4 sampleLight=texture2D(worldACHalo,uv);light=sampleLight.rgb;mass=sampleLight.a;}
   float scale=worldACAccumulation.x;
   if(worldACAccumulation.y>=0.0&&mass>0.0)scale=min(scale,worldACAccumulation.y/mass);
-  vec4 emission=acEmissionLayer(displayColour(acResponse(max(light*scale,vec3(0.0)),worldACHighlight)),0.0);
+  vec4 emission=acEmissionLayer(displayColour(acResponse(max(light*(scale*worldACRadianceScale),vec3(0.0)),worldACHighlight)),0.0);
   if(worldACSharp)emission*=1.0-clamp(textureLod(worldACCoverage,uv,0.0).r,0.0,1.0);
   return emission.a>0.0?linearColour(emission.rgb+displayColour(base)*(1.0-emission.a)):base;
  }`;
@@ -74,10 +74,15 @@ export function createWorldACGlow(renderer:T.WebGLRenderer,mode:WorldACMode,exte
   if(motifMapped(palette,'nodeGlow')&&motifMapped(palette,'binderGlow')&&node)settings=node;
   frame.worldACSharp.value=settings.sharp;
   frame.worldACHighlight.value=settings.highlight;
+  // Linear convolution commutes with a common scalar. Normalize before the
+  // half-float target to avoid overflow at the upper AC intensity range.
+  const peak=(glow?:ACGlowSettings)=>glow?2**glow.stops+glow.uniform:1;
+  frame.worldACRadianceScale.value=Math.max(1,peak(node),peak(binder));
   frame.worldACAccumulation.value.set(acTextAccumulationScale(settings.spread,settings.distribution,settings.textAccumulationLimit),settings.textAccumulationLimit??-1);
  }
  const driver:GraphGlowExperiment={
-  frame,externalComposite,directSource:true,
+  frame,externalComposite,directSource:true,sourceMipmaps:!exactMode,
+  sourceNormalization:()=>frame.worldACRadianceScale.value,
   sourceSettings:channel=>channel==='nodeGlow'?node:channel==='binderGlow'?binder:undefined,
   render(r,target,base,output){
    const ratio=Math.min(target.width/width,target.height/height),profileKey=JSON.stringify([settings.spread,settings.distribution,ratio,target.width,target.height]);
