@@ -1,5 +1,6 @@
 import {dropdown} from '../ui/dropdown.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
+import {exposeACIntensity} from './functionalNodes.ts';
 import {uiEmissionControls} from './uiEmissionControls.ts';
 import {paintForm} from '../ui/visualControls.ts';
 import {motifMappingControls} from './imageV2Controls.ts';
@@ -30,7 +31,7 @@ import { resolveScenePrompt } from './contracts.ts';
 import { locate, sameOrigin, type Origin, type World } from '../core/model.ts';
 import type { createSceneSession } from './session.ts';
 
-type Host = { motifs?:(origin?:Origin,settings?:PaletteSettings)=>readonly MotifCandidate[];subscribeMotifs?:(listener:()=>void)=>()=>void; previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined; previewText?:(origin:Origin|undefined,patch?:Paint)=>void; account?:()=>void; subscribe:(listener:()=>void)=>()=>void; read: () => World; selected: () => readonly Origin[]; change: (edit: (world: World) => void, group?: string) => void; preview: (world: World) => void; previewAppearance?: (world:World)=>void; session: ReturnType<typeof createSceneSession>; feedback: (text: string) => void };
+type Host = { select?:(origin:Origin)=>void; motifs?:(origin?:Origin,settings?:PaletteSettings)=>readonly MotifCandidate[];subscribeMotifs?:(listener:()=>void)=>()=>void; previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined; previewText?:(origin:Origin|undefined,patch?:Paint)=>void; account?:()=>void; subscribe:(listener:()=>void)=>()=>void; read: () => World; selected: () => readonly Origin[]; change: (edit: (world: World) => void, group?: string) => void; preview: (world: World) => void; previewAppearance?: (world:World)=>void; session: ReturnType<typeof createSceneSession>; feedback: (text: string) => void };
 export const SCENE_TABS=[['image','AC'],['font','Text'],['image-v2','Motifs'],['waves','Waves'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Image']]as const;
 export type SceneTab=typeof SCENE_TABS[number][0];
 export function scenePanel(host: Host,initialTab:SceneTab='image') {
@@ -70,6 +71,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     clear();destination(autoColors);
     subscriptions.push(autoColorPresetControls(host,body,target,'image',attempt));
     subscriptions.push(appearanceStateControls(host,body,target,attempt));
+    button('Expose intensity in world',()=>{let selected:Origin|undefined;host.change(world=>{const anchor=target?locate(world,target):(host.selected()[0]?locate(world,host.selected()[0]):undefined);selected=exposeACIntensity(world,target,anchor?[anchor.position[0]+1,anchor.position[1],anchor.position[2]]:[0,0,0]);});if(selected)host.select?.(selected);host.feedback('AC intensity exposed in the world.');});
     const emitter=uiEmissionControls(host,body,subscriptions,attempt,'ac',target);
     const motifTitle=document.createElement('strong');motifTitle.textContent='Motif mapping';body.append(motifTitle);
     motifMappingControls(host,body,target,subscriptions,attempt);

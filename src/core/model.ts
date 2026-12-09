@@ -30,10 +30,11 @@ export type Binding =
   | { mode: 'follow'; origin: Origin }
   | { mode: 'position'; at: Vec3 }
   | { mode: 'structure'; specification: string };
+export type FunctionalBinding={id:'ac'|'ac.intensity'|'ac.intensity.proportional'|'ac.intensity.uniform';destination?:Origin};
 export type Structure = { origin: Origin; label: string; position: Vec3; color: string; colorOverride?: boolean; invariant: boolean; parts: Binding[];
   parent?: Origin; variantOf?: Origin; overrides?: string[]; hidden?: boolean; collapsed?: boolean;
   omnic?:Recipe;omnicDraft?:Recipe;omnicEdits?:RecipeEdit[];omnicRevision?:number;omnicHistory?:Recipe[];catalog?:Catalog;lexiconWords?:string[];
-  appearanceState?:AppearanceState;
+  appearanceState?:AppearanceState;functional?:FunctionalBinding;
   orientation?: Rotation; text?: NodeText; textAppearance?: Paint; visual?: Visual; scene?: string | null;
   brightness?: number; opacity?: number; glow?: number; glowColor?:string; translucency?: number; translucencyRadius?: number;
 };
@@ -162,6 +163,7 @@ export function validateWorld(value: unknown,previous?:World): World {
     if (node.parent !== undefined && !origin(node.parent) || node.variantOf !== undefined && !origin(node.variantOf)) throw Error('Invalid node parent or variant.');
     if (node.overrides !== undefined && (!Array.isArray(node.overrides) || node.overrides.some(key => !['brightness','color','label','text','visual','opacity','glow','glowColor','translucency','translucencyRadius','scene','textAppearance'].includes(key)))) throw Error('Invalid variant override.');
     if (node.hidden !== undefined && typeof node.hidden !== 'boolean' || node.collapsed !== undefined && typeof node.collapsed !== 'boolean') throw Error('Invalid node visibility.');
+    if(node.functional!==undefined&&(!node.functional||!['ac','ac.intensity','ac.intensity.proportional','ac.intensity.uniform'].includes(node.functional.id)||node.functional.destination!==undefined&&!origin(node.functional.destination)))throw Error('Invalid functional node binding.');
     if(node.appearanceState!==undefined&&(!knownNodes?.has(node)))validateAppearanceState(node.appearanceState);
     if(node.glowColor!==undefined&&!/^#[\da-f]{6}$/i.test(node.glowColor))throw Error('Invalid glow color.');
     if(node.brightness!==undefined&&(!Number.isFinite(node.brightness)||node.brightness<0||node.brightness>3))throw Error('Invalid node brightness.');
