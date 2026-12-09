@@ -65,3 +65,8 @@ button.omnium-dropdown-trigger:disabled { position: relative; opacity: .5; }
   background-color: color-mix(in srgb, currentColor 15%, transparent);
 }
 .omnium-dropdown-option[aria-disabled="true"] { position: relative; opacity: .5; cursor: default; }
+
+/* Keep the selected preset and its delete action visible even in narrow panels. */
+.auto-color-preset-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px; width:100%; }
+.auto-color-preset-row > input { box-sizing:border-box; width:100%; min-width:0; }
+.auto-color-preset-transfer { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:4px; }
