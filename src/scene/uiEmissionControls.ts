@@ -281,7 +281,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  if(!balls)return;
  targetSelector();
- const sharedColor=document.createElement('small');sharedColor.textContent='Shared source color';body.append(sharedColor);
  const paleRow=numeric('paleAmount','Pale %',99,false);
  const saturationRow=numeric('saturation','Saturation %',200,true);
  const sourceRow=document.createElement('label'),sourceMode=document.createElement('select');
@@ -425,7 +424,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- sharedColor.before(sourceRow,hueShiftRow,saturationRow,bwRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow);
+ paleRow.before(sourceRow,hueShiftRow,saturationRow,bwRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow);
  subscriptions.push(host.subscribe(sync));sync();
  return balls.header;
 }
