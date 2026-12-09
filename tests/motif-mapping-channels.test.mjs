@@ -172,7 +172,7 @@ test('selected routing can activate motifs from off without enrolling unrelated 
  assert.deepEqual(mapped(world),['background']);
 });
 
-test('hierarchy activation never changes the other source or edit locks',()=>{
+test('hierarchy activation transfers ownership without changing edit locks',()=>{
  const world=emptyWorld(),ac=paintHierarchyKeys('ordinary',['nodeGlow']),motif=paintHierarchyKeys('motif',['nodeGlow']);
  setPaintHierarchyActive(world,undefined,ac,true);
  assert.equal(paintLeafActive(rule(world),'ordinary','nodeGlow'),true);
@@ -180,6 +180,7 @@ test('hierarchy activation never changes the other source or edit locks',()=>{
  assert.equal(paintLeafLocked(rule(world),'ordinary','nodeGlow'),true);
  setPaintHierarchyLocked(world,undefined,ac,false);
  setPaintHierarchyActive(world,undefined,motif,true);
+ assert.equal(paintLeafActive(rule(world),'ordinary','nodeGlow'),false);
  setPaintHierarchyActive(world,undefined,ac,false);
  assert.equal(paintLeafActive(rule(world),'motif','nodeGlow'),true);
  assert.equal(paintLeafLocked(rule(world),'ordinary','nodeGlow'),false);
@@ -240,11 +241,11 @@ test('paint tuning follows independent source and target locks, with neutral def
  setPaintHierarchyActive(world,undefined,ac,true);setPaintHierarchyActive(world,undefined,m,true);
  setPaintHierarchyLocked(world,undefined,ac,true);setPaintHierarchyLocked(world,undefined,m,false);
  const settings=rule(world).imageV2;
- const paintTuning=editPaintTuning(settings,m,{brightness:1.5,transparency:.3});
+ const paintTuning=editPaintTuning(settings,m,{brightness:.5,transparency:.3});
  const edited={...settings,paintTuning};
  assert.ok(validImageV2Settings(edited));
  assert.deepEqual(paintLeafTuning(edited,'ordinary','background'),DEFAULT_PAINT_TUNING);
- assert.deepEqual(effectivePaintTuning(imageV2Palette(edited),'background'),{brightness:1.5,transparency:.3});
+ assert.deepEqual(effectivePaintTuning(imageV2Palette(edited),'background'),{brightness:.5,transparency:.3});
  assert.deepEqual(effectivePaintTuning(imageV2Palette(edited),'button'),DEFAULT_PAINT_TUNING);
  assert.deepEqual(effectivePaintTuning(imageV2Palette(edited),'background',false),DEFAULT_PAINT_TUNING);
  assert.deepEqual(editPaintTuning(edited,m,DEFAULT_PAINT_TUNING),{});
@@ -270,4 +271,24 @@ test('legacy shared contour state migrates once into both independent targets',(
  assert.deepEqual(previous.imageV2.paintTuning['ordinary:buttonBorder'],previous.imageV2.paintTuning['ordinary:border']);
  assert.equal(previous.imageV2.glowProfiles['motif:buttonBorderGlow'].spread,42);
  const migrated=structuredClone(previous);normalizeImageColorRule(previous);assert.deepEqual(previous,migrated);
+});
+
+test('every leaf transfers AC/M ownership both ways while retaining profiles and locks',()=>{
+ const world=emptyWorld(),all=paintHierarchyKeys('ordinary');
+ for(const key of all){
+  const leaf=key.split(':')[1],ac=[key],m=paintHierarchyKeys('motif',[leaf]);
+  setPaintHierarchyActive(world,undefined,ac,true);
+  setPaintHierarchyLocked(world,undefined,ac,false);
+  setPaintHierarchyActive(world,undefined,m,true);
+  assert.equal(paintLeafActive(rule(world),'ordinary',leaf),false,leaf);
+  assert.equal(paintLeafActive(rule(world),'motif',leaf),true,leaf);
+  setPaintHierarchyActive(world,undefined,ac,true);
+  assert.equal(paintLeafActive(rule(world),'ordinary',leaf),true,leaf);
+  assert.equal(paintLeafActive(rule(world),'motif',leaf),false,leaf);
+  assert.equal(paintLeafLocked(rule(world),'ordinary',leaf),false,leaf);
+ }
+ setPaintHierarchyActive(world,undefined,paintHierarchyKeys('motif'),true);
+ assert.ok(all.every(k=>!paintLeafActive(rule(world),'ordinary',k.split(':')[1])));
+ setPaintHierarchyActive(world,undefined,all,true);
+ assert.ok(all.every(k=>paintLeafActive(rule(world),'ordinary',k.split(':')[1])&&!paintLeafActive(rule(world),'motif',k.split(':')[1])));
 });

@@ -46,7 +46,14 @@ export function setPaintHierarchyActive(world:World,origin:Origin|undefined,keys
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)];
  const ordinary=paintSourceLeaves('ordinary').filter(c=>paintLeafActive(rule,'ordinary',c)),motif=paintSourceLeaves('motif').filter(c=>paintLeafActive(rule,'motif',c));
  const edit=new Set(keys),locks=paintHierarchyKeys().filter(k=>paintLeafLocked(rule,...paintKeyParts(k)));
- const next=(source:PaintSource,previous:PaintLeaf[])=>paintSourceLeaves(source).filter(c=>edit.has(paintLeafKey(source,c))?on:previous.includes(c));
+ // One active color source per paint leaf. Explicit activation transfers ownership;
+ // deactivation only affects the requested source. Locks and saved profiles are independent.
+ const next=(source:PaintSource,previous:PaintLeaf[])=>paintSourceLeaves(source).filter(c=>{
+  const other=source==='ordinary'?'motif':'ordinary';
+  if(on&&edit.has(paintLeafKey(other,c))&&(source==='ordinary'||!edit.has(paintLeafKey(source,c))))return false;
+  if(edit.has(paintLeafKey(source,c)))return on;
+  return previous.includes(c)&&!(source==='ordinary'&&motif.includes(c));
+ });
  installHierarchyRule(world,origin,next('ordinary',ordinary),next('motif',motif),locks);
 }
 export function setPaintHierarchyLocked(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],locked:boolean){
