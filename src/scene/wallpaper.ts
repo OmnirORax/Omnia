@@ -7,7 +7,9 @@ import {normalizeSceneVfx,WAVE_CONTROLS,nextVfxDeadline,type SceneVfx} from './v
 import {readSceneAudioResponse,configureSceneAudioResponse,isSceneAudioConnected,subscribeSceneAudio,disposeSceneAudio} from './audio.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
-export interface WallpaperComposite {readonly visible:boolean;without<T>(render:()=>T):T;renderComposite(world:THREE.Texture):void;}
+import {worldACCompositionGLSL,type WorldACFrame} from '../world/acGlow.ts';
+import {acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
+export interface WallpaperComposite {readonly visible:boolean;without<T>(render:()=>T):T;renderComposite(world:THREE.Texture,ac?:WorldACFrame):void;}
 
 /** A screen-space image behind the existing scene, with the same selection feedback. */
 export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, renderer: THREE.WebGLRenderer) {
@@ -18,6 +20,9 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
     uniforms:{...uniforms,uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},uiBackgroundEnabled:{value:false},worldLayer:{value:null},compositeWorld:{value:0},sceneGlowPass:{value:0}},
     vertexShader: 'varying vec2 imageUV; void main() { imageUV = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }',
     fragmentShader: `${wallpaperSampleGLSL}${uiEmissionMathGLSL}
+      #ifdef WORLD_AC
+      ${acEmissionCompositeGLSL}${worldACCompositionGLSL}
+      #endif
       uniform vec3 uiBackgroundTuning; uniform bool uiBackgroundEnabled;
       uniform float sceneGlowPass; uniform sampler2D worldLayer; uniform float compositeWorld; varying vec2 imageUV;
       void main() {
@@ -28,6 +33,9 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
           vec4 world=texture2D(worldLayer,imageUV);
           // Graph RGB is premultiplied over transparent black; bloom is additive.
           outputColor=outputColor*(1.0-clamp(world.a,0.0,1.0))+world.rgb;
+          #ifdef WORLD_AC
+          outputColor=worldACComposite(outputColor,imageUV);
+          #endif
         }
         gl_FragColor = vec4(outputColor, 1.0);
         #include <colorspace_fragment>
@@ -66,7 +74,10 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
   return {
     get visible(){return mesh.visible;},
     without<T>(render:()=>T){const visible=mesh.visible;mesh.visible=false;try{return render();}finally{mesh.visible=visible;}},
-    renderComposite(world:THREE.Texture){
+    renderComposite(world:THREE.Texture,ac?:WorldACFrame){
+      const enabled=!!ac;
+      if(enabled!==Boolean(material.defines?.WORLD_AC)){material.defines=enabled?{WORLD_AC:1}:{};material.needsUpdate=true;}
+      if(ac)Object.assign(material.uniforms,ac);
       material.uniforms.worldLayer.value=world;material.uniforms.compositeWorld.value=1;
       try{renderer.setRenderTarget(null);compositeQuad.render(renderer);}
       finally{material.uniforms.worldLayer.value=null;material.uniforms.compositeWorld.value=0;}

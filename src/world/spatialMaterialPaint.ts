@@ -14,13 +14,15 @@ export function bindWorldSpatialViewport(width:number,height:number){viewport.va
 type TextureUniform={readonly value:Texture};
 type NumberUniform={readonly value:number};
 type CoreUniforms={worldACEnabled:{value:boolean};worldACLocked:{value:boolean};worldACCap:{value:boolean};worldACTuning:{value:Vector4}};
-const emission=new WeakMap<Material,{field:TextureUniform;ready:NumberUniform}>();
-const emissionMasks=new WeakMap<Material,{gain:{value:number};state:{source?:{field:TextureUniform;ready:NumberUniform}}}>();
+type WorldGlowSource={field:TextureUniform;ready:NumberUniform;channel:'nodeGlow'|'binderGlow'};
+const emission=new WeakMap<Material,WorldGlowSource>();
+export const worldSpatialGlowChannel=(material:Material)=>emission.get(material)?.channel;
+const emissionMasks=new WeakMap<Material,{gain:{value:number};state:{source?:WorldGlowSource}}>();
 const bloomViewport={value:new Vector2(1,1)};
 export function bindWorldSpatialBloomViewport(width:number,height:number){bloomViewport.value.set(width,height);}
 
-export function paintWorldSpatialEmission(original:Material,mask:Material,intensity:number){
- const source=emission.get(original),existing=emissionMasks.get(mask);
+export function paintWorldSpatialEmission(original:Material,mask:Material,intensity:number,automatic=true){
+ const source=automatic?emission.get(original):undefined,existing=emissionMasks.get(mask);
  if(existing){existing.gain.value=intensity;existing.state.source=source;return;}
  if(!source)return;
  const gain={value:intensity},state:{source?:typeof source}={source};
@@ -59,7 +61,7 @@ export function createWorldSpatialPaint(){
  const core:CoreUniforms={worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}};
  const field=(channel:'nodes'|'binders')=>({get value(){return frame?.colorTextures?.[motifMapped(activePalette,channel)?2:0]??empty;}});
  const ready={get value(){return frame?.colorTextures?1:0;}};
- const glow=(channel:'nodeGlow'|'binderGlow')=>({field:{get value(){return frame?.colorTextures?.[motifMapped(activePalette,channel)?2:0]??empty;}},ready});
+ const glow=(channel:'nodeGlow'|'binderGlow')=>({channel,field:{get value(){return frame?.colorTextures?.[motifMapped(activePalette,channel)?2:0]??empty;}},ready});
  const glows={nodeGlow:glow('nodeGlow'),binderGlow:glow('binderGlow')};
  return {
   update(palette?:TextPalette){

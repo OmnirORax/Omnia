@@ -12,6 +12,7 @@ export function createPipeline(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.P
  const size=()=>{renderer.setPixelRatio(sceneOutputPixelRatio(width,height,devicePixelRatio,wallpaper.visible));textPixelRatio.value=renderer.getPixelRatio();renderer.setSize(width,height);wallpaper.resize(width,height);appearance.resize(width,height);};
  return {wallpaper,
   refreshTextCenter:appearance.refreshTextCenter,
+  setGlowPalette:appearance.setGlowPalette,
   resize(w:number,h:number){width=w;height=h;size();},
   render(){if(native!==wallpaper.visible){native=wallpaper.visible;size();}appearance.render();},
   dispose(){appearance.dispose();wallpaper.dispose();}

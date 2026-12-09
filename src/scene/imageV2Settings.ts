@@ -27,7 +27,7 @@ export function motifGlowSettings(settings:PaletteSettings|undefined):MotifGlowS
  return {stops,uniform,spread};
 }
 /** Only mapped automatic emission uses the override; texture extent remains independent. */
-export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'textGlow'|'borderGlow',automatic=true){
+export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'textGlow'|'borderGlow'|'nodeGlow'|'binderGlow',automatic=true){
  const ac=activeACGlow(activeUiEmission(settings));
  return ac&&automatic&&settings?.motifGlow&&motifMapped(settings,channel)?{...ac,textureSpread:acTextureSpread(ac),...settings.motifGlow}:ac;
 }

@@ -8,12 +8,16 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {SceneGlow} from '../sceneGlow.ts';
+import {createWorldACGlow,worldACMode} from './acGlow.ts';
+import type {TextPalette} from '../properties/textPalette.ts';
 import {defaultSettings} from '../composer/runtime/workspaceActions.ts';
 /** Shared graph glow and native-resolution wallpaper composition. */
 export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Scene,camera:THREE.PerspectiveCamera){
  const appearance=defaultSettings().appearance;camera.layers.enable(WORLD_TEXT_LAYER);
  scene.background=new THREE.Color(appearance.theme==='neon'?appearance.background:0x101927);
  let composer:EffectComposer|null=null,bloom:SceneGlow|null=null,output:OutputPass|null=null;
+ let ac:ReturnType<typeof createWorldACGlow>|undefined,palette:TextPalette|undefined;
+ const mode=worldACMode();
  let wallpaper:WallpaperComposite|null=null,pipelineWallpaper=false,pipelineGlow=false,width=1,height=1,failed=false;
  const textCenter=observeWorldTextCenter(scene,camera);
  const graphRatio=()=>budgetPixelRatio(width,height,window.devicePixelRatio,RENDER_BUDGET.scenePixels,RENDER_BUDGET.maxSceneDpr);
@@ -21,16 +25,18 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
     bloom?.dispose();
     output?.dispose();
     composer?.dispose();
-    bloom = null;
+    bloom = null;ac=undefined;
     output = null;
     composer = null;
   };
  return {
  setWallpaper(value:WallpaperComposite){wallpaper=value;},
+    setGlowPalette(value?:TextPalette){palette=value;ac?.configure(palette,width,height);},
     refreshTextCenter:textCenter.refresh,
     resize(w: number, h: number) {
       width = w;
       height = h;
+      ac?.configure(palette,width,height);
       textCenter.refresh();
       // Graph AA/glow remain budgeted independently of final wallpaper/text output.
       if (composer) { composer.setPixelRatio(graphRatio()); composer.setSize(w, h); }
@@ -49,7 +55,8 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             composer = new EffectComposer(renderer, target);
             composer.addPass(new RenderPass(scene, camera));
             if(glow){
-              bloom = new SceneGlow(scene, camera, target.samples);
+              if(mode){ac=createWorldACGlow(renderer,mode,nativeWallpaper);ac.configure(palette,width,height);}
+              bloom = new SceneGlow(scene, camera, target.samples,ac);
               bloom.configure(appearance.glow, appearance.glowSpread);composer.addPass(bloom);
             }
             if(!nativeWallpaper){output = new OutputPass();composer.addPass(output);}
@@ -67,11 +74,12 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             }finally{scene.background=background;renderer.setClearColor(clear,alpha);}
             // Composite a native-resolution image after graph-only AA/glow. Apply
             // output colour conversion once, in the wallpaper's final shader.
-            wallpaper.renderComposite(composer.readBuffer.texture);
+            wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);
           }else withoutWorldText(camera,()=>composer!.render());
           if(depth)renderWorldText(renderer,scene,camera,depth);
           return;
-        } catch {
+        } catch(error) {
+          if(mode)console.warn('Experimental world AC failed',error);
           failed = true;disposeBloom();renderer.setRenderTarget(null);
         }
       }
