@@ -211,13 +211,16 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .theme-pattern-preview{height:18px;background-size:100% 100%;background-repeat:no-repeat;border:1px dashed #fff}.theme-pattern-preview[hidden]{display:none}
 
-/* Activation and editability are orthogonal; one hit target per tree node. */
-.ac-paint-tree{display:flex;flex-direction:column;gap:4px;min-width:0}
-.ac-paint-branch-items{display:flex;flex-direction:column;gap:3px;margin-inline-start:.6em;border-inline-start:1px solid currentColor;padding-inline-start:.4em;min-width:0}
-.ac-paint-leaves{display:flex;flex-wrap:wrap;gap:4px}
-.ac-paint-tree button.ac-paint-node{border:1px solid currentColor;border-radius:4px;padding:.18em .42em;background:transparent;box-shadow:none;text-shadow:none;min-width:0;max-width:100%;text-align:start;font:inherit;white-space:normal;overflow-wrap:anywhere}
-.ac-paint-tree button.ac-paint-branch{align-self:flex-start;font-weight:600}
-.ac-paint-tree button.ac-paint-node[data-locked="all"]{background:color-mix(in srgb,currentColor 24%,transparent)}
-.ac-paint-tree button.ac-paint-node[data-locked="some"]{background:linear-gradient(90deg,color-mix(in srgb,currentColor 24%,transparent) 50%,transparent 50%)}
-.ac-paint-tree button.ac-paint-node[data-activation="all"]{box-shadow:0 0 .45em currentColor;text-shadow:0 0 .3em currentColor}
-.ac-paint-tree button.ac-paint-node[data-activation="some"]{box-shadow:0 0 .2em currentColor;text-shadow:0 0 .15em currentColor}
+/* One destination tree, two source columns. Every button retains both gestures. */
+ .ac-paint-tree{display:flex;flex-direction:column;gap:3px;min-width:0}
+ .ac-paint-row{display:grid;grid-template-columns:minmax(0,1fr) 3.3em 3.7em;align-items:center;gap:4px;min-width:0}
+ .ac-paint-name{display:flex;align-items:center;min-width:0;padding-inline-start:calc(var(--ac-depth,0) * .9em);position:relative}
+ .ac-paint-name:not([style*="--ac-depth: 0"])::before{content:"";position:absolute;inset-inline-start:calc((var(--ac-depth,0) - 1) * .9em + .25em);width:.5em;top:50%;border-top:1px solid currentColor;opacity:.5;pointer-events:none}
+ .ac-paint-tree button.ac-paint-node{display:inline-flex;align-items:center;justify-content:center;gap:3px;border:1px solid currentColor;border-radius:4px;padding:.18em .42em;background:transparent;box-shadow:none;text-shadow:none;min-width:0;min-height:1.55em;max-width:100%;font:inherit;line-height:1.15;white-space:normal;overflow-wrap:anywhere}
+ .ac-paint-tree button.ac-paint-branch{font-weight:600}
+ .ac-paint-tree button.ac-paint-cell{justify-self:stretch;min-height:1.4em}
+ .ac-paint-symbol{display:block;width:1.15em;height:1.15em;flex:none;pointer-events:none}
+ .ac-paint-tree button.ac-paint-node[data-locked="all"]{background:color-mix(in srgb,currentColor 24%,transparent)}
+ .ac-paint-tree button.ac-paint-node[data-locked="some"]{background:linear-gradient(90deg,color-mix(in srgb,currentColor 24%,transparent) 50%,transparent 50%)}
+ .ac-paint-tree button.ac-paint-node[data-activation="all"]{box-shadow:0 0 .45em currentColor;text-shadow:0 0 .3em currentColor}
+ .ac-paint-tree button.ac-paint-node[data-activation="some"]{box-shadow:0 0 .2em currentColor;text-shadow:0 0 .15em currentColor}
