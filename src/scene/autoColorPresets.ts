@@ -81,8 +81,8 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  attempt:(action:()=>void|Promise<void>)=>void){
  const row=document.createElement('div'),select=document.createElement('select'),name=document.createElement('input'),save=document.createElement('button'),remove=document.createElement('button'),recover=document.createElement('button'),copy=document.createElement('button'),paste=document.createElement('button');
  row.className='preset-row';row.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px;width:100%';
- select.setAttribute('aria-label','Auto-color presets');const picker=dropdown(select);picker.style.flex='1';
- name.type='text';name.placeholder='Preset name';name.setAttribute('aria-label','Preset name');name.style.cssText='flex:1;min-width:0';
+ select.setAttribute('aria-label','Auto-color presets');const picker=dropdown(select);picker.style.flex='1 1 auto';
+ name.type='text';name.placeholder='Preset name';name.setAttribute('aria-label','Preset name');name.style.cssText='flex:1 1 auto;min-width:0';
  save.type=remove.type='button';save.textContent='Save';remove.textContent='×';remove.title='Delete selected preset';remove.setAttribute('aria-label',remove.title);
  save.title='Save current scene auto-color settings under this name; an existing name updates that preset.';
  recover.type='button';recover.textContent='Recover local presets';
