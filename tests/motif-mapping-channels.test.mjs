@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS} from '../src/scene/autoColorChannels.ts';
 import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel} from '../src/scene/autoColors.ts';
-import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
 const mapped=world=>AUTO_COLOR_CHANNELS.filter(channel=>motifMappingChannel(rule(world),channel));
@@ -80,7 +80,7 @@ test('checkbox mapping can be activated independently of automatic text',()=>{
 });
 
 test('motif glow intensity and spread are independent of unmapped AC and preserve existing settings',()=>{
- const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_UI_EMISSION.glow,stops:2,uniform:1,spread:30}};
+ const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_AC_GLOW,stops:2,uniform:1,spread:30}};
  const legacy={uiEmission,motifMapping:true,motifChannels:['glyphGlow']};
  const old=imageV2Palette(legacy),base=effectiveMotifGlow(old,'textGlow');
  assert.deepEqual(motifGlowSettings(old),{stops:2,uniform:1,spread:30});
