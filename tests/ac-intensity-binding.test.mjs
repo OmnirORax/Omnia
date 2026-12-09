@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHoverPreview} from '../src/composer/runtime/ui/hoverPreview.ts';
+import {createScalarDegreeHover} from '../src/composer/runtime/omnic/degreeHover.ts';
 import {exposeACIntensity,functionalDegree,functionalCaption} from '../src/scene/functionalNodes.ts';
 import {emptyWorld,validateWorld} from '../src/core/model.ts';
 import {paintHierarchyKeys,setPaintHierarchyActive,setPaintHierarchyLocked} from '../src/scene/autoColors.ts';
@@ -29,4 +31,14 @@ test('world intensity uses native hierarchy and references live state rather tha
  acApplyAppearance(restored,b.preview(restored,b.value===b.max?0:b.max));
  assert.notEqual(functionalCaption(restored,node),caption);
  assert.equal(restored.nodes.length,4);
+});
+
+test('world DOF uses the shared hover session: preview, cancel and one committed edit',()=>{
+ const w=emptyWorld(),keys=paintHierarchyKeys('ordinary',['glyphGlow']);
+ setPaintHierarchyActive(w,undefined,keys,true);setPaintHierarchyLocked(w,undefined,keys,false);
+ exposeACIntensity(w,undefined,[0,0,0]);const node=w.nodes.find(n=>n.functional?.id==='ac.intensity.uniform'),session=createHoverPreview();
+ let shown=w,commits=0;
+ const start=()=>{const b=functionalDegree(w,node);session.enter({},createScalarDegreeHover({kind:'number',min:b.min,max:b.max,step:b.step},b.value,n=>{shown=b.preview(w,n);},n=>{commits++;acApplyAppearance(w,b.preview(w,n));shown=w;},()=>{shown=w;}),100,100);};
+ start();session.move(250,100);assert.notEqual(shown,w);assert.equal(commits,0);session.cancel();assert.equal(shown,w);
+ start();session.move(250,100);session.commit();assert.equal(commits,1);assert.equal(shown,w);assert.equal(session.active(),false);
 });
