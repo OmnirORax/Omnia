@@ -1,4 +1,4 @@
-import {uiEmissionMathGLSL,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {uiEmissionMathGLSL,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {createDocumentWallpaper} from './documentWallpaper.ts';
 import {configureSceneCorrection} from './normalizationShader.ts';
 import {createWallpaperSampling,wallpaperSampleGLSL} from './wallpaperSample.ts';
@@ -85,8 +85,8 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
     },
     configureUiEmission(value?:UiEmissionSettings){
       const tuning=material.uniforms.uiBackgroundTuning.value;
-      const enabled=!!value&&value.backgroundMode!=='local';
-      const x=enabled?value?.backgroundBrightness??1:1,y=enabled?value?.backgroundOffset??0:0,z=Number(enabled&&value?.backgroundMode==='highlights');
+      const settings=value&&resolveUiEmissionBackground(value),enabled=!!settings;
+      const x=settings?.backgroundBrightness??1,y=0,z=0;
       if(material.uniforms.uiBackgroundEnabled.value===enabled&&tuning.x===x&&tuning.y===y&&tuning.z===z)return;
       material.uniforms.uiBackgroundEnabled.value=enabled;tuning.set(x,y,z);requestPaint();
     },

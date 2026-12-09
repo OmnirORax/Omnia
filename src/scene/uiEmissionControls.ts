@@ -1,23 +1,25 @@
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {AC_EDGE_CONTRAST_MODES,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
-import {configureImageColorRule,ruleAuto,setAutoColorChannel} from './autoColors.ts';
-import {imageV2Palette} from './imageV2Settings.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {configureImageColorRule,ruleAuto,setAutoColorChannel,autoColorKey} from './autoColors.ts';
+import {imageV2Palette,motifGlowProfile,editGlowProfiles,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
-import type {World} from '../core/model.ts';
-import type {PaletteSettings} from '../properties/textPalette.ts';
+import {locate,type World,type Origin} from '../core/model.ts';
+import {paintPreview} from '../core/appearance.ts';
+import type {PaletteSettings,MotifGlowSettings} from '../properties/textPalette.ts';
 import type {Paint} from '../properties/visual.ts';
 
 type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(listener:()=>void)=>()=>void;
- preview:(world:World)=>void;previewAppearance?:(world:World)=>void;previewTheme?:(origin:undefined,settings?:PaletteSettings)=>Paint|undefined;
- previewText?:(origin:undefined,patch?:Paint)=>void;feedback:(text:string)=>void};
+ preview:(world:World)=>void;previewAppearance?:(world:World)=>void;previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined;
+ previewText?:(origin:Origin|undefined,patch?:Paint)=>void;feedback:(text:string)=>void};
 
 /** Global AC controls, ordered by editing frequency. */
-export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void){
- const rule=()=>host.read().appearance?.imageColors?.default;
- const sceneSettings=()=>rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION;
+export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,section:'ac'|'text'='ac',origin?:Origin){
+ const key=autoColorKey(origin),rule=()=>host.read().appearance?.imageColors?.[key];
+ const sceneSettings=()=>resolveUiEmissionBackground(rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION);
+ let targets={ordinary:true,motif:false};
  let draft:UiEmissionSettings|undefined;
  const current=()=>draft??sceneSettings();
  const active=()=>!!rule()?.enabled&&!!rule()?.imageV2;
@@ -25,21 +27,21 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const update=(delta:Partial<UiEmissionSettings>,enable=false)=>{
   if(draft){draft={...draft,...delta};sync();return;}
   host.change(world=>{
-  const before=world.appearance?.imageColors?.default;
-  const settings={...DEFAULT_UI_EMISSION,...before?.imageV2?.uiEmission,...delta};
-  configureImageColorRule(world,undefined,{uiEmission:settings},delta.enabled===false?false:enable&&!before?.enabled?true:undefined,true);
+  const before=world.appearance?.imageColors?.[key];
+  const settings={...resolveUiEmissionBackground(before?.imageV2?.uiEmission??DEFAULT_UI_EMISSION),...delta};
+  configureImageColorRule(world,origin,{uiEmission:settings},delta.enabled===false?false:enable&&!before?.enabled?true:undefined,true);
   });
  };
  // Preview-only edits live exclusively in this panel's draft. Neither
  // a world write nor a wallpaper/appearance preview is needed.
- const balls=createEmissionBallPreviews(on=>{
+ const balls=section==='ac'?createEmissionBallPreviews(on=>{
   if(on===!!draft)return;
   const scene=sceneSettings();
-  draft=on?{...DEFAULT_UI_EMISSION,...scene,glow:{...DEFAULT_AC_GLOW,...scene.glow}}:undefined;
+  draft=on?{...scene,glow:glow()}:undefined;
   ballDelta=undefined;sync();
- });subscriptions.push(()=>balls.dispose());
+ }):undefined;if(balls)subscriptions.push(()=>balls.dispose());
  let ballDelta:Partial<UiEmissionSettings>|undefined;
- const syncBalls=()=>{const settings={...current(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_AC_GLOW,...settings.glow}});};
+ const syncBalls=()=>{const settings={...current(),glow:glow(),...ballDelta};balls?.update({...settings,glow:{...DEFAULT_AC_GLOW,...settings.glow}});};
  const syncs:(()=>void)[]=[];
  const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft);
  function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean){
@@ -49,45 +51,44 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   syncs.push(()=>{input.checked=read();input.disabled=disabled?.()??false;});
   return row;
  }
- const modeRow=document.createElement('label'),mode=document.createElement('select');
- mode.add(new Option('Global dimming','global'));mode.add(new Option('Highlight compression','highlights'));mode.add(new Option('Near-text compression','local'));
- modeRow.append('Background mode',dropdown(mode));body.append(modeRow);
- mode.onchange=()=>attempt(()=>update({backgroundMode:mode.value==='local'?'local':mode.value==='highlights'?'highlights':'global'}));
- syncs.push(()=>{setDropdownValue(mode,current().backgroundMode);mode.disabled=!editable();});
  function preview(delta?:Partial<UiEmissionSettings>){
   ballDelta=delta;syncBalls();
   if(draft)return;
   const world=host.read(),previous=rule();
-  if(!delta||!previous||!active()){host.previewTheme?.(undefined);host.preview(world);return;}
+  if(!delta||!previous||!active()){host.previewTheme?.(origin);host.preview(world);return;}
   const settings={...current(),...delta};
-  host.previewTheme?.(undefined,imageV2Palette({...previous.imageV2,uiEmission:settings}));
-  host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,default:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
+  host.previewTheme?.(origin,imageV2Palette({...previous.imageV2,uiEmission:settings}));
+  host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,[key]:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'>;
  function numeric(key:NumericKey,label:string,max:number,bitmap:boolean){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
   });
-  if(key==='paleAmount')balls.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
+  if(key==='paleAmount')balls?.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
   return row;
  }
- for(const [key,label,max,bitmap] of [
-  ['backgroundBrightness','Background brightness %',100,false],['backgroundOffset','Background black lift %',100,false],
-  ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
-  ['paleAmount','Pale %',99,false],
- ] as const)numeric(key,label,max,bitmap);
- const saturationRow=numeric('saturation','Saturation %',200,true);
- const glow=()=>resolveACGlow(current().glow);
- // Glow parameters do not change the inherited palette or image pixels.
- // Preview the actual resolved appearance directly, without awaiting the
- // sampled-palette analysis queue or re-deriving any motif colors.
- const glowWorld=(world:World,settings:UiEmissionSettings):World=>{
-  const appearance=world.appearance,rule=appearance?.imageColors?.default,text=appearance?.text;
+ const glow=()=>draft?resolveACGlow(draft.glow):targets.ordinary?resolveACGlow(current().glow):motifGlowProfile(rule()?.imageV2);
+ const glowWorld=(world:World,settings:UiEmissionSettings,motifGlow?:MotifGlowSettings):World=>{
+  const appearance=world.appearance,rule=appearance?.imageColors?.[key];
   if(!rule)return world;
-  return {...world,appearance:{...appearance,imageColors:{...appearance?.imageColors,default:{...rule,imageV2:{...rule.imageV2,uiEmission:settings}}},
-   ...(text?.palette?{text:{...text,palette:{...text.palette,uiEmission:settings}}}:{})}};
+  const uiEmission=resolveUiEmissionBackground(settings),motif=motifGlow??rule.imageV2?.motifGlow;
+  const palette=origin?locate(world,origin)?.textAppearance?.palette:appearance?.text?.palette;
+  const candidate=palette?paintPreview(world,origin?'nodeText':'text',origin?[origin]:[],{palette:{...palette,uiEmission,...(motif?{motifGlow:motif}:{})}},'automatic'):{...world,appearance:{...appearance}};
+  candidate.appearance={...candidate.appearance,imageColors:{...appearance?.imageColors,[key]:{...rule,imageV2:{...rule.imageV2,uiEmission,...(motif?{motifGlow:motif}:{})}}}};
+  return candidate;
  };
+ const applyAppearance=(world:World,next:World)=>{world.appearance=next.appearance;if(origin)world.nodes=next.nodes;};
+ if(section==='text'){
+ for(const [key,label,max,bitmap] of [
+  ['backgroundBrightness','Background brightness %',100,false],
+  ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
+ ] as const)numeric(key,label,max,bitmap);
+ const localBrightness=slider('Near-text brightness %',0,100,()=>Math.round((current().nearTextBrightness??1)*100),n=>{
+  host.change(world=>applyAppearance(world,glowWorld(world,{...current(),nearTextBrightness:n/100})));
+ },{previewInterval:16,preview:n=>{const world=host.read();if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextBrightness:n/100}));else preview(n===undefined?undefined:{nearTextBrightness:n/100});}});
+ syncs.push(()=>{localBrightness.querySelector('input')!.disabled=!editable();});
  const localRadius=slider('Near-text radius (px)',AC_NEAR_TEXT_RADIUS.min,AC_NEAR_TEXT_RADIUS.max,()=>acNearTextRadius(current()),n=>update({nearTextRadius:n}),{
   step:AC_NEAR_TEXT_RADIUS.step,previewInterval:16,format:n=>Number(n.toFixed(2))+' px',
   preview:n=>{
@@ -96,8 +97,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextRadius:n}));
   },
  });
- modeRow.after(localRadius);
- syncs.push(()=>{localRadius.style.display=current().backgroundMode==='local'?'':'none';localRadius.querySelector('input')!.disabled=!editable()||current().backgroundMode!=='local';});
+ syncs.push(()=>{localRadius.querySelector('input')!.disabled=!editable()||(current().nearTextBrightness??1)>=1;});
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
  effectRow.append('Text effect',dropdown(effect));body.append(effectRow);
@@ -105,16 +105,16 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const choice=AC_TEXT_EFFECTS.find(([id])=>id===effect.value)?.[0];
   if(!choice||draft)return;
   host.change(world=>{
-   const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,textEffect:choice};
-   world.appearance=glowWorld(world,settings).appearance;
+   const settings={...current(),textEffect:choice};
+   applyAppearance(world,glowWorld(world,settings));
   });
  });
  syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!!draft||!active();});
  const edgeRow=slider('Text effect thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>acEdgeThickness(current()),n=>{
   host.change(world=>{
-   const before={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission};
+   const before=current();
    const settings={...before,...acTextThicknessDelta(before,n)};
-   world.appearance=glowWorld(world,settings).appearance;
+   applyAppearance(world,glowWorld(world,settings));
   });
  },{step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
   if(draft||!active())return;
@@ -126,8 +126,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // Edge appearance is independent from glyph shape and from core/halo gain.
  const updateEdge=(delta:Partial<UiEmissionSettings>)=>{
   host.change(world=>{
-   const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,...delta};
-   world.appearance=glowWorld(world,settings).appearance;
+   const settings={...current(),...delta};
+   applyAppearance(world,glowWorld(world,settings));
   });
  };
  const neutralEdgesRow=checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
@@ -164,20 +164,35 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   },
  });
  syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||!current().edgeContrast||current().edgeContrast==='off';});
- const updateGlow=(delta:Partial<ACGlowSettings>)=>{
-  if(draft){update({glow:{...glow(),...delta}});return;}
-  host.change(world=>{
-  const settings={...DEFAULT_UI_EMISSION,...world.appearance?.imageColors?.default?.imageV2?.uiEmission,glow:{...glow(),...delta}};
-  world.appearance=glowWorld(world,settings).appearance;
-  });
+ const textSync=()=>{for(const update of syncs)update();};subscriptions.push(host.subscribe(textSync));textSync();return;
+ }
+ if(!balls)return;
+ const targetRow=document.createElement('label'),targetButtons=document.createElement('span');
+ targetRow.append('Edit glow',targetButtons);body.append(targetRow);
+ for(const [target,label] of [['ordinary','AC'],['motif','Motifs']] as const){
+  const toggle=document.createElement('input'),item=document.createElement('label');toggle.type='checkbox';item.append(label,toggle);targetButtons.append(item);
+  toggle.onchange=()=>{targets={...targets,[target]:toggle.checked};if(!targets.ordinary&&!targets.motif)targets[target]=true;ballDelta=undefined;sync();};
+  syncs.push(()=>{toggle.checked=targets[target];toggle.disabled=!!draft||!active()||(target==='motif'&&!rule()?.imageV2?.motifMapping&&!rule()?.imageV2?.motifGlow);});
+ }
+ const paleRow=numeric('paleAmount','Pale %',99,false);
+ const saturationRow=numeric('saturation','Saturation %',200,true);
+ const editWorld=(world:World,delta:GlowEdit)=>{
+  const previous=world.appearance?.imageColors?.[key]?.imageV2,{glow,motifGlow}=editGlowProfiles(previous,targets,delta);
+  return glowWorld(world,{...resolveUiEmissionBackground(previous?.uiEmission??DEFAULT_UI_EMISSION),glow},motifGlow);
  };
- const previewGlow=(delta?:Partial<ACGlowSettings>)=>{
-  ballDelta=delta?{glow:{...glow(),...delta}}:undefined;syncBalls();
+ const deltaFor=(delta:GlowEdit,g=glow())=>typeof delta==='function'?delta(g):delta;
+ const updateGlow=(delta:GlowEdit)=>{
+  if(draft){update({glow:{...glow(),...deltaFor(delta)}});return;}
+  host.change(world=>applyAppearance(world,editWorld(world,delta)));
+ };
+ const previewGlow=(delta?:GlowEdit)=>{
+  ballDelta=delta?{glow:{...glow(),...deltaFor(delta)}}:undefined;syncBalls();
   if(draft)return;
-  if(!host.previewAppearance){preview(delta?{glow:{...glow(),...delta}}:undefined);return;}
   const world=host.read();
-  if(!delta||!active()){host.previewAppearance(world);return;}
-  host.previewAppearance(glowWorld(world,{...current(),glow:{...glow(),...delta}}));
+  if(!delta||!active()){if(host.previewAppearance)host.previewAppearance(world);else preview();return;}
+  const next=editWorld(world,delta);
+  if(host.previewAppearance)host.previewAppearance(next);
+  else host.preview(next);
  };
  const sourceRow=document.createElement('label'),sourceMode=document.createElement('select');
  sourceMode.add(new Option('RGB','rgb'));sourceMode.add(new Option('Raw hue','hue'));sourceMode.add(new Option('Hue shift','hueShift'));
@@ -211,8 +226,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  textLimitToggle.type='checkbox';textLimitRow.append('Limit text accumulation',textLimitToggle);body.append(textLimitRow);
  textLimitRow.title='Lock the text accumulation budget at the current spread and distribution. Wider spread redistributes that budget without increasing it. Glow intensity remains independent.';
  textLimitToggle.onchange=()=>attempt(()=>{
-  const g=glow();
-  updateGlow({textAccumulationLimit:textLimitToggle.checked?acCoverageMass(g.spread,g.distribution):null});
+  const on=textLimitToggle.checked;
+  updateGlow(g=>({textAccumulationLimit:on?acCoverageMass(g.spread,g.distribution):null}));
  });
  syncs.push(()=>{
   const g=glow();
@@ -234,8 +249,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  textureLimitToggle.type='checkbox';textureLimitRow.append('Limit texture accumulation',textureLimitToggle);body.append(textureLimitRow);
  textureLimitRow.title='Cap summed glyph influence before color amplification. Enabling captures the current spread and distribution full-coverage upper bound until switched off.';
  textureLimitToggle.onchange=()=>attempt(()=>{
-  const g=glow();
-  updateGlow({patternAccumulationLimit:textureLimitToggle.checked?acCoverageMass(acTextureSpread(g),g.distribution):null});
+  const on=textureLimitToggle.checked;
+  updateGlow(g=>({patternAccumulationLimit:on?acCoverageMass(acTextureSpread(g),g.distribution):null}));
  });
  syncs.push(()=>{
   const g=glow(),visible=acTextureGlowEnabled(g),enabled=g.patternAccumulationLimit!=null;
@@ -291,7 +306,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  };
  const spreadIndex=syncs.length;
  const spreadRead=()=>effectiveSpreadTarget()==='texture'?acTextureSpread(glow()):glow().spread;
- const spreadDelta=(n:number)=>acSpreadDelta(glow(),effectiveSpreadTarget(),n);
+ const spreadDelta=(n:number):GlowEdit=>g=>acSpreadDelta(g,effectiveSpreadTarget(),n);
  const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
   step:1,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
  });
@@ -336,7 +351,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  coreMode.title='Protected (current) captures the current core illumination; protected (base) retains adjusted base ink. Coupled follows glow intensity; independent uses its own intensity values.';
  coreMode.onchange=()=>attempt(()=>{
   const mode=coreMode.value;
-  if(mode==='protected'||mode==='protectedCurrent'||mode==='coupled'||mode==='independent')updateGlow(acCoreModeDelta(glow(),mode));
+  if(mode==='protected'||mode==='protectedCurrent'||mode==='coupled'||mode==='independent')updateGlow(g=>acCoreModeDelta(g,mode));
  });
  // The core slider controls the entire independent radiance, not one of
  // two potentially saturated contributions. Its range is the visible peak.
@@ -356,9 +371,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(syncCore);
  // Move the existing controls, including the emitter header, as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- modeRow.before(sourceRow,hueShiftRow,textEmissionRow,textLimitRow,textureGlowRow,textureIntensityRow,textureLimitRow,saturationRow,bwRow,balls.header,intensityRow,spreadRow,effectRow,edgeRow,neutralEdgesRow,contrastRow,contrastWidthRow,strengthRow);
+ paleRow.before(sourceRow,hueShiftRow,textEmissionRow,textLimitRow,textureGlowRow,textureIntensityRow,textureLimitRow,saturationRow,bwRow,balls.header,intensityRow,spreadRow);
  checkbox('Auto Colorer (AC)',active,on=>update({enabled:on},on),()=>!!draft);
  for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
-  checkbox('Auto '+label,()=>active()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,undefined,channel,on)),()=>!!draft||!active());
+  checkbox('Auto '+label,()=>active()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,origin,channel,on)),()=>!!draft||!active());
  const sync=()=>{for(const update of syncs)update();syncBalls();};subscriptions.push(host.subscribe(sync));sync();
 }

@@ -1,19 +1,17 @@
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
-import {imageV2Palette,motifSourceSettings,motifGlowSettings,type ImageV2Settings} from './imageV2Settings.ts';
+import {imageV2Palette,motifSourceSettings,type ImageV2Settings} from './imageV2Settings.ts';
 import {autoColorImage,autoColorKey,configureMotifMapping,motifMappingEnabled,motifMappingChannel,setMotifMappingChannel} from './autoColors.ts';
 import {motifMembershipDelta,manualMotifMembership} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {useDocumentWallpaper} from './documentWallpaper.ts';
-import {readPaint,paintPreview,writePaint} from '../core/appearance.ts';
-import {locate} from '../core/model.ts';
-import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
+import {readPaint} from '../core/appearance.ts';
 import type {Paint} from '../properties/visual.ts';
 import type {Origin,World} from '../core/model.ts';
-import {PALETTE_SCALE,type PaletteSettings,type MotifGlowSettings} from '../properties/textPalette.ts';
+import {PALETTE_SCALE,type PaletteSettings} from '../properties/textPalette.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 
 type ImageV2Host={
@@ -62,43 +60,6 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
     previewPalette=host.previewTheme?.(origin,delta&&imageV2Palette({...current(),...delta}))?.palette;
     renderStrip();
   }
-  // Update only the resolved glow settings, not the sampled classification.
-  const sourcePalette=(world:World)=>origin?locate(world,origin)?.textAppearance?.palette:world.appearance?.text?.palette;
-  const glowSettings=()=>motifGlowSettings(current());
-  const glowDelta=(delta:Partial<MotifGlowSettings>)=>({...glowSettings(),...delta});
-  const editGlow=(delta:Partial<MotifGlowSettings>)=>host.change(world=>{
-    const motifGlow=glowDelta(delta);
-    configureMotifMapping(world,origin,{motifGlow});
-    const palette=sourcePalette(world);
-    if(palette)writePaint(world,textTarget,origin?[origin]:[],{palette:{...palette,motifGlow}},'automatic');
-  });
-  const previewGlow=(delta?:Partial<MotifGlowSettings>)=>{
-    const world=host.read(),palette=sourcePalette(world);
-    if(!host.previewAppearance){preview(delta?{motifGlow:glowDelta(delta)}:undefined);return;}
-    host.previewAppearance(delta&&palette?paintPreview(world,textTarget,origin?[origin]:[],{palette:{...palette,motifGlow:glowDelta(delta)}},'automatic'):world);
-  };
-  const glowEditable=()=>!!rule()?.enabled&&autoEnabled()&&(motifMappingChannel(rule(),'glyphGlow')||!origin&&motifMappingChannel(rule(),'borderGlow'));
-  let uniformMode=false;
-  const range=()=>uniformMode?AC_GLOW_UNIFORM:AC_GLOW_STOPS;
-  const intensityDelta=(n:number):Partial<MotifGlowSettings>=>uniformMode?{uniform:Number((AC_GLOW_UNIFORM.min+n*AC_GLOW_UNIFORM.step).toFixed(2))}:{stops:Number((AC_GLOW_STOPS.min+n*AC_GLOW_STOPS.step).toFixed(1))};
-  const intensityIndex=syncs.length;
-  const intensity=slider('Motif glow intensity',0,()=>Math.round((range().max-range().min)/range().step),()=>((uniformMode?glowSettings().uniform:glowSettings().stops)-range().min)/range().step,n=>editGlow(intensityDelta(n)),{
-    preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),previewInterval:16,
-    format:n=>uniformMode?String(Number((n*AC_GLOW_UNIFORM.step).toFixed(2))):(100*n*AC_GLOW_STOPS.step/(AC_GLOW_STOPS.referenceMax-AC_GLOW_STOPS.min)).toFixed(1)+'%',
-  });
-  const intensityInput=intensity.querySelector('input')!,intensityMode=document.createElement('button');
-  intensityMode.type='button';intensityMode.style.cssText='padding:0 4px;min-width:0;font:inherit;line-height:1.2';
-  intensity.insertBefore(intensityMode,intensityInput);
-  const spread=slider('Motif glow spread (px)',0,AC_GLOW_MAX_SPREAD,()=>glowSettings().spread,n=>editGlow({spread:n}),{
-    preview:n=>previewGlow(n===undefined?undefined:{spread:n}),previewInterval:16,format:n=>n+' px',
-  });
-  const syncGlow=()=>{
-    intensityMode.textContent=uniformMode?'-':'%';
-    intensityMode.setAttribute('aria-label',uniformMode?'Uniform motif glow intensity; switch to proportional':'Proportional motif glow intensity; switch to uniform');
-    intensityInput.disabled=intensityMode.disabled=spread.querySelector('input')!.disabled=!glowEditable();
-  };
-  intensityMode.onclick=()=>{intensityInput.blur();uniformMode=!uniformMode;syncs[intensityIndex]();syncGlow();};
-  syncs.push(syncGlow);
   const scaleRow=document.createElement('label'),scale=document.createElement('input');
   scale.type='button';scale.setAttribute('aria-label','Scale ×');scaleRow.append('Scale ×',scale);body.append(scaleRow);
   subscriptions.push(bindOperationValueControl(scale,{label:'Scale ×',...PALETTE_SCALE,integer:false,

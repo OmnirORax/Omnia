@@ -1,4 +1,4 @@
-import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,type MotifColorChannel} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings} from '../properties/textPalette.ts';
@@ -26,10 +26,25 @@ export function motifGlowSettings(settings:PaletteSettings|undefined):MotifGlowS
  const {stops,uniform,spread}=resolveACGlow(settings?.uiEmission?.glow);
  return {stops,uniform,spread};
 }
-/** Only mapped automatic emission uses the override; texture extent remains independent. */
+/** Legacy three-value profiles inherit other settings. A complete profile is
+ * an independent snapshot, including optional effects that may be absent. */
+export function motifGlowProfile(settings:PaletteSettings|undefined,base=resolveACGlow(settings?.uiEmission?.glow)):ACGlowSettings{
+ const motif=settings?.motifGlow;
+ return motif&&'propagation' in motif?resolveACGlow(motif):motif?{...base,textureSpread:acTextureSpread(base),...motif}:base;
+}
+export type GlowEditTargets={ordinary:boolean;motif:boolean};
+export type GlowEdit=Partial<ACGlowSettings>|((glow:ACGlowSettings)=>Partial<ACGlowSettings>);
+export function editGlowProfiles(settings:PaletteSettings|undefined,targets:GlowEditTargets,edit:GlowEdit){
+ const ordinary=resolveACGlow(settings?.uiEmission?.glow),motif=motifGlowProfile(settings,ordinary);
+ const apply=(glow:ACGlowSettings)=>resolveACGlow({...glow,...(typeof edit==='function'?edit(glow):edit)});
+ const next=targets.ordinary?apply(ordinary):ordinary;
+ const motifGlow=targets.motif?apply(motif):targets.ordinary&&(settings?.motifMapping||settings?.motifGlow)?motif:settings?.motifGlow;
+ return {glow:next,motifGlow};
+}
+/** Only mapped automatic emission uses the override. */
 export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'textGlow'|'borderGlow'|'nodeGlow'|'binderGlow',automatic=true){
  const ac=activeACGlow(activeUiEmission(settings));
- return ac&&automatic&&settings?.motifGlow&&motifMapped(settings,channel)?{...ac,textureSpread:acTextureSpread(ac),...settings.motifGlow}:ac;
+ return ac&&automatic&&settings?.motifGlow&&motifMapped(settings,channel)?motifGlowProfile(settings,ac):ac;
 }
 /** Ordinary window backgrounds use a single occupation-ranked color, not local wallpaper pixels.
  * Explicit motif mapping can still select the mapped field for this channel.

@@ -99,7 +99,7 @@ export type UiEmissionSettings={
  edgeContrastThickness?:number;
  edgeContrast?:ACEdgeContrast;
  edgeContrastStrength?:number;
- enabled:boolean; backgroundMode:'global'|'highlights'|'local'; nearTextRadius?:number; backgroundBrightness:number; backgroundOffset:number;
+ enabled:boolean; backgroundMode:'global'|'highlights'|'local'; nearTextRadius?:number; nearTextBrightness?:number; backgroundBrightness:number; backgroundOffset:number;
  visibleColorOnly?:boolean;
  bwThreshold?:number; // legacy V2-relative multiplier
  bwCutoff?:number; // actual normalized brightness and saturation cutoff
@@ -110,6 +110,15 @@ export const DEFAULT_UI_EMISSION:Readonly<UiEmissionSettings>=Object.freeze({
  enabled:false,backgroundMode:'global',backgroundBrightness:.8,backgroundOffset:0,
  fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1,
 });
+/** Retire global highlight compression and black lift. Old local settings
+ * keep their near-text effect without dimming the entire wallpaper. */
+export function resolveUiEmissionBackground(settings:UiEmissionSettings):UiEmissionSettings{
+ if(settings.backgroundMode==='global'&&settings.backgroundOffset===0)return settings;
+ const local=settings.backgroundMode==='local';
+ return {...settings,backgroundMode:'global',backgroundOffset:0,
+  backgroundBrightness:local&&settings.nearTextBrightness===undefined?1:settings.backgroundBrightness,
+  ...(local?{nearTextBrightness:settings.nearTextBrightness??settings.backgroundBrightness}:{})};
+}
 export const AC_BW_DEFAULT=.09;
 // Interpret previously saved multipliers as their actual saturation cutoff.
 export const acBWThreshold=(settings?:UiEmissionSettings)=>settings?.bwCutoff??(settings?.bwThreshold!==undefined?settings.bwThreshold*PALETTE_CHROMA_THRESHOLD:settings?.visibleColorOnly?AC_BW_DEFAULT:0);
@@ -130,7 +139,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
   (p.textEffect===undefined||AC_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
   (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
@@ -138,6 +147,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
   (p.edgeContrastStrength===undefined||inRange(p.edgeContrastStrength,0,1))&&
   typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights'||p.backgroundMode==='local')&&
   (p.nearTextRadius===undefined||inRange(p.nearTextRadius,AC_NEAR_TEXT_RADIUS.min,AC_NEAR_TEXT_RADIUS.max))&&
+  (p.nearTextBrightness===undefined||inRange(p.nearTextBrightness,0,1))&&
   inRange(p.backgroundBrightness,0,1)&&inRange(p.backgroundOffset,0,1)&&inRange(p.fillGain,0,2)&&inRange(p.fillOffset,0,1)&&
   inRange(p.emissionFloor,0,1)&&inRange(p.brightnessInheritance,0,1)&&inRange(p.paleAmount,0,.99)&&inRange(p.saturation,0,2);
 }

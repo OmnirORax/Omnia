@@ -206,8 +206,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     if(textEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
     if(!contrastEdge&&textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){outColor=vec4(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale),1.0);return;}
     vec3 original=linearColour(originalDisplay);
-    vec3 base=needsBackdrop?(local?mix(original,uiBackground(original,vec3(uiBackgroundTuning.xy,1.0)),neighborhood):uiBackground(original,uiBackgroundTuning)):vec3(0.0);
-    vec3 reference=local?original:base;
+    vec3 reference=needsBackdrop?uiBackground(original,vec3(uiBackgroundTuning.x,0.0,0.0)):vec3(0.0);
+    vec3 base=local?mix(reference,uiBackground(reference,vec3(uiBackgroundTuning.y,0.0,1.0)),neighborhood):reference;
     vec3 light=vec3(0.0);
     if(acReady&&hasGlow&&acTextEmissionEnabled){
      if(acPreview){

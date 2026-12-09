@@ -4,7 +4,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS} from '../src/scene/autoColorChannels.ts';
 import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
-import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
 const mapped=world=>AUTO_COLOR_CHANNELS.filter(channel=>motifMappingChannel(rule(world),channel));
 const automatic=world=>AUTO_COLOR_CHANNELS.filter(channel=>ruleAuto(rule(world),channel));
@@ -99,4 +99,19 @@ test('motif glow intensity and spread are independent of unmapped AC and preserv
  assert.deepEqual(motifGlowSettings(JSON.parse(JSON.stringify(p))),motifGlow);
  for(const invalid of [{...motifGlow,spread:181},{...motifGlow,uniform:-1},{...motifGlow,stops:23},{spread:20},null])
   assert.equal(validImageV2Settings({...next,motifGlow:invalid}),false);
+});
+
+test('shared glow editor isolates unselected motif settings and edits both profiles by delta',()=>{
+ const base={...DEFAULT_AC_GLOW,spread:30,stops:2,textAccumulationLimit:4};
+ const settings={motifMapping:true,motifChannels:['nodeGlow','glyphGlow'],uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:base},motifGlow:{stops:5,uniform:3,spread:80}};
+ const ordinary=editGlowProfiles(settings,{ordinary:true,motif:false},{textAccumulationLimit:null,distribution:.5,stops:8});
+ assert.equal(ordinary.glow.textAccumulationLimit,null);assert.equal(ordinary.motifGlow.textAccumulationLimit,4);assert.equal(ordinary.motifGlow.distribution,-1);
+ assert.equal(ordinary.motifGlow.stops,5);assert.ok(validImageV2Settings({...settings,motifGlow:ordinary.motifGlow}));
+ const next={...settings,uiEmission:{...settings.uiEmission,glow:ordinary.glow},motifGlow:ordinary.motifGlow};
+ assert.equal(effectiveMotifGlow(next,'nodeGlow').textAccumulationLimit,4);
+ const motif=editGlowProfiles(next,{ordinary:false,motif:true},{textAccumulationLimit:null,highlight:.7});
+ assert.equal(motif.glow.highlight,base.highlight);assert.equal(motif.motifGlow.highlight,.7);
+ const both=editGlowProfiles(next,{ordinary:true,motif:true},g=>({uniform:g.uniform+1}));
+ assert.equal(both.glow.uniform,base.uniform+1);assert.equal(both.motifGlow.uniform,4);
+ assert.equal(motifGlowProfile({...next,motifGlow:JSON.parse(JSON.stringify(motif.motifGlow))}).textAccumulationLimit,null);
 });

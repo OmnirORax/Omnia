@@ -561,3 +561,15 @@ test('protected current snapshots the actual core response and preserves legacy 
  }
  for(const coreProtected of [null,{}, {gain:-1,uniform:0,highlight:0},{gain:1,uniform:Infinity,highlight:0},{gain:1,uniform:0,highlight:2}])assert.equal(validACGlow({...DEFAULT_AC_GLOW,coreProtected}),false);
 });
+
+test('retired background modes migrate to independent global and near-text brightness',async()=>{
+ const {resolveUiEmissionBackground}=await import('../src/properties/uiEmission.ts');
+ const old={...DEFAULT_UI_EMISSION,backgroundMode:'local',backgroundBrightness:.4,backgroundOffset:.2};
+ const migrated=resolveUiEmissionBackground(old);
+ assert.equal(migrated.backgroundBrightness,1);assert.equal(migrated.nearTextBrightness,.4);assert.equal(migrated.backgroundOffset,0);
+ assert.equal(resolveUiEmissionBackground(migrated),migrated);
+ assert.ok(validUiEmission({...migrated,backgroundBrightness:.6,nearTextBrightness:.3}));
+ assert.equal(validUiEmission({...migrated,nearTextBrightness:2}),false);
+ const highlights=resolveUiEmissionBackground({...old,backgroundMode:'highlights'});
+ assert.equal(highlights.backgroundMode,'global');assert.equal(highlights.backgroundBrightness,.4);assert.equal(highlights.backgroundOffset,0);
+});
