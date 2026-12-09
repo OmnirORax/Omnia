@@ -139,7 +139,7 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   });
   checkbox('Inverse occupation',()=>!!current().inverseOccupation,on=>update({inverseOccupation:on}));
   const candidates=()=>host.motifs?.(origin,motifSourceSettings(current()))??[];
-  const autoMotifColor=()=>current().autoMotifColor!==false;
+  const autoMotifColor=()=>current().autoMotifColor??!Object.keys(current().motifOverrides??{}).length;
   checkbox('Auto motif color',autoMotifColor,on=>{
     if(on)update({autoMotifColor:true});
     else{
@@ -160,9 +160,9 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   color.onchange=()=>attempt(()=>{
     const manual=current().motifOverrides;
     update({autoMotifColor:false,motifCustomColor:color.value,
-      motifOverrides:manual&&Object.keys(manual).length?manual:manualMotifMembership(candidates())});
+      motifOverrides:current().autoMotifColor!==undefined&&manual&&Object.keys(manual).length?manual:manualMotifMembership(candidates())});
   });
-  useSwatches.onclick=()=>attempt(()=>update({autoMotifColor:false,motifCustomColor:undefined}));
+  useSwatches.onclick=()=>attempt(()=>update({autoMotifColor:false,motifCustomColor:undefined,motifOverrides:current().autoMotifColor===undefined?manualMotifMembership(candidates()):current().motifOverrides}));
   syncs.push(()=>{
     color.disabled=!autoEnabled();
     color.value=current().motifCustomColor??paint().palette?.colors[0]??'#ffffff';

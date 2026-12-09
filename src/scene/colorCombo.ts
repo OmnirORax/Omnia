@@ -18,9 +18,15 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
  const eligible=(c:MotifCandidate)=>threshold===0||c.attention>=threshold;
  // Automatic membership and manual membership are mutually exclusive.
  // Attention still determines eligibility, not occupation rank.
- const rankOne=()=>candidates.reduce<MotifCandidate|undefined>((best,c)=>
-  eligible(c)&&(!best||c.weight>best.weight)?c:best,undefined);
- if(settings.motifMapping&&settings.autoMotifColor!==false){
+ const rankOne=(excludeDisabled=false)=>candidates.reduce<MotifCandidate|undefined>((best,c)=>
+  eligible(c)&&(!excludeDisabled||settings.motifOverrides?.[c.id]!==false)&&(!best||c.weight>best.weight)?c:best,undefined);
+ if(settings.motifMapping&&settings.autoMotifColor===undefined){
+  // PR108 stored partial overrides without an automatic/manual mode. Retain
+  // its exact membership semantics until the user explicitly selects a mode.
+  const primary=rankOne();
+  for(const c of candidates)c.enabled=settings.motifOverrides?.[c.id]??(c===primary);
+  if(!candidates.some(c=>c.enabled)){const next=rankOne(true);if(next)next.enabled=true;}
+ }else if(settings.motifMapping&&settings.autoMotifColor===true){
   const primary=rankOne();for(const c of candidates)c.enabled=c===primary;
  }else if(settings.motifMapping){
   const overrides=settings.motifOverrides;

@@ -45,7 +45,7 @@ test('mapping defaults to the most occupied eligible motif, not the most attenti
  const combo=matchedImageColors({source},settings);
  assert.deepEqual(combo.textPalette,['#ff0000']);assert.deepEqual(combo.textWeights,[1]);
  const overrides={h5:true,h0:false};
- const automatic=motifCandidates(source,{...settings,motifOverrides:overrides});
+ const automatic=motifCandidates(source,{...settings,autoMotifColor:true,motifOverrides:overrides});
  assert.deepEqual(automatic.filter(c=>c.enabled).map(c=>c.id),['h0']);
  const explicit=motifCandidates(source,{...settings,autoMotifColor:false,motifOverrides:overrides});
  assert.deepEqual(explicit.filter(c=>c.enabled).map(c=>c.id),['h5']);
@@ -95,4 +95,15 @@ test('custom color is an independent manual motif source, retained when auto mod
  assert.deepEqual(matchedImageColors({source},{...settings,motifCustomColor:undefined}).textPixelSources,manual.textPixelSources);
  assert.ok(validPaletteSettings(settings));
  assert.equal(validPaletteSettings({...settings,motifCustomColor:'red'}),false);
+});
+
+test('pre-mode PR108 motif overrides preserve partial membership until explicit auto or manual selection',()=>{
+ const settings={motifMapping:true};
+ const active=delta=>motifCandidates(source,{...settings,...delta}).filter(c=>c.enabled).map(c=>c.id);
+ assert.deepEqual(active({}),['h0']);
+ assert.deepEqual(active({motifOverrides:{h5:true,h0:false}}),['h5']);
+ assert.deepEqual(active({motifOverrides:{h5:true}}),['h5','h0']);
+ assert.deepEqual(active({motifOverrides:{h0:false}}),['h3']);
+ assert.deepEqual(active({autoMotifColor:true,motifOverrides:{h5:true,h0:false}}),['h0']);
+ assert.deepEqual(active({autoMotifColor:false,motifOverrides:{h5:true}}),['h5']);
 });
