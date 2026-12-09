@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import {packedTextureGlow,updateTextureGlowStrength,updateTextureTextPalette,worldLabelEmission} from '../src/textureGlow.ts';
 import {WORLD_TEXT_LAYER} from '../src/world/textPass.ts';
-import {legacyEquivalentKernelSpread,worldKernelMode,worldKernelControlTuning} from '../src/world/kernelComparison.ts';
+import {legacyEquivalentKernelSpread,worldKernelMode,worldKernelControlTuning,worldSourcePlan} from '../src/world/kernelComparison.ts';
 import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {createWorldACGlow} from '../src/world/acGlow.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
@@ -154,4 +154,38 @@ test('controls-mode spread must not normalize away additional illumination',()=>
   assert.ok(pass.mix.fragmentShader.includes('gl_FragColor=vec4(acResponse(texture2D(glow,uv0).rgb*kernelGain,0.0),1.0)'));
   assert.ok(!pass.mix.fragmentShader.includes('center.rgb+'));
  }finally{pass.dispose();halo.dispose();}
+});
+
+test('world source routing groups only distinct propagation kernels and retains per-source intensity',()=>{
+ const ordinary={...DEFAULT_AC_GLOW,stops:2,uniform:1,spread:20};
+ const value={...palette(),uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:ordinary},motifMapping:true,motifChannels:['nodeGlow'],motifGlow:{stops:3,uniform:2,spread:20}};
+ let plan=worldSourcePlan(value,['nodeGlow','binderGlow',undefined]);
+ assert.equal(plan.groups.length,1);assert.equal(plan.gain,10);
+ assert.deepEqual(plan.tuning('nodeGlow'),{group:0,gain:.8,uniform:.2});
+ assert.deepEqual(plan.tuning('binderGlow'),{group:0,gain:.4,uniform:.1});
+ value.motifGlow.spread=40;
+ plan=worldSourcePlan(value,['nodeGlow','binderGlow',undefined]);
+ assert.equal(plan.groups.length,2);
+ assert.equal(plan.tuning('nodeGlow').group,0);assert.equal(plan.tuning('binderGlow').group,1);
+ assert.equal(worldSourcePlan(value,['nodeGlow']).groups.length,1);
+ assert.equal(worldSourcePlan(value,['binderGlow']).groups.length,1);
+ assert.deepEqual(worldKernelMode('?worldac=sources'),{spread:undefined,response:true,controls:true,sources:true});
+});
+test('source controls use one scene draw and allocate a second attachment only for distinct active fields',()=>{
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),gpu=renderer(),base=new T.WebGLRenderTarget(128,128),halo=new T.Texture();
+ const mat=new T.MeshBasicMaterial({color:'#ff0000'}),geometry=new T.PlaneGeometry(),mesh=new T.Mesh(geometry,mat);
+ mesh.userData.glowIntensity=.5;mesh.position.z=-2;scene.add(mesh);scene.updateMatrixWorld(true);camera.updateMatrixWorld();
+ let count=1,captured;const driver={sourceControls:true,response:true,prepareSources:()=>count,sourceTuning:()=>({group:count-1,gain:.8,uniform:.2}),propagate:(r,t)=>{assert.equal(t.textures.length,count);return halo;},dispose(){}};
+ const pass=new SceneGlow(scene,camera,0,undefined,driver);
+ const draw=gpu.render.bind(gpu);gpu.render=s=>{if(s===scene)captured=mesh.material;draw(s);};
+ try{
+  pass.setSize(128,128);pass.render(gpu,base,base,0);assert.equal(gpu.draws.length,2);
+  assert.deepEqual(captured.userData.kernelSourceTuning.value.toArray(),[.8,.1,0]);
+  count=2;gpu.draws.length=0;pass.render(gpu,base,base,0);assert.equal(gpu.draws.length,2);
+  assert.deepEqual(captured.userData.kernelSourceTuning.value.toArray(),[.8,.1,1]);
+  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};captured.onBeforeCompile(shader,{});
+  assert.ok(shader.fragmentShader.includes('layout(location=1) out vec4 motifRadiance;'));
+  assert.ok(shader.fragmentShader.includes('kernelSourceTuning.y/sourcePeak'));
+  count=1;pass.render(gpu,base,base,0);assert.equal(pass.target.textures.length,1);assert.equal(mesh.material,mat);
+ }finally{pass.dispose();base.dispose();geometry.dispose();mat.dispose();halo.dispose();}
 });

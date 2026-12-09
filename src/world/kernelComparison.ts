@@ -4,14 +4,16 @@ import {LuminosityHighPassShader} from 'three/addons/shaders/LuminosityHighPassS
 import {createACGpuPropagation,supportsACGpu,type ACGpuField} from '../text/uiEmissionGpuPropagation.ts';
 import {DEFAULT_AC_GLOW,activeACGlow,activeUiEmission,type ACGlowSettings} from '../properties/uiEmission.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
+import {effectiveMotifGlow} from '../scene/imageV2Settings.ts';
+import {acTextEmissionEnabled} from '../properties/uiEmission.ts';
 import {acKernel} from '../scene/uiEmissionPropagationMath.mjs';
 
-export type WorldKernelMode={spread?:number;response:boolean;controls?:true;haloOnly?:true};
+export type WorldKernelMode={spread?:number;response:boolean;controls?:true;sources?:true;haloOnly?:true};
 export function worldKernelMode(search=typeof location==='undefined'?'':location.search):WorldKernelMode|undefined{
  const query=new URLSearchParams(search),mode=query.get('worldac');
- if(mode!=='kernel'&&mode!=='response'&&mode!=='controls')return;
+ if(mode!=='kernel'&&mode!=='response'&&mode!=='controls'&&mode!=='sources')return;
  const raw=query.get('kernelspread'),spread=raw===null?undefined:Number(raw);
- return {spread:spread!==undefined&&Number.isFinite(spread)&&spread>=0?spread:undefined,response:mode!=='kernel',...(mode==='controls'?{controls:true as const}:{}),...(query.get('worldachalo')==='only'?{haloOnly:true as const}:{})};
+ return {spread:spread!==undefined&&Number.isFinite(spread)&&spread>=0?spread:undefined,response:mode!=='kernel',...((mode==='controls'||mode==='sources')?{controls:true as const}:{}),...(mode==='sources'?{sources:true as const}:{}),...(query.get('worldachalo')==='only'?{haloOnly:true as const}:{})};
 }
 /** Match the mass and approximate per-axis variance of the retained two
  * legacy blur levels. Their continuous Gaussian reference is documented
@@ -37,9 +39,37 @@ export function worldKernelControlTuning(ac:ACGlowSettings,brightWidth:number,br
  const ratio=Math.min(brightWidth/Math.max(1,cssWidth),brightHeight/Math.max(1,cssHeight));
  return {spread:ac.spread*ratio,distribution:ac.distribution,gain:2**ac.stops};
 }
+export type WorldSourceChannel='nodeGlow'|'binderGlow'|undefined;
+export type WorldSourcePlan={groups:ACGlowSettings[];gain:number;tuning:(channel:WorldSourceChannel)=>{group:number;gain:number;uniform:number}};
+/** Only unequal kernels require separate propagation. Intensity differences
+ * commute with linear convolution once each source has been scaled. */
+export function worldSourcePlan(palette:TextPalette|undefined,channels:readonly WorldSourceChannel[]):WorldSourcePlan|undefined{
+ const ordinary=activeACGlow(activeUiEmission(palette));
+ if(!ordinary)return;
+ const setting=(channel:WorldSourceChannel)=>channel?effectiveMotifGlow(palette,channel)??ordinary:ordinary;
+ const used=[...new Set(channels)],groups:ACGlowSettings[]=[];
+ const assignments=new Map<WorldSourceChannel,number>();
+ let gain=0;
+ for(const channel of used){
+  const ac=setting(channel);if(!acTextEmissionEnabled(ac))continue;
+  let group=groups.findIndex(g=>g.spread===ac.spread&&g.distribution===ac.distribution);
+  if(group<0){group=groups.length;groups.push(ac);}
+  assignments.set(channel,group);gain=Math.max(gain,2**ac.stops+ac.uniform);
+ }
+ gain=gain||1;
+ if(!groups.length)groups.push(ordinary);
+ return {groups,gain,tuning(channel){
+  const group=assignments.get(channel),ac=setting(channel);
+  return group===undefined?{group:0,gain:0,uniform:0}:{group,gain:2**ac.stops/gain,uniform:ac.uniform/gain};
+ }};
+}
 export type WorldKernelComparison={
  readonly response?:boolean;
  readonly controlsActive?:boolean;
+ readonly sourceControls?:boolean;
+ prepareSources?:(channels:readonly WorldSourceChannel[])=>number;
+ sourceTuning?:(channel:WorldSourceChannel)=>{group:number;gain:number;uniform:number};
+ readonly secondHalo?:T.Texture;
  readonly haloOnly?:boolean;
  readonly diagnostics?:{spread:number;distribution:number;gain:number;cssSpread:number;bufferWidth:number;bufferHeight:number};
  configure?:(palette:TextPalette|undefined,cssWidth:number,cssHeight:number)=>void;
@@ -59,17 +89,28 @@ export function createWorldKernelComparison(renderer:T.WebGLRenderer,mode:WorldK
  const quad=new FullScreenQuad(extract),propagation=createACGpuPropagation(renderer);
  let field:ACGpuField|undefined,previousSpread=-1,spread=0;
  let ac:ACGlowSettings|undefined,cssWidth=1,cssHeight=1,referenceMass=1;
- let diagnostics:WorldKernelComparison['diagnostics'];
+ let diagnostics:WorldKernelComparison['diagnostics'],palette:TextPalette|undefined,plan:WorldSourcePlan|undefined;
+ let secondPropagation:ReturnType<typeof createACGpuPropagation>|undefined,secondField:ACGpuField|undefined;
+ let split=false;
  return {
-  response:mode.response,haloOnly:mode.haloOnly,
+  response:mode.response,haloOnly:mode.haloOnly,sourceControls:mode.sources,
+  get secondHalo(){return split?secondField?.field:undefined;},
+  prepareSources(channels){
+   plan=mode.sources?worldSourcePlan(palette,channels):undefined;
+   split=(plan?.groups.length??1)>1;
+   if(!split){secondField?.dispose();secondField=undefined;secondPropagation?.dispose();secondPropagation=undefined;}
+   return split?2:1;
+  },
+  sourceTuning:channel=>plan?.tuning(channel)??{group:0,gain:1,uniform:0},
   get diagnostics(){return diagnostics;},
   get controlsActive(){return !!ac;},
-  configure(palette,w,h){if(!mode.controls)return;ac=activeACGlow(activeUiEmission(palette));cssWidth=w;cssHeight=h;},
-  gain:()=>ac?2**ac.stops/referenceMass:1,
+  configure(value,w,h){if(!mode.controls)return;palette=value;ac=activeACGlow(activeUiEmission(palette));cssWidth=w;cssHeight=h;},
+  gain:()=>ac?(plan?.gain??2**ac.stops)/referenceMass:1,
   propagate(r,source,legacySpread){
    const w=Math.max(1,Math.round(source.width/2)),h=Math.max(1,Math.round(source.height/2));
-   bright.setSize(w,h);uniforms.tDiffuse.value=source.texture;
-   r.setRenderTarget(bright);quad.render(r);
+   bright.setSize(w,h);
+   const extractSource=(index:number)=>{uniforms.tDiffuse.value=source.textures[index];r.setRenderTarget(bright);quad.render(r);};
+   extractSource(0);
    if(previousSpread!==legacySpread){
     previousSpread=legacySpread;spread=legacyEquivalentKernelSpread(legacySpread);
     // Match the accepted reference's energy at its calibrated radius, not
@@ -77,12 +118,17 @@ export function createWorldKernelComparison(renderer:T.WebGLRenderer,mode:WorldK
     // without continuously renormalizing it away.
     referenceMass=acKernel(spread,-1,1,'joint').values.reduce((sum,v)=>sum+v,0)||1;
    }
-   const tuning=ac?worldKernelControlTuning(ac,w,h,cssWidth,cssHeight):undefined;
+   const tuning=ac?worldKernelControlTuning(plan?.groups[0]??ac,w,h,cssWidth,cssHeight):undefined;
    const radius=mode.spread??tuning?.spread??spread,distribution=tuning?.distribution??DEFAULT_AC_GLOW.distribution;
-   diagnostics={spread:radius,distribution,gain:ac?2**ac.stops/referenceMass:1,cssSpread:ac?.spread??radius*Math.max(cssWidth/w,cssHeight/h),bufferWidth:w,bufferHeight:h};
+   diagnostics={spread:radius,distribution,gain:ac?(plan?.gain??2**ac.stops)/referenceMass:1,cssSpread:plan?.groups[0]?.spread??ac?.spread??radius*Math.max(cssWidth/w,cssHeight/h),bufferWidth:w,bufferHeight:h};
    field=propagation.convolve(bright.texture,w,h,ac?'radiance-emission':'radiance',1,{...DEFAULT_AC_GLOW,spread:radius,distribution},field);
+   if(split&&plan){
+    const settings=worldKernelControlTuning(plan.groups[1],w,h,cssWidth,cssHeight);
+    extractSource(1);secondPropagation??=createACGpuPropagation(renderer);
+    secondField=secondPropagation.convolve(bright.texture,w,h,'radiance-emission',1,{...DEFAULT_AC_GLOW,spread:mode.spread??settings.spread,distribution:settings.distribution},secondField);
+   }
    return field.field;
   },
-  dispose(){field?.dispose();propagation.dispose();bright.dispose();extract.dispose();quad.dispose();},
+  dispose(){field?.dispose();secondField?.dispose();secondPropagation?.dispose();propagation.dispose();bright.dispose();extract.dispose();quad.dispose();},
  };
 }

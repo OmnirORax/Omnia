@@ -10,7 +10,7 @@ import {acHueSourceGLSL,acHueShift,acTextEmissionEnabled,uiEmissionMathGLSL,type
 import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
 import {acEmissionCompositeGLSL} from './text/uiEmissionACComposite.ts';
 import type {WorldACFrame} from './world/acGlow.ts';
-import type {WorldKernelComparison} from './world/kernelComparison.ts';
+import type {WorldKernelComparison,WorldSourceChannel} from './world/kernelComparison.ts';
 import {worldLabelEmission,bindTextEmissionViewport} from './textureGlow.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 
@@ -36,7 +36,7 @@ export class SceneGlow extends Pass {
   private frame=0;private outputHeight=0;
   private instance=new THREE.Matrix4();private instanceWorld=new THREE.Matrix4();private zero=new THREE.Vector3();
   private mix = new THREE.ShaderMaterial({
-    uniforms: { base: { value: null }, glow: { value: null as THREE.Texture|null },kernelGain:{value:1} },
+    uniforms: { base: { value: null }, glow: { value: null as THREE.Texture|null },kernelGain:{value:1},kernelSecond:{value:null as THREE.Texture|null},kernelSplit:{value:false} },
     vertexShader: 'varying vec2 uv0; void main(){uv0=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `uniform sampler2D base; uniform sampler2D glow; uniform float kernelGain; varying vec2 uv0; void main(){vec4 center=texture2D(base,uv0);gl_FragColor=vec4(center.rgb+texture2D(glow,uv0).rgb*kernelGain,center.a);}`,
     depthTest: false, depthWrite: false,
@@ -46,15 +46,19 @@ export class SceneGlow extends Pass {
   private camera:THREE.Camera;
   private experiment?:GraphGlowExperiment;
   private kernel?:WorldKernelComparison;
+  private kernelAttachments=1;
   private legacyStrength=.22;private legacySpread=.15;
   constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment,kernel?:WorldKernelComparison) {
     super();
     this.experiment=experiment;this.kernel=kernel;
     if(kernel?.haloOnly)this.mix.fragmentShader=this.mix.fragmentShader.replace('center.rgb+','').replace('center.a);','1.0);');
+    if(kernel?.sourceControls){
+      this.mix.fragmentShader='uniform sampler2D kernelSecond;uniform bool kernelSplit;\n'+this.mix.fragmentShader.replace('texture2D(glow,uv0).rgb*kernelGain','(texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0)))*kernelGain');
+    }
     if(kernel?.response){
       // Change only the propagated light's HDR response, after legacy gain.
       // Keep the accepted kernel, source and additive destination composition.
-      this.mix.fragmentShader=SCENE_COLOR_SPACE_GLSL+uiEmissionMathGLSL+acEmissionCompositeGLSL+this.mix.fragmentShader.replace('texture2D(glow,uv0).rgb*kernelGain','acResponse(texture2D(glow,uv0).rgb*kernelGain,0.0)');
+      this.mix.fragmentShader=SCENE_COLOR_SPACE_GLSL+uiEmissionMathGLSL+acEmissionCompositeGLSL+this.mix.fragmentShader.replace(kernel.sourceControls?'(texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0)))*kernelGain':'texture2D(glow,uv0).rgb*kernelGain',kernel.sourceControls?'acResponse((texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0)))*kernelGain,0.0)':'acResponse(texture2D(glow,uv0).rgb*kernelGain,0.0)');
     }
     if(experiment){
       this.target.dispose();
@@ -123,6 +127,21 @@ export class SceneGlow extends Pass {
        };
        const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|ac-source-mrt-'+Number(!!this.experiment?.directSource);
       }
+      if(this.kernel?.sourceControls){
+       const tuning={value:new THREE.Vector3(1,0,0)},before=material.onBeforeCompile,split=this.kernelAttachments===2;
+       material.userData.kernelSourceTuning=tuning;
+       material.onBeforeCompile=(shader,renderer)=>{
+        before.call(material!,shader,renderer);shader.uniforms.kernelSourceTuning=tuning;
+        shader.fragmentShader='uniform vec3 kernelSourceTuning;\n'+(split?'layout(location=1) out vec4 motifRadiance;\n':'')+shader.fragmentShader;
+        const end=shader.fragmentShader.lastIndexOf('}');
+        shader.fragmentShader=shader.fragmentShader.slice(0,end)+`\n         vec3 rawRadiance=max(gl_FragColor.rgb,vec3(0.0));
+         float sourcePeak=max(rawRadiance.r,max(rawRadiance.g,rawRadiance.b));
+         vec3 tunedRadiance=rawRadiance*kernelSourceTuning.x;
+         if(kernelSourceTuning.y>0.0&&sourcePeak>0.0)tunedRadiance+=rawRadiance*(kernelSourceTuning.y/sourcePeak);
+         ${split?'motifRadiance=vec4(kernelSourceTuning.z>0.5?tunedRadiance:vec3(0.0),gl_FragColor.a);gl_FragColor.rgb=kernelSourceTuning.z>0.5?vec3(0.0):tunedRadiance;':'gl_FragColor.rgb=tunedRadiance;'}\n`+shader.fragmentShader.slice(end);
+       };
+       const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|kernel-source-'+Number(split);
+      }
       sources.set(original,{material,frame:this.frame});
     }
     if('map' in material)(material as Colored).map=(original as Colored).map;
@@ -144,6 +163,12 @@ export class SceneGlow extends Pass {
     }
     if (material instanceof THREE.ShaderMaterial && original instanceof THREE.ShaderMaterial && material.uniforms.resolution && original.uniforms.resolution) material.uniforms.resolution.value.copy(original.uniforms.resolution.value);
     paintWorldSpatialEmission(original,material,maskGain,!direct||!tint);
+    if(this.kernel?.sourceControls){
+      // Preserve the accepted legacy source and its local intensity. Apply
+      // uniform direction per fragment before the emitters overlap.
+      const tuning=this.kernel.sourceTuning?.(worldSpatialGlowChannel(original));
+      material.userData.kernelSourceTuning.value.set(tuning?.gain??1,(tuning?.uniform??0)*maskGain,tuning?.group??0);
+    }
     if(this.experiment){material.userData.acEmissionEnabled.value=local>0?1:0;
       if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local/(this.experiment.sourceNormalization?.()??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?.sourceMode==='hue';}
     }
@@ -153,6 +178,7 @@ export class SceneGlow extends Pass {
     const saved: { object: THREE.Mesh | THREE.Line | THREE.Points | THREE.Sprite; material: THREE.Material | THREE.Material[];owner?:THREE.Object3D;intensity:number }[] = [];
     this.frame++;const background = this.scene.background,ownerScales=new Map<THREE.Object3D,number>(),layers=this.camera.layers.mask;
     this.experiment?.beginSources?.();
+    const sourceChannels:WorldSourceChannel[]=[];
     try {
       this.scene.background = new THREE.Color(0);
       if(this.experiment?.includeWorldLabels)this.camera.layers.enable(WORLD_TEXT_LAYER);
@@ -163,12 +189,20 @@ export class SceneGlow extends Pass {
         if(label&&label.strength>0)this.experiment?.includeSourceSettings?.(label.settings);
         const owner=label?undefined:inheritedOwner<THREE.Object3D>(object,'glowIntensity'),intensity=label?label.strength:Number(owner?.userData.glowIntensity??0);
         saved.push({ object, material: object.material,owner,intensity });
+        if(this.kernel?.sourceControls&&intensity>0)for(const m of Array.isArray(object.material)?object.material:[object.material])if(m.visible&&m.opacity>0)sourceChannels.push(worldSpatialGlowChannel(m));
         if(owner&&intensity>0){
           const sourceScale=(material:THREE.Material)=>material.visible&&material.opacity>0?this.scale(object,material):1;
           const fade=Array.isArray(object.material)?Math.min(...object.material.map(sourceScale)):sourceScale(object.material);
           ownerScales.set(owner,Math.min(ownerScales.get(owner)??1,fade));
         }
       });
+      if(this.kernel?.sourceControls){
+       const count=this.kernel.prepareSources?.(sourceChannels)??1;
+       if(count!==this.kernelAttachments){
+        const {width,height}=this.target;this.target.dispose();this.target=new THREE.WebGLRenderTarget(width,height,{count,type:THREE.HalfFloatType});this.kernelAttachments=count;
+        for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose();this.cache.clear();
+       }
+      }
       for(const {object,material,owner,intensity}of saved){
         const gain=intensity*(owner?ownerScales.get(owner)??1:1),mask=(source:THREE.Material)=>this.mask(source,gain,object);
         object.material=Array.isArray(material)?material.map(mask):mask(material);
@@ -184,6 +218,7 @@ export class SceneGlow extends Pass {
     if(this.experiment){this.experiment.render(renderer,this.target,read,this.renderToScreen?null:write);return;}
     if(this.kernel){
       this.mix.uniforms.glow.value=this.kernel.propagate(renderer,this.target,this.legacySpread);
+      if(this.kernel.sourceControls){const second=this.kernel.secondHalo;this.mix.uniforms.kernelSecond.value=second??this.mix.uniforms.glow.value;this.mix.uniforms.kernelSplit.value=!!second;}
       this.mix.uniforms.kernelGain.value=this.legacyStrength*(1+this.legacySpread*.12)*(this.kernel.gain?.()??1);
     }else this.bloom!.render(renderer, write, this.target, delta, false);
     this.mix.uniforms.base.value = read.texture;
