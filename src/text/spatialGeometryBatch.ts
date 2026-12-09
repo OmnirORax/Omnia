@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {packWindowPaint} from '../ui/spatialPresentation.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 
@@ -88,19 +89,18 @@ export function spatialPaintBounds(shape:BoxCoverage,tile:Tile,pad:number,atlasW
 }
 export function packSpatialGeometry(shapes:readonly BoxCoverage[],pad:number,limit=EDGE){
  const unique=new Map(shapes.map(shape=>[key(shape),shape]));
- let width=1;
- for(const {width:w} of unique.values())width=Math.max(width,Math.ceil(w)+pad*2);
- if(width>limit)return;
- width=Math.min(limit,Math.max(256,width));
- let x=0,y=0,row=0;
+ // Tall windows must share rows with smaller masks instead of reserving a
+ // full atlas-height strip at the width of the widest window.
+ const ordered=[...unique].sort((a,b)=>b[1].height-a[1].height);
+ const sizes=ordered.map(([,shape])=>({width:Math.ceil(shape.width)+pad*2,height:Math.ceil(shape.height)+pad*2}));
+ const layout=packWindowPaint(sizes,limit);
+ if(!layout)return;
  const tiles=new Map<string,Tile>();
- for(const [id,shape] of unique){
-  const w=Math.ceil(shape.width)+pad*2,h=Math.ceil(shape.height)+pad*2;
-  if(x+w>width){y+=row;row=0;x=0;}
-  if(y+h>limit)return;
-  tiles.set(id,{x,y,w,h});x+=w;row=Math.max(row,h);
- }
- return {width,height:Math.max(1,y+row),tiles,unique};
+ ordered.forEach(([id],index)=>{
+  const {x,y,width:w,height:h}=layout.tiles[index];
+  tiles.set(id,{x,y,w,h});
+ });
+ return {width:layout.width,height:layout.height,tiles,unique};
 }
 
 /** The document-style coverage and glow bake, with stable local tiles and one instanced draw. */

@@ -81,6 +81,28 @@ test('growing the instanced batch releases its original draw limit without rebak
  assert.equal(batch.metrics.bakes,1);
 });
 
+test('mapped fill routing survives alpha edits and translation without rebaking coverage',t=>{
+ const original=globalThis.document;
+ globalThis.document={createElement:()=>({width:300,height:150,getContext:()=>({beginPath(){},roundRect(){},fill(){}})})};
+ t.after(()=>{globalThis.document=original;});
+ const renderer={clear(){},render(scene){
+  const geometry=scene.children[0].geometry;
+  assert.equal(geometry.getAttribute('fillColor').getW(0),-2);
+ }};
+ const batch=createSpatialGeometryBatch(renderer);
+ t.after(()=>batch.dispose());
+ const shape={width:340,height:520,border:1,radii:[6,6,6,6]},shapes=[shape];
+ const paint={shape,x:0,y:0,alpha:1,brightness:1,ink:[0,0,0,-2]};
+ assert.ok(batch.setGeometry([paint],shapes));batch.render(400,600);
+ for(const alpha of [.7,.4,.9]){
+  assert.ok(batch.setGeometry([{...paint,alpha}],shapes));batch.render(400,600);
+ }
+ for(let x=1;x<=12;x++){
+  assert.ok(batch.setGeometry([{...paint,x}],shapes));batch.render(400,600);
+ }
+ assert.equal(batch.metrics.bakes,1);
+});
+
 test('CSS percentage and elliptical corners resolve against each axis and normalize overlap',()=>{
  assert.deepEqual(resolveBoxRadii(100,40,Array(4).fill('50%')), {radii:[50,50,50,50],radiiY:[20,20,20,20]});
  const corners=resolveBoxRadii(100,40,Array(4).fill('80px 40px'));
@@ -112,4 +134,22 @@ test('AC box masks use the border ring itself, not the full rectangular silhouet
  assert.equal(ctx.fillStyle,'#f00');
  assert.equal(boxCoverageKey([paint],[0,0,120,60],2),boxCoverageKey([{...paint,offset:[500,100]}],[0,0,120,60],2));
  assert.notEqual(boxCoverageKey([paint],[0,0,120,60],2),boxCoverageKey([{...paint,alpha:1}],[0,0,120,60],2));
+});
+
+
+test('UI and translucency windows fit the existing coverage budget together',()=>{
+ // Captured window/control sizes from Motifs -> UI with a 520px Workspace.
+ const sizes=[[97.28125,38],[240.40625,33],[52.921875,21.3125],[340,1215.65625],
+  [146.078125,21.3125],[152.453125,21.3125],[169.546875,28.796875],
+  [115,19.6875],[17.53125,17.390625],[16.984375,17.390625],
+  [115,60.9375],[115,33.4375],[56.4375,21.3125],[340,520],
+  [45.59375,21.3125],[162,28.796875],[210.34375,178.1875],
+  [96.671875,28.796875],[100,28.796875],[56.1875,26.796875]];
+ const shapes=sizes.map(([width,height])=>({width,height,border:1,radii:[6,6,6,6]}));
+ const atlas=packSpatialGeometry(shapes,2);
+ assert.ok(atlas);
+ assert.ok(atlas.width<=2048&&atlas.height<=2048);
+ const tiles=[...atlas.tiles.values()];
+ for(const [index,tile] of tiles.entries())for(const other of tiles.slice(index+1))
+  assert.ok(tile.x+tile.w<=other.x||other.x+other.w<=tile.x||tile.y+tile.h<=other.y||other.y+other.h<=tile.y);
 });
