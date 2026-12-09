@@ -7,13 +7,61 @@ import {writePaint} from '../core/appearance.ts';
 import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
 import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
-import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel} from './autoColorChannels.ts';
-export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<'ac'|'motifs',AutoColorChannel[]>>;imageV2?:ImageV2Settings};
+import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel,PAINT_SOURCES,paintSourceLeaves,paintLeafKey,type PaintLeaf,type PaintSource,type PaintLeafKey,type GlowLeaf} from './autoColorChannels.ts';
+export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<'ac'|'motifs',AutoColorChannel[]>>;imageV2?:ImageV2Settings;acChannels?:readonly PaintLeaf[];paintLocks?:readonly PaintLeafKey[]};
 export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
  return !!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes(channel);
 }
+/** Effective activation is the union of the two sources. Legacy rules
+ * retain their shared glow gate until the hierarchy is first edited. */
+export function ruleAutoGlow(rule:AutoColorRule|undefined,leaf:GlowLeaf){
+ if(!ruleAuto(rule,'textGlow'))return false;
+ if(!rule?.acChannels)return true;
+ return rule.acChannels.includes(leaf)||motifMappingChannel(rule,leaf);
+}
+export function paintLeafActive(rule:AutoColorRule|undefined,source:PaintSource,leaf:PaintLeaf){
+ if(!rule?.enabled||!rule.imageV2)return false;
+ const gate=motifAutoChannel(leaf);
+ if(gate&&!ruleAuto(rule,gate))return false;
+ return source==='motif'?motifMappingChannel(rule,leaf):!!gate&&(rule.acChannels?.includes(leaf)??true);
+}
+export function paintLeafLocked(rule:AutoColorRule|undefined,source:PaintSource,leaf:PaintLeaf){
+ return rule?.paintLocks?.includes(paintLeafKey(source,leaf))??!paintLeafActive(rule,source,leaf);
+}
+export function paintHierarchyKeys(source?:PaintSource,leaves?:readonly PaintLeaf[]):PaintLeafKey[]{
+ return (source?[source]:PAINT_SOURCES).flatMap(s=>paintSourceLeaves(s).filter(c=>!leaves||leaves.includes(c)).map(c=>paintLeafKey(s,c)));
+}
+export function paintKeyParts(key:PaintLeafKey):[PaintSource,PaintLeaf]{return key.split(':') as [PaintSource,PaintLeaf];}
+export function unlockedPaintKeys(rule?:AutoColorRule){return paintHierarchyKeys().filter(key=>!paintLeafLocked(rule,...paintKeyParts(key)));}
+function installHierarchyRule(world:World,origin:Origin|undefined,ordinary:readonly PaintLeaf[],motif:readonly PaintLeaf[],locks:readonly PaintLeafKey[]){
+ const key=autoColorKey(origin),enabled=ordinary.length+motif.length>0;
+ configureImageColorRule(world,origin,{motifMapping:motif.length>0,motifChannels:motif},enabled,true);
+ const rule=world.appearance!.imageColors![key];
+ const automatic=new Set([...ordinary,...motif].map(motifAutoChannel));
+ world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,acChannels:ordinary,paintLocks:locks,manual:AUTO_COLOR_CHANNELS.filter(c=>!automatic.has(c))}};
+ const palette=origin?locate(world,origin)?.textAppearance?.palette:world.appearance?.text?.palette;
+ if(palette)writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{palette:{...palette,motifMapping:motif.length>0,motifChannels:motif,uiEmission:{...DEFAULT_UI_EMISSION,...palette.uiEmission,enabled}}},'automatic');
+}
+export function setPaintHierarchyActive(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],on:boolean){
+ const rule=world.appearance?.imageColors?.[autoColorKey(origin)];
+ const ordinary=paintSourceLeaves('ordinary').filter(c=>paintLeafActive(rule,'ordinary',c)),motif=paintSourceLeaves('motif').filter(c=>paintLeafActive(rule,'motif',c));
+ const edit=new Set(keys),locks=paintHierarchyKeys().filter(k=>paintLeafLocked(rule,...paintKeyParts(k)));
+ const next=(source:PaintSource,previous:PaintLeaf[])=>paintSourceLeaves(source).filter(c=>edit.has(paintLeafKey(source,c))?on:previous.includes(c));
+ installHierarchyRule(world,origin,next('ordinary',ordinary),next('motif',motif),locks);
+}
+export function setPaintHierarchyLocked(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],locked:boolean){
+ const key=autoColorKey(origin),before=world.appearance?.imageColors?.[key];
+ if(!before?.imageV2)configureImageColorRule(world,origin,{},false,true);
+ const rule=world.appearance!.imageColors![key],edit=new Set(keys);
+ const locks=paintHierarchyKeys().filter(k=>edit.has(k)?locked:paintLeafLocked(before,...paintKeyParts(k)));
+ world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,paintLocks:locks}};
+}
 export function setAutoColorChannel(world:World,origin:Origin|undefined,channel:AutoColorChannel,automatic:boolean,exclusive=false){
  const key=autoColorKey(origin);
+ if(world.appearance?.imageColors?.[key]?.acChannels){
+  const keys=paintSourceLeaves('ordinary').filter(c=>motifAutoChannel(c)===channel).map(c=>paintLeafKey('ordinary',c));
+  setPaintHierarchyActive(world,origin,keys,automatic);return;
+ }
  if(!world.appearance?.imageColors?.[key]?.imageV2)configureImageV2(world,origin,{},automatic);
  const rule=world.appearance!.imageColors![key];
  world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{
@@ -46,12 +94,18 @@ export function motifMappingChannel(rule:AutoColorRule|undefined,channel:MotifCo
 }
 export function configureMotifMapping(world:World,origin:Origin|undefined,delta:ImageV2Settings={},enabled?:boolean){
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=rule?.imageV2;
+ if(rule?.acChannels){
+  configureImageColorRule(world,origin,delta,rule.enabled,true);
+  if(enabled!==undefined)setPaintHierarchyActive(world,origin,paintHierarchyKeys('motif'),enabled);
+  return;
+ }
  const channels=current?.motifChannels?.length?current.motifChannels:expandedMotifChannels();
  const activate=enabled===true||delta.repeatMotifs===true||delta.centerImagePixels===true;
  configureImageColorRule(world,origin,{...delta,...(enabled===undefined?{}:{motifMapping:enabled,motifChannels:channels})},activate?true:rule?.enabled??false,true);
 }
 export function setMotifMappingChannel(world:World,origin:Origin|undefined,channel:MotifColorChannel,automatic:boolean){
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],active=motifMappingEnabled(rule);
+ if(rule?.acChannels){setPaintHierarchyActive(world,origin,paintHierarchyKeys('motif',channel==='textGlow'?MOTIF_GLOW_CHANNELS:[channel]),automatic);return;}
  if(!active&&!automatic)return;
  const previous=active?expandedMotifChannels(rule?.imageV2?.motifChannels):[];
  const targets:readonly MotifColorChannel[]=channel==='textGlow'?MOTIF_GLOW_CHANNELS:[channel];

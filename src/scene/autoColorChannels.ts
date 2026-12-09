@@ -27,3 +27,20 @@ export const AUTO_COLOR_LABELS:Record<AutoColorChannel,string>={
 export const MOTIF_GLOW_LABELS:Record<typeof MOTIF_GLOW_CHANNELS[number],string>={
  glyphGlow:'Text / icon glow',borderGlow:'Border glow',nodeGlow:'Node / Omnic glow',binderGlow:'Binder glow',
 };
+
+export type GlowLeaf=typeof MOTIF_GLOW_CHANNELS[number];
+export type PaintLeaf=Exclude<MotifColorChannel,'textGlow'>;
+export type PaintSource='ordinary'|'motif';
+export type PaintLeafKey=`${PaintSource}:${PaintLeaf}`;
+export type GlowLeafKey=`${PaintSource}:${GlowLeaf}`;
+export const PAINT_SOURCES=['ordinary','motif'] as const;
+export const PAINT_LEAVES:readonly PaintLeaf[]=MOTIF_COLOR_CHANNELS.filter((c):c is PaintLeaf=>c!=='textGlow');
+export function paintSourceLeaves(source:PaintSource):PaintLeaf[]{
+ return PAINT_LEAVES.filter(c=>source==='motif'||c!=='checkbox');
+}
+export function paintLeafKey(source:PaintSource,leaf:PaintLeaf):PaintLeafKey{return `${source}:${leaf}`;}
+export function validPaintLeafKey(key:string):key is PaintLeafKey{
+ return PAINT_SOURCES.some(source=>paintSourceLeaves(source).some(leaf=>paintLeafKey(source,leaf)===key));
+}
+export function glowLeafKey(source:PaintSource,leaf:GlowLeaf):GlowLeafKey{return `${source}:${leaf}`;}
+export function isGlowLeaf(leaf:PaintLeaf):leaf is GlowLeaf{return MOTIF_GLOW_CHANNELS.some(c=>c===leaf);}

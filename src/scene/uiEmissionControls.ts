@@ -1,15 +1,15 @@
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {AC_EDGE_CONTRAST_MODES,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
-import {configureImageColorRule,autoColorKey,selectedPaintRouteValues,setSelectedPaintRoute,type PaintRoute} from './autoColors.ts';
-import {AUTO_COLOR_CHANNELS,AUTO_COLOR_LABELS,MOTIF_GLOW_CHANNELS,MOTIF_GLOW_LABELS} from './autoColorChannels.ts';
-import {imageV2Palette,motifGlowProfile,editGlowProfiles,type GlowEdit,type GlowEditTargets} from './imageV2Settings.ts';
+import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,unlockedPaintKeys} from './autoColors.ts';
+import {AUTO_COLOR_LABELS,MOTIF_GLOW_CHANNELS,MOTIF_GLOW_LABELS,PAINT_SOURCES,paintSourceLeaves,paintLeafKey,isGlowLeaf,type PaintLeafKey,type GlowLeafKey,type PaintLeaf} from './autoColorChannels.ts';
+import {imageV2Palette,glowLeafProfile,editGlowLeaves,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {paintPreview} from '../core/appearance.ts';
-import type {PaletteSettings,MotifGlowSettings} from '../properties/textPalette.ts';
+import type {PaletteSettings,GlowLeafProfiles} from '../properties/textPalette.ts';
 import type {Paint} from '../properties/visual.ts';
 
 type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(listener:()=>void)=>()=>void;
@@ -17,13 +17,13 @@ type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(lis
  previewText?:(origin:Origin|undefined,patch?:Paint)=>void;feedback:(text:string)=>void};
 
 /** Global AC controls, ordered by editing frequency. */
-export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,section:'ac'|'text'='ac',origin?:Origin,targets:GlowEditTargets={ordinary:true,motif:false}){
+export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,section:'ac'|'text'='ac',origin?:Origin){
  const key=autoColorKey(origin),rule=()=>host.read().appearance?.imageColors?.[key];
  const sceneSettings=()=>resolveUiEmissionBackground(rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION);
  let draft:UiEmissionSettings|undefined;
  const current=()=>draft??sceneSettings();
  const active=()=>!!rule()?.enabled&&!!rule()?.imageV2;
- const editable=()=>!!draft||active();
+ const editable=()=>!!draft||(section==='text'?active():selectedGlowKeys().length>0);
  const update=(delta:Partial<UiEmissionSettings>,enable=false)=>{
   if(draft){draft={...draft,...delta};sync();return;}
   host.change(world=>{
@@ -67,40 +67,66 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
   });
   if(key==='paleAmount')balls?.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
-  syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
+  syncs.push(()=>{row.querySelector('input')!.disabled=!draft&&!active();});
   return row;
  }
- const glow=()=>draft?resolveACGlow(draft.glow):targets.ordinary?resolveACGlow(current().glow):motifGlowProfile(rule()?.imageV2);
- const glowWorld=(world:World,settings:UiEmissionSettings,motifGlow?:MotifGlowSettings):World=>{
+ const selectedGlowKeys=()=>unlockedPaintKeys(rule()).filter((k):k is GlowLeafKey=>isGlowLeaf(paintKeyParts(k)[1]));
+ const profile=(k:GlowLeafKey)=>{const [source,leaf]=paintKeyParts(k);return glowLeafProfile(rule()?.imageV2,source,leaf as typeof MOTIF_GLOW_CHANNELS[number]);};
+ const glow=()=>draft?resolveACGlow(draft.glow):selectedGlowKeys().length?profile(selectedGlowKeys()[0]):resolveACGlow(current().glow);
+ const glowWorld=(world:World,settings:UiEmissionSettings,profiles?:GlowLeafProfiles):World=>{
   const appearance=world.appearance,rule=appearance?.imageColors?.[key];
   if(!rule)return world;
-  const uiEmission=resolveUiEmissionBackground(settings),motif=motifGlow??rule.imageV2?.motifGlow;
+  const uiEmission=resolveUiEmissionBackground(settings),glowProfiles=profiles??rule.imageV2?.glowProfiles;
   const palette=origin?locate(world,origin)?.textAppearance?.palette:appearance?.text?.palette;
-  const candidate=palette?paintPreview(world,origin?'nodeText':'text',origin?[origin]:[],{palette:{...palette,uiEmission,...(motif?{motifGlow:motif}:{})}},'automatic'):{...world,appearance:{...appearance}};
-  candidate.appearance={...candidate.appearance,imageColors:{...appearance?.imageColors,[key]:{...rule,imageV2:{...rule.imageV2,uiEmission,...(motif?{motifGlow:motif}:{})}}}};
+  const candidate=palette?paintPreview(world,origin?'nodeText':'text',origin?[origin]:[],{palette:{...palette,uiEmission,...(glowProfiles?{glowProfiles}:{})}},'automatic'):{...world,appearance:{...appearance}};
+  candidate.appearance={...candidate.appearance,imageColors:{...appearance?.imageColors,[key]:{...rule,imageV2:{...rule.imageV2,uiEmission,...(glowProfiles?{glowProfiles}:{})}}}};
   return candidate;
  };
  const applyAppearance=(world:World,next:World)=>{world.appearance=next.appearance;if(origin)world.nodes=next.nodes;};
  const editWorld=(world:World,delta:GlowEdit)=>{
-  const previous=world.appearance?.imageColors?.[key]?.imageV2,{glow,motifGlow}=editGlowProfiles(previous,targets,delta);
-  return glowWorld(world,{...resolveUiEmissionBackground(previous?.uiEmission??DEFAULT_UI_EMISSION),glow},motifGlow);
+  const previous=world.appearance?.imageColors?.[key]?.imageV2;
+  return glowWorld(world,resolveUiEmissionBackground(previous?.uiEmission??DEFAULT_UI_EMISSION),editGlowLeaves(previous,selectedGlowKeys(),delta));
  };
  const deltaFor=(delta:GlowEdit,g=glow())=>typeof delta==='function'?delta(g):delta;
  const updateGlow=(delta:GlowEdit)=>{
   if(draft){update({glow:{...glow(),...deltaFor(delta)}});return;}
+  if(!selectedGlowKeys().length)return;
   host.change(world=>applyAppearance(world,editWorld(world,delta)));
  };
- const selectedGlowProfiles=()=>draft?[glow()]:[...(targets.ordinary?[resolveACGlow(current().glow)]:[]),...(targets.motif?[motifGlowProfile(rule()?.imageV2)]:[])];
- function targetSelector(){
- const targetRow=document.createElement('div'),targetButtons=document.createElement('span');
- targetRow.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:6px';targetButtons.style.cssText='display:inline-flex;align-items:center;gap:6px';
- targetRow.append(section==='text'?'Sharp ink targets':'Edit targets',targetButtons);body.append(targetRow);
- for(const [target,label] of [['ordinary','AC'],['motif','Motifs']] as const){
-  const toggle=document.createElement('input'),item=document.createElement('label');toggle.type='checkbox';item.append(label,toggle);targetButtons.append(item);
-  toggle.onchange=()=>{targets[target]=toggle.checked;if(!targets.ordinary&&!targets.motif)targets[target]=true;ballDelta=undefined;sync();};
-  syncs.push(()=>{toggle.checked=targets[target];toggle.disabled=!!draft;});
- }
-
+ const selectedGlowProfiles=()=>draft?[glow()]:selectedGlowKeys().map(profile);
+ function targetSelector(glowOnly=false){
+  const tree=document.createElement('div');tree.setAttribute('role','group');tree.setAttribute('aria-label','Paint hierarchy');tree.className='ac-paint-tree';body.append(tree);
+  const title=document.createElement('small');title.textContent='Left click: activate · Right click: lock';tree.append(title);
+  function node(parent:HTMLElement,label:string,keys:PaintLeafKey[],group=false){
+   const b=document.createElement('button');b.type='button';b.textContent=label;b.className='ac-paint-node'+(group?' ac-paint-branch':'');b.setAttribute('data-ui-paint-owner','');
+   b.title='Left click: activate/deactivate. Right click: lock/unlock edits.';
+   const act=()=>keys.every(k=>paintLeafActive(rule(),...paintKeyParts(k)));
+   const locked=()=>keys.every(k=>paintLeafLocked(rule(),...paintKeyParts(k)));
+   b.onclick=()=>attempt(()=>host.change(world=>setPaintHierarchyActive(world,origin,keys,!act())));
+   b.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(!draft)attempt(()=>host.change(world=>setPaintHierarchyLocked(world,origin,keys,!locked())));};
+   b.onkeydown=e=>{if(e.key==='F10'&&e.shiftKey){e.preventDefault();if(!draft)attempt(()=>host.change(world=>setPaintHierarchyLocked(world,origin,keys,!locked())));}};
+   syncs.push(()=>{
+    const a=keys.map(k=>paintLeafActive(rule(),...paintKeyParts(k))),l=keys.map(k=>paintLeafLocked(rule(),...paintKeyParts(k)));
+    b.dataset.activation=a.every(Boolean)?'all':a.some(Boolean)?'some':'none';
+    b.dataset.locked=l.every(Boolean)?'all':l.some(Boolean)?'some':'none';
+    b.setAttribute('aria-pressed',a.every(Boolean)?'true':a.some(Boolean)?'mixed':'false');
+    b.setAttribute('aria-label',label+', '+b.dataset.activation+' active, '+b.dataset.locked+' locked');b.disabled=!!draft;
+   });
+   parent.append(b);
+  }
+  node(tree,'All',paintHierarchyKeys(undefined,glowOnly?MOTIF_GLOW_CHANNELS:undefined),true);
+  for(const source of PAINT_SOURCES){
+   const branch=document.createElement('div');branch.className='ac-paint-branch-items';tree.append(branch);
+   const leaves=paintSourceLeaves(source).filter(c=>!glowOnly||isGlowLeaf(c));
+   node(branch,source==='ordinary'?'AC':'Motifs',leaves.map(c=>paintLeafKey(source,c)),true);
+   for(const [label,children] of [['Surfaces',leaves.filter(c=>!isGlowLeaf(c))],['Glow',leaves.filter(isGlowLeaf)]] as [string,PaintLeaf[]][]){
+    if(!children.length)continue;
+    const sub=document.createElement('div');sub.className='ac-paint-branch-items';branch.append(sub);
+    node(sub,label,children.map(c=>paintLeafKey(source,c)),true);
+    const cells=document.createElement('div');cells.className='ac-paint-leaves';sub.append(cells);
+    for(const c of children)node(cells,c==='checkbox'?'Checkbox marks':isGlowLeaf(c)?MOTIF_GLOW_LABELS[c]:AUTO_COLOR_LABELS[c],[paintLeafKey(source,c)]);
+   }
+  }
  }
  if(section==='text'){
  for(const [key,label,max,bitmap] of [
@@ -186,44 +212,22 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   },
  });
  syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||!current().edgeContrast||current().edgeContrast==='off';});
- targetSelector();
- const sharpRow=checkbox('Sharp ink',()=>selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!active());
+ targetSelector(true);
+ const sharpRow=checkbox('Sharp ink',()=>selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!selectedGlowKeys().length);
  const sharpInput=sharpRow.querySelector('input')!;
  syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=values.some(Boolean)&&!values.every(Boolean);});
  subscriptions.push(host.subscribe(sync));sync();return;
  }
  if(!balls)return;
  targetSelector();
- // A single checkbox per destination, controlled by the same selection as
- // the sliders. Keep the existing shared AC glow gate, with finer motif
- // routes visible only when the motif target is selected.
- const routing=document.createElement('div');routing.setAttribute('role','group');routing.setAttribute('aria-label','Paint participation');body.append(routing);
- function routeToggle(route:PaintRoute,label:string,visible=()=>true){
-  const row=document.createElement('label'),input=document.createElement('input');
-  row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:6px';input.type='checkbox';input.setAttribute('aria-label',label);row.append(label,input);routing.append(row);
-  input.onchange=()=>attempt(()=>host.change(world=>setSelectedPaintRoute(world,origin,targets,route,input.checked)));
-  syncs.push(()=>{
-   const values=selectedPaintRouteValues(rule(),targets,route);
-   row.hidden=!visible();row.style.display=row.hidden?'none':'flex';
-   input.checked=values.length>0&&values.every(Boolean);input.indeterminate=values.some(Boolean)&&!values.every(Boolean);
-   input.disabled=!!draft||!values.length||(route!=='enabled'&&!targets.motif&&!active());
-  });
- }
- routeToggle('enabled','Enabled');
- for(const channel of AUTO_COLOR_CHANNELS){
-  if(channel==='textGlow'){
-   routeToggle(channel,'Glow (all)',()=>targets.ordinary);
-   for(const glow of MOTIF_GLOW_CHANNELS)routeToggle(glow,MOTIF_GLOW_LABELS[glow],()=>targets.motif);
-  }else routeToggle(channel,AUTO_COLOR_LABELS[channel]);
- }
- routeToggle('checkbox','Checkbox marks',()=>targets.motif);
+ const sharedColor=document.createElement('small');sharedColor.textContent='Shared source color';body.append(sharedColor);
  const paleRow=numeric('paleAmount','Pale %',99,false);
  const saturationRow=numeric('saturation','Saturation %',200,true);
  const previewGlow=(delta?:GlowEdit)=>{
   ballDelta=delta?{glow:{...glow(),...deltaFor(delta)}}:undefined;syncBalls();
   if(draft)return;
   const world=host.read();
-  if(!delta||!active()){if(host.previewAppearance)host.previewAppearance(world);else preview();return;}
+  if(!delta||!selectedGlowKeys().length){if(host.previewAppearance)host.previewAppearance(world);else preview();return;}
   const next=editWorld(world,delta);
   if(host.previewAppearance)host.previewAppearance(next);
   else host.preview(next);
@@ -238,7 +242,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   step:1,format:n=>Math.round(n)+'%',preview:n=>preview(n===undefined?undefined:{bwCutoff:n/100}),bitmap:true,
  });
  bwRow.title='Actual minimum brightness and saturation required to retain color. 0% disables neutralization; 100% neutralizes every color. Only on b/w remains independent and uses 9% when neutralization is off.';
- syncs.push(()=>{bwRow.querySelector('input')!.disabled=!editable();});
+ syncs.push(()=>{bwRow.querySelector('input')!.disabled=!draft&&!active();});
  const hueShiftRow=slider('Hue shift %',AC_HUE_SHIFT.min*100,AC_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??AC_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
   step:1,previewInterval:16,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
  });
@@ -271,7 +275,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  backend.add(new Option('Cached joint emission (refresh at rest)','joint'));
  backendRow.append('Propagation',dropdown(backend));body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
- syncs.push(()=>{setDropdownValue(backend,glow().propagation);backend.disabled=!!draft||!active()||!acTextEmissionEnabled(glow());});
+ syncs.push(()=>{setDropdownValue(backend,glow().propagation);backend.disabled=!!draft||!editable()||!acTextEmissionEnabled(glow());});
  // A single visible control with two independently stored values.
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;
@@ -393,7 +397,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(syncCore);
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,hueShiftRow,textEmissionRow,textureGlowRow,textureIntensityRow,saturationRow,bwRow,intensityRow,spreadRow,limitRow);
+ sharedColor.before(sourceRow,hueShiftRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow);
+ paleRow.before(saturationRow,bwRow);
  subscriptions.push(host.subscribe(sync));sync();
  return balls.header;
 }

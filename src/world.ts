@@ -1,5 +1,5 @@
 import {createWorldSpatialPaint} from './world/spatialMaterialPaint.ts';
-import {ruleAuto} from './scene/autoColors.ts';
+import {ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
 import {createHierarchyIsolation} from './core/hierarchy.ts';
@@ -156,7 +156,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       if(!editing&&!result.motion){
         for(const child of visual.object.children)if(child.userData.vectorGlyph)for(const mesh of child.children)if(mesh instanceof T.Mesh&&!Array.isArray(mesh.material)){
           visual.object.userData.omnicGlowMaterial=mesh.material;
-          spatialPaint.applyGlow(mesh.material,ruleAuto(world.appearance?.imageColors?.default,'textGlow')&&!visual.actual.glowColor);
+          spatialPaint.applyGlow(mesh.material,ruleAutoGlow(world.appearance?.imageColors?.default,'nodeGlow')&&!visual.actual.glowColor);
         }
       }
     }
@@ -326,7 +326,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     const arrow = new T.Mesh(new T.BufferGeometry().setFromPoints([back.clone().add(side),b,back.clone().sub(side)]),new T.MeshBasicMaterial({color:material.color,opacity:material.opacity,transparent:true,side:T.DoubleSide,depthWrite:false})); arrow.userData.edge = edge;arrow.userData.glowIntensity=paint.glow; edges.add(arrow);
     spatialPaint.apply(material,!active&&automatic,sourcePaint.brightness,'binders');
     spatialPaint.apply(arrow.material,!active&&automatic,sourcePaint.brightness,'binders');
-    const autoGlow=ruleAuto(world.appearance?.imageColors?.default,'textGlow');
+    const autoGlow=ruleAutoGlow(world.appearance?.imageColors?.default,'binderGlow');
     spatialPaint.applyGlow(material,autoGlow,'binderGlow');spatialPaint.applyGlow(arrow.material,autoGlow,'binderGlow');
     if (text) { const id=JSON.stringify(edge),geometryKey=JSON.stringify([text,labelGeometryKey(world.appearance?.text,fontRevision)]);let cached=edgeCaptions.get(id);
       if(cached?.geometryKey!==geometryKey){if(cached)disposeLabel(cached.mesh);const mesh=label(text,world.appearance?.text);mesh.userData.requestRender=request;mesh.scale.multiplyScalar(.65);cached={mesh,geometryKey};edgeCaptions.set(id,cached);}
@@ -350,7 +350,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     const automatic=automaticSurface(candidate,inheritedNode);
     spatialPaint.apply(visual.body.material,automatic,actual.brightness);
     spatialPaint.apply(visual.contour.outline.material,automatic,actual.brightness);
-    const autoGlow=ruleAuto(candidate.appearance?.imageColors?.default,'textGlow');
+    const autoGlow=ruleAutoGlow(candidate.appearance?.imageColors?.default,'nodeGlow');
     spatialPaint.applyGlow(visual.body.material,autoGlow);spatialPaint.applyGlow(visual.contour.outline.material,autoGlow);
     const glyphMaterial=visual.object?.userData.omnicGlowMaterial as T.Material|undefined;
     if(glyphMaterial)spatialPaint.applyGlow(glyphMaterial,autoGlow&&!actual.glowColor);
@@ -370,7 +370,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     const text=worldTextPaint(candidate);
     for(const cached of edgeCaptions.values())updateLabelPaint(cached.mesh,text);
     const readPaint=connectorPaintReader(candidate);
-    for(const connector of connectors){const node=nodes.get(key(connector.source));if(!node)continue;const paint=readPaint(node);for(const mesh of [connector.line,connector.arrow]){mesh.userData.glowColor=paint.glowColor;mesh.userData.glowIntensity=paint.glow;spatialPaint.applyGlow(mesh.material,ruleAuto(candidate.appearance?.imageColors?.default,'textGlow'),'binderGlow');mesh.material.color.set(connector.line.userData.highlighted?'#ffb000':paint.color);connector.line.userData.spatialAutomatic=paint.spatialAutomatic;connector.line.userData.spatialBrightness=paint.brightness;spatialPaint.apply(mesh.material,!connector.line.userData.highlighted&&paint.spatialAutomatic,paint.brightness,'binders');} }
+    for(const connector of connectors){const node=nodes.get(key(connector.source));if(!node)continue;const paint=readPaint(node);for(const mesh of [connector.line,connector.arrow]){mesh.userData.glowColor=paint.glowColor;mesh.userData.glowIntensity=paint.glow;spatialPaint.applyGlow(mesh.material,ruleAutoGlow(candidate.appearance?.imageColors?.default,'binderGlow'),'binderGlow');mesh.material.color.set(connector.line.userData.highlighted?'#ffb000':paint.color);connector.line.userData.spatialAutomatic=paint.spatialAutomatic;connector.line.userData.spatialBrightness=paint.brightness;spatialPaint.apply(mesh.material,!connector.line.userData.highlighted&&paint.spatialAutomatic,paint.brightness,'binders');} }
   }
   function update(next: World, selection: readonly Origin[], visible?: ReadonlySet<string>, edgeSelection: readonly Edge[] = []) {
     if(world&&next!==world&&boundRotation.active)boundRotation.cancel();

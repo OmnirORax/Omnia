@@ -35,7 +35,6 @@ export type SceneTab=typeof SCENE_TABS[number][0];
 export function scenePanel(host: Host,initialTab:SceneTab='image') {
   let live = true, imageVersion=0;let storage:SceneStorage=localSceneStorage,accountImages=false;const materialized=new Map<string,string>(),generationRetry:import('../backend/sceneGenerationControls.ts').GenerationRetry={}; let target: Origin | undefined = initialTab==='image-v2'||initialTab==='prompt'?host.selected()[0]:undefined;
   let currentTab:SceneTab=initialTab;
-  const editTargets={ordinary:true,motif:false};
   const subscriptions: (() => void)[] = [];
   const view = panel('Scene', () => { live = false; for (const stop of subscriptions.splice(0)) stop(); host.previewTheme?.(target);host.preview(host.read()); });
   const navigation = document.createElement('nav'), body = document.createElement('div'); navigation.className = 'scene-tabs'; body.className = 'scene-content'; view.body.append(navigation, body);
@@ -69,7 +68,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   function autoColors(){
     clear();destination(autoColors);
     subscriptions.push(autoColorPresetControls(host,body,target,'image',attempt));
-    const emitter=uiEmissionControls(host,body,subscriptions,attempt,'ac',target,editTargets);
+    const emitter=uiEmissionControls(host,body,subscriptions,attempt,'ac',target);
     const motifTitle=document.createElement('strong');motifTitle.textContent='Motif mapping';body.append(motifTitle);
     motifMappingControls(host,body,target,subscriptions,attempt);
     if(emitter)body.append(emitter);
@@ -161,7 +160,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     clear();
     const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden','color']);
     body.append(typography.root);subscriptions.push(()=>typography.dispose());
-    uiEmissionControls(host,body,subscriptions,attempt,'text',undefined,editTargets);
+    uiEmissionControls(host,body,subscriptions,attempt,'text');
   }
   function audio() {
     clear();

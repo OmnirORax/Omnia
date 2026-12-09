@@ -210,3 +210,14 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  .theme-inverse[aria-pressed=true]{outline:1px solid currentColor}
 
 .theme-pattern-preview{height:18px;background-size:100% 100%;background-repeat:no-repeat;border:1px dashed #fff}.theme-pattern-preview[hidden]{display:none}
+
+/* Activation and editability are orthogonal; one hit target per tree node. */
+.ac-paint-tree{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ac-paint-branch-items{display:flex;flex-direction:column;gap:3px;margin-inline-start:.6em;border-inline-start:1px solid currentColor;padding-inline-start:.4em;min-width:0}
+.ac-paint-leaves{display:flex;flex-wrap:wrap;gap:4px}
+.ac-paint-tree button.ac-paint-node{border:1px solid currentColor;border-radius:4px;padding:.18em .42em;background:transparent;box-shadow:none;text-shadow:none;min-width:0;max-width:100%;text-align:start;font:inherit;white-space:normal;overflow-wrap:anywhere}
+.ac-paint-tree button.ac-paint-branch{align-self:flex-start;font-weight:600}
+.ac-paint-tree button.ac-paint-node[data-locked="all"]{background:color-mix(in srgb,currentColor 24%,transparent)}
+.ac-paint-tree button.ac-paint-node[data-locked="some"]{background:linear-gradient(90deg,color-mix(in srgb,currentColor 24%,transparent) 50%,transparent 50%)}
+.ac-paint-tree button.ac-paint-node[data-activation="all"]{box-shadow:0 0 .45em currentColor;text-shadow:0 0 .3em currentColor}
+.ac-paint-tree button.ac-paint-node[data-activation="some"]{box-shadow:0 0 .2em currentColor;text-shadow:0 0 .15em currentColor}

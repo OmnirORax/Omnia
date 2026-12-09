@@ -1,5 +1,5 @@
 import {sameValue} from '../core/equality.ts';
-import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
+import {ruleAuto,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {createSpatialUiGlyphs} from './spatialUiGlyphs.ts';
 import {screenSpatialPalette} from '../scene/documentWallpaper.ts';
@@ -25,7 +25,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
  let paint:ResolvedPaint={},paletteKey='';
  const glyphs=createSpatialUiGlyphs(schedule);
  const autoIcon=()=>ruleAuto(currentRule,'icon');
- const autoText=()=>ruleAuto(currentRule,'text'),autoGlow=()=>ruleAuto(currentRule,'textGlow');
+ const autoText=()=>ruleAuto(currentRule,'text'),autoGlow=()=>ruleAutoGlow(currentRule,'glyphGlow');
  const enabled=()=>!!currentRule?.enabled&&!!currentRule.imageV2&&!!palette;
 
  function align(){

@@ -1,3 +1,4 @@
+import {ruleAutoGlow} from '../scene/autoColors.ts';
 import {NODE_VISUAL_DEFAULTS,validateNodePaint,type NodePaint} from '../properties/nodeVisuals.ts';
 import {brightHex} from '../composer/runtime/appearance/resolve.ts';
 import { locate, type Origin, type World, type Structure } from './model.ts';
@@ -101,23 +102,23 @@ export function worldTextPaint(world:World):ResolvedPaint{
  const authored=world.appearance?.text,rule=world.appearance?.imageColors?.default;
  const color=rule?.enabled&&rule.imageV2&&!rule.manual.includes('text')?automaticTextColor(authored?.palette):undefined;
  const paint=resolvedTextPaint({...authored,...(color?{color}:{}),
-  ...(rule?.manual.includes('textGlow')&&!authored?.glowColor?{glowColor:resolvedTextPaint(authored).color}:{})});
+  ...(rule?.enabled&&!ruleAutoGlow(rule,'glyphGlow')&&!authored?.glowColor?{glowColor:resolvedTextPaint(authored).color}:{})});
  const fieldPalette=rule?.enabled&&rule.imageV2&&rule.manual.includes('text')?paint.palette:undefined;
  const inactiveFieldPalette=rule?.imageV2&&!rule.enabled?paint.palette:undefined;
  if(rule?.imageV2&&(!rule.enabled||rule.manual.includes('text')))delete paint.palette;
- return {...paint,...(fieldPalette?{fieldPalette}:{}),...(rule?.enabled&&rule.manual.includes('textGlow')?{fixedGlow:true}:{}),
+ return {...paint,...(fieldPalette?{fieldPalette}:{}),...(rule?.enabled&&!ruleAutoGlow(rule,'glyphGlow')?{fixedGlow:true}:{}),
    ...(inactiveFieldPalette?{inactiveFieldPalette}:{}),
   ...(rule?.imageV2&&(paint.palette||fieldPalette)?{fieldGlowTechnique:rule.imageV2?.glowTechnique}:{}),};
 }
 function resolvedNodeTextPaint(world:World,actual?:Structure,lookup:(origin:Origin)=>Structure|undefined=origin=>locate(world,origin)){
  const local=actual?.textAppearance,paint={...world.appearance?.text,...local,...(local?.font!==undefined?{fontName:local.fontName}:{})},rules=world.appearance?.imageColors,rule=actual&&rules?.[JSON.stringify(actual.origin)];
  let fieldRule=rule,manualText=!!rule?.manual.includes('text');
- let fixedGlow=!!rule?.enabled&&rule.manual.includes('textGlow');
+ let fixedGlow=!!rule?.enabled&&!ruleAutoGlow(rule,'glyphGlow');
  if(rules?.default?.enabled){
   const manual=new Set(rule?.manual);let blocked=!!rule&&(rule.enabled||!rule.inherit),parent=actual?.variantOf;const seen=new Set<Structure>();
   while(parent&&!blocked){const source=lookup(parent);if(!source||seen.has(source))break;seen.add(source);const inheritedRule=rules[JSON.stringify(source.origin)];if(inheritedRule){blocked=inheritedRule.enabled||!inheritedRule.inherit;for(const channel of inheritedRule.manual)manual.add(channel);}parent=source.variantOf;}
   if(blocked&&local?.palette===undefined&&(local?.color!==undefined||local?.glowColor!==undefined))paint.palette=undefined;
-  if(!blocked){fieldRule=rules.default;manualText=manual.has('text')||rules.default.manual.includes('text');paint.palette=world.appearance?.text?.palette;fixedGlow=manual.has('textGlow')||rules.default.manual.includes('textGlow');}
+  if(!blocked){fieldRule=rules.default;manualText=manual.has('text')||rules.default.manual.includes('text');paint.palette=world.appearance?.text?.palette;fixedGlow=manual.has('textGlow')||!ruleAutoGlow(rules.default,'glyphGlow');}
   if(!blocked)for(const [field,channel]of [['color','text'],['glowColor','textGlow']] as const)if(!manual.has(channel)){const value=world.appearance?.text?.[field];if(value!==undefined)paint[field]=value;}
  }
  if(!rules?.default?.enabled&&local?.palette===undefined&&(rules?.default?.imageV2||local?.color!==undefined||local?.glowColor!==undefined))paint.palette=undefined;

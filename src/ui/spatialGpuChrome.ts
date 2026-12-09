@@ -10,7 +10,7 @@ import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
 import {createSpatialPlacementIndex,createWindowPaintSurface,packWindowPaint} from './spatialPresentation.ts';
-import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
+import {ruleAuto,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
 
 type LocalBox=GeometryPaint&{element:HTMLElement;channel:'background'|'border'|'button';ancestors?:HTMLElement[];glowOnly?:boolean};
 type Entry={
@@ -348,7 +348,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
-  const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=effectiveMotifGlow(next,'borderGlow',ruleAuto(rule,'textGlow'));
+  const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=effectiveMotifGlow(next,'borderGlow',ruleAutoGlow(rule,'borderGlow'));
   const nextBackgroundInk=windowBackgroundInk(next);
   const routingChanged=!sameValue(backgroundInk,nextBackgroundInk)||(['background','button','border','borderGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
   backgroundInk=nextBackgroundInk;
@@ -358,7 +358,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   }
   if(canonicalChanged){coreRevision++;for(const entry of entries.values())pending.add(entry);}
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border')};
-  const nextAutoGlow=ruleAuto(rule,'textGlow');
+  const nextAutoGlow=ruleAutoGlow(rule,'borderGlow');
   const nextGlow=nextAutoGlow&&ac?1:0;
   const nextSpread=ac&&nextAutoGlow?acActiveSpread(ac):0;
   const glowChanged=canonicalChanged||nextGlow!==glow||nextSpread!==spread&&nextGlow>0;
@@ -440,7 +440,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const report:PaintReporter=({element,owner,background,managedGlow},part)=>{
   if(!['background-color','border','box-shadow'].includes(part.source))return;
   const channel=part.source==='background-color'?background??'background':part.source==='border'?'border':'textGlow';
-  if(!ruleAuto(rule,channel))return {status:'manual',reason:`Auto ${channel} is off.`};
+  if(!(channel==='textGlow'?ruleAutoGlow(rule,'borderGlow'):ruleAuto(rule,channel)))return {status:'manual',reason:`Auto ${channel} is off.`};
   const marker=part.source==='background-color'?'data-spatial-gpu-background':part.source==='border'?'data-spatial-gpu-border':'data-spatial-glow-replaced';
   if(element.hasAttribute(marker))return {status:'automatic',reason:'Shared AC coverage compositor.'};
   const local=owner&&entries.get(owner)?.local.find(box=>box.element===element&&box.channel===(part.source==='box-shadow'?'border':channel));
