@@ -156,6 +156,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   button(world,'Node and Omnic',['nodes','nodeGlow'],'').classList.add('ac-paint-circle');
   button(world,'Binder',['binders','binderGlow'],'').classList.add('ac-paint-binder');
  }
+ const previewGlow=(delta?:GlowEdit)=>{
+  ballDelta=delta?{glow:{...glow(),...deltaFor(delta)}}:undefined;syncBalls();
+  if(draft)return;
+  const world=host.read();
+  if(!delta||!selectedGlowKeys().length){paintTargets(world);if(host.previewAppearance)host.previewAppearance(world);else preview();return;}
+  const next=editWorld(world,delta);paintTargets(next);
+  if(host.previewAppearance)host.previewAppearance(next);
+  else host.preview(next);
+ };
  if(section==='text'){
  for(const [key,label,max,bitmap] of [
   ['backgroundBrightness','Background brightness %',100,false],
@@ -244,6 +253,30 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const sharpRow=checkbox('Sharp ink',()=>selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!selectedGlowKeys().length);
  const sharpInput=sharpRow.querySelector('input')!;
  syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=values.some(Boolean)&&!values.every(Boolean);});
+ const coreRow=document.createElement('label'),coreMode=document.createElement('select');
+ for(const [id,label] of [['protectedCurrent','Protected (current)'],['protected','Protected (base)'],['coupled','Coupled to glow'],['independent','Independent']] as const)coreMode.add(new Option(label,id));
+ coreRow.append('Core mode',dropdown(coreMode));body.append(coreRow);
+ coreMode.title='Protected (current) captures the current core illumination; protected (base) retains adjusted base ink. Coupled follows glow intensity; independent uses its own intensity values.';
+ coreMode.onchange=()=>attempt(()=>{
+  const mode=coreMode.value;
+  if(mode==='protected'||mode==='protectedCurrent'||mode==='coupled'||mode==='independent')updateGlow(g=>acCoreModeDelta(g,mode));
+ });
+ // The core slider controls the entire independent radiance, not one of
+ // two potentially saturated contributions. Its range is the visible peak.
+ const coreIntensityRow=slider('Core intensity %',0,100,()=>acCoreLevel(glow())*100,n=>updateGlow({coreLevel:n/100}),{
+  step:.1,previewInterval:16,format:n=>Number(n.toFixed(1))+'%',
+  preview:n=>previewGlow(n===undefined?undefined:{coreLevel:n/100}),
+ });
+ const coreIntensityInput=coreIntensityRow.querySelector('input')!;
+ coreIntensityInput.title='Independent display-range intensity. Scales both captured source contributions together, without changing the halo.';
+ function syncCore(){
+  const g=glow(),mode=acCoreMode(g),disabled=!editable()||!g.sharp;
+  setDropdownValue(coreMode,mode);coreMode.disabled=disabled;
+  coreIntensityRow.style.display=mode==='independent'?'':'none';
+  coreIntensityInput.disabled=disabled||mode!=='independent';
+  coreIntensityInput.setAttribute('aria-label','Core intensity');
+ }
+ syncs.push(syncCore);
  subscriptions.push(host.subscribe(sync));sync();return;
  }
  if(!balls)return;
@@ -251,15 +284,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const sharedColor=document.createElement('small');sharedColor.textContent='Shared source color';body.append(sharedColor);
  const paleRow=numeric('paleAmount','Pale %',99,false);
  const saturationRow=numeric('saturation','Saturation %',200,true);
- const previewGlow=(delta?:GlowEdit)=>{
-  ballDelta=delta?{glow:{...glow(),...deltaFor(delta)}}:undefined;syncBalls();
-  if(draft)return;
-  const world=host.read();
-  if(!delta||!selectedGlowKeys().length){paintTargets(world);if(host.previewAppearance)host.previewAppearance(world);else preview();return;}
-  const next=editWorld(world,delta);paintTargets(next);
-  if(host.previewAppearance)host.previewAppearance(next);
-  else host.preview(next);
- };
  const sourceRow=document.createElement('label'),sourceMode=document.createElement('select');
  sourceMode.add(new Option('RGB','rgb'));sourceMode.add(new Option('Raw hue','hue'));sourceMode.add(new Option('Hue shift','hueShift'));
  sourceRow.append('Glow source',dropdown(sourceMode));body.append(sourceRow);
@@ -399,30 +423,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   balls.add(row,label,()=>[{glow:{[key]:min}},{glow:{[key]:max}}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
  }
- const coreRow=document.createElement('label'),coreMode=document.createElement('select');
- for(const [id,label] of [['protectedCurrent','Protected (current)'],['protected','Protected (base)'],['coupled','Coupled to glow'],['independent','Independent']] as const)coreMode.add(new Option(label,id));
- coreRow.append('Core mode',dropdown(coreMode));body.append(coreRow);
- coreMode.title='Protected (current) captures the current core illumination; protected (base) retains adjusted base ink. Coupled follows glow intensity; independent uses its own intensity values.';
- coreMode.onchange=()=>attempt(()=>{
-  const mode=coreMode.value;
-  if(mode==='protected'||mode==='protectedCurrent'||mode==='coupled'||mode==='independent')updateGlow(g=>acCoreModeDelta(g,mode));
- });
- // The core slider controls the entire independent radiance, not one of
- // two potentially saturated contributions. Its range is the visible peak.
- const coreIntensityRow=slider('Core intensity %',0,100,()=>acCoreLevel(glow())*100,n=>updateGlow({coreLevel:n/100}),{
-  step:.1,previewInterval:16,format:n=>Number(n.toFixed(1))+'%',
-  preview:n=>previewGlow(n===undefined?undefined:{coreLevel:n/100}),
- });
- const coreIntensityInput=coreIntensityRow.querySelector('input')!;
- coreIntensityInput.title='Independent display-range intensity. Scales both captured source contributions together, without changing the halo.';
- function syncCore(){
-  const g=glow(),mode=acCoreMode(g),disabled=!editable()||!g.sharp;
-  setDropdownValue(coreMode,mode);coreMode.disabled=disabled;
-  coreIntensityRow.style.display=mode==='independent'?'':'none';
-  coreIntensityInput.disabled=disabled||mode!=='independent';
-  coreIntensityInput.setAttribute('aria-label','Core intensity');
- }
- syncs.push(syncCore);
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
  sharedColor.before(sourceRow,hueShiftRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow);
