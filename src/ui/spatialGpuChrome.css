@@ -21,6 +21,10 @@
  syntax: "*";
  inherits: false;
 }
+@property --omnium-spatial-hide-shadow {
+ syntax: "*";
+ inherits: false;
+}
 :root [data-spatial-gpu-background]:not([data-spatial-native-read]) {
  --omnium-spatial-hide-background:transparent;
  background-color:transparent !important;
@@ -31,6 +35,7 @@
 }
 
 :root[data-visual-text] [data-spatial-glow-replaced]:not([data-spatial-native-read]) {
+ --omnium-spatial-hide-shadow:var(--omnium-custom-shadow,0 0 0 transparent);
  box-shadow:var(--omnium-custom-shadow,0 0 0 transparent) !important;
 }
 
@@ -54,8 +59,8 @@
  -webkit-text-stroke-color:transparent !important;
  text-shadow:none !important;
 }
-/* Control contents remain visible when their parent owns the surrounding caption. */
-:where([data-spatial-gpu-glyph]:not([data-spatial-native-read]) > :is(input,textarea,select)) {
+/* Conceal only the directly reconstructed glyphs, not an independently painted child. */
+:where([data-spatial-gpu-glyph]:not([data-spatial-native-read]) > :not([data-spatial-gpu-glyph])) {
  -webkit-text-fill-color:currentColor;
  -webkit-text-stroke-color:currentColor;
  text-shadow:var(--visual-text-textShadow,none);
@@ -68,4 +73,9 @@
  syntax:"*";
  inherits:false;
  initial-value:no;
+}
+
+/* Preserve layout, hit testing and accessibility while the shared mask presents the ink. */
+:root [data-spatial-gpu-svg]:not([data-spatial-native-read]) {
+ opacity:0 !important;
 }

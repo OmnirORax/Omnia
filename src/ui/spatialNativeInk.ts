@@ -6,7 +6,7 @@ import {screenSpatialPalette} from '../scene/documentWallpaper.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import {createSpatialPlacementIndex} from './spatialPresentation.ts';
 import {createSpatialFillSource} from './spatialFillSource.ts';
-import {nativeArtwork,spatialOutput,type createSpatialPaintDiscovery,type PaintChange,type PaintReporter} from './spatialPaintDiscovery.ts';
+import {nativeArtwork,type createSpatialPaintDiscovery,type PaintChange,type PaintReporter} from './spatialPaintDiscovery.ts';
 
 export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const root=document.documentElement;
@@ -24,6 +24,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
  let currentRule:AutoColorRule|undefined,palette:TextPalette|undefined,placementFrame=0;
  let paint:ResolvedPaint={},paletteKey='';
  const glyphs=createSpatialUiGlyphs(schedule);
+ const autoIcon=()=>ruleAuto(currentRule,'icon');
  const autoText=()=>ruleAuto(currentRule,'text'),autoGlow=()=>ruleAuto(currentRule,'textGlow');
  const enabled=()=>!!currentRule?.enabled&&!!currentRule.imageV2&&!!palette;
 
@@ -40,7 +41,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
    element.style.setProperty('--omnium-native-spatial-x',`${-left}px`);
    element.style.setProperty('--omnium-native-spatial-y',`${-top}px`);
   }
-  glyphs.render(paint,autoText(),autoGlow());
+  glyphs.render(paint,autoText(),autoGlow(),autoIcon());
  }
  function schedule(){
   if(!placementFrame)placementFrame=requestAnimationFrame(align);
@@ -64,6 +65,12 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
  function refresh(changes:Iterable<PaintChange>){
   let touched=false;
   for(const {element,entry,geometry} of changes){
+   if(element instanceof SVGSVGElement){
+    const symbol=entry?.parts.find(part=>part.source==='SVG'&&!part.reason&&!part.excluded);
+    if(enabled()&&autoIcon()&&symbol&&!entry?.manualInk){glyphs.enroll(element,geometry);touched=true;}
+    else glyphs.withdraw(element);
+    continue;
+   }
    if(!(element instanceof HTMLElement))continue;
    if(geometry)glyphs.invalidateNear(element);
    const hadIcon=icons.has(element);
@@ -79,11 +86,10 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
    }
    if(parts?.some(part=>part.source==='DOM glyphs'&&!part.reason)){
     if(entry!.manualInk)manualText.add(element);
-    else if(entry!.nativeShadow)textReason.set(element,'The text uses a native shadow setting the shared glyph layer cannot preserve.');
+    else if(entry!.nativeShadow&&!autoGlow())textReason.set(element,'The text uses an independent native shadow while automatic glow is off.');
     else if(entry!.text.some(node=>nativeArtwork.test(node.data)))textReason.set(element,'The text contains native multicolor glyphs.');
-    // Hiding direct glyphs must not suppress a child's independent native paint.
-    else if([...element.children].some(child=>!spatialOutput(child)&&!child.matches('br,wbr,input,select,textarea,img,svg,[hidden]')))
-     textReason.set(element,'This mixed inline content has no independently replaceable native text run.');
+    // The mask contains only direct text nodes. Unmarked child elements retain
+    // native ink through the replacement CSS; their own coverage remains independent.
     else glyph=true;
    }
    if(glyph){glyphs.enroll(element,geometry);touched=true;}
@@ -102,7 +108,12 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
   if(touched)glyphs.update(palette);
   if(pending.size)schedule();
  }
- const report:PaintReporter=({element},part)=>{
+ const report:PaintReporter=({element,manualInk},part)=>{
+  if(part.source==='SVG'&&element instanceof SVGSVGElement){
+   if(!autoIcon()||manualInk)return {status:'manual',reason:'Auto icons is off or this SVG uses explicit ink.'};
+   if(element.hasAttribute('data-spatial-gpu-svg'))return {status:'automatic',reason:'Native SVG coverage in the shared AC glyph compositor.'};
+   return {status:'unsupported',reason:glyphs.reason(element)??'A valid SVG coverage snapshot or field is unavailable.'};
+  }
   if(part.source==='CSS mask'){
    if(!ruleAuto(currentRule,'icon')||manualSymbols.has(element))return {status:'manual',reason:'Auto icons is off or this symbol has explicit ink.'};
    if(icons.has(element as HTMLElement)&&root.hasAttribute('data-spatial-native-field'))return {status:'automatic',reason:'Native CSS mask samples the shared field.'};
@@ -116,17 +127,17 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
   return {status:'unsupported',reason:textReason.get(element)??(glow&&!glyphs.glowApplied(element)?'The native shadow has no compatible resolved text glow profile.':
    (element instanceof HTMLElement?glyphs.reason(element):undefined)??'Glyph coverage or color field is unavailable.')};
  };
- const glyphInputs=()=>[enabled(),autoText(),autoGlow(),paint.glow,paint.glowSpread,paint.fieldGlowTechnique,
+ const glyphInputs=()=>[enabled(),autoIcon(),autoText(),autoGlow(),paint.glow,paint.glowSpread,paint.fieldGlowTechnique,
   autoText()?undefined:paint.color,autoGlow()?undefined:paint.glowColor];
  return {report,get metrics(){return glyphs.metrics;},
   update(rule:AutoColorRule|undefined,value:TextPalette|undefined,appearance:ResolvedPaint){
-   const before=glyphInputs(),wasEnabled=enabled(),iconsEnabled=ruleAuto(currentRule,'icon');
+   const before=glyphInputs(),wasEnabled=enabled(),iconsEnabled=ruleAuto(currentRule,'icon'),wasAutoGlow=autoGlow();
    const fontChanged=paint.font!==appearance.font||paint.fontSize!==appearance.fontSize||paint.embolden!==appearance.embolden;
    currentRule=rule;paint=appearance;
    const screen=screenSpatialPalette(value),key=JSON.stringify(screen)??'';
    const fieldChanged=key!==paletteKey;
    if(fieldChanged){paletteKey=key;palette=screen;}
-   if(wasEnabled!==enabled()||iconsEnabled!==ruleAuto(rule,'icon')){
+   if(wasEnabled!==enabled()||iconsEnabled!==ruleAuto(rule,'icon')||wasAutoGlow!==autoGlow()){
     refresh(Array.from(discovery.elements,entry=>({element:entry.element,entry,geometry:false})));
     if(!enabled())glyphs.clear();
    }

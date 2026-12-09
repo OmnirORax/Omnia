@@ -3,16 +3,18 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {v3HueSourceGLSL,v3HueShift,uiVisibleChromaticGLSL,v3TextEmissionEnabled,v3TextureGlowEnabled,v3TextureSpread,type V3GlowSettings} from '../properties/uiEmission.ts';
-import {createV3GpuPropagation,supportsV3Gpu,type V3GpuField} from './uiEmissionGpuPropagation.ts';
-import {createV3Preview} from './uiEmissionPreview.ts';
+import {acHueSourceGLSL,acHueShift,uiVisibleChromaticGLSL,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {createACGpuPropagation,supportsACGpu,type ACGpuField} from './uiEmissionGpuPropagation.ts';
+import {createACPreview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 
-type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
+export type ACPropagationInput=Pick<ReturnType<typeof createDocumentColorComposite>['uniforms'],
+ 'mask'|'baseFill'|'emissionFill'|'baseContour'|'filledMask'|'hasFilledMask'|'fixedGlow'|'fixedColor'|'surface'|'maskBounds'|'backdropSize'|
+ 'core'|'acTextEffect'|'acNeutralEdges'|'acNeutralThreshold'|'acContourRevision'|'documentBoldStroke'>;
 type Kind='joint'|'coverage'|'color';
 type Result={field:Float32Array;uniformField:Float32Array|null;coverageField:Float32Array|null};
-type Job={w:number;h:number;kind:Kind;ratio:number;settings:V3GlowSettings;sample:()=>Promise<Uint8Array>;gpu?:(reuse?:V3GpuField)=>V3GpuField|undefined};
-type Field={key:string;compatible:string;field:THREE.Texture;uniform:THREE.Texture|null;gpu?:V3GpuField};
+type Job={w:number;h:number;kind:Kind;ratio:number;settings:ACGlowSettings;sample:()=>Promise<Uint8Array>;gpu?:(reuse?:ACGpuField)=>ACGpuField|undefined};
+type Field={key:string;compatible:string;field:THREE.Texture;uniform:THREE.Texture|null;gpu?:ACGpuField};
 const SETTLE_MS=120;
 
 // One serial worker, not a worker per window. Stale queued jobs never sample
@@ -27,7 +29,7 @@ function bake(job:Job,valid:()=>boolean):Promise<Result|undefined>{
   const active=worker,id=++serial;
   return new Promise<Result>((resolve,reject)=>{
    active.onmessage=({data})=>{if(data.id!==id)return;data.error?reject(Error(data.error)):resolve(data as Result);};
-   active.onerror=e=>{active.terminate();if(worker===active)worker=undefined;reject(Error(e.message||'V3 propagation worker failed'));};
+   active.onerror=e=>{active.terminate();if(worker===active)worker=undefined;reject(Error(e.message||'AC propagation worker failed'));};
    active.postMessage({id,raw,w:job.w,h:job.h,kind:job.kind,ratio:job.ratio,settings:job.settings},[raw.buffer as ArrayBuffer]);
   });
  });
@@ -71,7 +73,7 @@ function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
      const next={key,compatible,field:texture(result.field,job.w,job.h,job.kind==='coverage',linear,result.coverageField),
       uniform:result.uniformField?texture(result.uniformField,job.w,job.h,false,linear):null};
      disposeField(current);current=next;notify();
-    }).catch(error=>{if(valid())console.warn('V3 emission bake failed',error);});
+    }).catch(error=>{if(valid())console.warn('AC emission bake failed',error);});
    };
    // Source/kernel parameter changes can render the final GPU field now.
    // Position and glyph-only changes preserve the motion/typing policy.
@@ -98,11 +100,11 @@ function createSampler(renderer:THREE.WebGLRenderer){
   uniform sampler2D mask,filled,fill,contour,neutralBackground;uniform vec2 origin,extent,fieldSize;
   uniform bool useFixedColor,documentBold,hasFilled,hueOnly,useContour,neutralOnly;uniform vec3 fixedColor;uniform int kind;uniform float hueShift,neutralThreshold;
   in vec2 vUv;out vec4 outColor;
-  ${v3HueSourceGLSL}
+  ${acHueSourceGLSL}
   ${uiVisibleChromaticGLSL}
   ${imagePixelInnerEdgeGLSL}
   void main(){
-   if(kind==2){outColor=vec4(v3HueSource(texture(fill,vUv).rgb,hueOnly,hueShift),1.0);return;}
+   if(kind==2){outColor=vec4(acHueSource(texture(fill,vUv).rgb,hueOnly,hueShift),1.0);return;}
    vec4 m=textureLod(mask,vUv,0.0);
    float nativeCover=m.r,extra=(1.0-nativeCover)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY});
    float a=documentBold?nativeCover+extra*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:nativeCover;
@@ -118,7 +120,7 @@ function createSampler(renderer:THREE.WebGLRenderer){
    if(useContour&&(!neutralOnly||!uiVisibleChromatic(texture(neutralBackground,uv).rgb,neutralThreshold)))a=clamp(imagePixelInnerEdge(nativeCover,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);
    if(a<=0.0){outColor=vec4(0.0);return;}
    if(kind==1){outColor=vec4(1.0,1.0,1.0,a);return;}
-   outColor=vec4(v3HueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly,hueShift),a);
+   outColor=vec4(acHueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly,hueShift),a);
   }`});
  const quad=new FullScreenQuad(material);
  // The old CPU path and the GPU path start with the identical RGBA8 sample.
@@ -133,20 +135,20 @@ function createSampler(renderer:THREE.WebGLRenderer){
   try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
   return target.texture;
  }
- let gpu:ReturnType<typeof createV3GpuPropagation>|undefined;
+ let gpu:ReturnType<typeof createACGpuPropagation>|undefined;
  // Retain a diagnostic path to the original CPU reference, without
  // introducing another saved preference or changing propagation modes.
- let gpuEnabled=!new URLSearchParams(location.search).has('v3cpu')&&supportsV3Gpu(renderer);
+ let gpuEnabled=!['accpu','v3cpu'].some(key=>new URLSearchParams(location.search).has(key))&&supportsACGpu(renderer);
  return {users:0,running:0,
   get gpuEnabled(){return gpuEnabled;},
-  gpu(s:Sample,ratio:number,settings:V3GlowSettings,reuse?:V3GpuField){
+  gpu(s:Sample,ratio:number,settings:ACGlowSettings,reuse?:ACGpuField){
    if(!gpuEnabled)return;
    try{
-    gpu??=createV3GpuPropagation(renderer);
+    gpu??=createACGpuPropagation(renderer);
     return gpu.convolve(drawSource(s),s.w,s.h,s.kind,ratio,settings,reuse);
    }catch(error){
     gpuEnabled=false;gpu?.dispose();gpu=undefined;
-    console.warn('V3 GPU propagation unavailable; retaining CPU reference',error);
+    console.warn('AC GPU propagation unavailable; retaining CPU reference',error);
    }
   },
   async sample(s:Sample){
@@ -171,50 +173,50 @@ function leaseColor(renderer:THREE.WebGLRenderer,key:string,notify:()=>void){
  const owned=entry;
  return {key,cache:owned.cache,release(){owned.listeners.delete(notify);if(!owned.listeners.size){owned.cache.dispose();map.delete(key);}}};
 }
-const sourceKey=(s:V3GlowSettings)=>s.cap?[s.sourceMode??'rgb',v3HueShift(s),true,s.stops,s.uniform]:[s.sourceMode??'rgb',v3HueShift(s),false];
-const kernelKey=(s:V3GlowSettings,ratio:number)=>[s.spread,s.distribution,ratio];
+const sourceKey=(s:ACGlowSettings)=>s.cap?[s.sourceMode??'rgb',acHueShift(s),true,s.stops,s.uniform]:[s.sourceMode??'rgb',acHueShift(s),false];
+const kernelKey=(s:ACGlowSettings,ratio:number)=>[s.spread,s.distribution,ratio];
 
 // Both alternatives implement the same contract. The separate backend owns
 // a local coverage cache and leases a screen-wide color cache. The joint
 // backend owns only a local RGB cache and never bakes during continuous motion.
-export function createV3GlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=>void){
+export function createACGlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=>void){
  let sampler=samplers.get(renderer);if(!sampler){sampler=createSampler(renderer);samplers.set(renderer,sampler);}
  sampler.users++;const owned=sampler;
  const joint=createCache(renderer,notify),coverage=createCache(renderer,notify);
- let preview:ReturnType<typeof createV3Preview>|undefined,textureCoverage:Cache|undefined;
- let color:ReturnType<typeof leaseColor>|undefined,lastMode:V3GlowSettings['propagation']|undefined,lastPatternOnly=false;
+ let preview:ReturnType<typeof createACPreview>|undefined,textureCoverage:Cache|undefined;
+ let color:ReturnType<typeof leaseColor>|undefined,lastMode:ACGlowSettings['propagation']|undefined,lastPatternOnly=false;
  function clear(){joint.clear();coverage.clear();textureCoverage?.clear();color?.release();color=undefined;lastMode=undefined;lastPatternOnly=false;}
- return {clear,update(s:V3GlowSettings,ratio:number,revision:number,u:Composite){
-  const text=v3TextEmissionEnabled(s),texture=v3TextureGlowEnabled(s),patternOnly=texture&&!text;
+ return {clear,update(s:ACGlowSettings,ratio:number,revision:number,u:ACPropagationInput,allowPreview=true){
+  const text=acTextEmissionEnabled(s),texture=acTextureGlowEnabled(s),patternOnly=texture&&!text;
   if(!text&&!texture)return;
   if(lastMode!==s.propagation){clear();lastMode=s.propagation;}
   if(patternOnly&&!lastPatternOnly){joint.clear();color?.release();color=undefined;}
   lastPatternOnly=patternOnly;
-  const mask=u.mask.value,fill=u.baseFill.value;
+  const mask=u.mask.value,fill=u.emissionFill.value??u.baseFill.value;
   if(!fill)return;
   const {width:w,height:h}=mask.image;
   const fixed=u.fixedGlow.value,filled=u.hasFilledMask.value?u.filledMask.value:null;
   const origin=new THREE.Vector2(u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y);
   const extent=new THREE.Vector2(u.maskBounds.value.z,u.maskBounds.value.w),fieldSize=u.backdropSize.value.clone();
-  const contour=u.v3TextEffect.value===1?u.core.value:null;
-  const neutralBackground=contour&&u.v3NeutralEdges.value?u.baseContour.value:null;
+  const contour=u.acTextEffect.value===1?u.core.value:null;
+  const neutralBackground=contour&&u.acNeutralEdges.value?u.baseContour.value:null;
   const neutralPosition=neutralBackground?[origin.toArray(),extent.toArray(),fieldSize.toArray()]:null;
-  const shape=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision,u.v3NeutralThreshold.value]:null,mask.uuid,mask.version,filled?.uuid,filled?.version,w,h,ratio,u.documentBoldStroke.value,contour?.uuid,contour?u.v3ContourRevision.value:null]);
+  const shape=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision,u.acNeutralThreshold.value]:null,mask.uuid,mask.version,filled?.uuid,filled?.version,w,h,ratio,u.documentBoldStroke.value,contour?.uuid,contour?u.acContourRevision.value:null]);
   const source=fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision];
-  const base={mask,filled,contour,neutralBackground,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:s.sourceMode==='hue',hueShift:v3HueShift(s),neutralThreshold:u.v3NeutralThreshold.value};
-  const job=(kind:Kind,width:number,height:number,scale:number,settings:V3GlowSettings=s):Job=>{
+  const base={mask,filled,contour,neutralBackground,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:s.sourceMode==='hue',hueShift:acHueShift(s),neutralThreshold:u.acNeutralThreshold.value};
+  const job=(kind:Kind,width:number,height:number,scale:number,settings:ACGlowSettings=s):Job=>{
    const sample={...base,kind,w:width,h:height};
    return {w:width,h:height,kind,ratio:scale,settings,sample:()=>owned.sample(sample),
     gpu:owned.gpuEnabled?reuse=>owned.gpu(sample,scale,settings,reuse):undefined};
   };
-  const textureSpread=v3TextureSpread(s),textureSettings={...s,spread:textureSpread};
-  const fallback=(coverageOnly=false)=>{preview??=createV3Preview(renderer);return preview.update(coverageOnly?textureSettings:s,ratio,revision,u,coverageOnly,texture?textureSpread:undefined);};
+  const textureSpread=acTextureSpread(s),textureSettings={...s,spread:textureSpread};
+  const fallback=(coverageOnly=false)=>{if(!allowPreview)return;preview??=createACPreview(renderer);return preview.update(coverageOnly?textureSettings:s,ratio,revision,u,coverageOnly,texture?textureSpread:undefined);};
   // Separate emission and texture share a scalar field only when their
   // kernels match. A second scalar cache exists only for distinct radii.
   const textCoverage=text&&s.propagation==='separate';
   const distinct=textCoverage&&texture&&textureSpread!==s.spread;
   const anchorCache=distinct?(textureCoverage??=createCache(renderer,notify)):coverage;
-  const requestCoverage=(cache:Cache,settings:V3GlowSettings)=>{
+  const requestCoverage=(cache:Cache,settings:ACGlowSettings)=>{
    const key=JSON.stringify([shape,neutralPosition,kernelKey(settings,ratio)]);
    cache.request(key,key,job('coverage',w,h,ratio,settings),SETTLE_MS,JSON.stringify(kernelKey(settings,ratio)));
    return cache.read(key);

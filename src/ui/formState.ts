@@ -1,3 +1,4 @@
+import {setDropdownValue} from './dropdown.ts';
 import type {Value} from '../properties/pool.ts';
 type Control=Pick<HTMLInputElement,'value'|'type'|'disabled'>&{checked?:boolean};
 export type LiveField={input:Control;read:()=>Value|undefined;onSync?:(value:Value)=>void};
@@ -9,7 +10,9 @@ export function createFieldBinding(field:LiveField){
   if(Object.is(value,previous)&&!(force&&['range','select-one','select-multiple','checkbox','radio','color','button'].includes(control)))return;previous=value;
   field.input.disabled=value===undefined||available;if(value===undefined)return;
   if(field.input.type==='checkbox')field.input.checked=Boolean(value);
-  else if(field.input.value!==String(value)&&!(typeof value==='number'&&field.input.value.trim()&&Number(field.input.value)===value))field.input.value=String(value);
+  else if(field.input.value!==String(value)&&!(typeof value==='number'&&field.input.value.trim()&&Number(field.input.value)===value)){
+   if(control==='select-one')setDropdownValue(field.input,String(value));else field.input.value=String(value);
+  }
   field.onSync?.(value);
  };
 }

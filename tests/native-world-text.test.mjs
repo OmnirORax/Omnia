@@ -1,6 +1,9 @@
 import test from 'node:test';import assert from 'node:assert/strict';import * as T from 'three';
 import {WORLD_TEXT_LAYER,nativeTextMaterial,withoutWorldText,renderWorldText} from '../src/world/textPass.ts';
 import {packedTextureGlow,updateTextureTextPalette} from '../src/textureGlow.ts';
+import {createWorldSpatialPaint} from '../src/world/spatialMaterialPaint.ts';
+import {acCoreSettings} from '../src/text/uiEmissionACComposite.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 import {wallpaperSampleGLSL} from '../src/scene/wallpaperSample.ts';
 import {emptyWorld,addStructure} from '../src/core/model.ts';import {writePaint,readPaint,nodeTextPaint} from '../src/core/appearance.ts';
 import {sceneOutputPixelRatio,budgetPixelRatio,RENDER_BUDGET} from '../src/renderBudget.ts';
@@ -10,7 +13,7 @@ test('native text pass uses output pixels, graph depth and restores renderer sta
  renderWorldText(renderer,scene,camera,depth);assert.equal(draws,1);assert.equal(camera.layers.mask,mask);assert.equal(scene.background,background);assert.equal(renderer.autoClear,true);assert.equal(shader.uniforms.worldTextDepthEnabled.value,0);
  renderer.render=()=>{throw Error('gpu failure');};assert.throws(()=>renderWorldText(renderer,scene,camera,depth));assert.equal(camera.layers.mask,mask);assert.equal(scene.background,background);assert.equal(shader.uniforms.worldTextDepthEnabled.value,0);depth.dispose();material.dispose();
 });
-test('V2 world labels use the shared color field and keep inward glyph coverage',()=>{
+test('World labels use the canonical source field and switch mappings without recompilation',()=>{
  const material=new T.MeshBasicMaterial();packedTextureGlow(material);
  const defaultKey=material.customProgramCacheKey();
  const palette={version:2,mode:'text',pixelSources:['#a15555','#3366bb'],colors:['#ff0000','#0000ff']};
@@ -19,25 +22,15 @@ test('V2 world labels use the shared color field and keep inward glyph coverage'
  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});
  assert.ok(!shader.fragmentShader.includes(wallpaperSampleGLSL));
  assert.equal(shader.uniforms.imagePixelFrameReady.value,0);
- const edge=shader.fragmentShader.match(/float imagePixelInnerEdge\([^)]*\)\{\s*return ([^;]+);/)[1];
- const core=shader.fragmentShader.match(/float core=([^;]+);/)[1];
- const inner=shader.fragmentShader.match(/innerContour=(imagePixelInnerEdge\([^;]+);/)[1];
- const coverage=new Function('clean','left','right','below','above','min','max',`const imagePixelInnerEdge=(coverage,core)=>${edge}; const core=${core}; return ${inner}`);
- const alpha=(clean,neighbors)=>coverage(clean,...neighbors,Math.min,Math.max);
- assert.equal(alpha(0,[1,1,1,1]),0);assert.equal(alpha(.25,[0,1,.25,.25]),.25);assert.equal(alpha(1,[1,1,1,1]),0);
- updateTextureTextPalette(material,{...palette,pixelContourTuning:{width:2.25}},true);
- assert.equal(shader.uniforms.textPixelContourWidth.value,2.25);
+ assert.ok(shader.uniforms.fieldFill);assert.ok(shader.uniforms.fieldGlow);
+ updateTextureTextPalette(material,{...palette,motifMapping:true,motifChannels:['text']},true);
  assert.equal(shader.uniforms.textFixedGlow.value,true);
  const fieldKey=material.customProgramCacheKey();
  const fieldVersion=material.version;
- updateTextureTextPalette(material,undefined,false,false,{...palette,pixelContourTuning:{width:2.25}});
+ updateTextureTextPalette(material,{...palette,motifMapping:true,motifChannels:['textGlow']},false,true);
  assert.equal(material.customProgramCacheKey(),fieldKey);
  assert.equal(material.version,fieldVersion);
  assert.equal(shader.uniforms.textManualFill.value,true);
- assert.equal(shader.uniforms.textFixedGlow.value,true);
- updateTextureTextPalette(material,{...palette,pixelContourTuning:{width:2.25}});
- assert.equal(material.version,fieldVersion);
- assert.equal(shader.uniforms.textManualFill.value,false);
  assert.equal(shader.uniforms.textFixedGlow.value,false);
  updateTextureTextPalette(material);assert.equal(material.customProgramCacheKey(),defaultKey);
  material.dispose();
@@ -63,4 +56,25 @@ test('final text output stays native within its cap while the graph keeps its lo
 test('native text layer remains raycastable when enabled for world picking',()=>{const mesh=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial());mesh.layers.set(WORLD_TEXT_LAYER);mesh.updateMatrixWorld();const ray=new T.Raycaster(new T.Vector3(0,0,2),new T.Vector3(0,0,-1));ray.layers.enable(WORLD_TEXT_LAYER);assert.ok(ray.intersectObject(mesh).length);mesh.geometry.dispose();mesh.material.dispose();});
 test('the actual coverage shader suppresses only black halo and preserves sharp black ink',()=>{
  const material=new T.MeshBasicMaterial();packedTextureGlow(material);const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});try{const expression=shader.fragmentShader.match(/halo\*=([^;]+);/)?.[1];assert.ok(expression);const emitted=Function('glow','step','max',`return ${expression};`),step=(edge,x)=>x>=edge?1:0;assert.equal(emitted({r:0,g:0,b:0},step,Math.max),0);assert.equal(emitted({r:1,g:0,b:0},step,Math.max),1);assert.equal(emitted({r:0,g:0,b:.1},step,Math.max),1);const clean=.8,halo=.4;assert.equal(clean+halo*emitted({r:0,g:0,b:0},step,Math.max),clean);}finally{material.dispose();}
+});
+
+test('world material and native text use shared AC core parameters without changing geometry',()=>{
+ const emission={...DEFAULT_UI_EMISSION,enabled:true,paleAmount:.25,glow:{...DEFAULT_AC_GLOW,coreLock:false,stops:2,uniform:.5,highlight:.4}};
+ const palette={version:2,mode:'text',colors:['#aabbcc'],pixelSources:['#aabbcc'],uiEmission:emission};
+ const spatial=createWorldSpatialPaint(),body=new T.MeshBasicMaterial(),label=new T.MeshBasicMaterial();
+ try{
+  spatial.update(palette);spatial.apply(body,true,.8);packedTextureGlow(label);updateTextureTextPalette(label,palette);
+  const b={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader},l={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};
+  body.onBeforeCompile(b,{});label.onBeforeCompile(l,{});
+  assert.deepEqual(b.uniforms.worldACTuning.value.toArray(),acCoreSettings(emission).tuning);
+  assert.deepEqual(l.uniforms.textACTuning.value.toArray(),b.uniforms.worldACTuning.value.toArray());
+  assert.equal(b.uniforms.worldACEnabled.value,true);assert.equal(l.uniforms.textACEnabled.value,true);
+  const locked={...palette,uiEmission:{...emission,glow:{...emission.glow,coreLock:true}}};
+  const versions=[body.version,label.version];spatial.update(locked);updateTextureTextPalette(label,locked);
+  assert.deepEqual(b.uniforms.worldACTuning.value.toArray(),[1,0,0,.25]);
+  assert.deepEqual(l.uniforms.textACTuning.value.toArray(),[1,0,0,.25]);
+  assert.deepEqual([body.version,label.version],versions);
+  spatial.update(undefined);updateTextureTextPalette(label,undefined,false,false,locked);
+  assert.equal(b.uniforms.worldACEnabled.value,false);assert.equal(l.uniforms.textACEnabled.value,false);
+ }finally{spatial.update(undefined);body.dispose();label.dispose();}
 });

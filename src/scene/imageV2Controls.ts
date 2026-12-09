@@ -1,17 +1,19 @@
-import {activeUiEmission} from '../properties/uiEmission.ts';
+import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
-import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
-import {autoColorImage,autoColorKey,configureImageV2} from './autoColors.ts';
+import {imageV2Palette,motifSourceSettings,motifGlowSettings,type ImageV2Settings} from './imageV2Settings.ts';
+import {autoColorImage,autoColorKey,configureMotifMapping,motifMappingEnabled,motifMappingChannel,setMotifMappingChannel} from './autoColors.ts';
 import {motifMembershipDelta} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {useDocumentWallpaper} from './documentWallpaper.ts';
-import {readPaint} from '../core/appearance.ts';
+import {readPaint,paintPreview,writePaint} from '../core/appearance.ts';
+import {locate} from '../core/model.ts';
+import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
 import type {Paint} from '../properties/visual.ts';
 import type {Origin,World} from '../core/model.ts';
-import {PALETTE_SCALE,type PaletteSettings} from '../properties/textPalette.ts';
+import {PALETTE_SCALE,type PaletteSettings,type MotifGlowSettings} from '../properties/textPalette.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 
 type ImageV2Host={
@@ -23,17 +25,18 @@ type ImageV2Host={
  subscribeMotifs?:(listener:()=>void)=>()=>void;
  previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined;
  previewText?:(origin:Origin|undefined,patch?:Paint)=>void;
+ previewAppearance?:(world:World)=>void;
  feedback:(text:string)=>void;
 };
 
-/** Preserve the motif-specific editor and its original mapping renderer. */
+/** Motif classification and pattern geometry feed the shared AC source field. */
 export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Origin|undefined,subscriptions:(()=>void)[],attempt:(action:()=>void|Promise<void>)=>void){
   const origin=target,key=autoColorKey(origin),textTarget=origin?'nodeText':'text';
   const rule=()=>host.read().appearance?.imageColors?.[key];
   const current=()=>rule()?.imageV2??{};
   const paint=()=>readPaint(host.read(),textTarget,origin);
   const update=(delta:ImageV2Settings={},enabled?:boolean)=>
-    host.change(world=>configureImageV2(world,origin,enabled===true&&activeUiEmission(current())?{...delta,...(current().uiEmission?{uiEmission:{...current().uiEmission!,enabled:false}}:{}),...(current().uiEmissionV4?{uiEmissionV4:{...current().uiEmissionV4!,enabled:false}}:{})}:delta,enabled===true&&rule()?.enabled&&activeUiEmission(current())?undefined:enabled));
+    host.change(world=>configureMotifMapping(world,origin,delta,enabled));
   const syncs:(()=>void)[]=[];
   const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
   function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void,disabled?:()=>boolean){
@@ -41,8 +44,10 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
     input.type='checkbox';row.append(label,input);body.append(row);
     input.onchange=()=>attempt(()=>commit(input.checked));syncs.push(()=>{input.checked=read();input.disabled=disabled?.()??false;});
   }
-  const autoEnabled=()=>!!rule()?.enabled&&!!rule()?.imageV2&&!activeUiEmission(current());
+  const autoEnabled=()=>motifMappingEnabled(rule());
   checkbox('Use motif mapping',autoEnabled,on=>update({},on));
+  for(const [channel,label] of [['text','text'],['checkbox','checkbox marks'],['glyphGlow','text / icon glow'],['borderGlow','border glow'],['nodeGlow','node / Omnic glow'],['binderGlow','binder glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
+   checkbox('Map '+label,()=>motifMappingChannel(rule(),channel),on=>host.change(world=>setMotifMappingChannel(world,origin,channel,on)));
   let previewPalette:Paint['palette'];
   const strip=document.createElement('div');strip.className='theme-pattern-preview';body.append(strip);
   function renderStrip(){
@@ -57,6 +62,43 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
     previewPalette=host.previewTheme?.(origin,delta&&imageV2Palette({...current(),...delta}))?.palette;
     renderStrip();
   }
+  // Update only the resolved glow settings, not the sampled classification.
+  const sourcePalette=(world:World)=>origin?locate(world,origin)?.textAppearance?.palette:world.appearance?.text?.palette;
+  const glowSettings=()=>motifGlowSettings(current());
+  const glowDelta=(delta:Partial<MotifGlowSettings>)=>({...glowSettings(),...delta});
+  const editGlow=(delta:Partial<MotifGlowSettings>)=>host.change(world=>{
+    const motifGlow=glowDelta(delta);
+    configureMotifMapping(world,origin,{motifGlow});
+    const palette=sourcePalette(world);
+    if(palette)writePaint(world,textTarget,origin?[origin]:[],{palette:{...palette,motifGlow}},'automatic');
+  });
+  const previewGlow=(delta?:Partial<MotifGlowSettings>)=>{
+    const world=host.read(),palette=sourcePalette(world);
+    if(!host.previewAppearance){preview(delta?{motifGlow:glowDelta(delta)}:undefined);return;}
+    host.previewAppearance(delta&&palette?paintPreview(world,textTarget,origin?[origin]:[],{palette:{...palette,motifGlow:glowDelta(delta)}},'automatic'):world);
+  };
+  const glowEditable=()=>!!rule()?.enabled&&autoEnabled()&&(motifMappingChannel(rule(),'glyphGlow')||!origin&&motifMappingChannel(rule(),'borderGlow'));
+  let uniformMode=false;
+  const range=()=>uniformMode?AC_GLOW_UNIFORM:AC_GLOW_STOPS;
+  const intensityDelta=(n:number):Partial<MotifGlowSettings>=>uniformMode?{uniform:Number((AC_GLOW_UNIFORM.min+n*AC_GLOW_UNIFORM.step).toFixed(2))}:{stops:Number((AC_GLOW_STOPS.min+n*AC_GLOW_STOPS.step).toFixed(1))};
+  const intensityIndex=syncs.length;
+  const intensity=slider('Motif glow intensity',0,()=>Math.round((range().max-range().min)/range().step),()=>((uniformMode?glowSettings().uniform:glowSettings().stops)-range().min)/range().step,n=>editGlow(intensityDelta(n)),{
+    preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),previewInterval:16,
+    format:n=>uniformMode?String(Number((n*AC_GLOW_UNIFORM.step).toFixed(2))):(100*n*AC_GLOW_STOPS.step/(AC_GLOW_STOPS.referenceMax-AC_GLOW_STOPS.min)).toFixed(1)+'%',
+  });
+  const intensityInput=intensity.querySelector('input')!,intensityMode=document.createElement('button');
+  intensityMode.type='button';intensityMode.style.cssText='padding:0 4px;min-width:0;font:inherit;line-height:1.2';
+  intensity.insertBefore(intensityMode,intensityInput);
+  const spread=slider('Motif glow spread (px)',0,AC_GLOW_MAX_SPREAD,()=>glowSettings().spread,n=>editGlow({spread:n}),{
+    preview:n=>previewGlow(n===undefined?undefined:{spread:n}),previewInterval:16,format:n=>n+' px',
+  });
+  const syncGlow=()=>{
+    intensityMode.textContent=uniformMode?'-':'%';
+    intensityMode.setAttribute('aria-label',uniformMode?'Uniform motif glow intensity; switch to proportional':'Proportional motif glow intensity; switch to uniform');
+    intensityInput.disabled=intensityMode.disabled=spread.querySelector('input')!.disabled=!glowEditable();
+  };
+  intensityMode.onclick=()=>{intensityInput.blur();uniformMode=!uniformMode;syncs[intensityIndex]();syncGlow();};
+  syncs.push(syncGlow);
   const scaleRow=document.createElement('label'),scale=document.createElement('input');
   scale.type='button';scale.setAttribute('aria-label','Scale ×');scaleRow.append('Scale ×',scale);body.append(scaleRow);
   subscriptions.push(bindOperationValueControl(scale,{label:'Scale ×',...PALETTE_SCALE,integer:false,
@@ -68,11 +110,11 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   showPattern.onclick=()=>attempt(()=>update({debugPattern:!current().debugPattern}));
   syncs.push(()=>{showPattern.setAttribute('aria-pressed',String(!!current().debugPattern));});
   motifControls({
-    body,current:()=>imageV2Palette(current()),edit:delta=>update(delta),image:()=>autoColorImage(host.read(),key),
-    enabled:autoEnabled,slider(...args){const row=slider(...args);syncs.push(()=>{row.querySelector('input')!.disabled=!autoEnabled();});return row;},showThemePreview:preview,attempt,numberSync:syncs,subscriptions,
-    candidates:ids=>host.motifs?.(origin,cropColorSettings(imageV2Palette(current()),ids))??[],
+    body,current:()=>motifSourceSettings(current()),edit:delta=>update(delta),image:()=>autoColorImage(host.read(),key),
+    enabled:()=>!!rule()?.enabled,slider,showThemePreview:preview,attempt,numberSync:syncs,subscriptions,
+    candidates:ids=>host.motifs?.(origin,cropColorSettings(motifSourceSettings(current()),ids))??[],
     subscribe:host.subscribeMotifs,feedback:host.feedback,
-    register:(...controls)=>syncs.push(()=>{for(const control of controls)control.disabled=!autoEnabled();}),
+    register:()=>{},
     button(label,action,parent=body){
       const control=document.createElement('button');control.textContent=label;
       control.onclick=()=>attempt(action);parent.append(control);return control;
@@ -80,9 +122,9 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
     select(field,label,options){
       const row=document.createElement('label'),input=document.createElement('select');
       for(const [id,title] of options)input.add(new Option(title,id));
-      input.setAttribute('aria-label',label);row.append(label,input);body.append(row);
+      input.setAttribute('aria-label',label);row.append(label,dropdown(input));body.append(row);
       input.onchange=()=>attempt(()=>update({[field]:input.value}));
-      syncs.push(()=>{input.value=current()[field]??options[0][0];input.disabled=!autoEnabled();});
+      syncs.push(()=>{setDropdownValue(input,current()[field]??options[0][0]);});
       return row;
     },
     numeric(label,read,min,max,write){
@@ -91,18 +133,20 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
       subscriptions.push(bindOperationValueControl(input,{label,min,get max(){return max();},integer:true,step:1,read,
         preview:n=>preview(n===undefined?undefined:write(n)),commit:n=>update(write(n)),feedback:host.feedback,
         loadDial:()=>import('../ui/operationMathDial.tsx')}));
-      syncs.push(()=>{input.value=String(read());input.disabled=!autoEnabled();});
+      syncs.push(()=>{input.value=String(read());});
       return row;
     },
   });
   checkbox('Inverse occupation',()=>!!current().inverseOccupation,on=>update({inverseOccupation:on}));
-  const candidates=()=>host.motifs?.(origin,imageV2Palette(current()))??[];
+  const candidates=()=>host.motifs?.(origin,motifSourceSettings(current()))??[];
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
     const delta=motifMembershipDelta(candidate.id,enabled,candidates());
     if(delta)update({motifOverrides:{...current().motifOverrides,...delta}});
   }));
-  body.append(swatches.root);
-  const sync=()=>{for(const update of syncs)update();swatches.render(candidates());renderStrip();};
+  const autoRank=document.createElement('button');autoRank.type='button';autoRank.textContent='Auto rank 1';
+  autoRank.onclick=()=>attempt(()=>update({motifOverrides:undefined}));
+  body.append(swatches.root,autoRank);
+  const sync=()=>{for(const update of syncs)update();swatches.render(candidates());autoRank.hidden=!autoEnabled()||!Object.keys(current().motifOverrides??{}).length;renderStrip();};
   subscriptions.push(()=>useDocumentWallpaper(strip),host.subscribe(sync));
   if(host.subscribeMotifs)subscriptions.push(host.subscribeMotifs(sync));
   sync();

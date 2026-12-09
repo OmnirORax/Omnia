@@ -1,28 +1,24 @@
+import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {sameValue} from '../core/equality.ts';
 import {autoColorKey,configureImageColorRule} from './autoColors.ts';
-import {type ImageV2Settings} from './imageV2Settings.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_V3_GLOW,activeUiEmission} from '../properties/uiEmission.ts';
-import {DEFAULT_UI_EMISSION_V4} from '../properties/uiEmissionV4.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {authoredTextPaint,writePaint} from '../core/appearance.ts';
+import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
-import type {Paint} from '../properties/visual.ts';
 import {defaultScene} from './state.ts';
 import {AUTO_COLOR_PRESET_MODES,mergeAutoColorPresets,validAutoColorPresets,validPreset,type AutoColorPresetCollection,type AutoColorPreset,type AutoColorPresetMode} from './autoColorPresetData.ts';
 export type {AutoColorPreset,AutoColorPresetMode} from './autoColorPresetData.ts';
 
 const storageKey=(mode:AutoColorPresetMode)=>'omnia.autoColorPresets.'+mode;
 
+const presetEmission=(uiEmission:UiEmissionSettings|undefined,enabled:boolean)=>({...DEFAULT_UI_EMISSION,...uiEmission,enabled,glow:{...DEFAULT_AC_GLOW,...uiEmission?.glow}});
+const presetTypography=(paint:Paint)=>{const {font,fontName,fontSize,embolden}=resolvedTextPaint(paint);return {font,fontName,fontSize,embolden};};
 export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,name:string):AutoColorPreset{
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=rule?.imageV2??{};
- const {uiEmission,uiEmissionV4,...v2}=current;
- const active=activeUiEmission(current);
- const enabled=!!rule?.enabled&&!!rule.imageV2&&(mode==='image-v2'?!active:mode==='image-v4'?!!active?.v4:!!active&&!active.v4);
- const settings:ImageV2Settings=mode==='image-v2'?v2:mode==='image-v4'?
-  {uiEmissionV4:{...DEFAULT_UI_EMISSION_V4,...uiEmissionV4,enabled}}:
-  {uiEmission:{...DEFAULT_UI_EMISSION,...uiEmission,enabled,glow:{...DEFAULT_V3_GLOW,...uiEmission?.glow}}};
- const {font,fontName,fontSize,embolden,color,glowColor,glow,glowSpread}=authoredTextPaint(world,origin);
- const paint:Paint={font,fontName,fontSize,embolden,...(mode==='image-v2'?{color,glowColor,glow,glowSpread}:{})};
- return structuredClone({name,enabled,manual:rule?.manual??[],settings,paint});
+ if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
+ const uiEmission=current.uiEmission,enabled=!!rule?.enabled&&!!rule.imageV2;
+ const settings={uiEmission:presetEmission(uiEmission,enabled)};
+ return structuredClone({name,enabled,manual:rule?.manual??[],settings,paint:presetTypography(authoredTextPaint(world,origin))});
 }
 
 /** The dropdown reports the live authored values, never a separate history state. */
@@ -30,25 +26,20 @@ export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode
  const current=captureAutoColorPreset(world,origin,mode,'');
  const matches=(preset:AutoColorPreset)=>preset.enabled===current.enabled&&
   sameValue([...preset.manual].sort(),[...current.manual].sort())&&
-  sameValue(preset.settings,current.settings)&&sameValue(preset.paint,current.paint);
+  sameValue(presetEmission(preset.settings.uiEmission,preset.enabled),current.settings.uiEmission)&&sameValue(presetTypography(preset.paint),current.paint);
  return (presets.find(p=>p.name===preferred&&matches(p))??presets.find(matches))?.name??'';
 }
 
 export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,preset:AutoColorPreset){
  if(origin&&!locate(world,origin))throw Error('Auto-color destination no longer exists.');
- const key=autoColorKey(origin),before=world.appearance?.imageColors?.[key],current=before?.imageV2??{};
- const {uiEmission,uiEmissionV4,...v2}=current;
- // Keep other versions' parameters, but deactivate their rendering when
- // restoring this version. Replace (not merge) the saved version's settings.
- const settings:ImageV2Settings={
-  ...(mode==='image-v2'?preset.settings:v2),
-  ...(mode==='image'?{uiEmission:preset.settings.uiEmission}:uiEmission?{uiEmission:{...uiEmission,enabled:false}}:{}),
-  ...(mode==='image-v4'?{uiEmissionV4:preset.settings.uiEmissionV4}:uiEmissionV4?{uiEmissionV4:{...uiEmissionV4,enabled:false}}:{}),
- };
- configureImageColorRule(world,origin);
+ if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
+ const key=autoColorKey(origin);
+ configureImageColorRule(world,origin,{uiEmission:structuredClone(preset.settings.uiEmission)},preset.enabled,true);
  const rule=world.appearance!.imageColors![key];
- world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,enabled:preset.enabled,manual:[...preset.manual],imageV2:structuredClone(settings)}};
- writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{...preset.paint,fontName:preset.paint.fontName},'automatic');
+ // Preset application replaces the AC snapshot, not merges optional settings
+ // from the previous preset. Motif settings remain independently owned.
+ world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,manual:[...preset.manual],imageV2:{...rule.imageV2,uiEmission:structuredClone(presetEmission(preset.settings.uiEmission,preset.enabled))}}};
+ writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{...preset.paint,...presetTypography(preset.paint)},'automatic');
 }
 
 const emptyPresets:AutoColorPreset[]=[];
@@ -93,10 +84,10 @@ type Host={read:()=>World;subscribe:(listener:()=>void)=>()=>void;change:(edit:(
 export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin|undefined,mode:AutoColorPresetMode,
  attempt:(action:()=>void|Promise<void>)=>void){
  const row=document.createElement('div'),select=document.createElement('select'),name=document.createElement('input'),save=document.createElement('button'),remove=document.createElement('button'),recover=document.createElement('button'),copy=document.createElement('button'),paste=document.createElement('button');
- row.className='preset-row';row.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px;width:100%';
- select.setAttribute('aria-label','Auto-color presets');select.style.cssText='flex:1;min-width:0';
- name.type='text';name.placeholder='Preset name';name.setAttribute('aria-label','Preset name');name.style.cssText='flex:1;min-width:0';
- save.type=remove.type='button';save.textContent='Save';remove.textContent='×';remove.title='Delete selected preset';remove.setAttribute('aria-label',remove.title);
+ row.className='preset-row auto-color-preset-row';
+ select.setAttribute('aria-label','Auto-color presets');const picker=dropdown(select);
+ name.type='text';name.placeholder='Preset name';name.setAttribute('aria-label','Preset name');
+ save.type=remove.type='button';save.textContent='Save';remove.textContent='Delete';remove.title='Delete selected preset';remove.setAttribute('aria-label',remove.title);
  save.title='Save current scene auto-color settings under this name; an existing name updates that preset.';
  recover.type='button';recover.textContent='Recover local presets';
  recover.title='Import presets saved by older builds on this preview origin. Existing workspace presets are preserved.';
@@ -111,12 +102,15 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
   previous=world;
   if(presets!==next||force){presets=next;select.replaceChildren(new Option('Presets… / Custom',''),...presets.map(p=>new Option(p.name,p.name)));}
   const choice=matchingAutoColorPreset(world,origin,mode,presets,preferred);
-  select.value=choice;
+  setDropdownValue(select,choice);
+  picker.title=choice||'Presets… / Custom';
   // Do not discard an independently typed name on a model notification.
   if(name.value===shown)name.value=choice;
   shown=choice;remove.disabled=!choice;
  }
- row.append(select,name,save,remove,recover,copy,paste);body.append(row);sync(true);
+ const transfer=document.createElement('div');transfer.className='auto-color-preset-transfer';
+ transfer.append(recover,copy,paste);
+ row.append(picker,remove,name,save,transfer);body.append(row);sync(true);
  recover.onclick=()=>attempt(()=>{
   const legacy=readLegacyAutoColorPresets(localStorage);
   host.change(world=>recoverAutoColorPresets(world,legacy));
@@ -136,7 +130,7 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
   if(!choice){sync(true);return;}
   const preset=readPresets(host.read(),mode).find(p=>p.name===choice);if(!preset)throw Error('Preset no longer exists.');
   try{host.change(world=>applyAutoColorPreset(world,origin,mode,preset));}
-  finally{sync(true,choice);}
+  finally{sync(true,choice);name.value=shown;}
  });
  save.onclick=()=>attempt(()=>{
   const label=name.value.trim();if(!label)throw Error('Enter a preset name.');

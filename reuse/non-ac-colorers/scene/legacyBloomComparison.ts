@@ -16,7 +16,7 @@ import {uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {uiEmissionV4MathGLSL,V4_RADIANCE_SCALE,v4GlowWeights} from '../properties/uiEmissionV4.ts';
 
 // Dev-only isolated comparison. No import from the app entry, no animation loop,
-// no persistence or changes to V3/V4. The actual existing kernels are reused.
+// no persistence or changes to AC/V4. The actual existing kernels are reused.
 const W=720,H=400;
 const byId=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const status=byId<HTMLDivElement>('status');

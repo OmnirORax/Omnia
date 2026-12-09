@@ -1,0 +1,72 @@
+.omnium-dropdown {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.panel label > .omnium-dropdown { flex: 0 0 min(115px, 60%); }
+.omnium-dropdown > select[hidden] { display: none; }
+
+button.omnium-dropdown-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45em;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  padding: .18em .45em;
+  border: 1px solid var(--visual-text-border-color, #ffffff36);
+  border-radius: 4px;
+  background-color: var(--omnium-spatial-hide-background, var(--visual-background, #252a25));
+  color: inherit;
+  font: inherit;
+  line-height: 1.25;
+  text-align: start;
+}
+button.omnium-dropdown-trigger:disabled { position: relative; opacity: .5; }
+.omnium-dropdown-value { min-width: 0; overflow-wrap: anywhere; }
+.preset-row .omnium-dropdown-value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.omnium-dropdown-arrow { flex: none; }
+
+.omnium-dropdown-menu {
+  position: fixed;
+  inset: auto;
+  z-index: 1;
+  box-sizing: border-box;
+  width: max-content;
+  margin: 0;
+  padding: .17em;
+  max-height: min(16em, var(--dropdown-available-height, 100vh));
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--visual-text-border-color, #ffffff36);
+  border-radius: 4px;
+  background-color: var(--omnium-spatial-hide-background, var(--visual-background, #252a25f5));
+  box-shadow: var(--omnium-spatial-hide-shadow, var(--visual-text-border-shadow, none));
+  color: inherit;
+  font: inherit;
+  line-height: 1.25;
+}
+.omnium-dropdown-menu :is([role="group"], .omnium-dropdown-group) { display: block; }
+.omnium-dropdown-group { padding: .3em .45em .15em; font-weight: 600; }
+.omnium-dropdown-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1em;
+  gap: .45em;
+  padding: .18em .4em;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.omnium-dropdown-option[data-active] {
+  border-color: color-mix(in srgb, currentColor 50%, transparent);
+  background-color: color-mix(in srgb, currentColor 15%, transparent);
+}
+.omnium-dropdown-option[aria-disabled="true"] { position: relative; opacity: .5; cursor: default; }
+
+/* Keep the selected preset and its delete action visible even in narrow panels. */
+.auto-color-preset-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px; width:100%; }
+.auto-color-preset-row > input { box-sizing:border-box; width:100%; min-width:0; }
+.auto-color-preset-transfer { grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:4px; }

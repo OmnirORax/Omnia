@@ -55,6 +55,8 @@ import {definitions as audioDefinitions} from './scene/audioControls.ts';
 import {defaultScene} from './scene/state.ts';
 import {NORMALIZATION_FIELDS,normalizationProperty,editNormalization} from './scene/normalization.ts';
 import './style.css';
+import './ui/dropdown.css';
+import {dismissDropdown, dropdown, setDropdownValue} from './ui/dropdown.ts';
 import { installPrimaryClickGate } from './ui/primaryClick.ts';
 import { paintForm } from './ui/visualControls.ts';
 import { TARGETS,spatialPaintChannel } from './composer/runtime/appearance/registry.ts';
@@ -83,7 +85,8 @@ shortcuts.subscribe(()=>{
  if(!writingBranchShortcuts){if(universalHistory.branches.active||window.event?.isTrusted)universalHistory.record('ui.shortcuts',before,after,['settings'],universalHistory.contextPath);else universalHistory.branches.changed('ui.shortcuts');}
 });
 const comparisonControls=installComparisonControls(universalHistory.comparison,universalHistory.branches,()=>{
- const active=document.activeElement;if(active instanceof HTMLElement&&active.closest('input,textarea,select,[contenteditable],.cm-editor'))active.blur();
+ dismissDropdown();
+ const active=document.activeElement;if(active instanceof HTMLElement&&active.closest('input,textarea,select,[role=combobox],[contenteditable],.cm-editor'))active.blur();
  flushLiveForms();releaseShortcuts.cancel();view?.cancel();
 },feedback);
 // An active numeric session gets its inputs before scene and shortcut routing.
@@ -98,8 +101,8 @@ installReleaseShortcuts(event=>{
  if(/^(Control|Shift|Alt|Meta|AltGraph)$/.test(event.key)||event.isComposing)return false;
  if(matchesShortcut(event,worldBinding('Ctrl+S')))return true;
  if(event.target instanceof Element&&event.target.closest('button,a[href]')&&(event.key==='Enter'||event.key===' '))return false;
- const element=event.target instanceof Element?event.target:undefined,editor=element?.closest('.cm-editor'),typing=element?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
- if(element?.closest('input,textarea,select')||typing&&!editor)return matchesShortcut(event,worldBinding('Esc'));
+ const element=event.target instanceof Element?event.target:undefined,editor=element?.closest('.cm-editor'),typing=element?.closest('input,textarea,select,[role=combobox],[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
+ if(element?.closest('input,textarea,select,[role=combobox]')||typing&&!editor)return matchesShortcut(event,worldBinding('Esc'));
  if(editor&&(event.ctrlKey||event.metaKey)&&!event.altKey&&/^[cxv]$/i.test(event.key))return false;
  if(editor&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&/^(Arrow|Home|End|Page)/.test(event.key))return false;
  if(editor&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&event.key!=='Escape'&&!/^F\d+$/.test(event.key)&&!Object.values(shortcuts.getSnapshot().Document??{}).some(binding=>!!binding&&binding===shortcutEvent(event,'Document')))return false;
@@ -162,19 +165,19 @@ const enableSpatialPaint=()=>{
    const next=inputs(world);
    if(sameValue(next,inkInputs))return;
    inkInputs=next;
-   ink.update(next[0],next[1]?.palette,worldTextPaint(world));
+   const paint=worldTextPaint(world);
+   ink.update(next[0],next[1]?.palette,paint);
+   chrome?.update(next[0],next[1]?.palette,paint);
   };
   const update=()=>{
-   const world=store.presentationWorld,next=inputs(world),[rule,text]=next;
+   const world=store.presentationWorld,next=inputs(world),[rule]=next;
    if(sameValue(next,committedInputs)){
     if(inkInputs!==committedInputs)updateSpatialInk?.(world);
     inkInputs=committedInputs;
     return;
    }
+   updateSpatialInk?.(world);
    inkInputs=committedInputs=next;
-   const paint=worldTextPaint(world);
-   ink.update(rule,text?.palette,paint);
-   chrome?.update(rule,text?.palette,paint);
    if(import.meta.env.DEV||rule?.enabled)discovery.start();
    else discovery.stop();
   };
@@ -194,7 +197,7 @@ const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 window.addEventListener(SYSTEM_MESSAGE,event=>feedback((event as CustomEvent<string>).detail));
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
-function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
+function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
 function close(){if(viewHistory.rendering){renderClose();return;}viewHistory.hideMenu();}
 const menuFactories=new Map<string,(args:unknown[])=>void>();
 function defineMenu<Args extends unknown[]>(kind:string,render:(...args:Args)=>void,atCursor=false,dismissOnOutside=true){
@@ -549,7 +552,7 @@ function searchActions():SearchAction[]{return [
  {label:'Shortcuts',keywords:'keyboard shortcuts hotkeys keybindings controls bindings',run:openShortcuts},
  immersiveAction(),
  ...spaceActions(),
- ...SCENE_TABS.map(([tab,label])=>({label:`Scene · ${label}`,keywords:`scene ${tab} ${tab==='audio'?'system audio sound connect code import':tab==='image'?'ui text font size bold typography images wallpaper background import paste download library private cloud files upload pixels color field glow palette theme colors':tab==='normalization'?'normalization correction thresholds':tab==='prompt'?'cloud generate generation history':''}`,run:()=>openScene(tab)})),
+ ...SCENE_TABS.map(([tab,label])=>({label:`Scene · ${label}`,keywords:`scene ${tab} ${tab==='audio'?'system audio sound connect code import':tab==='image'?'ui text images wallpaper background import paste download library private cloud files upload pixels color field glow palette theme colors':tab==='font'?'font size bold embolden typography import font':tab==='normalization'?'normalization correction thresholds':tab==='prompt'?'cloud generate generation history':''}`,run:()=>openScene(tab)})),
  ...VISUAL_TARGETS.map(([target,label])=>({label:`Visuals · ${label}`,keywords:`eye appearance visuals ${target==='nodeDefaults'?'global node sphere body':target==='text'?'font import typeface':target==='background'?'background ui surfaces':''}`,run:()=>openVisualSettings(target,[...selectedOrigins()],label),available:(target!=='nodes'&&target!=='nodeText')||!!selectedOrigins().length})),
  ...CAMERA_ACTIONS.map(([id,label])=>({label:`Camera · ${label}`,keywords:`camera navigation ${id}`,run:()=>view?.camera(id)})),
  {label:'Workspace · import / export / restore',keywords:'workspace file json backup download upload everything cloud private shared draft save load',run:openWorkspace},
@@ -591,7 +594,7 @@ function searchRenderer(results:HTMLElement){
  };
 }
 const searchSettings=defineMenu('search',()=>{
- const results=document.createElement('div');results.className='settings-search-results';const render=searchRenderer(results),input=open('Search',render,true);tools.append(results);if(input.value)render(input.value);input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();results.querySelector<HTMLElement>('input,select,button:not(:disabled)')?.focus();}});positionMenu();input.focus();
+ const results=document.createElement('div');results.className='settings-search-results';const render=searchRenderer(results),input=open('Search',render,true);tools.append(results);if(input.value)render(input.value);input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();results.querySelector<HTMLElement>(':is(input,select,button):not([hidden],:disabled)')?.focus();}});positionMenu();input.focus();
 },true);
 let nodeSearchView:(ReturnType<typeof panel>&{setScope:(scope:NodeSearchScope)=>void;searchDocuments:()=>void;openFirst:()=>void})|undefined;
 const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeSearchScope='names')=>{
@@ -603,7 +606,7 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
  fields.className='node-search-fields';scope.setAttribute('aria-label','Search scope');
  scope.append(new Option('Names','names'),new Option('Documents','documents'));
  results.className='node-search-results';status.hidden=true;
- fields.append(search,scope);window.body.append(fields,results,status);window.root.classList.add('node-search-panel');
+ fields.append(search,dropdown(scope));window.body.append(fields,results,status);window.root.classList.add('node-search-panel');
  function searchDocuments(){
   clearTimeout(timer);
   const request=++revision,query=search.value.trim();
@@ -625,7 +628,7 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
   },120);
  }
  function setScope(next:NodeSearchScope){
-  nodeSearchScope=next;scope.value=next;
+  nodeSearchScope=next;setDropdownValue(scope,next);
   const label=next==='documents'?'Find in node documents':'Find nodes';
   search.placeholder=`${label}…`;search.setAttribute('aria-label',label);
   refresh();searchDocuments();
@@ -781,7 +784,8 @@ const edgeContext=defineMenu('edge',(edge: Edge)=>{
 });
 element('workspace').onclick = ()=>openWorkspace();
 function travelHistory(direction:'undo'|'redo'){
-  const field=document.activeElement,editing=field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement;
+  dismissDropdown();
+  const field=document.activeElement,editing=field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement||field instanceof HTMLElement&&field.matches('[role=combobox]');
   if(editing)field.blur();flushLiveForms();view?.cancel();selection.cancel();
   const count=travelGlobalHistory(direction);if(count)syncLiveForms(true);
   if(editing&&field.isConnected)field.focus({preventScroll:true});refresh();
@@ -794,7 +798,9 @@ search.onkeydown = event => {
 };
 tools.addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); });
 window.addEventListener('keydown',event=>{
-  if(!matchesShortcut(event,worldBinding('Esc'))||event.defaultPrevented)return;
+  if(event.defaultPrevented)return;
+  if(event.key==='Escape'&&dismissDropdown()){event.preventDefault();event.stopImmediatePropagation();return;}
+  if(!matchesShortcut(event,worldBinding('Esc')))return;
   // The document owns its search panel and editor Escape hierarchy.
   if(event.target instanceof Element&&event.target.closest('.node-document-panel .document-content'))return;
   releaseShortcuts.cancel();

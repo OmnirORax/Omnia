@@ -1,8 +1,15 @@
+import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
+import {activeUiEmission,activeACGlow,acBWThreshold,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
+import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
+import {paletteHex,paletteRGB} from '../scene/palette.ts';
+import {motifMapped,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
+import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
+import type {TextPalette} from '../properties/textPalette.ts';
 import {createPalettePaint} from './palettePaint.ts';
 import {setTextPaint} from '../properties/textPaint.ts';
 import {textGlowShadow} from '../properties/textGlow.ts';
 import {TARGETS,UI_BORDER_SELECTOR,UI_SURFACE_SELECTOR,UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
-import { BACKGROUND_DEFAULTS, renderedTextPaint, fontFamily,fontSizeScale, paintColor, type Appearance, type Paint } from '../properties/visual.ts';
+import { BACKGROUND_DEFAULTS, renderedTextPaint, resolvedTextPaint, fontFamily,fontSizeScale, paintColor, type Appearance, type Paint } from '../properties/visual.ts';
 import { setEmboldenStroke } from '../properties/embolden.ts';
 
 export function setDOMTextPaint(target:{color:string;fontFamily:string;textShadow:string},paint:Paint={}){
@@ -11,6 +18,45 @@ export function setDOMTextPaint(target:{color:string;fontFamily:string;textShado
 }
 export function textStyle(paint?:Paint){const style={color:'',fontFamily:'',textShadow:''};setDOMTextPaint(style,paint);return style;}
 
+/** Native glyphs without reconstructable geometry retain the existing CSS presentation.
+ * Resolve their uniform ink from AC, independently for fill and emission.
+ * Spatially enrolled glyphs replace this native presentation, not its source settings.
+ */
+export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undefined,palette:TextPalette|undefined,fillChannel:'text'|'checkbox'='text'){
+ const base=renderedTextPaint(paint,false);
+ const emission=activeUiEmission(palette),glow=activeACGlow(emission);
+ if(!palette||!emission||!glow||!rule?.enabled)return base;
+ const hex=(rgb:readonly number[])=>paletteHex(rgb.map(v=>255*v));
+ const peak=(rgb:readonly number[])=>Math.max(...rgb);
+ const setPeak=(rgb:readonly number[],target:number)=>peak(rgb)>0?rgb.map(v=>v*target/peak(rgb)):[target,target,target];
+ const source=(channel:'text'|'textGlow'|'checkbox')=>{
+  const selected=(motifMapped(palette,channel)?palette.colors[0]:palette.dominantColor)??palette.colors[0];
+  const rgb=uiVisibleColorSource(paletteRGB(selected).map(v=>v/255),true,acBWThreshold(emission));
+  const hi=peak(rgb),lo=Math.min(...rgb),amount=emission.saturation;
+  const adjusted=rgb.map(v=>amount<=1?hi+(v-hi)*amount:hi>lo?v+((v-lo)*hi/(hi-lo)-v)*(amount-1):v);
+  const linear=adjusted.map(toLinear);
+  return setPeak(linear,Math.max(0,Math.min(1,peak(linear)*emission.fillGain+emission.fillOffset))).map(toDisplay);
+ };
+ const radiance=(rgb:readonly number[],gain:number,uniform:number,highlight=glow.highlight)=>{
+  const linear=rgb.map(toLinear);
+  return acEmissionResponse(setPeak(linear,gain*peak(linear)+uniform),highlight).map(toDisplay);
+ };
+ const authored=resolvedTextPaint(paint);
+ let color=authored.color;
+ if(ruleAuto(rule,'text')||fillChannel==='checkbox'&&motifMapped(palette,'checkbox')){
+  const coreGlow=fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAuto(rule,'textGlow'))??glow:glow;
+  const fill=source(fillChannel),core=acCoreRadiance(coreGlow);
+  const ink=coreGlow.coreLock?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
+  color=hex(ink.map(v=>v+(1-v)*emission.paleAmount));
+ }
+ if(!ruleAuto(rule,'textGlow'))return {...base,color,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
+ const mappedGlow=effectiveMotifGlow(palette,'textGlow')??glow;
+ const rgb=source('textGlow');
+ const hue=glow.sourceMode==='hue'?acHueRGB(rgb):acRotateHueRGB(rgb,acHueShift(glow));
+ const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform);
+ const alpha=acTextEmissionEnabled(glow)?peak(light):0;
+ return {...base,color,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha,glowSpread:mappedGlow.spread};
+}
 export function textBorderStyle(paint:Paint={}){const value=renderedTextPaint(paint),halo=textGlowShadow(value.glow,value.glowColor,value.glowSpread);return {borderColor:value.color,boxShadow:halo==='none'?'var(--omnium-custom-shadow,0 0 0 transparent)':`var(--omnium-custom-shadow,0 0 0 transparent),${halo}`};}
 const scrollbarCSS=`
 :root[data-visual-text],:root[data-visual-text] *{scrollbar-color:var(--document-text-color,var(--visual-text-color)) transparent !important}
@@ -36,11 +82,15 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   (palettePaint??=createPalettePaint(document.documentElement)).render({...text,glow:0});
   root.setProperty('--visual-text-scale',String(fontSizeScale(text)));
   setEmboldenStroke(root,text?.embolden);
-  const nativeText={...renderedTextPaint(text,false),palette:undefined,fieldPalette:undefined};
-  for(const [name,value] of Object.entries(textStyle(nativeText))) {
+  const rule=appearance?.imageColors?.default;
+   const nativeText={...renderedTextPaint(text,false),...(ruleAuto(rule,'textGlow')?{glow:0}:{}),palette:undefined,fieldPalette:undefined};
+  const fallback={...nativeACTextPaint(text,rule,appearance?.text?.palette),palette:undefined,fieldPalette:undefined};
+  for(const [name,value] of Object.entries(textStyle(fallback))) {
     root.setProperty(`--visual-text-${name}`,value);
   }
-  const border=textBorderStyle(nativeText);root.setProperty('--visual-text-border-color',border.borderColor);root.setProperty('--visual-text-border-shadow',border.boxShadow);
+  root.setProperty('--visual-checkbox-ink',nativeACTextPaint(text,rule,appearance?.text?.palette,'checkbox').color);
+  const dominant=appearance?.text?.palette?.dominantColor;
+  const border=textBorderStyle({...nativeText,color:ruleAuto(rule,'border')?(dominant??nativeText.color):appearance?.text?.color,glowColor:ruleAuto(rule,'textGlow')?(dominant??nativeText.glowColor):appearance?.text?.glowColor});root.setProperty('--visual-text-border-color',border.borderColor);root.setProperty('--visual-text-border-shadow',border.boxShadow);
   const background=appearance?.background;
   const paint={...BACKGROUND_DEFAULTS,...background};
   root.setProperty('--visual-background',background?paintColor(paint):'');

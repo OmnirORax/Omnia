@@ -1,3 +1,4 @@
+import {dropdown, setDropdownValue} from './dropdown.ts';
 import type {BranchBoundary,BranchChoice,BranchDelta,StateBranches} from '../composer/runtime/ui/stateBranches.ts';
 import type {StateComparison} from '../composer/runtime/ui/stateComparison.ts';
 import {assignAvailableDefault,capturingShortcut,matchesShortcut,shortcuts,type ShortcutDefinition} from './shortcuts.ts';
@@ -13,13 +14,13 @@ export function reserveComparisonShortcuts(catalog:readonly ShortcutDefinition[]
 }
 export function installComparisonControls(comparison:StateComparison,branches:StateBranches,prepare:()=>void,feedback:(message:string)=>void){
  const root=document.createElement('div'),shield=document.createElement('div');
- root.setAttribute('role','group');root.setAttribute('aria-label','Global before/after comparison');root.setAttribute('data-input-owner','');root.setAttribute('data-ui-paint-owner','');
+ root.setAttribute('role','group');root.setAttribute('aria-label','Global before/after comparison');root.setAttribute('data-input-owner','');
  root.style.cssText='position:fixed;right:8px;bottom:8px;z-index:2147483647;display:flex;flex-wrap:wrap;max-width:calc(100vw - 16px);align-items:center;gap:4px;padding:4px;background:#17171b;border-radius:6px;color:#fff;font:12px system-ui;';
  shield.setAttribute('aria-hidden','true');shield.setAttribute('data-ui-paint-owner','');
  shield.style.cssText='position:fixed;inset:0;z-index:2147483646;background:transparent!important;';shield.hidden=true;
  const make=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;button.style.cssText='font:inherit;min-width:0;padding:4px 7px;cursor:pointer;';root.append(button);return button;};
  const captureButton=make('Capture A'),toggleButton=make('A/B'),clearButton=make('×');
- const branchSelect=document.createElement('select');branchSelect.setAttribute('aria-label','Active state branch');branchSelect.style.cssText='font:inherit;max-width:12em';root.append(branchSelect);
+ const branchSelect=document.createElement('select');branchSelect.setAttribute('aria-label','Active state branch');const branchPicker=dropdown(branchSelect);branchPicker.style.maxWidth='12em';root.append(branchPicker);
  const newBranch=make('+ Branch'),renameBranch=make('Rename'),deltaButton=make('Deltas'),mergeBranch=make('Merge'),deleteBranch=make('Delete');
  newBranch.title='Create an editable state branch from the current state';
  mergeBranch.title='Apply this branch’s deltas to Main and retain the saved branch';
@@ -43,7 +44,7 @@ export function installComparisonControls(comparison:StateComparison,branches:St
   const items=branches.list,active=branches.active;
   const signature=JSON.stringify(items.map(b=>[b.id,b.name]));
   if(signature!==branchOptions){branchOptions=signature;branchSelect.replaceChildren(new Option('Main',''),...items.map(b=>new Option(b.name,b.id)));}
-  if(branchSelect.value!==(active??''))branchSelect.value=active??'';
+  setDropdownValue(branchSelect,active??'');
   const unavailable=comparison.mode==='before';
   branchSelect.disabled=unavailable;newBranch.disabled=unavailable;
   renameBranch.hidden=deltaButton.hidden=mergeBranch.hidden=deleteBranch.hidden=active===null;
@@ -53,13 +54,13 @@ export function installComparisonControls(comparison:StateComparison,branches:St
  }
  branchSelect.onchange=()=>{const target=branchSelect.value||null;branchAction(()=>{try{branches.switchTo(target);}finally{syncBranches();}});};
  function openBranchCreation(){
-  const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');dialog.setAttribute('data-ui-paint-owner','');
+  const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');
   dialog.style.cssText='max-width:min(620px,94vw);width:540px;max-height:85vh;overflow:auto;background:#202025;color:#fff;border:1px solid #666;border-radius:8px;padding:12px;font:13px system-ui;';
   const heading=document.createElement('h3');heading.textContent='Create state branch';dialog.append(heading);
   const name=document.createElement('input');name.placeholder='Branch name (optional)';name.setAttribute('aria-label','Branch name');name.style.width='100%';dialog.append(name);
   const note=document.createElement('p');note.textContent='Whole application by default. Add specific state boundaries to keep everything else shared with Main.';dialog.append(note);
   let boundaries:BranchBoundary[]=branches.boundary??[];
-  const owner=document.createElement('select');owner.setAttribute('aria-label','State owner');for(const id of branches.scopeOwners())owner.append(new Option(id,id));dialog.append(owner);
+  const owner=document.createElement('select');owner.setAttribute('aria-label','State owner');for(const id of branches.scopeOwners())owner.append(new Option(id,id));dialog.append(dropdown(owner));
   const paths=document.createElement('div'),selection=document.createElement('div'),footer=document.createElement('div');paths.style.cssText='display:flex;flex-wrap:wrap;gap:4px;padding:6px 0;';footer.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;';dialog.append(paths,selection,footer);
   let path:string[]=[];
   const button=(parent:HTMLElement,label:string,fn:()=>void)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);parent.append(b);return b;};
@@ -67,9 +68,9 @@ export function installComparisonControls(comparison:StateComparison,branches:St
    paths.replaceChildren();
    for(let depth=0;depth<=path.length;depth++){
     const children=branches.scopeChildren(owner.value,path.slice(0,depth));if(!children.length)break;
-    const select=document.createElement('select');select.setAttribute('aria-label','Boundary level '+(depth+1));select.style.maxWidth='100%';select.append(new Option('Entire '+(depth?path[depth-1]:owner.value),''));
+    const select=document.createElement('select');select.setAttribute('aria-label','Boundary level '+(depth+1));select.append(new Option('Entire '+(depth?path[depth-1]:owner.value),''));
     for(const key of children)select.append(new Option(key,key));select.value=path[depth]??'';
-    select.onchange=()=>{path=path.slice(0,depth);if(select.value)path.push(select.value);renderPath();};paths.append(select);
+    select.onchange=()=>{path=path.slice(0,depth);if(select.value)path.push(select.value);renderPath();};paths.append(dropdown(select));
    }
    button(paths,'Add boundary',()=>{if(!owner.value)return;const next={owner:owner.value,path:[...path]};if(!boundaries.some(b=>b.owner===next.owner&&JSON.stringify(b.path)===JSON.stringify(next.path)))boundaries.push(next);renderSelected();});
   }
@@ -91,7 +92,7 @@ export function installComparisonControls(comparison:StateComparison,branches:St
  function openDeltas(merging:boolean){
   const active=branches.active;if(!active)return;
   const id:string=active;
-  const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');dialog.setAttribute('data-ui-paint-owner','');
+  const dialog=document.createElement('dialog');dialog.setAttribute('data-input-owner','');
   dialog.style.cssText='max-width:min(1000px,94vw);width:850px;max-height:85vh;overflow:auto;background:#202025;color:#fff;border:1px solid #666;border-radius:8px;padding:12px;font:13px system-ui;';
   const heading=document.createElement('h3');heading.textContent=(merging?'Merge into Main · ':'Deltas · ')+(branches.list.find(b=>b.id===id)?.name??id);dialog.append(heading);
   const note=document.createElement('p');note.textContent=merging?'Choose Main or Branch for each overlap. Applicable non-conflicting changes merge automatically. Skipped and disabled changes remain saved.':'Select individual deltas or entire groups. Disabling restores Main’s value in this branch without deleting the saved change.';dialog.append(note);
@@ -120,7 +121,7 @@ export function installComparisonControls(comparison:StateComparison,branches:St
      const status=row.insertCell();status.style.padding='4px';
      if(merging&&d.status==='conflict'){
       const select=document.createElement('select');select.setAttribute('aria-label','Resolve '+[d.owner,...d.path].join(' / '));select.append(new Option('Choose…',''),new Option('Keep Main','main'),new Option('Use Branch','branch'));select.value=choices[d.key]??'';
-      select.onchange=()=>{if(select.value)choices[d.key]=select.value as BranchChoice;else delete choices[d.key];updateMerge();};status.append(select);
+      select.onchange=()=>{if(select.value)choices[d.key]=select.value as BranchChoice;else delete choices[d.key];updateMerge();};status.append(dropdown(select));
      }else{status.textContent=d.status+(d.reason?' · '+d.reason:'');}
     }
     const children=new Map<string,BranchDelta[]>();

@@ -92,6 +92,7 @@ export function AppearanceStyles() {
         const ink = binding.text ? color : tint(color, brightness, opacity);
         const source = buttonSurface ? `var(--spatial-button-color,${ink})` : ink;
         declarations.push(`${binding.css}:${spatial?`var(--omnium-spatial-hide-${box},${source})`:source} !important`);
+        if(baseId==="ui.toggles.indicator")declarations.push(`--omnium-toggle-ink:${ink}`);
       }
       if (buttonSurface) declarations.push(`--omnium-button-opacity:${opacity * 100}%`);
       if(sharedUIDecoration(binding)&&binding.css==='border-color')declarations.push(`border-color:var(--omnium-spatial-hide-border,${UI_DECORATION.color}) !important`);

@@ -1,7 +1,9 @@
+import {DEFAULT_UI_EMISSION} from '../../properties/uiEmission.ts';
+import {AUTO_COLOR_CHANNELS} from '../../scene/autoColorChannels.ts';
 type RecordValue=Record<string,unknown>;
 const record=(value:unknown):value is RecordValue=>!!value&&typeof value==='object'&&!Array.isArray(value);
-const settings=['paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','pixelEndpointFlood'];
-const derived=['mode','colors','pixelSources','pixelMotifs','weights','strength'];
+const settings=['uiEmission','motifMapping','motifChannels','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','pixelEndpointFlood'];
+const derived=['mode','colors','pixelSources','pixelMotifs','weights','strength','dominantColor'];
 export function normalizeImagePalette(paint:unknown){
  if(!record(paint)||!record(paint.palette))return;
  const p=paint.palette;
@@ -33,4 +35,16 @@ export function normalizeImageColorRule(rule:unknown){
  if(Array.isArray(rule.manual)&&rule.manual.some(channel=>channel==='node'||channel==='nodeGlow'))
   rule.manual=rule.manual.filter(channel=>channel!=='node'&&channel!=='nodeGlow');
  motifSettings(rule.imageV2);
+ if(record(rule.imageV2)){
+  const s=rule.imageV2,ac=record(s.uiEmission)?s.uiEmission:undefined,v4=record(s.uiEmissionV4)?s.uiEmissionV4:undefined;
+  const legacyMotifs=!ac?.enabled&&!v4?.enabled;
+  if(s.motifMapping===undefined)s.motifMapping=legacyMotifs&&rule.enabled===true;
+  if(s.motifChannels===undefined){
+   const manual=legacyMotifs?rule.manual:record(rule.inactiveManual)?rule.inactiveManual.motifs:undefined;
+   if(Array.isArray(manual))s.motifChannels=AUTO_COLOR_CHANNELS.filter(c=>!manual.includes(c));
+  }
+  s.uiEmission={...DEFAULT_UI_EMISSION,...ac,enabled:rule.enabled===true};
+  delete s.uiEmissionV4;
+ }
+ delete rule.inactiveManual;
 }

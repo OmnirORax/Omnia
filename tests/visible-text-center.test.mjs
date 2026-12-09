@@ -6,7 +6,7 @@ import {observeDocumentTextCenter} from '../src/text/documentTextCenter.ts';
 import {bindWorldText,observeWorldTextCenter,WORLD_TEXT_LAYER} from '../src/world/textPass.ts';
 import {packedTextureGlow,updateTextureTextPalette} from '../src/textureGlow.ts';
 
-test('the V2 text extent stays live during input and never scans labels during rendering',async()=>{
+test('the text extent stays live during input and never scans labels during rendering',async()=>{
  const originals={window:globalThis.window,document:globalThis.document,MutationObserver:globalThis.MutationObserver};
  const scroller=Object.assign(new EventTarget(),{getBoundingClientRect:()=>({left:25,top:20,right:80,bottom:62.5})});
  let rects=[{left:12.5,top:12.5,right:75,bottom:50}],measurements=0,scans=0;
@@ -30,14 +30,13 @@ test('the V2 text extent stays live during input and never scans labels during r
  try{
   packedTextureGlow(material);updateTextureTextPalette(material,{mode:'text',distribution:'pixels',centerImagePixels:true,colors:['#00ff00']});
   const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});
-  assert.equal(shader.uniforms.imagePixelCentered.value,true);
+  assert.ok(shader.uniforms.fieldFill);
   for(let i=0;i<20;i++)bindWorldText(renderer);
   assert.equal(scans,0);assert.equal(measurements,0);
   await settle();
   bindWorldText(renderer);
   assert.equal(scans,1);assert.equal(measurements,1);
   assert.deepEqual(visibleTextCenter.bounds,{left:.25,top:.2,right:1,bottom:1});
-  assert.deepEqual(shader.uniforms.wallpaperTextBounds.value.toArray(),[.25,0,.75,.8]);
   assert.equal(styles.get('--visible-text-width'),'75vw');
   rects=[{left:50,top:62.5,right:90,bottom:75}];
   const pointer=type=>Object.assign(new Event(type),{pointerId:1});

@@ -36,3 +36,17 @@ is recovery context, not the preservation boundary.
 
 See [comparison and extraction context](image-colorer-v1/CONTEXT.md) for the
 current-canon comparison, supporting dependencies and verification limits.
+
+## Retired non-AC renderers
+
+Source: `8b2dfabb976299b4ee3c065e421fe20286c2fbf4`. Paths relative to `non-ac-colorers/`. Pattern selection, motif classification, overrides, and geometry are not retired.
+
+| Capability | Retained implementation |
+| --- | --- |
+| V4 proportional radiance, soft compression, peak-preserving composition | `properties/uiEmissionV4.ts`, `text/uiEmissionV4Composite.ts`, V4 branch in `scene/uiEmissionField.ts` |
+| V2 endpoint flood and outline construction | `scene/imagePixelOutline.ts`, `properties/imagePixelContour.ts` |
+| V2 selective readability contrast and encoded pixel fill | `scene/imagePixelColorField.ts`, `properties/imagePixelContrast.ts` |
+| Non-AC Gaussian halo | `scene/gaussianTextGlow.ts`, `text/legacyGlyphHalo.ts.txt` |
+| Legacy mipmap halo and fill/outline composition | `text/legacyGlyphHalo.ts.txt`, `text/legacyDocumentComposite.glsl`, `text/uiEmissionComposite.ts` |
+
+Shared source-sampling, geometry and shader helpers are still active; original import paths in these extracts refer to the source commit. The V4 regression test is preserved under `tests/` as recovery context, not an active test.

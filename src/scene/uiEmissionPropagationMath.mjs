@@ -1,10 +1,10 @@
-// V3 uses the lab's actual sampled kernel and RGB packing. A tile contains
+// AC uses the lab's actual sampled kernel and RGB packing. A tile contains
 // a full radius of source context on all sides; only its uncontaminated
 // interior is copied out of the circular FFT. This bounds scratch memory.
 import {dotProfile} from './bloomLabDot.mjs';
 import {preparePropagation,radialField} from './bloomLabMath.mjs';
 import {textKernelSpectrum,packTextSource,packCappedTextSource} from './bloomLabTextMath.mjs';
-export function v3Kernel(spread,distribution,ratio,kind){
+export function acKernel(spread,distribution,ratio,kind){
  const s=spread*ratio,r=s>0?Math.ceil(s+Math.SQRT1_2):0;
  const values=dotProfile(2*r+1,s,distribution);
  const divisor=kind==='color'?values.reduce((a,b)=>a+b,0):s>0?ratio*ratio:1;
@@ -13,22 +13,22 @@ export function v3Kernel(spread,distribution,ratio,kind){
 }
 // Full glyph coverage is the upper bound on the convolution at a point.
 let massSpread,massDistribution,massValue;
-export function v3CoverageMass(spread,distribution){
+export function acCoverageMass(spread,distribution){
  if(spread!==massSpread||distribution!==massDistribution||massValue===undefined){
-  massValue=v3Kernel(spread,distribution,1,'coverage').values.reduce((sum,v)=>sum+v,0);
+  massValue=acKernel(spread,distribution,1,'coverage').values.reduce((sum,v)=>sum+v,0);
   massSpread=spread;massDistribution=distribution;
  }
  return massValue;
 }
 // A pointwise ceiling alone leaves sparse glyphs free to intensify until
 // they reach full-coverage mass. Constrain the kernel's total budget too.
-export function v3TextAccumulationScale(spread,distribution,limit){
+export function acTextAccumulationScale(spread,distribution,limit){
  if(limit==null)return 1;
- const mass=v3CoverageMass(spread,distribution);
+ const mass=acCoverageMass(spread,distribution);
  return mass>0?Math.min(1,limit/mass):1;
 }
-export function v3Bake(raw,w,h,kind,ratio,settings){
- const kernel=v3Kernel(settings.spread,settings.distribution,ratio,kind),r=kernel.radius;
+export function acBake(raw,w,h,kind,ratio,settings){
+ const kernel=acKernel(settings.spread,settings.distribution,ratio,kind),r=kernel.radius;
  const field=new Float32Array(w*h*3),uniformField=kind!=='coverage'&&!settings.cap?new Float32Array(field.length):null;
  // Carry joint glyph mass in the unused imaginary component of the blue FFT.
  const coverageField=kind==='joint'?new Float32Array(w*h):null;

@@ -16,15 +16,19 @@ test('legacy rules and caches are discarded at load without changing documents o
   assert.equal(samples,1);assert.equal(world.appearance.text.palette.version,2);assert.deepEqual(world.nodes,before.nodes);
  }finally{auto.dispose();}
 });
-test('previous V2 saves keep their settings and rendered cache while removing V1 fields',()=>{
+test('previous V2 saves migrate to AC and retain pattern geometry',()=>{
  const world=fixture(),settings={paleAmount:.4,absolutePixelSaturation:.6,centerImagePixels:true,pixelContourTuning:{width:1.75}};
  const canonical=comboPalette(imageColorCombo(pixels),imageV2Palette(settings));
  const old={...canonical,distribution:'pixels',ink:'pale',pixelGlowMode:'field',pixelContourV2:true,pixelBrightness:1,pixelWaitForIdle:false};delete old.version;
  world.appearance.imageColors.default={enabled:true,useImageV2:true,manual:['textGlow'],imageV2:settings,palette:{distribution:'growing'}};
  world.appearance.text.palette=old;
  const restored=validateWorld(world);
- assert.deepEqual(restored.appearance.imageColors.default,{enabled:true,manual:['textGlow'],imageV2:settings});
- assert.deepEqual(restored.appearance.text.palette,canonical);
+ assert.equal(restored.appearance.imageColors.default.imageV2.uiEmission.enabled,true);
+ assert.equal(restored.appearance.imageColors.default.imageV2.centerImagePixels,true);
+ assert.deepEqual(restored.appearance.imageColors.default.manual,['textGlow']);
+ assert.equal(restored.appearance.text.palette.version,2);
+ assert.equal(restored.appearance.text.palette.centerImagePixels,true);
+ assert.deepEqual(restored.appearance.text.palette.colors,canonical.colors);
  assert.deepEqual(validateWorld(structuredClone(restored)),restored);
 });
 test('legacy palette caches never reach active rendering; malformed V2 values still fail',()=>{
@@ -40,5 +44,8 @@ test('retiring a V1 rule retains its previously authored inactive V2 settings',(
  const world=fixture(),settings={scale:2,paleAmount:.3};
  world.appearance.imageColors.default={enabled:true,useImageV2:false,manual:['text','node'],imageV2:settings,palette:{distribution:'growing'}};
  const saved=validateWorld(world);
- assert.deepEqual(saved.appearance.imageColors.default,{enabled:false,manual:['text'],imageV2:settings});
+ assert.equal(saved.appearance.imageColors.default.enabled,false);
+ assert.equal(saved.appearance.imageColors.default.imageV2.scale,2);
+ assert.equal(saved.appearance.imageColors.default.imageV2.uiEmission.enabled,false);
+ assert.deepEqual(saved.appearance.imageColors.default.manual,['text']);
 });

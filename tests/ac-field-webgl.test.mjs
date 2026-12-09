@@ -1,0 +1,201 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,readFileSync,writeFileSync,rmSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {build} from 'esbuild';
+
+const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>p&&existsSync(p));
+
+test('WebGL AC raw and mapped fields emit actual source pixels, including after switching off mapping',{skip:!chrome,timeout:60000},async()=>{
+ const folder=mkdtempSync(join(tmpdir(),'omnium-ac-field-'));
+ try{
+  const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`
+   import * as T from 'three';
+   import {createWallpaperSampling} from './src/scene/wallpaperSample.ts';
+   import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
+   import {acquireImagePixelInk} from './src/properties/imagePixelInk.ts';
+   import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
+   import {createACGpuPropagation,supportsACGpu} from './src/text/uiEmissionGpuPropagation.ts';
+   import {mipmapGlowVertex} from './src/scene/mipmapTextGlow.ts';
+   import {acKernel} from './src/scene/uiEmissionPropagationMath.mjs';
+   import {acGpuTilePlan,acGpuRoundoffFloor} from './src/scene/uiEmissionGpuMath.mjs';
+   import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
+   import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
+   import {textSlices} from './src/text/textSlices.ts';
+   import {measureGlyphRun,rasterDocumentGlyphMask} from './src/text/documentGpuGlow.ts';
+   import {sceneSlider} from './src/scene/sceneSlider.ts';
+   import {field as propertyField} from './src/ui/fields.ts';
+   import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
+   try{
+    const renderer=new T.WebGLRenderer({antialias:false});
+    renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
+    const {uniforms}=createWallpaperSampling();
+    const source=new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255]),2,1);
+    source.needsUpdate=true;uniforms.image.value=source;
+    uniforms.imageAspect.value=uniforms.viewportAspect.value=2;
+    uniforms.pulseTintLow.value.set(1,1,1);uniforms.imageTintEnabled.value=0;
+    uniforms.sceneCorrectionEnabled.value=0;
+    const field=createUiEmissionField(renderer,uniforms),target=colorFieldTextures(2,1);
+    const frame={mapped:false,pattern:false,debug:false,scale:1,centered:false,layered:false,extent:'finite',pitch:1,fit:false};
+    const settings={...DEFAULT_UI_EMISSION,enabled:true};
+    const bounds={left:0,top:0,right:1,bottom:1};
+    function render(f){field.render(target,settings,f,undefined,2,bounds,undefined,false);}
+    function read(index){
+     const result=new Uint8Array(8);
+     renderer.readRenderTargetPixels(target,0,0,2,1,result,undefined,index);
+     return [...result];
+    }
+    render(frame);const raw=read(0),rawGlow=read(2);
+    const ink=acquireImagePixelInk({version:2,mode:'text',colors:['#0000ff'],pixelSources:['#0000ff']});
+    render({...frame,mapped:true,ink});const mappedRaw=read(0),mapped=read(2);
+    render(frame);const restored=read(0),restoredGlow=read(2);
+    // Exercise the real glyph compositor too, not just field publication.
+    const mask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255]),2,1);mask.needsUpdate=true;
+    const composite=createDocumentColorComposite(mask,mask,mask),u=composite.uniforms;
+    u.baseFill.value=target.textures[0];u.baseContour.value=target.textures[1];
+    u.maskBounds.value.set(0,0,2,1);u.surface.value.set(0,0,2,1);u.backdropSize.value.set(2,1);
+    u.acMode.value=2;u.acCoreLock.value=true;u.acSharp.value=true;
+    const quad=new FullScreenQuad(composite.material),output=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
+    renderer.setRenderTarget(output);quad.render(renderer);
+    const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,glyphs);
+    const fieldChecks=[];
+    if(${process.env.AC_INDEPENDENT_FIELDS==='1'}){
+    // Opt-in diagnostic until GPU numerical equivalence is established.
+    // Independent emitters can retain their propagated fields while placement changes.
+    // Compare a GPU sum of those cached fields to the existing joint propagation.
+    if(!supportsACGpu(renderer))throw Error('AC GPU propagation unavailable in WebGL fixture');
+    const propagation=createACGpuPropagation(renderer),size=17,w=32,h=30;
+    function emitter(rgb){
+     const pixels=new Uint8Array(size*size*4);
+     for(let y=7;y<=8;y++)for(let x=7;x<=8;x++)pixels.set([...rgb,x===7?255:128],4*(y*size+x));
+     return pixels;
+    }
+    function upload(bytes,width,height){const t=new T.DataTexture(bytes,width,height);t.needsUpdate=true;return t;}
+    const red=emitter([255,32,0]),blue=emitter([0,64,255]);
+    const redSource=upload(red,size,size),blueSource=upload(blue,size,size);
+    const mergeUniforms={first:{value:null},second:{value:null},firstOffset:{value:new T.Vector2()},secondOffset:{value:new T.Vector2()}};
+    // Diagnostic only: this is not a new production rendering path.
+    const mergeMaterial=new T.RawShaderMaterial({glslVersion:T.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:T.NoBlending,uniforms:mergeUniforms,fragmentShader:[
+     'precision highp float;precision highp sampler2D;',
+     'uniform sampler2D first,second;uniform vec2 firstOffset,secondOffset;out vec4 outColor;',
+     'vec4 readAt(sampler2D source,ivec2 p){return any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,textureSize(source,0)))?vec4(0):texelFetch(source,p,0);}',
+     'void main(){ivec2 p=ivec2(gl_FragCoord.xy);outColor=readAt(first,p-ivec2(firstOffset))+readAt(second,p-ivec2(secondOffset));}'
+    ].join('')});
+    const mergeQuad=new FullScreenQuad(mergeMaterial),merged=new T.WebGLRenderTarget(w,h,{type:T.FloatType,depthBuffer:false});
+    function readFloat(rt,index=0){const bytes=new Float32Array(w*h*4);renderer.readRenderTargetPixels(rt,0,0,w,h,bytes,undefined,index);return bytes;}
+    for(const cap of [false,true]){
+     const glow={...DEFAULT_AC_GLOW,spread:5,distribution:-.5,stops:1,uniform:.2,cap};
+     const stationary=propagation.convolve(redSource,size,size,'joint',1,glow),moving=propagation.convolve(blueSource,size,size,'joint',1,glow);
+     const a=[3,5];
+     const kernel=acKernel(glow.spread,glow.distribution,1,'joint');
+     const mass=kernel.values.reduce((sum,v)=>sum+v,0);
+     function floor(width,height){const plan=acGpuTilePlan(width,height,kernel.radius,renderer.capabilities.maxTextureSize);return acGpuRoundoffFloor(plan.W,plan.H,kernel.radius,mass);}
+     // A separately truncated contribution may survive when the sources are
+     // convolved together. Bound this difference by the existing FFT floors.
+     const precisionBudget=2*floor(size,size)+floor(w,h);
+     for(const b of [[8,5],[9,7]]){
+      const together=new Uint8Array(w*h*4);
+      for(const [src,pos] of [[red,a],[blue,b]])for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+       const i=4*(y*size+x);if(src[i+3])together.set(src.subarray(i,i+4),4*((y+pos[1])*w+x+pos[0]));
+      }
+      const source=upload(together,w,h),reference=propagation.convolve(source,w,h,'joint',1,glow);
+      mergeUniforms.firstOffset.value.set(...a);mergeUniforms.secondOffset.value.set(...b);
+      let maxError=0,maxExcess=0,overlap=0;
+      for(const [index,first,second] of [[0,stationary.field,moving.field],...(!cap?[[1,stationary.uniform,moving.uniform]]:[])]){
+       mergeUniforms.first.value=first;mergeUniforms.second.value=second;
+       renderer.setRenderTarget(merged);mergeQuad.render(renderer);
+       const actual=readFloat(merged),expected=readFloat(reference.target,index);
+       // Main alpha is propagated coverage mass. Uniform-source alpha is merely
+       // an opaque storage sentinel (the compositor reads only uniform RGB).
+       for(let i=0;i<actual.length;i++){
+        if(index===1&&i%4===3)continue;
+        const error=Math.abs(actual[i]-expected[i]);
+        maxError=Math.max(maxError,error);
+        maxExcess=Math.max(maxExcess,error-precisionBudget-2e-5*Math.max(1,Math.abs(expected[i])));
+       }
+       if(index===0)for(let i=0;i<actual.length;i+=4)if(actual[i]>.01&&actual[i+2]>.01)overlap++;
+      }
+      fieldChecks.push({cap,position:b,maxError,maxExcess,precisionBudget,overlap});reference.dispose();source.dispose();
+     }
+     stationary.dispose();moving.dispose();
+    }
+    renderer.setRenderTarget(null);redSource.dispose();blueSource.dispose();merged.dispose();mergeQuad.dispose();mergeMaterial.dispose();propagation.dispose();
+    }
+    // Wrapped captions and field values share the same glyph rasterizer.
+    const host=document.createElement('div');
+    host.style.cssText='width:240px;font:11px system-ui;';
+    document.body.append(host);
+    const style=document.createElement('style');style.textContent='label{display:flex;align-items:center;justify-content:space-between;gap:8px}label input{width:7em;min-width:0;margin-inline-start:auto}label > .omnium-dropdown{flex:0 0 115px}output{font-size:10px;padding:5px 2px}';document.head.append(style);
+    const subscriptions=[],syncs=[];
+    const slider=sceneSlider(host,subscriptions,fn=>fn(),syncs,()=>{},()=>false);
+    const sliderRow=slider('Background brightness %',0,100,()=>100,()=>{});
+    for(const sync of syncs)sync();
+    const fieldView=propertyField({kind:'select',key:'background',label:'Background compression mode',options:[
+     {id:'global',label:'Global dimming'},{id:'local',label:'Near-text compression'}]},'global');
+    const dropdown=fieldView.row,trigger=dropdown.querySelector('[role=combobox]');
+    host.append(dropdown);
+    trigger.click();
+    const menu=dropdown.querySelector('[role=listbox]');
+    const option=menu.querySelector('[role=option]');
+    const menuText=[...textSlices(option.firstElementChild,true)].map(slice=>slice.text);
+    for(const key of ['ArrowDown','Enter'])trigger.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+    const dropdownResult={menuText,value:fieldView.value(),removed:!menu.isConnected,focus:document.activeElement===trigger};
+    const pre=document.createElement('div');pre.style.cssText='white-space:pre';pre.textContent='  Preserved  spaces  ';host.append(pre);
+    const items=[sliderRow,sliderRow.querySelector('output'),dropdown.firstElementChild,pre,trigger.firstElementChild,trigger.lastElementChild];
+    const measured=[];
+    for(const element of items){
+     const parts=[...textSlices(element,true)].filter(p=>p.text.trim());
+     const runs=parts.map((p,i)=>measureGlyphRun(element,p.text,p.rect,getComputedStyle(element),0,0,i===0));
+     if(runs.some(r=>!r))throw Error('Glyph measurement rejected '+element.textContent);
+     const canvas=document.createElement('canvas'),drawn=rasterDocumentGlyphMask(canvas,{x:0,y:0,width:innerWidth,height:innerHeight,runs},1);
+     measured.push({texts:parts.map(p=>p.text),drawn});
+    }
+    // Chromium serializes Composer's color-mix fills and borders as color(srgb ...).
+    const swatch=document.createElement('div');host.append(swatch);
+    swatch.style.backgroundColor='color-mix(in srgb, rgb(255, 0, 0) 25%, transparent)';
+    swatch.style.border='1px solid color-mix(in srgb, rgb(0, 255, 0) 65%, transparent)';
+    const swatchStyle=getComputedStyle(swatch);
+    const colors={fill:parseSpatialInk(swatchStyle.backgroundColor),border:parseSpatialInk(swatchStyle.borderTopColor),
+     clear:parseSpatialInk('color(srgb 0 0 0 / 0)'),opaque:parseSpatialInk('color(srgb 0 0 1)'),
+     legacy:parseSpatialInk('rgba(255, 0, 0, 0.25)'),other:parseSpatialInk('color(display-p3 1 0 0)')};
+    host.remove();style.remove();
+    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured,colors,dropdownResult,fieldChecks});
+   }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
+  `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
+  const html=join(folder,'test.html');
+  writeFileSync(html,'<!doctype html><style>'+readFileSync('src/ui/dropdown.css','utf8')+'</style><body>pending<script>'+bundle.outputFiles[0].text.replaceAll('</script>','<\\/script>')+'</script>');
+  const dom=execFileSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--dump-dom','--user-data-dir='+join(folder,'profile'),'file://'+html],{encoding:'utf8',timeout:45000,maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+  const result=JSON.parse(dom.match(/<body>(\{[^<]*\})/)[1]);
+  assert.equal(result.error,undefined,result.stack??result.error);
+  const expected=[255,0,0,255,0,255,0,255];
+  assert.deepEqual(result.raw,expected);
+  assert.deepEqual(result.rawGlow,expected);
+  assert.deepEqual(result.mappedRaw,expected,'mapping must never modify the raw attachment');
+  assert.notDeepEqual(result.mapped,expected,'mapping must affect its own attachment');
+  assert.deepEqual(result.restored,expected);
+  assert.deepEqual(result.restoredGlow,expected);
+  assert.deepEqual(result.glyphs,expected);
+  if(process.env.AC_INDEPENDENT_FIELDS==='1'){
+   assert.equal(result.fieldChecks.length,4);
+   console.log('Independent GPU fields:',JSON.stringify(result.fieldChecks));
+   for(const check of result.fieldChecks){
+    assert.equal(check.maxExcess,0,JSON.stringify(check));
+    assert.ok(check.overlap>0,'fixture halos must overlap');
+   }
+  }
+  assert.deepEqual(result.colors.fill,[1,0,0,0.25]);
+  assert.deepEqual(result.colors.border,[0,1,0,0.65]);
+  assert.deepEqual(result.colors.clear,[0,0,0,0]);
+  assert.deepEqual(result.colors.opaque,[0,0,1,1]);
+  assert.deepEqual(result.colors.legacy,[1,0,0,0.25]);
+  assert.equal(result.colors.other,undefined);
+  assert.deepEqual(result.dropdownResult,{menuText:['Global dimming'],value:'local',removed:true,focus:true});
+  assert.ok(result.measured[0].texts.length>1,'fixture must actually wrap the slider caption');
+  assert.ok(result.measured[2].texts.length>1,'fixture must actually wrap the dropdown caption');
+  for(const item of result.measured)assert.deepEqual(item.drawn,[0],JSON.stringify(item));
+  assert.equal(result.measured[0].texts[0].endsWith(' '),false,'invisible line-ending space must not enter the glyph mask');
+  assert.deepEqual(result.measured[3].texts,['  Preserved  spaces  '],'visible preserved whitespace must survive');
+ }finally{rmSync(folder,{recursive:true,force:true});}
+});

@@ -112,3 +112,29 @@ test('glow masks respect camera layers so native text cannot be retinted by grap
  gpu.render=drawScene=>{if(drawScene===scene){checked=true;assert.notEqual(body.material,normal);assert.equal(text.material,ink);}};
  try{glow.render(gpu,read,read,0);assert.equal(checked,true);assert.equal(body.material,normal);assert.equal(text.material,ink);}finally{glow.dispose();read.dispose();body.geometry.dispose();text.geometry.dispose();normal.dispose();ink.dispose();}
 });
+
+test('vector glyph spatial emission replaces source hue after native ink and retains coverage and the original material',async()=>{
+ const {vectorGlyph}=await import('../src/vectorGlyph.ts');
+ const {inheritMaterialCoverage}=await import('../src/materialCoverage.ts');
+ const {createWorldSpatialPaint,paintWorldSpatialEmission}=await import('../src/world/spatialMaterialPaint.ts');
+ const glyph=vectorGlyph({bounds:{x:0,y:0,width:100,height:100},nodes:[{kind:'line',x:10,y:20,x2:90,y2:80,radius:0,thickness:5,opacity:.8,color:'#ff0000',fill:false}]},{});
+ const mesh=glyph.children[0],source=mesh.material,mask=new T.MeshBasicMaterial(),paint=createWorldSpatialPaint();
+ const compile=material=>{const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <color_fragment>\n#include <alphatest_fragment>'};material.onBeforeCompile(shader,{});return shader;};
+ try{
+  inheritMaterialCoverage(source,mask);
+  const native=compile(source);
+  paint.applyGlow(source,true);paintWorldSpatialEmission(source,mask,.6);
+  const emission=compile(mask),uniforms=emission.uniforms;
+  assert.ok(emission.fragmentShader.indexOf('diffuseColor.rgb*=glyphInk')<emission.fragmentShader.indexOf('vec4 fieldSample='));
+  assert.ok(emission.fragmentShader.includes('diffuseColor.a*=coverage*glyphParams.w'));
+  assert.equal(uniforms.spatialWorldWeight.value,.6);
+  assert.equal(compile(source).fragmentShader,native.fragmentShader);
+  assert.equal(mesh.geometry.getAttribute('glyphColor').getX(0),1);
+  assert.equal(mesh.geometry.getAttribute('glyphColor').getY(0),0);
+  paint.applyGlow(source,false);paintWorldSpatialEmission(source,mask,.3);
+  assert.equal(uniforms.spatialWorldReady.value,0);assert.equal(uniforms.spatialWorldWeight.value,.3);
+  paint.applyGlow(source,true);paintWorldSpatialEmission(source,mask,.9);
+  assert.equal(uniforms.spatialWorldWeight.value,.9);
+  assert.equal(compile(mask).fragmentShader,emission.fragmentShader);
+ }finally{mesh.geometry.dispose();source.dispose();mask.dispose();}
+});

@@ -38,7 +38,7 @@ export function vectorGlyph(plan:GlyphVectorPlan,initial:{color?:string;opacity?
     glyphLine=glyphEnds;glyphParams=glyphShape;glyphInk=glyphColor;
     glyphViewport=glyphPoint;
     transformed=vec3(glyphViewport.x,-glyphViewport.y,0.0);`);
-   shader.fragmentShader=pixelCoverageGLSL+`varying vec2 glyphPoint;varying vec4 glyphLine;varying vec4 glyphParams;varying vec3 glyphInk;varying vec2 glyphViewport;\n`+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+   shader.fragmentShader=pixelCoverageGLSL+`varying vec2 glyphPoint;varying vec4 glyphLine;varying vec4 glyphParams;varying vec3 glyphInk;varying vec2 glyphViewport;\n`+shader.fragmentShader.replace('#include <color_fragment>','diffuseColor.rgb*=glyphInk;\n#include <color_fragment>').replace('#include <alphatest_fragment>',`
     if(abs(glyphViewport.x)>.5||abs(glyphViewport.y)>.5)discard;
     vec2 gx=dFdx(glyphPoint),gy=dFdy(glyphPoint);
     float coverage;
@@ -68,7 +68,7 @@ export function vectorGlyph(plan:GlyphVectorPlan,initial:{color?:string;opacity?
       }
       if(glyphParams.y<=0.)coverage=0.;
     }
-    diffuseColor.rgb*=glyphInk;diffuseColor.a*=coverage*glyphParams.w;
+    diffuseColor.a*=coverage*glyphParams.w;
     #include <alphatest_fragment>`);
   };
   target.customProgramCacheKey=()=> 'omnium.vector-glyph.coverage.v2';

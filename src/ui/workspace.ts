@@ -1,3 +1,4 @@
+import {dropdown} from './dropdown.ts';
 import {withWorkspaceImages,prepareWorkspaceImages} from '../core/workspaceImages.ts';
 import { panel } from './panel.ts';
 import { checkedWorld, TRANSFER_BYTES } from '../core/transfer.ts';
@@ -18,7 +19,7 @@ export function workspacePanel(host: Host) {
   filename.value = 'omnium-workspace'; filename.setAttribute('aria-label', 'File name'); filename.maxLength = 100;
   const destination=document.createElement('select'),cloudRoot=document.createElement('div');destination.setAttribute('aria-label','Workspace storage');
   for(const [value,label] of [['file','File'],['account','Account cloud']]){const option=document.createElement('option');option.value=value;option.textContent=label;destination.append(option);}
-  view.body.prepend(destination,cloudRoot,filename, options);
+  view.body.prepend(dropdown(destination),cloudRoot,filename, options);
   destination.onchange=()=>{if(busy)return;stopCloud();cloudContext=undefined;cloudRoot.replaceChildren();filename.hidden=destination.value!=='file';if(destination.value==='account')void run(async()=>{const {workspacePicker}=await import('../backend/workspacePicker.ts');if(!live)return;const picker=workspacePicker(cloudRoot,context=>{cloudContext=context;},{create:true,account:host.account,error:error=>{output.textContent=String(error);}});stopCloud=picker.dispose;});};
   let source: PartsFile | undefined, baseline: World | undefined, choice: TransferChoice, replace = false;
   function choices() {

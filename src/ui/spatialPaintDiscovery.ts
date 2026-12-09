@@ -21,22 +21,36 @@ const geometryProperties=[
  'font','lineHeight','fontKerning','fontFeatureSettings','fontVariationSettings','fontVariantCaps','letterSpacing','wordSpacing','whiteSpace',
  'textTransform','textAlign','direction','writingMode','webkitTextStrokeWidth',
 ] as const;
-const replacementAttributes=['data-spatial-gpu-background','data-spatial-gpu-border','data-spatial-glow-replaced','data-spatial-native-ink','data-spatial-gpu-glyph'];
+const replacementAttributes=['data-spatial-gpu-background','data-spatial-gpu-border','data-spatial-glow-replaced','data-spatial-native-ink','data-spatial-gpu-glyph','data-spatial-gpu-svg'];
 const exclusionReason='An explicit paint owner or exclusion controls this subtree.';
+function outerSvg(element:SVGElement){
+ let svg=element instanceof SVGSVGElement?element:element.ownerSVGElement;
+ while(svg?.ownerSVGElement)svg=svg.ownerSVGElement;
+ return svg;
+}
 export type PaintReporter=(entry:PaintElement,part:PaintPart)=>{status:'automatic'|'manual'|'excluded'|'unsupported';reason:string}|undefined;
 
 const positionOnly=/^(left|right|top|bottom):/;
 const translation=/^transform:\s*translate(?:3d|X|Y)?\(\s*[-.\d]+px(?:,\s*[-.\d]+px){0,2}\)$/;
+const translateProperty=/^translate:\s*-?[\d.]+(?:px|%)?(?:\s+-?[\d.]+(?:px|%)?)?(?:\s+0(?:px)?)?$/;
 const withoutOutputStyles=(style:string)=>style.replace(/--omnium-native-spatial-(?:x|y|field):[^;]*;?/g,'').trim();
 const withoutPlacement=(style:string)=>style.split(';').map(part=>part.trim()).filter(part=>part&&!positionOnly.test(part))
- .map(part=>translation.test(part)?'transform:translate':part).join(';');
+ .map(part=>translation.test(part)?'transform:translate':translateProperty.test(part)?'translate:placement':part).join(';');
 export const spatialOutput=(node:Node)=>node instanceof Element&&node.hasAttribute('data-spatial-presentation');
 export const nativeArtwork=/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3\uFE0F]/u;
 
+// color-mix(in srgb, ...) can serialize as color(srgb ...) rather than rgb().
+// Both forms supply the same coverage alpha; no conversion or raster is needed.
+const legacyInk=/^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/;
+const srgbInk=/^color\(srgb\s+([+\-.\deE]+)\s+([+\-.\deE]+)\s+([+\-.\deE]+)(?:\s*\/\s*([+\-.\deE]+))?\s*\)$/;
 export function parseSpatialInk(value:string):readonly [number,number,number,number]|undefined{
  if(value==='transparent')return [0,0,0,0];
- const match=value.match(/^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/);
- return match?[Number(match[1])/255,Number(match[2])/255,Number(match[3])/255,Number(match[4]??1)]:undefined;
+ const legacy=legacyInk.exec(value);
+ if(legacy)return [Number(legacy[1])/255,Number(legacy[2])/255,Number(legacy[3])/255,Number(legacy[4]??1)];
+ const srgb=srgbInk.exec(value);
+ if(!srgb)return;
+ const ink=[Number(srgb[1]),Number(srgb[2]),Number(srgb[3]),Number(srgb[4]??1)] as const;
+ return ink.every(Number.isFinite)?ink:undefined;
 }
 const visibleInk=(color:string)=>(parseSpatialInk(color)?.[3]??1)>0;
 const borderSides=['top','right','bottom','left'];
@@ -136,7 +150,7 @@ export function createSpatialPaintDiscovery(){
      parts.push({kind:'symbol',source:'CSS mask'});
     }
     if(element instanceof SVGElement){
-     if(element.localName==='svg')parts.push({kind:'symbol',source:'SVG',reason:'SVG fill and stroke coverage use the native renderer.'});
+     if(element.localName==='svg')parts.push({kind:'symbol',source:'SVG'});
      replacedElement=true;
     }
     if(element.matches('img,video,canvas,iframe,object,embed')){
@@ -179,7 +193,7 @@ export function createSpatialPaintDiscovery(){
    const paint=JSON.stringify([parts,background,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,native]);
    styles.set(element,{native,geometry,paint,owner});
    const geometryChanged=forceGeometry||!old||old.geometry!==geometry||old.owner!==owner;
-   if(!geometryChanged&&old.paint===paint)return;
+   if(!geometryChanged&&old.paint===paint&&!(element instanceof SVGSVGElement))return;
    if(parts.length||inventory.has(element)||geometryChanged&&old)changed(element,parts.length?{
     element,parts,text,owner,background,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,
    }:undefined,geometryChanged);
@@ -231,6 +245,10 @@ export function createSpatialPaintDiscovery(){
    const owner=target.closest('[data-ui-paint-owner]');
    if(owner&&(owner!==target||record.type!=='attributes'))continue;
    if(document.head.contains(target)){invalidateStyles();continue;}
+   if(target instanceof SVGElement&&target.ownerSVGElement){
+    invalidateElement(outerSvg(target)!);
+    continue;
+   }
    if(record.type==='childList'){
     const nodes=[...record.addedNodes,...record.removedNodes];
     if(nodes.every(spatialOutput))continue;
@@ -245,7 +263,7 @@ export function createSpatialPaintDiscovery(){
     if(record.oldValue!==record.target.nodeValue)invalidateElement(target,true);
     continue;
    }
-   if(attribute==='style'&&target instanceof HTMLElement){
+   if(attribute==='style'&&(target instanceof HTMLElement||target instanceof SVGSVGElement)){
     const before=withoutOutputStyles(record.oldValue??''),after=withoutOutputStyles(target.style.cssText);
     if(before===after)continue;
     if(withoutPlacement(before)===withoutPlacement(after)){dispatchPlacement(target);continue;}
@@ -261,11 +279,19 @@ export function createSpatialPaintDiscovery(){
  });
  const onViewport=()=>invalidateStyles();
  const onInteraction=(event:Event)=>{
-  for(const target of [event.target,event instanceof MouseEvent?event.relatedTarget:null])if(target instanceof Element){
+  const related=event instanceof MouseEvent?event.relatedTarget:null;
+  const crossing=event.type==='pointerover'||event.type==='pointerout';
+  for(const target of [event.target,related])if(target instanceof Element){
    if(target.closest('[data-ui-paint-owner]'))continue;
+   if(event.type==='pointerover'&&target instanceof SVGElement&&related instanceof SVGElement&&target===event.target){
+    const svg=outerSvg(target);
+    // Hover can change between controls even when the pointer never leaves the SVG.
+    const control='a,[role="button"],[tabindex]';
+    if(svg?.contains(related)&&target.closest(control)!==related.closest(control))invalidateElement(svg);
+   }
    for(let p:Element|null=target;p&&p!==document.body;p=p.parentElement){
-    if(event instanceof PointerEvent&&(event.type==='pointerover'||event.type==='pointerout')&&event.relatedTarget instanceof Node&&p.contains(event.relatedTarget))break;
-    invalidateElement(p);
+    if(crossing&&related instanceof Node&&p.contains(related))break;
+    if(!(p instanceof SVGElement)||p instanceof SVGSVGElement&&!p.ownerSVGElement)invalidateElement(p);
    }
   }
  };

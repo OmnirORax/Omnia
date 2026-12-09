@@ -3,15 +3,14 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex,sigmaToMipmapLod} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-import {v3PreviewProfile,V3_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
+import {acPreviewProfile,AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {v3HueSourceGLSL,v3HueShift,uiVisibleChromaticGLSL,type V3GlowSettings} from '../properties/uiEmission.ts';
-import type {createDocumentColorComposite} from './documentColorComposite.ts';
-type Composite=ReturnType<typeof createDocumentColorComposite>['uniforms'];
+import {acHueSourceGLSL,acHueShift,uiVisibleChromaticGLSL,type ACGlowSettings} from '../properties/uiEmission.ts';
+import type {ACPropagationInput} from './uiEmissionPropagation.ts';
 // A reduced-resolution GPU emitter image, not a propagated field. Mipmaps
 // supply the interactive approximation. Position alone never rebakes it.
 const PREVIEW_PIXELS=320_000;
-export function createV3Preview(renderer:THREE.WebGLRenderer){
+export function createACPreview(renderer:THREE.WebGLRenderer){
  const target=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false,count:2,
   type:renderer.extensions.has('EXT_color_buffer_float')?THREE.HalfFloatType:THREE.UnsignedByteType,
   minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:true});
@@ -29,7 +28,7 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
   uniform vec3 fixedColor;uniform float gain,uniformIntensity,sourceLod,hueShift,neutralThreshold;
   in vec2 vUv;layout(location=0) out vec4 proportional;layout(location=1) out vec4 unit;
   ${SCENE_COLOR_SPACE_GLSL}
-  ${v3HueSourceGLSL}
+  ${acHueSourceGLSL}
   ${uiVisibleChromaticGLSL}
   ${imagePixelInnerEdgeGLSL}
   void main(){
@@ -45,20 +44,20 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
    }
    if(a<=0.0){proportional=unit=vec4(0.0);return;}
    if(coverageOnly){proportional=unit=vec4(a);return;}
-   vec3 rgb=linearColour(v3HueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly,hueShift));
+   vec3 rgb=linearColour(acHueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly,hueShift));
    float p=max(rgb.r,max(rgb.g,rgb.b));
    vec3 direction=p>0.0?rgb/p:vec3(1.0);
    proportional=vec4(a*(capped?direction*min(1.0,p*gain+uniformIntensity):rgb),a);
    unit=vec4(direction*a,a);
   }`});
  const quad=new FullScreenQuad(material);
- const levels=Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2());
- const anchorLevels=Array.from({length:V3_PREVIEW_LEVELS},()=>new THREE.Vector2());
+ const levels=Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2());
+ const anchorLevels=Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2());
  let previous='',previousProfile='',previousAnchorProfile='';
  function profileFor(spread:number,bias:number,ratio:number,width:number,height:number,output:THREE.Vector2[],previousKey:string){
   const key=JSON.stringify([spread,bias,ratio,width,height]);
   if(key!==previousKey){
-   const profile=v3PreviewProfile(spread,bias,ratio),maxLod=Math.floor(Math.log2(Math.max(width,height)));
+   const profile=acPreviewProfile(spread,bias,ratio),maxLod=Math.floor(Math.log2(Math.max(width,height)));
    for(let i=0;i<output.length;i++){
     const p=profile[i];output[i].set(p?sigmaToMipmapLod(p.radius*.5,maxLod):0,p?.weight??0);
    }
@@ -66,28 +65,28 @@ export function createV3Preview(renderer:THREE.WebGLRenderer){
   return key;
  }
  return {
-  update(s:V3GlowSettings,ratio:number,revision:number,u:Composite,coverageOnly=false,anchorSpread?:number){
-   const mask=u.mask.value,fill=u.baseFill.value;
+  update(s:ACGlowSettings,ratio:number,revision:number,u:ACPropagationInput,coverageOnly=false,anchorSpread?:number){
+   const mask=u.mask.value,fill=u.emissionFill.value??u.baseFill.value;
    if(!fill)return;
    const {width:w,height:h}=mask.image;
    const scale=Math.min(1,1/ratio,Math.sqrt(PREVIEW_PIXELS/(w*h)));
    const width=Math.max(1,Math.floor(w*scale)),height=Math.max(1,Math.floor(h*scale));
    const previewRatio=ratio*width/w;
    const filled=u.hasFilledMask.value?u.filledMask.value:null,fixed=u.fixedGlow.value;
-   const contour=u.v3TextEffect.value===1?u.core.value:null;
-   const neutralBackground=contour&&u.v3NeutralEdges.value?u.baseContour.value:null;
+   const contour=u.acTextEffect.value===1?u.core.value:null;
+   const neutralBackground=contour&&u.acNeutralEdges.value?u.baseContour.value:null;
    // Only conditional contour sampling depends on the wallpaper position in the preview.
    const neutralPosition=neutralBackground?[u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y,u.maskBounds.value.z,u.maskBounds.value.w,u.backdropSize.value.x,u.backdropSize.value.y]:null;
-   const key=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision,u.v3NeutralThreshold.value]:null,neutralPosition,contour?.uuid,contour?u.v3ContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
-    coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb',coverageOnly?null:v3HueShift(s)]);
+   const key=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision,u.acNeutralThreshold.value]:null,neutralPosition,contour?.uuid,contour?u.acContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
+    coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb',coverageOnly?null:acHueShift(s)]);
    if(key!==previous){
     target.setSize(width,height);
-    uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;uniforms.contour.value=contour;uniforms.useContour.value=!!contour;uniforms.neutralOnly.value=!!neutralBackground;uniforms.neutralThreshold.value=u.v3NeutralThreshold.value;uniforms.neutralBackground.value=neutralBackground??fill;
+    uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;uniforms.contour.value=contour;uniforms.useContour.value=!!contour;uniforms.neutralOnly.value=!!neutralBackground;uniforms.neutralThreshold.value=u.acNeutralThreshold.value;uniforms.neutralBackground.value=neutralBackground??fill;
     uniforms.origin.value.set(u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y);
     uniforms.extent.value.set(u.maskBounds.value.z,u.maskBounds.value.w);uniforms.fieldSize.value.copy(u.backdropSize.value);
     uniforms.useFixedColor.value=fixed;uniforms.fixedColor.value.copy(u.fixedColor.value);
     uniforms.documentBold.value=u.documentBoldStroke.value;uniforms.hasFilled.value=!!filled;
-    uniforms.coverageOnly.value=coverageOnly;uniforms.hueOnly.value=s.sourceMode==='hue';uniforms.hueShift.value=v3HueShift(s);uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
+    uniforms.coverageOnly.value=coverageOnly;uniforms.hueOnly.value=s.sourceMode==='hue';uniforms.hueShift.value=acHueShift(s);uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
     const old=renderer.getRenderTarget();
     try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
     previous=key;
