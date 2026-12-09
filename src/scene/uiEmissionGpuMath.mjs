@@ -17,8 +17,11 @@ void main(){
  ivec2 at=ivec2(gl_FragCoord.xy)+tileOrigin-ivec2(radius);
  bool outside=any(lessThan(at,ivec2(0)))||any(greaterThanEqual(at,sourceSize));
  mainField=uniformField=vec4(0.0);
- if(kind!=2&&outside)return;
+ if(kind!=2&&kind!=3&&outside)return;
  vec4 raw=texelFetch(rawSource,clamp(at,ivec2(0),sourceSize-1),0);
+ // The world comparison uses the already blended linear emission RGB.
+ // Do not linearize it again, multiply by alpha or apply a gain.
+ if(kind==3){mainField=vec4(max(raw.rgb,vec3(0.0)),0.0);return;}
  float a=kind==2?1.0:raw.a;
  if(a<=0.0)return;
  vec3 rgb=kind==1?vec3(1.0):linearRGB(raw.rgb);

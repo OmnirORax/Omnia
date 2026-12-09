@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import {packedTextureGlow,updateTextureGlowStrength,updateTextureTextPalette,worldLabelEmission} from '../src/textureGlow.ts';
 import {WORLD_TEXT_LAYER} from '../src/world/textPass.ts';
+import {legacyEquivalentKernelSpread,worldKernelMode} from '../src/world/kernelComparison.ts';
+import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {createWorldACGlow} from '../src/world/acGlow.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
 import {createWorldSpatialPaint} from '../src/world/spatialMaterialPaint.ts';
@@ -71,4 +73,30 @@ test('opt-in world labels reuse the graph emission draw, independent of node glo
   gpu.render=()=>{throw Error('draw failed');};assert.throws(()=>pass.render(gpu,base,base,0),/draw failed/);
   assert.equal(camera.layers.isEnabled(WORLD_TEXT_LAYER),false);assert.equal(mesh.material,material);
  }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();}
+});
+
+test('propagation-only comparison keeps the original mask and additive composition',()=>{
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),gpu=renderer(),base=new T.WebGLRenderTarget(1024,512),halo=new T.Texture();
+ const material=new T.MeshBasicMaterial({color:'#ff0000'}),geometry=new T.PlaneGeometry(),mesh=new T.Mesh(geometry,material);
+ mesh.userData.glowIntensity=.5;mesh.position.z=-2;scene.add(mesh);scene.updateMatrixWorld(true);camera.updateMatrixWorld();
+ let mask;const pass=new SceneGlow(scene,camera,0,undefined,{propagate(r,source,spread){
+  assert.equal(source.textures.length,1);assert.equal(source.width,512);assert.equal(source.height,256);assert.equal(spread,.15);
+  return halo;
+ },dispose(){}});
+ const draw=gpu.render.bind(gpu);gpu.render=s=>{if(s===scene){mask=mesh.material;assert.equal(mask.color.r,.5);assert.equal(mask.userData.acEmissionEnabled,undefined);}draw(s);};
+ try{pass.configure(.22,.15);pass.setSize(1024,512);pass.render(gpu,base,base,0);
+  assert.equal(mesh.material,material);assert.equal(pass.bloom,null);
+  assert.equal(pass.mix.uniforms.base.value,base.texture);assert.equal(pass.mix.uniforms.glow.value,halo);
+  assert.equal(pass.mix.uniforms.kernelGain.value,.22*(1+.15*.12));assert.equal(gpu.draws.length,2);
+ }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();halo.dispose();}
+});
+test('AC comparison kernel preserves energy and approximates the narrow legacy radius',()=>{
+ for(const old of [0,.15,1]){
+  const spread=legacyEquivalentKernelSpread(old),{radius,values}=acKernel(spread,-1,1,'color'),side=radius*2+1;
+  assert.ok(Math.abs(values.reduce((sum,v)=>sum+v,0)-1)<1e-6);
+  const moment=values.reduce((sum,v,i)=>sum+(i%side-radius)**2*v,0),second=.12*old;
+  const target=(4+(4+(20/3)**2)*second)/(1+second);
+  const adjacent=[spread-1,spread+1].filter(n=>n>=0).map(n=>{const k=acKernel(n,-1,1,'color');return k.values.reduce((sum,v,i)=>sum+(i%(2*k.radius+1)-k.radius)**2*v,0);});
+  assert.ok(adjacent.every(m=>Math.abs(moment-target)<=Math.abs(m-target)+1e-6));
+ }
 });

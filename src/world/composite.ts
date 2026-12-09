@@ -9,6 +9,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {SceneGlow} from '../sceneGlow.ts';
 import {createWorldACGlow,worldACMode,worldACLabelsEnabled} from './acGlow.ts';
+import {createWorldKernelComparison,worldKernelMode} from './kernelComparison.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {defaultSettings} from '../composer/runtime/workspaceActions.ts';
 /** Shared graph glow and native-resolution wallpaper composition. */
@@ -17,7 +18,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  scene.background=new THREE.Color(appearance.theme==='neon'?appearance.background:0x101927);
  let composer:EffectComposer|null=null,bloom:SceneGlow|null=null,output:OutputPass|null=null;
  let ac:ReturnType<typeof createWorldACGlow>|undefined,palette:TextPalette|undefined;
- const mode=worldACMode();
+ const mode=worldACMode(),kernelMode=worldKernelMode();
  let wallpaper:WallpaperComposite|null=null,pipelineWallpaper=false,pipelineGlow=false,width=1,height=1,failed=false;
  const textCenter=observeWorldTextCenter(scene,camera);
  const graphRatio=()=>budgetPixelRatio(width,height,window.devicePixelRatio,RENDER_BUDGET.scenePixels,RENDER_BUDGET.maxSceneDpr);
@@ -56,7 +57,8 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             composer.addPass(new RenderPass(scene, camera));
             if(glow){
               if(mode){ac=createWorldACGlow(renderer,mode,nativeWallpaper,worldACLabelsEnabled());ac.configure(palette,width,height);}
-              bloom = new SceneGlow(scene, camera, target.samples,ac);
+              const kernel=kernelMode?createWorldKernelComparison(renderer,kernelMode):undefined;
+              bloom = new SceneGlow(scene, camera, target.samples,ac,kernel);
               bloom.configure(appearance.glow, appearance.glowSpread);composer.addPass(bloom);
             }
             if(!nativeWallpaper){output = new OutputPass();composer.addPass(output);}
@@ -79,7 +81,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           if(depth)renderWorldText(renderer,scene,camera,depth);
           return;
         } catch(error) {
-          if(mode)console.warn('Experimental world AC failed',error);
+          if(mode||kernelMode)console.warn('Experimental world AC failed',error);
           failed = true;disposeBloom();renderer.setRenderTarget(null);
         }
       }
