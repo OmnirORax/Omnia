@@ -14,7 +14,7 @@ test('intensity binding keeps the existing modes and frozen target set',()=>{
  const next=b.preview(w,n);assert.deepEqual(w,before);
  assert.equal(glowLeafProfile(next.appearance.imageColors.default.imageV2,'ordinary','glyphGlow').stops,b.delta(n).stops);
  acApplyAppearance(w,next);const uniform=bindACIntensity(w,undefined,'uniform');
- assert.equal(uniform.value,intensityDomain('uniform').read(glowLeafProfile(w.appearance.imageColors.default.imageV2,'ordinary','glyphGlow')));
+ assert.equal(uniform.value,Math.round(intensityDomain('uniform').read(glowLeafProfile(w.appearance.imageColors.default.imageV2,'ordinary','glyphGlow'))));
  const updated=uniform.preview(w,uniform.max);
  assert.equal(glowLeafProfile(updated.appearance.imageColors.default.imageV2,'ordinary','glyphGlow').stops,b.delta(n).stops);
  setPaintHierarchyLocked(w,undefined,keys,true);
@@ -38,7 +38,7 @@ test('world DOF uses the shared hover session: preview, cancel and one committed
  setPaintHierarchyActive(w,undefined,keys,true);setPaintHierarchyLocked(w,undefined,keys,false);
  exposeACIntensity(w,undefined,[0,0,0]);const node=w.nodes.find(n=>n.functional?.id==='ac.intensity.uniform'),session=createHoverPreview();
  let shown=w,commits=0;
- const start=()=>{const b=functionalDegree(w,node);session.enter({},createScalarDegreeHover({kind:'number',min:b.min,max:b.max,step:b.step},b.value,n=>{shown=b.preview(w,n);},n=>{commits++;acApplyAppearance(w,b.preview(w,n));shown=w;},()=>{shown=w;}),100,100);};
+ const start=()=>{const b=functionalDegree(w,node);session.enter({},createScalarDegreeHover({kind:'number',min:b.min,max:b.max,step:b.step},b.value,n=>{shown=b.preview(w,n);},n=>{commits++;b.commit(w,n);shown=w;},()=>{shown=w;}),100,100);};
  start();session.move(250,100);assert.notEqual(shown,w);assert.equal(commits,0);session.cancel();assert.equal(shown,w);
  start();session.move(250,100);session.commit();assert.equal(commits,1);assert.equal(shown,w);assert.equal(session.active(),false);
 });

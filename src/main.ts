@@ -1,5 +1,4 @@
 import {functionalDegree,hasFunctionalDegree} from './scene/functionalNodes.ts';
-import {acApplyAppearance} from './scene/acIntensity.ts';
 import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
 import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
@@ -261,13 +260,13 @@ function adjustFunctionalDegree(){
  if(view.inputContext!=='world')throw Error('Finish the current world operation first.');
  worldDegreeSession.cancel();selection.commitTargets();renderClose();
  const binding=functionalDegree(store.world,node)!;
- const destination=node.functional?.destination,point=cursorPosition();
+ const point=cursorPosition();
  const restore=()=>{showAppearancePreview(view.previewAppearance(store.world));statusText.data=store.message||message;};
  const gesture=createScalarDegreeHover({kind:'number',min:binding.min,max:binding.max,step:binding.step},binding.value,n=>{
   try{showAppearancePreview(view.previewAppearance(binding.preview(store.world,n)));statusText.data=node.label+' '+binding.format(n)+' · Click to confirm · Esc to cancel';}
   catch(error){worldDegreeSession.cancel();feedback(String(error));}
  },n=>{
-  try{if(n!==binding.value)universalHistory.transaction(()=>store.change(w=>acApplyAppearance(w,binding.preview(w,n),destination)));restore();}
+  try{if(n!==binding.value)universalHistory.transaction(()=>store.change(w=>binding.commit(w,n)));restore();}
   catch(error){restore();feedback(String(error));}
  },restore);
  if(gesture){worldDegreeSession.enter({},gesture,point.x,point.y);statusText.data=node.label+' '+binding.format(binding.value)+' · Move mouse · Click to confirm';}
@@ -842,7 +841,7 @@ window.addEventListener('keydown',event=>{
   event.preventDefault();event.stopImmediatePropagation();message='';refresh();
 },true);
 function originShortcutBinding(){return shortcuts.get({category:'Omnium',id:worldShortcutId('O'),label:'Set origin',defaultKey:'X'});}
-function runWorldAction(id:string):void{if(id!==worldShortcutId('O'))releaseShortcuts.consume(originShortcutBinding());attempt(()=>worldShortcutActions(true).find(action=>action.id===id)?.execute());}
+function runWorldAction(id:string):void{if(id!==worldShortcutId('-')&&worldDegreeSession.active())worldDegreeSession.cancel();if(id!==worldShortcutId('O'))releaseShortcuts.consume(originShortcutBinding());attempt(()=>worldShortcutActions(true).find(action=>action.id===id)?.execute());}
 async function copySelectedDocuments(){
  try{
   flushLiveForms();const origins=selection.committed.filter(isNode),text=selectedDocumentText(store.world,origins);

@@ -48,10 +48,11 @@ export function bindACIntensity(world:World,origin:Origin|undefined,mode:Intensi
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],keys=acEditableGlowKeys(world,origin);
  if(!rule?.imageV2||!keys.length)throw Error('Unlock an AC glow target first.');
  const domain=intensityDomain(mode),value=Math.round(domain.read(acReadGlow(world,origin,keys,source)));
- return {...domain,value,keys,preview(current:World,n:number){
+ const preview=(current:World,n:number)=>{
   const active=current.appearance?.imageColors?.[autoColorKey(origin)];
   if(!active?.imageV2||keys.some(k=>paintLeafLocked(active,...paintKeyParts(k)))||origin&&!locate(current,origin))throw Error('AC editing targets changed.');
   if(!Number.isInteger(n)||n<domain.min||n>domain.max)throw Error('Intensity is outside its domain.');
   return acEditGlowWorld(current,origin,keys,domain.delta(n));
- }};
+ };
+ return {...domain,value,keys,preview,commit(current:World,n:number){acApplyAppearance(current,preview(current,n),origin);}};
 }
