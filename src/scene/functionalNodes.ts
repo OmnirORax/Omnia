@@ -28,7 +28,7 @@ export function functionalDegree(world:World,node:Structure){
 }
 export function functionalCaption(world:World,node:Structure){
  const mode=intensityMode(node.functional);
- if(!mode)return node.label;
+ if(!mode)return undefined;
  const origin=node.functional?.destination,domain=intensityDomain(mode);
  if(origin&&!locate(world,origin))return node.label+' · unavailable';
  return node.label+' '+domain.format(domain.read(acReadGlow(world,origin,acEditableGlowKeys(world,origin))));

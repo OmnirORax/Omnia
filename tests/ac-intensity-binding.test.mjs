@@ -42,3 +42,7 @@ test('world DOF uses the shared hover session: preview, cancel and one committed
  start();session.move(250,100);assert.notEqual(shown,w);assert.equal(commits,0);session.cancel();assert.equal(shown,w);
  start();session.move(250,100);session.commit();assert.equal(commits,1);assert.equal(shown,w);assert.equal(session.active(),false);
 });
+
+test('functional captions leave ordinary inherited labels untouched',()=>{
+ const w=emptyWorld();assert.equal(functionalCaption(w,{label:'ordinary'}),undefined);
+});
