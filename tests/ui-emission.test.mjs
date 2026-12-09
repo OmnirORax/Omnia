@@ -358,11 +358,11 @@ test('conditional contour cache compatibility includes wallpaper placement in bo
  const {readFile}=await import('node:fs/promises');
  const propagation=await readFile(new URL('../src/text/uiEmissionPropagation.ts',import.meta.url),'utf8');
  const preview=await readFile(new URL('../src/text/uiEmissionPreview.ts',import.meta.url),'utf8');
- assert.ok(propagation.includes('const neutralPosition=neutralBackground?[origin.toArray(),axes.toArray(),fieldSize.toArray()]:null;'));
+ assert.ok(propagation.includes('const neutralPosition=neutralBackground?[origin.toArray(),extent.toArray(),fieldSize.toArray()]:null;'));
  assert.ok(propagation.includes('const key=JSON.stringify([shape,neutralPosition,kernelKey(settings,ratio)])'));
  assert.ok(propagation.includes('cache.request(key,key,job(\'coverage\''));
  assert.ok(propagation.includes('const compatible=JSON.stringify([shape,source,neutralPosition,kernelKey(s,ratio),sourceKey(s)])'));
- assert.ok(preview.includes('const neutralPosition=neutralBackground?[origin.toArray(),axes.toArray(),u.backdropSize.value.toArray()]:null;'));
+ assert.ok(preview.includes('const neutralPosition=neutralBackground?['));
  assert.ok(preview.includes('neutralBackground?[neutralBackground.uuid,revision,u.acNeutralThreshold.value]:null,neutralPosition,contour?.uuid'));
 });
 

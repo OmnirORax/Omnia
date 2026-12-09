@@ -194,7 +194,7 @@ export function configureACSurface(u:ReturnType<typeof createDocumentColorCompos
  u.acLocalRadius.value=ac?acNearTextRadius(emission):0;
 }
 
-export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmissionReady:()=>void=()=>{},existingOutput?:HTMLCanvasElement,affinePlacement=false){
+export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmissionReady:()=>void=()=>{},existingOutput?:HTMLCanvasElement){
  const output=existingOutput??document.createElement('canvas'),presentation=output.getContext('2d');
  if(!presentation)throw Error('Document paint surface unavailable');
  const {renderer,release}=acquireSpatialRenderer(onLoss);
@@ -207,7 +207,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  let mask=coverage.texture;
  const halo=new THREE.WebGLRenderTarget(1,1,{format:THREE.RGBAFormat,depthBuffer:false});
  const contourMask=createDocumentContour(renderer);
- const composite=createDocumentColorComposite(mask,halo.texture,contourMask.texture,affinePlacement);
+ const composite=createDocumentColorComposite(mask,halo.texture,contourMask.texture);
  let contrastMask:ReturnType<typeof createDocumentContour>|undefined,contrastMaskKey='';
  let localMask:ReturnType<typeof createNearTextMask>|undefined,localMaskKey='';
  let acPropagation:ReturnType<typeof createACGlyphPropagation>|undefined;

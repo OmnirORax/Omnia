@@ -1,21 +1,3 @@
-import {Vector2,Vector4} from 'three';
-import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
-
-/** Map normalized mask coordinates to screen coordinates, independently of
- * where the mask is presented or cropped. Matrix columns include its extent. */
-export function maskScreenPlacement(surface:Vector4,bounds:Vector4,basis:Vector4){
- const {x:a,y:b,z:c,w:d}=basis;
- const origin=new Vector2(surface.x+a*bounds.x+c*bounds.y,surface.y+b*bounds.x+d*bounds.y);
- const axes=new Vector4(a*bounds.z,b*bounds.z,c*bounds.w,d*bounds.w);
- return {origin,axes};
-}
-
-// Both the exact source sampler and the motion preview interpolate this same
-// affine map across their existing fullscreen primitive.
-export const spatialSourceVertex=mipmapGlowVertex
- .replace('out vec2 vUv;', 'out vec2 vUv; out vec2 vScreen; uniform vec2 origin; uniform vec4 axes;')
- .replace('vUv = uv;', 'vUv = uv; vScreen=origin+mat2(axes.xy,axes.zw)*vec2(uv.x,1.0-uv.y);');
-
 /** Shared display-space paint math for glyph coverage and UI coverage. */
 export const spatialCoverageCompositeGLSL=`
  vec2 flip(vec2 uv){return vec2(uv.x,1.0-uv.y);}
