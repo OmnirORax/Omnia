@@ -60,7 +60,9 @@ export function editGlowLeaves(settings:PaletteSettings|undefined,keys:readonly 
 /** Defaults preserve authored appearance; each source and paint leaf retains its own values. */
 export const DEFAULT_PAINT_TUNING:Readonly<PaintTuning>=Object.freeze({brightness:1,transparency:0});
 export function paintLeafTuning(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):PaintTuning{
- return settings?.paintTuning?.[`${source}:${leaf}`]??DEFAULT_PAINT_TUNING;
+ const value=settings?.paintTuning?.[`${source}:${leaf}`]??DEFAULT_PAINT_TUNING;
+ // Old saved 100–200% settings remain readable, but the control now only attenuates.
+ return value.brightness>1?{...value,brightness:1}:value;
 }
 export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:InkLeaf,automatic=true){
  return automatic?paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf):DEFAULT_PAINT_TUNING;
@@ -70,9 +72,14 @@ export function editPaintTuning(settings:PaletteSettings|undefined,keys:readonly
  for(const key of new Set(keys)){
   const [source,leaf]=key.split(':') as [PaintSource,InkLeaf];
   const value={...paintLeafTuning(settings,source,leaf),...delta};
+  value.brightness=Math.max(0,Math.min(1,value.brightness));
   if(sameValue(value,DEFAULT_PAINT_TUNING))delete next[key];else next[key]=value;
  }
  return next;
+}
+/** An automatic window fill owns opacity; native alpha is only its discovery gate. */
+export function automaticSurfaceAlpha(leaf:'background'|'button',nativeAlpha:number,tuning:PaintTuning){
+ return nativeAlpha>0?(leaf==='background'?1:nativeAlpha)*(1-tuning.transparency):0;
 }
 /** Only mapped automatic emission uses the override. */
 export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'textGlow'|GlowLeaf,automatic=true){

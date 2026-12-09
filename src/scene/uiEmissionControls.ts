@@ -292,7 +292,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  targetSelector();
  const paleRow=numeric('paleAmount','Pale %',99,false);
  const saturationRow=numeric('saturation','Saturation %',200,true);
- const brightnessRow=tuningSlider('brightness','Brightness %',200);
+ const brightnessRow=tuningSlider('brightness','Brightness %',100);
  const transparencyRow=tuningSlider('transparency','Transparency %',100);
  const sourceRow=document.createElement('label'),sourceMode=document.createElement('select');
  sourceMode.add(new Option('RGB','rgb'));sourceMode.add(new Option('Raw hue','hue'));sourceMode.add(new Option('Hue shift','hueShift'));

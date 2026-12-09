@@ -1,3 +1,4 @@
+import {automaticSurfaceAlpha,paintLeafTuning,editPaintTuning,windowBackgroundInk} from '../src/scene/imageV2Settings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyWorld,addStructure,validateWorld} from '../src/core/model.ts';
@@ -84,4 +85,20 @@ test('native AC preview uses independent paint brightness and transparency',()=>
  assert.equal(p.color,'#003300');assert.equal(p.opacity,.75);
  const other=nativeACTextPaint({color:'#abcdef'},rule,palette,'text',{channel:'button',source:'ordinary'});
  assert.equal(other.color,'#006600');assert.equal(other.opacity,1);
+});
+
+test('AC window fill opacity is independent of the old CSS alpha',()=>{
+ const tuning={brightness:0,transparency:0};
+ assert.equal(automaticSurfaceAlpha('background',.12,tuning),1);
+ assert.equal(automaticSurfaceAlpha('background',.12,{...tuning,transparency:.5}),.5);
+ assert.equal(automaticSurfaceAlpha('background',.12,{...tuning,transparency:1}),0);
+ assert.equal(automaticSurfaceAlpha('background',0,tuning),0);
+ assert.equal(automaticSurfaceAlpha('button',.12,tuning),.12);
+});
+test('AC brightness only attenuates and old saved gains are compatible',()=>{
+ const settings={paintTuning:{'ordinary:background':{brightness:2,transparency:0}}};
+ assert.equal(paintLeafTuning(settings,'ordinary','background').brightness,1);
+ assert.equal(editPaintTuning(settings,['ordinary:background'],{brightness:0})['ordinary:background'].brightness,0);
+ assert.deepEqual(editPaintTuning(settings,['ordinary:background'],{brightness:2}),{});
+ assert.deepEqual(windowBackgroundInk({colors:['#0000ff']}),[0,0,1,1]);
 });

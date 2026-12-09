@@ -2,7 +2,7 @@ import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene
 import {activeUiEmission,activeACGlow,acBWThreshold,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
 import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
-import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning,windowBackgroundInk} from '../scene/imageV2Settings.ts';
 import {isInkLeaf,type MotifColorChannel,type PaintSource,type GlowLeaf,type PaintLeaf} from '../scene/autoColorChannels.ts';
 import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
 import type {TextPalette} from '../properties/textPalette.ts';
@@ -104,8 +104,10 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   for(const channel of ['background','button'] as const){
    const automatic=!!palette?.colors.length&&ruleAuto(rule,channel),source=motifMapped(palette,channel)?'motif':'ordinary';
    document.documentElement.toggleAttribute('data-spatial-auto-'+channel,automatic);
-   const p=nativeACTextPaint(text,rule,palette,'text',{channel,source});
-   root.setProperty('--omnium-native-spatial-'+channel+'-ink',automatic?paintColor({color:p.color,opacity:p.opacity??1}):'');
+   const p=nativeACTextPaint(text,rule,palette,'text',{channel,source}),ranked=channel==='background'?windowBackgroundInk(palette):undefined;
+   const tuning=effectivePaintTuning(palette,channel,automatic);
+   const color=ranked?paletteHex(ranked.slice(0,3).map(v=>255*v*tuning.brightness)):p.color;
+   root.setProperty('--omnium-native-spatial-'+channel+'-ink',automatic?paintColor({color,opacity:1-tuning.transparency}):'');
   }
   const iconTuning=effectivePaintTuning(palette,'icon',ruleAuto(rule,'icon'));
   root.setProperty('--omnium-native-spatial-icon-brightness',String(iconTuning.brightness));
