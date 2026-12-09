@@ -45,10 +45,10 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
  currentCanvas.style.cssText='display:block;width:3.1em;height:3.1em;max-width:100%;object-fit:contain;background:transparent!important;border:0!important;box-shadow:none!important';
  header.style.cssText='display:flex;align-items:center;justify-content:center;gap:8px;width:100%';
  liveToggle.type='checkbox';liveToggle.checked=false;
- toggleLabel.append('Live endpoints',liveToggle);
+ toggleLabel.append('Live',liveToggle);
  toggleLabel.title='On: min/max with current settings. Off: fixed reference demonstrations of each effect.';
  const currentButton=document.createElement('button');
- currentButton.type='button';currentButton.title='Edit stable emitter archetypes';currentButton.setAttribute('aria-label',currentButton.title);
+ currentButton.type='button';currentButton.title='Emitter diameter and stable archetypes';currentButton.setAttribute('aria-label',currentButton.title);
  currentButton.setAttribute('aria-expanded','false');currentButton.setAttribute('data-ui-paint-owner','');
  currentButton.style.cssText='display:block;flex:none;padding:0!important;margin:0!important;border:0!important;background:transparent!important;box-shadow:none!important;min-width:0!important;min-height:0!important;cursor:pointer';
  currentButton.append(currentCanvas);
@@ -66,7 +66,7 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
  actions.append(dropdown(target),saveMin,saveMax,resetMin,resetMax);editor.append(actions,status);
  const previewOnly=document.createElement('input'),previewOnlyLabel=document.createElement('label');
  previewOnly.type='checkbox';previewOnly.checked=false;
- previewOnlyLabel.append('Preview only',previewOnly);
+ previewOnlyLabel.append('PV',previewOnly);
  previewOnlyLabel.title='Edit the emitter without changing the scene. Turn off to return to the original scene settings.';
  previewOnly.onchange=()=>{
   onPreviewOnlyChange(previewOnly.checked);
@@ -84,7 +84,8 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
   diameter=diameterInput.valueAsNumber;diameterOutput.value=String(diameter);
   if(latest){latest=pending={...latest,diameter};schedule();}
  };
- header.append(currentButton,toggleLabel,previewOnlyLabel,diameterRow,editor);
+ editor.prepend(diameterRow);
+ header.append(currentButton,toggleLabel,previewOnlyLabel,editor);
  let latest:Settings|undefined;
  function refreshEditor(){
   const key=target.value as ReferenceKey;
@@ -165,7 +166,6 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
  return {
   header,
   add(row:HTMLElement,label:string,overrides:()=>[Override,Override],modeButtons?:HTMLElement){
-   if(label==='Intensity')row.before(header);
    const input=row.querySelector('input')!,output=row.querySelector('output')!;
    const canvas=(side:string)=>{
     const c=document.createElement('canvas');c.width=c.height=SIZE;
