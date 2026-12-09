@@ -18,6 +18,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  scene.background=new THREE.Color(appearance.theme==='neon'?appearance.background:0x101927);
  let composer:EffectComposer|null=null,bloom:SceneGlow|null=null,output:OutputPass|null=null;
  let ac:ReturnType<typeof createWorldACGlow>|undefined,palette:TextPalette|undefined;
+ let kernel:ReturnType<typeof createWorldKernelComparison>;
  const mode=worldACMode(),kernelMode=worldKernelMode();
  let wallpaper:WallpaperComposite|null=null,pipelineWallpaper=false,pipelineGlow=false,width=1,height=1,failed=false;
  const textCenter=observeWorldTextCenter(scene,camera);
@@ -26,7 +27,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
     bloom?.dispose();
     output?.dispose();
     composer?.dispose();
-    bloom = null;ac=undefined;
+    bloom = null;ac=undefined;kernel=undefined;
     output = null;
     composer = null;
   };
@@ -57,7 +58,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             composer.addPass(new RenderPass(scene, camera));
             if(glow){
               if(mode){ac=createWorldACGlow(renderer,mode,nativeWallpaper,worldACLabelsEnabled());ac.configure(palette,width,height);}
-              const kernel=kernelMode?createWorldKernelComparison(renderer,kernelMode):undefined;
+              kernel=kernelMode?createWorldKernelComparison(renderer,kernelMode):undefined;
               bloom = new SceneGlow(scene, camera, target.samples,ac,kernel);
               bloom.configure(appearance.glow, appearance.glowSpread);composer.addPass(bloom);
             }
@@ -79,9 +80,16 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);
           }else withoutWorldText(camera,()=>composer!.render());
           if(depth)renderWorldText(renderer,scene,camera,depth);
+          if(kernelMode){
+            // Publish only after a complete frame. Distinguish unsupported
+            // hardware and disabled glow from a successful comparison draw.
+            const status=kernel?(kernel.response?'response':'kernel'):glow?'legacy-fallback':'disabled';
+            if(renderer.domElement.dataset.worldGlowMode!==status){renderer.domElement.dataset.worldGlowMode=status;console.info('World glow comparison:',status);}
+          }
           return;
         } catch(error) {
           if(mode||kernelMode)console.warn('Experimental world AC failed',error);
+          if(kernelMode)renderer.domElement.dataset.worldGlowMode='render-failed';
           failed = true;disposeBloom();renderer.setRenderTarget(null);
         }
       }

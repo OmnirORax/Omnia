@@ -6,8 +6,9 @@ import { bloomSize } from "./renderBudget.ts";
 import * as THREE from "three";
 import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import {acHueSourceGLSL,acHueShift,acTextEmissionEnabled,type ACGlowSettings} from './properties/uiEmission.ts';
+import {acHueSourceGLSL,acHueShift,acTextEmissionEnabled,uiEmissionMathGLSL,type ACGlowSettings} from './properties/uiEmission.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
+import {acEmissionCompositeGLSL} from './text/uiEmissionACComposite.ts';
 import type {WorldACFrame} from './world/acGlow.ts';
 import type {WorldKernelComparison} from './world/kernelComparison.ts';
 import {worldLabelEmission,bindTextEmissionViewport} from './textureGlow.ts';
@@ -49,6 +50,11 @@ export class SceneGlow extends Pass {
   constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment,kernel?:WorldKernelComparison) {
     super();
     this.experiment=experiment;this.kernel=kernel;
+    if(kernel?.response){
+      // Change only the propagated light's HDR response, after legacy gain.
+      // Keep the accepted kernel, source and additive destination composition.
+      this.mix.fragmentShader=SCENE_COLOR_SPACE_GLSL+uiEmissionMathGLSL+acEmissionCompositeGLSL+this.mix.fragmentShader.replace('texture2D(glow,uv0).rgb*kernelGain','acResponse(texture2D(glow,uv0).rgb*kernelGain,0.0)');
+    }
     if(experiment){
       this.target.dispose();
       this.target=new THREE.WebGLRenderTarget(1,1,{count:2,type:THREE.HalfFloatType});

@@ -5,13 +5,12 @@ import {createACGpuPropagation,supportsACGpu,type ACGpuField} from '../text/uiEm
 import {DEFAULT_AC_GLOW} from '../properties/uiEmission.ts';
 import {acKernel} from '../scene/uiEmissionPropagationMath.mjs';
 
-export type WorldKernelMode={spread?:number};
-export function worldKernelMode():WorldKernelMode|undefined{
- if(typeof location==='undefined')return;
- const query=new URLSearchParams(location.search);
- if(query.get('worldac')!=='kernel')return;
+export type WorldKernelMode={spread?:number;response:boolean};
+export function worldKernelMode(search=typeof location==='undefined'?'':location.search):WorldKernelMode|undefined{
+ const query=new URLSearchParams(search),mode=query.get('worldac');
+ if(mode!=='kernel'&&mode!=='response')return;
  const raw=query.get('kernelspread'),spread=raw===null?undefined:Number(raw);
- return {spread:spread!==undefined&&Number.isFinite(spread)&&spread>=0?spread:undefined};
+ return {spread:spread!==undefined&&Number.isFinite(spread)&&spread>=0?spread:undefined,response:mode==='response'};
 }
 /** Match the mass and approximate per-axis variance of the retained two
  * legacy blur levels. Their continuous Gaussian reference is documented
@@ -32,6 +31,7 @@ export function legacyEquivalentKernelSpread(legacySpread:number){
  return Math.abs(moment(low)-variance)<Math.abs(moment(high)-variance)?low:high;
 }
 export type WorldKernelComparison={
+ readonly response?:boolean;
  propagate:(renderer:T.WebGLRenderer,source:T.WebGLRenderTarget,legacySpread:number)=>T.Texture;
  dispose:()=>void;
 };
@@ -47,6 +47,7 @@ export function createWorldKernelComparison(renderer:T.WebGLRenderer,mode:WorldK
  const quad=new FullScreenQuad(extract),propagation=createACGpuPropagation(renderer);
  let field:ACGpuField|undefined,previousSpread=-1,spread=0;
  return {
+  response:mode.response,
   propagate(r,source,legacySpread){
    const w=Math.max(1,Math.round(source.width/2)),h=Math.max(1,Math.round(source.height/2));
    bright.setSize(w,h);uniforms.tDiffuse.value=source.texture;

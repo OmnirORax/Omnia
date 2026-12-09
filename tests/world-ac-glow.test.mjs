@@ -100,3 +100,24 @@ test('AC comparison kernel preserves energy and approximates the narrow legacy r
   assert.ok(adjacent.every(m=>Math.abs(moment-target)<=Math.abs(m-target)+1e-6));
  }
 });
+
+test('response comparison substitutes only the propagated light response',()=>{
+ assert.deepEqual(worldKernelMode('?worldac=kernel'),{spread:undefined,response:false});
+ assert.deepEqual(worldKernelMode('?worldac=response&kernelspread=12'),{spread:12,response:true});
+ assert.equal(worldKernelMode('?worldac=preview'),undefined);
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),halo=new T.Texture(),gpu=renderer();
+ const base=new T.WebGLRenderTarget(128,128);
+ const driver={propagate:()=>halo,dispose(){}};
+ const baseline=new SceneGlow(scene,camera,0,undefined,driver),response=new SceneGlow(scene,camera,0,undefined,{...driver,response:true});
+ try{
+  baseline.configure(.22,.15);response.configure(.22,.15);
+  baseline.setSize(128,128);response.setSize(128,128);
+  baseline.render(gpu,base,base,0);response.render(gpu,base,base,0);
+  assert.equal(baseline.target.textures.length,response.target.textures.length);
+  assert.equal(baseline.mix.uniforms.glow.value,response.mix.uniforms.glow.value);
+  assert.equal(baseline.mix.uniforms.kernelGain.value,response.mix.uniforms.kernelGain.value);
+  assert.ok(baseline.mix.fragmentShader.includes('center.rgb+texture2D(glow,uv0).rgb*kernelGain,center.a'));
+  assert.ok(response.mix.fragmentShader.includes('center.rgb+acResponse(texture2D(glow,uv0).rgb*kernelGain,0.0),center.a'));
+  assert.ok(response.mix.fragmentShader.includes('vec3 acResponse('));
+ }finally{baseline.dispose();response.dispose();base.dispose();halo.dispose();}
+});
