@@ -80,12 +80,13 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             // output colour conversion once, in the wallpaper's final shader.
             wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);
           }else withoutWorldText(camera,()=>composer!.render());
-          if(depth)renderWorldText(renderer,scene,camera,depth);
+          if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth);
           if(kernelMode){
             // Publish only after a complete frame. Distinguish unsupported
             // hardware and disabled glow from a successful comparison draw.
             const status=kernel?(kernelMode.controls?(kernel.controlsActive?'controls':'controls-no-ac'):kernel.response?'response':'kernel'):glow?'legacy-fallback':'disabled';
             if(renderer.domElement.dataset.worldGlowMode!==status){renderer.domElement.dataset.worldGlowMode=status;console.info('World glow comparison:',status);}
+            if(kernel?.diagnostics){const details=JSON.stringify(kernel.diagnostics);if(renderer.domElement.dataset.worldGlowTuning!==details)renderer.domElement.dataset.worldGlowTuning=details;}
           }
           return;
         } catch(error) {

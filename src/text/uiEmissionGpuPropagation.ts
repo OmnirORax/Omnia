@@ -5,7 +5,7 @@ import {acKernel} from '../scene/uiEmissionPropagationMath.mjs';
 import {acGpuSeedGLSL,acGpuKernelSeedGLSL,acGpuButterflyGLSL,acGpuCropGLSL,acGpuTilePlan,acGpuRoundoffFloor} from '../scene/uiEmissionGpuMath.mjs';
 import type {ACGlowSettings} from '../properties/uiEmission.ts';
 
-export type ACFieldKind='joint'|'coverage'|'color'|'radiance';
+export type ACFieldKind='joint'|'coverage'|'color'|'radiance'|'radiance-emission';
 export type ACGpuField={target:THREE.WebGLRenderTarget;field:THREE.Texture;uniform:THREE.Texture|null;dispose:()=>void};
 export function supportsACGpu(renderer:THREE.WebGLRenderer){
  const gl=renderer.getContext();
@@ -88,11 +88,11 @@ export function createACGpuPropagation(renderer:THREE.WebGLRenderer){
    const normalized=kind==='color'||kind==='radiance';
    const key=JSON.stringify([s.spread,s.distribution,ratio,normalized]);
    if(kernelKey!==key||!profile){
-    profile=acKernel(s.spread,s.distribution,ratio,kind==='radiance'?'color':kind);kernelMass=profile.values.reduce((sum,value)=>sum+value,0);kernelKey=key;spectrumKey='';
+    profile=acKernel(s.spread,s.distribution,ratio,kind==='radiance'?'color':kind==='radiance-emission'?'joint':kind);kernelMass=profile.values.reduce((sum,value)=>sum+value,0);kernelKey=key;spectrumKey='';
     kernelTexture?.dispose();kernelTexture=undefined;
    }
    const r=profile.radius,{W,H,coreW,coreH}=acGpuTilePlan(w,h,r,renderer.capabilities.maxTextureSize);
-   const withUniform=kind!=='coverage'&&kind!=='radiance'&&!s.cap,count=withUniform?2:1;
+   const withUniform=kind!=='coverage'&&kind!=='radiance'&&kind!=='radiance-emission'&&!s.cap,count=withUniform?2:1;
    const reused=reuse&&reuse.target.width===w&&reuse.target.height===h&&reuse.target.textures.length===count?reuse:undefined;
    const output=reused?.target??target(count);
    if(!reused){

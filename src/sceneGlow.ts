@@ -50,6 +50,7 @@ export class SceneGlow extends Pass {
   constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment,kernel?:WorldKernelComparison) {
     super();
     this.experiment=experiment;this.kernel=kernel;
+    if(kernel?.haloOnly)this.mix.fragmentShader=this.mix.fragmentShader.replace('center.rgb+','').replace('center.a);','1.0);');
     if(kernel?.response){
       // Change only the propagated light's HDR response, after legacy gain.
       // Keep the accepted kernel, source and additive destination composition.

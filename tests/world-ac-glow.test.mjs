@@ -139,3 +139,19 @@ test('isolated AC controls convert CSS spread to the actual emission raster, and
   assert.equal(pass.mix.uniforms.glow.value,halo);
  }finally{pass.dispose();base.dispose();halo.dispose();}
 });
+
+test('controls-mode spread must not normalize away additional illumination',()=>{
+ const reference=legacyEquivalentKernelSpread(.15);
+ const narrow=acKernel(reference,-1,1,'joint'),wide=acKernel(reference*2,-1,1,'joint');
+ const mass=k=>k.values.reduce((a,b)=>a+b,0);
+ assert.ok(mass(wide)>mass(narrow));
+ const normalized=acKernel(reference,-1,1,'color');
+ for(let i=0;i<narrow.values.length;i++)assert.ok(Math.abs(narrow.values[i]/mass(narrow)-normalized.values[i])<1e-7);
+ assert.deepEqual(worldKernelMode('?worldac=controls&worldachalo=only'),{spread:undefined,response:true,controls:true,haloOnly:true});
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),halo=new T.Texture();
+ const pass=new SceneGlow(scene,camera,0,undefined,{response:true,haloOnly:true,propagate:()=>halo,dispose(){}});
+ try{
+  assert.ok(pass.mix.fragmentShader.includes('gl_FragColor=vec4(acResponse(texture2D(glow,uv0).rgb*kernelGain,0.0),1.0)'));
+  assert.ok(!pass.mix.fragmentShader.includes('center.rgb+'));
+ }finally{pass.dispose();halo.dispose();}
+});
