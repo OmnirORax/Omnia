@@ -425,8 +425,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- sharedColor.before(sourceRow,hueShiftRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow);
- paleRow.before(saturationRow,bwRow);
+ sharedColor.before(sourceRow,hueShiftRow,saturationRow,bwRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow);
  subscriptions.push(host.subscribe(sync));sync();
  return balls.header;
 }
