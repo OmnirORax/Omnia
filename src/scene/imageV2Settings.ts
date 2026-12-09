@@ -1,11 +1,11 @@
 import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
-import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel} from './autoColorChannels.ts';
+import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
-import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles} from '../properties/textPalette.ts';
+import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
 import {paletteRGB} from './palette.ts';
 import {sameValue} from '../core/equality.ts';
 
-export type ImageV2Settings=Pick<PaletteSettings,'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
+export type ImageV2Settings=Pick<PaletteSettings,'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
 export const uiEmissionPalette=(emission:UiEmissionSettings):PaletteSettings=>({uiEmission:emission,paleAmount:emission.paleAmount,absolutePixelSaturation:emission.saturation,pixelEndpointFlood:false});
 /** Classification and selected geometry survive independently of AC settings. */
@@ -57,6 +57,23 @@ export function editGlowLeaves(settings:PaletteSettings|undefined,keys:readonly 
  }
  return next;
 }
+/** Defaults preserve authored appearance; each source and paint leaf retains its own values. */
+export const DEFAULT_PAINT_TUNING:Readonly<PaintTuning>=Object.freeze({brightness:1,transparency:0});
+export function paintLeafTuning(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):PaintTuning{
+ return settings?.paintTuning?.[`${source}:${leaf}`]??DEFAULT_PAINT_TUNING;
+}
+export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:InkLeaf,automatic=true){
+ return automatic?paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf):DEFAULT_PAINT_TUNING;
+}
+export function editPaintTuning(settings:PaletteSettings|undefined,keys:readonly InkLeafKey[],delta:Partial<PaintTuning>):PaintTunings{
+ const next={...settings?.paintTuning};
+ for(const key of new Set(keys)){
+  const [source,leaf]=key.split(':') as [PaintSource,InkLeaf];
+  const value={...paintLeafTuning(settings,source,leaf),...delta};
+  if(sameValue(value,DEFAULT_PAINT_TUNING))delete next[key];else next[key]=value;
+ }
+ return next;
+}
 /** Only mapped automatic emission uses the override. */
 export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'textGlow'|'borderGlow'|'nodeGlow'|'binderGlow',automatic=true){
  const ac=activeACGlow(activeUiEmission(settings));
@@ -77,13 +94,13 @@ export function windowBackgroundInk(palette?:TextPalette):readonly [number,numbe
 }
 export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
  const emission={...DEFAULT_UI_EMISSION,...settings.uiEmission,enabled:true};
- return {...motifSourceSettings(settings),...uiEmissionPalette(emission),...(settings.motifGlow?{motifGlow:settings.motifGlow}:{}),...(settings.glowProfiles?{glowProfiles:settings.glowProfiles}:{})};
+ return {...motifSourceSettings(settings),...uiEmissionPalette(emission),...(settings.paintTuning?{paintTuning:settings.paintTuning}:{}),...(settings.motifGlow?{motifGlow:settings.motifGlow}:{}),...(settings.glowProfiles?{glowProfiles:settings.glowProfiles}:{})};
 }
 
 export function validImageV2Settings(value:ImageV2Settings){
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const {glowTechnique:_glow,blackWhiteFlood:_flood,...palette}=value;
- return Object.keys(value).every(key=>['uiEmissionV4','uiEmission','motifMapping','autoMotifColor','motifCustomColor','motifChannels','motifGlow','glowProfiles','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
+ return Object.keys(value).every(key=>['paintTuning','uiEmissionV4','uiEmission','motifMapping','autoMotifColor','motifCustomColor','motifChannels','motifGlow','glowProfiles','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
   (value.blackWhiteFlood===undefined||typeof value.blackWhiteFlood==='boolean')&&
   (value.glowTechnique===undefined||FIELD_GLOW_TECHNIQUES.some(([id])=>id===value.glowTechnique))&&validPaletteSettings(palette);
 }

@@ -44,3 +44,9 @@ export function validPaintLeafKey(key:string):key is PaintLeafKey{
 }
 export function glowLeafKey(source:PaintSource,leaf:GlowLeaf):GlowLeafKey{return `${source}:${leaf}`;}
 export function isGlowLeaf(leaf:PaintLeaf):leaf is GlowLeaf{return MOTIF_GLOW_CHANNELS.some(c=>c===leaf);}
+
+/** Scalar paint controls use the same source/target keys as activation and locks. */
+export type InkLeaf=Exclude<PaintLeaf,GlowLeaf>;
+export type InkLeafKey=`${PaintSource}:${InkLeaf}`;
+export function isInkLeaf(leaf:PaintLeaf):leaf is InkLeaf{return !isGlowLeaf(leaf);}
+export function validInkLeafKey(key:string):key is InkLeafKey{return validPaintLeafKey(key)&&isInkLeaf(key.split(':')[1] as PaintLeaf);}

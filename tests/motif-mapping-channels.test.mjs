@@ -4,7 +4,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,motifAutoChannel} from '../src/scene/autoColorChannels.ts';
 import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel,selectedPaintRouteValues,setSelectedPaintRoute,paintHierarchyKeys,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,ruleAutoGlow} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
-import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile,editGlowLeaves,glowLeafProfile} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile,editGlowLeaves,glowLeafProfile,editPaintTuning,paintLeafTuning,effectivePaintTuning,DEFAULT_PAINT_TUNING} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
 const mapped=world=>AUTO_COLOR_CHANNELS.filter(channel=>motifMappingChannel(rule(world),channel));
 const automatic=world=>AUTO_COLOR_CHANNELS.filter(channel=>ruleAuto(rule(world),channel));
@@ -232,4 +232,19 @@ test('ordinary checkbox paint participates independently from text and motif pai
  setPaintHierarchyActive(world,undefined,ac,false);
  assert.ok(paintLeafActive(rule(world),'motif','checkbox'));
  assert.equal(paintLeafActive(rule(world),'ordinary','checkbox'),false);
+});
+
+test('paint tuning follows independent source and target locks, with neutral defaults',()=>{
+ const world=emptyWorld(),ac=paintHierarchyKeys('ordinary',['background','button']),m=paintHierarchyKeys('motif',['background']);
+ setPaintHierarchyActive(world,undefined,ac,true);setPaintHierarchyActive(world,undefined,m,true);
+ setPaintHierarchyLocked(world,undefined,ac,true);setPaintHierarchyLocked(world,undefined,m,false);
+ const settings=rule(world).imageV2;
+ const paintTuning=editPaintTuning(settings,m,{brightness:1.5,transparency:.3});
+ const edited={...settings,paintTuning};
+ assert.ok(validImageV2Settings(edited));
+ assert.deepEqual(paintLeafTuning(edited,'ordinary','background'),DEFAULT_PAINT_TUNING);
+ assert.deepEqual(effectivePaintTuning(imageV2Palette(edited),'background'),{brightness:1.5,transparency:.3});
+ assert.deepEqual(effectivePaintTuning(imageV2Palette(edited),'button'),DEFAULT_PAINT_TUNING);
+ assert.deepEqual(effectivePaintTuning(imageV2Palette(edited),'background',false),DEFAULT_PAINT_TUNING);
+ assert.deepEqual(editPaintTuning(edited,m,DEFAULT_PAINT_TUNING),{});
 });
