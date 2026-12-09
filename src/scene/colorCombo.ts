@@ -15,7 +15,18 @@ export function cropColorSettings(settings:PaletteSettings,swatches?:readonly st
 export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}):MotifCandidate[]{
  const candidates:MotifCandidate[]=[...palette.accents,...palette.neutrals].map(c=>({...c,id:c.id??paletteFamily(paletteRGB(c.color))})).map(c=>({id:c.id,color:c.id==='n0'?'#000000':c.id==='n2'?'#ffffff':c.id==='n1'?paletteHex(Array(3).fill(paletteRGB(c.color).reduce((a,b)=>a+b,0)/3)):c.color,weight:c.weight,attention:c.salience??0,enabled:false})).sort((a,b)=>b.attention-a.attention||a.id.localeCompare(b.id));
  const scores=candidates.map(c=>c.attention).filter(n=>n>0).sort((a,b)=>a-b),middle=Math.floor(scores.length/2),threshold=scores.length?(scores[middle]+scores[Math.floor((scores.length-1)/2)])/16:0;
- for(const c of candidates){c.enabled=settings.motifOverrides?.[c.id]??(threshold===0||c.attention>=threshold);}
+ const eligible=(c:MotifCandidate)=>threshold===0||c.attention>=threshold;
+ // Mapping defaults to the first occupation-ranked motif, not all eligible
+ // motifs. Attention still determines eligibility, not occupation rank.
+ const rankOne=(excludeDisabled=false)=>candidates.reduce<MotifCandidate|undefined>((best,c)=>
+  eligible(c)&&(!excludeDisabled||settings.motifOverrides?.[c.id]!==false)&&(!best||c.weight>best.weight)?c:best,undefined);
+ const primary=settings.motifMapping?rankOne():undefined;
+ for(const c of candidates)c.enabled=settings.motifOverrides?.[c.id]??(settings.motifMapping?c===primary:eligible(c));
+ // Legacy partial overrides can exclude the new default without explicitly
+ // selecting a replacement. Preserve their exclusions and choose the next rank.
+ if(settings.motifMapping&&!candidates.some(c=>c.enabled)){
+  const next=rankOne(true);if(next)next.enabled=true;
+ }
  const members=candidates.filter(c=>c.enabled),order=members.map((_,i)=>i).sort((a,b)=>members[b].weight-members[a].weight||a-b),total=members.reduce((sum,c)=>sum+c.weight,0);
  for(let rank=0;rank<order.length;rank++)members[order[rank]].occupation=members[order[settings.inverseOccupation?order.length-1-rank:rank]].weight/total;
  return candidates;

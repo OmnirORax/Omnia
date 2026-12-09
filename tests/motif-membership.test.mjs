@@ -37,3 +37,31 @@ test('membership edits persist as deltas, retain inherited rendering and reuse c
 test('shared palette membership validates bounded deltas',()=>{
  for(const bad of [{motifOverrides:{h0:'yes'}},{motifOverrides:['h0']},{motifOverrides:{alien:true}},{inverseOccupation:'yes'},{inverseDistribution:1}])assert.equal(validPaletteSettings(bad),false);
 });
+
+test('mapping defaults to the most occupied eligible motif, not the most attention-ranked color',()=>{
+ const settings={motifMapping:true},candidates=motifCandidates(source,settings);
+ assert.deepEqual(candidates.filter(c=>c.enabled).map(c=>[c.id,c.occupation]),[['h0',1]]);
+ assert.deepEqual(motifCandidates(source).filter(c=>c.enabled).map(c=>c.id),['h5','h3','h0']);
+ const combo=matchedImageColors({source},settings);
+ assert.deepEqual(combo.textPalette,['#ff0000']);assert.deepEqual(combo.textWeights,[1]);
+ const explicit=motifCandidates(source,{...settings,motifOverrides:{h5:true,h0:false}});
+ assert.deepEqual(explicit.filter(c=>c.enabled).map(c=>c.id),['h5']);
+ const additional=motifCandidates(source,{...settings,motifOverrides:{h5:true}});
+ assert.deepEqual(additional.filter(c=>c.enabled).map(c=>c.id),['h5','h0']);
+ const next=motifCandidates(source,{...settings,motifOverrides:{h0:false}});
+ assert.deepEqual(next.filter(c=>c.enabled).map(c=>c.id),['h3']);
+ const eligible=motifCandidates(extractScenePalette(accentImage()),settings);
+ assert.deepEqual(eligible.filter(c=>c.enabled).map(c=>c.id),['h0']);
+});
+test('automatic rank-one mapping follows the image and does not persist a selected family',async()=>{
+ const store=createStore({getItem:()=>null,setItem(){}}),errors=[];
+ const red=image((x,y)=>(x+y)%2?[255,0,0]:[255,0,0]),blue=image((x,y)=>[0,0,255]);
+ let samples=0;const auto=createAutoColors({read:()=>store.world,change:edit=>store.change(edit),sample:async()=>++samples===1?red:blue,error:e=>errors.push(e)});
+ const stop=store.subscribe(auto.update);
+ store.change(w=>configureImageV2(w,undefined,{motifMapping:true},true));await auto.settle();
+ assert.deepEqual(readPaint(store.world,'text').palette.colors,['#ff0000']);
+ store.change(w=>{w.scene.image='another';});await auto.settle();
+ assert.deepEqual(readPaint(store.world,'text').palette.colors,['#0000ff']);
+ assert.equal(store.world.appearance.imageColors.default.imageV2.motifOverrides,undefined);
+ assert.deepEqual(errors,[]);stop();auto.dispose();
+});

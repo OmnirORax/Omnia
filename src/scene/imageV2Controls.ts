@@ -143,8 +143,10 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
     const delta=motifMembershipDelta(candidate.id,enabled,candidates());
     if(delta)update({motifOverrides:{...current().motifOverrides,...delta}});
   }));
-  body.append(swatches.root);
-  const sync=()=>{for(const update of syncs)update();swatches.render(candidates());renderStrip();};
+  const autoRank=document.createElement('button');autoRank.type='button';autoRank.textContent='Auto rank 1';
+  autoRank.onclick=()=>attempt(()=>update({motifOverrides:undefined}));
+  body.append(swatches.root,autoRank);
+  const sync=()=>{for(const update of syncs)update();swatches.render(candidates());autoRank.hidden=!autoEnabled()||!Object.keys(current().motifOverrides??{}).length;renderStrip();};
   subscriptions.push(()=>useDocumentWallpaper(strip),host.subscribe(sync));
   if(host.subscribeMotifs)subscriptions.push(host.subscribeMotifs(sync));
   sync();
