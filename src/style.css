@@ -222,5 +222,9 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  .ac-paint-symbol{display:block;width:1.15em;height:1.15em;flex:none;pointer-events:none}
  .ac-paint-tree button.ac-paint-node[data-locked="all"]{background:color-mix(in srgb,currentColor 24%,transparent)}
  .ac-paint-tree button.ac-paint-node[data-locked="some"]{background:linear-gradient(90deg,color-mix(in srgb,currentColor 24%,transparent) 50%,transparent 50%)}
- .ac-paint-tree button.ac-paint-node[data-activation="all"]{box-shadow:0 0 .45em currentColor;text-shadow:0 0 .3em currentColor}
- .ac-paint-tree button.ac-paint-node[data-activation="some"]{box-shadow:0 0 .2em currentColor;text-shadow:0 0 .15em currentColor}
+ /* The shared appearance stylesheet owns the button's box-shadow with
+    !important. Keep the semantic activation halo on an independent layer. */
+ .ac-paint-tree button.ac-paint-node{position:relative;--visual-text-border-shadow:none}
+ .ac-paint-tree button.ac-paint-node:is([data-activation="all"],[data-activation="some"])::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;color:var(--visual-text-color,currentColor)}
+ .ac-paint-tree button.ac-paint-node[data-activation="all"]::after{border:1px solid currentColor;box-shadow:0 0 .5em .06em currentColor,inset 0 0 .2em currentColor}
+ .ac-paint-tree button.ac-paint-node[data-activation="some"]::after{border:1px dashed currentColor;box-shadow:0 0 .28em currentColor}
