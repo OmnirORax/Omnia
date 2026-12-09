@@ -9,7 +9,7 @@ import type {TextPalette} from '../properties/textPalette.ts';
 import {createPalettePaint} from './palettePaint.ts';
 import {setTextPaint} from '../properties/textPaint.ts';
 import {textGlowShadow} from '../properties/textGlow.ts';
-import {TARGETS,UI_BORDER_SELECTOR,UI_SURFACE_SELECTOR,UI_DECORATION} from '../composer/runtime/appearance/registry.ts';
+import {TARGETS,UI_BORDER_SELECTOR,UI_SURFACE_SELECTOR,UI_DECORATION,BUTTON_CONTOUR_SELECTOR} from '../composer/runtime/appearance/registry.ts';
 import { BACKGROUND_DEFAULTS, renderedTextPaint, resolvedTextPaint, fontFamily,fontSizeScale, paintColor, type Appearance, type Paint } from '../properties/visual.ts';
 import { setEmboldenStroke } from '../properties/embolden.ts';
 
@@ -80,7 +80,8 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
 @layer omnium-native-spatial {
  :where(${buttonSurface}):not(.panel-edge){--omnium-spatial-background:button}
 }
-:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge){border-color:var(--omnium-spatial-hide-border,${UI_DECORATION.color}) !important;box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge)[data-spatial-border]{border-color:transparent !important}:root[data-visual-text] :is(${UI_SURFACE_SELECTOR}):not(.panel-edge){box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text][data-focus-theme] :is(${UI_BORDER_SELECTOR}):where(.panel),:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):where(.panel[data-focus-theme]){border-color:transparent !important}${scrollbarCSS}`;document.head.append(borderStyle);}
+:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge){border-color:var(--omnium-spatial-hide-border,${UI_DECORATION.color}) !important;box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge)[data-spatial-border]{border-color:transparent !important}:root[data-visual-text] :is(${UI_SURFACE_SELECTOR}):not(.panel-edge){box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text][data-focus-theme] :is(${UI_BORDER_SELECTOR}):where(.panel),:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):where(.panel[data-focus-theme]){border-color:transparent !important}${scrollbarCSS}
+:root[data-visual-text] :is(${BUTTON_CONTOUR_SELECTOR}):not(.panel-edge){border-color:var(--omnium-spatial-hide-border,var(--visual-button-border-color)) !important;box-shadow:var(--omnium-spatial-hide-shadow,var(--visual-button-border-shadow)) !important}`;document.head.append(borderStyle);}
   const root=document.documentElement.style;
   document.documentElement.toggleAttribute('data-visual-text',true);
   document.documentElement.toggleAttribute('data-visual-background',!!appearance?.background);
@@ -113,6 +114,12 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   const borderColor=ruleAuto(rule,'border')&&motifMapped(palette,'border')?palette?.colors[0]??border.borderColor:border.borderColor;
   const tunedBorder=borderTuning.brightness===1?borderColor:paletteHex(paletteRGB(borderColor).map(c=>Math.min(255,c*borderTuning.brightness)));
   root.setProperty('--visual-text-border-color',borderTuning.transparency===0?tunedBorder:paintColor({color:tunedBorder,opacity:1-borderTuning.transparency}));root.setProperty('--visual-text-border-shadow',border.boxShadow);
+  const buttonBorderAuto=ruleAuto(rule,'buttonBorder'),buttonBorderGlow=ruleAutoGlow(rule,'buttonBorderGlow');
+  const buttonBorderPaint=nativeACTextPaint(text,rule,palette,'text',{channel:'buttonBorder',source:motifMapped(palette,'buttonBorder')?'motif':'ordinary',leaf:'buttonBorderGlow'});
+  const buttonHalo=nativeACTextPaint(text,rule,palette,'text',{channel:'buttonBorder',source:motifMapped(palette,'buttonBorderGlow')?'motif':'ordinary',leaf:'buttonBorderGlow'});
+  const authored=resolvedTextPaint(text),buttonBorder=textBorderStyle({...nativeText,color:buttonBorderAuto?buttonBorderPaint.color:authored.color,glow:buttonBorderGlow?buttonHalo.glow:authored.glow,glowColor:buttonBorderGlow?buttonHalo.glowColor:authored.glowColor,glowSpread:buttonBorderGlow?buttonHalo.glowSpread:authored.glowSpread});
+  root.setProperty('--visual-button-border-color',buttonBorderAuto?paintColor({color:buttonBorder.borderColor,opacity:buttonBorderPaint.opacity??1}):buttonBorder.borderColor);
+  root.setProperty('--visual-button-border-shadow',buttonBorder.boxShadow);
   const background=appearance?.background;
   const paint={...BACKGROUND_DEFAULTS,...background};
   root.setProperty('--visual-background',background?paintColor(paint):'');

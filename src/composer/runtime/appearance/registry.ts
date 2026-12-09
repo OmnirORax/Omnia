@@ -442,6 +442,7 @@ entries.push({id:'geometry.rendered',parent:'all',label:'Rendered geometry',prop
 entries.push({id:'geometry.environment',parent:'all',label:'Rendered environment boundary',properties:[],binding:{selector:'[data-selection-environment]',role:'icon'}});
 export const TARGETS: readonly RegisteredTarget[] = groupVisualRoles(entries);
 /** UI borders inherit the shared global text paint through their existing capabilities. */
+export const BUTTON_CONTOUR_SELECTOR='button,[role="button"],input[type=checkbox],input[type=radio]';
 export const UI_BORDER_SELECTOR=[...new Set(['.panel','#tools','.context-actions','body>header','#status','.panel>header','input','textarea','select','button',...TARGETS.flatMap(target=>target.binding?.css==='border-color'&&target.binding.selector?[target.binding.selector]:[])])].join(',');
 export const UI_SURFACE_SELECTOR=[...new Set(TARGETS.flatMap(target=>target.binding?.css==='background-color'&&target.binding.selector?[target.binding.selector]:[]))].join(',');
 const baseTargets = new Map(TARGETS.map(target => [target.id, target]));

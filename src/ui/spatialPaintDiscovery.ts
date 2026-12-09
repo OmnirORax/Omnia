@@ -1,10 +1,11 @@
+import {BUTTON_CONTOUR_SELECTOR} from '../composer/runtime/appearance/registry.ts';
 import {nativeAppearance} from '../composer/runtime/historyBridge.ts';
 
 export type PaintKind='text'|'fill'|'contour'|'symbol'|'glow';
 export type PaintPart={kind:PaintKind;source:string;reason?:string;excluded?:boolean};
 export type PaintElement={
  element:Element;parts:PaintPart[];text:Text[];owner?:HTMLElement;
- background:'button'|'background';managedGlow:boolean;maskedSymbol:boolean;
+ background:'button'|'background';contour:'border'|'buttonBorder';managedGlow:boolean;maskedSymbol:boolean;
  manualInk:boolean;solidSymbol:boolean;nativeShadow:boolean;
 };
 export type NativePaint={
@@ -179,6 +180,7 @@ export function createSpatialPaintDiscovery(){
     }
    }
    const background=style.getPropertyValue('--omnium-spatial-background').trim()==='button'||element.matches('button,[role=button]')?'button':'background';
+   const contour=background==='button'||element.matches(BUTTON_CONTOUR_SELECTOR)?'buttonBorder':'border';
    const managedGlow=!!standardBoxGlow&&(style.boxShadow===standardBoxGlow||style.boxShadow===`${transparentShadow}, ${standardBoxGlow}`);
    if(excluded)for(const part of parts){part.excluded=true;part.reason=exclusionReason;}
    const manualInk=style.getPropertyValue('--omnium-native-spatial-manual').trim()==='yes';
@@ -202,12 +204,12 @@ export function createSpatialPaintDiscovery(){
     }
    }
    const geometry=geometryProperties.map(key=>style[key]).join('\0');
-   const paint=JSON.stringify([parts,background,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,native]);
+   const paint=JSON.stringify([parts,background,contour,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,native]);
    styles.set(element,{native,geometry,paint,owner});
    const geometryChanged=forceGeometry||!old||old.geometry!==geometry||old.owner!==owner;
    if(!geometryChanged&&old.paint===paint&&!(element instanceof SVGSVGElement))return;
    if(parts.length||inventory.has(element)||geometryChanged&&old)changed(element,parts.length?{
-    element,parts,text,owner,background,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,
+    element,parts,text,owner,background,contour,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,
    }:undefined,geometryChanged);
  }
  function tree(branch:Element,visit:(element:Element)=>void){
