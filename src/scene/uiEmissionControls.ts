@@ -2,7 +2,7 @@ import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {AC_EDGE_CONTRAST_MODES,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,unlockedPaintKeys} from './autoColors.ts';
-import {MOTIF_GLOW_CHANNELS,PAINT_SOURCES,isGlowLeaf,type PaintLeafKey,type GlowLeafKey,type PaintLeaf} from './autoColorChannels.ts';
+import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,isGlowLeaf,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,editGlowLeaves,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
@@ -94,76 +94,49 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.change(world=>applyAppearance(world,editWorld(world,delta)));
  };
  const selectedGlowProfiles=()=>draft?[glow()]:selectedGlowKeys().map(profile);
- function targetSelector(glowOnly=false){
-  const tree=document.createElement('div');tree.setAttribute('role','group');tree.setAttribute('aria-label','Paint hierarchy');tree.className='ac-paint-tree';body.append(tree);
-  type Shape='surface'|'border'|'background'|'icon'|'checkbox'|'glow';
-  const geometry:Record<Shape,string>={
-   surface:'<rect x="2" y="4" width="12" height="8" rx="1" fill="currentColor" stroke="none"/>',
-   border:'<rect x="2" y="4" width="12" height="8" rx="1"/>',
-   background:'<rect x="1.5" y="2.5" width="13" height="11" rx="1" fill="currentColor" opacity=".45" stroke="none"/><rect x="5" y="5" width="6" height="6" rx=".5"/>',
-   icon:'<path d="M8 2.5 13.5 8 8 13.5 2.5 8Z" fill="currentColor" stroke="none"/>',
-   checkbox:'<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="m5 8 2 2 4-4"/>',
-   glow:'<circle cx="8" cy="8" r="2.2" fill="currentColor" stroke="none"/><path d="M8 1v2m0 10v2M1 8h2m10 0h2M3 3l1.5 1.5m7 7L13 13M3 13l1.5-1.5m7-7L13 3"/>',
-  };
-  function symbol(kind:Shape){
-   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-   svg.setAttribute('viewBox','0 0 16 16');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.4');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.classList.add('ac-paint-symbol');svg.innerHTML=geometry[kind];
-   return svg;
-  }
-  type Face={text?:string;shape?:Shape};
-  function node(parent:HTMLElement,label:string,keys:PaintLeafKey[],face:Face,group=false,cell=false){
-   const b=document.createElement('button');b.type='button';b.className='ac-paint-node'+(group?' ac-paint-branch':'')+(cell?' ac-paint-cell':'');b.setAttribute('data-ui-paint-owner','');
-   if(face.shape)b.append(symbol(face.shape));
-   if(face.text)b.append(document.createTextNode(face.text));
-   b.title=label+' · Left click: activate/deactivate. Right click: lock/unlock edits.';
-   const act=()=>keys.every(k=>paintLeafActive(rule(),...paintKeyParts(k)));
-   const locked=()=>keys.every(k=>paintLeafLocked(rule(),...paintKeyParts(k)));
-   b.onclick=()=>attempt(()=>host.change(world=>setPaintHierarchyActive(world,origin,keys,!act())));
-   b.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();if(!draft)attempt(()=>host.change(world=>setPaintHierarchyLocked(world,origin,keys,!locked())));};
-   b.onkeydown=e=>{if(e.key==='F10'&&e.shiftKey){e.preventDefault();if(!draft)attempt(()=>host.change(world=>setPaintHierarchyLocked(world,origin,keys,!locked())));}};
+ function targetSelector(){
+  const tree=document.createElement('div');tree.className='ac-paint-tree';tree.setAttribute('role','group');tree.setAttribute('aria-label','Automatic appearance targets');body.append(tree);
+  const sources=document.createElement('div'),targets=document.createElement('div');sources.className='ac-paint-sources';targets.className='ac-paint-targets';tree.append(sources,targets);
+  let source:PaintSource='ordinary';
+  function button(parent:HTMLElement,label:string,leaves:readonly PaintLeaf[],face:string,root?:PaintSource){
+   const b=document.createElement('button');b.type='button';b.className='ac-paint-node';b.setAttribute('data-ui-paint-owner','');
+   const visual=document.createElement('span');visual.className='ac-paint-face';visual.textContent=face;b.append(visual);
+   const keys=(s= root??source)=>paintHierarchyKeys(s,leaves);
+   const allActive=(k:PaintLeafKey[])=>k.length>0&&k.every(v=>paintLeafActive(rule(),...paintKeyParts(v)));
+   const allEditable=(k:PaintLeafKey[])=>k.length>0&&k.every(v=>!paintLeafLocked(rule(),...paintKeyParts(v)));
+   b.title=label+(root?' · Click: toggle all; Shift-click: choose source':' · Click: toggle in selected source')+' · Right-click: toggle editing';
+   b.onclick=e=>{
+    if(root){source=root;if(e.shiftKey){sync();return;}}
+    const k=keys();if(k.length)attempt(()=>host.change(world=>setPaintHierarchyActive(world,origin,k,!allActive(k))));sync();
+   };
+   const edit=()=>{
+    if(root)source=root;
+    const k=keys();if(!draft&&k.length)attempt(()=>host.change(world=>setPaintHierarchyLocked(world,origin,k,allEditable(k))));sync();
+   };
+   b.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();edit();};
+   b.onkeydown=e=>{if(e.key==='F10'&&e.shiftKey){e.preventDefault();edit();}};
    syncs.push(()=>{
-    const a=keys.map(k=>paintLeafActive(rule(),...paintKeyParts(k))),l=keys.map(k=>paintLeafLocked(rule(),...paintKeyParts(k)));
-    b.dataset.activation=a.every(Boolean)?'all':a.some(Boolean)?'some':'none';
-    b.dataset.locked=l.every(Boolean)?'all':l.some(Boolean)?'some':'none';
-    b.setAttribute('aria-pressed',a.every(Boolean)?'true':a.some(Boolean)?'mixed':'false');
-    b.setAttribute('aria-label',label+', '+b.dataset.activation+' active, '+b.dataset.locked+' locked');b.disabled=!!draft;
+    const k=keys(),a=k.map(v=>paintLeafActive(rule(),...paintKeyParts(v))),l=k.map(v=>!paintLeafLocked(rule(),...paintKeyParts(v)));
+    const state=(v:boolean[])=>v.length&&v.every(Boolean)?'all':v.some(Boolean)?'some':'none';
+    b.dataset.activation=state(a);b.dataset.editing=state(l);
+    if(root)b.dataset.sourceSelected=String(root===source);
+    b.setAttribute('aria-pressed',state(a)==='all'?'true':state(a)==='some'?'mixed':'false');
+    b.setAttribute('aria-label',label+', '+state(a)+' active, '+state(l)+' editable');b.disabled=!!draft||!k.length;
    });
-   parent.append(b);
+   parent.append(b);return b;
   }
-  // The destination hierarchy is shown once. Its two columns are independent
-  // source targets; the shared name acts on both without introducing new state.
-  function row(label:string,face:Face,leaves:readonly PaintLeaf[],depth:number,group=false,root=false){
-   const item=document.createElement('div');item.className='ac-paint-row'+(root?' ac-paint-root':'');tree.append(item);
-   const name=document.createElement('div');name.className='ac-paint-name';name.style.setProperty('--ac-depth',String(depth));item.append(name);
-   node(name,label,paintHierarchyKeys(undefined,leaves),face,group);
-   for(const source of PAINT_SOURCES){
-    const keys=paintHierarchyKeys(source,leaves),sourceLabel=source==='ordinary'?'AC':'Motifs';
-    if(keys.length)node(item,sourceLabel+' '+label,keys,root?{text:sourceLabel}:{},group,!root);
-    else item.append(document.createElement('span'));
-   }
-  }
-  const surfaces:PaintLeaf[]=['button','nodes','binders'];
-  const ink:PaintLeaf[]=['text','icon','checkbox','border','background',...surfaces];
-  const glow:PaintLeaf[]=[...MOTIF_GLOW_CHANNELS];
-  const all=glowOnly?glow:[...ink,...glow];
-  row('All',{text:'All'},all,0,true,true);
-  if(!glowOnly){
-   row('Paint',{text:'Paint'},ink,1,true);
-   row('Text',{text:'Text'},['text'],2);
-   row('Icons',{shape:'icon'},['icon'],2);
-   row('Checkbox marks',{shape:'checkbox'},['checkbox'],2);
-   row('Window borders',{text:'Window',shape:'border'},['border'],2);
-   row('Window backgrounds',{text:'Window',shape:'background'},['background'],2);
-   row('Surfaces',{shape:'surface'},surfaces,2,true);
-   row('Button surfaces',{text:'Button'},['button'],3);
-   row('Node surfaces',{text:'Node'},['nodes'],3);
-   row('Binder surfaces',{text:'Binder'},['binders'],3);
-  }
-  row('Glow',{shape:'glow'},glow,1,true);
-  row('Text / icon glow',{text:'Text',shape:'icon'},['glyphGlow'],2);
-  row('Window border glow',{text:'Window',shape:'border'},['borderGlow'],2);
-  row('Node / Omnic glow',{text:'Node / Omnic'},['nodeGlow'],2);
-  row('Binder glow',{text:'Binder'},['binderGlow'],2);
+  const all=PAINT_LEAVES;
+  button(sources,'Automatic color',all,'AC','ordinary');
+  button(sources,'Motif color',all,'M','motif');
+  button(targets,'Text and icons',['text','icon','glyphGlow'],'T');
+  const window=document.createElement('div');window.className='ac-paint-window';targets.append(window);
+  button(window,'Window border',['border','borderGlow'],'');
+  button(window,'Window background',['background'],'');
+  button(targets,'Button surface',['button'],'●').classList.add('ac-paint-button');
+  button(targets,'Checkbox mark',['checkbox'],'✓').classList.add('ac-paint-check');
+  const world=document.createElement('div');world.className='ac-paint-world';targets.append(world);
+  button(world,'Node and Omnic',['nodes','nodeGlow'],'').classList.add('ac-paint-circle');
+  button(world,'Binder',['binders','binderGlow'],'').classList.add('ac-paint-binder');
  }
  if(section==='text'){
  for(const [key,label,max,bitmap] of [
@@ -249,7 +222,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   },
  });
  syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||!current().edgeContrast||current().edgeContrast==='off';});
- targetSelector(true);
+ targetSelector();
  const sharpRow=checkbox('Sharp ink',()=>selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!selectedGlowKeys().length);
  const sharpInput=sharpRow.querySelector('input')!;
  syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=values.some(Boolean)&&!values.every(Boolean);});

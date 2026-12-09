@@ -211,20 +211,25 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .theme-pattern-preview{height:18px;background-size:100% 100%;background-repeat:no-repeat;border:1px dashed #fff}.theme-pattern-preview[hidden]{display:none}
 
-/* One destination tree, two source columns. Every button retains both gestures. */
- .ac-paint-tree{display:flex;flex-direction:column;gap:3px;min-width:0}
- .ac-paint-row{display:grid;grid-template-columns:minmax(0,1fr) 3.3em 3.7em;align-items:center;gap:4px;min-width:0}
- .ac-paint-name{display:flex;align-items:center;min-width:0;padding-inline-start:calc(var(--ac-depth,0) * .9em);position:relative}
- .ac-paint-name:not([style*="--ac-depth: 0"])::before{content:"";position:absolute;inset-inline-start:calc((var(--ac-depth,0) - 1) * .9em + .25em);width:.5em;top:50%;border-top:1px solid currentColor;opacity:.5;pointer-events:none}
- .ac-paint-tree button.ac-paint-node{display:inline-flex;align-items:center;justify-content:center;gap:3px;border:1px solid currentColor;border-radius:4px;padding:.18em .42em;background:transparent;box-shadow:none;text-shadow:none;min-width:0;min-height:1.55em;max-width:100%;font:inherit;line-height:1.15;white-space:normal;overflow-wrap:anywhere}
- .ac-paint-tree button.ac-paint-branch{font-weight:600}
- .ac-paint-tree button.ac-paint-cell{justify-self:stretch;min-height:1.4em}
- .ac-paint-symbol{display:block;width:1.15em;height:1.15em;flex:none;pointer-events:none}
- .ac-paint-tree button.ac-paint-node[data-locked="all"]{background:color-mix(in srgb,currentColor 24%,transparent)}
- .ac-paint-tree button.ac-paint-node[data-locked="some"]{background:linear-gradient(90deg,color-mix(in srgb,currentColor 24%,transparent) 50%,transparent 50%)}
- /* The shared appearance stylesheet owns the button's box-shadow with
-    !important. Keep the semantic activation halo on an independent layer. */
- .ac-paint-tree button.ac-paint-node{position:relative;--visual-text-border-shadow:none}
- .ac-paint-tree button.ac-paint-node:is([data-activation="all"],[data-activation="some"])::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;color:var(--visual-text-color,currentColor)}
- .ac-paint-tree button.ac-paint-node[data-activation="all"]::after{border:1px solid currentColor;box-shadow:0 0 .5em .06em currentColor,inset 0 0 .2em currentColor}
- .ac-paint-tree button.ac-paint-node[data-activation="some"]::after{border:1px dashed currentColor;box-shadow:0 0 .28em currentColor}
+/* One compact target row, with source-wide controls above it. */
+ .ac-paint-tree{display:flex;flex-direction:column;gap:.45em;min-width:0}
+ .ac-paint-sources,.ac-paint-targets{display:flex;align-items:center;gap:.45em;flex-wrap:wrap}
+ .ac-paint-tree button.ac-paint-node{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:1.55em;min-height:1.55em;padding:0 .2em;border:0;background:transparent;color:inherit;font:inherit;line-height:1;--visual-text-border-shadow:none;--omnium-spatial-hide-border:transparent;box-shadow:none!important;text-shadow:none!important}
+ .ac-paint-face{display:flex;align-items:center;justify-content:center;min-width:.85em;min-height:.85em;color:inherit;pointer-events:none}
+ .ac-paint-node[data-activation="all"]>.ac-paint-face{filter:drop-shadow(0 0 .3em currentColor)}
+ .ac-paint-node[data-activation="some"]>.ac-paint-face{filter:drop-shadow(0 0 .15em currentColor)}
+ .ac-paint-node[data-editing="all"]::after,.ac-paint-node[data-editing="some"]::after{content:"";position:absolute;inset:auto .15em -.16em;height:1px;background:currentColor;pointer-events:none}
+ .ac-paint-node[data-editing="some"]::after{background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
+ .ac-paint-node[data-source-selected="true"]::before{content:"";position:absolute;inset:-.12em;border:1px solid currentColor;border-radius:.2em;opacity:.5;pointer-events:none}
+ .ac-paint-window,.ac-paint-world{display:inline-flex;align-items:center;position:relative}
+ .ac-paint-window{width:1.75em;height:1.55em}
+ .ac-paint-window>.ac-paint-node{position:absolute;inset:0;padding:0}
+ .ac-paint-window>.ac-paint-node:first-child>.ac-paint-face{position:absolute;inset:.12em;border:1px solid currentColor;border-radius:.08em}
+ .ac-paint-window>.ac-paint-node:last-child{inset:.36em;min-width:0;min-height:0}
+ .ac-paint-window>.ac-paint-node:last-child>.ac-paint-face{width:100%;height:100%;min-width:0;min-height:0;background:currentColor;opacity:.65}
+ .ac-paint-window>.ac-paint-node:last-child::after{bottom:-.35em}
+ .ac-paint-button>.ac-paint-face{border:1px solid currentColor;border-radius:.2em;padding:.1em .2em}
+ .ac-paint-check>.ac-paint-face{border:1px solid currentColor;border-radius:.1em;font-size:.8em}
+ .ac-paint-world>.ac-paint-node{min-width:0;padding:0}
+ .ac-paint-circle>.ac-paint-face{width:1em;height:1em;border:1px solid currentColor;border-radius:50%;background:currentColor}
+ .ac-paint-binder>.ac-paint-face{width:.9em;min-height:0;height:2px;background:currentColor}
