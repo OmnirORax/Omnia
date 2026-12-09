@@ -4,6 +4,7 @@ import {uiEmissionControls} from './uiEmissionControls.ts';
 import {paintForm} from '../ui/visualControls.ts';
 import {motifMappingControls} from './imageV2Controls.ts';
 import {autoColorPresetControls} from './autoColorPresets.ts';
+import {appearanceStateControls} from './appearanceStateControls.ts';
 import {type MotifCandidate} from './colorCombo.ts';
 import type {Paint} from '../properties/visual.ts';
 import {imageTrash} from './imageTrash.ts';
@@ -68,6 +69,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   function autoColors(){
     clear();destination(autoColors);
     subscriptions.push(autoColorPresetControls(host,body,target,'image',attempt));
+    subscriptions.push(appearanceStateControls(host,body,target,attempt));
     const emitter=uiEmissionControls(host,body,subscriptions,attempt,'ac',target);
     const motifTitle=document.createElement('strong');motifTitle.textContent='Motif mapping';body.append(motifTitle);
     motifMappingControls(host,body,target,subscriptions,attempt);

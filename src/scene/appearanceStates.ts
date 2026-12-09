@@ -24,7 +24,7 @@ export function applyAppearanceState(world:World,state:AppearanceState,origin?:O
   if(saved.rule)rules[key]=saved.rule;else delete rules[key];
   world.appearance.imageColors=rules;
  }
- writePaint(world,origin?'nodeText':'text',origin?[origin]:[],saved.typography,'automatic');
+ writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{...saved.typography,fontName:saved.typography.fontName},'automatic');
 }
 /** A node owns its own immutable-by-convention capture; no live link to Main. */
 export function saveAppearanceStateNode(world:World,origin:Origin|undefined,position:Vec3):Structure{
