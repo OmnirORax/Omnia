@@ -292,3 +292,14 @@ test('every leaf transfers AC/M ownership both ways while retaining profiles and
  setPaintHierarchyActive(world,undefined,all,true);
  assert.ok(all.every(k=>paintLeafActive(rule(world),'ordinary',k.split(':')[1])&&!paintLeafActive(rule(world),'motif',k.split(':')[1])));
 });
+
+test('previous overlapping assignments expose the actual M owner and transfer in one AC activation',()=>{
+ const world=emptyWorld();configureImageColorRule(world,undefined,{motifMapping:true,motifChannels:['background']},true);
+ rule(world).acChannels=['background','button'];
+ assert.equal(paintLeafActive(rule(world),'ordinary','background'),false);
+ assert.equal(paintLeafActive(rule(world),'motif','background'),true);
+ setPaintHierarchyActive(world,undefined,paintHierarchyKeys('ordinary',['background']),true);
+ assert.equal(paintLeafActive(rule(world),'ordinary','background'),true);
+ assert.equal(paintLeafActive(rule(world),'motif','background'),false);
+ assert.equal(paintLeafActive(rule(world),'ordinary','button'),true);
+});

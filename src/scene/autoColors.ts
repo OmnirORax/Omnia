@@ -23,7 +23,10 @@ export function paintLeafActive(rule:AutoColorRule|undefined,source:PaintSource,
  if(!rule?.enabled||!rule.imageV2)return false;
  const gate=motifAutoChannel(leaf);
  if(gate&&!ruleAuto(rule,gate))return false;
- return source==='motif'?motifMappingChannel(rule,leaf):rule.acChannels?.includes(leaf)??(leaf==='checkbox'?ruleAuto(rule,'text'):!!gate);
+ const motif=motifMappingChannel(rule,leaf);
+ // Existing overlapping assignments already render M. Report that owner until
+ // the next explicit activation replaces it, so AC can take ownership in one click.
+ return source==='motif'?motif:!motif&&(rule.acChannels?.includes(leaf)??(leaf==='checkbox'?ruleAuto(rule,'text'):!!gate));
 }
 export function paintLeafLocked(rule:AutoColorRule|undefined,source:PaintSource,leaf:PaintLeaf){
  return rule?.paintLocks?.includes(paintLeafKey(source,leaf))??!paintLeafActive(rule,source,leaf);
@@ -52,7 +55,7 @@ export function setPaintHierarchyActive(world:World,origin:Origin|undefined,keys
   const other=source==='ordinary'?'motif':'ordinary';
   if(on&&edit.has(paintLeafKey(other,c))&&(source==='ordinary'||!edit.has(paintLeafKey(source,c))))return false;
   if(edit.has(paintLeafKey(source,c)))return on;
-  return previous.includes(c)&&!(source==='ordinary'&&motif.includes(c));
+  return previous.includes(c);
  });
  installHierarchyRule(world,origin,next('ordinary',ordinary),next('motif',motif),locks);
 }
