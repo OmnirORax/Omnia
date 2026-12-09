@@ -150,10 +150,25 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
     const visible=candidates(),delta=motifMembershipDelta(candidate.id,enabled,visible);
     if(!delta)return;
-    if(autoEnabled())update({autoMotifColor:false,motifOverrides:manualMotifMembership(visible,delta)});
+    if(autoEnabled())update({autoMotifColor:false,motifCustomColor:undefined,motifOverrides:manualMotifMembership(visible,delta)});
     else update({motifOverrides:{...current().motifOverrides,...delta}});
   }));
   body.append(swatches.root);
+  const colorRow=document.createElement('label'),color=document.createElement('input'),useSwatches=document.createElement('button');
+  color.type='color';color.setAttribute('aria-label','Manual motif color');useSwatches.type='button';useSwatches.textContent='Use swatches';
+  colorRow.append('Manual motif color',color,useSwatches);body.append(colorRow);
+  color.onchange=()=>attempt(()=>{
+    const manual=current().motifOverrides;
+    update({autoMotifColor:false,motifCustomColor:color.value,
+      motifOverrides:manual&&Object.keys(manual).length?manual:manualMotifMembership(candidates())});
+  });
+  useSwatches.onclick=()=>attempt(()=>update({autoMotifColor:false,motifCustomColor:undefined}));
+  syncs.push(()=>{
+    color.disabled=!autoEnabled();
+    color.value=current().motifCustomColor??paint().palette?.colors[0]??'#ffffff';
+    useSwatches.hidden=autoMotifColor()||!current().motifCustomColor;
+    useSwatches.disabled=!autoEnabled();
+  });
   const sync=()=>{for(const update of syncs)update();swatches.render(candidates());renderStrip();};
   subscriptions.push(()=>useDocumentWallpaper(strip),host.subscribe(sync));
   if(host.subscribeMotifs)subscriptions.push(host.subscribeMotifs(sync));

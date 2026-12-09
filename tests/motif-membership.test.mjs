@@ -85,3 +85,14 @@ test('automatic selection ignores saved manual membership and switching back res
  assert.deepEqual(auto.motifs(store.world).filter(c=>c.enabled).map(c=>c.id),['h5']);
  assert.deepEqual(errors,[]);stop();auto.dispose();
 });
+
+test('custom color is an independent manual motif source, retained when auto mode is selected',()=>{
+ const settings={motifMapping:true,autoMotifColor:false,motifCustomColor:'#416d93',motifOverrides:{h0:true,h3:true}};
+ const manual=matchedImageColors({source},settings),automatic=matchedImageColors({source},{...settings,autoMotifColor:true});
+ assert.deepEqual(manual.textPalette,['#416d93','#416d93']);
+ assert.deepEqual(manual.textPixelSources,['#00ff00','#ff0000']);
+ assert.deepEqual(automatic.textPalette,['#ff0000']);
+ assert.deepEqual(matchedImageColors({source},{...settings,motifCustomColor:undefined}).textPixelSources,manual.textPixelSources);
+ assert.ok(validPaletteSettings(settings));
+ assert.equal(validPaletteSettings({...settings,motifCustomColor:'red'}),false);
+});

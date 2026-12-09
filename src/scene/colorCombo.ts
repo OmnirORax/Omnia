@@ -1,7 +1,7 @@
 import {extractScenePalette,paletteHex,paletteRGB,paletteFamily,PALETTE_FAMILIES,type SceneSignal,type ScenePalette} from './palette.ts';
 import {buildCenteredPixelMotifs,buildPixelMotifs} from './pixelMotifs.ts';
 import type {PixelMotifs} from '../properties/pixelMotifs.ts';
-import {paletteInk,type PaletteSettings} from '../properties/textPalette.ts';
+import {paletteInk,activeCustomMotifColor,type PaletteSettings} from '../properties/textPalette.ts';
 export type ImageColorCombo={text:string;textGlow:string;textPalette:string[];textPixelSources?:string[];textPixelMotifs?:PixelMotifs;textWeights:number[];textStrength:number;source:ScenePalette};
 const vivid=(color:string,amount:number)=>{const rgb=paletteRGB(color),hi=Math.max(...rgb),lo=Math.min(...rgb),span=hi-lo;if(!hi)return '#ffffff';const saturation=Math.min(1,amount);return paletteHex(rgb.map(c=>span?255*(1-saturation+saturation*(c-lo)/span):255));};
 export type MotifCandidate={id:string;color:string;weight:number;attention:number;enabled:boolean;occupation?:number};
@@ -38,8 +38,8 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
 }
 export function imageTextPalette(palette:ScenePalette,settings:PaletteSettings={}){
  const selected=motifCandidates(palette,settings).filter(c=>c.enabled);if(!selected.length)throw Error('Keep at least one motif color.');
- const ink=paletteInk(settings),saturation=settings.absolutePixelSaturation??1;
- return selected.map(c=>{const rgb=paletteRGB(c.color),neutral=Math.max(...rgb)===Math.min(...rgb),rawGlow=neutral?c.color:vivid(c.color,saturation),textGlow=rawGlow;return {source:c.color,textGlow,text:paletteHex(paletteRGB(textGlow).map(v=>255*(1-ink)+v*ink)),weight:c.occupation!,strength:ink};});
+ const ink=paletteInk(settings),saturation=settings.absolutePixelSaturation??1,custom=activeCustomMotifColor(settings);
+ return selected.map(c=>{const rgb=paletteRGB(c.color),neutral=Math.max(...rgb)===Math.min(...rgb),rawGlow=neutral?c.color:vivid(c.color,saturation),textGlow=custom??rawGlow;return {source:c.color,textGlow,text:paletteHex(paletteRGB(textGlow).map(v=>255*(1-ink)+v*ink)),weight:c.occupation!,strength:ink};});
 }
 const motifLayouts=new WeakMap<ScenePalette,Map<string,PixelMotifs|undefined>>();
 function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:string|undefined,settings:PaletteSettings){
