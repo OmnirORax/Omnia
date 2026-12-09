@@ -168,8 +168,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   button(sources,'Automatic color',all,'AC','ordinary');
   button(sources,'Motif color',all,'M','motif');
   button(targets,'Text and icons',['text','icon','glyphGlow'],'T');
-  button(targets,'Contours',['border','borderGlow'],'').classList.add('ac-paint-contour');
+  button(targets,'Window contours',['border','borderGlow'],'').classList.add('ac-paint-contour');
   button(targets,'Backgrounds',['background'],'').classList.add('ac-paint-background');
+  button(targets,'Button contours',['buttonBorder','buttonBorderGlow'],'').classList.add('ac-paint-button-contour');
   button(targets,'Button surfaces and checkbox marks',['button','checkbox'],'').classList.add('ac-paint-button');
   const world=document.createElement('div');world.className='ac-paint-world';targets.append(world);
   button(world,'Node and Omnic',['nodes','nodeGlow'],'').classList.add('ac-paint-circle');

@@ -155,7 +155,7 @@ test('one destination toggle edits only selected routing consumers',()=>{
  setSelectedPaintRoute(world,undefined,motif,'nodeGlow',true);
  assert.deepEqual(selectedPaintRouteValues(rule(world),both,'nodeGlow'),[true]);
  assert.deepEqual(selectedPaintRouteValues(rule(world),ac,'nodeGlow'),[]);
- assert.equal(selectedPaintRouteValues(rule(world),both,'textGlow').length,5);
+ assert.equal(selectedPaintRouteValues(rule(world),both,'textGlow').length,1+MOTIF_GLOW_CHANNELS.length);
  assert.equal(selectedPaintRouteValues(rule(world),ac,'checkbox').length,0);
 });
 test('selected routing can activate motifs from off without enrolling unrelated paint',()=>{
@@ -247,4 +247,16 @@ test('paint tuning follows independent source and target locks, with neutral def
  assert.deepEqual(effectivePaintTuning(imageV2Palette(edited),'button'),DEFAULT_PAINT_TUNING);
  assert.deepEqual(effectivePaintTuning(imageV2Palette(edited),'background',false),DEFAULT_PAINT_TUNING);
  assert.deepEqual(editPaintTuning(edited,m,DEFAULT_PAINT_TUNING),{});
+});
+
+test('button contours and window contours retain independent activation and tuning',()=>{
+ const world=emptyWorld(),win=paintHierarchyKeys('ordinary',['border','borderGlow']),btn=paintHierarchyKeys('ordinary',['buttonBorder','buttonBorderGlow']);
+ setPaintHierarchyActive(world,undefined,win,true);setPaintHierarchyActive(world,undefined,btn,true);
+ setPaintHierarchyLocked(world,undefined,win,true);setPaintHierarchyLocked(world,undefined,btn,false);
+ setPaintHierarchyActive(world,undefined,win,false);
+ assert.equal(ruleAuto(rule(world),'border'),false);assert.equal(ruleAutoGlow(rule(world),'borderGlow'),false);
+ assert.ok(ruleAuto(rule(world),'buttonBorder'));assert.ok(ruleAutoGlow(rule(world),'buttonBorderGlow'));
+ assert.ok(btn.every(k=>{const [s,l]=k.split(':');return !paintLeafLocked(rule(world),s,l);}));
+ const settings=rule(world).imageV2,edited={...settings,glowProfiles:editGlowLeaves(settings,['ordinary:buttonBorderGlow'],{spread:40}),paintTuning:editPaintTuning(settings,['ordinary:buttonBorder'],{brightness:.5})};
+ assert.ok(validImageV2Settings(edited));assert.equal(glowLeafProfile(edited,'ordinary','buttonBorderGlow').spread,40);assert.equal(glowLeafProfile(edited,'ordinary','borderGlow').spread,DEFAULT_AC_GLOW.spread);assert.equal(paintLeafTuning(edited,'ordinary','buttonBorder').brightness,.5);assert.equal(paintLeafTuning(edited,'ordinary','border').brightness,1);
 });

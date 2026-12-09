@@ -223,7 +223,9 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  .ac-paint-contour>.ac-paint-face,.ac-paint-background>.ac-paint-face{box-sizing:border-box;width:1em;height:1em;border-radius:.06em}
  .ac-paint-contour>.ac-paint-face{border:1px solid currentColor}
  .ac-paint-background>.ac-paint-face{background:currentColor}
- .ac-paint-button>.ac-paint-face{width:1.2em;height:.72em;min-height:0;background:currentColor;border-radius:.2em}
+ .ac-paint-button>.ac-paint-face,.ac-paint-button-contour>.ac-paint-face{box-sizing:border-box;width:1.2em;height:.72em;min-height:0;border-radius:.2em}
+ .ac-paint-button>.ac-paint-face{background:currentColor}
+ .ac-paint-button-contour>.ac-paint-face{border:1px solid currentColor}
  .ac-paint-world>.ac-paint-node{min-width:0;padding:0}
  .ac-paint-circle>.ac-paint-face{width:1em;height:1em;border:1px solid currentColor;border-radius:50%;background:currentColor}
  .ac-paint-binder>.ac-paint-face{width:.9em;min-height:0;height:2px;background:currentColor}

@@ -75,7 +75,7 @@ export function editPaintTuning(settings:PaletteSettings|undefined,keys:readonly
  return next;
 }
 /** Only mapped automatic emission uses the override. */
-export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'textGlow'|'borderGlow'|'nodeGlow'|'binderGlow',automatic=true){
+export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'textGlow'|GlowLeaf,automatic=true){
  const ac=activeACGlow(activeUiEmission(settings));
  if(!ac||!automatic)return ac;
  const leaf=channel==='textGlow'?'glyphGlow':channel,source=motifMapped(settings,channel)?'motif':'ordinary';
