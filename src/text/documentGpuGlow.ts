@@ -1,4 +1,4 @@
-import {motifMapped,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
 import {acHueShift} from '../properties/uiEmission.ts';
 import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
@@ -182,7 +182,8 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
  return drawn;
 }
 /** Configure AC independently of the shape producer. */
-export function configureACSurface(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],emission?:ActiveUiEmission,ac?:ACGlowSettings){
+export function configureACSurface(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],emission?:ActiveUiEmission,ac?:ACGlowSettings,tuning=DEFAULT_PAINT_TUNING){
+ u.acPaintBrightness.value=tuning.brightness;u.acPaintOpacity.value=1-tuning.transparency;
  u.acPale.value=ac?emission?.paleAmount??0:0;
  u.acVisibleColorOnly.value=ac?acBWThreshold(emission):0;
  u.acNeutralThreshold.value=acNeutralThreshold(emission);
@@ -444,7 +445,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.baseFill.value=base[motifMapped(palette,'text')?2:0];
     composite.baseContour.value=base[1];
     composite.emissionFill.value=base[motifMapped(palette,'textGlow')?2:0];
-    if(paintChanged)configureACSurface(composite,emission,ac);
+    if(paintChanged)configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));
     composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);
    }
    surface.render(ratio,ac,colorFields.baseRevision,acEdgeThickness(emission),acContrastThickness(emission));

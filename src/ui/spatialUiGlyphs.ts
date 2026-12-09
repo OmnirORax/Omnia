@@ -1,4 +1,4 @@
-import {motifMapped,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning} from '../scene/imageV2Settings.ts';
 import {acEdgeContrastIndex,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
@@ -299,9 +299,9 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     if(!pane.drawn.length||right<=left||bottom<=top){show(pane,[]);continue;}
     const screenX=x-scrollX+left,screenY=y-scrollY+top;
     const svgOnly=!mask.runs.length&&!!pane.svgRuns?.length;
-    const mapped=motifMapped(palette,svgOnly?'icon':'text');
+    const mapped=motifMapped(palette,svgOnly?'icon':'text'),tuning=effectivePaintTuning(palette,svgOnly?'icon':'text',svgOnly?autoIcon:autoText);
     const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
-     autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,svgOnly,motifMapped(palette,'textGlow')]);
+     autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,tuning,svgOnly,motifMapped(palette,'textGlow')]);
     if(key===pane.key&&!output.hidden)continue;
     pane.key=key;
     output.style.left=`${left}px`;output.style.top=`${top}px`;
@@ -322,7 +322,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      ink.setStyle(paint.glowColor??paint.color??'#eeeee8',THREE.LinearSRGBColorSpace);
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
-    configureACSurface(composite,emission,ac);
+    configureACSurface(composite,emission,ac,tuning);
     composite.hasGlow.value=(!svgOnly||autoGlow)&&glow>0&&(spread>0||!ac.sharp);
     surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission));
     copies++;show(pane,pane.drawn);
@@ -352,7 +352,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   update(value:TextPalette|undefined){
    if(palette===value)return;
    const old=activeUiEmission(palette),next=activeUiEmission(value);
-   if(motifMapped(palette,'icon')!==motifMapped(value,'icon')||motifMapped(palette,'text')!==motifMapped(value,'text')||motifMapped(palette,'textGlow')!==motifMapped(value,'textGlow')||JSON.stringify(effectiveMotifGlow(palette,'textGlow'))!==JSON.stringify(effectiveMotifGlow(value,'textGlow'))||acNeutralEdges(old)!==acNeutralEdges(next)||acBWThreshold(old)!==acBWThreshold(next)||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||acEdgeThickness(old)!==acEdgeThickness(next)||acContrastThickness(old)!==acContrastThickness(next)||acNearTextRadius(old)!==acNearTextRadius(next)||acEdgeContrastIndex(old?.edgeContrast)!==acEdgeContrastIndex(next?.edgeContrast)||acEdgeContrastStrength(old)!==acEdgeContrastStrength(next))
+   if(JSON.stringify(palette?.paintTuning)!==JSON.stringify(value?.paintTuning)||motifMapped(palette,'icon')!==motifMapped(value,'icon')||motifMapped(palette,'text')!==motifMapped(value,'text')||motifMapped(palette,'textGlow')!==motifMapped(value,'textGlow')||JSON.stringify(effectiveMotifGlow(palette,'textGlow'))!==JSON.stringify(effectiveMotifGlow(value,'textGlow'))||acNeutralEdges(old)!==acNeutralEdges(next)||acBWThreshold(old)!==acBWThreshold(next)||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||acEdgeThickness(old)!==acEdgeThickness(next)||acContrastThickness(old)!==acContrastThickness(next)||acNearTextRadius(old)!==acNearTextRadius(next)||acEdgeContrastIndex(old?.edgeContrast)!==acEdgeContrastIndex(next?.edgeContrast)||acEdgeContrastStrength(old)!==acEdgeContrastStrength(next))
     for(const pane of panes.values())pending.add(pane);
    palette=value;
    useDocumentWallpaper(fieldHost,value);

@@ -2,8 +2,8 @@ import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene
 import {activeUiEmission,activeACGlow,acBWThreshold,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
 import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
-import {motifMapped,effectiveMotifGlow,glowLeafProfile} from '../scene/imageV2Settings.ts';
-import type {MotifColorChannel,PaintSource,GlowLeaf} from '../scene/autoColorChannels.ts';
+import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning} from '../scene/imageV2Settings.ts';
+import {isInkLeaf,type MotifColorChannel,type PaintSource,type GlowLeaf,type PaintLeaf} from '../scene/autoColorChannels.ts';
 import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {createPalettePaint} from './palettePaint.ts';
@@ -46,19 +46,21 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  let color=authored.color;
  const previewGlow=preview?.leaf?glowLeafProfile(palette,preview.source,preview.leaf):glow;
  const autoFill=preview?true:fillChannel==='checkbox'&&rule.acChannels?paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox'):ruleAuto(rule,'text')||fillChannel==='checkbox'&&motifMapped(palette,'checkbox');
+ const previewChannel=preview?.channel as PaintLeaf|undefined;
+ const tuning=preview&&previewChannel&&isInkLeaf(previewChannel)?paintLeafTuning(palette,preview.source,previewChannel):effectivePaintTuning(palette,fillChannel,autoFill);
  if(autoFill){
   const coreGlow=preview?previewGlow:fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAutoGlow(rule,'glyphGlow'))??glow:glow;
   const fill=source(preview?.channel??fillChannel),core=acCoreRadiance(coreGlow);
   const ink=coreGlow.coreLock?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
-  color=hex(ink.map(v=>v+(1-v)*emission.paleAmount));
+  color=hex(ink.map(v=>Math.min(1,(v+(1-v)*emission.paleAmount)*tuning.brightness)));
  }
- if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
+ if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  const mappedGlow=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
  const rgb=source(preview?.channel??'textGlow');
  const hue=mappedGlow.sourceMode==='hue'?acHueRGB(rgb):acRotateHueRGB(rgb,acHueShift(mappedGlow));
  const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
  const alpha=acTextEmissionEnabled(mappedGlow)?peak(light):0;
- return {...base,color,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha,glowSpread:mappedGlow.spread};
+ return {...base,color,opacity:1-tuning.transparency,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha*(1-tuning.transparency),glowSpread:mappedGlow.spread};
 }
 export function textBorderStyle(paint:Paint={}){const value=renderedTextPaint(paint),halo=textGlowShadow(value.glow,value.glowColor,value.glowSpread);return {borderColor:value.color,boxShadow:halo==='none'?'var(--omnium-custom-shadow,0 0 0 transparent)':`var(--omnium-custom-shadow,0 0 0 transparent),${halo}`};}
 const scrollbarCSS=`
@@ -91,7 +93,9 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   for(const [name,value] of Object.entries(textStyle(fallback))) {
     root.setProperty(`--visual-text-${name}`,value);
   }
-  root.setProperty('--visual-checkbox-ink',nativeACTextPaint(text,rule,appearance?.text?.palette,'checkbox').color);
+  if(fallback.opacity!==undefined)root.setProperty('--visual-text-color',paintColor({color:fallback.color,opacity:fallback.opacity}));
+  const checkbox=nativeACTextPaint(text,rule,appearance?.text?.palette,'checkbox');
+  root.setProperty('--visual-checkbox-ink',checkbox.opacity===undefined?checkbox.color:paintColor({color:checkbox.color,opacity:checkbox.opacity}));
   const dominant=appearance?.text?.palette?.dominantColor;
   const border=textBorderStyle({...nativeText,color:ruleAuto(rule,'border')?(dominant??nativeText.color):appearance?.text?.color,glowColor:ruleAutoGlow(rule,'borderGlow')?(dominant??nativeText.glowColor):appearance?.text?.glowColor});root.setProperty('--visual-text-border-color',border.borderColor);root.setProperty('--visual-text-border-shadow',border.boxShadow);
   const background=appearance?.background;

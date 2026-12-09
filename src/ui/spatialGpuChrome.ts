@@ -1,4 +1,4 @@
-import {motifMapped,windowBackgroundInk,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
+import {motifMapped,windowBackgroundInk,effectiveMotifGlow,effectivePaintTuning} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
@@ -201,7 +201,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    if(!(auto&&box.alpha))continue;
    if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
    const x=box.x-(box.element===entry.root?0:scrollX),y=box.y-(box.element===entry.root?0:scrollY);
-   boxes.push({...box,x,y,alpha:auto?box.alpha:0,brightness:box.channel==='border'?1:box.brightness,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
+   const tuning=effectivePaintTuning(palette,box.channel,auto),surface=box.channel!=='border';
+   boxes.push({...box,x,y,alpha:auto?box.alpha*(surface?1-tuning.transparency:1):0,brightness:surface?box.brightness*tuning.brightness:1,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
    if(box.channel!=='border')painted.add(box.element);
   }
   return boxes;
@@ -252,7 +253,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   u.emissionFill.value=field.base[motifMapped(palette,'borderGlow')?2:0];
   u.manualFill.value=false;u.fixedGlow.value=false;
   u.hasGlow.value=autoGlow&&(spread>0||!ac.sharp);
-  configureACSurface(u,emission,ac);
+  configureACSurface(u,emission,ac,effectivePaintTuning(palette,'border',fill.border));
   surface.render(ratio,ac,field.baseRevision,acEdgeThickness(emission),acContrastThickness(emission));
   acDraws++;copies++;
  }
@@ -350,7 +351,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
   const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=effectiveMotifGlow(next,'borderGlow',ruleAutoGlow(rule,'borderGlow'));
   const nextBackgroundInk=windowBackgroundInk(next);
-  const routingChanged=!sameValue(backgroundInk,nextBackgroundInk)||(['background','button','border','borderGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
+  const routingChanged=!sameValue(palette?.paintTuning,next?.paintTuning)||!sameValue(backgroundInk,nextBackgroundInk)||(['background','button','border','borderGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
   backgroundInk=nextBackgroundInk;
    const canonicalChanged=routingChanged||!sameValue(before,emission)||!sameValue(effectiveMotifGlow(palette,'borderGlow',autoGlow),ac);
   if(!sameValue(next,palette)){
