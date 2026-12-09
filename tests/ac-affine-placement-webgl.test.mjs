@@ -19,6 +19,8 @@ test('AC affine placement inherits destination colors without changing source co
    import {createACPreview} from './src/text/uiEmissionPreview.ts';
    import {DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
    import {mipmapGlowVertex} from './src/scene/mipmapTextGlow.ts';
+   import {readSpatialFrame} from './src/ui/spatialLocalGeometry.ts';
+   import {textSlices,localTextSlices} from './src/text/textSlices.ts';
    try{
     const renderer=new T.WebGLRenderer({antialias:false});
     renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
@@ -99,7 +101,32 @@ test('AC affine placement inherits destination colors without changing source co
      }
      checks.push({name,mismatches,sourceMismatches});
     }
-    document.body.textContent=JSON.stringify({checks,unchangedCoverage:mask.version===version});
+    const outer=document.createElement('div'),target=document.createElement('div');
+    outer.style.cssText='position:absolute;left:120.25px;top:80.5px;width:220.5px;height:135.25px;overflow:auto;transform-origin:20% 65%;border:3px solid';
+    target.style.cssText='margin:15.25px 20.5px;width:101.25px;height:155.5px;border:2px solid;padding:4.25px;box-sizing:border-box;font:17px Arial;line-height:24px;transform-origin:80% 10%';
+    target.textContent='One two three four five six seven eight';
+    outer.append(target);document.body.append(outer);outer.scrollTop=13;
+    const original=readSpatialFrame(target);
+    if(!original)throw Error('Missing local border frame');
+    const round=n=>Math.round(n*64)/64;
+    const canonical=[...textSlices(target,true)].map(({text,rect})=>[text,round(rect.left-original.frame.e),round(rect.top-original.frame.f),round(rect.width),round(rect.height)]);
+    const localChecks=[];
+    for(const [name,outerTransform,innerTransform,rotate,scale] of [
+     ['translation','none','translate(21.25px,-13.5px)','none','none'],
+     ['45deg','none','rotate(45deg)','none','none'],
+     ['90deg','none','rotate(90deg)','none','none'],
+     ['nested','rotate(23deg) scale(.8,1.3)','rotate(32deg) scale(1.7,.6)','-11deg','1.2 .9'],
+     ['reflection','rotate(23deg) scale(.8,1.3)','scale(-1,1) rotate(45deg)','-11deg','1.2 .9']
+    ]){
+     outer.style.transform=outerTransform;target.style.transform=innerTransform;target.style.rotate=rotate;target.style.scale=scale;
+     const local=readSpatialFrame(target),slices=local&&localTextSlices(target,local.frame,true);
+     const measured=slices?.map(({text,rect})=>[text,rect.left,rect.top,rect.width,rect.height]);
+     localChecks.push({name,pass:JSON.stringify(measured)===JSON.stringify(canonical),measured,canonical});
+    }
+    target.style.transform='scale(0)';target.style.scale='none';target.style.rotate='none';
+    const singularRejected=!readSpatialFrame(target);
+    outer.remove();
+    document.body.textContent=JSON.stringify({checks,unchangedCoverage:mask.version===version,localChecks,singularRejected});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
   `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
   const html=join(folder,'test.html');
@@ -109,6 +136,9 @@ test('AC affine placement inherits destination colors without changing source co
   assert.equal(result.error,undefined,result.stack??result.error);
   assert.equal(result.unchangedCoverage,true);
   assert.equal(result.checks.length,6);
+  assert.equal(result.localChecks.length,5);
+  for(const check of result.localChecks)assert.equal(check.pass,true,JSON.stringify(check));
+  assert.equal(result.singularRejected,true);
   for(const check of result.checks){assert.equal(check.mismatches,0,JSON.stringify(check));assert.equal(check.sourceMismatches,0,JSON.stringify(check));}
  }finally{rmSync(folder,{recursive:true,force:true});}
 });
