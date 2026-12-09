@@ -45,3 +45,28 @@ export function composePatches(first:readonly StatePatch[],second:readonly State
  }
  return result;
 }
+
+/** Comparison is a projection of immutable saved values, not a hierarchy.
+ * Arrays are atomic, as in diff(); missing properties remain distinguishable. */
+export type StateComparisonRow={path:string[];values:unknown[];shared:boolean};
+export function compareStates(states:readonly unknown[]):StateComparisonRow[]{
+ const rows:StateComparisonRow[]=[];
+ if(!states.length)return rows;
+ const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
+ function visit(values:unknown[],path:string[]){
+  if(values.every(object)){
+   const keys=[...new Set(values.flatMap(v=>Object.keys(v).filter(k=>v[k]!==undefined)))].sort();
+   if(keys.length){for(const key of keys)visit(values.map(v=>atPath(v,[key])),[...path,key]);return;}
+  }
+  rows.push({path,values,shared:values.every(v=>sameValue(v,values[0]))});
+ }
+ visit([...states],[]);
+ return rows;
+}
+/** Apply all assignments as one value; keep absence distinct from null. */
+export function restoreStateComparison(rows:readonly StateComparisonRow[],index:number):unknown{
+ if(!Number.isInteger(index)||index<0||!rows.length||rows.some(row=>index>=row.values.length))throw Error('Saved state is unavailable.');
+ let value:unknown;
+ for(const row of rows)value=put(value,row.path,structuredClone(row.values[index]));
+ return value;
+}
