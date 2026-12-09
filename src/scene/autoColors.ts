@@ -7,7 +7,7 @@ import {writePaint} from '../core/appearance.ts';
 import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
 import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
-import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,expandedMotifChannels,motifChannelSelected,type MotifColorChannel,type AutoColorChannel} from './autoColorChannels.ts';
+import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel} from './autoColorChannels.ts';
 export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<'ac'|'motifs',AutoColorChannel[]>>;imageV2?:ImageV2Settings};
 export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
  return !!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes(channel);
@@ -61,7 +61,7 @@ export function setMotifMappingChannel(world:World,origin:Origin|undefined,chann
   if(channel==='checkbox'){
    if(!rule?.enabled)world.appearance!.imageColors![autoColorKey(origin)].manual=[...AUTO_COLOR_CHANNELS];
   }else{
-   const acChannel:AutoColorChannel=channel==='glyphGlow'||channel==='borderGlow'||channel==='nodeGlow'||channel==='binderGlow'?'textGlow':channel;
+   const acChannel=motifAutoChannel(channel)!;
    setAutoColorChannel(world,origin,acChannel,true,!rule?.enabled);
   }
  }

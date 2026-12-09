@@ -13,3 +13,17 @@ export function motifChannelSelected(channels:readonly MotifColorChannel[]|undef
  if(channel==='textGlow')return channels.includes('textGlow')||channels.includes('glyphGlow');
  return channels.includes(channel)||(MOTIF_GLOW_CHANNELS.some(c=>c===channel)&&channels.includes('textGlow'));
 }
+
+// Motifs select the source of automatic paint, not a second paint layer.
+// The four glow routes share one existing AC participation gate.
+export function motifAutoChannel(channel:MotifColorChannel):AutoColorChannel|undefined{
+ if(channel==='checkbox')return undefined;
+ return MOTIF_GLOW_CHANNELS.some(c=>c===channel)?'textGlow':channel as AutoColorChannel;
+}
+export const AUTO_COLOR_LABELS:Record<AutoColorChannel,string>={
+ text:'Text',textGlow:'Glow',border:'Window borders',background:'Window backgrounds',
+ button:'Button surfaces',icon:'Icons',nodes:'Node surfaces',binders:'Binder surfaces',
+};
+export const MOTIF_GLOW_LABELS:Record<typeof MOTIF_GLOW_CHANNELS[number],string>={
+ glyphGlow:'Text / icon glow',borderGlow:'Border glow',nodeGlow:'Node / Omnic glow',binderGlow:'Binder glow',
+};

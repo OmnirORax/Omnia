@@ -1,7 +1,8 @@
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {AC_EDGE_CONTRAST_MODES,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
-import {configureImageColorRule,ruleAuto,setAutoColorChannel,autoColorKey} from './autoColors.ts';
+import {configureImageColorRule,ruleAuto,setAutoColorChannel,autoColorKey,configureMotifMapping,motifMappingEnabled,motifMappingChannel,setMotifMappingChannel} from './autoColors.ts';
+import {AUTO_COLOR_CHANNELS,AUTO_COLOR_LABELS,MOTIF_GLOW_CHANNELS,MOTIF_GLOW_LABELS,type MotifColorChannel,type AutoColorChannel} from './autoColorChannels.ts';
 import {imageV2Palette,motifGlowProfile,editGlowProfiles,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
@@ -167,6 +168,46 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const textSync=()=>{for(const update of syncs)update();};subscriptions.push(host.subscribe(textSync));textSync();return;
  }
  if(!balls)return;
+ // One paint-routing table, independent from the glow-profile editor.
+ // Keep the existing shared automatic-glow gate and per-source motif routes.
+ const routing=document.createElement('table');
+ routing.setAttribute('aria-label','Automatic paint routing');
+ routing.style.cssText='width:100%;border-collapse:collapse;table-layout:auto';
+ const head=routing.createTHead().insertRow();
+ for(const label of ['Paint','AC','Motifs']){
+  const cell=document.createElement('th');cell.scope='col';cell.textContent=label;cell.style.textAlign=label==='Paint'?'left':'center';head.append(cell);
+ }
+ const rows=routing.createTBody();
+ const cell=(row:HTMLTableRowElement,label?:string)=>{
+  const td=row.insertCell();td.style.cssText='padding:2px 4px;vertical-align:middle;'+(label===undefined?'text-align:center;':'text-align:left;');
+  if(label!==undefined)td.textContent=label;
+  return td;
+ };
+ function routeToggle(td:HTMLTableCellElement,label:string,read:()=>boolean,write:(on:boolean)=>void,disabled:()=>boolean){
+  const input=document.createElement('input');input.type='checkbox';input.setAttribute('aria-label',label);input.title=label;td.append(input);
+  input.onchange=()=>attempt(()=>write(input.checked));
+  syncs.push(()=>{input.checked=read();input.disabled=disabled();});
+ }
+ const master=rows.insertRow();cell(master,'Enabled');
+ routeToggle(cell(master),'Auto Colorer (AC)',active,on=>update({enabled:on},on),()=>!!draft);
+ routeToggle(cell(master),'Use motif mapping',()=>motifMappingEnabled(rule()),on=>host.change(world=>configureMotifMapping(world,origin,{},on)),()=>!!draft);
+ const autoRoute=(td:HTMLTableCellElement,channel:AutoColorChannel)=>routeToggle(td,'Auto '+AUTO_COLOR_LABELS[channel],
+  ()=>ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,origin,channel,on)),()=>!!draft||!active());
+ const motifRoute=(td:HTMLTableCellElement,channel:MotifColorChannel,label:string)=>routeToggle(td,'Map '+label,
+  ()=>motifMappingChannel(rule(),channel),on=>host.change(world=>setMotifMappingChannel(world,origin,channel,on)),()=>!!draft);
+ for(const channel of AUTO_COLOR_CHANNELS){
+  if(channel==='textGlow'){
+   for(const [index,glow] of MOTIF_GLOW_CHANNELS.entries()){
+    const row=rows.insertRow();cell(row,MOTIF_GLOW_LABELS[glow]);
+    if(index===0){const shared=cell(row);shared.rowSpan=MOTIF_GLOW_CHANNELS.length;autoRoute(shared,channel);shared.title='Shared AC gate for all glow routes';}
+    motifRoute(cell(row),glow,MOTIF_GLOW_LABELS[glow]);
+   }
+  }else{
+   const row=rows.insertRow();cell(row,AUTO_COLOR_LABELS[channel]);autoRoute(cell(row),channel);motifRoute(cell(row),channel,AUTO_COLOR_LABELS[channel]);
+  }
+ }
+ const marks=rows.insertRow();cell(marks,'Checkbox marks');const unsupported=cell(marks);unsupported.textContent='–';unsupported.title='No independent AC checkbox-mark route';motifRoute(cell(marks),'checkbox','Checkbox marks');
+ body.append(routing);
  const targetRow=document.createElement('div'),targetButtons=document.createElement('span');
  targetRow.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:6px';targetButtons.style.cssText='display:inline-flex;align-items:center;gap:6px';
  targetRow.append('Edit glow',targetButtons);body.append(targetRow);
@@ -362,8 +403,5 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // Move the existing controls, including the emitter header, as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
  paleRow.before(sourceRow,hueShiftRow,textEmissionRow,textureGlowRow,textureIntensityRow,saturationRow,bwRow,balls.header,intensityRow,spreadRow,limitRow);
- checkbox('Auto Colorer (AC)',active,on=>update({enabled:on},on),()=>!!draft);
- for(const [channel,label] of [['text','text'],['textGlow','glow'],['border','window borders'],['background','window backgrounds'],['button','button surfaces'],['icon','icons'],['nodes','node surfaces'],['binders','binder surfaces']] as const)
-  checkbox('Auto '+label,()=>active()&&ruleAuto(rule(),channel),on=>host.change(world=>setAutoColorChannel(world,origin,channel,on)),()=>!!draft||!active());
  const sync=()=>{if(!draft&&!rule()?.imageV2?.motifMapping&&!rule()?.imageV2?.motifGlow)targets={ordinary:true,motif:false};for(const update of syncs)update();syncBalls();};subscriptions.push(host.subscribe(sync));sync();
 }

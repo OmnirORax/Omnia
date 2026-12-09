@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
-import {AUTO_COLOR_CHANNELS} from '../src/scene/autoColorChannels.ts';
-import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel} from '../src/scene/autoColors.ts';
+import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,motifAutoChannel} from '../src/scene/autoColorChannels.ts';
+import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
@@ -120,4 +120,21 @@ test('accumulation capture is evaluated separately for selected profiles',()=>{
  const settings={motifMapping:true,uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_AC_GLOW,spread:10}},motifGlow:{stops:0,uniform:0,spread:40}};
  const edited=editGlowProfiles(settings,{ordinary:true,motif:true},g=>({textAccumulationLimit:g.spread*g.spread}));
  assert.equal(edited.glow.textAccumulationLimit,100);assert.equal(edited.motifGlow.textAccumulationLimit,1600);
+});
+
+test('shared paint routing preserves motif assignments when the AC gate is paused',()=>{
+ const world=emptyWorld();
+ configureImageColorRule(world,undefined,{},true);
+ for(const channel of ['background','icon',...MOTIF_GLOW_CHANNELS])setMotifMappingChannel(world,undefined,channel,true);
+ for(const channel of ['background','icon','textGlow']){
+  setAutoColorChannel(world,undefined,channel,false);
+  assert.equal(ruleAuto(rule(world),channel),false);
+  setAutoColorChannel(world,undefined,channel,true);
+  assert.equal(ruleAuto(rule(world),channel),true);
+ }
+ for(const channel of ['background','icon',...MOTIF_GLOW_CHANNELS]){
+  assert.equal(motifMappingChannel(rule(world),channel),true);
+  assert.equal(ruleAuto(rule(world),motifAutoChannel(channel)),true);
+ }
+ assert.equal(motifAutoChannel('checkbox'),undefined);
 });
