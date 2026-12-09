@@ -1,5 +1,5 @@
 import {DEFAULT_UI_EMISSION} from '../properties/uiEmission.ts';
-import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
+import {imageV2Palette,type ImageV2Settings,type GlowEditTargets} from './imageV2Settings.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {createInheritanceReader} from '../core/lattice.ts';
@@ -64,6 +64,35 @@ export function setMotifMappingChannel(world:World,origin:Origin|undefined,chann
    const acChannel=motifAutoChannel(channel)!;
    setAutoColorChannel(world,origin,acChannel,true,!rule?.enabled);
   }
+ }
+}
+/** The same target selection drives editing and participation. A mixed
+ * checkbox reflects the selected consumers, never a new saved state. */
+export type PaintRoute='enabled'|MotifColorChannel;
+export function selectedPaintRouteValues(rule:AutoColorRule|undefined,targets:GlowEditTargets,route:PaintRoute):boolean[]{
+ if(route==='enabled')return [...(targets.ordinary?[!!rule?.enabled&&!!rule.imageV2]:[]),...(targets.motif?[motifMappingEnabled(rule)]:[])];
+ const auto=motifAutoChannel(route),motifRoutes=route==='textGlow'?MOTIF_GLOW_CHANNELS:[route];
+ return [...(targets.ordinary&&auto&&(!MOTIF_GLOW_CHANNELS.some(c=>c===route))?[ruleAuto(rule,auto)]:[]),...(targets.motif?motifRoutes.map(c=>motifMappingChannel(rule,c)):[])];
+}
+export function setSelectedPaintRoute(world:World,origin:Origin|undefined,targets:GlowEditTargets,route:PaintRoute,on:boolean){
+ if(route==='enabled'){
+  // Motif mapping depends on AC being active; pause motifs before pausing
+  // AC, and enable AC before restoring motif routes.
+  if(on&&targets.ordinary)configureImageColorRule(world,origin,{},true,true);
+  if(targets.motif)configureMotifMapping(world,origin,{},on);
+  if(!on&&targets.ordinary)configureImageColorRule(world,origin,{},false,true);
+  return;
+ }
+ // Motif selection already enables its prerequisite AC route. Do it first
+ // so activation from a blank workspace does not enroll unrelated paint.
+ if(targets.motif)setMotifMappingChannel(world,origin,route,on);
+ const auto=motifAutoChannel(route);
+ if(targets.ordinary&&auto&&!MOTIF_GLOW_CHANNELS.some(c=>c===route)){
+  const rule=world.appearance?.imageColors?.[autoColorKey(origin)];
+  if(on&&!rule?.enabled){
+   configureImageColorRule(world,origin,{},true,true);
+   setAutoColorChannel(world,origin,auto,true,true);
+  }else if(rule?.imageV2)setAutoColorChannel(world,origin,auto,on);
  }
 }
 const ruleSettings=(rule?:AutoColorRule)=>imageV2Palette(rule?.imageV2);

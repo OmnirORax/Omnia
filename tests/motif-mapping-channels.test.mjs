@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,motifAutoChannel} from '../src/scene/autoColorChannels.ts';
-import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel} from '../src/scene/autoColors.ts';
+import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel,selectedPaintRouteValues,setSelectedPaintRoute} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
@@ -137,4 +137,36 @@ test('shared paint routing preserves motif assignments when the AC gate is pause
   assert.equal(ruleAuto(rule(world),motifAutoChannel(channel)),true);
  }
  assert.equal(motifAutoChannel('checkbox'),undefined);
+});
+
+test('one destination toggle edits only selected routing consumers',()=>{
+ const world=emptyWorld(),ac={ordinary:true,motif:false},motif={ordinary:false,motif:true},both={ordinary:true,motif:true};
+ configureImageColorRule(world,undefined,{},true);
+ setSelectedPaintRoute(world,undefined,motif,'background',true);
+ assert.deepEqual(selectedPaintRouteValues(rule(world),both,'background'),[true,true]);
+ setSelectedPaintRoute(world,undefined,motif,'background',false);
+ assert.deepEqual(selectedPaintRouteValues(rule(world),both,'background'),[true,false]);
+ setSelectedPaintRoute(world,undefined,both,'icon',false);
+ assert.deepEqual(selectedPaintRouteValues(rule(world),both,'icon'),[false,false]);
+ setSelectedPaintRoute(world,undefined,both,'icon',true);
+ assert.deepEqual(selectedPaintRouteValues(rule(world),both,'icon'),[true,true]);
+ setSelectedPaintRoute(world,undefined,ac,'icon',false);
+ assert.deepEqual(selectedPaintRouteValues(rule(world),both,'icon'),[false,true]);
+ setSelectedPaintRoute(world,undefined,motif,'nodeGlow',true);
+ assert.deepEqual(selectedPaintRouteValues(rule(world),both,'nodeGlow'),[true]);
+ assert.deepEqual(selectedPaintRouteValues(rule(world),ac,'nodeGlow'),[]);
+ assert.equal(selectedPaintRouteValues(rule(world),both,'textGlow').length,5);
+ assert.equal(selectedPaintRouteValues(rule(world),ac,'checkbox').length,0);
+});
+test('selected routing can activate motifs from off without enrolling unrelated paint',()=>{
+ const world=emptyWorld(),both={ordinary:true,motif:true};
+ setSelectedPaintRoute(world,undefined,both,'background',true);
+ assert.deepEqual(automatic(world),['background']);
+ assert.deepEqual(mapped(world),['background']);
+ setSelectedPaintRoute(world,undefined,both,'enabled',false);
+ assert.deepEqual(selectedPaintRouteValues(rule(world),both,'enabled'),[false,false]);
+ setSelectedPaintRoute(world,undefined,both,'enabled',true);
+ assert.deepEqual(selectedPaintRouteValues(rule(world),both,'enabled'),[true,true]);
+ assert.deepEqual(automatic(world),['background']);
+ assert.deepEqual(mapped(world),['background']);
 });
