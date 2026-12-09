@@ -9,6 +9,7 @@ export function expandedMotifChannels(channels:readonly MotifColorChannel[] = MO
  return [...new Set(channels.flatMap(c=>c==='textGlow'?[...MOTIF_GLOW_CHANNELS]:[c]))];
 }
 export function motifChannelSelected(channels:readonly MotifColorChannel[]|undefined,channel:MotifColorChannel){
- const selected=expandedMotifChannels(channels);
- return selected.includes(channel==='textGlow'?'glyphGlow':channel);
+ if(!channels)return true;
+ if(channel==='textGlow')return channels.includes('textGlow')||channels.includes('glyphGlow');
+ return channels.includes(channel)||(MOTIF_GLOW_CHANNELS.some(c=>c===channel)&&channels.includes('textGlow'));
 }
