@@ -60,7 +60,7 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const hue=mappedGlow.sourceMode==='hue'?acHueRGB(rgb):acRotateHueRGB(rgb,acHueShift(mappedGlow));
  const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
  const alpha=acTextEmissionEnabled(mappedGlow)?peak(light):0;
- return {...base,color,opacity:1-tuning.transparency,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha*(1-tuning.transparency),glowSpread:mappedGlow.spread};
+ return {...base,color,opacity:1-tuning.transparency,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha*(preview?1:1-tuning.transparency),glowSpread:mappedGlow.spread};
 }
 export function textBorderStyle(paint:Paint={}){const value=renderedTextPaint(paint),halo=textGlowShadow(value.glow,value.glowColor,value.glowSpread);return {borderColor:value.color,boxShadow:halo==='none'?'var(--omnium-custom-shadow,0 0 0 transparent)':`var(--omnium-custom-shadow,0 0 0 transparent),${halo}`};}
 const scrollbarCSS=`
@@ -96,8 +96,23 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   if(fallback.opacity!==undefined)root.setProperty('--visual-text-color',paintColor({color:fallback.color,opacity:fallback.opacity}));
   const checkbox=nativeACTextPaint(text,rule,appearance?.text?.palette,'checkbox');
   root.setProperty('--visual-checkbox-ink',checkbox.opacity===undefined?checkbox.color:paintColor({color:checkbox.color,opacity:checkbox.opacity}));
-  const dominant=appearance?.text?.palette?.dominantColor;
-  const border=textBorderStyle({...nativeText,color:ruleAuto(rule,'border')?(dominant??nativeText.color):appearance?.text?.color,glowColor:ruleAutoGlow(rule,'borderGlow')?(dominant??nativeText.glowColor):appearance?.text?.glowColor});root.setProperty('--visual-text-border-color',border.borderColor);root.setProperty('--visual-text-border-shadow',border.boxShadow);
+  const palette=appearance?.text?.palette;
+  for(const channel of ['background','button'] as const){
+   const automatic=!!palette?.colors.length&&ruleAuto(rule,channel),source=motifMapped(palette,channel)?'motif':'ordinary';
+   document.documentElement.toggleAttribute('data-spatial-auto-'+channel,automatic);
+   const p=nativeACTextPaint(text,rule,palette,'text',{channel,source});
+   root.setProperty('--omnium-native-spatial-'+channel+'-ink',automatic?paintColor({color:p.color,opacity:p.opacity??1}):'');
+  }
+  const iconTuning=effectivePaintTuning(palette,'icon',ruleAuto(rule,'icon'));
+  root.setProperty('--omnium-native-spatial-icon-brightness',String(iconTuning.brightness));
+  root.setProperty('--omnium-native-spatial-icon-opacity',String(1-iconTuning.transparency));
+  const checkboxAuto=paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox');
+  root.setProperty('--visual-checkbox-auto-ink',checkboxAuto?paintColor({color:checkbox.color,opacity:checkbox.opacity??1}):'');
+  const dominant=palette?.dominantColor;
+  const border=textBorderStyle({...nativeText,color:ruleAuto(rule,'border')?(dominant??nativeText.color):appearance?.text?.color,glowColor:ruleAutoGlow(rule,'borderGlow')?(dominant??nativeText.glowColor):appearance?.text?.glowColor});const borderTuning=effectivePaintTuning(palette,'border',ruleAuto(rule,'border'));
+  const borderColor=ruleAuto(rule,'border')&&motifMapped(palette,'border')?palette?.colors[0]??border.borderColor:border.borderColor;
+  const tunedBorder=borderTuning.brightness===1?borderColor:paletteHex(paletteRGB(borderColor).map(c=>Math.min(255,c*borderTuning.brightness)));
+  root.setProperty('--visual-text-border-color',borderTuning.transparency===0?tunedBorder:paintColor({color:tunedBorder,opacity:1-borderTuning.transparency}));root.setProperty('--visual-text-border-shadow',border.boxShadow);
   const background=appearance?.background;
   const paint={...BACKGROUND_DEFAULTS,...background};
   root.setProperty('--visual-background',background?paintColor(paint):'');

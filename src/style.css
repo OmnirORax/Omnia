@@ -20,7 +20,7 @@ input[type="checkbox"] {
 }
 input[type="checkbox"]::before {
   content:""; width:60%; height:60%; border-radius:1px; visibility:hidden;
-  background-color:var(--omnium-toggle-ink,var(--visual-checkbox-ink,currentColor)); text-shadow:none;
+  background-color:var(--visual-checkbox-auto-ink,var(--omnium-toggle-ink,var(--visual-checkbox-ink,currentColor))); text-shadow:none;
 }
 input[type="checkbox"]:checked::before { visibility:visible; }
 input[type="checkbox"]:indeterminate::before { visibility:visible; height:20%; }

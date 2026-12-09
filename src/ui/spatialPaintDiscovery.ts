@@ -21,7 +21,7 @@ const geometryProperties=[
  'font','lineHeight','fontKerning','fontFeatureSettings','fontVariationSettings','fontVariantCaps','letterSpacing','wordSpacing','whiteSpace',
  'textTransform','textAlign','direction','writingMode','webkitTextStrokeWidth',
 ] as const;
-const replacementAttributes=['data-spatial-gpu-background','data-spatial-gpu-border','data-spatial-glow-replaced','data-spatial-native-ink','data-spatial-gpu-glyph','data-spatial-gpu-svg'];
+const replacementAttributes=['data-spatial-native-surface','data-spatial-gpu-background','data-spatial-gpu-border','data-spatial-glow-replaced','data-spatial-native-ink','data-spatial-gpu-glyph','data-spatial-gpu-svg'];
 const exclusionReason='An explicit paint owner or exclusion controls this subtree.';
 function outerSvg(element:SVGElement){
  let svg=element instanceof SVGSVGElement?element:element.ownerSVGElement;
@@ -33,7 +33,7 @@ export type PaintReporter=(entry:PaintElement,part:PaintPart)=>{status:'automati
 const positionOnly=/^(left|right|top|bottom):/;
 const translation=/^transform:\s*translate(?:3d|X|Y)?\(\s*[-.\d]+px(?:,\s*[-.\d]+px){0,2}\)$/;
 const translateProperty=/^translate:\s*-?[\d.]+(?:px|%)?(?:\s+-?[\d.]+(?:px|%)?)?(?:\s+0(?:px)?)?$/;
-const withoutOutputStyles=(style:string)=>style.replace(/--omnium-native-spatial-(?:x|y|field):[^;]*;?/g,'').trim();
+const withoutOutputStyles=(style:string)=>style.replace(/--omnium-native-spatial-(?:x|y|field|surface-alpha|background-ink|button-ink|icon-opacity|icon-brightness):[^;]*;?/g,'').trim();
 const withoutPlacement=(style:string)=>style.split(';').map(part=>part.trim()).filter(part=>part&&!positionOnly.test(part))
  .map(part=>translation.test(part)?'transform:translate':translateProperty.test(part)?'translate:placement':part).join(';');
 export const spatialOutput=(node:Node)=>node instanceof Element&&node.hasAttribute('data-spatial-presentation');
@@ -101,13 +101,14 @@ export function createSpatialPaintDiscovery(){
     element.matches('img,video,canvas,iframe,object,embed')};
   contexts.set(element,result);return result;
  }
- let standardShadow='',standardBoxGlow='';
+ let standardShadow='',standardBoxGlow='',standardFillAlpha=1;
 
  function changed(element:Element,entry:PaintElement|undefined,geometry:boolean){
   if(entry)inventory.set(element,entry);else inventory.delete(element);
   changes.set(element,{element,entry,geometry:geometry||!!changes.get(element)?.geometry});
  }
  function forget(element:Element){
+  if(element.hasAttribute('data-spatial-native-surface')&&element instanceof HTMLElement){element.removeAttribute('data-spatial-native-surface');element.style.removeProperty('--omnium-native-spatial-surface-alpha');}
   styles.delete(element);
   if(inventory.has(element))changed(element,undefined,true);
  }
@@ -168,7 +169,7 @@ export function createSpatialPaintDiscovery(){
      const fillAlpha=parseSpatialInk(style.webkitTextFillColor)?.[3];
      const reason=!html?'Non-HTML text has no reconstructed glyph mask.':
       style.backgroundClip.split(',').some(clip=>clip.trim()==='text')?'A background image or fill already paints the native glyphs.':
-      fillAlpha!==undefined&&fillAlpha<1?'The glyph compositor cannot preserve this text fill alpha.':undefined;
+      fillAlpha!==undefined&&fillAlpha<1&&(Math.abs(fillAlpha-standardFillAlpha)>1/255||style.getPropertyValue('--omnium-native-spatial-manual').trim()==='yes')?'The glyph compositor cannot preserve independent authored text fill alpha.':undefined;
      parts.push({kind:'text',source:'DOM glyphs',reason});
      if(style.textDecorationLine!=='none')parts.push({kind:'contour',source:'text decoration',reason:'Decorations such as underlines have no glyph or box mask.'});
      if(style.textShadow!=='none')parts.push({kind:'glow',source:'text-shadow',reason});
@@ -177,7 +178,7 @@ export function createSpatialPaintDiscovery(){
      if(style.textShadow!=='none')parts.push({kind:'glow',source:'text-shadow',reason:'Editable text stays native to preserve selection and caret behavior.'});
     }
    }
-   const background=style.getPropertyValue('--omnium-spatial-background').trim()==='button'?'button':'background';
+   const background=style.getPropertyValue('--omnium-spatial-background').trim()==='button'||element.matches('button,[role=button]')?'button':'background';
    const managedGlow=!!standardBoxGlow&&(style.boxShadow===standardBoxGlow||style.boxShadow===`${transparentShadow}, ${standardBoxGlow}`);
    if(excluded)for(const part of parts){part.excluded=true;part.reason=exclusionReason;}
    const manualInk=style.getPropertyValue('--omnium-native-spatial-manual').trim()==='yes';
@@ -189,6 +190,17 @@ export function createSpatialPaintDiscovery(){
     backgroundBrightness:Number(style.getPropertyValue('--omnium-spatial-background-brightness')||1),
     borderBrightness:Number(style.getPropertyValue('--omnium-spatial-border-brightness')||1),
    };
+   // Native fallback uses the discovered paint itself; no extra masks or geometry.
+   if(html&&element!==root&&element!==document.body){
+    const alpha=parseSpatialInk(native.backgroundColor)?.[3];
+    const solid=!excluded&&parts.some(p=>p.source==='background-color'&&!p.reason)&&native.backgroundImage==='none'&&alpha!==undefined&&alpha>0&&element.style.getPropertyPriority('background-color')!=='important';
+    if(solid){
+     if(element.getAttribute('data-spatial-native-surface')!==background)element.setAttribute('data-spatial-native-surface',background);
+     if(element.style.getPropertyValue('--omnium-native-spatial-surface-alpha')!==String(alpha))element.style.setProperty('--omnium-native-spatial-surface-alpha',String(alpha));
+    }else if(element.hasAttribute('data-spatial-native-surface')){
+     element.removeAttribute('data-spatial-native-surface');element.style.removeProperty('--omnium-native-spatial-surface-alpha');
+    }
+   }
    const geometry=geometryProperties.map(key=>style[key]).join('\0');
    const paint=JSON.stringify([parts,background,managedGlow,maskedSymbol,manualInk,solidSymbol,nativeShadow,native]);
    styles.set(element,{native,geometry,paint,owner});
@@ -207,7 +219,9 @@ export function createSpatialPaintDiscovery(){
  function flush(){
   queued=false;
   if(!enabled)return;
-  standardShadow=getComputedStyle(root).textShadow;
+  const rootStyle=getComputedStyle(root);
+  standardFillAlpha=parseSpatialInk(rootStyle.webkitTextFillColor)?.[3]??1;
+  standardShadow=rootStyle.textShadow;
   standardBoxGlow=boxGlowProfile(standardShadow);
   for(const branch of removed)tree(branch,forget);
   if(structural.size)scans++;

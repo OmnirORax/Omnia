@@ -79,3 +79,17 @@
 :root [data-spatial-gpu-svg]:not([data-spatial-native-read]) {
  opacity:0 !important;
 }
+
+/* Solid fills rejected by the shared GPU presentation keep their native geometry,
+   authored alpha and stacking order. GPU-enrolled paint always wins. */
+:root[data-spatial-auto-background] [data-spatial-native-surface="background"]:not([data-spatial-native-read]):not([data-spatial-gpu-background]),
+:root[data-spatial-auto-button] [data-spatial-native-surface="button"]:not([data-spatial-native-read]):not([data-spatial-gpu-background]){
+ --omnium-spatial-hide-background:rgb(from var(--omnium-native-surface-ink) calc(r * var(--omnium-spatial-background-brightness)) calc(g * var(--omnium-spatial-background-brightness)) calc(b * var(--omnium-spatial-background-brightness)) / calc(alpha * var(--omnium-native-spatial-surface-alpha,1)));
+ background-color:var(--omnium-spatial-hide-background) !important;
+}
+:root [data-spatial-native-surface="background"]{--omnium-native-surface-ink:var(--omnium-native-spatial-background-ink)}
+:root [data-spatial-native-surface="button"]{--omnium-native-surface-ink:var(--omnium-native-spatial-button-ink)}
+:root [data-spatial-native-ink]:not([data-spatial-native-read]){
+ filter:brightness(var(--omnium-native-spatial-icon-brightness,1));
+ opacity:var(--omnium-native-spatial-icon-opacity,1);
+}

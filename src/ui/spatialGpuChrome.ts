@@ -444,6 +444,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   if(!(channel==='textGlow'?ruleAutoGlow(rule,'borderGlow'):ruleAuto(rule,channel)))return {status:'manual',reason:`Auto ${channel} is off.`};
   const marker=part.source==='background-color'?'data-spatial-gpu-background':part.source==='border'?'data-spatial-gpu-border':'data-spatial-glow-replaced';
   if(element.hasAttribute(marker))return {status:'automatic',reason:'Shared AC coverage compositor.'};
+  if(part.source==='background-color'&&element.hasAttribute('data-spatial-native-surface')&&document.documentElement.hasAttribute('data-spatial-auto-'+channel))return {status:'automatic',reason:'Native solid-fill fallback preserves paint order.'};
   const local=owner&&entries.get(owner)?.local.find(box=>box.element===element&&box.channel===(part.source==='box-shadow'?'border':channel));
   const maskReason=part.source==='background-color'?'The background clip, ink or priority prevents a compatible solid fill mask.':
    'This paint requires a supported single-ink solid border mask.';

@@ -75,3 +75,13 @@ test('native text fallback follows AC fill and glow independently of motif class
  assert.equal(ac.color,'#006600');assert.equal(motif.color,'#ff0000');
  assert.equal(ac.glowColor,'#00ff00');assert.equal(motif.glowColor,'#ff0000');
 });
+
+test('native AC preview uses independent paint brightness and transparency',()=>{
+ const uiEmission={enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1};
+ const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission,paintTuning:{'ordinary:background':{brightness:.5,transparency:.25}}};
+ const rule={enabled:true,manual:[],imageV2:{uiEmission}};
+ const p=nativeACTextPaint({color:'#abcdef'},rule,palette,'text',{channel:'background',source:'ordinary'});
+ assert.equal(p.color,'#003300');assert.equal(p.opacity,.75);
+ const other=nativeACTextPaint({color:'#abcdef'},rule,palette,'text',{channel:'button',source:'ordinary'});
+ assert.equal(other.color,'#006600');assert.equal(other.opacity,1);
+});
