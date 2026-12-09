@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import {packedTextureGlow,updateTextureGlowStrength,updateTextureTextPalette,worldLabelEmission} from '../src/textureGlow.ts';
 import {WORLD_TEXT_LAYER} from '../src/world/textPass.ts';
-import {legacyEquivalentKernelSpread,worldKernelMode} from '../src/world/kernelComparison.ts';
+import {legacyEquivalentKernelSpread,worldKernelMode,worldKernelControlTuning} from '../src/world/kernelComparison.ts';
 import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {createWorldACGlow} from '../src/world/acGlow.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
@@ -120,4 +120,22 @@ test('response comparison substitutes only the propagated light response',()=>{
   assert.ok(response.mix.fragmentShader.includes('center.rgb+acResponse(texture2D(glow,uv0).rgb*kernelGain,0.0),center.a'));
   assert.ok(response.mix.fragmentShader.includes('vec3 acResponse('));
  }finally{baseline.dispose();response.dispose();base.dispose();halo.dispose();}
+});
+
+test('isolated AC controls convert CSS spread to the actual emission raster, and preserve the original comparison modes',()=>{
+ assert.deepEqual(worldKernelMode('?worldac=controls'),{spread:undefined,response:true,controls:true});
+ assert.deepEqual(worldKernelMode('?worldac=response'),{spread:undefined,response:true});
+ const ac={...DEFAULT_AC_GLOW,spread:40,stops:2,distribution:.5,uniform:32};
+ assert.deepEqual(worldKernelControlTuning(ac,256,144,1920,1080),{spread:40*(256/1920),distribution:.5,gain:4});
+ assert.deepEqual(worldKernelControlTuning({...ac,spread:0,stops:-2},256,144,1920,1080),{spread:0,distribution:.5,gain:.25});
+ const scene=new T.Scene(),camera=new T.PerspectiveCamera(),gpu=renderer(),base=new T.WebGLRenderTarget(128,128),halo=new T.Texture();
+ let gain=1;
+ const pass=new SceneGlow(scene,camera,0,undefined,{response:true,propagate:()=>halo,gain:()=>gain,dispose(){}});
+ try{
+  pass.configure(.22,.15);pass.setSize(128,128);pass.render(gpu,base,base,0);
+  assert.equal(pass.mix.uniforms.kernelGain.value,.22*(1+.15*.12));
+  gain=4;pass.render(gpu,base,base,0);
+  assert.equal(pass.mix.uniforms.kernelGain.value,.22*(1+.15*.12)*4);
+  assert.equal(pass.mix.uniforms.glow.value,halo);
+ }finally{pass.dispose();base.dispose();halo.dispose();}
 });

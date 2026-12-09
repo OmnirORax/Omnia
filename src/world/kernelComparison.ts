@@ -2,15 +2,16 @@ import * as T from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {LuminosityHighPassShader} from 'three/addons/shaders/LuminosityHighPassShader.js';
 import {createACGpuPropagation,supportsACGpu,type ACGpuField} from '../text/uiEmissionGpuPropagation.ts';
-import {DEFAULT_AC_GLOW} from '../properties/uiEmission.ts';
+import {DEFAULT_AC_GLOW,activeACGlow,activeUiEmission,type ACGlowSettings} from '../properties/uiEmission.ts';
+import type {TextPalette} from '../properties/textPalette.ts';
 import {acKernel} from '../scene/uiEmissionPropagationMath.mjs';
 
-export type WorldKernelMode={spread?:number;response:boolean};
+export type WorldKernelMode={spread?:number;response:boolean;controls?:true};
 export function worldKernelMode(search=typeof location==='undefined'?'':location.search):WorldKernelMode|undefined{
  const query=new URLSearchParams(search),mode=query.get('worldac');
- if(mode!=='kernel'&&mode!=='response')return;
+ if(mode!=='kernel'&&mode!=='response'&&mode!=='controls')return;
  const raw=query.get('kernelspread'),spread=raw===null?undefined:Number(raw);
- return {spread:spread!==undefined&&Number.isFinite(spread)&&spread>=0?spread:undefined,response:mode==='response'};
+ return {spread:spread!==undefined&&Number.isFinite(spread)&&spread>=0?spread:undefined,response:mode!=='kernel',...(mode==='controls'?{controls:true as const}:{})};
 }
 /** Match the mass and approximate per-axis variance of the retained two
  * legacy blur levels. Their continuous Gaussian reference is documented
@@ -30,8 +31,17 @@ export function legacyEquivalentKernelSpread(legacySpread:number){
  while(high-low>1){const mid=(low+high)/2;if(moment(mid)<variance)low=mid;else high=mid;}
  return Math.abs(moment(low)-variance)<Math.abs(moment(high)-variance)?low:high;
 }
+/** Keep the accepted normalized kernel and legacy gain. Convert CSS spread
+ * to the actual bright-buffer raster, not graph DPR or device pixels. */
+export function worldKernelControlTuning(ac:ACGlowSettings,brightWidth:number,brightHeight:number,cssWidth:number,cssHeight:number){
+ const ratio=Math.min(brightWidth/Math.max(1,cssWidth),brightHeight/Math.max(1,cssHeight));
+ return {spread:ac.spread*ratio,distribution:ac.distribution,gain:2**ac.stops};
+}
 export type WorldKernelComparison={
  readonly response?:boolean;
+ readonly controlsActive?:boolean;
+ configure?:(palette:TextPalette|undefined,cssWidth:number,cssHeight:number)=>void;
+ gain?:()=>number;
  propagate:(renderer:T.WebGLRenderer,source:T.WebGLRenderTarget,legacySpread:number)=>T.Texture;
  dispose:()=>void;
 };
@@ -46,14 +56,19 @@ export function createWorldKernelComparison(renderer:T.WebGLRenderer,mode:WorldK
  const extract=new T.ShaderMaterial({uniforms,vertexShader:LuminosityHighPassShader.vertexShader,fragmentShader:LuminosityHighPassShader.fragmentShader,depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false});
  const quad=new FullScreenQuad(extract),propagation=createACGpuPropagation(renderer);
  let field:ACGpuField|undefined,previousSpread=-1,spread=0;
+ let ac:ACGlowSettings|undefined,cssWidth=1,cssHeight=1;
  return {
   response:mode.response,
+  get controlsActive(){return !!ac;},
+  configure(palette,w,h){if(!mode.controls)return;ac=activeACGlow(activeUiEmission(palette));cssWidth=w;cssHeight=h;},
+  gain:()=>ac?2**ac.stops:1,
   propagate(r,source,legacySpread){
    const w=Math.max(1,Math.round(source.width/2)),h=Math.max(1,Math.round(source.height/2));
    bright.setSize(w,h);uniforms.tDiffuse.value=source.texture;
    r.setRenderTarget(bright);quad.render(r);
-   if(previousSpread!==legacySpread){previousSpread=legacySpread;spread=mode.spread??legacyEquivalentKernelSpread(legacySpread);}
-   field=propagation.convolve(bright.texture,w,h,'radiance',1,{...DEFAULT_AC_GLOW,spread},field);
+   if(!ac&&previousSpread!==legacySpread){previousSpread=legacySpread;spread=mode.spread??legacyEquivalentKernelSpread(legacySpread);}
+   const tuning=ac?worldKernelControlTuning(ac,w,h,cssWidth,cssHeight):undefined;
+   field=propagation.convolve(bright.texture,w,h,'radiance',1,{...DEFAULT_AC_GLOW,spread:mode.spread??tuning?.spread??spread,distribution:tuning?.distribution??DEFAULT_AC_GLOW.distribution},field);
    return field.field;
   },
   dispose(){field?.dispose();propagation.dispose();bright.dispose();extract.dispose();quad.dispose();},

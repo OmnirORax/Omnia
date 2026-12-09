@@ -183,7 +183,7 @@ export class SceneGlow extends Pass {
     if(this.experiment){this.experiment.render(renderer,this.target,read,this.renderToScreen?null:write);return;}
     if(this.kernel){
       this.mix.uniforms.glow.value=this.kernel.propagate(renderer,this.target,this.legacySpread);
-      this.mix.uniforms.kernelGain.value=this.legacyStrength*(1+this.legacySpread*.12);
+      this.mix.uniforms.kernelGain.value=this.legacyStrength*(1+this.legacySpread*.12)*(this.kernel.gain?.()??1);
     }else this.bloom!.render(renderer, write, this.target, delta, false);
     this.mix.uniforms.base.value = read.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : write); this.quad.render(renderer);

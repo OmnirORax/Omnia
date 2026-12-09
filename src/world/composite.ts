@@ -33,12 +33,12 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
   };
  return {
  setWallpaper(value:WallpaperComposite){wallpaper=value;},
-    setGlowPalette(value?:TextPalette){palette=value;ac?.configure(palette,width,height);},
+    setGlowPalette(value?:TextPalette){palette=value;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
     refreshTextCenter:textCenter.refresh,
     resize(w: number, h: number) {
       width = w;
       height = h;
-      ac?.configure(palette,width,height);
+      ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);
       textCenter.refresh();
       // Graph AA/glow remain budgeted independently of final wallpaper/text output.
       if (composer) { composer.setPixelRatio(graphRatio()); composer.setSize(w, h); }
@@ -59,6 +59,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             if(glow){
               if(mode){ac=createWorldACGlow(renderer,mode,nativeWallpaper,worldACLabelsEnabled());ac.configure(palette,width,height);}
               kernel=kernelMode?createWorldKernelComparison(renderer,kernelMode):undefined;
+              kernel?.configure?.(palette,width,height);
               bloom = new SceneGlow(scene, camera, target.samples,ac,kernel);
               bloom.configure(appearance.glow, appearance.glowSpread);composer.addPass(bloom);
             }
@@ -83,7 +84,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           if(kernelMode){
             // Publish only after a complete frame. Distinguish unsupported
             // hardware and disabled glow from a successful comparison draw.
-            const status=kernel?(kernel.response?'response':'kernel'):glow?'legacy-fallback':'disabled';
+            const status=kernel?(kernelMode.controls?(kernel.controlsActive?'controls':'controls-no-ac'):kernel.response?'response':'kernel'):glow?'legacy-fallback':'disabled';
             if(renderer.domElement.dataset.worldGlowMode!==status){renderer.domElement.dataset.worldGlowMode=status;console.info('World glow comparison:',status);}
           }
           return;
