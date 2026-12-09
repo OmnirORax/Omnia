@@ -235,7 +235,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const w=right-left,h=bottom-top,edge=Math.min(4096,renderer.capabilities.maxTextureSize);
   const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(4_194_304/(w*h)),edge/Math.max(w,h));
   const maskKey=boxCoverageKey(boxes,[left,top,w,h],ratio);
-  const layers=entry.acLayers??=new Map();
+  const layers:NonNullable<Entry['acLayers']>=entry.acLayers??=new Map();
   let layer=layers.get(channel);
   if(!layer){
    const output=createWindowPaintSurface(entry.root).canvas;

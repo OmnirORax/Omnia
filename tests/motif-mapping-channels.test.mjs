@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {normalizeImageColorRule} from '../src/core/compatibility/imageColors.ts';
 import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,motifAutoChannel} from '../src/scene/autoColorChannels.ts';
@@ -259,4 +260,14 @@ test('button contours and window contours retain independent activation and tuni
  assert.ok(btn.every(k=>{const [s,l]=k.split(':');return !paintLeafLocked(rule(world),s,l);}));
  const settings=rule(world).imageV2,edited={...settings,glowProfiles:editGlowLeaves(settings,['ordinary:buttonBorderGlow'],{spread:40}),paintTuning:editPaintTuning(settings,['ordinary:buttonBorder'],{brightness:.5})};
  assert.ok(validImageV2Settings(edited));assert.equal(glowLeafProfile(edited,'ordinary','buttonBorderGlow').spread,40);assert.equal(glowLeafProfile(edited,'ordinary','borderGlow').spread,DEFAULT_AC_GLOW.spread);assert.equal(paintLeafTuning(edited,'ordinary','buttonBorder').brightness,.5);assert.equal(paintLeafTuning(edited,'ordinary','border').brightness,1);
+});
+
+test('legacy shared contour state migrates once into both independent targets',()=>{
+ const previous={enabled:true,manual:['text'],acChannels:['border','borderGlow'],paintLocks:['ordinary:border'],imageV2:{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true},motifMapping:true,motifChannels:['border','borderGlow'],paintTuning:{'ordinary:border':{brightness:.5,transparency:.3}},glowProfiles:{'motif:borderGlow':{...DEFAULT_AC_GLOW,spread:42}}}};
+ normalizeImageColorRule(previous);
+ assert.ok(previous.acChannels.includes('buttonBorder'));assert.ok(previous.acChannels.includes('buttonBorderGlow'));assert.ok(previous.paintLocks.includes('ordinary:buttonBorder'));
+ assert.ok(previous.imageV2.motifChannels.includes('buttonBorder'));assert.ok(previous.imageV2.motifChannels.includes('buttonBorderGlow'));
+ assert.deepEqual(previous.imageV2.paintTuning['ordinary:buttonBorder'],previous.imageV2.paintTuning['ordinary:border']);
+ assert.equal(previous.imageV2.glowProfiles['motif:buttonBorderGlow'].spread,42);
+ const migrated=structuredClone(previous);normalizeImageColorRule(previous);assert.deepEqual(previous,migrated);
 });
