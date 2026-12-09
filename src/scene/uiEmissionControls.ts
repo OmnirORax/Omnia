@@ -1,16 +1,16 @@
+import {intensityDomain,acEditableGlowKeys,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld} from './acIntensity.ts';
 import {nativeACTextPaint} from '../ui/appearance.ts';
 import {textGlowLayers,hasTextEmission} from '../properties/textGlow.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {AC_EDGE_CONTRAST_MODES,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,isGlowLeaf,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,type GlowLeaf,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
-import {imageV2Palette,glowLeafProfile,editGlowLeaves,paintLeafTuning,editPaintTuning,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
+import {imageV2Palette,glowLeafProfile,paintLeafTuning,editPaintTuning,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
-import {paintPreview} from '../core/appearance.ts';
 import type {PaletteSettings,GlowLeafProfiles,PaintTuning,PaintTunings} from '../properties/textPalette.ts';
 import type {Paint} from '../properties/visual.ts';
 
@@ -77,24 +77,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  const preferred=<T extends PaintLeafKey>(keys:T[])=>keys.find(k=>paintKeyParts(k)[0]===source)??keys[0];
  const selectedInkKeys=()=>unlockedPaintKeys(rule()).filter((k):k is InkLeafKey=>isInkLeaf(paintKeyParts(k)[1]));
- const selectedGlowKeys=()=>unlockedPaintKeys(rule()).filter((k):k is GlowLeafKey=>isGlowLeaf(paintKeyParts(k)[1]));
+ const selectedGlowKeys=()=>acEditableGlowKeys(host.read(),origin);
  const ink=()=>{const k=preferred(selectedInkKeys());if(!k)return DEFAULT_PAINT_TUNING;const [s,l]=paintKeyParts(k);return paintLeafTuning(rule()?.imageV2,s,l as InkLeaf);};
  const profile=(k:GlowLeafKey)=>{const [source,leaf]=paintKeyParts(k);return glowLeafProfile(rule()?.imageV2,source,leaf as typeof MOTIF_GLOW_CHANNELS[number]);};
- const glow=()=>draft?resolveACGlow(draft.glow):selectedGlowKeys().length?profile(preferred(selectedGlowKeys())):resolveACGlow(current().glow);
- const glowWorld=(world:World,settings:UiEmissionSettings,profiles?:GlowLeafProfiles,tuning?:PaintTunings):World=>{
-  const appearance=world.appearance,rule=appearance?.imageColors?.[key];
-  if(!rule)return world;
-  const uiEmission=resolveUiEmissionBackground(settings),glowProfiles=profiles??rule.imageV2?.glowProfiles,paintTuning=tuning??rule.imageV2?.paintTuning;
-  const palette=origin?locate(world,origin)?.textAppearance?.palette:appearance?.text?.palette;
-  const candidate=palette?paintPreview(world,origin?'nodeText':'text',origin?[origin]:[],{palette:{...palette,uiEmission,...(glowProfiles?{glowProfiles}:{}),...(paintTuning?{paintTuning}:{})}},'automatic'):{...world,appearance:{...appearance}};
-  candidate.appearance={...candidate.appearance,imageColors:{...appearance?.imageColors,[key]:{...rule,imageV2:{...rule.imageV2,uiEmission,...(glowProfiles?{glowProfiles}:{}),...(paintTuning?{paintTuning}:{})}}}};
-  return candidate;
- };
- const applyAppearance=(world:World,next:World)=>{world.appearance=next.appearance;if(origin)world.nodes=next.nodes;};
- const editWorld=(world:World,delta:GlowEdit)=>{
-  const previous=world.appearance?.imageColors?.[key]?.imageV2;
-  return glowWorld(world,resolveUiEmissionBackground(previous?.uiEmission??DEFAULT_UI_EMISSION),editGlowLeaves(previous,selectedGlowKeys(),delta));
- };
+ const glow=()=>draft?resolveACGlow(draft.glow):acReadGlow(host.read(),origin,selectedGlowKeys(),source);
+ const glowWorld=(world:World,settings:UiEmissionSettings,profiles?:GlowLeafProfiles,tuning?:PaintTunings)=>acGlowWorld(world,origin,settings,profiles,tuning);
+ const applyAppearance=(world:World,next:World)=>acApplyAppearance(world,next,origin);
+ const editWorld=(world:World,delta:GlowEdit)=>acEditGlowWorld(world,origin,selectedGlowKeys(),delta);
  const tuneWorld=(world:World,delta:Partial<PaintTuning>)=>{
   const previous=world.appearance?.imageColors?.[key]?.imageV2;
   return glowWorld(world,resolveUiEmissionBackground(previous?.uiEmission??DEFAULT_UI_EMISSION),undefined,editPaintTuning(previous,selectedInkKeys(),delta));
@@ -354,11 +343,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  let uniformMode=false;
  const intensityIndex=syncs.length;
  // Keep the original 100% reference and both existing increments.
- const intensityMax=()=>{const r=uniformMode?AC_GLOW_UNIFORM:AC_GLOW_STOPS;return Math.round((r.max-r.min)/r.step);};
- const intensityRead=()=>uniformMode?(glow().uniform-AC_GLOW_UNIFORM.min)/AC_GLOW_UNIFORM.step:(glow().stops-AC_GLOW_STOPS.min)/AC_GLOW_STOPS.step;
- const intensityDelta=(n:number):Partial<ACGlowSettings>=>uniformMode?{uniform:Number((AC_GLOW_UNIFORM.min+n*AC_GLOW_UNIFORM.step).toFixed(2))}:{stops:Number((AC_GLOW_STOPS.min+n*AC_GLOW_STOPS.step).toFixed(1))};
+ const intensity=()=>intensityDomain(uniformMode?'uniform':'proportional');
+ const intensityMax=()=>intensity().max;
+ const intensityRead=()=>intensity().read(glow());
+ const intensityDelta=(n:number)=>intensity().delta(n);
  const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
-  step:1,previewInterval:16,format:n=>uniformMode?String(Number((n*.05).toFixed(2))):(100*n*AC_GLOW_STOPS.step/(AC_GLOW_STOPS.referenceMax-AC_GLOW_STOPS.min)).toFixed(1)+'%',
+  step:1,previewInterval:16,format:n=>intensity().format(n),
   preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
  });
  const intensityInput=intensityRow.querySelector('input')!;
