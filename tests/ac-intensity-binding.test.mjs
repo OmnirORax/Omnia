@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHoverPreview} from '../src/composer/runtime/ui/hoverPreview.ts';
 import {createScalarDegreeHover} from '../src/composer/runtime/omnic/degreeHover.ts';
-import {exposeACIntensity,functionalDegree,functionalCaption} from '../src/scene/functionalNodes.ts';
+import {exposeACIntensity,functionalDegree,functionalCaption,functionalSelection,acIntensityOrigins} from '../src/scene/functionalNodes.ts';
 import {emptyWorld,validateWorld} from '../src/core/model.ts';
 import {paintHierarchyKeys,setPaintHierarchyActive,setPaintHierarchyLocked} from '../src/scene/autoColors.ts';
 import {bindACIntensity,acApplyAppearance,intensityDomain} from '../src/scene/acIntensity.ts';
@@ -45,4 +45,15 @@ test('world DOF uses the shared hover session: preview, cancel and one committed
 
 test('functional captions leave ordinary inherited labels untouched',()=>{
  const w=emptyWorld();assert.equal(functionalCaption(w,{label:'ordinary'}),undefined);
+});
+
+test('both intensity modes are native, distinct glyph nodes under the same parent',()=>{
+ const w=emptyWorld(),id=exposeACIntensity(w,undefined,[0,0,0],{right:[0,0,1],up:[0,1,0]});
+ const a=w.nodes.find(n=>n.functional?.id==='ac.intensity.proportional'),b=w.nodes.find(n=>n.functional?.id==='ac.intensity.uniform');
+ assert.deepEqual(a.visual,{character:'%',showText:false});assert.deepEqual(b.visual,{character:'−',showText:false});
+ assert.deepEqual(a.parent,b.parent);assert.notDeepEqual(a.origin,b.origin);assert.notDeepEqual(a.position,b.position);
+ assert.equal(acIntensityOrigins(w,id).length,4);
+ assert.equal(functionalSelection(w,[a.origin],undefined),a);
+ assert.equal(functionalSelection(w,[a.origin],b.origin),b);
+ assert.equal(functionalSelection(w,[a.origin,b.origin],a.origin),undefined);
 });

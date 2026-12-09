@@ -1,4 +1,4 @@
-import {functionalDegree,hasFunctionalDegree} from './scene/functionalNodes.ts';
+import {functionalDegree,hasFunctionalDegree,exposeACIntensity,acIntensityOrigins,functionalCaption,functionalSelection} from './scene/functionalNodes.ts';
 import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
 import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
@@ -221,6 +221,7 @@ const view = (() => {
       saveMainCamera:state=>store.saveMainCamera(state),
       placeOrigin(plan){attempt(()=>store.change(world=>{const reference=view!.reference,directions=planarOriginDirections(reference.directions,activeWorldAxes(reference)),frame=setSpatialOrigin(world,plan.anchor,plan.position,plan.right,plan.up,'camera');frame.directions=structuredClone(directions);frame.activeAxes=sideAxes(directions.sides!);delete frame.packing;if(plan.aim)aimFramePoint(world,frame.id,plan.aim);}));},
       originChord(){if(pointerActivation()==='gesture:origin-rotation'){releaseShortcuts.consume(originShortcutBinding());return true;}const binding=originShortcutBinding();if(!releaseShortcuts.held(binding))return false;releaseShortcuts.consume(binding);return true;},
+      degreeActive:()=>worldDegreeSession.active(),
       committedSelection:()=>selection.committed.filter(isNode),
       hover(origin,edge){selection.hover(edge??origin);return selectedOrigins();},
       pick, picking: () => selection.requesting,
@@ -251,14 +252,12 @@ const view = (() => {
   } catch { status.textContent = 'The 3D renderer could not start. WebGL is required; your saved world is preserved.'; return undefined; }
 })();
 
-function selectedFunctionalNode(){
- const origins=selectedOrigins();return origins.length===1?locate(store.world,origins[0]):undefined;
-}
+function selectedFunctionalNode(){return functionalSelection(store.world,selection.committed.filter(isNode),view?.hoveredOrigin);}
 function adjustFunctionalDegree(){
- const node=selectedFunctionalNode();if(!node||!hasFunctionalDegree(node)||!view)return;
+ const node=selectedFunctionalNode();if(!view)return;if(!node)throw Error('Point at or select an intensity child (% or −) first.');
  if(store.presentationWorld!==store.world)throw Error('Exit comparison before editing.');
  if(view.inputContext!=='world')throw Error('Finish the current world operation first.');
- worldDegreeSession.cancel();selection.commitTargets();renderClose();
+ worldDegreeSession.cancel();selection.hover(undefined);selection.set([node.origin]);renderClose();view.focusInput();
  const binding=functionalDegree(store.world,node)!;
  const point=cursorPosition();
  const restore=()=>{showAppearancePreview(view.previewAppearance(store.world));statusText.data=store.message||message;};
@@ -475,7 +474,7 @@ const context=defineMenu('context',(_position: Vec3|undefined,origin?:Origin,edg
   open(origin ? `${selectedOrigins().length} selected` : 'Omnium');
   if (!origin) { button('Create structure', () => {close();view?.toggleCreation();},tools,'W'); button('Omnic',()=>openComposer(undefined)); button('Library · Atlas',openLibrary); button('👁', appearance).setAttribute('aria-label', 'Appearance'); return; }
   const node = selectedNodes(store.world)[0]; if (!node) return;
-  if(selectedOrigins().length===1&&hasFunctionalDegree(node))button('Adjust value',adjustFunctionalDegree,tools,'-');
+  if(selectedOrigins().length===1&&hasFunctionalDegree(node))button('Adjust value · '+functionalCaption(store.world,node),adjustFunctionalDegree,tools,'-');
   for (const capability of capabilities(node).filter(c => !['color','carrier','move'].includes(c.key))) button(capability.label, () => editCapability(capability.key),tools,capability.key==='label'?'L':undefined);
   button('👁', appearance).setAttribute('aria-label', 'Appearance');
   for (const capability of capabilities(node).filter(c => ['color','carrier'].includes(c.key))) {
@@ -695,7 +694,7 @@ let sceneView: ReturnType<typeof scenePanel> | undefined;
 function openScene(tab:SceneTab='image',restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openScene(tab,restore));return;}
   renderClose(); if (!view) return; sceneView?.close();
-  sceneView = scenePanel({select:origin=>{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();pick(origin);},motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => {if(store.presentationWorld===store.world)view.session.update(candidate, selectedOrigins()[0]);}, previewAppearance: candidate=>{if(store.presentationWorld===store.world)showAppearancePreview(view.previewAppearance(candidate));}, session: view.session, feedback },tab);
+  sceneView = scenePanel({exposeIntensity:destination=>{let origin:Origin|undefined;const anchor=destination&&locate(store.world,destination),position=anchor?.position??view.center(),basis=view.frameBasis();store.change(world=>{origin=exposeACIntensity(world,destination,position,basis);});if(!origin)return;const origins=acIntensityOrigins(store.world,origin);sceneView?.close();selection.hover(undefined);pick(origin);view.revealContent(origins);view.focus(origins,true);feedback('Point at % or − and press '+worldBinding('-')+' to adjust intensity.');},motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => {if(store.presentationWorld===store.world)view.session.update(candidate, selectedOrigins()[0]);}, previewAppearance: candidate=>{if(store.presentationWorld===store.world)showAppearancePreview(view.previewAppearance(candidate));}, session: view.session, feedback },tab);
   viewHistory.adopt('scene',{kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
 }
 const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string}>();
@@ -898,6 +897,7 @@ document.addEventListener('keydown', event => {
   if (event.target instanceof Element && event.target.closest('[data-input-owner]')) return;
   if (editing || event.target instanceof HTMLElement && event.target.isContentEditable) return;
   if(selection.requesting&&selection.values.some(target=>!isNode(target))&&(matchesShortcut(event,worldBinding('Delete'))||matchesShortcut(event,worldBinding('L')))){event.preventDefault();selection.cancel();attempt(()=>matchesShortcut(event,worldBinding('Delete'))?remove():editLabel());return;}
+  if(!event.defaultPrevented&&!event.repeat&&!selection.requesting&&matchesShortcut(event,worldBinding('-'))){event.preventDefault();runWorldAction(worldShortcutId('-'));return;}
   if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&!matchesShortcut(event,worldBinding('5'))&&view?.userPositionKey(event.key)){event.preventDefault();return;}
   if(!event.defaultPrevented&&!event.repeat&&!selection.requesting){
     const action=worldShortcutActions(true).find(action=>action.key&&matchesShortcut(event,action.key));
