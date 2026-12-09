@@ -165,19 +165,19 @@ const enableSpatialPaint=()=>{
    const next=inputs(world);
    if(sameValue(next,inkInputs))return;
    inkInputs=next;
-   ink.update(next[0],next[1]?.palette,worldTextPaint(world));
+   const paint=worldTextPaint(world);
+   ink.update(next[0],next[1]?.palette,paint);
+   chrome?.update(next[0],next[1]?.palette,paint);
   };
   const update=()=>{
-   const world=store.presentationWorld,next=inputs(world),[rule,text]=next;
+   const world=store.presentationWorld,next=inputs(world),[rule]=next;
    if(sameValue(next,committedInputs)){
     if(inkInputs!==committedInputs)updateSpatialInk?.(world);
     inkInputs=committedInputs;
     return;
    }
+   updateSpatialInk?.(world);
    inkInputs=committedInputs=next;
-   const paint=worldTextPaint(world);
-   ink.update(rule,text?.palette,paint);
-   chrome?.update(rule,text?.palette,paint);
    if(import.meta.env.DEV||rule?.enabled)discovery.start();
    else discovery.stop();
   };
@@ -197,7 +197,7 @@ const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 window.addEventListener(SYSTEM_MESSAGE,event=>feedback((event as CustomEvent<string>).detail));
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
-function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
+function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
 function close(){if(viewHistory.rendering){renderClose();return;}viewHistory.hideMenu();}
 const menuFactories=new Map<string,(args:unknown[])=>void>();
 function defineMenu<Args extends unknown[]>(kind:string,render:(...args:Args)=>void,atCursor=false,dismissOnOutside=true){

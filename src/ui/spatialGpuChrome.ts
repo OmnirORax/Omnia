@@ -303,7 +303,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    if(!selections.size)return;
    // The coverage atlas is shared by every group. The presentation atlas contains
    // just the outputs being replaced in this frame, so clean canvases stay intact.
-   if(geometryDirty){geometryShapes=[...entries.values()].flatMap(e=>e.local.map(p=>p.shape));geometryDirty=false;}
+   if(geometryDirty){geometryShapes=[...entries.values()].flatMap(e=>e.local.filter(p=>p.channel!=='border').map(p=>p.shape));geometryDirty=false;}
    const active=[...selections.keys()];
    const sizes=active.map(({rect:r})=>({width:Math.ceil(r!.width)+2*pad,height:Math.ceil(r!.height)+2*pad}));
    const signature=sizes.map(s=>`${s.width}:${s.height}`).join(',');
