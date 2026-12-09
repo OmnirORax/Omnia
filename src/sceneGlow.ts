@@ -36,7 +36,7 @@ export class SceneGlow extends Pass {
   private frame=0;private outputHeight=0;
   private instance=new THREE.Matrix4();private instanceWorld=new THREE.Matrix4();private zero=new THREE.Vector3();
   private mix = new THREE.ShaderMaterial({
-    uniforms: { base: { value: null }, glow: { value: null as THREE.Texture|null },kernelGain:{value:1},kernelSecond:{value:null as THREE.Texture|null},kernelSplit:{value:false} },
+    uniforms: { base: { value: null }, glow: { value: null as THREE.Texture|null },kernelGain:{value:1},kernelSecond:{value:null as THREE.Texture|null},kernelThird:{value:null as THREE.Texture|null},kernelSplit:{value:false},kernelTriple:{value:false} },
     vertexShader: 'varying vec2 uv0; void main(){uv0=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: `uniform sampler2D base; uniform sampler2D glow; uniform float kernelGain; varying vec2 uv0; void main(){vec4 center=texture2D(base,uv0);gl_FragColor=vec4(center.rgb+texture2D(glow,uv0).rgb*kernelGain,center.a);}`,
     depthTest: false, depthWrite: false,
@@ -53,12 +53,12 @@ export class SceneGlow extends Pass {
     this.experiment=experiment;this.kernel=kernel;
     if(kernel?.haloOnly)this.mix.fragmentShader=this.mix.fragmentShader.replace('center.rgb+','').replace('center.a);','1.0);');
     if(kernel?.sourceControls){
-      this.mix.fragmentShader='uniform sampler2D kernelSecond;uniform bool kernelSplit;\n'+this.mix.fragmentShader.replace('texture2D(glow,uv0).rgb*kernelGain','(texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0)))*kernelGain');
+      this.mix.fragmentShader='uniform sampler2D kernelSecond,kernelThird;uniform bool kernelSplit,kernelTriple;\n'+this.mix.fragmentShader.replace('texture2D(glow,uv0).rgb*kernelGain','(texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0))+(kernelTriple?texture2D(kernelThird,uv0).rgb:vec3(0.0)))*kernelGain');
     }
     if(kernel?.response){
       // Change only the propagated light's HDR response, after legacy gain.
       // Keep the accepted kernel, source and additive destination composition.
-      this.mix.fragmentShader=SCENE_COLOR_SPACE_GLSL+uiEmissionMathGLSL+acEmissionCompositeGLSL+this.mix.fragmentShader.replace(kernel.sourceControls?'(texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0)))*kernelGain':'texture2D(glow,uv0).rgb*kernelGain',kernel.sourceControls?'acResponse((texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0)))*kernelGain,0.0)':'acResponse(texture2D(glow,uv0).rgb*kernelGain,0.0)');
+      this.mix.fragmentShader=SCENE_COLOR_SPACE_GLSL+uiEmissionMathGLSL+acEmissionCompositeGLSL+this.mix.fragmentShader.replace(kernel.sourceControls?'(texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0))+(kernelTriple?texture2D(kernelThird,uv0).rgb:vec3(0.0)))*kernelGain':'texture2D(glow,uv0).rgb*kernelGain',kernel.sourceControls?'acResponse((texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0))+(kernelTriple?texture2D(kernelThird,uv0).rgb:vec3(0.0)))*kernelGain,0.0)':'acResponse(texture2D(glow,uv0).rgb*kernelGain,0.0)');
     }
     if(experiment){
       this.target.dispose();
@@ -128,19 +128,20 @@ export class SceneGlow extends Pass {
        const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|ac-source-mrt-'+Number(!!this.experiment?.directSource);
       }
       if(this.kernel?.sourceControls){
-       const tuning={value:new THREE.Vector3(1,0,0)},before=material.onBeforeCompile,split=this.kernelAttachments===2;
+       const tuning={value:new THREE.Vector3(1,0,0)},before=material.onBeforeCompile,split=this.kernelAttachments>1,triple=this.kernelAttachments>2;
        material.userData.kernelSourceTuning=tuning;
        material.onBeforeCompile=(shader,renderer)=>{
         before.call(material!,shader,renderer);shader.uniforms.kernelSourceTuning=tuning;
-        shader.fragmentShader='uniform vec3 kernelSourceTuning;\n'+(split?'layout(location=1) out vec4 motifRadiance;\n':'')+shader.fragmentShader;
+        shader.fragmentShader='uniform vec3 kernelSourceTuning;\n'+(split?'layout(location=1) out vec4 motifRadiance;\n':'')+(triple?'layout(location=2) out vec4 thirdRadiance;\n':'')+shader.fragmentShader;
         const end=shader.fragmentShader.lastIndexOf('}');
         shader.fragmentShader=shader.fragmentShader.slice(0,end)+`\n         vec3 rawRadiance=max(gl_FragColor.rgb,vec3(0.0));
          float sourcePeak=max(rawRadiance.r,max(rawRadiance.g,rawRadiance.b));
          vec3 tunedRadiance=rawRadiance*kernelSourceTuning.x;
          if(kernelSourceTuning.y>0.0&&sourcePeak>0.0)tunedRadiance+=rawRadiance*(kernelSourceTuning.y/sourcePeak);
-         ${split?'motifRadiance=vec4(kernelSourceTuning.z>0.5?tunedRadiance:vec3(0.0),gl_FragColor.a);gl_FragColor.rgb=kernelSourceTuning.z>0.5?vec3(0.0):tunedRadiance;':'gl_FragColor.rgb=tunedRadiance;'}\n`+shader.fragmentShader.slice(end);
+         ${triple?'thirdRadiance=vec4(kernelSourceTuning.z>1.5?tunedRadiance:vec3(0.0),gl_FragColor.a);':''}
+         ${split?'motifRadiance=vec4(kernelSourceTuning.z>0.5&&kernelSourceTuning.z<1.5?tunedRadiance:vec3(0.0),gl_FragColor.a);gl_FragColor.rgb=kernelSourceTuning.z>0.5?vec3(0.0):tunedRadiance;':'gl_FragColor.rgb=tunedRadiance;'}\n`+shader.fragmentShader.slice(end);
        };
-       const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|kernel-source-'+Number(split);
+       const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|kernel-source-'+(triple?3:split?2:1);
       }
       sources.set(original,{material,frame:this.frame});
     }
@@ -218,7 +219,7 @@ export class SceneGlow extends Pass {
     if(this.experiment){this.experiment.render(renderer,this.target,read,this.renderToScreen?null:write);return;}
     if(this.kernel){
       this.mix.uniforms.glow.value=this.kernel.propagate(renderer,this.target,this.legacySpread);
-      if(this.kernel.sourceControls){const second=this.kernel.secondHalo;this.mix.uniforms.kernelSecond.value=second??this.mix.uniforms.glow.value;this.mix.uniforms.kernelSplit.value=!!second;}
+      if(this.kernel.sourceControls){const second=this.kernel.secondHalo,third=this.kernel.thirdHalo;this.mix.uniforms.kernelSecond.value=second??this.mix.uniforms.glow.value;this.mix.uniforms.kernelThird.value=third??this.mix.uniforms.glow.value;this.mix.uniforms.kernelSplit.value=!!second;this.mix.uniforms.kernelTriple.value=!!third;}
       this.mix.uniforms.kernelGain.value=this.legacyStrength*(1+this.legacySpread*.12)*(this.kernel.gain?.()??1);
     }else this.bloom!.render(renderer, write, this.target, delta, false);
     this.mix.uniforms.base.value = read.texture;

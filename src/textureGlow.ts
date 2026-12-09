@@ -33,7 +33,8 @@ export function updateTextureGlowSize(material:T.MeshBasicMaterial){
 export function updateTextureGlowColor(material:T.Material,color:T.ColorRepresentation){sizes.get(material)?.color.value.set(color);}
 export function updateTextureTextPalette(material:T.Material,palette?:TextPalette,fixedGlow=false,manualFill=false,_inactiveFieldPalette?:TextPalette){
  const state=sizes.get(material);if(!state)return;
- const ac=acCoreSettings(activeUiEmission(palette));
+ const emission=activeUiEmission(palette),glow=effectiveMotifGlow(palette,'textGlow',!fixedGlow);
+ const ac=acCoreSettings(emission&&{...emission,glow});
  state.acEnabled.value=ac.enabled;state.acLocked.value=ac.locked;state.acCap.value=ac.cap;state.acTuning.value.set(...ac.tuning);
  state.fixedGlow.value=fixedGlow;
  if(state.canonical){state.emission.settings=effectiveMotifGlow(palette,'textGlow',!fixedGlow);updateTextureGlowStrength(material,state.authoredStrength);}

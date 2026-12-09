@@ -70,6 +70,7 @@ export type WorldKernelComparison={
  prepareSources?:(channels:readonly WorldSourceChannel[])=>number;
  sourceTuning?:(channel:WorldSourceChannel)=>{group:number;gain:number;uniform:number};
  readonly secondHalo?:T.Texture;
+ readonly thirdHalo?:T.Texture;
  readonly haloOnly?:boolean;
  readonly diagnostics?:{spread:number;distribution:number;gain:number;cssSpread:number;bufferWidth:number;bufferHeight:number};
  configure?:(palette:TextPalette|undefined,cssWidth:number,cssHeight:number)=>void;
@@ -90,16 +91,17 @@ export function createWorldKernelComparison(renderer:T.WebGLRenderer,mode:WorldK
  let field:ACGpuField|undefined,previousSpread=-1,spread=0;
  let ac:ACGlowSettings|undefined,cssWidth=1,cssHeight=1,referenceMass=1;
  let diagnostics:WorldKernelComparison['diagnostics'],palette:TextPalette|undefined,plan:WorldSourcePlan|undefined;
- let secondPropagation:ReturnType<typeof createACGpuPropagation>|undefined,secondField:ACGpuField|undefined;
- let split=false;
+ const extra:{driver:ReturnType<typeof createACGpuPropagation>;field?:ACGpuField}[]=[];
+ let groupCount=1;
+ function releaseExtra(count:number){while(extra.length>count){const item=extra.pop()!;item.field?.dispose();item.driver.dispose();}}
  return {
   response:mode.response,haloOnly:mode.haloOnly,sourceControls:mode.sources,
-  get secondHalo(){return split?secondField?.field:undefined;},
+  get secondHalo(){return extra[0]?.field?.field;},
+  get thirdHalo(){return extra[1]?.field?.field;},
   prepareSources(channels){
    plan=mode.sources?worldSourcePlan(palette,channels):undefined;
-   split=(plan?.groups.length??1)>1;
-   if(!split){secondField?.dispose();secondField=undefined;secondPropagation?.dispose();secondPropagation=undefined;}
-   return split?2:1;
+   groupCount=plan?.groups.length??1;releaseExtra(groupCount-1);
+   return groupCount;
   },
   sourceTuning:channel=>plan?.tuning(channel)??{group:0,gain:1,uniform:0},
   get diagnostics(){return diagnostics;},
@@ -122,13 +124,13 @@ export function createWorldKernelComparison(renderer:T.WebGLRenderer,mode:WorldK
    const radius=mode.spread??tuning?.spread??spread,distribution=tuning?.distribution??DEFAULT_AC_GLOW.distribution;
    diagnostics={spread:radius,distribution,gain:ac?(plan?.gain??2**ac.stops)/referenceMass:1,cssSpread:plan?.groups[0]?.spread??ac?.spread??radius*Math.max(cssWidth/w,cssHeight/h),bufferWidth:w,bufferHeight:h};
    field=propagation.convolve(bright.texture,w,h,ac?'radiance-emission':'radiance',1,{...DEFAULT_AC_GLOW,spread:radius,distribution},field);
-   if(split&&plan){
-    const settings=worldKernelControlTuning(plan.groups[1],w,h,cssWidth,cssHeight);
-    extractSource(1);secondPropagation??=createACGpuPropagation(renderer);
-    secondField=secondPropagation.convolve(bright.texture,w,h,'radiance-emission',1,{...DEFAULT_AC_GLOW,spread:mode.spread??settings.spread,distribution:settings.distribution},secondField);
+   if(plan)for(let i=1;i<groupCount;i++){
+    const settings=worldKernelControlTuning(plan.groups[i],w,h,cssWidth,cssHeight);
+    extractSource(i);const item=extra[i-1]??(extra[i-1]={driver:createACGpuPropagation(renderer)});
+    item.field=item.driver.convolve(bright.texture,w,h,'radiance-emission',1,{...DEFAULT_AC_GLOW,spread:mode.spread??settings.spread,distribution:settings.distribution},item.field);
    }
    return field.field;
   },
-  dispose(){field?.dispose();secondField?.dispose();secondPropagation?.dispose();propagation.dispose();bright.dispose();extract.dispose();quad.dispose();},
+  dispose(){field?.dispose();releaseExtra(0);propagation.dispose();bright.dispose();extract.dispose();quad.dispose();},
  };
 }

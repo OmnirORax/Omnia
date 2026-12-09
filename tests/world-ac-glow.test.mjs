@@ -186,6 +186,24 @@ test('source controls use one scene draw and allocate a second attachment only f
   const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};captured.onBeforeCompile(shader,{});
   assert.ok(shader.fragmentShader.includes('layout(location=1) out vec4 motifRadiance;'));
   assert.ok(shader.fragmentShader.includes('kernelSourceTuning.y/sourcePeak'));
+  count=3;gpu.draws.length=0;pass.render(gpu,base,base,0);assert.equal(gpu.draws.length,2);
+  assert.deepEqual(captured.userData.kernelSourceTuning.value.toArray(),[.8,.1,2]);
+  const thirdShader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};captured.onBeforeCompile(thirdShader,{});
+  assert.ok(thirdShader.fragmentShader.includes('layout(location=2) out vec4 thirdRadiance;'));
   count=1;pass.render(gpu,base,base,0);assert.equal(pass.target.textures.length,1);assert.equal(mesh.material,mat);
  }finally{pass.dispose();base.dispose();geometry.dispose();mat.dispose();halo.dispose();}
+});
+
+test('independent node and binder profiles require distinct kernels only if their shapes differ',()=>{
+ const ordinary={...DEFAULT_AC_GLOW,spread:20,stops:0};
+ const value={...palette(),uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:ordinary},glowProfiles:{
+  'ordinary:nodeGlow':{...ordinary,spread:45,stops:2},
+  'ordinary:binderGlow':{...ordinary,spread:60,stops:3},
+ }};
+ let plan=worldSourcePlan(value,['nodeGlow','binderGlow',undefined]);
+ assert.equal(plan.groups.length,3);assert.equal(plan.tuning('nodeGlow').gain,.5);
+ assert.equal(plan.tuning('binderGlow').gain,1);assert.equal(plan.tuning(undefined).gain,.125);
+ value.glowProfiles['ordinary:binderGlow'].spread=45;
+ plan=worldSourcePlan(value,['nodeGlow','binderGlow',undefined]);
+ assert.equal(plan.groups.length,2);assert.equal(plan.tuning('nodeGlow').group,plan.tuning('binderGlow').group);
 });

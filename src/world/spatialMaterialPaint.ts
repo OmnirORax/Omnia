@@ -1,4 +1,4 @@
-import {motifMapped} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import {DataTexture,Vector2,Vector4,type Material,type Texture} from 'three';
 import {activeUiEmission,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {acCoreSettings,acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
@@ -58,7 +58,8 @@ if(spatialWorldReady>.5 && spatialWorldWeight>=0.0){
 export function createWorldSpatialPaint(){
  let frame:ReturnType<typeof acquireTextWallpaper>|undefined,key='',activePalette:TextPalette|undefined;
  const materials=new WeakMap<Material,{value:number}>();
- const core:CoreUniforms={worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}};
+ const makeCore=():CoreUniforms=>({worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}});
+ const cores={nodes:makeCore(),binders:makeCore()};
  const field=(channel:'nodes'|'binders')=>({get value(){return frame?.colorTextures?.[motifMapped(activePalette,channel)?2:0]??empty;}});
  const ready={get value(){return frame?.colorTextures?1:0;}};
  const glow=(channel:'nodeGlow'|'binderGlow')=>({channel,field:{get value(){return frame?.colorTextures?.[motifMapped(activePalette,channel)?2:0]??empty;}},ready});
@@ -68,8 +69,12 @@ export function createWorldSpatialPaint(){
    const source=screenSpatialPalette(palette),next=JSON.stringify(source)??'';
    if(next===key)return;
    key=next;activePalette=source;
-   const settings=acCoreSettings(activeUiEmission(source));
-   core.worldACEnabled.value=settings.enabled;core.worldACLocked.value=settings.locked;core.worldACCap.value=settings.cap;core.worldACTuning.value.set(...settings.tuning);
+   const emission=activeUiEmission(source);
+   for(const channel of ['nodes','binders'] as const){
+    const core=cores[channel],glow=effectiveMotifGlow(source,channel==='nodes'?'nodeGlow':'binderGlow');
+    const settings=acCoreSettings(emission&&{...emission,glow});
+    core.worldACEnabled.value=settings.enabled;core.worldACLocked.value=settings.locked;core.worldACCap.value=settings.cap;core.worldACTuning.value.set(...settings.tuning);
+   }
    const previous=frame;frame=source&&acquireTextWallpaper(source,true);previous?.release();
   },
   apply(material:Material,automatic:boolean|undefined,brightness=1,channel:'nodes'|'binders'='nodes'){
@@ -77,7 +82,7 @@ export function createWorldSpatialPaint(){
    if(current){current.value=automatic?brightness:-1;return;}
    if(!automatic)return;
    const weight={value:brightness};materials.set(material,weight);
-   bindField(material,field(channel),ready,weight,viewport,false,core);
+   bindField(material,field(channel),ready,weight,viewport,false,cores[channel]);
   },
   applyGlow(material:Material,automatic:boolean,channel:'nodeGlow'|'binderGlow'='nodeGlow'){
    if(automatic)emission.set(material,glows[channel]);else emission.delete(material);
