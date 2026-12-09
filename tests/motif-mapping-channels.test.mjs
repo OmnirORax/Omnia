@@ -4,7 +4,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS} from '../src/scene/autoColorChannels.ts';
 import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
-import {imageV2Palette,motifMapped,windowBackgroundInk} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
 const mapped=world=>AUTO_COLOR_CHANNELS.filter(channel=>motifMappingChannel(rule(world),channel));
 const automatic=world=>AUTO_COLOR_CHANNELS.filter(channel=>ruleAuto(rule(world),channel));
@@ -77,4 +77,26 @@ test('checkbox mapping can be activated independently of automatic text',()=>{
  assert.ok(motifMappingChannel(rule(world),'checkbox'));
  assert.equal(ruleAuto(rule(world),'text'),false);
  assert.equal(motifMappingChannel(rule(world),'text'),false);
+});
+
+test('motif glow intensity and spread are independent of unmapped AC and preserve existing settings',()=>{
+ const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_UI_EMISSION.glow,stops:2,uniform:1,spread:30}};
+ const legacy={uiEmission,motifMapping:true,motifChannels:['glyphGlow']};
+ const old=imageV2Palette(legacy),base=effectiveMotifGlow(old,'textGlow');
+ assert.deepEqual(motifGlowSettings(old),{stops:2,uniform:1,spread:30});
+ const motifGlow={stops:5,uniform:3,spread:80};
+ const next={...legacy,motifGlow};
+ const p=imageV2Palette(next);
+ assert.ok(validImageV2Settings(next));
+ assert.deepEqual(effectiveMotifGlow(p,'textGlow'),{...base,...motifGlow,textureSpread:30});
+ assert.deepEqual(effectiveMotifGlow(p,'borderGlow'),base);
+ assert.deepEqual(effectiveMotifGlow(p,'textGlow',false),base);
+ assert.deepEqual(effectiveMotifGlow({...p,motifMapping:false},'textGlow'),base);
+ const changed={...p,uiEmission:{...uiEmission,glow:{...uiEmission.glow,stops:8,uniform:7,spread:4}}};
+ const g=effectiveMotifGlow(changed,'textGlow');
+ assert.deepEqual([g.stops,g.uniform,g.spread,g.textureSpread],[5,3,80,4]);
+ assert.equal(effectiveMotifGlow(changed,'borderGlow').stops,8);
+ assert.deepEqual(motifGlowSettings(JSON.parse(JSON.stringify(p))),motifGlow);
+ for(const invalid of [{...motifGlow,spread:181},{...motifGlow,uniform:-1},{...motifGlow,stops:23},{spread:20},null])
+  assert.equal(validImageV2Settings({...next,motifGlow:invalid}),false);
 });

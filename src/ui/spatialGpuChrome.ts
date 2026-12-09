@@ -1,10 +1,10 @@
-import {motifMapped,windowBackgroundInk} from '../scene/imageV2Settings.ts';
+import {motifMapped,windowBackgroundInk,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,boxBorderInsets,compatibleBoxInset,rasterBoxCoverage,boxCoverageKey,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
-import {activeUiEmission,activeACGlow,acActiveSpread,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNearTextRadius} from '../properties/uiEmission.ts';
+import {activeUiEmission,acActiveSpread,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNearTextRadius} from '../properties/uiEmission.ts';
 import {createGlyphPaintSurface,configureACSurface} from '../text/documentGpuGlow.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
@@ -218,7 +218,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   entry.acOutput?.remove();entry.acOutput=undefined;
  }
  function renderAC(entry:Entry,boxes:LocalBox[]){
-  const emission=activeUiEmission(palette),ac=activeACGlow(emission),r=entry.rect!;
+  const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'borderGlow',autoGlow),r=entry.rect!;
   if(!ac||!field)return;
   // Same stable maximum padding as UI glyphs, only when emission is active.
   const pad=autoGlow?AC_GLOW_MAX_SPREAD+2:Math.ceil(Math.max(acEdgeThickness(emission),acContrastThickness(emission),acNearTextRadius(emission)))+2;
@@ -348,11 +348,11 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
-  const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=activeACGlow(emission);
+  const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=effectiveMotifGlow(next,'borderGlow',ruleAuto(rule,'textGlow'));
   const nextBackgroundInk=windowBackgroundInk(next);
   const routingChanged=!sameValue(backgroundInk,nextBackgroundInk)||(['background','button','border','borderGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
   backgroundInk=nextBackgroundInk;
-   const canonicalChanged=routingChanged||!sameValue(before,emission);
+   const canonicalChanged=routingChanged||!sameValue(before,emission)||!sameValue(effectiveMotifGlow(palette,'borderGlow',autoGlow),ac);
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
   }

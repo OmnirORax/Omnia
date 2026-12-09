@@ -2,7 +2,7 @@ import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
 import {activeUiEmission,activeACGlow,acBWThreshold,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
 import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
-import {motifMapped} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {createPalettePaint} from './palettePaint.ts';
@@ -44,16 +44,18 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const authored=resolvedTextPaint(paint);
  let color=authored.color;
  if(ruleAuto(rule,'text')||fillChannel==='checkbox'&&motifMapped(palette,'checkbox')){
-  const fill=source(fillChannel),core=acCoreRadiance(glow);
-  const ink=glow.coreLock?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(glow));
+  const coreGlow=fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAuto(rule,'textGlow'))??glow:glow;
+  const fill=source(fillChannel),core=acCoreRadiance(coreGlow);
+  const ink=coreGlow.coreLock?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
   color=hex(ink.map(v=>v+(1-v)*emission.paleAmount));
  }
  if(!ruleAuto(rule,'textGlow'))return {...base,color,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
+ const mappedGlow=effectiveMotifGlow(palette,'textGlow')??glow;
  const rgb=source('textGlow');
  const hue=glow.sourceMode==='hue'?acHueRGB(rgb):acRotateHueRGB(rgb,acHueShift(glow));
- const light=radiance(hue,2**glow.stops,glow.uniform);
+ const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform);
  const alpha=acTextEmissionEnabled(glow)?peak(light):0;
- return {...base,color,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha,glowSpread:glow.spread};
+ return {...base,color,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha,glowSpread:mappedGlow.spread};
 }
 export function textBorderStyle(paint:Paint={}){const value=renderedTextPaint(paint),halo=textGlowShadow(value.glow,value.glowColor,value.glowSpread);return {borderColor:value.color,boxShadow:halo==='none'?'var(--omnium-custom-shadow,0 0 0 transparent)':`var(--omnium-custom-shadow,0 0 0 transparent),${halo}`};}
 const scrollbarCSS=`

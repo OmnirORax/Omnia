@@ -1,6 +1,6 @@
-import {motifMapped} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import {acEdgeContrastIndex,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
-import {activeUiEmission,activeACGlow,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
+import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {configureACSurface,createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
@@ -222,7 +222,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean,autoIcon=false){
   if(failed||!panes.size||!pending.size&&(!fields||!fieldDirty))return;
   frames++;
-  const emission=activeUiEmission(palette),ac=activeACGlow(emission),pad=acPadding;
+  const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'textGlow',autoGlow),pad=acPadding;
   const sourceGlow=autoGlow?1:paint.glow??0;
   if(!ac||!autoText&&!autoIcon&&(!autoGlow||!sourceGlow)){
    for(const pane of pending)if(pane.active.length)show(pane,[]);
@@ -352,7 +352,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   update(value:TextPalette|undefined){
    if(palette===value)return;
    const old=activeUiEmission(palette),next=activeUiEmission(value);
-   if(motifMapped(palette,'icon')!==motifMapped(value,'icon')||motifMapped(palette,'text')!==motifMapped(value,'text')||motifMapped(palette,'textGlow')!==motifMapped(value,'textGlow')||JSON.stringify(activeACGlow(old))!==JSON.stringify(activeACGlow(next))||acNeutralEdges(old)!==acNeutralEdges(next)||acBWThreshold(old)!==acBWThreshold(next)||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||acEdgeThickness(old)!==acEdgeThickness(next)||acContrastThickness(old)!==acContrastThickness(next)||acNearTextRadius(old)!==acNearTextRadius(next)||acEdgeContrastIndex(old?.edgeContrast)!==acEdgeContrastIndex(next?.edgeContrast)||acEdgeContrastStrength(old)!==acEdgeContrastStrength(next))
+   if(motifMapped(palette,'icon')!==motifMapped(value,'icon')||motifMapped(palette,'text')!==motifMapped(value,'text')||motifMapped(palette,'textGlow')!==motifMapped(value,'textGlow')||JSON.stringify(effectiveMotifGlow(palette,'textGlow'))!==JSON.stringify(effectiveMotifGlow(value,'textGlow'))||acNeutralEdges(old)!==acNeutralEdges(next)||acBWThreshold(old)!==acBWThreshold(next)||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||acEdgeThickness(old)!==acEdgeThickness(next)||acContrastThickness(old)!==acContrastThickness(next)||acNearTextRadius(old)!==acNearTextRadius(next)||acEdgeContrastIndex(old?.edgeContrast)!==acEdgeContrastIndex(next?.edgeContrast)||acEdgeContrastStrength(old)!==acEdgeContrastStrength(next))
     for(const pane of panes.values())pending.add(pane);
    palette=value;
    useDocumentWallpaper(fieldHost,value);

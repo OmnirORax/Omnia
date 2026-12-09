@@ -1,10 +1,10 @@
-import {DEFAULT_UI_EMISSION,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,type MotifColorChannel} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
-import {validPaletteSettings,type PaletteSettings,type TextPalette} from '../properties/textPalette.ts';
+import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings} from '../properties/textPalette.ts';
 import {paletteRGB} from './palette.ts';
 
-export type ImageV2Settings=Pick<PaletteSettings,'uiEmissionV4'|'uiEmission'|'motifMapping'|'motifChannels'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
+export type ImageV2Settings=Pick<PaletteSettings,'uiEmissionV4'|'uiEmission'|'motifMapping'|'motifChannels'|'motifGlow'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
 export const uiEmissionPalette=(emission:UiEmissionSettings):PaletteSettings=>({uiEmission:emission,paleAmount:emission.paleAmount,absolutePixelSaturation:emission.saturation,pixelEndpointFlood:false});
 /** Classification and selected geometry survive independently of AC settings. */
@@ -20,6 +20,17 @@ export function motifSourceSettings(settings:ImageV2Settings={}):PaletteSettings
 export function motifMapped(settings:PaletteSettings|undefined,channel:MotifColorChannel){
  return !!settings?.motifMapping&&motifChannelSelected(settings.motifChannels,channel);
 }
+/** Old workspaces follow AC until the first motif glow edit captures all three values. */
+export function motifGlowSettings(settings:PaletteSettings|undefined):MotifGlowSettings{
+ if(settings?.motifGlow)return settings.motifGlow;
+ const {stops,uniform,spread}=resolveACGlow(settings?.uiEmission?.glow);
+ return {stops,uniform,spread};
+}
+/** Only mapped automatic emission uses the override; texture extent remains independent. */
+export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'textGlow'|'borderGlow',automatic=true){
+ const ac=activeACGlow(activeUiEmission(settings));
+ return ac&&automatic&&settings?.motifGlow&&motifMapped(settings,channel)?{...ac,textureSpread:acTextureSpread(ac),...settings.motifGlow}:ac;
+}
 /** Ordinary window backgrounds use a single occupation-ranked color, not local wallpaper pixels.
  * Explicit motif mapping can still select the mapped field for this channel.
  */
@@ -33,13 +44,13 @@ export function windowBackgroundInk(palette?:TextPalette):readonly [number,numbe
 }
 export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
  const emission={...DEFAULT_UI_EMISSION,...settings.uiEmission,enabled:true};
- return {...motifSourceSettings(settings),...uiEmissionPalette(emission)};
+ return {...motifSourceSettings(settings),...uiEmissionPalette(emission),...(settings.motifGlow?{motifGlow:settings.motifGlow}:{})};
 }
 
 export function validImageV2Settings(value:ImageV2Settings){
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const {glowTechnique:_glow,blackWhiteFlood:_flood,...palette}=value;
- return Object.keys(value).every(key=>['uiEmissionV4','uiEmission','motifMapping','motifChannels','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
+ return Object.keys(value).every(key=>['uiEmissionV4','uiEmission','motifMapping','motifChannels','motifGlow','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
   (value.blackWhiteFlood===undefined||typeof value.blackWhiteFlood==='boolean')&&
   (value.glowTechnique===undefined||FIELD_GLOW_TECHNIQUES.some(([id])=>id===value.glowTechnique))&&validPaletteSettings(palette);
 }

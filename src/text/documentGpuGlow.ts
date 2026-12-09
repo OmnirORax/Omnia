@@ -1,10 +1,10 @@
-import {motifMapped} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
 import {acHueShift} from '../properties/uiEmission.ts';
 import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
 import {acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour} from '../properties/uiEdgeContrast.ts';
 import {createACGlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,activeACGlow,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreRadiance,acCoreHighlight,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
+import {activeUiEmission,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreRadiance,acCoreHighlight,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import type {EditorView} from '@codemirror/view';
@@ -374,7 +374,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   if(closed||failed||!position){suspend();return;}
   const paint=documentGpuGlowPaint(frameHost),palette=paint?.palette??paint?.fieldPalette;
   if(!paint||!palette){suspend();return;}
-  const emission=activeUiEmission(palette),ac=activeACGlow(emission),pad=AC_PAD;
+  const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'textGlow',!paint.fixedGlow),pad=AC_PAD;
   if(!ac){suspend();return;}
   const {x,y,width,height,screenX,screenY,layerX,layerY}=position;
   const paintChanged=lastPaint!==paint;
