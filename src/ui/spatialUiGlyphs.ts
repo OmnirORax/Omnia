@@ -141,10 +141,12 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    // has no distinct glyph geometry or scroll owner to reproduce.
    const clips=overflow&&!(p===element&&style.position==='static'&&p.childElementCount===0&&
     !clipsVisibleGlyphs(style,p));
+   // The axis-wheel host clips both its SVG and its own presentation in the browser.
+   const wheelClip=svg&&style.clipPath==='circle(50%)'&&style.position!=='static';
    const layer=style.position==='fixed'||style.position==='sticky'||style.zIndex!=='auto'||style.opacity!=='1'||style.isolation==='isolate'||
-    style.transform!=='none'||style.filter!=='none'||style.backdropFilter!=='none';
+    style.transform!=='none'||style.filter!=='none'||style.backdropFilter!=='none'||wheelClip;
    if(style.visibility!=='visible'||style.transform!=='none'&&!translation.test(style.transform)||
-    style.rotate!=='none'||style.scale!=='none'||style.clipPath!=='none'||style.maskImage!=='none'||
+    style.rotate!=='none'||style.scale!=='none'||style.clipPath!=='none'&&!wheelClip||style.maskImage!=='none'||
     (clips||layer)&&style.position==='static'&&style.transform==='none'&&style.filter==='none'&&style.backdropFilter==='none'){
     withdraw(element);
     reasons.set(element,'A transform, clip or static scroll owner prevents a native glyph presentation.');

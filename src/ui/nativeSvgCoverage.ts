@@ -6,6 +6,8 @@ const paint = `color display visibility opacity fill fill-rule fill-opacity stro
  x y cx cy r rx ry width height d`.split(/\s+/);
 const unsupportedContent = 'a,foreignObject,image,style,script,text,use,animate,animateMotion,animateTransform,set';
 const urlPaint = /url\s*\(/i;
+const strokeLengths = ['stroke-width','stroke-dasharray','stroke-dashoffset'];
+const pixelLengths = /^-?[\d.]+px(?:, -?[\d.]+px)*$/;
 
 export function snapshotSvgCoverage(svg: SVGSVGElement, width: number, height: number, ratio: number) {
  const root = getComputedStyle(svg);
@@ -24,25 +26,41 @@ export function snapshotSvgCoverage(svg: SVGSVGElement, width: number, height: n
  if (nodes.length > 128) return {reason:'The SVG exceeds the coverage snapshot complexity budget.'};
  const clone = svg.cloneNode(true) as SVGSVGElement;
  const copies = [clone, ...clone.querySelectorAll<SVGElement>('*')];
+ const hidden = new Set<Element>();
  let ink: string | undefined;
  for (const [index, node] of nodes.entries()) {
   const style = index ? getComputedStyle(node) : root;
+  if (style.animationName !== 'none' || style.transitionDuration.split(',').some(value => parseFloat(value) > 0)) {
+   return {reason:'SVG CSS animation or transitions require live native paint.'};
+  }
+  const copy = copies[index];
+  if (index && (hidden.has(node.parentElement!) || style.display === 'none' || style.opacity === '0')) {
+   hidden.add(node);
+   copy.remove();
+   continue;
+  }
+  if (node.hasAttribute('data-spatial-exclude') || node.hasAttribute('data-ui-paint-owner') ||
+      style.getPropertyValue('--omnium-native-spatial-manual').trim() === 'yes') {
+   return {reason:'The SVG includes explicit native ink or another paint owner.'};
+  }
+  if (style.filter !== 'none' || style.maskImage !== 'none' || style.clipPath !== 'none' ||
+      style.mixBlendMode !== 'normal' || style.outlineStyle !== 'none') {
+   return {reason:'The SVG uses a native filter, mask, clip, blend mode or outline.'};
+  }
   if (node.hasAttribute('href') || node.hasAttribute('xlink:href') ||
-      node.hasAttribute('data-spatial-exclude') || node.hasAttribute('data-ui-paint-owner') ||
-      style.filter !== 'none' || style.maskImage !== 'none' || style.clipPath !== 'none' ||
-      style.mixBlendMode !== 'normal' || style.outlineStyle !== 'none' || style.animationName !== 'none' ||
-      style.transitionDuration.split(',').some(value => parseFloat(value) > 0) ||
-      style.getPropertyValue('--omnium-native-spatial-manual').trim() === 'yes' ||
       ['marker-start','marker-mid','marker-end'].some(name => style.getPropertyValue(name) !== 'none') ||
       urlPaint.test(style.fill) || urlPaint.test(style.stroke)) {
-   return {reason:'SVG paint references, effects, animation or explicit ink require native rendering.'};
+   return {reason:'The SVG uses referenced paint, geometry or markers.'};
   }
-  if (ratio !== 1 && style.getPropertyValue('vector-effect') === 'non-scaling-stroke') {
-   return {reason:'Native SVG image coverage differs for non-scaling strokes at this raster scale.'};
-  }
-  if (node instanceof SVGGeometryElement && style.display !== 'none' && style.visibility === 'visible' && style.opacity !== '0') {
-   for (const [color, opacity] of [[style.fill, style.fillOpacity], [style.stroke, style.strokeOpacity]]) {
-    if (color === 'none' || opacity === '0') continue;
+  const stroke = style.stroke !== 'none' && style.strokeOpacity !== '0' && parseFloat(style.strokeWidth) !== 0 &&
+   parseSpatialInk(style.stroke)?.[3] !== 0;
+  const scaleStroke = ratio !== 1 && stroke && node instanceof SVGGeometryElement &&
+   style.getPropertyValue('vector-effect') === 'non-scaling-stroke';
+  if (node instanceof SVGGeometryElement && style.visibility === 'visible') {
+   const colors = [];
+   if (!(node instanceof SVGLineElement) && style.fill !== 'none' && style.fillOpacity !== '0') colors.push(style.fill);
+   if (stroke) colors.push(style.stroke);
+   for (const color of colors) {
     const rgba = parseSpatialInk(color);
     if (!rgba) return {reason:'The SVG ink format cannot be verified as one shared color.'};
     if (!rgba[3]) continue;
@@ -51,7 +69,6 @@ export function snapshotSvgCoverage(svg: SVGSVGElement, width: number, height: n
     ink = key;
    }
   }
-  const copy = copies[index];
   if (index && !node.hasAttribute('transform') && style.transform !== 'none' ||
       style.rotate !== 'none' || style.scale !== 'none' || index && style.translate !== 'none') {
    return {reason:'The SVG uses a transform outside the supported native snapshot.'};
@@ -59,6 +76,11 @@ export function snapshotSvgCoverage(svg: SVGSVGElement, width: number, height: n
   for (const property of paint) {
    if (!index && /^(width|height|x|y)$/.test(property)) continue;
    let value = style.getPropertyValue(property);
+   if (scaleStroke && strokeLengths.includes(property) && value !== 'none') {
+    // The image viewport is in raster pixels. Non-scaling strokes bypass its viewBox scale.
+    if (!pixelLengths.test(value)) return {reason:'The non-scaling stroke uses lengths relative to its live viewport.'};
+    value = value.split(', ').map(length => `${parseFloat(length)*ratio}px`).join(', ');
+   }
    if (property === 'color' || property === 'fill' || property === 'stroke') {
     // All admitted paint shares a hue. Hue-only changes do not replace the alpha bitmap.
     copy.removeAttribute(property);
@@ -76,6 +98,12 @@ export function snapshotSvgCoverage(svg: SVGSVGElement, width: number, height: n
   }
  }
  if (!ink) return {reason:'The SVG has no verified visible ink.'};
+ // Without a viewBox the live SVG uses CSS pixels as its user coordinates.
+ if (!svg.hasAttribute('viewBox')) {
+  clone.setAttribute('viewBox', `0 0 ${parseFloat(root.width)} ${parseFloat(root.height)}`);
+  clone.setAttribute('preserveAspectRatio', 'none');
+ }
+ clone.removeAttribute('transform');
  for (const property of ['width','height','position','left','right','top','bottom','transform','translate']) {
   clone.style.removeProperty(property);
  }

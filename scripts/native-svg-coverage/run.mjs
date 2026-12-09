@@ -90,13 +90,16 @@ try {
   for (let attempt = 0; attempt < 100 && !await evaluate(ready); attempt++) await delay(100);
   if (!await evaluate(ready)) throw Error('SVG fixture did not load.');
   if (enrollment) {
-    await call('Emulation.setDeviceMetricsOverride', {width:800,height:600,deviceScaleFactor:1,mobile:false});
-    console.log(JSON.stringify(await evaluate('productionEnrollment()'),null,2));
+    for (const ratio of [1, 2]) {
+      await call('Emulation.setDeviceMetricsOverride', {width:800,height:600,deviceScaleFactor:ratio,mobile:false});
+      console.log(JSON.stringify({ratio, ...await evaluate('productionEnrollment()')},null,2));
+    }
   } else {
     const report = {browser: await evaluate('navigator.userAgent'), cpu: cpus()[0]?.model, results: []};
     for (const ratio of [1, 2]) {
       await call('Emulation.setDeviceMetricsOverride', {width: 800, height: 600, deviceScaleFactor: ratio, mobile: false});
-      for (const name of ['appearance-eye', 'selector-symbol', 'axis-wheel', 'favicon', 'local-use', 'external-image', 'embedded-image']) {
+      for (const name of ['appearance-eye', 'selector-symbol', 'axis-wheel', 'favicon', 'local-use', 'external-image', 'embedded-image',
+        'axis-wheel-coverage', 'css-pixel-viewport']) {
         const bounds = await evaluate(`svgCoverage.mount(${JSON.stringify(name)})`);
         const {data} = await call('Page.captureScreenshot', {format: 'png', fromSurface: true, clip: {...bounds, scale: 1}});
         const result = await evaluate(`svgCoverage.verify(${JSON.stringify(name)},${JSON.stringify(data)})`);

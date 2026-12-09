@@ -23,6 +23,11 @@ const geometryProperties=[
 ] as const;
 const replacementAttributes=['data-spatial-gpu-background','data-spatial-gpu-border','data-spatial-glow-replaced','data-spatial-native-ink','data-spatial-gpu-glyph','data-spatial-gpu-svg'];
 const exclusionReason='An explicit paint owner or exclusion controls this subtree.';
+function outerSvg(element:SVGElement){
+ let svg=element instanceof SVGSVGElement?element:element.ownerSVGElement;
+ while(svg?.ownerSVGElement)svg=svg.ownerSVGElement;
+ return svg;
+}
 export type PaintReporter=(entry:PaintElement,part:PaintPart)=>{status:'automatic'|'manual'|'excluded'|'unsupported';reason:string}|undefined;
 
 const positionOnly=/^(left|right|top|bottom):/;
@@ -241,9 +246,7 @@ export function createSpatialPaintDiscovery(){
    if(owner&&(owner!==target||record.type!=='attributes'))continue;
    if(document.head.contains(target)){invalidateStyles();continue;}
    if(target instanceof SVGElement&&target.ownerSVGElement){
-    let svg=target.ownerSVGElement;
-    while(svg.ownerSVGElement)svg=svg.ownerSVGElement;
-    invalidateElement(svg);
+    invalidateElement(outerSvg(target)!);
     continue;
    }
    if(record.type==='childList'){
@@ -276,10 +279,18 @@ export function createSpatialPaintDiscovery(){
  });
  const onViewport=()=>invalidateStyles();
  const onInteraction=(event:Event)=>{
-  for(const target of [event.target,event instanceof MouseEvent?event.relatedTarget:null])if(target instanceof Element){
+  const related=event instanceof MouseEvent?event.relatedTarget:null;
+  const crossing=event.type==='pointerover'||event.type==='pointerout';
+  for(const target of [event.target,related])if(target instanceof Element){
    if(target.closest('[data-ui-paint-owner]'))continue;
+   if(event.type==='pointerover'&&target instanceof SVGElement&&related instanceof SVGElement&&target===event.target){
+    const svg=outerSvg(target);
+    // Hover can change between controls even when the pointer never leaves the SVG.
+    const control='a,[role="button"],[tabindex]';
+    if(svg?.contains(related)&&target.closest(control)!==related.closest(control))invalidateElement(svg);
+   }
    for(let p:Element|null=target;p&&p!==document.body;p=p.parentElement){
-    if(event instanceof PointerEvent&&(event.type==='pointerover'||event.type==='pointerout')&&event.relatedTarget instanceof Node&&p.contains(event.relatedTarget))break;
+    if(crossing&&related instanceof Node&&p.contains(related))break;
     if(!(p instanceof SVGElement)||p instanceof SVGSVGElement&&!p.ownerSVGElement)invalidateElement(p);
    }
   }

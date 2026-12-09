@@ -8,6 +8,7 @@ import {DEFAULT_AC_GLOW, DEFAULT_UI_EMISSION} from '../../src/properties/uiEmiss
 import {configureACSurface, createGlyphPaintSurface} from '../../src/text/documentGpuGlow.ts';
 import {colorFieldTextures, createUiEmissionField} from '../../src/scene/uiEmissionField.ts';
 import {createWallpaperSampling} from '../../src/scene/wallpaperSample.ts';
+import {decodeSvgCoverage,snapshotSvgCoverage} from '../../src/ui/nativeSvgCoverage.ts';
 
 // Scope of the snapshot: resolved SVG paint, text and effect styles used by the fixtures.
 const properties = `color display visibility opacity fill fill-rule fill-opacity stroke stroke-opacity
@@ -71,6 +72,7 @@ const favicon = await (await fetch('/favicon.svg')).text();
 const fixtureSizes: Record<string, [number, number]> = {
   'appearance-eye': [24, 24], 'selector-symbol': [160, 150], 'axis-wheel': [140, 140],
   favicon: [48, 48], 'local-use': [48, 48], 'external-image': [48, 48], 'embedded-image': [48, 48],
+  'axis-wheel-coverage': [140, 140], 'css-pixel-viewport': [48, 48],
 };
 
 async function mount(name: string) {
@@ -85,6 +87,13 @@ async function mount(name: string) {
       ? <AxisWheelDrawing areas={[true, false, false, true]} hub hubColor="#e57353"
            rays={[{id: 'x', point: {x: 1, y: 0}, kind: 'axis', label: 'X', selected: true},
                   {id: 'y', point: {x: 0, y: 1}, kind: 'axis', label: 'Y', selected: false}]} />
+      : name === 'axis-wheel-coverage'
+        ? <AxisWheelDrawing areas={[true,false,false,true]}
+             rays={[{id:'x',kind:'axis',point:{x:1,y:0},selected:true}]}
+           ><line x1="-.6" y1="0" x2="-.1" y2="0" strokeWidth="2" strokeDasharray="3 2" strokeDashoffset="1"
+             vectorEffect="non-scaling-stroke"/></AxisWheelDrawing>
+      : name === 'css-pixel-viewport'
+        ? <svg><line x1="7" y1="12" x2="38" y2="12" stroke="currentColor" strokeWidth="2"/></svg>
       : <div dangerouslySetInnerHTML={{__html: name === 'appearance-eye' ? eye : name === 'favicon' ? favicon
           : name === 'local-use' ? svg('<defs><g id="eye">' + eye + '</g></defs><use href="#eye" width="48" height="48"/>')
           : svg('<image width="48" height="48" href="' + (name === 'external-image'
@@ -142,6 +151,21 @@ const verify = (name: string, referencePng: string) => withSurface(async surface
   const width = cssWidth * ratio, height = cssHeight * ratio;
   const source = stage.querySelector('svg')!;
   const reference = pixels(await png(referencePng));
+  if (name === 'axis-wheel-coverage' || name === 'css-pixel-viewport') {
+    const snapshot = snapshotSvgCoverage(source,width,height,ratio);
+    if (!snapshot.markup) throw Error(snapshot.reason);
+    const canvas = document.createElement('canvas');
+    const bitmap = await decodeSvgCoverage(snapshot.markup,canvas);
+    try {
+      canvas.width=width;
+      canvas.height=height;
+      const context=canvas.getContext('2d')!;
+      context.drawImage(bitmap,0,0);
+      const fidelity=compare(reference,context.getImageData(0,0,width,height).data);
+      if (fidelity.relativeAlphaError>.04) throw Error(`${name} production coverage differs: ${JSON.stringify(fidelity)}`);
+      return {fidelity};
+    } finally {bitmap.close();}
+  }
   const resolved = await snapshot(source, width, height);
   const actual = pixels(resolved.image);
   const fidelity = compare(reference, actual);

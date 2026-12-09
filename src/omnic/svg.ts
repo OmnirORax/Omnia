@@ -120,7 +120,8 @@ export function renderSVG(evaluation:Evaluation, feedback?:{gridPitch?:number;gh
     if(emitted.has(node.componentId))return '';emitted.add(node.componentId);const opacity=roots.get(node.componentId)?.opacity??1;
     return `<g opacity="${number(opacity)}">${ownerNodes.get(node.componentId)!.map(part=>element({...part,opacity:opacity?part.opacity/opacity:0},selected.has(part.id))).join('')}</g>`;
   }).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" data-omnic-structure="true" data-selection-environment="" data-selection-boundary="" data-selection-id="@environment" style="color-scheme:only light" width="256" height="256" preserveAspectRatio="xMidYMid meet" viewBox="${[bounds.x,bounds.y,bounds.width,bounds.height].map(number).join(" ")}" role="img" aria-label="Omnic structural composition">${grid.join("")}${paint}${selectedInk}${ghost}${outlines}${pivot}</svg>`;
+  // Recipe paint and structural feedback are authored artwork, even when they share one hue.
+  return `<svg xmlns="http://www.w3.org/2000/svg" data-omnic-structure="true" data-spatial-exclude="" data-selection-environment="" data-selection-boundary="" data-selection-id="@environment" style="color-scheme:only light" width="256" height="256" preserveAspectRatio="xMidYMid meet" viewBox="${[bounds.x,bounds.y,bounds.width,bounds.height].map(number).join(" ")}" role="img" aria-label="Omnic structural composition">${grid.join("")}${paint}${selectedInk}${ghost}${outlines}${pivot}</svg>`;
 }
 
 export function svgDataUrl(svg:string){const bytes=new TextEncoder().encode(svg);let binary='';for(let at=0;at<bytes.length;at+=8192)binary+=String.fromCharCode(...bytes.subarray(at,at+8192));return `data:image/svg+xml;base64,${btoa(binary)}`;}
