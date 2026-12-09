@@ -153,6 +153,12 @@ export function createWorld(host: HTMLElement, input: Input) {
       visual.object=visualObject({...visual.actual.visual,assetId:result.asset.id,character:undefined},[result.asset],text=>label(text),request,{},RENDER_BUDGET.omnicTextureEdge);
       if(previousPosition)visual.object.position.copy(previousPosition);
       visual.object.userData.glyphKey=result.key;visual.object.userData.omnic=true;visual.object.userData.motion=result.motion;visual.object.userData.origin=visual.node.origin;visual.object.scale.setScalar(visual.actual.visual?.size??1.4);visual.presentation.add(visual.object);
+      if(!editing&&!result.motion){
+        for(const child of visual.object.children)if(child.userData.vectorGlyph)for(const mesh of child.children)if(mesh instanceof T.Mesh&&!Array.isArray(mesh.material)){
+          visual.object.userData.omnicGlowMaterial=mesh.material;
+          spatialPaint.applyGlow(mesh.material,ruleAuto(world.appearance?.imageColors?.default,'textGlow')&&!visual.actual.glowColor);
+        }
+      }
     }
     visual.object.quaternion.identity();return result.motion;
   }
@@ -345,6 +351,8 @@ export function createWorld(host: HTMLElement, input: Input) {
     spatialPaint.apply(visual.contour.outline.material,automatic,actual.brightness);
     const autoGlow=ruleAuto(candidate.appearance?.imageColors?.default,'textGlow');
     spatialPaint.applyGlow(visual.body.material,autoGlow);spatialPaint.applyGlow(visual.contour.outline.material,autoGlow);
+    const glyphMaterial=visual.object?.userData.omnicGlowMaterial as T.Material|undefined;
+    if(glyphMaterial)spatialPaint.applyGlow(glyphMaterial,autoGlow&&!actual.glowColor);
     updateAtomicCarrier(visual.body.material,actual.opacity??defaults.opacity,actual.translucency??defaults.translucency,actual.glow??defaults.glow,actual.translucencyRadius??defaults.translucencyRadius);
     visual.group.userData.glowIntensity=actual.glow??defaults.glow;visual.group.userData.glowColor=actual.glowColor;
   }
