@@ -12,9 +12,10 @@ import type {TextPalette} from '../properties/textPalette.ts';
 import type {GraphGlowExperiment} from '../sceneGlow.ts';
 export type WorldACMode='preview'|'exact';
 export function worldACMode():WorldACMode|undefined{
- const mode=new URLSearchParams(location.search).get('worldac');
+ const mode=typeof location==='undefined'?null:new URLSearchParams(location.search).get('worldac');
  return mode==='preview'||mode==='exact'?mode:undefined;
 }
+export function worldACLabelsEnabled(){return !!worldACMode()&&new URLSearchParams(location.search).get('worldaclabels')==='1';}
 const tex=()=>({value:null as T.Texture|null});
 function frameUniforms(){return {
  worldACHalo:tex(),worldACCoverage:tex(),worldACLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new T.Vector2())},
@@ -46,7 +47,7 @@ export const worldACCompositionGLSL=`
  }`;
 /** One shared graph field. Preview consumes the existing linear emission
  * texture directly; exact comparison alone encodes straight RGB/coverage. */
-export function createWorldACGlow(renderer:T.WebGLRenderer,mode:WorldACMode,externalComposite=false){
+export function createWorldACGlow(renderer:T.WebGLRenderer,mode:WorldACMode,externalComposite=false,includeWorldLabels=false){
  const frame=frameUniforms(),exactMode=mode==='exact'&&supportsACGpu(renderer);
  if(mode==='exact'&&!exactMode)console.warn('Exact world AC unsupported; using preview');
  const exact=exactMode?createACGpuPropagation(renderer):undefined;
@@ -63,7 +64,8 @@ export function createWorldACGlow(renderer:T.WebGLRenderer,mode:WorldACMode,exte
  const quad=new FullScreenQuad(mix);
  let palette:TextPalette|undefined,width=1,height=1,field:ACGpuField|undefined,key='';
  let settings:ACGlowSettings=DEFAULT_AC_GLOW;
- let ordinary:ACGlowSettings|undefined,node:ACGlowSettings|undefined,binder:ACGlowSettings|undefined;
+ let ordinary:ACGlowSettings|undefined,node:ACGlowSettings|undefined,binder:ACGlowSettings|undefined,normalization=1;
+ const peak=(glow?:ACGlowSettings)=>glow?2**glow.stops+glow.uniform:1;
  function configure(value:TextPalette|undefined,w:number,h:number){
   palette=value;width=Math.max(1,w);height=Math.max(1,h);
   ordinary=activeACGlow(activeUiEmission(palette));
@@ -76,12 +78,13 @@ export function createWorldACGlow(renderer:T.WebGLRenderer,mode:WorldACMode,exte
   frame.worldACHighlight.value=settings.highlight;
   // Linear convolution commutes with a common scalar. Normalize before the
   // half-float target to avoid overflow at the upper AC intensity range.
-  const peak=(glow?:ACGlowSettings)=>glow?2**glow.stops+glow.uniform:1;
-  frame.worldACRadianceScale.value=Math.max(1,peak(node),peak(binder));
+  normalization=Math.max(1,peak(node),peak(binder));frame.worldACRadianceScale.value=normalization;
   frame.worldACAccumulation.value.set(acTextAccumulationScale(settings.spread,settings.distribution,settings.textAccumulationLimit),settings.textAccumulationLimit??-1);
  }
  const driver:GraphGlowExperiment={
-  frame,externalComposite,directSource:true,sourceMipmaps:!exactMode,
+  frame,externalComposite,directSource:true,sourceMipmaps:!exactMode,includeWorldLabels,
+  beginSources:()=>{frame.worldACRadianceScale.value=normalization;},
+  includeSourceSettings:settings=>{frame.worldACRadianceScale.value=Math.max(frame.worldACRadianceScale.value,peak(settings));},
   sourceNormalization:()=>frame.worldACRadianceScale.value,
   sourceSettings:channel=>channel==='nodeGlow'?node:channel==='binderGlow'?binder:undefined,
   render(r,target,base,output){

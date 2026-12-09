@@ -9,12 +9,17 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import {acHueSourceGLSL,acHueShift,acTextEmissionEnabled,type ACGlowSettings} from './properties/uiEmission.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
 import type {WorldACFrame} from './world/acGlow.ts';
+import {worldLabelEmission,bindTextEmissionViewport} from './textureGlow.ts';
+import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 
 export type GraphGlowExperiment={
  readonly frame?:WorldACFrame;
  readonly externalComposite?:boolean;
  readonly directSource?:boolean;
  readonly sourceMipmaps?:boolean;
+ readonly includeWorldLabels?:boolean;
+ beginSources?:()=>void;
+ includeSourceSettings?:(settings:ACGlowSettings|undefined)=>void;
  sourceNormalization?:()=>number;
  sourceSettings?:(channel:ReturnType<typeof worldSpatialGlowChannel>)=>ACGlowSettings|undefined;
  render:(renderer:THREE.WebGLRenderer,source:THREE.WebGLRenderTarget,base:THREE.WebGLRenderTarget,output:THREE.WebGLRenderTarget|null)=>void;
@@ -114,8 +119,9 @@ export class SceneGlow extends Pass {
     material.transparent = original.transparent; material.opacity = original.opacity;
     material.depthTest = original.depthTest; material.depthWrite = original.depthWrite; material.alphaTest = original.alphaTest;
     material.visible = original.visible;
-    const color = (material as Colored).color,tint=inheritedOwner(owner,'glowColor')?.userData.glowColor;
-    const direct=!!this.experiment?.directSource,channel=tint?undefined:worldSpatialGlowChannel(original),ac=direct?this.experiment?.sourceSettings?.(channel):undefined;
+    const label=this.experiment?.includeWorldLabels?worldLabelEmission(original):undefined;
+    const color = (material as Colored).color,tint=label?undefined:inheritedOwner(owner,'glowColor')?.userData.glowColor;
+    const direct=!!this.experiment?.directSource,channel=tint?undefined:worldSpatialGlowChannel(original),ac=direct?(label?label.settings:this.experiment?.sourceSettings?.(channel)):undefined;
     const local=direct&&ac&&!acTextEmissionEnabled(ac)?0:intensity;
     const maskGain=direct?(local>0?1:0):intensity;
     if(color){if(tint)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
@@ -134,13 +140,17 @@ export class SceneGlow extends Pass {
   }
   override render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, delta: number) {
     const saved: { object: THREE.Mesh | THREE.Line | THREE.Points | THREE.Sprite; material: THREE.Material | THREE.Material[];owner?:THREE.Object3D;intensity:number }[] = [];
-    this.frame++;const background = this.scene.background,ownerScales=new Map<THREE.Object3D,number>();
+    this.frame++;const background = this.scene.background,ownerScales=new Map<THREE.Object3D,number>(),layers=this.camera.layers.mask;
+    this.experiment?.beginSources?.();
     try {
       this.scene.background = new THREE.Color(0);
+      if(this.experiment?.includeWorldLabels)this.camera.layers.enable(WORLD_TEXT_LAYER);
       this.scene.traverseVisible(object => {
         if(!object.layers.test(this.camera.layers))return;
         if (!(object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points || object instanceof THREE.Sprite)) return;
-        const owner=inheritedOwner<THREE.Object3D>(object,'glowIntensity'),intensity=Number(owner?.userData.glowIntensity??0);
+        const label=this.experiment?.includeWorldLabels&&!Array.isArray(object.material)?worldLabelEmission(object.material):undefined;
+        if(label&&label.strength>0)this.experiment?.includeSourceSettings?.(label.settings);
+        const owner=label?undefined:inheritedOwner<THREE.Object3D>(object,'glowIntensity'),intensity=label?label.strength:Number(owner?.userData.glowIntensity??0);
         saved.push({ object, material: object.material,owner,intensity });
         if(owner&&intensity>0){
           const sourceScale=(material:THREE.Material)=>material.visible&&material.opacity>0?this.scale(object,material):1;
@@ -153,10 +163,11 @@ export class SceneGlow extends Pass {
         object.material=Array.isArray(material)?material.map(mask):mask(material);
       }
       bindWorldSpatialBloomViewport(this.target.width,this.target.height);
+      if(this.experiment?.includeWorldLabels)bindTextEmissionViewport(this.target.width,this.target.height);
       renderer.setRenderTarget(this.target); renderer.clear(); renderer.render(this.scene, this.camera);
     } finally {
       for (const { object, material } of saved) object.material = material;
-      this.scene.background = background;
+      this.scene.background = background;this.camera.layers.mask=layers;
     }
     for(const [owner,sources]of this.cache){for(const [original,entry]of sources)if(entry.frame!==this.frame){entry.material.dispose();sources.delete(original);}if(!sources.size)this.cache.delete(owner);}
     if(this.experiment){this.experiment.render(renderer,this.target,read,this.renderToScreen?null:write);return;}

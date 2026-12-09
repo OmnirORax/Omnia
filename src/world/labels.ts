@@ -1,7 +1,8 @@
 import {setTextPaint} from '../properties/textPaint.ts';
 import {WORLD_TEXT_LAYER,nativeTextMaterial} from './textPass.ts';
 import {textGlowLayers} from '../properties/textGlow.ts';
-import {packedTextureGlow,packGlowCoverage,updateTextureGlowColor,updateTextureTextPalette} from '../textureGlow.ts';
+import {packedTextureGlow,packGlowCoverage,updateTextureGlowColor,updateTextureTextPalette,updateTextureGlowStrength} from '../textureGlow.ts';
+import {worldACLabelsEnabled} from './acGlow.ts';
 import {imageHull} from './contentEnvelope.ts';
 import * as THREE from 'three';
 import {labelLines,labelSize} from '../composer/runtime/graph/labels.ts';
@@ -17,6 +18,7 @@ function sharpTextContext(width:number,height:number){
  return canvas.getContext('2d',{willReadFrequently:true})!;
 }
 export function textSprite(value: string, color: string, selected = false, node = false, neon = false, font: FontId = "system", textGlow = 0, textColor = color, surface: SurfaceStyle = {}, contentOnly = false, columns = 32, textGlowSpread:number=TEXT_DEFAULTS.glowSpread) {
+  const canonical=contentOnly&&worldACLabelsEnabled();
   const lines = labelLines(value,columns),
     canvas = document.createElement("canvas");
   const measure = canvas.getContext("2d",{willReadFrequently:contentOnly})!;
@@ -55,10 +57,10 @@ export function textSprite(value: string, color: string, selected = false, node 
       ctx.globalAlpha = surface.opacity ?? 1;
       ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.globalAlpha = 1;
     }
-    drawInk(ctx,contentOnly?"#ffffff":ink,glow,spread);
+    drawInk(ctx,contentOnly?"#ffffff":ink,canonical?0:glow,spread);
     if(contentOnly){
       const combined=ctx.getImageData(0,0,canvas.width,canvas.height);
-      if(glow>0){const clean=sharpTextContext(canvas.width,canvas.height);drawInk(clean,"#ffffff",0,spread);packGlowCoverage(clean.getImageData(0,0,canvas.width,canvas.height).data,combined.data);}
+      if(!canonical&&glow>0){const clean=sharpTextContext(canvas.width,canvas.height);drawInk(clean,"#ffffff",0,spread);packGlowCoverage(clean.getImageData(0,0,canvas.width,canvas.height).data,combined.data);}
       else packGlowCoverage(combined.data,combined.data);
       ctx.putImageData(combined,0,0);
     }
@@ -83,7 +85,7 @@ export function textSprite(value: string, color: string, selected = false, node 
       side: THREE.DoubleSide,
     }),
   );
-  if(contentOnly){packedTextureGlow(sprite.material);nativeTextMaterial(sprite.material);sprite.layers.set(WORLD_TEXT_LAYER);}
+  if(contentOnly){packedTextureGlow(sprite.material,canonical);updateTextureGlowStrength(sprite.material,textGlow);nativeTextMaterial(sprite.material);sprite.layers.set(WORLD_TEXT_LAYER);}
   sprite.userData.lightningMask = () => {
     const mask = document.createElement("canvas"); mask.width = canvas.width; mask.height = canvas.height;
     const ink = mask.getContext("2d")!; ink.font = canvasFont(font);
@@ -108,9 +110,9 @@ export function textSprite(value: string, color: string, selected = false, node 
     const next = JSON.stringify([border, ink, glow,spread]);
     if (next === paintKey) return;
     paintKey = next;
-    const rasterChanged=!contentOnly||glow!==currentStyle[2]||spread!==currentStyle[3];
+    const rasterChanged=!contentOnly||!canonical&&(glow!==currentStyle[2]||spread!==currentStyle[3]);
     currentStyle = [border, ink, glow,spread];
-    if(contentOnly){sprite.material.color.set(ink);updateTextureGlowColor(sprite.material,sprite.userData.glowColor??ink);}
+    if(contentOnly){sprite.material.color.set(ink);updateTextureGlowColor(sprite.material,sprite.userData.glowColor??ink);updateTextureGlowStrength(sprite.material,glow);}
     if(rasterChanged){paint(border,ink,glow,spread);texture.needsUpdate=true;}
     sprite.userData.textColor = ink;
   };

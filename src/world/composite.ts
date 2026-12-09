@@ -8,7 +8,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {SceneGlow} from '../sceneGlow.ts';
-import {createWorldACGlow,worldACMode} from './acGlow.ts';
+import {createWorldACGlow,worldACMode,worldACLabelsEnabled} from './acGlow.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {defaultSettings} from '../composer/runtime/workspaceActions.ts';
 /** Shared graph glow and native-resolution wallpaper composition. */
@@ -55,7 +55,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             composer = new EffectComposer(renderer, target);
             composer.addPass(new RenderPass(scene, camera));
             if(glow){
-              if(mode){ac=createWorldACGlow(renderer,mode,nativeWallpaper);ac.configure(palette,width,height);}
+              if(mode){ac=createWorldACGlow(renderer,mode,nativeWallpaper,worldACLabelsEnabled());ac.configure(palette,width,height);}
               bloom = new SceneGlow(scene, camera, target.samples,ac);
               bloom.configure(appearance.glow, appearance.glowSpread);composer.addPass(bloom);
             }

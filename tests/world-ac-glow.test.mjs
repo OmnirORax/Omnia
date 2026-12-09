@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import {packedTextureGlow,updateTextureGlowStrength,updateTextureTextPalette,worldLabelEmission} from '../src/textureGlow.ts';
+import {WORLD_TEXT_LAYER} from '../src/world/textPass.ts';
 import {createWorldACGlow} from '../src/world/acGlow.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
 import {createWorldSpatialPaint} from '../src/world/spatialMaterialPaint.ts';
@@ -45,5 +47,28 @@ test('world preview applies independent source coefficients before mixing and re
   assert.equal(captured.tuning[0],32);assert.equal(captured.tuning[1],3);assert.ok(Math.abs(captured.tuning[2]-.5/35)<1e-12);assert.equal(captured.coverage,1);assert.equal(captured.color,1);
   mesh.userData.glowColor='#00ff00';pass.render(gpu,base,base,0);
   assert.equal(captured.tuning[0],1);assert.equal(captured.tuning[1],0);assert.equal(captured.color,0);
+ }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();}
+});
+
+test('opt-in world labels reuse the graph emission draw, independent of node glow',()=>{
+ const gpu=renderer(),scene=new T.Scene(),camera=new T.PerspectiveCamera(),driver=createWorldACGlow(gpu,'preview',true,true),pass=new SceneGlow(scene,camera,0,driver),base=new T.WebGLRenderTarget(128,128);
+ const material=new T.MeshBasicMaterial({color:'#ff0000'}),geometry=new T.PlaneGeometry(),mesh=new T.Mesh(geometry,material),owner=new T.Group();
+ owner.userData.glowIntensity=0;mesh.layers.set(WORLD_TEXT_LAYER);mesh.position.z=-2;owner.add(mesh);scene.add(owner);scene.updateMatrixWorld(true);camera.updateMatrixWorld();
+ packedTextureGlow(material,true);updateTextureGlowStrength(material,0);
+ const local=palette({motifMapping:true,motifChannels:['glyphGlow'],motifGlow:{stops:7,uniform:3,spread:80}});
+ updateTextureTextPalette(material,local);driver.configure(palette(),128,128);pass.setSize(128,128);
+ assert.equal(worldLabelEmission(material).strength,1);
+ let mask;gpu.render=s=>{assert.equal(s,scene);assert.equal(camera.layers.isEnabled(WORLD_TEXT_LAYER),true);mask=mesh.material;gpu.draws.push(s);};
+ try{
+  pass.render(gpu,base,base,0);assert.equal(gpu.draws.length,1);assert.equal(mesh.material,material);assert.equal(camera.layers.isEnabled(WORLD_TEXT_LAYER),false);
+  assert.equal(driver.frame.worldACRadianceScale.value,131);assert.equal(mask.userData.acEmissionEnabled.value,1);
+  assert.deepEqual(mask.userData.acSourceTuning.value.toArray().slice(0,3),[128,3,1/131]);
+  const sourceShader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};
+  mask.onBeforeCompile(sourceShader,{});assert.ok(sourceShader.uniforms.fieldGlow);assert.deepEqual(sourceShader.uniforms.wallpaperViewport.value.toArray(),[128,128]);
+  const coreShader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(coreShader,{});assert.ok(coreShader.fragmentShader.includes('float halo=0.0;'));
+  updateTextureTextPalette(material,local,true);assert.equal(worldLabelEmission(material).strength,0);
+  updateTextureGlowStrength(material,.5);assert.equal(worldLabelEmission(material).strength,.5);
+  gpu.render=()=>{throw Error('draw failed');};assert.throws(()=>pass.render(gpu,base,base,0),/draw failed/);
+  assert.equal(camera.layers.isEnabled(WORLD_TEXT_LAYER),false);assert.equal(mesh.material,material);
  }finally{pass.dispose();base.dispose();geometry.dispose();material.dispose();}
 });
