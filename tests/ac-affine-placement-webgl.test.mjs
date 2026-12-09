@@ -15,6 +15,10 @@ test('AC affine placement inherits destination colors without changing source co
    import * as T from 'three';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
+   import {createACGlyphPropagation} from './src/text/uiEmissionPropagation.ts';
+   import {createACPreview} from './src/text/uiEmissionPreview.ts';
+   import {DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
+   import {mipmapGlowVertex} from './src/scene/mipmapTextGlow.ts';
    try{
     const renderer=new T.WebGLRenderer({antialias:false});
     renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
@@ -49,19 +53,51 @@ test('AC affine placement inherits destination colors without changing source co
      ['nonuniform scale',[.5,.125],[2,0,0,.5]],
      ['rotation and scale',[4.125,.5],[0,2,-.5,0]],
     ];
+    // Test the actual source sampler and preview with zero propagation radius:
+    // this isolates inherited source coordinates from the unresolved FFT behavior.
+    const settings={...DEFAULT_AC_GLOW,spread:0,cap:false};
+    const copyMaterial=new T.RawShaderMaterial({glslVersion:T.GLSL3,vertexShader:mipmapGlowVertex,
+     uniforms:{source:{value:null}},depthTest:false,depthWrite:false,blending:T.NoBlending,
+     fragmentShader:'precision highp float;precision highp sampler2D;uniform sampler2D source;out vec4 outColor;void main(){outColor=texelFetch(source,ivec2(gl_FragCoord.xy),0);}'});
+    const copyQuad=new FullScreenQuad(copyMaterial);
+    function readSource(texture){
+     copyMaterial.uniforms.source.value=texture;
+     renderer.setRenderTarget(output);copyQuad.render(renderer);
+     const bytes=new Uint8Array(size*size*4);renderer.readRenderTargetPixels(output,0,0,size,size,bytes);return bytes;
+    }
+    function sourceFields(composite,origin,basis,offset){
+     const u=composite.uniforms;
+     u.surface.value.set(origin[0]-basis[0]*offset[0]-basis[2]*offset[1],origin[1]-basis[1]*offset[0]-basis[3]*offset[1],size,size);
+     u.maskBounds.value.set(...offset,size,size);u.screenBasis.value.set(...basis);
+     u.baseFill.value=field;u.baseContour.value=field;u.emissionFill.value=field;u.backdropSize.value.set(size,size);
+     const exact=createACGlyphPropagation(renderer,()=>{}),preview=createACPreview(renderer);
+     const final=exact.update(settings,1,1,u,false);
+     if(!final?.halo||final.levels)throw Error('Exact GPU source field unavailable');
+     const approx=preview.update(settings,1,1,u);
+     const result=[readSource(final.halo),readSource(approx.halo)];
+     renderer.setRenderTarget(null);exact.dispose();preview.dispose();return result;
+    }
+    const sourceReference=sourceFields(plain,[0,0],[1,0,0,1],[0,0]);
     const checks=[];
     const wrap=v=>((Math.floor(v)%size)+size)%size;
     for(const [name,origin,basis] of cases){
      const actual=render(affine,origin,basis);
-     let mismatches=0;
+     const sources=sourceFields(affine,origin,basis,[2,-1]);
+     let mismatches=0,sourceMismatches=0;
      for(let row=0;row<size;row++)for(let x=0;x<size;x++){
       const i=4*(row*size+x),lx=x+.5,ly=size-row-.5;
       const sx=wrap(origin[0]+basis[0]*lx+basis[2]*ly),sy=wrap(origin[1]+basis[1]*lx+basis[3]*ly);
       const source=4*((size-1-sy)*size+sx);
       const expected=maskBytes[i]?baseline.subarray(source,source+4):[0,0,0,0];
-      for(let channel=0;channel<4;channel++)if(actual[i+channel]!==expected[channel])mismatches++;
+      for(let channel=0;channel<4;channel++){
+       if(actual[i+channel]!==expected[channel])mismatches++;
+       for(let f=0;f<sources.length;f++){
+        const expectedSource=maskBytes[i]?sourceReference[f][source+channel]:0;
+        if(sources[f][i+channel]!==expectedSource)sourceMismatches++;
+       }
+      }
      }
-     checks.push({name,mismatches});
+     checks.push({name,mismatches,sourceMismatches});
     }
     document.body.textContent=JSON.stringify({checks,unchangedCoverage:mask.version===version});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
@@ -73,6 +109,6 @@ test('AC affine placement inherits destination colors without changing source co
   assert.equal(result.error,undefined,result.stack??result.error);
   assert.equal(result.unchangedCoverage,true);
   assert.equal(result.checks.length,6);
-  for(const check of result.checks)assert.equal(check.mismatches,0,JSON.stringify(check));
+  for(const check of result.checks){assert.equal(check.mismatches,0,JSON.stringify(check));assert.equal(check.sourceMismatches,0,JSON.stringify(check));}
  }finally{rmSync(folder,{recursive:true,force:true});}
 });
