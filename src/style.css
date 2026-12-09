@@ -10,6 +10,21 @@ button:focus-visible, input:focus-visible { outline: 1px solid #c4cb9b; outline-
 input { min-width: 0; color: #e8e9de; background: #ffffff06; border: 1px solid #ffffff10; border-radius: 4px; padding: 5px 7px; }
 /* Text and numeric editors already have CSS box paint; retain their native editing and internal controls. */
 input:is(:not([type]), [type="text"], [type="number"], [type="search"], [type="email"], [type="url"], [type="tel"], [type="password"]) { appearance: none; }
+/* Native checkbox state and interaction, ordinary CSS frame for shared AC coverage.
+   The inner mark never changes the frame's geometry or enrolled paint. */
+input[type="checkbox"] {
+  appearance:none; display:inline-grid; grid-template:1fr / 1fr; place-items:center;
+  width:1em; min-width:1em; max-width:1em; height:1em; padding:0; flex:none;
+  border:1px solid currentColor; border-radius:3px; background-color:transparent;
+  vertical-align:middle; cursor:pointer;
+}
+input[type="checkbox"]::before {
+  content:""; width:60%; height:60%; border-radius:1px; visibility:hidden;
+  background-color:var(--omnium-toggle-ink,currentColor); text-shadow:none;
+}
+input[type="checkbox"]:checked::before { visibility:visible; }
+input[type="checkbox"]:indeterminate::before { visibility:visible; height:20%; }
+input[type="checkbox"]:disabled { cursor:default; opacity:.5; }
 #world { position: fixed; inset: 0; }
 #world canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
 header { position: fixed; top: 14px; left: 16px; display: flex; align-items: center; gap: 5px; padding: 4px; background: #141618ed; border: 1px solid #ffffff0c; border-radius: 7px; }
