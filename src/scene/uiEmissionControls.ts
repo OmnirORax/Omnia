@@ -1,8 +1,10 @@
+import {nativeACTextPaint} from '../ui/appearance.ts';
+import {textGlowLayers,hasTextEmission} from '../properties/textGlow.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {AC_EDGE_CONTRAST_MODES,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,unlockedPaintKeys} from './autoColors.ts';
-import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,isGlowLeaf,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource} from './autoColorChannels.ts';
+import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,isGlowLeaf,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,type GlowLeaf} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,editGlowLeaves,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
@@ -42,7 +44,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }):undefined;if(balls)subscriptions.push(()=>balls.dispose());
  let ballDelta:Partial<UiEmissionSettings>|undefined;
  const syncBalls=()=>{if(!balls)return;const settings={...current(),glow:glow(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_AC_GLOW,...settings.glow}});};
- const syncs:(()=>void)[]=[];
+ const targetPaintSyncs:((world:World)=>void)[]=[];
+ const paintTargets=(world:World)=>{for(const update of targetPaintSyncs)update(world);};
+ const syncs:(()=>void)[]=[()=>paintTargets(host.read())];
  const sync=()=>{for(const update of syncs)update();syncBalls();};
  const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft);
  function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean){
@@ -56,10 +60,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ballDelta=delta;syncBalls();
   if(draft)return;
   const world=host.read(),previous=rule();
-  if(!delta||!previous||!active()){host.previewTheme?.(origin);host.preview(world);return;}
+  if(!delta||!previous||!active()){paintTargets(world);host.previewTheme?.(origin);host.preview(world);return;}
   const settings={...current(),...delta};
-  host.previewTheme?.(origin,imageV2Palette({...previous.imageV2,uiEmission:settings}));
-  host.preview({...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,[key]:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}});
+  const next={...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,[key]:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}};
+  paintTargets(next);host.previewTheme?.(origin,imageV2Palette({...previous.imageV2,uiEmission:settings}));host.preview(next);
  }
  type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'>;
  function numeric(key:NumericKey,label:string,max:number,bitmap:boolean){
@@ -117,11 +121,27 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    b.onkeydown=e=>{if(e.key==='F10'&&e.shiftKey){e.preventDefault();edit();}};
    syncs.push(()=>{
     const k=keys(),a=k.map(v=>paintLeafActive(rule(),...paintKeyParts(v))),l=k.map(v=>!paintLeafLocked(rule(),...paintKeyParts(v)));
-    const state=(v:boolean[])=>v.length&&v.every(Boolean)?'all':v.some(Boolean)?'some':'none';
+    const state=(v:boolean[])=>v.length>0&&v.every(Boolean)?'all':v.some(Boolean)?'some':'none';
     b.dataset.activation=state(a);b.dataset.editing=state(l);
     if(root)b.dataset.sourceSelected=String(root===source);
     b.setAttribute('aria-pressed',state(a)==='all'?'true':state(a)==='some'?'mixed':'false');
     b.setAttribute('aria-label',label+', '+state(a)+' active, '+state(l)+' editable');b.disabled=!!draft||!k.length;
+   });
+   targetPaintSyncs.push(world=>{
+    const currentRule=world.appearance?.imageColors?.[key],paint=origin?locate(world,origin)?.textAppearance:world.appearance?.text;
+    const sampled=paint?.palette;
+    const enabled=(s:PaintSource)=>keys(s).some(k=>paintLeafActive(currentRule,...paintKeyParts(k)));
+    const effective=root?(enabled(root)?root:undefined):enabled('motif')?'motif':enabled('ordinary')?'ordinary':undefined;
+    const palette=sampled&&currentRule?.imageV2?{...sampled,...imageV2Palette(currentRule.imageV2)}:sampled;
+    const channel=leaves.find(c=>!isGlowLeaf(c))??'text';
+    const leaf=leaves.find(isGlowLeaf) as GlowLeaf|undefined;
+    const p=effective?nativeACTextPaint(paint,currentRule,palette,'text',{channel,source:effective,leaf}):undefined;
+    const color=p?.color;
+    const layers=p?.glowColor&&hasTextEmission(p.glowColor)?textGlowLayers(p.glow??0,p.glowSpread):[];
+    const filter=effective?(layers.length?layers.map(({blur,opacity})=>'drop-shadow(0 0 '+blur/2+'px color-mix(in srgb,'+p!.glowColor+' '+opacity*100+'%,transparent))').join(' '):'drop-shadow(0 0 2px currentColor)'):'none';
+    visual.style.setProperty('--ac-preview-ink',color??'');
+    visual.style.setProperty('--ac-preview-halo',filter);
+    b.dataset.effectiveSource=effective??'none';
    });
    parent.append(b);return b;
   }
@@ -237,8 +257,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ballDelta=delta?{glow:{...glow(),...deltaFor(delta)}}:undefined;syncBalls();
   if(draft)return;
   const world=host.read();
-  if(!delta||!selectedGlowKeys().length){if(host.previewAppearance)host.previewAppearance(world);else preview();return;}
-  const next=editWorld(world,delta);
+  if(!delta||!selectedGlowKeys().length){paintTargets(world);if(host.previewAppearance)host.previewAppearance(world);else preview();return;}
+  const next=editWorld(world,delta);paintTargets(next);
   if(host.previewAppearance)host.previewAppearance(next);
   else host.preview(next);
  };

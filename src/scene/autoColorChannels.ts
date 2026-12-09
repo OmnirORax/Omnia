@@ -35,8 +35,8 @@ export type PaintLeafKey=`${PaintSource}:${PaintLeaf}`;
 export type GlowLeafKey=`${PaintSource}:${GlowLeaf}`;
 export const PAINT_SOURCES=['ordinary','motif'] as const;
 export const PAINT_LEAVES:readonly PaintLeaf[]=MOTIF_COLOR_CHANNELS.filter((c):c is PaintLeaf=>c!=='textGlow');
-export function paintSourceLeaves(source:PaintSource):PaintLeaf[]{
- return PAINT_LEAVES.filter(c=>source==='motif'||c!=='checkbox');
+export function paintSourceLeaves(_source:PaintSource):PaintLeaf[]{
+ return [...PAINT_LEAVES];
 }
 export function paintLeafKey(source:PaintSource,leaf:PaintLeaf):PaintLeafKey{return `${source}:${leaf}`;}
 export function validPaintLeafKey(key:string):key is PaintLeafKey{

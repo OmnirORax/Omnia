@@ -23,7 +23,7 @@ export function paintLeafActive(rule:AutoColorRule|undefined,source:PaintSource,
  if(!rule?.enabled||!rule.imageV2)return false;
  const gate=motifAutoChannel(leaf);
  if(gate&&!ruleAuto(rule,gate))return false;
- return source==='motif'?motifMappingChannel(rule,leaf):!!gate&&(rule.acChannels?.includes(leaf)??true);
+ return source==='motif'?motifMappingChannel(rule,leaf):rule.acChannels?.includes(leaf)??(leaf==='checkbox'?ruleAuto(rule,'text'):!!gate);
 }
 export function paintLeafLocked(rule:AutoColorRule|undefined,source:PaintSource,leaf:PaintLeaf){
  return rule?.paintLocks?.includes(paintLeafKey(source,leaf))??!paintLeafActive(rule,source,leaf);

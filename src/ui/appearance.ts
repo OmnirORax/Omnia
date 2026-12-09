@@ -1,8 +1,9 @@
-import {ruleAuto,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
+import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
 import {activeUiEmission,activeACGlow,acBWThreshold,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
 import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
-import {motifMapped,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,glowLeafProfile} from '../scene/imageV2Settings.ts';
+import type {MotifColorChannel,PaintSource,GlowLeaf} from '../scene/autoColorChannels.ts';
 import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {createPalettePaint} from './palettePaint.ts';
@@ -22,15 +23,15 @@ export function textStyle(paint?:Paint){const style={color:'',fontFamily:'',text
  * Resolve their uniform ink from AC, independently for fill and emission.
  * Spatially enrolled glyphs replace this native presentation, not its source settings.
  */
-export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undefined,palette:TextPalette|undefined,fillChannel:'text'|'checkbox'='text'){
+export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undefined,palette:TextPalette|undefined,fillChannel:'text'|'checkbox'='text',preview?:{channel:MotifColorChannel;source:PaintSource;leaf?:GlowLeaf}){
  const base=renderedTextPaint(paint,false);
  const emission=activeUiEmission(palette),glow=activeACGlow(emission);
- if(!palette||!emission||!glow||!rule?.enabled)return base;
+ if(!palette?.colors.length||!emission||!glow||!rule?.enabled)return base;
  const hex=(rgb:readonly number[])=>paletteHex(rgb.map(v=>255*v));
  const peak=(rgb:readonly number[])=>Math.max(...rgb);
  const setPeak=(rgb:readonly number[],target:number)=>peak(rgb)>0?rgb.map(v=>v*target/peak(rgb)):[target,target,target];
- const source=(channel:'text'|'textGlow'|'checkbox')=>{
-  const selected=(motifMapped(palette,channel)?palette.colors[0]:palette.dominantColor)??palette.colors[0];
+ const source=(channel:MotifColorChannel)=>{
+  const selected=((preview?preview.source==='motif':motifMapped(palette,channel))?palette.colors[0]:palette.dominantColor)??palette.colors[0];
   const rgb=uiVisibleColorSource(paletteRGB(selected).map(v=>v/255),true,acBWThreshold(emission));
   const hi=peak(rgb),lo=Math.min(...rgb),amount=emission.saturation;
   const adjusted=rgb.map(v=>amount<=1?hi+(v-hi)*amount:hi>lo?v+((v-lo)*hi/(hi-lo)-v)*(amount-1):v);
@@ -43,15 +44,17 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  };
  const authored=resolvedTextPaint(paint);
  let color=authored.color;
- if(ruleAuto(rule,'text')||fillChannel==='checkbox'&&motifMapped(palette,'checkbox')){
-  const coreGlow=fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAutoGlow(rule,'glyphGlow'))??glow:glow;
-  const fill=source(fillChannel),core=acCoreRadiance(coreGlow);
+ const previewGlow=preview?.leaf?glowLeafProfile(palette,preview.source,preview.leaf):glow;
+ const autoFill=preview?true:fillChannel==='checkbox'&&rule.acChannels?paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox'):ruleAuto(rule,'text')||fillChannel==='checkbox'&&motifMapped(palette,'checkbox');
+ if(autoFill){
+  const coreGlow=preview?previewGlow:fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAutoGlow(rule,'glyphGlow'))??glow:glow;
+  const fill=source(preview?.channel??fillChannel),core=acCoreRadiance(coreGlow);
   const ink=coreGlow.coreLock?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
   color=hex(ink.map(v=>v+(1-v)*emission.paleAmount));
  }
- if(!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
- const mappedGlow=effectiveMotifGlow(palette,'textGlow')??glow;
- const rgb=source('textGlow');
+ if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
+ const mappedGlow=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
+ const rgb=source(preview?.channel??'textGlow');
  const hue=mappedGlow.sourceMode==='hue'?acHueRGB(rgb):acRotateHueRGB(rgb,acHueShift(mappedGlow));
  const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
  const alpha=acTextEmissionEnabled(mappedGlow)?peak(light):0;

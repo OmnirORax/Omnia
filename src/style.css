@@ -215,9 +215,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  .ac-paint-tree{display:flex;flex-direction:column;gap:.45em;min-width:0}
  .ac-paint-sources,.ac-paint-targets{display:flex;align-items:center;gap:.45em;flex-wrap:wrap}
  .ac-paint-tree button.ac-paint-node{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:1.55em;min-height:1.55em;padding:0 .2em;border:0;background:transparent;color:inherit;font:inherit;line-height:1;--visual-text-border-shadow:none;--omnium-spatial-hide-border:transparent;box-shadow:none!important;text-shadow:none!important}
- .ac-paint-face{display:flex;align-items:center;justify-content:center;min-width:.85em;min-height:.85em;color:inherit;pointer-events:none}
- .ac-paint-node[data-activation="all"]>.ac-paint-face{filter:drop-shadow(0 0 .3em currentColor)}
- .ac-paint-node[data-activation="some"]>.ac-paint-face{filter:drop-shadow(0 0 .15em currentColor)}
+ .ac-paint-tree .ac-paint-face{display:flex;align-items:center;justify-content:center;min-width:.85em;min-height:.85em;color:var(--ac-preview-ink,inherit)!important;filter:var(--ac-preview-halo,none);text-shadow:none!important;pointer-events:none}
  .ac-paint-node[data-editing="all"]::after,.ac-paint-node[data-editing="some"]::after{content:"";position:absolute;inset:auto .15em -.16em;height:1px;background:currentColor;pointer-events:none}
  .ac-paint-node[data-editing="some"]::after{background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
  .ac-paint-node[data-source-selected="true"]::before{content:"";position:absolute;inset:-.12em;border:1px solid currentColor;border-radius:.2em;opacity:.5;pointer-events:none}
