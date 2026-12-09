@@ -11,3 +11,8 @@ export function motifMembershipDelta(id:string,selection:boolean|'only',candidat
  }
  return overrides;
 }
+
+/** Capture the displayed membership before a user edit, without retaining hidden auto rules. */
+export function manualMotifMembership(candidates:readonly {id:string;enabled:boolean}[],delta:Readonly<Record<string,boolean>>={}){
+ return {...Object.fromEntries(candidates.map(c=>[c.id,c.enabled])),...delta};
+}

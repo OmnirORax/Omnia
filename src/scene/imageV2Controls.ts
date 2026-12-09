@@ -3,7 +3,7 @@ import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
 import {imageV2Palette,motifSourceSettings,motifGlowSettings,type ImageV2Settings} from './imageV2Settings.ts';
 import {autoColorImage,autoColorKey,configureMotifMapping,motifMappingEnabled,motifMappingChannel,setMotifMappingChannel} from './autoColors.ts';
-import {motifMembershipDelta} from './motifMembership.ts';
+import {motifMembershipDelta,manualMotifMembership} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -139,14 +139,22 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   });
   checkbox('Inverse occupation',()=>!!current().inverseOccupation,on=>update({inverseOccupation:on}));
   const candidates=()=>host.motifs?.(origin,motifSourceSettings(current()))??[];
+  const autoMotifColor=()=>current().autoMotifColor!==false;
+  checkbox('Auto motif color',autoMotifColor,on=>{
+    if(on)update({autoMotifColor:true});
+    else{
+      const manual=current().motifOverrides;
+      update({autoMotifColor:false,motifOverrides:manual&&Object.keys(manual).length?manual:manualMotifMembership(candidates())});
+    }
+  },()=>!autoEnabled());
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
-    const delta=motifMembershipDelta(candidate.id,enabled,candidates());
-    if(delta)update({motifOverrides:{...current().motifOverrides,...delta}});
+    const visible=candidates(),delta=motifMembershipDelta(candidate.id,enabled,visible);
+    if(!delta)return;
+    if(autoEnabled())update({autoMotifColor:false,motifOverrides:manualMotifMembership(visible,delta)});
+    else update({motifOverrides:{...current().motifOverrides,...delta}});
   }));
-  const autoRank=document.createElement('button');autoRank.type='button';autoRank.textContent='Auto rank 1';
-  autoRank.onclick=()=>attempt(()=>update({motifOverrides:undefined}));
-  body.append(swatches.root,autoRank);
-  const sync=()=>{for(const update of syncs)update();swatches.render(candidates());autoRank.hidden=!autoEnabled()||!Object.keys(current().motifOverrides??{}).length;renderStrip();};
+  body.append(swatches.root);
+  const sync=()=>{for(const update of syncs)update();swatches.render(candidates());renderStrip();};
   subscriptions.push(()=>useDocumentWallpaper(strip),host.subscribe(sync));
   if(host.subscribeMotifs)subscriptions.push(host.subscribeMotifs(sync));
   sync();
