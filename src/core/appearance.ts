@@ -1,3 +1,4 @@
+import {effectivePaintTuning} from '../scene/imageV2Settings.ts';
 import {ruleAutoGlow} from '../scene/autoColors.ts';
 import {NODE_VISUAL_DEFAULTS,validateNodePaint,type NodePaint} from '../properties/nodeVisuals.ts';
 import {brightHex} from '../composer/runtime/appearance/resolve.ts';
@@ -23,7 +24,7 @@ export function connectorPaint(world:World,source:Structure,actual=inherited(sou
  const rule=world.appearance?.imageColors?.default;
  const spatialAutomatic=!!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes('binders')&&
   !(actual.colorOverride||actual.variantOf&&actual.overrides?.includes('color')||actual.color!==SPHERE_VISUAL_DEFAULTS.color);
- return {...(spatialAutomatic?{spatialAutomatic,brightness:paint.brightness}:{}),color:brightHex(paint.color!,paint.brightness!),opacity:translucentOpacity(paint.opacity!,paint.translucency),glow:paint.glow!,...(paint.glowColor?{glowColor:paint.glowColor}:{})};
+ return {...(spatialAutomatic?{spatialAutomatic,brightness:paint.brightness}:{}),color:brightHex(paint.color!,paint.brightness!),opacity:translucentOpacity(paint.opacity!,paint.translucency)*(1-effectivePaintTuning(world.appearance?.text?.palette,'binders',spatialAutomatic).transparency),glow:paint.glow!,...(paint.glowColor?{glowColor:paint.glowColor}:{})};
 }
 /** A fresh reader per render/preview pass avoids repeating inheritance per edge. */
 export function connectorPaintReader(world:World){

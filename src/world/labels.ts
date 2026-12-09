@@ -1,3 +1,4 @@
+import {effectivePaintTuning} from '../scene/imageV2Settings.ts';
 import {setTextPaint} from '../properties/textPaint.ts';
 import {WORLD_TEXT_LAYER,nativeTextMaterial} from './textPass.ts';
 import {textGlowLayers} from '../properties/textGlow.ts';
@@ -133,7 +134,7 @@ export function updateLabelPaint(mesh:ReturnType<typeof textSprite>,paint:Resolv
  const rendered=setTextPaint({setColor:color=>{mesh.material.color.set(color);mesh.userData.textColor=color;},setGlow:(color,strength,spread)=>{const ink=mesh.userData.textColor as string;mesh.userData.setTextStyle(ink,ink,strength,spread);updateTextureGlowColor(mesh.material,color);}},paint);
  updateTextureTextPalette(mesh.material,paint.palette??paint.fieldPalette,paint.fixedGlow,!!paint.fieldPalette,paint.inactiveFieldPalette);
  mesh.userData.glowColor=style.glowColor===undefined?undefined:rendered.glowColor;
- mesh.material.opacity=1;
+ mesh.material.opacity=1-effectivePaintTuning(paint.palette??paint.fieldPalette,'text',!!paint.palette).transparency;
  mesh.userData.labelPaint=style;mesh.userData.textColor=rendered.color;
 }
 export function label(caption:string,paint?:Paint){

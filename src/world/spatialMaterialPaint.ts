@@ -1,4 +1,4 @@
-import {motifMapped,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning} from '../scene/imageV2Settings.ts';
 import {DataTexture,Vector2,Vector4,type Material,type Texture} from 'three';
 import {activeUiEmission,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {acCoreSettings,acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
@@ -13,7 +13,7 @@ export function bindWorldSpatialViewport(width:number,height:number){viewport.va
 
 type TextureUniform={readonly value:Texture};
 type NumberUniform={readonly value:number};
-type CoreUniforms={worldACEnabled:{value:boolean};worldACLocked:{value:boolean};worldACCap:{value:boolean};worldACTuning:{value:Vector4}};
+type CoreUniforms={worldACBrightness:{value:number};worldACEnabled:{value:boolean};worldACLocked:{value:boolean};worldACCap:{value:boolean};worldACTuning:{value:Vector4}};
 type WorldGlowSource={field:TextureUniform;ready:NumberUniform;channel:'nodeGlow'|'binderGlow'};
 const emission=new WeakMap<Material,WorldGlowSource>();
 export const worldSpatialGlowChannel=(material:Material)=>emission.get(material)?.channel;
@@ -39,7 +39,7 @@ function bindField(material:Material,field:TextureUniform,ready:NumberUniform,we
   before.call(material,shader,renderer);
   Object.assign(shader.uniforms,{spatialWorldField:field,spatialWorldReady:ready,spatialWorldWeight:weight,spatialWorldViewport:dimensions});
   if(core)Object.assign(shader.uniforms,core);
-  shader.fragmentShader=SCENE_COLOR_SPACE_GLSL+(core?uiEmissionMathGLSL+acEmissionCompositeGLSL+'uniform bool worldACEnabled,worldACLocked,worldACCap;uniform vec4 worldACTuning;\n':'')+`
+  shader.fragmentShader=SCENE_COLOR_SPACE_GLSL+(core?uiEmissionMathGLSL+acEmissionCompositeGLSL+'uniform bool worldACEnabled,worldACLocked,worldACCap;uniform vec4 worldACTuning;uniform float worldACBrightness;\n':'')+`
 uniform sampler2D spatialWorldField;
 uniform float spatialWorldReady, spatialWorldWeight;
 uniform vec2 spatialWorldViewport;
@@ -47,7 +47,7 @@ uniform vec2 spatialWorldViewport;
 if(spatialWorldReady>.5 && spatialWorldWeight>=0.0){
  vec4 fieldSample=texture2D(spatialWorldField,gl_FragCoord.xy/spatialWorldViewport);
  diffuseColor.rgb=${isEmission?'linearColour(fieldSample.rgb)*fieldSample.a*spatialWorldWeight':'linearColour(fieldSample.rgb)*spatialWorldWeight'};
- ${core?'if(worldACEnabled&&(!worldACLocked||worldACTuning.w>0.0))diffuseColor.rgb=acCoreInk(displayColour(diffuseColor.rgb),worldACLocked,worldACTuning.x,worldACTuning.y,worldACCap,worldACTuning.z,worldACTuning.w);':''}
+ ${core?'if(worldACEnabled&&(!worldACLocked||worldACTuning.w>0.0))diffuseColor.rgb=acCoreInk(displayColour(diffuseColor.rgb),worldACLocked,worldACTuning.x,worldACTuning.y,worldACCap,worldACTuning.z,worldACTuning.w);if(worldACBrightness!=1.0)diffuseColor.rgb=linearColour(clamp(displayColour(diffuseColor.rgb)*worldACBrightness,0.0,1.0));':''}
 }`);
  };
  material.customProgramCacheKey=()=>programKey+(isEmission?'|world-spatial-emission':'|world-spatial-fill');
@@ -58,7 +58,7 @@ if(spatialWorldReady>.5 && spatialWorldWeight>=0.0){
 export function createWorldSpatialPaint(){
  let frame:ReturnType<typeof acquireTextWallpaper>|undefined,key='',activePalette:TextPalette|undefined;
  const materials=new WeakMap<Material,{value:number}>();
- const makeCore=():CoreUniforms=>({worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}});
+ const makeCore=():CoreUniforms=>({worldACBrightness:{value:1},worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}});
  const cores={nodes:makeCore(),binders:makeCore()};
  const field=(channel:'nodes'|'binders')=>({get value(){return frame?.colorTextures?.[motifMapped(activePalette,channel)?2:0]??empty;}});
  const ready={get value(){return frame?.colorTextures?1:0;}};
@@ -73,6 +73,7 @@ export function createWorldSpatialPaint(){
    for(const channel of ['nodes','binders'] as const){
     const core=cores[channel],glow=effectiveMotifGlow(source,channel==='nodes'?'nodeGlow':'binderGlow');
     const settings=acCoreSettings(emission&&{...emission,glow});
+    core.worldACBrightness.value=effectivePaintTuning(source,channel).brightness;
     core.worldACEnabled.value=settings.enabled;core.worldACLocked.value=settings.locked;core.worldACCap.value=settings.cap;core.worldACTuning.value.set(...settings.tuning);
    }
    const previous=frame;frame=source&&acquireTextWallpaper(source,true);previous?.release();
