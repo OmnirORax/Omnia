@@ -64,3 +64,14 @@ test('native text fallback follows AC fill and glow independently of motif class
  const manual=nativeACTextPaint(paint,{...rule,manual:['text','textGlow']},palette);
  assert.equal(manual.color,'#abcdef');assert.equal(manual.glowColor,'#123456');assert.equal(manual.glow,0);
 });
+
+ test('compact preview uses its target emission profile and selected source',()=>{
+ const uiEmission={enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1};
+ const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission};
+ const rule={enabled:true,manual:[],imageV2:{uiEmission}};
+ const paint={color:'#abcdef',glow:0,palette};
+ const ac=nativeACTextPaint(paint,rule,palette,'text',{channel:'border',source:'ordinary',leaf:'borderGlow'});
+ const motif=nativeACTextPaint(paint,rule,palette,'text',{channel:'border',source:'motif',leaf:'borderGlow'});
+ assert.equal(ac.color,'#006600');assert.equal(motif.color,'#ff0000');
+ assert.equal(ac.glowColor,'#00ff00');assert.equal(motif.glowColor,'#ff0000');
+});

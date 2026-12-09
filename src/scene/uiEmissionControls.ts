@@ -133,8 +133,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
     const enabled=(s:PaintSource)=>keys(s).some(k=>paintLeafActive(currentRule,...paintKeyParts(k)));
     const effective=root?(enabled(root)?root:undefined):enabled('motif')?'motif':enabled('ordinary')?'ordinary':undefined;
     const palette=sampled&&currentRule?.imageV2?{...sampled,...imageV2Palette(currentRule.imageV2)}:sampled;
-    const channel=leaves.find(c=>!isGlowLeaf(c))??'text';
-    const leaf=leaves.find(isGlowLeaf) as GlowLeaf|undefined;
+    const channel=root?'button':leaves.find(c=>!isGlowLeaf(c))??'text';
+    const leaf=root?undefined:leaves.find(isGlowLeaf) as GlowLeaf|undefined;
     const p=effective?nativeACTextPaint(paint,currentRule,palette,'text',{channel,source:effective,leaf}):undefined;
     const color=p?.color;
     const layers=p?.glowColor&&hasTextEmission(p.glowColor)?textGlowLayers(p.glow??0,p.glowSpread):[];

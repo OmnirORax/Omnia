@@ -207,3 +207,29 @@ test('retained glow overrides apply only to unlocked leaves, including inactive 
  setPaintHierarchyActive(world,undefined,node,true);
  assert.equal(effectiveMotifGlow(imageV2Palette(rule(world).imageV2),'nodeGlow').spread,60);
 });
+
+ test('compact grouped targets change paint and glow together, with independent source state',()=>{
+ const world=emptyWorld(),leaves=['border','borderGlow'],ac=paintHierarchyKeys('ordinary',leaves),motif=paintHierarchyKeys('motif',leaves);
+ setPaintHierarchyActive(world,undefined,ac,true);
+ assert.ok(leaves.every(l=>paintLeafActive(rule(world),'ordinary',l)));
+ assert.ok(ruleAuto(rule(world),'border'));assert.ok(ruleAutoGlow(rule(world),'borderGlow'));
+ setPaintHierarchyLocked(world,undefined,ac,false);
+ setPaintHierarchyActive(world,undefined,motif,true);
+ assert.ok(leaves.every(l=>paintLeafActive(rule(world),'motif',l)));
+ setPaintHierarchyActive(world,undefined,ac,false);
+ assert.ok(ruleAuto(rule(world),'border'));assert.ok(ruleAutoGlow(rule(world),'borderGlow'));
+ assert.ok(leaves.every(l=>!paintLeafLocked(rule(world),'ordinary',l)));
+ setPaintHierarchyActive(world,undefined,motif,false);
+ assert.equal(ruleAuto(rule(world),'border'),false);assert.equal(ruleAutoGlow(rule(world),'borderGlow'),false);
+});
+test('ordinary checkbox paint participates independently from text and motif paint',()=>{
+ const world=emptyWorld(),ac=paintHierarchyKeys('ordinary',['checkbox']),m=paintHierarchyKeys('motif',['checkbox']);
+ assert.equal(ac.length,1);
+ setPaintHierarchyActive(world,undefined,ac,true);
+ assert.ok(paintLeafActive(rule(world),'ordinary','checkbox'));
+ assert.equal(ruleAuto(rule(world),'text'),false);assert.equal(paintLeafActive(rule(world),'motif','checkbox'),false);
+ setPaintHierarchyActive(world,undefined,m,true);
+ setPaintHierarchyActive(world,undefined,ac,false);
+ assert.ok(paintLeafActive(rule(world),'motif','checkbox'));
+ assert.equal(paintLeafActive(rule(world),'ordinary','checkbox'),false);
+});
