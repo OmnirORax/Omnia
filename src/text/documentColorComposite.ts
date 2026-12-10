@@ -366,7 +366,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }else outColor=acOverlay(displayColour(reference),displayColour(lit),a);
     outColor*=acPaintOpacity;
     if(gapEdge&&contrastEdge&&contrastCoverage>0.0&&fillCoverage>0.0){
-     outColor=separateEdge(outColor,displayColour(reference),fill.rgb);
+     // The offset is exact on a solid contour. Subpixel contour coverage
+     // represents its occupied area, not another tolerance or strength.
+     // Blend premultiplied paint once to retain the original antialiasing.
+     vec4 corrected=separateEdge(outColor,displayColour(reference),fill.rgb);
+     outColor=mix(outColor,corrected,clamp(contrastCoverage,0.0,1.0));
     }
     return;
    }
