@@ -173,3 +173,24 @@ test('foreground handover asks the current owner to relinquish before running un
  await takePreviewTurn(async()=>events.push('run'),env);
  assert.deepEqual(events,['activate','lock','run','close']);
 });
+
+test('a failed save can abort a waiting turn, leaving the current owner in control',async()=>{
+ let receiver,ran=false;
+ const env={document:{hidden:false,hasFocus:()=>true,addEventListener(){},removeEventListener(){}},addEventListener(){},removeEventListener(){},
+  navigator:{locks:{async request(name,{signal}){await new Promise((resolve,reject)=>{
+   signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true});
+   receiver.onmessage({data:{type:'blocked',request:B,error:'Previous tab could not save'}});
+  });}}},
+  BroadcastChannel:class{constructor(){receiver=this;}postMessage(){}close(){}},
+  AbortController,crypto:{randomUUID:()=>B}};
+ await assert.rejects(takePreviewTurn(async()=>{ran=true;},env),/Previous tab could not save/);
+ assert.equal(ran,false);
+});
+test('a queued turn that loses focus cannot run until the tab is selected again',async()=>{
+ let focused=true,runs=0,requests=0;
+ const env={document:{hidden:false,hasFocus:()=>focused,addEventListener(){},removeEventListener(){}},addEventListener(name,fn){if(name==='focus'&&requests===1&&!focused){focused=true;fn();}},removeEventListener(){},
+  navigator:{locks:{async request(name,options,run){requests++;if(requests===1)focused=false;return run();}}},
+  BroadcastChannel:class{postMessage(){}close(){}},AbortController,crypto:{randomUUID:()=>B}};
+ await takePreviewTurn(async()=>{runs++;},env);
+ assert.equal(runs,1);assert.equal(requests,2);
+});

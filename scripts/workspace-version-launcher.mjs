@@ -254,10 +254,10 @@ function browserModule(group,token,revision,instance){
   "addEventListener('pageshow',event=>{if(event.persisted)location.reload();});",
   "takePreviewTurn(async channel=>{",
   "const leave=new Promise(resolve=>addEventListener('pagehide',resolve,{once:true}));",
-  "const requested=new URL(location.href).searchParams.get('rev');const ready=await fetch("+JSON.stringify(PREFIX+'ready')+",{cache:'no-store'}).then(r=>r.json());",
-  "if(ready.instance!==instance||requested&&/^[a-f0-9]{4,40}$/i.test(requested)&&!revision.startsWith(requested.toLowerCase())){location.reload();await leave;return;}",
   "let save,parked=false,requests=[];const handover=()=>{if(!save||parked||!requests.length)return;try{save();parked=true;location.replace(previewAddress(location.href,revision,true));}catch(error){for(const request of requests)channel.postMessage({type:'blocked',request,error:'Previous tab could not save: '+String(error)});requests=[];}};",
   "channel.onmessage=({data})=>{if(data?.type==='activate'){requests.push(data.request);handover();}};",
+  "const requested=new URL(location.href).searchParams.get('rev');const ready=await fetch("+JSON.stringify(PREFIX+'ready')+",{cache:'no-store'}).then(r=>r.json());",
+  "if(ready.instance!==instance||requested&&/^[a-f0-9]{4,40}$/i.test(requested)&&!revision.startsWith(requested.toLowerCase())){location.reload();await leave;return;}",
   "const changed=await activateGroup(localStorage,target,async payload=>{const response=await fetch("+JSON.stringify(PREFIX+'transition')+",{method:'POST',headers:{'content-type':'application/json','x-omnium-launcher':token},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw Error(result.error||'Workspace transition failed.');return result.data;});",
   "if(changed)sessionStorage.clear();protectSharedAssets();",
   "const app=await import('/src/main.ts');",
@@ -327,6 +327,7 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
      try{
       const target=resolvePreviewRevision(requested,ref=>commit(root,ref),trusted?()=>fetchOrigin(root):undefined);
       if(url.searchParams.get('__omnium_park')==='1'){
+       if(!trusted){reply(403,{error:'Open the preview address directly in the historical workspace tab.'});return;}
        res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(parkedPage(target));return;
       }
       if(target===revision){
