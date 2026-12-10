@@ -45,32 +45,23 @@ export type EdgeGapSettings={edgeSaturationGap?:number;edgeHueGap?:number;edgeOp
 export function edgeGaps(settings?:EdgeGapSettings){
  return [settings?.edgeSaturationGap??EDGE_GAP_DEFAULTS.saturation,settings?.edgeHueGap??EDGE_GAP_DEFAULTS.hue,settings?.edgeOpacityGap??EDGE_GAP_DEFAULTS.opacity,settings?.edgeBrightnessGap??EDGE_GAP_DEFAULTS.brightness] as const;
 }
-/** Closest feasible value outside the reference's forbidden interval. */
-export function pushEdgeGap(value:number,reference:number,gap:number){
- if(gap<=0||Math.abs(value-reference)>=gap)return value;
- const low=reference-gap,high=reference+gap;
- if(low<0&&high>1)return reference>=.5?0:1;
- if(low<0)return high;
- if(high>1)return low;
- return value<reference?low:value>reference?high:reference>=.5?low:high;
+/** Apply the signed offset; reverse only when the preferred direction
+ * cannot accommodate the full amount. If neither fits, maximize separation. */
+export function offsetEdgeValue(value:number,offset:number,limit=1){
+ const preferred=value+offset;
+ if(preferred>=0&&preferred<=limit)return preferred;
+ const reversed=value-offset;
+ if(reversed>=0&&reversed<=limit)return reversed;
+ return value>=limit*.5?0:limit;
 }
-export function pushEdgeHueGap(value:number,reference:number,gap:number){
- const wrap=(v:number)=>((v%1)+1)%1;
- const delta=wrap(value-reference+.5)-.5;
- return gap<=0||Math.abs(delta)>=gap?value:wrap(reference+(delta<0?-gap:gap));
-}
+export function offsetEdgeHue(value:number,offset:number){return ((value+offset)%1+1)%1;}
 export const acEdgeContrastGLSL=`
- float pushEdgeGap(float v,float r,float gap){
-  if(gap<=0.0||abs(v-r)>=gap)return v;
-  float lo=r-gap,hi=r+gap;
-  if(lo<0.0&&hi>1.0)return r>=.5?0.0:1.0;
-  if(lo<0.0)return hi;
-  if(hi>1.0)return lo;
-  return v<r?lo:v>r?hi:r>=.5?lo:hi;
- }
- float pushEdgeHueGap(float v,float r,float gap){
-  float d=fract(v-r+.5)-.5;
-  return gap<=0.0||abs(d)>=gap?v:fract(r+(d<0.0?-gap:gap));
+ float offsetEdgeValue(float v,float offset,float limit){
+  float preferred=v+offset;
+  if(preferred>=0.0&&preferred<=limit)return preferred;
+  float reversed=v-offset;
+  if(reversed>=0.0&&reversed<=limit)return reversed;
+  return v>=limit*.5?0.0:limit;
  }
  vec3 edgeHSV(vec3 rgb){
   float hi=uiPeak(rgb),lo=min(rgb.r,min(rgb.g,rgb.b)),d=hi-lo;

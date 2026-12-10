@@ -151,8 +151,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    return mix(ink,vec3(slope>0.0?1.0:0.0),abs(slope));
   }
 
-  // Sample the SAME propagation and texture fields as the normal paint path.
-  // The new edge mode has no separate glow pass or destination image analysis.
+  // Shared emission and texture evaluation at the current pixel.
   vec3 sampleEmission(vec2 geometry,vec2 backdrop){
     vec3 light=vec3(0.0);
     if(acReady&&hasGlow&&acTextEmissionEnabled){
@@ -212,67 +211,29 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }
     return auraDelta;
   }
-  vec2 nearestExterior(vec2 uv,vec2 texel){
-   // Try one physical pixel, then the current contour's own radius.
-   // Cardinal candidates precede diagonals; stop at the first uncovered sample.
-   vec2 best=uv;float coverage=edgeShape(uv,0);
-   for(int ring=0;ring<2;ring++){
-    vec2 step=texel*(ring==0?1.0:max(1.0,ceil(acContrastRadius)+1.0));
-    for(int j=0;j<8;j++){
-     vec2 direction=j==0?vec2(1,0):j==1?vec2(-1,0):j==2?vec2(0,1):j==3?vec2(0,-1):j==4?vec2(1,1):j==5?vec2(-1,1):j==6?vec2(1,-1):vec2(-1,-1);
-     vec2 q=uv+step*direction;
-     float n=edgeShape(q,0);
-     if(n<=0.0)return q;
-     if(n<coverage){best=q;coverage=n;}
-    }
+  // Offset the already-composited pixel. No neighboring reads, second glow
+  // evaluation or tolerance test; only reverse at the channel's own limit.
+  vec4 separateEdge(vec4 layer,vec3 reference,vec3 fallbackInk){
+   vec4 offsets=acEdgeGaps*acEdgeStrength;
+   if(any(notEqual(offsets.xyw,vec3(0.0)))){
+    vec3 visible=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
+    vec3 hsv=edgeHSV(visible);
+    // A neutral pixel has no hue; use its source ink if it gains saturation.
+    if(hsv.y==0.0&&offsets.x!=0.0)hsv.x=edgeHSV(fallbackInk).x;
+    hsv.y=offsetEdgeValue(hsv.y,offsets.x,1.0);
+    hsv.x=fract(hsv.x+offsets.y);
+    hsv.z=offsetEdgeValue(hsv.z,offsets.w,1.0);
+    vec3 target=edgeRGB(hsv);
+    vec4 corrected=acOverlay(reference,target,layer.a);
+    float alpha=min(corrected.a,acPaintOpacity);
+    layer=vec4(clamp(target-reference*(1.0-alpha),0.0,alpha),alpha);
    }
-   // Dense or antialiased glyphs need not contain a zero-coverage texel
-   // in this stencil. Reconstruct the exterior at the least-covered point
-   // from the existing fields, WITHOUT its glyph ink, rather than disable.
-   return best;
-  }
-  vec4 exteriorPaint(vec2 outside,vec2 geometry,vec2 screen,bool independent,bool local,out vec3 visible){
-   vec2 backdrop=spatialFieldUV(screen+(outside-geometry)*maskBounds.zw*vec2(1,-1),backdropSize);
-   vec3 original=linearColour(texture(baseContour,backdrop).rgb);
-   vec3 reference=uiBackground(original,vec3(uiBackgroundTuning.x,0.0,0.0));
-   float neighborhood=local&&acLocalRadius>0.0?textureLod(acLocalMask,outside,0.0).r:0.0;
-   vec3 base=local?mix(reference,uiBackground(reference,vec3(uiBackgroundTuning.y,0.0,1.0)),neighborhood):reference;
-   vec3 aura=sampleTextureAura(outside,original,base,1.0);
-   vec3 light=sampleEmission(outside,backdrop);
-   vec3 ref=displayColour(reference);
-   vec4 layer;
-   if(independent){
-    layer=acEmissionLayer(displayColour(acResponse(light,acHighlight)),0.0);
-    if(uiPeak(abs(aura))>0.0||neighborhood>0.0)layer=over(layer,acOverlay(ref,displayColour(base+aura),0.0));
-   }else layer=acOverlay(ref,displayColour(base+aura),0.0);
-   layer*=acPaintOpacity;
-   visible=clamp(layer.rgb+ref*(1.0-layer.a),0.0,1.0);
+   if(offsets.z!=0.0){
+    float alpha=offsetEdgeValue(layer.a,offsets.z,acPaintOpacity);
+    vec3 ink=layer.a>0.0?layer.rgb/layer.a:reference;
+    layer=vec4(clamp(ink,0.0,1.0)*alpha,alpha);
+   }
    return layer;
-  }
-  vec4 separateEdge(vec4 layer,vec3 reference,vec4 outside,vec3 exterior){
-   // Strength changes the required gap, not the finished color. Coverage
-   // has already been applied: never attenuate the correction a second time.
-   vec4 gaps=acEdgeGaps*acEdgeStrength;
-   if(gaps.z>0.0&&acPaintOpacity>0.0){
-    float alpha=pushEdgeGap(layer.a/acPaintOpacity,outside.a/acPaintOpacity,gaps.z/acPaintOpacity)*acPaintOpacity;
-    if(alpha!=layer.a){
-     vec3 ink=layer.a>0.0?layer.rgb/layer.a:exterior;
-     layer=vec4(clamp(ink,0.0,1.0)*alpha,alpha);
-    }
-   }
-   vec3 original=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
-   vec3 hsv=edgeHSV(original),adj=edgeHSV(exterior),next=hsv;
-   if(next.y==0.0&&adj.y>0.0)next.x=adj.x;
-   next.y=pushEdgeGap(hsv.y,adj.y,gaps.x);
-   if(next.y>0.0&&adj.y>0.0)next.x=pushEdgeHueGap(next.x,adj.x,gaps.y);
-   next.z=pushEdgeGap(hsv.z,adj.z,gaps.w);
-   if(next.y==hsv.y&&next.z==hsv.z&&(next.y==0.0||next.x==hsv.x))return layer;
-   // Solve the final premultiplied pixel against its backdrop. Respect the
-   // authored transparency ceiling even when that limits a requested gap.
-   vec3 target=edgeRGB(next);
-   vec4 corrected=acOverlay(reference,target,layer.a);
-   float alpha=min(corrected.a,acPaintOpacity);
-   return vec4(clamp(target-reference*(1.0-alpha),0.0,alpha),alpha);
   }
 
   void main(){
@@ -292,7 +253,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(documentBoldStroke)extraBold*=.5;
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0,contrastCoverage=0.0;
-   bool gapEdge=acEdgeContrast==${AC_EDGE_GAP}&&max(uiPeak(acEdgeGaps.xyz),acEdgeGaps.w)>0.0&&acPaintOpacity>0.0;
+   bool gapEdge=acEdgeContrast==${AC_EDGE_GAP}&&max(uiPeak(abs(acEdgeGaps.xyz)),abs(acEdgeGaps.w))>0.0&&acPaintOpacity>0.0;
    bool contrastEdge=acMode>0&&acEdgeContrast>0&&acEdgeStrength>0.0&&(acEdgeContrast!=${AC_EDGE_GAP}||gapEdge);
    bool colorEdge=contrastEdge&&(acEdgeContrast<${AC_EDGE_OUTER_STROKE}||gapEdge);
    if(acTextEffect==1){
@@ -405,9 +366,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }else outColor=acOverlay(displayColour(reference),displayColour(lit),a);
     outColor*=acPaintOpacity;
     if(gapEdge&&contrastEdge&&contrastCoverage>0.0&&fillCoverage>0.0){
-     vec2 outsideUV=nearestExterior(geometry,1.0/vec2(size));
-     vec3 exterior;vec4 outside=exteriorPaint(outsideUV,geometry,screen,independent,local,exterior);
-     outColor=separateEdge(outColor,displayColour(reference),outside,exterior);
+     outColor=separateEdge(outColor,displayColour(reference),fill.rgb);
     }
     return;
    }

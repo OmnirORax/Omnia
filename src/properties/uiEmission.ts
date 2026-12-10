@@ -145,10 +145,10 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
   (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
   (p.edgeContrast===undefined||AC_EDGE_CONTRAST_MODES.some(([id])=>id===p.edgeContrast))&&
   (p.edgeContrastStrength===undefined||inRange(p.edgeContrastStrength,0,1))&&
-  (p.edgeSaturationGap===undefined||inRange(p.edgeSaturationGap,0,1))&&
-  (p.edgeHueGap===undefined||inRange(p.edgeHueGap,0,.5))&&
-  (p.edgeOpacityGap===undefined||inRange(p.edgeOpacityGap,0,1))&&
-  (p.edgeBrightnessGap===undefined||inRange(p.edgeBrightnessGap,0,1))&&
+  (p.edgeSaturationGap===undefined||inRange(p.edgeSaturationGap,-1,1))&&
+  (p.edgeHueGap===undefined||inRange(p.edgeHueGap,-.5,.5))&&
+  (p.edgeOpacityGap===undefined||inRange(p.edgeOpacityGap,-1,1))&&
+  (p.edgeBrightnessGap===undefined||inRange(p.edgeBrightnessGap,-1,1))&&
   typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights'||p.backgroundMode==='local')&&
   (p.nearTextRadius===undefined||inRange(p.nearTextRadius,AC_NEAR_TEXT_RADIUS.min,AC_NEAR_TEXT_RADIUS.max))&&
   (p.nearTextBrightness===undefined||inRange(p.nearTextBrightness,0,1))&&
