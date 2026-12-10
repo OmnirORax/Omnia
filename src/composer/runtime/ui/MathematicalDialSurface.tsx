@@ -9,7 +9,7 @@ import type {ConfirmedMathValue} from '../../../ui/operationNumber.ts';
 import {reportSystemMessage} from '../../../ui/systemMessage.ts';
 import {DialSlot,dialRingSlots} from './DialSlots.tsx';
 import {useNavigationState} from '../../../ui/useNavigationState.tsx';
-import {useHoverPreview} from './HoverPreview';
+import {useHoverPreview} from './HoverPreview.tsx';
 import {useValueDrag} from './useValueDrag.ts';
 import {useValueConfirmation} from './useValueConfirmation';
 import {type ReactNode,useSyncExternalStore,useId,useLayoutEffect,useEffect,useMemo,useRef,useState} from 'react';

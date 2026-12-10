@@ -1,4 +1,4 @@
-import {useHoverPreview} from './HoverPreview';
+import {useHoverPreview} from './HoverPreview.tsx';
 import {useContextNavigation} from './ContextStage';
 import { radialScale } from './radialMenuState';
 import { uiPointerHeld,observeUIPress } from './pointerOwnership';

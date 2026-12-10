@@ -1,7 +1,7 @@
 import {ContextActionsBridge} from './ui/ContextActionsBridge';
 import {shortcuts} from '../../ui/shortcuts';
 import {UIHistoryScope} from '../../ui/useNavigationState.tsx';
-import {HoverPreviewScope} from './ui/HoverPreview';
+import {HoverPreviewScope} from './ui/HoverPreview.tsx';
 import {nativeLayout,nativeAppearance,updateNativeLayout,updateNativeAppearance} from './historyBridge.ts';
 import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {UIProvider,type UIContextValue,type UIFunction} from './ui/context';

@@ -1,6 +1,6 @@
 import {createRelativePointer} from '../../../ui/relativePointer.ts';
 import {useValueConfirmation} from './useValueConfirmation';
-import {useHoverPreview} from './HoverPreview';
+import {useHoverPreview} from './HoverPreview.tsx';
 import {useNavigationState} from '../../../ui/useNavigationState.tsx';
 import {createFramePreview} from './framePreview.ts';
 import {createValueScrub,type ValueScrub} from './valueScrub';

@@ -2,7 +2,7 @@ import { SelectionPreviewToggle } from "./VisualSelector";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppearance } from "./Context";
 import { PropertyEditor } from "./Controls";
-import { PropertyTree } from "./PropertyTree";
+import { PropertyTree } from "./PropertyTree.tsx";
 import { applySelectedValue, selectedPartPolicy, resetSelectedParts, selectedPartTarget, type SelectedPart } from "./selectionCoupling";
 import type { Value } from "./model";
 
