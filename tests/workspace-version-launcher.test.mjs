@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,unclassifiedChain,classifyRevision} from '../scripts/workspace-version-launcher.mjs';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,unclassifiedChain,classifyRevision,switchPage} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -102,4 +102,14 @@ test('indeterminate comparison preserves earlier checkpoints and does not assign
  const saved=[];
  assert.throws(()=>classifyRevision(initialize(A),C,current=>current===C?B:A,(previous,current)=>({previous,candidate:current,outcome:current===B?'compatible':'indeterminate'}),next=>saved.push(next)),/completed compatibility/);
  assert.equal(saved.length,1);assert.equal(groupFor(saved[0],B),A);assert.throws(()=>groupFor(saved[0],C),/Unknown revision/);
+});
+
+test('neutral switch page uses the existing workspace lock and waits for a new server instance',()=>{
+ const html=switchPage(B,'old-instance','test-token');
+ assert.match(html,/omnium-historical-workspace/);
+ assert.match(html,/ifAvailable:true/);
+ assert.match(html,/next.instance!==c.instance/);
+ assert.match(html,/next.revision!==c.revision/);
+ assert.match(html,/location.replace\("\/"\)/);
+ assert.throws(()=>switchPage('invalid','old','token'),/full Git commit SHA/);
 });

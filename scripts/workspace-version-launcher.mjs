@@ -1,5 +1,5 @@
 // Local historical-workspace launcher. Install once outside the checked-out tree.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync, fork } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer as createTCPServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
@@ -211,24 +211,94 @@ async function requestJSON(request){
  for await(const chunk of request){bytes+=chunk.length;assert(bytes<=32*1024*1024,'Workspace transition exceeds its safety limit.');chunks.push(chunk);}
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-function launcherPlugin(registry,group,archives){
- const token=randomUUID();
+// Navigate the existing browser tab to a neutral page, rather than asking
+// the live application to tear down all of its historical subsystems.
+// The neutral page owns the same Web Lock throughout the switch. No live app
+// can load while it holds that lock, including one in a second tab.
+export function switchPage(revision,instance,token){
+ id(revision);
+ const config=JSON.stringify({revision,instance,token,prefix:PREFIX});
+ return '<!doctype html><meta charset="utf-8"><title>Switching Omnium</title><body style="background:#111;color:#eee;font:16px system-ui;padding:24px"><p id="status">Switching workspace revision…</p><script type="module">'+
+ 'const c='+config+';const status=document.getElementById("status");'+
+ 'const sleep=()=>new Promise(resolve=>setTimeout(resolve,750));'+
+ 'if(!navigator.locks){status.textContent="Web Locks are required.";}else navigator.locks.request("omnium-historical-workspace",{ifAvailable:true},async lock=>{'+
+ 'if(!lock)throw Error("Another historical workspace tab is active. Close it and retry.");'+
+ 'const response=await fetch(c.prefix+"switch",{method:"POST",headers:{"content-type":"application/json","x-omnium-launcher":c.token},body:JSON.stringify({revision:c.revision})});'+
+ 'const result=await response.json();if(!response.ok)throw Error(result.error||"Switch rejected.");'+
+ 'status.textContent="Switching to "+c.revision.slice(0,7)+". See CMD for compatibility-check progress.";' +
+ 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}location.replace("/");await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
+ '}).catch(error=>{status.textContent=String(error);const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);});'+
+ '</script>';
+}
+function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
+ const token=randomUUID(),instance=randomUUID();let switching=false;
  return {name:'omnium-historical-workspace',enforce:'pre',
   transformIndexHtml:{order:'pre',handler(html,context){return context.path==='/'||context.path==='/index.html'?replaceEntry(html):html;}},
   configureServer(server){
    server.middlewares.use(async(req,res,next)=>{
     res.setHeader('Content-Security-Policy',"connect-src 'self'; form-action 'none'");
-    if(req.url===PREFIX+'boot.mjs'&&req.method==='GET'){
+    const reply=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(data));};
+    const url=new URL(req.url,'http://localhost');
+    if(url.pathname===PREFIX+'ready'&&req.method==='GET'){reply(200,{revision,instance});return;}
+    if(url.pathname===PREFIX+'switch'&&req.method==='GET'){
+     if(req.headers.host!==HOST+':'+PORT||!['none','same-origin',undefined].includes(req.headers['sec-fetch-site'])){reply(403,{error:'Open the switch address directly in the historical workspace tab.'});return;}
+     if(switching){reply(409,{error:'A switch is already in progress.'});return;}
+     try{
+      const target=commit(root,url.searchParams.get('rev'));
+      if(target===revision){res.statusCode=303;res.setHeader('Location','/');res.end();return;}
+      assert(onSwitch,'Start the launcher using its launch command.');
+      res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(switchPage(target,instance,token));
+     }catch(error){reply(409,{error:error.message});}
+     return;
+    }
+    if(switching){reply(409,{error:'Workspace switch in progress.'});return;}
+    if(url.pathname===PREFIX+'boot.mjs'&&req.method==='GET'){
      res.setHeader('Content-Type','text/javascript; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(browserModule(group,token));return;
     }
-    if(req.url!==PREFIX+'transition')return next();
-    const reply=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(data));};
+    if(url.pathname!==PREFIX+'transition'&&url.pathname!==PREFIX+'switch')return next();
     if(req.method!=='POST'||req.headers.host!==HOST+':'+PORT||req.headers.origin!==ORIGIN||req.headers['x-omnium-launcher']!==token){reply(403,{error:'Untrusted workspace transition.'});return;}
-    try{reply(200,{data:prepareTransition(registry,group,await requestJSON(req),archives)});}
-    catch(error){reply(409,{error:error instanceof Error?error.message:'Workspace transition failed.'});}
+    try{
+     const data=await requestJSON(req);
+     if(url.pathname===PREFIX+'switch'){
+      assert(!switching,'A switch is already in progress.');
+      assert(onSwitch,'Start the launcher using its launch command.');
+      const target=commit(root,data.revision);
+      assert(target!==revision,'The requested revision is already running.');
+      assert(!git(root,'status','--porcelain','--untracked-files=no'),'Commit or stash tracked changes before switching versions.');
+      switching=true;res.once('finish',()=>onSwitch(target));reply(200,{accepted:true});return;
+     }
+     assert(!switching,'A switch is already in progress.');
+     reply(200,{data:prepareTransition(registry,group,data,archives)});
+    }catch(error){reply(409,{error:error instanceof Error?error.message:'Workspace transition failed.'});}
    });
   }
  };
+}
+// Each historical revision starts in a fresh Node/Vite process. The supervisor
+// has no browser/rendering role and retains only the current child and target.
+function supervise(root,initial){
+ return new Promise((resolve,reject)=>{
+  let child,stopping=false,previous=null,requested=null;
+  const stop=()=>{stopping=true;child?.kill();};
+  process.once('SIGINT',stop);process.once('SIGTERM',stop);
+  const cleanup=()=>{process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);};
+  function start(revision){
+   let ready=false;
+   child=fork(fileURLToPath(import.meta.url),['serve',revision],{cwd:root,stdio:['ignore','inherit','inherit','ipc']});
+   child.on('message',message=>{
+    if(message?.type==='ready'){ready=true;previous=revision;}
+    if(message?.type==='switch'&&ready&&!requested&&!stopping)requested=id(message.revision);
+   });
+   child.once('error',error=>{cleanup();reject(error);});
+   child.once('exit',(code,signal)=>{
+    if(stopping){cleanup();resolve();return;}
+    if(requested){const next=requested;requested=null;start(next);return;}
+    if(!ready&&previous&&previous!==revision){console.error('Switch failed; reopening '+previous.slice(0,7));start(previous);return;}
+    cleanup();if(code===0)resolve();else reject(Error('Historical server exited: '+(signal??code)));
+   });
+  }
+  start(initial);
+ });
 }
 async function main(){
  const root=git(process.cwd(),'rev-parse','--show-toplevel'),dir=directory(root),registryPath=join(dir,'groups.json');
@@ -248,8 +318,9 @@ async function main(){
   atomicJSON(registryPath,registry);console.log('Registered '+current+' in '+groupFor(registry,current));return;
  }
  if(command==='status'){console.log(JSON.stringify(loadRegistry(dir),null,2));return;}
- assert(command==='launch','Usage: launcher.mjs install | init REV | register RESULT.json | status | launch REV');
+ assert(command==='launch'||command==='serve'&&typeof process.send==='function','Usage: launcher.mjs install | init REV | register RESULT.json | status | launch REV');
  const revision=commit(root,arg);
+ if(command==='launch'){await freePort();return supervise(root,revision);}
  await freePort();
  assert(!git(root,'status','--porcelain','--untracked-files=no'),'Commit or stash tracked changes before switching versions.');
  const registry=classifyRevision(loadRegistry(dir),revision,current=>{
@@ -262,10 +333,19 @@ async function main(){
  const server=await createServer({root,configFile:join(root,'vite.config.mjs'),
   define:{'import.meta.env.VITE_SUPABASE_URL':'""','import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY':'""'},
   server:{host:HOST,port:PORT,strictPort:true,cors:false,hmr:false,fs:{deny:['.env','.env.*','*.{crt,pem,key,p12,pfx,cer,der}','.npmrc','.yarnrc.yml','**/.git/**','**/reuse/**','**/omnium-workspaces/**']}},
-  plugins:[launcherPlugin(registry,group,diskArchives(join(dir,'saves')))]
+  plugins:[launcherPlugin(registry,group,diskArchives(join(dir,'saves')),{revision,root,onSwitch:async target=>{
+   // IPC delivery is acknowledged before the child exits. The supervisor only
+   // changes checkout after the old server has fully shut down.
+   try{
+    await new Promise((ok,fail)=>process.send({type:'switch',revision:target},error=>error?fail(error):ok()));
+    await server.close();process.exit(0);
+   }catch(error){console.error(error);process.exit(1);}
+  }})]
  });
  await server.listen();
  console.log('Historical revision '+revision.slice(0,7)+' | workspace group '+group.slice(0,7)+' | '+ORIGIN);
- console.log('Use only this testing address. Close other historical tabs; cloud access is disabled and scene originals are retained.');
+ console.log('Switch in the same browser tab using '+ORIGIN+PREFIX+'switch?rev=COMMIT');
+ console.log('Cloud access is disabled; scene originals are retained.');
+ process.send({type:'ready',revision});
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(error.message);process.exitCode=1;});
