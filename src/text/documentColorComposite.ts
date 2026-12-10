@@ -212,20 +212,24 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }
     return auraDelta;
   }
-  bool nearestExterior(vec2 uv,vec2 texel,out vec2 outside){
+  vec2 nearestExterior(vec2 uv,vec2 texel){
    // Try one physical pixel, then the current contour's own radius.
    // Cardinal candidates precede diagonals; stop at the first uncovered sample.
-   outside=uv;
+   vec2 best=uv;float coverage=edgeShape(uv,0);
    for(int ring=0;ring<2;ring++){
     vec2 step=texel*(ring==0?1.0:max(1.0,ceil(acContrastRadius)+1.0));
     for(int j=0;j<8;j++){
      vec2 direction=j==0?vec2(1,0):j==1?vec2(-1,0):j==2?vec2(0,1):j==3?vec2(0,-1):j==4?vec2(1,1):j==5?vec2(-1,1):j==6?vec2(1,-1):vec2(-1,-1);
      vec2 q=uv+step*direction;
      float n=edgeShape(q,0);
-     if(n<=0.0){outside=q;return true;}
+     if(n<=0.0)return q;
+     if(n<coverage){best=q;coverage=n;}
     }
    }
-   return false;
+   // Dense or antialiased glyphs need not contain a zero-coverage texel
+   // in this stencil. Reconstruct the exterior at the least-covered point
+   // from the existing fields, WITHOUT its glyph ink, rather than disable.
+   return best;
   }
   vec4 exteriorPaint(vec2 outside,vec2 geometry,vec2 screen,bool independent,bool local,out vec3 visible){
    vec2 backdrop=spatialFieldUV(screen+(outside-geometry)*maskBounds.zw*vec2(1,-1),backdropSize);
@@ -398,11 +402,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }else outColor=acOverlay(displayColour(reference),displayColour(lit),a);
     outColor*=acPaintOpacity;
     if(gapEdge&&contrastEdge&&contrastCoverage>0.0&&fillCoverage>0.0){
-     vec2 outsideUV;
-     if(nearestExterior(geometry,1.0/vec2(size),outsideUV)){
-      vec3 exterior;vec4 outside=exteriorPaint(outsideUV,geometry,screen,independent,local,exterior);
-      outColor=separateEdge(outColor,displayColour(reference),outside,exterior);
-     }
+     vec2 outsideUV=nearestExterior(geometry,1.0/vec2(size));
+     vec3 exterior;vec4 outside=exteriorPaint(outsideUV,geometry,screen,independent,local,exterior);
+     outColor=separateEdge(outColor,displayColour(reference),outside,exterior);
     }
     return;
    }
