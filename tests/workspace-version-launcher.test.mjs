@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,unclassifiedChain,classifyRevision,switchPage} from '../scripts/workspace-version-launcher.mjs';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,unclassifiedChain,classifyRevision,switchPage,revisionAddress,requestedRevision} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -122,4 +122,12 @@ test('historical tab title identifies the actual served revision',()=>{
  assert.match(result,/__omnium_workspace__\/boot.mjs/);
  assert.match(replaceEntry(html.replace('<title>Omnium</title>',''),A),/<title>Omnium · aaaaaaa<\/title>/);
  assert.throws(()=>replaceEntry(html,'invalid'),/full Git commit SHA/);
+});
+
+test('stable preview address keeps the active commit editable and preserves unrelated query flags',()=>{
+ assert.equal(revisionAddress('http://127.0.0.1:5174/',B),'/?rev=bbbbbbb');
+ assert.equal(revisionAddress('http://127.0.0.1:5174/?rev=aaaaaaa&worldac=exact#x',B),'/?worldac=exact&rev=bbbbbbb#x');
+ assert.equal(requestedRevision(new URL('http://127.0.0.1:5174/?rev=bbbbbbb')),'bbbbbbb');
+ assert.equal(requestedRevision(new URL('http://127.0.0.1:5174/__omnium_workspace__/switch?rev=bbbbbbb')),'bbbbbbb');
+ assert.equal(requestedRevision(new URL('http://127.0.0.1:5174/src/main.ts?rev=bbbbbbb')),null);
 });

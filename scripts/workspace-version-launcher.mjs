@@ -183,13 +183,22 @@ function protectSharedAssets(){
   return drop.call(this,name);
  };
 }
-function browserModule(group,token){
+export function revisionAddress(href,revision){
+ const url=new URL(href);
+ url.searchParams.delete('rev');
+ url.searchParams.set('rev',revision.slice(0,7));
+ return url.pathname+url.search+url.hash;
+}
+export function requestedRevision(url){
+ return url.pathname===PREFIX+'switch'||url.pathname==='/'||url.pathname==='/index.html'?url.searchParams.get('rev'):null;
+}
+function browserModule(group,token,revision){
  // The same pure transition implementation is tested in Node and executed in
  // the browser before the historical entry module is imported.
  return [
   'const MARKER='+JSON.stringify(MARKER)+';',
   'const assert='+assert.toString()+';',
-  checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),
+  checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),
   'const target='+JSON.stringify(group)+',token='+JSON.stringify(token)+';',
   "function fail(error){document.body.replaceChildren();const pre=document.createElement('pre');pre.textContent='Historical workspace not opened: '+String(error);pre.style.whiteSpace='pre-wrap';document.body.append(pre);}",
   "addEventListener('pageshow',event=>{if(event.persisted)location.reload();});",
@@ -198,6 +207,7 @@ function browserModule(group,token){
   "const changed=await activateGroup(localStorage,target,async payload=>{const response=await fetch("+JSON.stringify(PREFIX+'transition')+",{method:'POST',headers:{'content-type':'application/json','x-omnium-launcher':token},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw Error(result.error||'Workspace transition failed.');return result.data;});",
   "if(changed)sessionStorage.clear();protectSharedAssets();",
   "await import('/src/main.ts');",
+  "history.replaceState(history.state,'',revisionAddress(location.href,"+JSON.stringify(revision)+"));",
   "await new Promise(resolve=>addEventListener('pagehide',resolve,{once:true}));",
   "}).catch(fail);"
  ].join('\n');
@@ -243,12 +253,16 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
     const reply=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(data));};
     const url=new URL(req.url,'http://localhost');
     if(url.pathname===PREFIX+'ready'&&req.method==='GET'){reply(200,{revision,instance});return;}
-    if(url.pathname===PREFIX+'switch'&&req.method==='GET'){
-     if(req.headers.host!==HOST+':'+PORT||!['none','same-origin',undefined].includes(req.headers['sec-fetch-site'])){reply(403,{error:'Open the switch address directly in the historical workspace tab.'});return;}
+    const requested=requestedRevision(url);
+    if(requested!==null&&req.method==='GET'){
      if(switching){reply(409,{error:'A switch is already in progress.'});return;}
      try{
-      const target=commit(root,url.searchParams.get('rev'));
-      if(target===revision){res.statusCode=303;res.setHeader('Location','/');res.end();return;}
+      const target=commit(root,requested);
+      if(target===revision){
+       if(url.pathname===PREFIX+'switch'){res.statusCode=303;res.setHeader('Location','/?rev='+revision.slice(0,7));res.end();return;}
+       return next();
+      }
+      if(req.headers.host!==HOST+':'+PORT||!['none','same-origin',undefined].includes(req.headers['sec-fetch-site'])){reply(403,{error:'Open the switch address directly in the historical workspace tab.'});return;}
       assert(onSwitch,'Start the launcher using its launch command.');
       res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(switchPage(target,instance,token));
      }catch(error){reply(409,{error:error.message});}
@@ -256,7 +270,7 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
     }
     if(switching){reply(409,{error:'Workspace switch in progress.'});return;}
     if(url.pathname===PREFIX+'boot.mjs'&&req.method==='GET'){
-     res.setHeader('Content-Type','text/javascript; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(browserModule(group,token));return;
+     res.setHeader('Content-Type','text/javascript; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(browserModule(group,token,revision));return;
     }
     if(url.pathname!==PREFIX+'transition'&&url.pathname!==PREFIX+'switch')return next();
     if(req.method!=='POST'||req.headers.host!==HOST+':'+PORT||req.headers.origin!==ORIGIN||req.headers['x-omnium-launcher']!==token){reply(403,{error:'Untrusted workspace transition.'});return;}
@@ -347,7 +361,7 @@ async function main(){
  });
  await server.listen();
  console.log('Historical revision '+revision.slice(0,7)+' | workspace group '+group.slice(0,7)+' | '+ORIGIN);
- console.log('Switch in the same browser tab using '+ORIGIN+PREFIX+'switch?rev=COMMIT');
+ console.log('Switch in the same browser tab using '+ORIGIN+'/?rev=COMMIT');
  console.log('Cloud access is disabled; scene originals are retained.');
  process.send({type:'ready',revision});
 }
