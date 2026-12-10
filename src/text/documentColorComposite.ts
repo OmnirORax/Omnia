@@ -79,7 +79,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   exactCoverage:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},
   uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
   acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:false},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},acEdgeExcludeBW:{value:false},
-  acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acContrastFull:{value:false},acEdgeStrength:{value:1},acEdgeGaps:{value:new THREE.Vector4(.2,0,0,0)},
+  acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acContrastFull:{value:false},acEdgeStrength:{value:1},acEdgeGaps:{value:new THREE.Vector2(.2,0)},
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
@@ -98,7 +98,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
   uniform sampler2D acHalo,acHaloUniform,acColor,acColorUniform;
   uniform vec3 uiBackgroundTuning;
-  uniform vec4 acEdgeGaps;
+  uniform vec2 acEdgeGaps;
   uniform float acLocalRadius;
   uniform sampler2D acLocalMask;
   in vec2 vUv;
@@ -189,36 +189,26 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }
     return auraDelta;
   }
-  // Offset the already-composited pixel. No neighboring reads, second glow
-  // evaluation or tolerance test; saturation and brightness share overflow.
+  // Offset existing color; saturation overflow retains its brightness effect.
   vec4 separateEdge(vec4 layer,vec3 reference,vec3 fallbackInk,bool preserveBW){
-   vec4 offsets=acEdgeGaps*acEdgeStrength;
-   // A neutral source has zero saturation capacity: transfer the full offset.
-   if(preserveBW){offsets.w-=offsets.x;offsets.xy=vec2(0.0);}
-   if(any(notEqual(offsets.xyw,vec3(0.0)))){
-    vec3 visible=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
-    vec3 target;
-    if(preserveBW){
-     // A classified neutral source has no eligible hue. Brightness cannot
-     // overflow into saturation on it.
-     target=vec3(clamp(uiPeak(visible)+offsets.w,0.0,1.0));
-    }else{
-     vec3 hsv=edgeHSV(visible);
-     if(hsv.y==0.0&&(offsets.x!=0.0||offsets.w<0.0))hsv.x=edgeHSV(fallbackInk).x;
-     hsv.yz=offsetEdgeSV(hsv.yz,offsets.xw);
-     hsv.x=fract(hsv.x+offsets.y);
-     target=edgeRGB(hsv);
-    }
-    vec4 corrected=acOverlay(reference,target,layer.a);
-    float alpha=min(corrected.a,acPaintOpacity);
-    layer=vec4(clamp(target-reference*(1.0-alpha),0.0,alpha),alpha);
+   vec2 offsets=acEdgeGaps*acEdgeStrength;
+   if(preserveBW)offsets.y=0.0;
+   if(all(equal(offsets,vec2(0.0))))return layer;
+   vec3 visible=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
+   vec3 target;
+   if(preserveBW){
+    // No saturation capacity: transfer the full saturation offset.
+    target=vec3(clamp(uiPeak(visible)-offsets.x,0.0,1.0));
+   }else{
+    vec3 hsv=edgeHSV(visible);
+    if(hsv.y==0.0&&offsets.x!=0.0)hsv.x=edgeHSV(fallbackInk).x;
+    hsv.yz=offsetEdgeSV(hsv.yz,offsets.x);
+    hsv.x=fract(hsv.x+offsets.y);
+    target=edgeRGB(hsv);
    }
-   if(offsets.z!=0.0){
-    float alpha=offsetEdgeValue(layer.a,offsets.z,acPaintOpacity);
-    vec3 ink=layer.a>0.0?layer.rgb/layer.a:reference;
-    layer=vec4(clamp(ink,0.0,1.0)*alpha,alpha);
-   }
-   return layer;
+   vec4 corrected=acOverlay(reference,target,layer.a);
+   float alpha=min(corrected.a,acPaintOpacity);
+   return vec4(clamp(target-reference*(1.0-alpha),0.0,alpha),alpha);
   }
 
   void main(){
@@ -238,7 +228,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(documentBoldStroke)extraBold*=.5;
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0,contrastCoverage=0.0;
-   bool gapEdge=acEdgeContrast==${AC_EDGE_GAP}&&max(uiPeak(abs(acEdgeGaps.xyz)),abs(acEdgeGaps.w))>0.0&&acPaintOpacity>0.0;
+   bool gapEdge=acEdgeContrast==${AC_EDGE_GAP}&&any(notEqual(acEdgeGaps,vec2(0.0)))&&acPaintOpacity>0.0;
    gapEdge=gapEdge&&acMode>0&&acEdgeStrength>0.0;
    if(acTextEffect==1){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;

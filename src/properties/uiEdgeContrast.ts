@@ -8,48 +8,25 @@ export const acEdgeContrastIndex=(mode?:ACEdgeContrast)=>mode==='edge-gap'?1:0;
 export const acEdgeContrastStrength=(settings?:{edgeContrastStrength?:number})=>settings?.edgeContrastStrength??1;
 export const AC_EDGE_GAP=1;
 export const acUsesInnerContour=(mode:number)=>mode===AC_EDGE_GAP;
-export const EDGE_GAP_DEFAULTS={saturation:.2,hue:0,opacity:0,brightness:0} as const;
+export const EDGE_GAP_DEFAULTS={saturation:.2,hue:0} as const;
+// Retired independent offsets remain readable but inert in saved presets.
 export type EdgeGapSettings={edgeSaturationGap?:number;edgeHueGap?:number;edgeOpacityGap?:number;edgeBrightnessGap?:number};
 export function edgeGaps(settings?:EdgeGapSettings){
- return [settings?.edgeSaturationGap??EDGE_GAP_DEFAULTS.saturation,settings?.edgeHueGap??EDGE_GAP_DEFAULTS.hue,settings?.edgeOpacityGap??EDGE_GAP_DEFAULTS.opacity,settings?.edgeBrightnessGap??EDGE_GAP_DEFAULTS.brightness] as const;
+ return [settings?.edgeSaturationGap??EDGE_GAP_DEFAULTS.saturation,settings?.edgeHueGap??EDGE_GAP_DEFAULTS.hue] as const;
 }
-/** Apply the signed offset; reverse only when the preferred direction
- * cannot accommodate the full amount. If neither fits, maximize separation. */
-export function offsetEdgeValue(value:number,offset:number,limit=1){
- const preferred=value+offset;
- if(preferred>=0&&preferred<=limit)return preferred;
- const reversed=value-offset;
- if(reversed>=0&&reversed<=limit)return reversed;
- return value>=limit*.5?0:limit;
-}
-/** Saturation first, then brightness; overflow crosses to the other axis
- * with the opposite sign, without reversing or cycling. */
-export function offsetEdgeSV(s:number,v:number,ds:number,dv:number){
+/** Transfer only saturation overflow into brightness. */
+export function offsetEdgeSV(s:number,v:number,ds:number){
  const clamp=(n:number)=>Math.max(0,Math.min(1,n));
- const requestedS=s+ds;
- s=clamp(requestedS);
- v=clamp(v-(requestedS-s));
- const requestedV=v+dv;
- v=clamp(requestedV);
- s=clamp(s-(requestedV-v));
- return [s,v] as const;
+ const requested=s+ds;
+ s=clamp(requested);
+ return [s,clamp(v-(requested-s))] as const;
 }
 export function offsetEdgeHue(value:number,offset:number){return ((value+offset)%1+1)%1;}
 export const acEdgeContrastGLSL=`
- float offsetEdgeValue(float v,float offset,float limit){
-  float preferred=v+offset;
-  if(preferred>=0.0&&preferred<=limit)return preferred;
-  float reversed=v-offset;
-  if(reversed>=0.0&&reversed<=limit)return reversed;
-  return v>=limit*.5?0.0:limit;
- }
- vec2 offsetEdgeSV(vec2 sv,vec2 offsets){
-  float requestedS=sv.x+offsets.x;
-  sv.x=clamp(requestedS,0.0,1.0);
-  sv.y=clamp(sv.y-(requestedS-sv.x),0.0,1.0);
-  float requestedV=sv.y+offsets.y;
-  sv.y=clamp(requestedV,0.0,1.0);
-  sv.x=clamp(sv.x-(requestedV-sv.y),0.0,1.0);
+ vec2 offsetEdgeSV(vec2 sv,float offset){
+  float requested=sv.x+offset;
+  sv.x=clamp(requested,0.0,1.0);
+  sv.y=clamp(sv.y-(requested-sv.x),0.0,1.0);
   return sv;
  }
  vec3 edgeHSV(vec3 rgb){

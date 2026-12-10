@@ -248,8 +248,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  for(const [key,label,max,index] of [
   ['edgeSaturationGap','Saturation offset %',100,0],
   ['edgeHueGap','Hue offset %',50,1],
-  ['edgeBrightnessGap','Brightness offset %',100,3],
-  ['edgeOpacityGap','Opacity offset %',100,2],
  ] as const){
   const row=slider(label,-max,max,()=>Math.round(edgeGaps(current())[index]*100),n=>updateEdge({[key]:n/100}),{
    step:1,previewInterval:16,format:n=>(n>0?'+':'')+Math.round(n)+'%',preview:n=>{

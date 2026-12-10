@@ -1,5 +1,5 @@
 import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from '../src/text/uiEmissionACComposite.ts';
-import {offsetEdgeValue,offsetEdgeSV,offsetEdgeHue,edgeGaps,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour} from '../src/properties/uiEdgeContrast.ts';
+import {offsetEdgeSV,offsetEdgeHue,edgeGaps,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
@@ -577,21 +577,14 @@ test('retired background modes migrate to independent global and near-text brigh
  assert.equal(highlights.backgroundMode,'global');assert.equal(highlights.backgroundBrightness,.4);assert.equal(highlights.backgroundOffset,0);
 });
 
-test('signed edge offsets reverse only when the requested direction exceeds the channel range',()=>{
- near(offsetEdgeValue(200/255,40/255),240/255);
- near(offsetEdgeValue(245/255,40/255),205/255);
- near(offsetEdgeValue(20/255,-40/255),60/255);
- near(offsetEdgeValue(0,.2),.2);
- near(offsetEdgeValue(1,.2),.8);
- near(offsetEdgeValue(.6,0),.6);
- near(offsetEdgeValue(.5,.9),0);
- near(offsetEdgeValue(.6,.4,.8),.2);
+test('hue wraps and retired brightness and opacity offsets are inert',()=>{
  near(offsetEdgeHue(.98,.2),.18);
  near(offsetEdgeHue(.02,-.2),.82);
  near(offsetEdgeHue(.4,0),.4);
- assert.deepEqual(edgeGaps(),[.2,0,0,0]);
+ assert.deepEqual(edgeGaps(),[.2,0]);
  const settings={...DEFAULT_UI_EMISSION,edgeSaturationGap:-.2,edgeHueGap:-.2,edgeOpacityGap:.4,edgeBrightnessGap:-.3};
- assert.ok(validUiEmission(settings));assert.deepEqual(edgeGaps(imageV2Palette({uiEmission:settings}).uiEmission),[-.2,-.2,.4,-.3]);
+ assert.ok(validUiEmission(settings));
+ assert.deepEqual(edgeGaps(imageV2Palette({uiEmission:settings}).uiEmission),[-.2,-.2]);
  for(const [key,value] of [['edgeSaturationGap',-1.1],['edgeHueGap',-.51],['edgeOpacityGap',1.1],['edgeBrightnessGap',1.1]])assert.equal(validUiEmission({...settings,[key]:value}),false);
 });
 
@@ -603,8 +596,8 @@ test('edge contrast B/W exclusion is independent of text effect B/W filtering',a
  assert.ok(shader.includes('if(acEdgeExcludeBW&&neutral)gapEdge=false;'));
  assert.ok(surface.includes('u.acEdgeContrast.value=ac?acEdgeContrastIndex(emission?.edgeContrast):0;'));
  assert.ok(surface.includes('u.acEdgeExcludeBW.value=!!ac&&!!emission?.edgeExcludeBW;'));
- assert.ok(shader.includes('if(preserveBW){offsets.w-=offsets.x;offsets.xy=vec2(0.0);}'));
- assert.ok(shader.includes('target=vec3(clamp(uiPeak(visible)+offsets.w,0.0,1.0));'));
+ assert.ok(shader.includes('if(preserveBW)offsets.y=0.0;'));
+ assert.ok(shader.includes('target=vec3(clamp(uiPeak(visible)-offsets.x,0.0,1.0));'));
  assert.ok(shader.includes('separateEdge(outColor,displayColour(reference),fill.rgb,neutral&&(acNeutralEdges||acVisibleColorOnly>0.0))'));
  for(const neutralEdgesOnly of [false,true])for(const edgeExcludeBW of [undefined,false,true]){
   const settings={...DEFAULT_UI_EMISSION,edgeContrast:'edge-gap',edgeSaturationGap:.2,neutralEdgesOnly,...(edgeExcludeBW===undefined?{}:{edgeExcludeBW})};
@@ -616,28 +609,20 @@ test('edge contrast B/W exclusion is independent of text effect B/W filtering',a
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeExcludeBW:'true'}),false);
 });
 
-test('saturation and brightness transfer only overflow, continuously',()=>{
+test('saturation transfers only overflow into brightness, continuously',()=>{
  const check=(input,expected)=>offsetEdgeSV(...input).forEach((value,i)=>near(value,expected[i]));
- check([.9,.8,.3,0],[1,.6]);
- check([.1,.8,-.3,0],[0,1]);
- check([.8,.9,0,.3],[.6,1]);
- check([.8,.1,0,-.3],[1,0]);
- check([.3,.4,.2,.1],[.5,.5]);
- check([.9,.8,.3,.2],[1,.8]);
- check([1,1,1,0],[1,0]);
- check([1,1,0,1],[0,1]);
+ check([.9,.8,.3],[1,.6]);
+ check([.1,.8,-.3],[0,1]);
+ check([.3,.4,.2],[.5,.4]);
+ check([1,1,1],[1,0]);
  for(let s=0;s<=20;s++)for(let v=0;v<=20;v++){
-  let previousS=[-1,2],previousV=[2,-1];
+  let previous=[-1,2];
   for(let d=-100;d<=100;d++){
-   const a=offsetEdgeSV(s/20,v/20,d/100,0),b=offsetEdgeSV(s/20,v/20,0,d/100);
-   for(const n of [...a,...b])assert.ok(n>=0&&n<=1);
-   assert.ok(a[0]>=previousS[0]-1e-10&&a[1]<=previousS[1]+1e-10);
-   assert.ok(b[0]<=previousV[0]+1e-10&&b[1]>=previousV[1]-1e-10);
-   if(d>-100)for(let i=0;i<2;i++){
-    assert.ok(Math.abs(a[i]-previousS[i])<=.0100000001);
-    assert.ok(Math.abs(b[i]-previousV[i])<=.0100000001);
-   }
-   previousS=a;previousV=b;
+   const a=offsetEdgeSV(s/20,v/20,d/100);
+   for(const n of a)assert.ok(n>=0&&n<=1);
+   assert.ok(a[0]>=previous[0]-1e-10&&a[1]<=previous[1]+1e-10);
+   if(d>-100)for(let i=0;i<2;i++)assert.ok(Math.abs(a[i]-previous[i])<=.0100000001);
+   previous=a;
   }
  }
  assert.equal(edgeGaps({edgeSaturationGap:1})[0],1);
