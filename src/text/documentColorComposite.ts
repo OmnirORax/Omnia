@@ -327,6 +327,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     vec3 originalDisplay=needsBackdrop?texture(baseContour,backdrop).rgb:vec3(0.0);
     bool edgeAllowed=!acNeutralEdges||!uiVisibleChromatic(originalDisplay,acNeutralThreshold);
     int textEffect=edgeAllowed?acTextEffect:0;
+    // Neutral-only text effects and edge separation are complementary on the
+    // same classified wallpaper pixels. Keep separation on chromatic pixels.
+    if(gapEdge&&acNeutralEdges&&edgeAllowed){gapEdge=false;contrastEdge=false;colorEdge=false;}
     bool sharpInk=acSharp||!acReady;
     // Exclude the full original glyph footprint, even with hollow text or sharp ink off.
     float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);

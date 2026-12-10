@@ -1,5 +1,5 @@
 import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from '../src/text/uiEmissionACComposite.ts';
-import {effectiveEdgeContrastIndex,pushEdgeGap,pushEdgeHueGap,edgeGaps,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour,AC_EDGE_OUTER_STROKE,AC_EDGE_DROP_SHADOW,AC_EDGE_INNER_SHADOW,AC_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
+import {pushEdgeGap,pushEdgeHueGap,edgeGaps,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour,AC_EDGE_OUTER_STROKE,AC_EDGE_DROP_SHADOW,AC_EDGE_INNER_SHADOW,AC_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
@@ -590,13 +590,16 @@ test('edge gap only corrects the missing separation and respects channel bounds'
  for(const [key,value] of [['edgeSaturationGap',1.1],['edgeHueGap',.51],['edgeOpacityGap',-.1],['edgeBrightnessGap',1.1]])assert.equal(validUiEmission({...settings,[key]:value}),false);
 });
 
-test('B/W switch bypasses edge separation and preserves its selected mode and tolerances',()=>{
- const settings={...DEFAULT_UI_EMISSION,edgeContrast:'edge-gap',edgeSaturationGap:.2};
- assert.equal(effectiveEdgeContrastIndex(settings),acEdgeContrastIndex('edge-gap'));
- assert.equal(effectiveEdgeContrastIndex({...settings,neutralEdgesOnly:true}),0);
- assert.equal(effectiveEdgeContrastIndex({...settings,neutralEdgesOnly:false}),acEdgeContrastIndex('edge-gap'));
- assert.equal(effectiveEdgeContrastIndex({...settings,edgeContrast:'light',neutralEdgesOnly:true}),acEdgeContrastIndex('light'));
- assert.equal(settings.edgeSaturationGap,.2);
+test('B/W switch bypasses edge separation only on the same neutral pixels as the text effect',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const surface=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('bool edgeAllowed=!acNeutralEdges||!uiVisibleChromatic(originalDisplay,acNeutralThreshold);'));
+ assert.ok(shader.includes('if(gapEdge&&acNeutralEdges&&edgeAllowed){gapEdge=false;contrastEdge=false;colorEdge=false;}'));
+ assert.ok(surface.includes('u.acEdgeContrast.value=ac?acEdgeContrastIndex(emission?.edgeContrast):0;'));
+ const settings={...DEFAULT_UI_EMISSION,edgeContrast:'edge-gap',edgeSaturationGap:.2,neutralEdgesOnly:true};
+ const saved=imageV2Palette({uiEmission:settings}).uiEmission;
+ assert.equal(saved.edgeContrast,'edge-gap');assert.equal(saved.edgeSaturationGap,.2);assert.equal(saved.neutralEdgesOnly,true);
 });
 
 test('brightness separation moves only the missing distance on the existing side',()=>{
