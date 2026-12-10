@@ -1,3 +1,4 @@
+import {validMouseTrailSettings,type MouseTrailSettings} from '../properties/mouseTrailSettings.ts';
 import {validateAppearanceState,type AppearanceState} from '../scene/appearanceStateData.ts';
 import {normalizeImagePalette} from './compatibility/imageColors.ts';
 import {validateOriginDirections,type OriginDirections} from './originDirections.ts';
@@ -40,7 +41,7 @@ export type Structure = { origin: Origin; label: string; position: Vec3; color: 
 };
 export type Relationship = { from: Binding; to: Binding; label: string; kind: string };
 export type World = { userDirections?:OriginDirections; session?:WorkspaceSession; format: 'omnium-world'; version: 1 | 2 | 3; atlases?:AtlasView[];activeAtlas?:number; axes?:AxisFrame[];activeAxis?:string;brush?:Brush;camera?:CameraState; nodes: Structure[]; assets?: VisualAsset[]; relationships?: Relationship[]; scene?: SceneSettings; appearance?: Appearance;
-  settings?: { latticeScale: number; names: 'all' | 'expanded' | 'selection'; navigation?: NavigationOptions } };
+  settings?: { latticeScale: number; names: 'all' | 'expanded' | 'selection'; navigation?: NavigationOptions; mouseTrail?:MouseTrailSettings } };
 export const emptyWorld = (): World => ({ format: 'omnium-world', version: 2, nodes: [], assets: [], relationships: [], appearance:{background:{translucency:1},text:{font:DEFAULT_TEXT_FONT,color:'#ff000d',glow:1}}, scene: defaultScene(), settings: { latticeScale: 1, names: 'expanded' } });
 export const samePoint = (a: Vec3, b: Vec3) => a.every((n, i) => n === b[i]);
 export const sameOrigin = (a: Origin, b: Origin) => a.born === b.born && samePoint(a.at, b.at);
@@ -133,6 +134,7 @@ export function validateWorld(value: unknown,previous?:World): World {
   if(w.brush!==undefined&&(!previous||w.brush!==previous.brush))brushShape(w.brush);
   if(!previous||w.settings!==previous.settings){
    validateNavigation(w.settings?.navigation);
+   if(w.settings?.mouseTrail!==undefined&&!validMouseTrailSettings(w.settings.mouseTrail))throw Error('Invalid mouse trail settings.');
    if(w.settings)delete (w.settings as World['settings']&{glowDetailProtection?:unknown}).glowDetailProtection;
    if(w.settings&&(!Number.isFinite(w.settings.latticeScale)||w.settings.latticeScale<=0||!['all','expanded','selection'].includes(w.settings.names)))throw Error('Invalid world settings.');
   }
