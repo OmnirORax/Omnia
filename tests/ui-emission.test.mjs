@@ -1,5 +1,5 @@
 import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from '../src/text/uiEmissionACComposite.ts';
-import {offsetEdgeValue,offsetEdgeHue,edgeGaps,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour} from '../src/properties/uiEdgeContrast.ts';
+import {offsetEdgeValue,offsetEdgeSV,offsetEdgeHue,edgeGaps,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
@@ -607,22 +607,30 @@ test('B/W switch bypasses edge separation only on the same neutral pixels as the
  assert.equal(saved.edgeContrast,'edge-gap');assert.equal(saved.edgeSaturationGap,.2);assert.equal(saved.neutralEdgesOnly,true);
 });
 
-test('signed brightness offsets retain their magnitude whenever either direction fits',()=>{
- for(let value=0;value<=256;value++)for(const offset of [-40,-20,0,20,40]){
-  const expected=value+offset>=0&&value+offset<=256?value+offset:value-offset;
-  near(offsetEdgeValue(value/256,offset/256),expected/256);
+test('saturation and brightness transfer only overflow, continuously',()=>{
+ const check=(input,expected)=>offsetEdgeSV(...input).forEach((value,i)=>near(value,expected[i]));
+ check([.9,.8,.3,0],[1,.6]);
+ check([.1,.8,-.3,0],[0,1]);
+ check([.8,.9,0,.3],[.6,1]);
+ check([.8,.1,0,-.3],[1,0]);
+ check([.3,.4,.2,.1],[.5,.5]);
+ check([.9,.8,.3,.2],[1,.8]);
+ check([1,1,1,0],[1,0]);
+ check([1,1,0,1],[0,1]);
+ for(let s=0;s<=20;s++)for(let v=0;v<=20;v++){
+  let previousS=[-1,2],previousV=[2,-1];
+  for(let d=-100;d<=100;d++){
+   const a=offsetEdgeSV(s/20,v/20,d/100,0),b=offsetEdgeSV(s/20,v/20,0,d/100);
+   for(const n of [...a,...b])assert.ok(n>=0&&n<=1);
+   assert.ok(a[0]>=previousS[0]-1e-10&&a[1]<=previousS[1]+1e-10);
+   assert.ok(b[0]<=previousV[0]+1e-10&&b[1]>=previousV[1]-1e-10);
+   if(d>-100)for(let i=0;i<2;i++){
+    assert.ok(Math.abs(a[i]-previousS[i])<=.0100000001);
+    assert.ok(Math.abs(b[i]-previousV[i])<=.0100000001);
+   }
+   previousS=a;previousV=b;
+  }
  }
-});
-
-test('saturation offset is bounded to the universally reversible half-range',()=>{
- for(let s=0;s<=100;s++)for(let d=-100;d<=100;d++){
-  const offset=edgeGaps({edgeSaturationGap:d/100})[0];
-  const delta=Math.max(-50,Math.min(50,d));
-  near(offset,delta/100);
-  const value=offsetEdgeValue(s/100,offset);
-  near(Math.abs(value-s/100),Math.abs(delta)/100);
-  assert.ok(value>=0&&value<=1);
- }
- near(offsetEdgeValue(.9,edgeGaps({edgeSaturationGap:.2})[0]),.7);
- near(offsetEdgeValue(.1,edgeGaps({edgeSaturationGap:-.2})[0]),.3);
+ assert.equal(edgeGaps({edgeSaturationGap:1})[0],1);
+ assert.equal(edgeGaps({edgeSaturationGap:-1})[0],-1);
 });

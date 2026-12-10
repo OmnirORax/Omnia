@@ -190,17 +190,16 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     return auraDelta;
   }
   // Offset the already-composited pixel. No neighboring reads, second glow
-  // evaluation or tolerance test; only reverse at the channel's own limit.
+  // evaluation or tolerance test; saturation and brightness share overflow.
   vec4 separateEdge(vec4 layer,vec3 reference,vec3 fallbackInk){
    vec4 offsets=acEdgeGaps*acEdgeStrength;
    if(any(notEqual(offsets.xyw,vec3(0.0)))){
     vec3 visible=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
     vec3 hsv=edgeHSV(visible);
     // A neutral pixel has no hue; use its source ink if it gains saturation.
-    if(hsv.y==0.0&&offsets.x!=0.0)hsv.x=edgeHSV(fallbackInk).x;
-    hsv.y=offsetEdgeValue(hsv.y,offsets.x,1.0);
+    if(hsv.y==0.0&&(offsets.x!=0.0||offsets.w<0.0))hsv.x=edgeHSV(fallbackInk).x;
+    hsv.yz=offsetEdgeSV(hsv.yz,offsets.xw);
     hsv.x=fract(hsv.x+offsets.y);
-    hsv.z=offsetEdgeValue(hsv.z,offsets.w,1.0);
     vec3 target=edgeRGB(hsv);
     vec4 corrected=acOverlay(reference,target,layer.a);
     float alpha=min(corrected.a,acPaintOpacity);
