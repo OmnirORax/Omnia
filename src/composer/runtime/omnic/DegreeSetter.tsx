@@ -1,4 +1,4 @@
-import {HoverGesture} from '../ui/HoverPreview.tsx';
+import {HoverGesture} from '../ui/HoverPreviewScope.tsx';
 import {createDegreeHover,colorSpectrum} from './degreeHover.ts';
 import {ReferenceRegionEditor} from './ReferenceRegionEditor';
 import {PathRuleEditor} from './PathRuleEditor';
