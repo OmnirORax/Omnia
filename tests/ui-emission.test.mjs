@@ -613,3 +613,16 @@ test('signed brightness offsets retain their magnitude whenever either direction
   near(offsetEdgeValue(value/256,offset/256),expected/256);
  }
 });
+
+test('saturation offset is bounded to the universally reversible half-range',()=>{
+ for(let s=0;s<=100;s++)for(let d=-100;d<=100;d++){
+  const offset=edgeGaps({edgeSaturationGap:d/100})[0];
+  const delta=Math.max(-50,Math.min(50,d));
+  near(offset,delta/100);
+  const value=offsetEdgeValue(s/100,offset);
+  near(Math.abs(value-s/100),Math.abs(delta)/100);
+  assert.ok(value>=0&&value<=1);
+ }
+ near(offsetEdgeValue(.9,edgeGaps({edgeSaturationGap:.2})[0]),.7);
+ near(offsetEdgeValue(.1,edgeGaps({edgeSaturationGap:-.2})[0]),.3);
+});

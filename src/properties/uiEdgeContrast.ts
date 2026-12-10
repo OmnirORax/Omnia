@@ -8,10 +8,11 @@ export const acEdgeContrastIndex=(mode?:ACEdgeContrast)=>mode==='edge-gap'?1:0;
 export const acEdgeContrastStrength=(settings?:{edgeContrastStrength?:number})=>settings?.edgeContrastStrength??1;
 export const AC_EDGE_GAP=1;
 export const acUsesInnerContour=(mode:number)=>mode===AC_EDGE_GAP;
+export const EDGE_SATURATION_LIMIT=.5;
 export const EDGE_GAP_DEFAULTS={saturation:.2,hue:0,opacity:0,brightness:0} as const;
 export type EdgeGapSettings={edgeSaturationGap?:number;edgeHueGap?:number;edgeOpacityGap?:number;edgeBrightnessGap?:number};
 export function edgeGaps(settings?:EdgeGapSettings){
- return [settings?.edgeSaturationGap??EDGE_GAP_DEFAULTS.saturation,settings?.edgeHueGap??EDGE_GAP_DEFAULTS.hue,settings?.edgeOpacityGap??EDGE_GAP_DEFAULTS.opacity,settings?.edgeBrightnessGap??EDGE_GAP_DEFAULTS.brightness] as const;
+ return [Math.max(-EDGE_SATURATION_LIMIT,Math.min(EDGE_SATURATION_LIMIT,settings?.edgeSaturationGap??EDGE_GAP_DEFAULTS.saturation)),settings?.edgeHueGap??EDGE_GAP_DEFAULTS.hue,settings?.edgeOpacityGap??EDGE_GAP_DEFAULTS.opacity,settings?.edgeBrightnessGap??EDGE_GAP_DEFAULTS.brightness] as const;
 }
 /** Apply the signed offset; reverse only when the preferred direction
  * cannot accommodate the full amount. If neither fits, maximize separation. */

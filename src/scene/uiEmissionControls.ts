@@ -1,7 +1,7 @@
 import {intensityDomain,acEditableGlowKeys,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
-import {AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,edgeGaps} from '../properties/uiEdgeContrast.ts';
+import {AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,edgeGaps,EDGE_SATURATION_LIMIT} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
@@ -245,7 +245,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  });
  syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||!acEdgeContrastIndex(current().edgeContrast);});
  for(const [key,label,max,index] of [
-  ['edgeSaturationGap','Saturation offset %',100,0],
+  ['edgeSaturationGap','Saturation offset %',EDGE_SATURATION_LIMIT*100,0],
   ['edgeHueGap','Hue offset %',50,1],
   ['edgeBrightnessGap','Brightness offset %',100,3],
   ['edgeOpacityGap','Opacity offset %',100,2],
