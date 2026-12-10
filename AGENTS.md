@@ -33,7 +33,7 @@ Read the applicable files before working on these topics, including changes outs
 
 ## Delivery
 
-- Local previews: give the exact commit via `http://127.0.0.1:5174/__omnium_workspace__/switch?rev=<sha>` in the running launcher tab; fetch first if needed (`git fetch origin` in a separate terminal). Never switch historical previews with raw checkout/dev commands against shared saves.
+- Local previews: give the exact commit via `http://127.0.0.1:5174/?rev=<sha>` in the running launcher tab; missing commits are fetched automatically by the updated launcher. Never switch historical previews with raw checkout/dev commands against shared saves.
 
 Use Node 24 and `npm ci` when installing dependencies. For substantive code, default to focused behavioral checks (e.g. `node --test tests/<relevant>.test.mjs`) and `npm run typecheck` as applicable. Run full `npm test` and `npm run build` for broad/shared changes, uncertain impact or required release checks; avoid redundant local runs when equivalent CI covers the same commit. Do not weaken required CI. No tests that merely mirror static UI. Instructions-only changes need text/path verification, not local app builds.
 
