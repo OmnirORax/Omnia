@@ -113,3 +113,13 @@ test('neutral switch page uses the existing workspace lock and waits for a new s
  assert.match(html,/location.replace\("\/"\)/);
  assert.throws(()=>switchPage('invalid','old','token'),/full Git commit SHA/);
 });
+
+test('historical tab title identifies the actual served revision',()=>{
+ const html='<html><head><title>Omnium</title></head><body><script type="module" src="/src/main.ts"></script></body></html>';
+ const result=replaceEntry(html,B);
+ assert.match(result,/<title>Omnium · bbbbbbb<\/title>/);
+ assert.equal((result.match(/<title>/g)||[]).length,1);
+ assert.match(result,/__omnium_workspace__\/boot.mjs/);
+ assert.match(replaceEntry(html.replace('<title>Omnium</title>',''),A),/<title>Omnium · aaaaaaa<\/title>/);
+ assert.throws(()=>replaceEntry(html,'invalid'),/full Git commit SHA/);
+});

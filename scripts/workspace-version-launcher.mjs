@@ -202,9 +202,12 @@ function browserModule(group,token){
   "}).catch(fail);"
  ].join('\n');
 }
-export function replaceEntry(html){
+export function replaceEntry(html,revision){
  assert(html.split(ENTRY).length===2,'Unsupported historical entry point; no application was started.');
- return html.replace(ENTRY,'<script type="module" src="'+PREFIX+'boot.mjs"></script>');
+ const entry=html.replace(ENTRY,'<script type="module" src="'+PREFIX+'boot.mjs"></script>');
+ if(revision===undefined)return entry;
+ const title='Omnium · '+id(revision).slice(0,7);
+ return /<title>[^<]*<\/title>/i.test(entry)?entry.replace(/<title>[^<]*<\/title>/i,`<title>${title}</title>`):entry.replace(/<\/head>/i,`<title>${title}</title></head>`);
 }
 async function requestJSON(request){
  const chunks=[];let bytes=0;
@@ -233,7 +236,7 @@ export function switchPage(revision,instance,token){
 function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
  const token=randomUUID(),instance=randomUUID();let switching=false;
  return {name:'omnium-historical-workspace',enforce:'pre',
-  transformIndexHtml:{order:'pre',handler(html,context){return context.path==='/'||context.path==='/index.html'?replaceEntry(html):html;}},
+  transformIndexHtml:{order:'pre',handler(html,context){return context.path==='/'||context.path==='/index.html'?replaceEntry(html,revision):html;}},
   configureServer(server){
    server.middlewares.use(async(req,res,next)=>{
     res.setHeader('Content-Security-Policy',"connect-src 'self'; form-action 'none'");
