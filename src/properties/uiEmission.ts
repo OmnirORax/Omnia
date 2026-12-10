@@ -104,6 +104,7 @@ export type UiEmissionSettings=EdgeGapSettings&{
  bwThreshold?:number; // legacy V2-relative multiplier
  bwCutoff?:number; // actual normalized brightness and saturation cutoff
  neutralEdgesOnly?:boolean;
+ edgeExcludeBW?:boolean;
  fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
 };
 export const DEFAULT_UI_EMISSION:Readonly<UiEmissionSettings>=Object.freeze({
@@ -139,7 +140,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='edgeSaturationGap'||key==='edgeHueGap'||key==='edgeOpacityGap'||key==='edgeBrightnessGap'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='edgeSaturationGap'||key==='edgeHueGap'||key==='edgeOpacityGap'||key==='edgeBrightnessGap'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly'||key==='edgeExcludeBW')&&(p.edgeExcludeBW===undefined||typeof p.edgeExcludeBW==='boolean')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
   (p.textEffect===undefined||AC_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
   (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&

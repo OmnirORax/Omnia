@@ -188,6 +188,7 @@ export function configureACSurface(u:ReturnType<typeof createDocumentColorCompos
  u.acVisibleColorOnly.value=ac?acBWThreshold(emission):0;
  u.acNeutralThreshold.value=acNeutralThreshold(emission);
  u.acNeutralEdges.value=!!ac&&acNeutralEdges(emission);
+ u.acEdgeExcludeBW.value=!!ac&&!!emission?.edgeExcludeBW;
  u.acTextEffect.value=ac?acTextEffectIndex(emission?.textEffect):0;
  u.acEdgeContrast.value=ac?acEdgeContrastIndex(emission?.edgeContrast):0;
  u.acEdgeStrength.value=acEdgeContrastStrength(emission);

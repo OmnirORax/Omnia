@@ -373,8 +373,8 @@ test('conditional contour cache compatibility includes wallpaper placement in bo
 test('the surviving contour mode retains separate text-shape and B/W gates',async()=>{
  const {readFile}=await import('node:fs/promises');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
- assert.ok(shader.includes('int textEffect=edgeAllowed?acTextEffect:0;'));
- assert.ok(shader.includes('if(gapEdge&&acNeutralEdges&&edgeAllowed)gapEdge=false;'));
+ assert.ok(shader.includes('int textEffect=(!acNeutralEdges||neutral)?acTextEffect:0;'));
+ assert.ok(shader.includes('if(acEdgeExcludeBW&&neutral)gapEdge=false;'));
  assert.ok(!shader.includes('edgeShapeNeighbors'));
  assert.ok(!shader.includes('acEdgeTarget'));
  assert.ok(shader.includes('outColor=mix(outColor,corrected,clamp(contrastCoverage,0.0,1.0));'));
@@ -595,16 +595,22 @@ test('signed edge offsets reverse only when the requested direction exceeds the 
  for(const [key,value] of [['edgeSaturationGap',-1.1],['edgeHueGap',-.51],['edgeOpacityGap',1.1],['edgeBrightnessGap',1.1]])assert.equal(validUiEmission({...settings,[key]:value}),false);
 });
 
-test('B/W switch bypasses edge separation only on the same neutral pixels as the text effect',async()=>{
+test('edge contrast B/W exclusion is independent of text effect B/W filtering',async()=>{
  const {readFile}=await import('node:fs/promises');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  const surface=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
- assert.ok(shader.includes('bool edgeAllowed=!acNeutralEdges||!uiVisibleChromatic(originalDisplay,acNeutralThreshold);'));
- assert.ok(shader.includes('if(gapEdge&&acNeutralEdges&&edgeAllowed)gapEdge=false;'));
+ assert.ok(shader.includes('bool neutral=(acNeutralEdges||(gapEdge&&acEdgeExcludeBW))&&!uiVisibleChromatic(originalDisplay,acNeutralThreshold);'));
+ assert.ok(shader.includes('if(acEdgeExcludeBW&&neutral)gapEdge=false;'));
  assert.ok(surface.includes('u.acEdgeContrast.value=ac?acEdgeContrastIndex(emission?.edgeContrast):0;'));
- const settings={...DEFAULT_UI_EMISSION,edgeContrast:'edge-gap',edgeSaturationGap:.2,neutralEdgesOnly:true};
- const saved=imageV2Palette({uiEmission:settings}).uiEmission;
- assert.equal(saved.edgeContrast,'edge-gap');assert.equal(saved.edgeSaturationGap,.2);assert.equal(saved.neutralEdgesOnly,true);
+ assert.ok(surface.includes('u.acEdgeExcludeBW.value=!!ac&&!!emission?.edgeExcludeBW;'));
+ for(const neutralEdgesOnly of [false,true])for(const edgeExcludeBW of [undefined,false,true]){
+  const settings={...DEFAULT_UI_EMISSION,edgeContrast:'edge-gap',edgeSaturationGap:.2,neutralEdgesOnly,...(edgeExcludeBW===undefined?{}:{edgeExcludeBW})};
+  assert.ok(validUiEmission(settings));
+  const saved=imageV2Palette({uiEmission:settings}).uiEmission;
+  assert.equal(saved.edgeContrast,'edge-gap');assert.equal(saved.edgeSaturationGap,.2);
+  assert.equal(saved.neutralEdgesOnly,neutralEdgesOnly);assert.equal(!!saved.edgeExcludeBW,!!edgeExcludeBW);
+ }
+ assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeExcludeBW:'true'}),false);
 });
 
 test('saturation and brightness transfer only overflow, continuously',()=>{
