@@ -584,10 +584,10 @@ test('edge gap only corrects the missing separation and respects channel bounds'
  near(pushEdgeHueGap(.02,.98,.2),.18);
  near(pushEdgeHueGap(.94,.02,.2),.82);
  near(pushEdgeHueGap(.4,.1,.2),.4);
- assert.deepEqual(edgeGaps(),[.2,0,0]);
- const settings={...DEFAULT_UI_EMISSION,edgeSaturationGap:.2,edgeHueGap:.2,edgeOpacityGap:.4};
- assert.ok(validUiEmission(settings));assert.deepEqual(edgeGaps(imageV2Palette({uiEmission:settings}).uiEmission),[.2,.2,.4]);
- for(const [key,value] of [['edgeSaturationGap',1.1],['edgeHueGap',.51],['edgeOpacityGap',-.1]])assert.equal(validUiEmission({...settings,[key]:value}),false);
+ assert.deepEqual(edgeGaps(),[.2,0,0,0]);
+ const settings={...DEFAULT_UI_EMISSION,edgeSaturationGap:.2,edgeHueGap:.2,edgeOpacityGap:.4,edgeBrightnessGap:.3};
+ assert.ok(validUiEmission(settings));assert.deepEqual(edgeGaps(imageV2Palette({uiEmission:settings}).uiEmission),[.2,.2,.4,.3]);
+ for(const [key,value] of [['edgeSaturationGap',1.1],['edgeHueGap',.51],['edgeOpacityGap',-.1],['edgeBrightnessGap',1.1]])assert.equal(validUiEmission({...settings,[key]:value}),false);
 });
 
 test('B/W switch bypasses edge separation and preserves its selected mode and tolerances',()=>{
@@ -597,4 +597,11 @@ test('B/W switch bypasses edge separation and preserves its selected mode and to
  assert.equal(effectiveEdgeContrastIndex({...settings,neutralEdgesOnly:false}),acEdgeContrastIndex('edge-gap'));
  assert.equal(effectiveEdgeContrastIndex({...settings,edgeContrast:'light',neutralEdgesOnly:true}),acEdgeContrastIndex('light'));
  assert.equal(settings.edgeSaturationGap,.2);
+});
+
+test('brightness separation moves only the missing distance on the existing side',()=>{
+ near(pushEdgeGap(200/255,219/255,20/255),199/255);
+ near(pushEdgeGap(200/255,181/255,20/255),201/255);
+ near(pushEdgeGap(200/255,230/255,20/255),200/255);
+ near(pushEdgeGap(.99,.98,.2),.78);
 });

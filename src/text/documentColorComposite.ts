@@ -79,7 +79,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   exactCoverage:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},
   uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
   acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:false},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},
-  acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},acEdgeGaps:{value:new THREE.Vector3(.2,0,0)},
+  acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},acEdgeGaps:{value:new THREE.Vector4(.2,0,0,0)},
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
@@ -97,7 +97,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
   uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
   uniform sampler2D acHalo,acHaloUniform,acColor,acColorUniform;
-  uniform vec3 uiBackgroundTuning,acEdgeGaps;
+  uniform vec3 uiBackgroundTuning;
+  uniform vec4 acEdgeGaps;
   uniform float acLocalRadius;
   uniform sampler2D acLocalMask;
   in vec2 vUv;
@@ -211,24 +212,22 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }
     return auraDelta;
   }
-  vec2 nearestExterior(vec2 uv,vec2 texel){
+  bool nearestExterior(vec2 uv,vec2 texel,out vec2 outside){
    // Try one physical pixel, then the current contour's own radius.
    // Cardinal candidates precede diagonals; stop at the first uncovered sample.
-   vec2 best=uv;float coverage=edgeShape(uv,0);
+   outside=uv;
    for(int ring=0;ring<2;ring++){
     vec2 step=texel*(ring==0?1.0:max(1.0,ceil(acContrastRadius)+1.0));
     for(int j=0;j<8;j++){
      vec2 direction=j==0?vec2(1,0):j==1?vec2(-1,0):j==2?vec2(0,1):j==3?vec2(0,-1):j==4?vec2(1,1):j==5?vec2(-1,1):j==6?vec2(1,-1):vec2(-1,-1);
      vec2 q=uv+step*direction;
      float n=edgeShape(q,0);
-     if(n<coverage){best=q;coverage=n;}
-     if(n<=0.0)return q;
+     if(n<=0.0){outside=q;return true;}
     }
    }
-   return best;
+   return false;
   }
-  vec4 exteriorPaint(vec2 geometry,vec2 screen,bool independent,bool local,out vec3 visible){
-   vec2 outside=nearestExterior(geometry,1.0/vec2(textureSize(mask,0)));
+  vec4 exteriorPaint(vec2 outside,vec2 geometry,vec2 screen,bool independent,bool local,out vec3 visible){
    vec2 backdrop=spatialFieldUV(screen+(outside-geometry)*maskBounds.zw*vec2(1,-1),backdropSize);
    vec3 original=linearColour(texture(baseContour,backdrop).rgb);
    vec3 reference=uiBackground(original,vec3(uiBackgroundTuning.x,0.0,0.0));
@@ -242,26 +241,36 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     layer=acEmissionLayer(displayColour(acResponse(light,acHighlight)),0.0);
     if(uiPeak(abs(aura))>0.0||neighborhood>0.0)layer=over(layer,acOverlay(ref,displayColour(base+aura),0.0));
    }else layer=acOverlay(ref,displayColour(base+aura),0.0);
+   layer*=acPaintOpacity;
    visible=clamp(layer.rgb+ref*(1.0-layer.a),0.0,1.0);
    return layer;
   }
   vec4 separateEdge(vec4 layer,vec3 reference,vec4 outside,vec3 exterior){
-   vec3 original=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
-   vec3 hsv=edgeHSV(original),adj=edgeHSV(exterior),next=hsv;
-   if(next.y==0.0&&adj.y>0.0)next.x=adj.x;
-   next.y=pushEdgeGap(hsv.y,adj.y,acEdgeGaps.x);
-   if(next.y>0.0&&adj.y>0.0)next.x=pushEdgeHueGap(next.x,adj.x,acEdgeGaps.y);
-   if(next.y!=hsv.y||next.y>0.0&&next.x!=hsv.x)
-    layer=acOverlay(reference,edgeRGB(next),layer.a);
-   if(acEdgeGaps.z>0.0){
-    float alpha=pushEdgeGap(layer.a,outside.a,acEdgeGaps.z);
+   // Strength changes the required gap, not the finished color. Coverage
+   // has already been applied: never attenuate the correction a second time.
+   vec4 gaps=acEdgeGaps*acEdgeStrength;
+   if(gaps.z>0.0&&acPaintOpacity>0.0){
+    float alpha=pushEdgeGap(layer.a/acPaintOpacity,outside.a/acPaintOpacity,gaps.z/acPaintOpacity)*acPaintOpacity;
     if(alpha!=layer.a){
-     vec3 ink=layer.a>0.0?layer.rgb/layer.a:edgeRGB(next);
+     vec3 ink=layer.a>0.0?layer.rgb/layer.a:exterior;
      layer=vec4(clamp(ink,0.0,1.0)*alpha,alpha);
     }
    }
-   return layer;
+   vec3 original=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
+   vec3 hsv=edgeHSV(original),adj=edgeHSV(exterior),next=hsv;
+   if(next.y==0.0&&adj.y>0.0)next.x=adj.x;
+   next.y=pushEdgeGap(hsv.y,adj.y,gaps.x);
+   if(next.y>0.0&&adj.y>0.0)next.x=pushEdgeHueGap(next.x,adj.x,gaps.y);
+   next.z=pushEdgeGap(hsv.z,adj.z,gaps.w);
+   if(next.y==hsv.y&&next.z==hsv.z&&(next.y==0.0||next.x==hsv.x))return layer;
+   // Solve the final premultiplied pixel against its backdrop. Respect the
+   // authored transparency ceiling even when that limits a requested gap.
+   vec3 target=edgeRGB(next);
+   vec4 corrected=acOverlay(reference,target,layer.a);
+   float alpha=min(corrected.a,acPaintOpacity);
+   return vec4(clamp(target-reference*(1.0-alpha),0.0,alpha),alpha);
   }
+
   void main(){
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
    vec2 glyph=(panel-maskBounds.xy)/maskBounds.zw;
@@ -279,7 +288,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(documentBoldStroke)extraBold*=.5;
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0,contrastCoverage=0.0;
-   bool gapEdge=acEdgeContrast==${AC_EDGE_GAP}&&uiPeak(acEdgeGaps)>0.0;
+   bool gapEdge=acEdgeContrast==${AC_EDGE_GAP}&&max(uiPeak(acEdgeGaps.xyz),acEdgeGaps.w)>0.0&&acPaintOpacity>0.0;
    bool contrastEdge=acMode>0&&acEdgeContrast>0&&acEdgeStrength>0.0&&(acEdgeContrast!=${AC_EDGE_GAP}||gapEdge);
    bool colorEdge=contrastEdge&&(acEdgeContrast<${AC_EDGE_OUTER_STROKE}||gapEdge);
    if(acTextEffect==1){
@@ -387,12 +396,14 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      outColor=acEmissionLayer(displayColour(lit),max(a,effectCoverage));
      if(uiPeak(abs(auraDelta))>0.0||neighborhood>0.0)outColor=over(outColor,acOverlay(displayColour(reference),displayColour(base+auraDelta),0.0));
     }else outColor=acOverlay(displayColour(reference),displayColour(lit),a);
-    if(gapEdge&&contrastEdge&&contrastCoverage>0.0&&fillCoverage>0.0){
-     vec3 exterior;vec4 outside=exteriorPaint(geometry,screen,independent,local,exterior);
-     vec4 separated=separateEdge(outColor,displayColour(reference),outside,exterior);
-     outColor=mix(outColor,separated,acEdgeStrength*clamp(contrastCoverage,0.0,1.0));
-    }
     outColor*=acPaintOpacity;
+    if(gapEdge&&contrastEdge&&contrastCoverage>0.0&&fillCoverage>0.0){
+     vec2 outsideUV;
+     if(nearestExterior(geometry,1.0/vec2(size),outsideUV)){
+      vec3 exterior;vec4 outside=exteriorPaint(outsideUV,geometry,screen,independent,local,exterior);
+      outColor=separateEdge(outColor,displayColour(reference),outside,exterior);
+     }
+    }
     return;
    }
    }

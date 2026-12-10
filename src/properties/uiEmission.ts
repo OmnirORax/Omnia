@@ -139,7 +139,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='edgeSaturationGap'||key==='edgeHueGap'||key==='edgeOpacityGap'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='edgeSaturationGap'||key==='edgeHueGap'||key==='edgeOpacityGap'||key==='edgeBrightnessGap'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
   (p.textEffect===undefined||AC_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
   (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
@@ -148,6 +148,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
   (p.edgeSaturationGap===undefined||inRange(p.edgeSaturationGap,0,1))&&
   (p.edgeHueGap===undefined||inRange(p.edgeHueGap,0,.5))&&
   (p.edgeOpacityGap===undefined||inRange(p.edgeOpacityGap,0,1))&&
+  (p.edgeBrightnessGap===undefined||inRange(p.edgeBrightnessGap,0,1))&&
   typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights'||p.backgroundMode==='local')&&
   (p.nearTextRadius===undefined||inRange(p.nearTextRadius,AC_NEAR_TEXT_RADIUS.min,AC_NEAR_TEXT_RADIUS.max))&&
   (p.nearTextBrightness===undefined||inRange(p.nearTextBrightness,0,1))&&

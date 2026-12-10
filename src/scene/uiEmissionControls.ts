@@ -66,7 +66,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const next={...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,[key]:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}};
   paintTargets(next);host.previewTheme?.(origin,imageV2Palette({...previous.imageV2,uiEmission:settings}));host.preview(next);
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'edgeSaturationGap'|'edgeHueGap'|'edgeOpacityGap'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'edgeSaturationGap'|'edgeHueGap'|'edgeOpacityGap'|'edgeBrightnessGap'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'>;
  function numeric(key:NumericKey,label:string,max:number,bitmap:boolean){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
@@ -268,6 +268,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  for(const [key,label,max,index] of [
   ['edgeSaturationGap','Saturation separation %',100,0],
   ['edgeHueGap','Hue separation %',50,1],
+  ['edgeBrightnessGap','Brightness separation %',100,3],
   ['edgeOpacityGap','Opacity separation %',100,2],
  ] as const){
   const row=slider(label,0,max,()=>Math.round(edgeGaps(current())[index]*100),n=>updateEdge({[key]:n/100}),{
