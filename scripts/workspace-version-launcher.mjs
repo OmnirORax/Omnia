@@ -151,7 +151,7 @@ function checkerReport(root,dir,previous,current){
  const checker=join(dir,'tooling','scripts','workspace-compatibility.mjs');
  assert(existsSync(checker),'Install the integrated compatibility tooling first.');
  console.log('Checking '+previous.slice(0,7)+' -> '+current.slice(0,7)+' (first use only)');
- const run=spawnSync(process.execPath,[checker,previous,current],{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024,
+ const run=spawnSync(process.execPath,[checker,previous,current],{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024,stdio:['ignore','pipe','inherit'],timeout:420000,
   env:{...process.env,npm_config_cache:process.env.npm_config_cache??join(dir,'npm-cache')}});
  if(run.error)throw run.error;
  let report;try{report=JSON.parse(run.stdout);}catch{throw Error('Compatibility checker did not produce JSON. '+(run.stderr??''));}

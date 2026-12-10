@@ -1,6 +1,6 @@
 import {execFileSync} from 'node:child_process';
 import {Console} from 'node:console';
-import {mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {loadRevision} from './workspace-compatibility/fixtures.mjs';
@@ -12,7 +12,7 @@ import {checkDirection,errorMessage} from './workspace-compatibility/round-trip.
 // compatible/incompatible/indeterminate respectively.
 function command(file,args,options={}){
  try{
-  return execFileSync(file,args,{stdio:['ignore','pipe','pipe'],...options});
+  return execFileSync(file,args,{stdio:['ignore','pipe','pipe'],timeout:180000,...options});
  }catch(error){
   const detail=error.stderr?.toString().trim().split('\n').at(-1);
   throw Error(detail?`${file} ${args[0]}: ${detail}`:errorMessage(error));
@@ -27,25 +27,49 @@ function commit(ref){
  }
 }
 
+// A matching installed lock lets historical validators reuse the checkout's
+// dependencies without network access or a second installation.
+function checkoutDependencies(){
+ try{
+  const root=command('git',['rev-parse','--show-toplevel']).toString().trim();
+  const manifest=['package.json','package-lock.json'].map(file=>readFileSync(join(root,file),'utf8'));
+  const modules=join(root,'node_modules');
+  const expected=JSON.parse(manifest[1]).packages,installed=JSON.parse(readFileSync(join(modules,'.package-lock.json'),'utf8')).packages;
+  if(!expected||!installed||!Object.keys(installed).length)return [];
+  for(const [path,pkg] of Object.entries(expected)){
+   if(!path)continue;
+   const actual=installed[path];
+   if(!actual){if(pkg.optional)continue;return [];}
+   if(actual.version!==pkg.version||actual.integrity!==pkg.integrity||actual.resolved!==pkg.resolved||!existsSync(join(root,path,'package.json')))return [];
+  }
+  for(const path of Object.keys(installed))if(path&&!Object.hasOwn(expected,path))return [];
+  return [{manifest,modules}];
+ }catch{return [];}
+}
 function snapshot(temp,name,revision,dependencies){
  const root=join(temp,name);
  mkdirSync(root);
  const archive=join(temp,name+'.tar');
- command('git',['archive','--format=tar','--output='+archive,revision]);
+ console.error('Preparing '+name+' '+revision.slice(0,7));
+ // Validators and their fixtures need source, not historical artwork or /reuse.
+ command('git',['archive','--format=tar','--output='+archive,revision,'src','tests','package.json','package-lock.json']);
  command('tar',['-xf',archive,'-C',root]);
  rmSync(archive);
  const manifest=['package.json','package-lock.json'].map(file=>readFileSync(join(root,file),'utf8'));
  const installed=dependencies.find(entry=>entry.manifest.every((file,i)=>file===manifest[i]));
  const modules=join(root,'node_modules');
- if(installed)symlinkSync(installed.modules,modules,'junction');
- else{
+ if(installed){
+  symlinkSync(installed.modules,modules,'junction');
+  console.error('Reusing matching installed dependencies.');
+ }else{
+  console.error('Installing dependencies for '+name+' (different or missing lock).');
   const cache=process.env.npm_config_cache?resolve(process.env.npm_config_cache):join(temp,'npm-cache');
   const args=['ci','--cache',cache,'--no-audit','--no-fund'];
   // npm.cmd is a shell script on Windows and cannot be executed by execFileSync.
   if(process.platform==='win32'){
    const npm=process.env.npm_execpath??join(dirname(process.execPath),'node_modules','npm','bin','npm-cli.js');
-   command(process.execPath,[npm,...args],{cwd:root});
-  }else command('npm',args,{cwd:root});
+   command(process.execPath,[npm,...args],{cwd:root,stdio:['ignore','ignore','inherit']});
+  }else command('npm',args,{cwd:root,stdio:['ignore','ignore','inherit']});
   dependencies.push({manifest,modules});
  }
  return root;
@@ -61,14 +85,16 @@ try{
  result.candidate=commit(candidate);
  result.previous=commit(previous??result.candidate+'^1');
  temp=mkdtempSync(join(tmpdir(),'omnium-workspace-compatibility-'));
- const dependencies=[];
+ const dependencies=checkoutDependencies();
  const before=snapshot(temp,'previous',result.previous,dependencies);
  const after=snapshot(temp,'candidate',result.candidate,dependencies);
+ console.error('Loading historical validators and fixtures.');
  const [older,newer]=await Promise.all([loadRevision(before,result.previous),loadRevision(after,result.candidate)]);
  for(const [from,to,producer,consumer] of [
   [result.previous,result.candidate,older,newer],
   [result.candidate,result.previous,newer,older],
  ]){
+  console.error('Testing '+from.slice(0,7)+' -> '+to.slice(0,7));
   const {fixtures,reasons}=checkDirection(producer,consumer);
   result.directions.push({from,to,fixtures});
   result.reasons.push(...reasons.map(reason=>({from,to,...reason})));
