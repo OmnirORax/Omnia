@@ -643,3 +643,13 @@ test('saturation and brightness transfer only overflow, continuously',()=>{
  assert.equal(edgeGaps({edgeSaturationGap:1})[0],1);
  assert.equal(edgeGaps({edgeSaturationGap:-1})[0],-1);
 });
+
+test('full edge contrast uses existing fill coverage without contour erosion',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const surface=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ assert.ok(shader.includes('if(acContrastFull)contrastCoverage=fillCoverage;'));
+ assert.ok(shader.includes('if(gapEdge&&acContrastFull)contrastCoverage=fillCoverage;'));
+ assert.ok(surface.includes('contrastWidth>=AC_EDGE_THICKNESS.max'));
+ assert.ok(surface.includes('&&!composite.uniforms.acContrastFull.value;'));
+});

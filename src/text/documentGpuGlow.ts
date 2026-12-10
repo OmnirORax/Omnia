@@ -4,7 +4,7 @@ import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
 import {acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour,edgeGaps} from '../properties/uiEdgeContrast.ts';
 import {createACGlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreRadiance,acCoreHighlight,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,resolveUiEmissionBackground,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
+import {activeUiEmission,AC_GLOW_MAX_SPREAD,AC_EDGE_THICKNESS,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreRadiance,acCoreHighlight,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,resolveUiEmissionBackground,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import type {EditorView} from '@codemirror/view';
@@ -252,7 +252,8 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
   render(pixelRatio:number,ac:ACGlowSettings,fieldRevision:number,contourWidth:number,contrastWidth=contourWidth){
     if(ac){composite.uniforms.acEdgeRadius.value=contourWidth*pixelRatio;composite.uniforms.acContrastRadius.value=contrastWidth*pixelRatio;}
     const textContour=!!ac&&composite.uniforms.acTextEffect.value===1;
-    const colorContour=!!ac&&acUsesInnerContour(composite.uniforms.acEdgeContrast.value)&&composite.uniforms.acEdgeStrength.value>0;
+    composite.uniforms.acContrastFull.value=!!ac&&contrastWidth>=AC_EDGE_THICKNESS.max;
+    const colorContour=!!ac&&acUsesInnerContour(composite.uniforms.acEdgeContrast.value)&&composite.uniforms.acEdgeStrength.value>0&&!composite.uniforms.acContrastFull.value;
     const contour=textContour||colorContour;
     const primaryWidth=colorContour&&!textContour?contrastWidth:contourWidth;
     if(contour&&(bakedContourVersion!==mask.version||bakedContourWidth!==primaryWidth||bakedContourRatio!==pixelRatio)){

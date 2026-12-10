@@ -228,7 +228,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{setDropdownValue(contrast,AC_EDGE_CONTRAST_MODES[acEdgeContrastIndex(current().edgeContrast)][0]);contrast.disabled=!!draft||!active();});
  checkbox('Edge contrast exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active()||!acEdgeContrastIndex(current().edgeContrast));
  const contrastWidthRow=slider('Edge contrast thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
-  step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
+  step:AC_EDGE_THICKNESS.step,format:n=>n>=AC_EDGE_THICKNESS.max?'Full':Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
    if(draft||!active())return;
    const world=host.read();
    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastThickness:n}));
