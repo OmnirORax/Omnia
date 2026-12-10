@@ -1,5 +1,5 @@
 import {PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
-import {AC_EDGE_CONTRAST_MODES,type ACEdgeContrast,type EdgeGapSettings} from './uiEdgeContrast.ts';
+import {validEdgeContrast,type ACEdgeContrast,type EdgeGapSettings} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 export type ACPropagation='separate'|'joint';
 export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreProtected?:{gain:number;uniform:number;highlight:number};coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
@@ -143,7 +143,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
   (p.textEffect===undefined||AC_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
   (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
-  (p.edgeContrast===undefined||AC_EDGE_CONTRAST_MODES.some(([id])=>id===p.edgeContrast))&&
+  (p.edgeContrast===undefined||validEdgeContrast(p.edgeContrast))&&
   (p.edgeContrastStrength===undefined||inRange(p.edgeContrastStrength,0,1))&&
   (p.edgeSaturationGap===undefined||inRange(p.edgeSaturationGap,-1,1))&&
   (p.edgeHueGap===undefined||inRange(p.edgeHueGap,-.5,.5))&&
