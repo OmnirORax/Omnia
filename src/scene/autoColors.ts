@@ -8,8 +8,8 @@ import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
 import {selectedMotifRanks} from './motifMembership.ts';
 import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
-import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel,PAINT_SOURCES,paintSourceLeaves,paintLeafKey,type PaintLeaf,type PaintSource,type PaintLeafKey,type GlowLeaf} from './autoColorChannels.ts';
-export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<'ac'|'motifs',AutoColorChannel[]>>;imageV2?:ImageV2Settings;acChannels?:readonly PaintLeaf[];paintLocks?:readonly PaintLeafKey[]};
+import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel,PAINT_SOURCES,paintSourceLeaves,paintLeafKey,type PaintLeaf,type PaintSource,type PaintLeafKey,type PaintLocks,type GlowLeaf} from './autoColorChannels.ts';
+export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<'ac'|'motifs',AutoColorChannel[]>>;imageV2?:ImageV2Settings;acChannels?:readonly PaintLeaf[];paintLocks?:PaintLocks};
 export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
  return !!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes(channel)&&(channel!=='buttonBorder'||!rule.acChannels||rule.acChannels.includes(channel)||motifMappingChannel(rule,channel));
 }
@@ -17,6 +17,7 @@ export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
  * retain their shared glow gate until the hierarchy is first edited. */
 export function ruleAutoGlow(rule:AutoColorRule|undefined,leaf:GlowLeaf){
  if(!ruleAuto(rule,'textGlow'))return false;
+ if(leaf==='trailGlow')return paintLeafActive(rule,'ordinary',leaf)||paintLeafActive(rule,'motif',leaf);
  if(!rule?.acChannels)return true;
  return rule.acChannels.includes(leaf)||motifMappingChannel(rule,leaf);
 }
@@ -24,32 +25,45 @@ export function paintLeafActive(rule:AutoColorRule|undefined,source:PaintSource,
  if(!rule?.enabled||!rule.imageV2)return false;
  const gate=motifAutoChannel(leaf);
  if(gate&&!ruleAuto(rule,gate))return false;
+ // The new trail route is explicit: a pre-trail shared glow gate must not
+ // silently enroll it, even for an old all-glow motif selection.
+ if(leaf==='trailGlow'){
+  const motif=!!rule.imageV2.motifMapping&&!!rule.imageV2.motifChannels?.includes(leaf);
+  return source==='motif'?motif:!motif&&!!rule.acChannels?.includes(leaf);
+ }
  const motif=motifMappingChannel(rule,leaf);
  // Existing overlapping assignments already render M. Report that owner until
  // the next explicit activation replaces it, so AC can take ownership in one click.
  return source==='motif'?motif:!motif&&(rule.acChannels?.includes(leaf)??(leaf==='checkbox'?ruleAuto(rule,'text'):!!gate));
 }
 export function paintLeafLocked(rule:AutoColorRule|undefined,source:PaintSource,leaf:PaintLeaf){
- return rule?.paintLocks?.includes(paintLeafKey(source,leaf))??!paintLeafActive(rule,source,leaf);
+ const locks=rule?.paintLocks,key=paintLeafKey(source,leaf);
+ if(!locks)return !paintLeafActive(rule,source,leaf);
+ if('unlocked' in locks)return !locks.unlocked.includes(key);
+ // Pre-trail saves have no way to explicitly lock an unknown target. Do not
+ // interpret that absence as permission to edit it. A legacy trail lock on
+ // either source establishes that this list was authored with trail present.
+ if(leaf==='trailGlow'&&!locks.includes('ordinary:trailGlow')&&!locks.includes('motif:trailGlow'))return true;
+ return locks.includes(key);
 }
 export function paintHierarchyKeys(source?:PaintSource,leaves?:readonly PaintLeaf[]):PaintLeafKey[]{
  return (source?[source]:PAINT_SOURCES).flatMap(s=>paintSourceLeaves(s).filter(c=>!leaves||leaves.includes(c)).map(c=>paintLeafKey(s,c)));
 }
 export function paintKeyParts(key:PaintLeafKey):[PaintSource,PaintLeaf]{return key.split(':') as [PaintSource,PaintLeaf];}
 export function unlockedPaintKeys(rule?:AutoColorRule){return paintHierarchyKeys().filter(key=>!paintLeafLocked(rule,...paintKeyParts(key)));}
-function installHierarchyRule(world:World,origin:Origin|undefined,ordinary:readonly PaintLeaf[],motif:readonly PaintLeaf[],locks:readonly PaintLeafKey[]){
+function installHierarchyRule(world:World,origin:Origin|undefined,ordinary:readonly PaintLeaf[],motif:readonly PaintLeaf[],unlocked:readonly PaintLeafKey[]){
  const key=autoColorKey(origin),enabled=ordinary.length+motif.length>0;
  configureImageColorRule(world,origin,{motifMapping:motif.length>0,motifChannels:motif},enabled,true);
  const rule=world.appearance!.imageColors![key];
  const automatic=new Set([...ordinary,...motif].map(motifAutoChannel));
- world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,acChannels:ordinary,paintLocks:locks,manual:AUTO_COLOR_CHANNELS.filter(c=>!automatic.has(c))}};
+ world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,acChannels:ordinary,paintLocks:{unlocked},manual:AUTO_COLOR_CHANNELS.filter(c=>!automatic.has(c))}};
  const palette=origin?locate(world,origin)?.textAppearance?.palette:world.appearance?.text?.palette;
  if(palette)writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{palette:{...palette,motifMapping:motif.length>0,motifChannels:motif,uiEmission:{...DEFAULT_UI_EMISSION,...palette.uiEmission,enabled}}},'automatic');
 }
 export function setPaintHierarchyActive(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],on:boolean){
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)];
  const ordinary=paintSourceLeaves('ordinary').filter(c=>paintLeafActive(rule,'ordinary',c)),motif=paintSourceLeaves('motif').filter(c=>paintLeafActive(rule,'motif',c));
- const edit=new Set(keys),locks=paintHierarchyKeys().filter(k=>paintLeafLocked(rule,...paintKeyParts(k)));
+ const edit=new Set(keys),unlocked=unlockedPaintKeys(rule);
  // One active color source per paint leaf. Explicit activation transfers ownership;
  // deactivation only affects the requested source. Locks and saved profiles are independent.
  const next=(source:PaintSource,previous:PaintLeaf[])=>paintSourceLeaves(source).filter(c=>{
@@ -58,14 +72,14 @@ export function setPaintHierarchyActive(world:World,origin:Origin|undefined,keys
   if(edit.has(paintLeafKey(source,c)))return on;
   return previous.includes(c);
  });
- installHierarchyRule(world,origin,next('ordinary',ordinary),next('motif',motif),locks);
+ installHierarchyRule(world,origin,next('ordinary',ordinary),next('motif',motif),unlocked);
 }
 export function setPaintHierarchyLocked(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],locked:boolean){
  const key=autoColorKey(origin),before=world.appearance?.imageColors?.[key];
  if(!before?.imageV2)configureImageColorRule(world,origin,{},false,true);
  const rule=world.appearance!.imageColors![key],edit=new Set(keys);
- const locks=paintHierarchyKeys().filter(k=>edit.has(k)?locked:paintLeafLocked(before,...paintKeyParts(k)));
- world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,paintLocks:locks}};
+ const unlocked=paintHierarchyKeys().filter(k=>edit.has(k)?!locked:!paintLeafLocked(before,...paintKeyParts(k)));
+ world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,paintLocks:{unlocked}}};
 }
 export function setAutoColorChannel(world:World,origin:Origin|undefined,channel:AutoColorChannel,automatic:boolean,exclusive=false){
  const key=autoColorKey(origin);

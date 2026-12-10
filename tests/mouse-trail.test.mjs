@@ -4,8 +4,10 @@ import {createMouseTrailHistory,createMouseTrailRibbon,MOUSE_TRAIL_MAX_VERTICES,
 import {DEFAULT_MOUSE_TRAIL,validMouseTrailSettings} from '../src/properties/mouseTrailSettings.ts';
 import {acTrailProfile} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {glowLeafProfile,editGlowLeaves} from '../src/scene/imageV2Settings.ts';
-import {emptyWorld} from '../src/core/model.ts';
-import {paintHierarchyKeys,paintLeafActive,ruleAutoGlow,setPaintHierarchyActive} from '../src/scene/autoColors.ts';
+import {emptyWorld,validateWorld} from '../src/core/model.ts';
+import {acEditableGlowKeys,acEditGlowWorld} from '../src/scene/acIntensity.ts';
+import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {paintHierarchyKeys,paintLeafActive,paintLeafLocked,unlockedPaintKeys,ruleAutoGlow,setPaintHierarchyActive,setPaintHierarchyLocked} from '../src/scene/autoColors.ts';
 test('trail retains a clipped predecessor, expires completely, and does not refresh stationary samples',()=>{
  const h=createMouseTrailHistory(4),p=new Float32Array(16),a=new Float32Array(8);
  h.append(0,0,0);h.append(100,0,100);h.append(100,100,200);
@@ -69,4 +71,31 @@ test('reversal and tight corners use bounded finite sector geometry',()=>{
  const p=new Float32Array([0,0,10,0,10,0,0,0,0,0,0,10]),a=new Float32Array(6);
  const count=build(p,a,3,20,30,0,1);
  assert.ok(count<=3*18+12);assert.ok(v.subarray(0,count*5).every(Number.isFinite));
+});
+
+test('pre-trail lock lists never accidentally unlock a new trail target or steal Sharp Ink edits',()=>{
+ const w=emptyWorld(),oldKeys=paintHierarchyKeys().filter(key=>!key.endsWith(':trailGlow'));
+ w.appearance.imageColors={default:{enabled:true,manual:[],acChannels:['glyphGlow'],paintLocks:oldKeys.filter(key=>key!=='ordinary:glyphGlow'),imageV2:{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_AC_GLOW,sharp:true}},motifMapping:false}}};
+ const rule=()=>w.appearance.imageColors.default;
+ assert.deepEqual(acEditableGlowKeys(w),['ordinary:glyphGlow']);
+ assert.equal(paintLeafLocked(rule(),'ordinary','trailGlow'),true);
+ assert.equal(paintLeafLocked(rule(),'motif','trailGlow'),true);
+ const edited=acEditGlowWorld(w,undefined,acEditableGlowKeys(w),{sharp:false});
+ assert.equal(glowLeafProfile(edited.appearance.imageColors.default.imageV2,'ordinary','glyphGlow').sharp,false);
+ assert.equal(edited.appearance.imageColors.default.imageV2.glowProfiles['ordinary:trailGlow'],undefined);
+ setPaintHierarchyLocked(w,undefined,paintHierarchyKeys(undefined,['trailGlow']),false);
+ assert.deepEqual(unlockedPaintKeys(rule()).filter(k=>k.endsWith(':trailGlow')),['ordinary:trailGlow','motif:trailGlow']);
+ const restored=validateWorld(JSON.parse(JSON.stringify(w)));
+ assert.deepEqual(acEditableGlowKeys(restored).filter(k=>k.endsWith(':trailGlow')),['ordinary:trailGlow','motif:trailGlow']);
+ setPaintHierarchyActive(restored,undefined,paintHierarchyKeys('ordinary',['trailGlow']),true);
+ assert.equal(ruleAutoGlow(restored.appearance.imageColors.default,'trailGlow'),true);
+ assert.equal(paintLeafLocked(restored.appearance.imageColors.default,'motif','trailGlow'),false);
+});
+test('legacy shared glow gate does not activate the new trail capability',()=>{
+ const w=emptyWorld();w.appearance.imageColors={default:{enabled:true,manual:[],imageV2:{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true},motifMapping:true,motifChannels:['textGlow']}}};
+ const rule=w.appearance.imageColors.default;
+ assert.equal(ruleAutoGlow(rule,'glyphGlow'),true);
+ assert.equal(ruleAutoGlow(rule,'trailGlow'),false);
+ assert.equal(paintLeafLocked(rule,'ordinary','trailGlow'),true);
+ assert.equal(paintLeafLocked(rule,'motif','trailGlow'),true);
 });

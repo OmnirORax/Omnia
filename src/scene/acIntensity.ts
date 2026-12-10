@@ -18,7 +18,7 @@ export function intensityDomain(mode:IntensityMode){
  };
 }
 export function acEditableGlowKeys(world:World,origin?:Origin){
- return unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).filter((k):k is GlowLeafKey=>isGlowLeaf(paintKeyParts(k)[1]));
+ return unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).filter((k):k is GlowLeafKey=>isGlowLeaf(paintKeyParts(k)[1])&&(!origin||paintKeyParts(k)[1]!=='trailGlow'));
 }
 export function acReadGlow(world:World,origin:Origin|undefined,keys:readonly GlowLeafKey[],source:PaintSource='ordinary'){
  const settings=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
