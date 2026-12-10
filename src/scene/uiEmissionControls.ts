@@ -1,4 +1,4 @@
-import {intensityDomain,acEditableGlowKeys,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld} from './acIntensity.ts';
+import {intensityDomain,acEditableGlowKeys,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
 import {nativeACTextPaint} from '../ui/appearance.ts';
 import {textGlowLayers,hasTextEmission} from '../properties/textGlow.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
@@ -94,7 +94,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   },{step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>{
    if(draft)return;
    const world=host.read(),next=n===undefined?world:tuneWorld(world,{[property]:n/100});
-   paintTargets(next);if(host.previewAppearance)host.previewAppearance(next);else host.preview(next);
+   previewEditedPaint(world,next,selectedInkKeys());
   }});
   syncs.push(()=>{row.querySelector('input')!.disabled=!!draft||!selectedInkKeys().length;});return row;
  }
@@ -105,6 +105,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.change(world=>applyAppearance(world,editWorld(world,delta)));
  };
  const selectedGlowProfiles=()=>draft?[glow()]:selectedGlowKeys().map(profile);
+ let scenePreview=false;
+ function previewEditedPaint(world:World,next:World,keys:readonly PaintLeafKey[]){
+  paintTargets(next);
+  const visible=next!==world&&acEditedPaintVisible(world,next,origin,keys);
+  if(!visible&&!scenePreview)return;
+  scenePreview=visible;
+  const candidate=visible?next:world;
+  if(host.previewAppearance)host.previewAppearance(candidate);else host.preview(candidate);
+ }
  function targetSelector(){
   const tree=document.createElement('div');tree.className='ac-paint-tree';tree.setAttribute('role','group');tree.setAttribute('aria-label','Automatic appearance targets');body.append(tree);
   const sources=document.createElement('div'),targets=document.createElement('div');sources.className='ac-paint-sources';targets.className='ac-paint-targets';tree.append(sources,targets);
@@ -169,10 +178,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ballDelta=delta?{glow:{...glow(),...deltaFor(delta)}}:undefined;syncBalls();
   if(draft)return;
   const world=host.read();
-  if(!delta||!selectedGlowKeys().length){paintTargets(world);if(host.previewAppearance)host.previewAppearance(world);else preview();return;}
-  const next=editWorld(world,delta);paintTargets(next);
-  if(host.previewAppearance)host.previewAppearance(next);
-  else host.preview(next);
+  const keys=selectedGlowKeys(),next=delta&&keys.length?editWorld(world,delta):world;
+  previewEditedPaint(world,next,keys);
  };
  if(section==='text'){
  for(const [key,label,max,bitmap] of [

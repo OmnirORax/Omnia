@@ -1,7 +1,8 @@
+import {sameValue} from '../core/equality.ts';
 import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
-import {autoColorKey,paintKeyParts,unlockedPaintKeys,paintLeafLocked} from './autoColors.ts';
-import {isGlowLeaf,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
-import {editGlowLeaves,glowLeafProfile,type GlowEdit} from './imageV2Settings.ts';
+import {autoColorKey,paintKeyParts,unlockedPaintKeys,paintLeafLocked,paintLeafActive} from './autoColors.ts';
+import {isGlowLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
+import {editGlowLeaves,glowLeafProfile,paintLeafTuning,type GlowEdit} from './imageV2Settings.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {paintPreview} from '../core/appearance.ts';
 import type {GlowLeafProfiles,PaintTunings} from '../properties/textPalette.ts';
@@ -55,4 +56,16 @@ export function bindACIntensity(world:World,origin:Origin|undefined,mode:Intensi
   return acEditGlowWorld(current,origin,keys,domain.delta(n));
  };
  return {...domain,value,keys,preview,commit(current:World,n:number){acApplyAppearance(current,preview(current,n),origin);}};
+}
+
+/** Locked/unlocked is a storage decision; activation and source ownership are
+ * the independent rendering decision. Editing a dormant profile needs no scene preview. */
+export function acEditedPaintVisible(before:World,after:World,origin:Origin|undefined,keys:readonly PaintLeafKey[]){
+ const key=autoColorKey(origin),rule=before.appearance?.imageColors?.[key],next=after.appearance?.imageColors?.[key];
+ return keys.some(k=>{
+  const [source,leaf]=paintKeyParts(k);
+  if(!paintLeafActive(rule,source,leaf))return false;
+  const resolve=isGlowLeaf(leaf)?(r:typeof rule)=>glowLeafProfile(r?.imageV2,source,leaf):(r:typeof rule)=>paintLeafTuning(r?.imageV2,source,leaf);
+  return !sameValue(resolve(rule),resolve(next));
+ });
 }

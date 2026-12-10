@@ -20,8 +20,8 @@ type Entry={
  root:HTMLElement;elements:Set<HTMLElement>;ordered:HTMLElement[];orderDirty:boolean;
  rects:Map<HTMLElement,DOMRect>;boxes:Map<HTMLElement,LocalBox[]>;paintDirty:Set<HTMLElement>;
  presentation:ReturnType<typeof createWindowPaintSurface>;rect?:DOMRect;local:LocalBox[];dirty:boolean;position:boolean;
- active:LocalBox[];outputKey?:readonly number[];localOrigin?:{left:number;top:number};
- acLayers?:Map<ContourChannel,{surface:ReturnType<typeof createGlyphPaintSurface>;output:HTMLCanvasElement;maskKey?:string}>;
+ active:LocalBox[];outputKey?:readonly number[];surfaceKey?:readonly number[];localOrigin?:{left:number;top:number};
+ acLayers?:Map<ContourChannel,{surface:ReturnType<typeof createGlyphPaintSurface>;output:HTMLCanvasElement;maskKey?:string;renderKey?:readonly unknown[]}>;
 };
 const translationMatrix=/^matrix\(1, 0, 0, 1, -?(?:\d*\.)?\d+, -?(?:\d*\.)?\d+\)$/;
 const backdropHasEffect=(value:string)=>value!=='none'&&value!=='blur(0px)';
@@ -55,7 +55,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  let field:ReturnType<ReturnType<typeof createDocumentColorFields>['update']>;
  let frame=0,fieldDirty=true,closed=false,failed=false;
  let width=0,height=0,measurements=0,paintUpdates=0,geometryDirty=true;
- let geometryShapes:BoxCoverage[]=[],coreRevision=0;
+ let geometryShapes:BoxCoverage[]=[];
+ const routeRevision={background:0,button:0,border:0,buttonBorder:0};
  let layout:ReturnType<typeof packWindowPaint>,layoutKey='';
  let presentationMs=0,frames=0,visits=0,copies=0,acRasters=0,acDraws=0;
  const metrics={get draws(){return batch.metrics.draws+acDraws;},get bakes(){return batch.metrics.bakes+acRasters;},get acRasters(){return acRasters;},get measurements(){return measurements;},get paintUpdates(){return paintUpdates;},get presentationMs(){return presentationMs;},get frames(){return frames;},get visits(){return visits;},get copies(){return copies;}};
@@ -240,9 +241,12 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   if(!layer){
    const output=createWindowPaintSurface(entry.root).canvas;
    entry.presentation.canvas.after(output);
-   layer={output,surface:createGlyphPaintSurface(entry.root,fail,()=>{entry.outputKey=undefined;enqueue(entry);},output)};layers.set(channel,layer);
+   layer={output,surface:createGlyphPaintSurface(entry.root,fail,()=>{if(layer)layer.renderKey=undefined;entry.outputKey=undefined;enqueue(entry);},output)};layers.set(channel,layer);
   }
   const surface=layer.surface;
+  const renderKey=[maskKey,r.left,r.top,entry.localOrigin,field.baseRevision,field.base[0],field.base[2],field.width,field.height,routeRevision[channel]];
+  // Texture identities and numeric revisions are stable across unrelated edits.
+  if(layer.renderKey?.every((v,i)=>v===renderKey[i])&&layer.renderKey.length===renderKey.length&&!layer.output.hidden)return;
   if(layer.maskKey!==maskKey){
    surface.rasterizeCoverage(canvas=>{
     canvas.width=Math.ceil(w*ratio);canvas.height=Math.ceil(h*ratio);
@@ -265,7 +269,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   u.hasGlow.value=autoGlow&&(acActiveSpread(ac)>0||!ac.sharp);
   configureACSurface(u,emission,ac,config.tuning);
   surface.render(ratio,ac,field.baseRevision,acEdgeThickness(emission),acContrastThickness(emission));
-  acDraws++;copies++;
+  layer.renderKey=renderKey;acDraws++;copies++;
  }
  function render(){
   frame=0;
@@ -278,7 +282,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const previous=field;
     field=colors.update(0);
     fieldChanged=!!field?.rebuilt||field?.base[2]!==previous?.base[2]||field?.width!==previous?.width||field?.height!==previous?.height;
-    if(fieldChanged)for(const entry of entries.values())pending.add(entry);
+    if(fieldChanged)for(const entry of entries.values())if(entry.active.length||entry.local.some(box=>fill[box.channel]))pending.add(entry);
    }
    const canPaint=!!field;
    const pad=2;
@@ -298,11 +302,12 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     if(!boxes.length){
      clearAC(entry);
      if(entry.active.length)presentPaint(entry,[]);
-     entry.outputKey=undefined;
+     entry.outputKey=entry.surfaceKey=undefined;
      continue;
     }
     const {left,top,width,height}=entry.rect!,origin=entry.localOrigin;
-    const key=[left,top,width,height,origin?.left??Infinity,origin?.top??Infinity,coreRevision];
+    const placementKey=[left,top,width,height,origin?.left??Infinity,origin?.top??Infinity];
+    const key=[...placementKey,...(['background','button','border','buttonBorder'] as const).map(channel=>boxes.some(b=>b.channel===channel)?routeRevision[channel]:-1)];
     if(!fieldChanged&&sameValue(key,entry.outputKey)&&sameBoxes(entry.active,boxes))continue;
     const borders=boxes.filter(box=>isContour(box.channel)),surfaces=boxes.filter(box=>!isContour(box.channel));
     const groups=new Map<ContourChannel,LocalBox[]>();
@@ -310,7 +315,12 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     for(const box of borders){const channel=shared?'border':box.channel as ContourChannel;const group=groups.get(channel);if(group)group.push(box);else groups.set(channel,[box]);}
     clearAC(entry,new Set(groups.keys()));
     for(const [channel,group] of groups)renderAC(entry,group,channel);
-    if(!surfaces.length){entry.outputKey=key;presentPaint(entry,boxes);continue;}
+    if(!surfaces.length){entry.surfaceKey=undefined;entry.outputKey=key;presentPaint(entry,boxes);continue;}
+    const surfaceKey=[...placementKey,...(['background','button'] as const).map(channel=>surfaces.some(b=>b.channel===channel)?routeRevision[channel]:-1)];
+    if(!fieldChanged&&sameValue(surfaceKey,entry.surfaceKey)&&sameBoxes(entry.active.filter(b=>!isContour(b.channel)),surfaces)){
+     entry.outputKey=key;presentPaint(entry,boxes);continue;
+    }
+    entry.surfaceKey=surfaceKey;
     combined.set(entry,boxes);selections.set(entry,surfaces);
     outputKeys.set(entry,key);
    }
@@ -327,7 +337,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    }
    if(!layout||layout.width*layout.height>4_194_304){
     failureReason='The box presentation atlas exceeded its size budget.';
-    for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
+    for(const entry of active){presentPaint(entry,[]);entry.outputKey=entry.surfaceKey=undefined;}
     return;
    }
    width=layout.width;height=layout.height;
@@ -343,7 +353,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    batch.setField(field?.base[0],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
    if(!batch.setGeometry(paints,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';
-    for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
+    for(const entry of active){presentPaint(entry,[]);entry.outputKey=entry.surfaceKey=undefined;}
     return;
    }
    if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
@@ -362,17 +372,26 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
-  const before=activeUiEmission(palette),emission=activeUiEmission(next),nextContours={border:contourConfig(next,rule,'border'),buttonBorder:contourConfig(next,rule,'buttonBorder')};
+  const before=activeUiEmission(palette),emission=activeUiEmission(next);
+  const nextContours={border:contourConfig(next,rule,'border'),buttonBorder:contourConfig(next,rule,'buttonBorder')};
   const nextBackgroundInk=windowBackgroundInk(next);
-  const routingChanged=!sameValue(palette?.paintTuning,next?.paintTuning)||!sameValue(backgroundInk,nextBackgroundInk)||(['background','button'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
-  backgroundInk=nextBackgroundInk;
-   const canonicalChanged=routingChanged||!sameValue(before,emission)||!sameValue(contours,nextContours);
-  if(!sameValue(next,palette)){
-   palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
-  }
-  if(canonicalChanged){coreRevision++;for(const entry of entries.values())pending.add(entry);}
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border'),buttonBorder:ruleAuto(rule,'buttonBorder')};
-  if(!sameValue(nextFill,fill))for(const entry of entries.values())if(entry.local.some(box=>nextFill[box.channel]!==fill[box.channel]))pending.add(entry);
+  const changed=new Set<LocalBox['channel']>();
+  for(const channel of ['background','button','border','buttonBorder'] as const){
+   const on=nextFill[channel],was=fill[channel];
+   const different=on!==was||on&&(isContour(channel)?
+    !sameValue(contours[channel],nextContours[channel])||!sameValue(before,emission):
+    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel)||channel==='background'&&!sameValue(backgroundInk,nextBackgroundInk));
+   if(different){routeRevision[channel]++;changed.add(channel);}
+  }
+  backgroundInk=nextBackgroundInk;
+  if(!sameValue(next,palette)){
+   palette=next;fieldDirty=true;
+   useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)?palette:undefined);
+  }else if(!sameValue(nextFill,fill)){
+   fieldDirty=true;useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)?palette:undefined);
+  }
+  if(changed.size)for(const entry of entries.values())if(entry.local.some(box=>changed.has(box.channel)))pending.add(entry);
   fill=nextFill;contours=nextContours;
   schedule();
  }
