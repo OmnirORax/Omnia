@@ -33,6 +33,9 @@ Read the applicable files before working on these topics, including changes outs
 
 ## Delivery
 
+- For changes to persisted workspace data, add synthetic compatibility cases covering newly introduced values, options, boundaries and structures. Reuse builders and data from existing feature tests where possible. For browser world JSON, export an array named `workspaceFixtures` from `tests/fixtures/workspace-compatibility.mjs`, with entries shaped as `{id, edit(world)}`. For data saved elsewhere, extend the compatibility check through that data owner's existing load and save functions. Never use private workspace data.
+- Run `node scripts/workspace-compatibility.mjs [previous [candidate]]` from the checkout after committing the changes and fixtures. It checks both directions using the fixtures tracked in each revision and defaults to HEAD and its first parent. It prints a JSON result with full commit IDs, fixture IDs, outcome and any failure reasons. Exit codes 0, 1 and 2 mean compatible, incompatible and indeterminate respectively. A compatible result covers the fixtures exercised.
+
 Use Node 24 and `npm ci` when installing dependencies. For substantive code, default to focused behavioral checks (e.g. `node --test tests/<relevant>.test.mjs`) and `npm run typecheck` as applicable. Run full `npm test` and `npm run build` for broad/shared changes, uncertain impact or required release checks; avoid redundant local runs when equivalent CI covers the same commit. Do not weaken required CI. No tests that merely mirror static UI. Instructions-only changes need text/path verification, not local app builds.
 
 The user owns interactive/visual acceptance: target and fix suspects, no unsolicited browser suites, no ongoing permission inferred from a one-off check, no browser acceptance inferred from builds. The user owns project documentation; edit it or agent instructions only when requested.
