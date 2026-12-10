@@ -205,65 +205,23 @@ export function revisionAddress(href,revision){
 export function requestedRevision(url){
  return url.pathname===PREFIX+'switch'||url.pathname==='/'||url.pathname==='/index.html'?url.searchParams.get('rev'):null;
 }
-// An inactive preview has no application or writer. Only another foreground
-// Omnium tab requests handover; visiting an unrelated tab does not park it.
-export async function takePreviewTurn(run,env=globalThis){
- const {document,navigator,BroadcastChannel,AbortController,crypto}=env;
- if(!navigator.locks||!BroadcastChannel)throw Error('Web Locks and BroadcastChannel are required.');
- const focused=()=>!document.hidden&&document.hasFocus();
- const waitForFocus=()=>new Promise(resolve=>{
-  function check(){if(!focused())return;document.removeEventListener('visibilitychange',check);env.removeEventListener('focus',check);resolve();}
-  document.addEventListener('visibilitychange',check);env.addEventListener('focus',check);check();
- });
- for(;;){
-  await waitForFocus();
-  const channel=new BroadcastChannel('omnium-preview-handover'),request=crypto.randomUUID(),abort=new AbortController();
-  let blocked;
-  channel.onmessage=({data})=>{if(data?.type==='blocked'&&data.request===request){blocked=data.error;abort.abort();}};
-  try{
-   channel.postMessage({type:'activate',request});
-   const ran=await navigator.locks.request('omnium-historical-workspace',{signal:abort.signal},async()=>{
-    if(!focused())return false;
-    await run(channel);return true;
-   });
-   if(ran)return;
-  }catch(error){throw blocked?Error(blocked):error;}
-  finally{channel.close();}
- }
-}
-export function previewAddress(href,revision,park=false){
- const url=new URL(href);
- url.pathname='/';url.searchParams.delete('__omnium_park');url.searchParams.delete('rev');
- if(park)url.searchParams.set('__omnium_park','1');
- url.searchParams.set('rev',revision.slice(0,7));
- return url.pathname+url.search+url.hash;
-}
-export function previewSaveBridge(code){
- // Reuse the actual action, not a synthetic keypress that might be intercepted
- // by a focused editor or a changed shortcut binding. Only local dev is transformed.
- if(!code.includes('function worldShortcutActions(')||!code.includes("label:'Save workspace state',key:'5'"))return code;
- return code+"\nexport function __omniumPreviewSave(){const action=worldShortcutActions(true).find(a=>a.id===worldShortcutId('5'));if(!action)throw Error('Workspace save action unavailable.');universalHistory.transaction(()=>{view?.commitSelection();action.execute();});if(/saving failed|saving is paused/i.test(store.message))throw Error(store.message);if(!universalHistory.branches.flush())throw Error(universalHistory.branches.message||'Branch save failed.');}\n";
-}
-function browserModule(group,token,revision,instance){
+function browserModule(group,token,revision){
+ // The same pure transition implementation is tested in Node and executed in
+ // the browser before the historical entry module is imported.
  return [
   'const MARKER='+JSON.stringify(MARKER)+';',
   'const assert='+assert.toString()+';',
-  checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),previewAddress.toString(),takePreviewTurn.toString(),
-  'const target='+JSON.stringify(group)+',token='+JSON.stringify(token)+',revision='+JSON.stringify(revision)+',instance='+JSON.stringify(instance)+';',
+  checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),
+  'const target='+JSON.stringify(group)+',token='+JSON.stringify(token)+';',
   "function fail(error){document.body.replaceChildren();const pre=document.createElement('pre');pre.textContent='Historical workspace not opened: '+String(error);pre.style.whiteSpace='pre-wrap';document.body.append(pre);}",
   "addEventListener('pageshow',event=>{if(event.persisted)location.reload();});",
-  "takePreviewTurn(async channel=>{",
-  "const leave=new Promise(resolve=>addEventListener('pagehide',resolve,{once:true}));",
-  "let save,parked=false,requests=[];const handover=()=>{if(!save||parked||!requests.length)return;try{save();parked=true;location.replace(previewAddress(location.href,revision,true));}catch(error){for(const request of requests)channel.postMessage({type:'blocked',request,error:'Previous tab could not save: '+String(error)});requests=[];}};",
-  "channel.onmessage=({data})=>{if(data?.type==='activate'){requests.push(data.request);handover();}};",
-  "const requested=new URL(location.href).searchParams.get('rev');const ready=await fetch("+JSON.stringify(PREFIX+'ready')+",{cache:'no-store'}).then(r=>r.json());",
-  "if(ready.instance!==instance||requested&&/^[a-f0-9]{4,40}$/i.test(requested)&&!revision.startsWith(requested.toLowerCase())){location.reload();await leave;return;}",
+  "if(!navigator.locks){fail('Web Locks are required; use a current Chromium browser.');}else navigator.locks.request('omnium-historical-workspace',{ifAvailable:true},async lock=>{",
+  "if(!lock)throw Error('Close the other historical workspace tab and reload.');",
   "const changed=await activateGroup(localStorage,target,async payload=>{const response=await fetch("+JSON.stringify(PREFIX+'transition')+",{method:'POST',headers:{'content-type':'application/json','x-omnium-launcher':token},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw Error(result.error||'Workspace transition failed.');return result.data;});",
   "if(changed)sessionStorage.clear();protectSharedAssets();",
-  "const app=await import('/src/main.ts');",
-  "history.replaceState(history.state,'',previewAddress(location.href,revision));",
-  "save=()=>{if(typeof app.__omniumPreviewSave!=='function')throw Error('This revision has no supported save action. Close it manually before switching.');app.__omniumPreviewSave();};handover();",
-  "await leave;",
+  "await import('/src/main.ts');",
+  "history.replaceState(history.state,'',revisionAddress(location.href,"+JSON.stringify(revision)+"));",
+  "await new Promise(resolve=>addEventListener('pagehide',resolve,{once:true}));",
   "}).catch(fail);"
  ].join('\n');
 }
@@ -286,33 +244,21 @@ async function requestJSON(request){
 export function switchPage(revision,instance,token){
  id(revision);
  const config=JSON.stringify({revision,instance,token,prefix:PREFIX});
- return '<!doctype html><meta charset="utf-8"><title>Omnium · '+revision.slice(0,7)+'</title><body style="background:#111;color:#eee;font:16px system-ui;padding:24px"><p id="status">Activating workspace…</p><script type="module">'+
- takePreviewTurn.toString()+previewAddress.toString()+
+ return '<!doctype html><meta charset="utf-8"><title>Switching Omnium</title><body style="background:#111;color:#eee;font:16px system-ui;padding:24px"><p id="status">Switching workspace revision…</p><script type="module">'+
  'const c='+config+';const status=document.getElementById("status");'+
  'const sleep=()=>new Promise(resolve=>setTimeout(resolve,750));'+
- 'takePreviewTurn(async()=>{const leave=new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));'+
- 'const open=()=>location.replace(previewAddress(location.href,c.revision,document.hidden||!document.hasFocus()));'+
- 'const ready=await fetch(c.prefix+"ready",{cache:"no-store"}).then(r=>r.json());'+
- 'if(ready.instance!==c.instance||ready.revision===c.revision){open();await leave;return;}'+
+ 'if(!navigator.locks){status.textContent="Web Locks are required.";}else navigator.locks.request("omnium-historical-workspace",{ifAvailable:true},async lock=>{'+
+ 'if(!lock)throw Error("Another historical workspace tab is active. Close it and retry.");'+
  'const response=await fetch(c.prefix+"switch",{method:"POST",headers:{"content-type":"application/json","x-omnium-launcher":c.token},body:JSON.stringify({revision:c.revision})});'+
  'const result=await response.json();if(!response.ok)throw Error(result.error||"Switch rejected.");'+
- 'status.textContent="Switching to "+c.revision.slice(0,7)+". See CMD for compatibility-check progress.";'+
- 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision)throw Error("Switch failed. The previous revision was restored; see CMD.");open();await leave;return;}}}catch(error){if(error.message.startsWith("Switch failed."))throw error;}await sleep();}'+
+ 'status.textContent="Switching to "+c.revision.slice(0,7)+". See CMD for compatibility-check progress.";' +
+ 'for(;;){try{const ready=await fetch(c.prefix+"ready",{cache:"no-store"});if(ready.ok){const next=await ready.json();if(next.instance!==c.instance){if(next.revision!==c.revision){status.textContent="Switch failed. The previous revision was restored; see CMD.";const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}location.replace("/");await new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));return;}}}catch{}await sleep();}'+
  '}).catch(error=>{status.textContent=String(error);const link=document.createElement("a");link.href="/";link.textContent=" Return to workspace";status.append(link);});'+
  '</script>';
-}
-export function parkedPage(revision){
- id(revision);
- return '<!doctype html><meta charset="utf-8"><title>Omnium · '+revision.slice(0,7)+'</title><body style="background:#111;color:#eee;font:16px system-ui;padding:24px"><p id="status">Workspace parked. Select this tab to resume.</p><script type="module">'+
- takePreviewTurn.toString()+previewAddress.toString()+
- 'takePreviewTurn(async()=>{const leave=new Promise(resolve=>addEventListener("pagehide",resolve,{once:true}));location.replace(previewAddress(location.href,'+JSON.stringify(revision)+'));await leave;}).catch(error=>{document.getElementById("status").textContent=String(error);});</script>';
 }
 function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
  const token=randomUUID(),instance=randomUUID();let switching=false;
  return {name:'omnium-historical-workspace',enforce:'pre',
-  transform(code,moduleId){
-   if(moduleId.split('?')[0].replaceAll('\\','/')===join(root,'src','main.ts').replaceAll('\\','/'))return previewSaveBridge(code);
-  },
   transformIndexHtml:{order:'pre',handler(html,context){return context.path==='/'||context.path==='/index.html'?replaceEntry(html,revision):html;}},
   configureServer(server){
    server.middlewares.use(async(req,res,next)=>{
@@ -326,10 +272,6 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
      const trusted=req.headers.host===HOST+':'+PORT&&['none','same-origin',undefined].includes(req.headers['sec-fetch-site']);
      try{
       const target=resolvePreviewRevision(requested,ref=>commit(root,ref),trusted?()=>fetchOrigin(root):undefined);
-      if(url.searchParams.get('__omnium_park')==='1'){
-       if(!trusted){reply(403,{error:'Open the preview address directly in the historical workspace tab.'});return;}
-       res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(parkedPage(target));return;
-      }
       if(target===revision){
        if(url.pathname===PREFIX+'switch'){res.statusCode=303;res.setHeader('Location','/?rev='+revision.slice(0,7));res.end();return;}
        return next();
@@ -342,7 +284,7 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
     }
     if(switching){reply(409,{error:'Workspace switch in progress.'});return;}
     if(url.pathname===PREFIX+'boot.mjs'&&req.method==='GET'){
-     res.setHeader('Content-Type','text/javascript; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(browserModule(group,token,revision,instance));return;
+     res.setHeader('Content-Type','text/javascript; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(browserModule(group,token,revision));return;
     }
     if(url.pathname!==PREFIX+'transition'&&url.pathname!==PREFIX+'switch')return next();
     if(req.method!=='POST'||req.headers.host!==HOST+':'+PORT||req.headers.origin!==ORIGIN||req.headers['x-omnium-launcher']!==token){reply(403,{error:'Untrusted workspace transition.'});return;}

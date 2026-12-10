@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,unclassifiedChain,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,takePreviewTurn,previewAddress,previewSaveBridge,parkedPage} from '../scripts/workspace-version-launcher.mjs';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,unclassifiedChain,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -107,10 +107,10 @@ test('indeterminate comparison preserves earlier checkpoints and does not assign
 test('neutral switch page uses the existing workspace lock and waits for a new server instance',()=>{
  const html=switchPage(B,'old-instance','test-token');
  assert.match(html,/omnium-historical-workspace/);
- assert.match(html,/takePreviewTurn/);
+ assert.match(html,/ifAvailable:true/);
  assert.match(html,/next.instance!==c.instance/);
  assert.match(html,/next.revision!==c.revision/);
- assert.match(html,/previewAddress/);
+ assert.match(html,/location.replace\("\/"\)/);
  assert.throws(()=>switchPage('invalid','old','token'),/full Git commit SHA/);
 });
 
@@ -151,46 +151,4 @@ test('failed or untrusted revision resolution never loops or fetches for arbitra
  assert.throws(()=>resolvePreviewRevision('bbbbbbb',lookup),/Unknown revision/);
  assert.equal(fetches,1);
  assert.throws(()=>resolvePreviewRevision('ccccccc',lookup,()=>{throw Error('offline');}),/offline/);
-});
-
-test('parked preview retains its revision and resumes the same address without a parking flag',()=>{
- const url='http://127.0.0.1:5174/?worldac=exact&rev=aaaaaaa';
- assert.equal(previewAddress(url,B,true),'/?worldac=exact&__omnium_park=1&rev=bbbbbbb');
- assert.equal(previewAddress('http://127.0.0.1:5174'+previewAddress(url,B,true),B),'/?worldac=exact&rev=bbbbbbb');
- assert.match(parkedPage(B),/Omnium · bbbbbbb/);
-});
-test('handover uses the existing save action and unsupported revisions are unchanged',()=>{
- const code="function worldShortcutActions(){return [{label:'Save workspace state',key:'5'}];}";
- assert.match(previewSaveBridge(code),/action.execute\(\)/);
- assert.match(previewSaveBridge(code),/branches.flush\(\)/);
- assert.equal(previewSaveBridge('old entry'),'old entry');
-});
-test('foreground handover asks the current owner to relinquish before running under the lock',async()=>{
- const events=[],env={document:{hidden:false,hasFocus:()=>true,addEventListener(){},removeEventListener(){}},addEventListener(){},removeEventListener(){},
-  navigator:{locks:{async request(name,options,run){events.push('lock');return run();}}},
-  BroadcastChannel:class{postMessage(data){events.push(data.type);}close(){events.push('close');}},
-  AbortController,crypto:{randomUUID:()=>B}};
- await takePreviewTurn(async()=>events.push('run'),env);
- assert.deepEqual(events,['activate','lock','run','close']);
-});
-
-test('a failed save can abort a waiting turn, leaving the current owner in control',async()=>{
- let receiver,ran=false;
- const env={document:{hidden:false,hasFocus:()=>true,addEventListener(){},removeEventListener(){}},addEventListener(){},removeEventListener(){},
-  navigator:{locks:{async request(name,{signal}){await new Promise((resolve,reject)=>{
-   signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true});
-   receiver.onmessage({data:{type:'blocked',request:B,error:'Previous tab could not save'}});
-  });}}},
-  BroadcastChannel:class{constructor(){receiver=this;}postMessage(){}close(){}},
-  AbortController,crypto:{randomUUID:()=>B}};
- await assert.rejects(takePreviewTurn(async()=>{ran=true;},env),/Previous tab could not save/);
- assert.equal(ran,false);
-});
-test('a queued turn that loses focus cannot run until the tab is selected again',async()=>{
- let focused=true,runs=0,requests=0;
- const env={document:{hidden:false,hasFocus:()=>focused,addEventListener(){},removeEventListener(){}},addEventListener(name,fn){if(name==='focus'&&requests===1&&!focused){focused=true;fn();}},removeEventListener(){},
-  navigator:{locks:{async request(name,options,run){requests++;if(requests===1)focused=false;return run();}}},
-  BroadcastChannel:class{postMessage(){}close(){}},AbortController,crypto:{randomUUID:()=>B}};
- await takePreviewTurn(async()=>{runs++;},env);
- assert.equal(runs,1);assert.equal(requests,2);
 });
