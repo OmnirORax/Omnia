@@ -80,7 +80,8 @@ function createRuntime(){
  output.setAttribute('data-spatial-presentation','');output.setAttribute('aria-hidden','true');
  output.style.cssText='position:fixed;left:0;top:0;pointer-events:none;z-index:2147483647;display:none;';
  output.width=output.height=1;
- const ctx=output.getContext('2d');if(!ctx){release();throw Error('Mouse trail presentation unavailable');}
+ const context=output.getContext('2d');if(!context){release();throw Error('Mouse trail presentation unavailable');}
+ const ctx=context;
  document.body.append(output);
  const history=createMouseTrailHistory();
  const endpoints=new Float32Array(MOUSE_TRAIL_CAPACITY*4),ages=new Float32Array(MOUSE_TRAIL_CAPACITY*2);
