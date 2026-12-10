@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Omnium · Ripple lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#e5e9f4;font:13px system-ui,sans-serif;overflow:hidden}#stage{position:fixed;inset:0;background-position:center;background-size:cover;touch-action:none}canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#panel{position:fixed;top:12px;right:12px;width:min(330px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:#111624eb;border:1px solid #66728b88;border-radius:12px;padding:12px;box-shadow:0 10px 40px #0005}h1{font-size:15px;margin:0 0 8px}p{font-size:11px;color:#a8b5cc;margin:7px 0;line-height:1.35}.row{display:flex;align-items:center;gap:8px;margin:5px 0}.row label{flex:1;white-space:nowrap}input[type=range]{width:118px;accent-color:#a1b5ff}output{min-width:42px;text-align:right;font-variant-numeric:tabular-nums}button{color:inherit;background:#25314a;border:1px solid #5b6b8c;border-radius:5px;padding:6px 9px;cursor:pointer}button.active{background:#465b8a}button:focus-visible,input:focus-visible{outline:2px solid #b6c8ff}.tabs{display:flex;gap:5px}.tabs button{flex:1}#stats{font-variant-numeric:tabular-nums}#hint{position:fixed;bottom:15px;left:15px;background:#111624a0;border-radius:8px;padding:9px 13px;pointer-events:none}
+</style></head><body>
+<div id="stage"><canvas id="canvas" aria-hidden="true"></canvas></div>
+<div id="hint">Move or click on the wallpaper to create ripples</div>
+<section id="panel"><h1>Ripple lab <span style="font-weight:400;color:#9daac2">· experimental</span></h1>
+<div class="row"><button id="reset">Reset</button><button id="load">Use wallpaper</button><input id="file" type="file" accept="image/*" hidden></div>
+<div class="row"><label><input id="move" type="checkbox" checked> Movement</label><label><input id="click" type="checkbox" checked> Click</label></div>
+<div class="tabs"><button id="mt" class="active">Movement</button><button id="ct">Click</button></div><div id="controls"></div>
+<div class="row"><label><input id="distort" type="checkbox" checked> Refraction</label><label><input id="emit" type="checkbox" checked> Emission</label></div>
+<p id="stats">Idle · no rendering</p><p id="status">Original wallpaper remains immutable. AC response prototype; full Omnium palette and world integration are not enabled here.</p>
+</section>
+<script id="vs" type="x-shader/x-vertex">#version 300 es
+precision highp float;
+layout(location=0) in vec4 eventData;
+layout(location=1) in float strength;
+uniform vec2 viewport;
+uniform float time;
+uniform vec4 wave[2]; // speed, lifetime, width, spread
+flat out vec2 center;
+flat out float radius,age,power;
+flat out int kind;
+void main(){
+ kind=int(eventData.w); center=eventData.xy; power=strength;
+ vec4 w=wave[kind]; float t=time-eventData.z; age=t/w.y;
+ radius=max(0.,t*w.x);
+ float extent=max(w.z*.5,w.z*.5+w.w)+2.;
+ float r=gl_VertexID%2==0?max(0.,radius-extent):radius+extent;
+ float angle=float(gl_VertexID/2)*6.28318530718/192.;
+ vec2 p=center+r*vec2(cos(angle),sin(angle));
+ gl_Position=vec4(p.x/viewport.x*2.-1.,1.-p.y/viewport.y*2.,0.,1.);
+ if(age<0.||age>=1.)gl_Position=vec4(2.,2.,0.,1.);
+}
+</script>
+<script id="fs" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+precision highp sampler2D;
+flat in vec2 center;
+flat in float radius,age,power;
+flat in int kind;
+uniform sampler2D wallpaper,profile;
+uniform vec2 viewport,cover;
+uniform float dpr;
+uniform vec4 wave[2],look[2]; // distortion, stops, highlight, dissipation
+uniform bool distortionOn,emissionOn;
+out vec4 frag;
+vec3 pixel(vec2 p){return texture(wallpaper,clamp((p/viewport-.5)*cover+.5,vec2(0.),vec2(1.))).rgb;}
+vec3 linearRGB(vec3 x){return mix(x/12.92,pow((x+.055)/1.055,vec3(2.4)),step(vec3(.04045),x));}
+vec3 displayRGB(vec3 x){return mix(x*12.92,1.055*pow(max(x,0.),vec3(1./2.4))-.055,step(vec3(.0031308),x));}
+float peak(vec3 v){return max(v.r,max(v.g,v.b));}
+vec3 response(vec3 light,float desat){
+ float p=peak(light); if(p<=.76)return light;
+ float q=p-.76,n=.76+.24*q/(.24+q);
+ return mix(light*n/p,vec3(n),desat*(1.-1./(1.+.15*(p-n))));
+}
+float falloff(float t){float p=clamp(t,0.,1.)*360.;int i=int(floor(p));return mix(texelFetch(profile,ivec2(i,kind),0).r,texelFetch(profile,ivec2(min(i+1,360),kind),0).r,fract(p));}
+void main(){
+ if(age<0.||age>=1.)discard;
+ vec2 p=vec2(gl_FragCoord.x/dpr,viewport.y-gl_FragCoord.y/dpr);
+ vec2 delta=p-center; float d=length(delta),q=d-radius;
+ vec2 dir=delta/max(d,.0001);
+ vec4 w=wave[kind],l=look[kind];
+ float halfWidth=w.z*.5,fade=pow(1.-age,l.w)*power;
+ float t=q/max(halfWidth,.001);
+ float envelope=1.-smoothstep(0.,1.,abs(t));
+ float displacement=distortionOn?sin(t*3.14159265)*envelope*l.x*fade:0.;
+ float outside=max(0.,abs(q)-halfWidth);
+ float core=1.-smoothstep(max(0.,halfWidth-.75/dpr),halfWidth+.75/dpr,abs(q));
+ float halo=w.w>0.?falloff(outside/w.w):core;
+ float weight=emissionOn?max(core,halo)*fade:0.;
+ if(abs(displacement)<.0001&&weight<.0001)discard;
+ vec3 bg=pixel(p);
+ vec3 warped=abs(displacement)>.0001?pixel(p+dir*displacement):bg;
+ // Color is inherited from the immutable source nearest the emitting band.
+ vec3 ink=linearRGB(pixel(center+dir*clamp(d,max(0.,radius-halfWidth),radius+halfWidth)));
+ vec3 light=clamp(displayRGB(response(ink*exp2(l.y)*weight,l.z)),0.,1.);
+ float emissionAlpha=peak(light);
+ vec3 target=warped*(1.-emissionAlpha)+light;
+ // Exact premultiplied reconstruction over the unmodified wallpaper.
+ // The newest wave overwrites older wave fragments, never accumulates displacement.
+ vec3 diff=target-bg;
+ vec3 up=max(diff,0.)/max(1.-bg,vec3(.00001)),down=max(-diff,0.)/max(bg,vec3(.00001));
+ float a=clamp(max(peak(up),peak(down)),0.,1.);
+ frag=vec4(clamp(target-bg*(1.-a),0.,a),a);
+}
+</script>
+<script type="module">
+const $=id=>document.getElementById(id);
+const stage=$('stage'),canvas=$('canvas'),stats=$('stats'),status=$('status');
+const gl=canvas.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false,stencil:false});
+if(!gl){status.textContent='WebGL 2 unavailable.';throw Error('WebGL 2 unavailable');}
+const defs=[
+ ['speed','Speed (px/s)',40,900,10],['life','Lifetime (s)',.15,3,.05],['width','Wave width (px)',2,100,1],
+ ['waves','Wave count',1,5,1],['wavelength','Wave spacing (px)',5,120,1],['dissipation','Dissipation',.25,4,.05],
+ ['distortion','Refraction (px)',0,50,.5],['spread','Glow spread (px)',0,100,1],['stops','Emission (stops)',-4,5,.1],
+ ['distribution','Distribution',-1,1,.05],['highlight','Highlight desat.',0,1,.05],
+ ['spacing','Movement spacing (px)',8,180,1],['velocity','Velocity influence',0,1,.05]
+];
+const defaults=[{speed:260,life:.85,width:17,waves:1,wavelength:32,dissipation:1.3,distortion:10,spread:22,stops:-.5,distribution:-.6,highlight:.15,spacing:45,velocity:.45},
+ {speed:340,life:1.1,width:24,waves:3,wavelength:35,dissipation:1.25,distortion:19,spread:32,stops:.4,distribution:-.6,highlight:.2,spacing:45,velocity:0}];
+const settings=defaults.map(v=>({...v})),enabled=[true,true];let edit=0,distort=true,emit=true,frame=0,lastX=NaN,lastY=NaN,lastTime=0,carry=0,sourceReady=false;
+function compile(type,id){const sh=gl.createShader(type);gl.shaderSource(sh,$(id).textContent.trim());gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;}
+const program=gl.createProgram();try{gl.attachShader(program,compile(gl.VERTEX_SHADER,'vs'));gl.attachShader(program,compile(gl.FRAGMENT_SHADER,'fs'));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));}catch(e){status.textContent=String(e);throw e;}
+gl.useProgram(program);
+const uniform=Object.fromEntries(['viewport','time','wave[0]','look[0]','cover','dpr','wallpaper','profile','distortionOn','emissionOn'].map(k=>[k,gl.getUniformLocation(program,k)]));
+const CAP=128,MAX=CAP*5,events=new Float32Array(CAP*5),instances=new Float32Array(MAX*5);
+let head=0,count=0,iw=1,ih=1,vw=1,vh=1,dpr=1;
+const buf=gl.createBuffer(),vao=gl.createVertexArray();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,instances.byteLength,gl.DYNAMIC_DRAW);
+gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,20,0);gl.vertexAttribDivisor(0,1);
+gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,1,gl.FLOAT,false,20,16);gl.vertexAttribDivisor(1,1);
+const texture=gl.createTexture(),profile=gl.createTexture();
+gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
+for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+gl.uniform1i(uniform.wallpaper,0);
+gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,profile);gl.texStorage2D(gl.TEXTURE_2D,1,gl.R32F,361,2);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.uniform1i(uniform.profile,1);
+const profileData=new Float32Array(722),waveData=new Float32Array(8),lookData=new Float32Array(8);
+// Standalone experiment: same bounded radial shape as bloomLabDot.mjs.
+const factors=[1,.8,.6,.4,.2],sigmas=[];let variance=0;
+for(let i=0;i<5;i++){variance+=((6+4*i)/3*2**(i+1))**2;sigmas.push(Math.sqrt(variance));}
+const ratios=sigmas.map(v=>v/sigmas[4]),amplitudes=ratios.map((v,i)=>factors[i]/(v*v*(-Math.expm1(-.5/(v*v))))),sum=amplitudes.reduce((a,b)=>a+b,0),tw=ratios[3];
+function bounded(t,b){if(t>=1)return 0;const pos=b>0?Math.min(1,t/(1-tw)):t,x=b<0?pos:1-pos;let shape=0;for(let i=0;i<5;i++)shape+=amplitudes[i]*Math.exp(-.5*(x/ratios[i])**2);let a=1;if(t>1-tw){const u=(1-t)/tw,z=Math.exp(-1/u);a=z/(z+Math.exp(-1/(1-u)));}return (b===0?1:(shape/sum)**Math.abs(b))*a;}
+let profileBuilds=0,uploads=0,draws=0,lastCpu=0,maxCpu=0,active=0,lastReport=0;
+function profiles(){for(let k=0;k<2;k++)for(let i=0;i<=360;i++)profileData[k*361+i]=bounded(i/360,settings[k].distribution);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,profile);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,361,2,gl.RED,gl.FLOAT,profileData);profileBuilds++;}
+function settingsUniforms(){for(let k=0;k<2;k++){const s=settings[k],i=k*4;waveData[i]=s.speed;waveData[i+1]=s.life;waveData[i+2]=s.width;waveData[i+3]=emit?s.spread:0;lookData[i]=s.distortion;lookData[i+1]=s.stops;lookData[i+2]=s.highlight;lookData[i+3]=s.dissipation;}gl.uniform4fv(uniform['wave[0]'],waveData);gl.uniform4fv(uniform['look[0]'],lookData);gl.uniform1i(uniform.distortionOn,+distort);gl.uniform1i(uniform.emissionOn,+emit);}
+function resize(){vw=innerWidth;vh=innerHeight;dpr=Math.min(devicePixelRatio||1,2,Math.sqrt(4194304/Math.max(1,vw*vh)));canvas.width=Math.max(1,Math.round(vw*dpr));canvas.height=Math.max(1,Math.round(vh*dpr));gl.viewport(0,0,canvas.width,canvas.height);gl.uniform2f(uniform.viewport,vw,vh);gl.uniform1f(uniform.dpr,dpr);const a=vw/vh,b=iw/ih;gl.uniform2f(uniform.cover,Math.min(1,a/b),Math.min(1,b/a));schedule();}
+function setWallpaper(image,url){iw=image.width;ih=image.height;gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);uploads++;stage.style.backgroundImage='url("'+url+'")';sourceReady=true;resize();}
+function defaultWallpaper(){const c=document.createElement('canvas');c.width=1280;c.height=800;const x=c.getContext('2d');const g=x.createLinearGradient(0,0,c.width,c.height);g.addColorStop(0,'#123b64');g.addColorStop(.35,'#543375');g.addColorStop(.65,'#bf6851');g.addColorStop(1,'#153f3f');x.fillStyle=g;x.fillRect(0,0,c.width,c.height);for(let i=0;i<18;i++){const a=i/17;x.beginPath();x.moveTo(-100,100+a*750);x.bezierCurveTo(450,-150+a*1000,700,1100-a*700,1380,40+a*800);x.strokeStyle='hsla('+((185+i*15)%360)+',70%,70%,.22)';x.lineWidth=28;x.stroke();x.strokeStyle='hsla('+((185+i*15)%360)+',80%,90%,.5)';x.lineWidth=1.5;x.stroke();}setWallpaper(c,c.toDataURL());}
+function schedule(){if(!frame&&sourceReady&&!document.hidden)frame=requestAnimationFrame(render);}
+function add(x,y,t,k,p=1){if(!enabled[k]||(!distort&&!emit))return;const i=((head+count)%CAP)*5;if(count===CAP){head=(head+1)%CAP;}else count++;events[i]=x;events[i+1]=y;events[i+2]=t;events[i+3]=k;events[i+4]=p;schedule();}
+function resetMotion(){lastX=lastY=NaN;lastTime=0;carry=0;}
+stage.addEventListener('pointermove',e=>{if(!enabled[0]||e.pointerType!=='mouse')return;const x=e.clientX,y=e.clientY,t=performance.now()/1000,s=settings[0];if(!Number.isFinite(lastX)){lastX=x;lastY=y;lastTime=t;return;}const dx=x-lastX,dy=y-lastY,d=Math.hypot(dx,dy);if(d>0){const speed=d/Math.max(.001,t-lastTime),power=1-s.velocity+s.velocity*Math.min(1.4,.35+speed/800);const first=s.spacing-carry;for(let a=Math.max(first,d-(CAP-1)*s.spacing);a<=d;a+=s.spacing){const f=a/d;add(lastX+dx*f,lastY+dy*f,lastTime+(t-lastTime)*f,0,power);}carry=(carry+d)%s.spacing;}lastX=x;lastY=y;lastTime=t;},{passive:true});
+stage.addEventListener('pointerleave',resetMotion);stage.addEventListener('pointerdown',e=>add(e.clientX,e.clientY,performance.now()/1000,1),{passive:true});
+function render(ms){frame=0;const start=performance.now(),now=ms/1000;let n=0,kept=0;
+ // Compact expired events in-place in chronological order; bounded fixed memory.
+ for(let j=0;j<count;j++){const i=((head+j)%CAP)*5,k=events[i+3],s=settings[k],birth=events[i+2],tail=(s.waves-1)*s.wavelength/s.speed;
+ if(!enabled[k]||now-birth>=s.life+tail)continue;
+ const target=((head+kept++)%CAP)*5;for(let a=0;a<5;a++)events[target+a]=events[i+a];
+ for(let r=0;r<s.waves;r++){const b=birth+r*s.wavelength/s.speed,age=now-b;if(age<0||age>=s.life)continue;const o=n++*5;instances[o]=events[target];instances[o+1]=events[target+1];instances[o+2]=b;instances[o+3]=k;instances[o+4]=events[target+4];}}
+ count=kept;active=n;gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+ if(n&& (distort||emit)){gl.uniform1f(uniform.time,now);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferSubData(gl.ARRAY_BUFFER,0,instances,0,n*5);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,386,n);draws++;}
+ lastCpu=performance.now()-start;maxCpu=Math.max(maxCpu,lastCpu);
+ if(!count||ms-lastReport>250){stats.textContent=count? n+' active waves · 1 draw/frame · CPU submit '+lastCpu.toFixed(2)+' ms':'Idle · no scheduled rendering';lastReport=ms;}
+ if(count&&(distort||emit))schedule();
+}
+function clear(){head=count=0;resetMotion();if(frame)cancelAnimationFrame(frame);frame=0;active=0;gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);stats.textContent='Idle · no scheduled rendering';}
+function controls(){const root=$('controls');root.replaceChildren();$('mt').classList.toggle('active',edit===0);$('ct').classList.toggle('active',edit===1);for(const [key,label,min,max,step] of defs){if(edit===1&&(key==='spacing'||key==='velocity'))continue;const row=document.createElement('div'),lab=document.createElement('label'),input=document.createElement('input'),out=document.createElement('output');row.className='row';lab.textContent=label;input.type='range';input.min=min;input.max=max;input.step=step;input.value=settings[edit][key];input.setAttribute('aria-label',label);out.value=input.value;input.oninput=()=>{settings[edit][key]=Number(input.value);out.value=input.value;if(key==='distribution')profiles();if(key==='spacing')resetMotion();settingsUniforms();if(count)schedule();};row.append(lab,input,out);root.append(row);}}
+$('mt').onclick=()=>{edit=0;controls();};$('ct').onclick=()=>{edit=1;controls();};
+$('move').onchange=e=>{enabled[0]=e.target.checked;resetMotion();if(count)schedule();};$('click').onchange=e=>{enabled[1]=e.target.checked;if(count)schedule();};
+function toggle(){distort=$('distort').checked;emit=$('emit').checked;settingsUniforms();if(!distort&&!emit)clear();else if(count)schedule();}
+$('distort').onchange=toggle;$('emit').onchange=toggle;
+$('reset').onclick=()=>{clear();for(let i=0;i<2;i++)Object.assign(settings[i],defaults[i]);enabled.fill(true);$('move').checked=$('click').checked=$('distort').checked=$('emit').checked=true;distort=emit=true;controls();profiles();settingsUniforms();};
+$('load').onclick=()=>$('file').click();$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const url=URL.createObjectURL(f),img=new Image();img.onload=()=>{clear();setWallpaper(img,url);const prev=stage.dataset.objectUrl;if(prev)URL.revokeObjectURL(prev);stage.dataset.objectUrl=url;};img.onerror=()=>URL.revokeObjectURL(url);img.src=url;};
+window.addEventListener('resize',()=>{clear();resize();});window.addEventListener('blur',resetMotion);document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();});
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();clear();status.textContent='WebGL context lost. Reload the lab to recover.';sourceReady=false;});
+window.rippleAudit=()=>({activeWaves:active,activeEvents:count,draws,profileBuilds,wallpaperUploads:uploads,lastCpuSubmitMs:lastCpu,maxCpuSubmitMs:maxCpu,scheduled:!!frame,glError:gl.getError()});
+controls();profiles();settingsUniforms();defaultWallpaper();
+</script></body></html>
