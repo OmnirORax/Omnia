@@ -1,11 +1,11 @@
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-import {uiEmissionMathGLSL} from '../properties/uiEmission.ts';
+import {AC_CONTRAST_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {acEdgeContrastGLSL,AC_EDGE_GAP} from '../properties/uiEdgeContrast.ts';
 import {AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acHueSourceGLSL} from '../properties/uiEmission.ts';
 import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
-import {imagePixelInnerEdgeGLSL,PIXEL_CONTOUR_TUNING} from '../properties/imagePixelContour.ts';
+import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
@@ -35,7 +35,7 @@ void main(){
  if(coverage<=0.0){outColor=vec4(0.0);return;}
  vec2 nativeInk=textureLod(nativeGlyphs,vUv,0.0).rg;
  float localRadius=radius+boldWidth*clamp(nativeInk.g/max(nativeInk.r,.00001),0.0,1.0);
- for(int i=1;i<=${Math.ceil(2*(PIXEL_CONTOUR_TUNING.width.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH))};i++){
+ for(int i=1;i<=${Math.ceil(2*(AC_CONTRAST_THICKNESS.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH))};i++){
   float amount=clamp(localRadius-float(i)+1.0,0.0,1.0);
   if(amount<=0.0)break;
   vec2 step=axis*float(i);

@@ -2,7 +2,7 @@ import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from 
 import {offsetEdgeValue,offsetEdgeSV,offsetEdgeHue,edgeGaps,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -650,6 +650,13 @@ test('full edge contrast uses existing fill coverage without contour erosion',as
  const surface=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  assert.ok(shader.includes('if(acContrastFull)contrastCoverage=fillCoverage;'));
  assert.ok(shader.includes('if(gapEdge&&acContrastFull)contrastCoverage=fillCoverage;'));
- assert.ok(surface.includes('contrastWidth>=AC_EDGE_THICKNESS.max'));
+ assert.ok(surface.includes('contrastWidth>=AC_CONTRAST_THICKNESS.max'));
  assert.ok(surface.includes('&&!composite.uniforms.acContrastFull.value;'));
+});
+
+test('edge contrast doubles its width independently of text effects',()=>{
+ assert.equal(AC_CONTRAST_THICKNESS.max,2*AC_EDGE_THICKNESS.max);
+ assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrastThickness:6}));
+ assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrastThickness:6.05}),false);
+ assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeThickness:6}),false);
 });

@@ -83,6 +83,7 @@ export function acCoreModeDelta(glow:ACGlowSettings,mode:ACCoreMode):Partial<ACG
 export const AC_TEXT_EFFECTS=[['off','Off'],['contour','Contour'],['emboss','Emboss'],['imprint','Imprint']] as const;
 export type ACTextEffect=typeof AC_TEXT_EFFECTS[number][0];
 export const AC_EDGE_THICKNESS={...PIXEL_CONTOUR_TUNING.width,min:.1} as const;
+export const AC_CONTRAST_THICKNESS={...AC_EDGE_THICKNESS,max:2*AC_EDGE_THICKNESS.max} as const;
 export const acEdgeThickness=(settings?:{edgeThickness?:number})=>settings?.edgeThickness??AC_EDGE_THICKNESS.initial;
 // Legacy presets used a shared width. Capture that width when either control is edited.
 export const acContrastThickness=(settings?:{edgeThickness?:number;edgeContrastThickness?:number})=>settings?.edgeContrastThickness??acEdgeThickness(settings);
@@ -143,7 +144,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='edgeSaturationGap'||key==='edgeHueGap'||key==='edgeOpacityGap'||key==='edgeBrightnessGap'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly'||key==='edgeExcludeBW')&&(p.edgeExcludeBW===undefined||typeof p.edgeExcludeBW==='boolean')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
   (p.textEffect===undefined||AC_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
-  (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
+  (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max))&&
   (p.edgeContrast===undefined||validEdgeContrast(p.edgeContrast))&&
   (p.edgeContrastStrength===undefined||inRange(p.edgeContrastStrength,0,1))&&
   (p.edgeSaturationGap===undefined||inRange(p.edgeSaturationGap,-1,1))&&
