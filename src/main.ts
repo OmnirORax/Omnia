@@ -277,7 +277,7 @@ function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint
 function showAppearancePreview(candidate:World){
  if(store.presentationWorld!==store.world)return;
  updateSpatialInk?.(candidate);
- updateUIAppearance(candidate.appearance,worldTextPaint(candidate));for(const document of documents.values())document?.previewAppearance(candidate);
+ updateUIAppearance(candidate.appearance,worldTextPaint(candidate),candidate!==store.world);for(const document of documents.values())document?.previewAppearance(candidate);
 }
 let comparisonCamera:ReturnType<NonNullable<typeof view>['cameraState']>|undefined;
 function refresh(reason?:'document') {

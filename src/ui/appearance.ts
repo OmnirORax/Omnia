@@ -1,3 +1,5 @@
+import {sameValue} from '../core/equality.ts';
+import {createRootPaintRevision} from './spatialPresentationStyle.ts';
 import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
 import {activeUiEmission,activeACGlow,acBWThreshold,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
 import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
@@ -73,9 +75,14 @@ const scrollbarCSS=`
 }`;
 let palettePaint:ReturnType<typeof createPalettePaint>|undefined;
 const buttonSurface=TARGETS.find(target=>target.id==='ui.buttons.background')!.binding!.selector!;
-let previous='',borderStyle:HTMLStyleElement|undefined;
-export function updateUIAppearance(appearance?: Appearance,text=appearance?.text) {
-  const next=JSON.stringify([appearance,text]);if(next===previous)return;previous=next;
+let previous:readonly unknown[]|undefined,borderStyle:HTMLStyleElement|undefined;
+const rootPaintRevision=createRootPaintRevision();
+function publishRootPaint(preview:boolean){
+ const root=document.documentElement,revision=rootPaintRevision(root.style,preview);
+ if(revision!==undefined)root.setAttribute('data-spatial-paint-revision',revision);
+}
+export function updateUIAppearance(appearance?: Appearance,text=appearance?.text,preview=false) {
+  const next=[appearance,text] as const;if(sameValue(next,previous)){publishRootPaint(preview);return;}previous=next;
   if(!borderStyle){borderStyle=document.createElement('style');borderStyle.dataset.textBorderPaint='';borderStyle.textContent=`
 @layer omnium-native-spatial {
  :where(${buttonSurface}):not(.panel-edge){--omnium-spatial-background:button}
@@ -94,10 +101,9 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   const rule=appearance?.imageColors?.default;
    const nativeText={...renderedTextPaint(text,false),...(ruleAutoGlow(rule,'glyphGlow')?{glow:0}:{}),palette:undefined,fieldPalette:undefined};
   const fallback={...nativeACTextPaint(text,rule,appearance?.text?.palette),palette:undefined,fieldPalette:undefined};
-  for(const [name,value] of Object.entries(textStyle(fallback))) {
-    root.setProperty(`--visual-text-${name}`,value);
-  }
-  if(fallback.opacity!==undefined)root.setProperty('--visual-text-color',paintColor({color:fallback.color,opacity:fallback.opacity}));
+  const style=textStyle(fallback);
+  if(fallback.opacity!==undefined)style.color=paintColor({color:fallback.color,opacity:fallback.opacity});
+  for(const [name,value] of Object.entries(style))root.setProperty(`--visual-text-${name}`,value);
   const checkbox=nativeACTextPaint(text,rule,appearance?.text?.palette,'checkbox');
   root.setProperty('--visual-checkbox-ink',checkbox.opacity===undefined?checkbox.color:paintColor({color:checkbox.color,opacity:checkbox.opacity}));
   const palette=appearance?.text?.palette;
@@ -132,4 +138,5 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   const background=appearance?.background;
   const paint={...BACKGROUND_DEFAULTS,...background};
   root.setProperty('--visual-background',background?paintColor(paint):'');
+  publishRootPaint(preview);
 }

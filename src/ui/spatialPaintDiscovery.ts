@@ -1,3 +1,4 @@
+import {withoutRootPresentationPaint} from './spatialPresentationStyle.ts';
 import {BUTTON_CONTOUR_SELECTOR,UI_BORDER_SELECTOR} from '../composer/runtime/appearance/registry.ts';
 import {nativeAppearance} from '../composer/runtime/historyBridge.ts';
 
@@ -256,6 +257,7 @@ export function createSpatialPaintDiscovery(){
    const target=record.target instanceof Element?record.target:record.target.parentElement;
    if(!target||spatialOutput(target))continue;
    const attribute=record.attributeName;
+   if(target===root&&attribute==='data-spatial-paint-revision'){invalidateStyles();continue;}
    if(attribute?.startsWith('data-spatial-')&&attribute!=='data-spatial-exclude')continue;
    if(attribute&&record.oldValue===target.getAttribute(attribute))continue;
    const owner=target.closest('[data-ui-paint-owner]');
@@ -280,7 +282,8 @@ export function createSpatialPaintDiscovery(){
     continue;
    }
    if(attribute==='style'&&(target instanceof HTMLElement||target instanceof SVGSVGElement)){
-    const before=withoutOutputStyles(record.oldValue??''),after=withoutOutputStyles(target.style.cssText);
+    let before=withoutOutputStyles(record.oldValue??''),after=withoutOutputStyles(target.style.cssText);
+    if(target===root){before=withoutRootPresentationPaint(before);after=withoutRootPresentationPaint(after);}
     if(before===after)continue;
     if(withoutPlacement(before)===withoutPlacement(after)){dispatchPlacement(target);continue;}
    }
