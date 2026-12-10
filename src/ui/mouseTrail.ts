@@ -61,10 +61,10 @@ void main(){
  float coverage=r>0.0?1.0-smoothstep(r-aa,r+aa,d):0.0;
  float weight=emits?(spread>0.0?profileAt(outside/spread):coverage):0.0;
  if(weight<=0.0&&(!sharp||coverage<=0.0))discard;
- // Preserve two-dimensional AC inheritance inside the ribbon. Outside it,
- // extend the nearest core-edge color rather than inheriting the halo destination.
- vec2 emitter=screen-(screen-source)*(outside/max(d,0.000001));
- vec3 ink=texture(field,spatialFieldUV(emitter,fieldSize)).rgb;
+ // The entire ribbon, including its halo, inherits the cached two-dimensional
+ // AC field at its own screen pixel. The centerline determines strength only;
+ // projecting RGB onto either the centerline or core edge creates color streaks.
+ vec3 ink=texture(field,spatialFieldUV(screen,fieldSize)).rgb;
  vec3 light=acSource(linearColour(acHueSource(ink,hueOnly,hueShift)),gain,uniformIntensity,cap)*weight;
  vec4 layer=acEmissionLayer(displayColour(acResponse(light,highlight)),0.0);
  if(sharp&&coverage>0.0){
