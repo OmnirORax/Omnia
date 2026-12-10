@@ -226,9 +226,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(choice&&!draft&&active())updateEdge({edgeContrast:choice});
  });
  syncs.push(()=>{setDropdownValue(contrast,AC_EDGE_CONTRAST_MODES[acEdgeContrastIndex(current().edgeContrast)][0]);contrast.disabled=!!draft||!active();});
- checkbox('Edge contrast exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active()||!acEdgeContrastIndex(current().edgeContrast));
+ checkbox('Edge contrast exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active()||current().edgeContrast!=='edge-gap');
  const contrastWidthRow=slider('Edge contrast thickness ×',AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
-  step:AC_CONTRAST_THICKNESS.step,format:n=>n>=AC_CONTRAST_THICKNESS.max?'Full':Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
+  step:AC_CONTRAST_THICKNESS.step,format:n=>current().edgeContrast==='edge-gap'&&n>=AC_CONTRAST_THICKNESS.max?'Full':Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
    if(draft||!active())return;
    const world=host.read();
    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastThickness:n}));

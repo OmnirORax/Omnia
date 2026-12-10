@@ -1,12 +1,13 @@
-/** Only the surviving contour effect is executable. Retired IDs are accepted
+/** Only the selected surviving contour effects are executable. Retired IDs are accepted
  * as inert saved data so older workspaces and exported presets remain readable. */
-export const AC_EDGE_CONTRAST_MODES=[["off","Off","Reference"],["edge-gap","Edge separation","Spatial effects"]] as const;
-const RETIRED_EDGE_CONTRAST=["base","exclusion","dark","light","chroma","opponent","difference","multiply","darken","burn","screen","lighten","dodge","overlay","soft-light","hard-light","invert","blend-difference","blend-exclusion","hue","saturation","color","luminosity","material-light","outer-stroke","drop-shadow","inner-shadow","inner-glow"] as const;
+export const AC_EDGE_CONTRAST_MODES=[["off","Off","Reference"],["edge-gap","Edge separation","Spatial effects"],["outer-stroke","Contour stroke","Spatial effects"]] as const;
+const RETIRED_EDGE_CONTRAST=["base","exclusion","dark","light","chroma","opponent","difference","multiply","darken","burn","screen","lighten","dodge","overlay","soft-light","hard-light","invert","blend-difference","blend-exclusion","hue","saturation","color","luminosity","material-light","drop-shadow","inner-shadow","inner-glow"] as const;
 export type ACEdgeContrast=typeof AC_EDGE_CONTRAST_MODES[number][0]|typeof RETIRED_EDGE_CONTRAST[number];
 export const validEdgeContrast=(mode:unknown)=>AC_EDGE_CONTRAST_MODES.some(([id])=>id===mode)||RETIRED_EDGE_CONTRAST.some(id=>id===mode);
-export const acEdgeContrastIndex=(mode?:ACEdgeContrast)=>mode==='edge-gap'?1:0;
+export const acEdgeContrastIndex=(mode?:ACEdgeContrast)=>mode==='edge-gap'?1:mode==='outer-stroke'?2:0;
 export const acEdgeContrastStrength=(settings?:{edgeContrastStrength?:number})=>settings?.edgeContrastStrength??1;
 export const AC_EDGE_GAP=1;
+export const AC_EDGE_OUTER_STROKE=2;
 export const acUsesInnerContour=(mode:number)=>mode===AC_EDGE_GAP;
 export const EDGE_GAP_DEFAULTS={saturation:.2,hue:0} as const;
 // Retired independent offsets remain readable but inert in saved presets.

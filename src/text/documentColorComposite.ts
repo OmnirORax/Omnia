@@ -1,6 +1,6 @@
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {AC_CONTRAST_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
-import {acEdgeContrastGLSL,AC_EDGE_GAP} from '../properties/uiEdgeContrast.ts';
+import {acEdgeContrastGLSL,AC_EDGE_GAP,AC_EDGE_OUTER_STROKE} from '../properties/uiEdgeContrast.ts';
 import {AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acHueSourceGLSL} from '../properties/uiEmission.ts';
 import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
@@ -118,6 +118,25 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    return documentBoldStroke?m.r+(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY})*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:m.r;
   }
 
+  // Sample the selected glyph shape, including hollow contour text.
+  float edgeShape(vec2 uv,int textEffect){
+   if(any(lessThan(uv,vec2(0.0)))||any(greaterThanEqual(uv,vec2(1.0))))return 0.0;
+   if(textEffect!=1)return reliefCoverage(uv);
+   vec4 m=textureLod(mask,uv,0.0);
+   float extra=(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY})*(documentBoldStroke?.5:1.0);
+   return clamp(imagePixelInnerEdge(m.r,textureLod(core,uv,0.0).r)+extra,0.0,1.0);
+  }
+  // Eight-point fixed stencil, only evaluated for the selected spatial effect.
+  // No extra textures, no scene analysis, no additional render passes.
+  vec2 edgeShapeNeighbors(vec2 uv,vec2 r,float center,int textEffect){
+   float lo=center,hi=center;
+   for(int j=0;j<8;j++){
+    float angle=float(j)*.7853981634;
+    float n=edgeShape(uv+r*vec2(cos(angle),sin(angle)),textEffect);
+    lo=min(lo,n);hi=max(hi,n);
+   }
+   return vec2(lo,hi);
+  }
   vec3 reliefInk(vec3 ink,vec3 background,vec2 uv,float coverage){
    vec2 step=acEdgeRadius/vec2(textureSize(mask,0));
    float l=reliefCoverage(uv-vec2(step.x,0.0)),r=reliefCoverage(uv+vec2(step.x,0.0));
@@ -230,6 +249,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    float outlineCoverage=0.0,contrastCoverage=0.0;
    bool gapEdge=acEdgeContrast==${AC_EDGE_GAP}&&any(notEqual(acEdgeGaps,vec2(0.0)))&&acPaintOpacity>0.0;
    gapEdge=gapEdge&&acMode>0&&acEdgeStrength>0.0;
+   bool strokeEdge=acMode>0&&acEdgeContrast==${AC_EDGE_OUTER_STROKE}&&acEdgeStrength>0.0&&acPaintOpacity>0.0;
    if(acTextEffect==1){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
     outlineCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
@@ -278,9 +298,14 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     vec3 light=sampleEmission(geometry,backdrop);
     vec3 lit=independent?acResponse(light,acHighlight):base;
     vec3 auraDelta=sampleTextureAura(geometry,original,base,patternExterior);
-    if(uiPeak(light)<=0.0&&uiPeak(abs(auraDelta))<=0.0&&fillCoverage<=0.0&&neighborhood<=0.0)return;
+    if(!strokeEdge&&uiPeak(light)<=0.0&&uiPeak(abs(auraDelta))<=0.0&&fillCoverage<=0.0&&neighborhood<=0.0)return;
     if(!independent)lit+=auraDelta;
     float effectCoverage=0.0;
+    if(strokeEdge){
+     vec2 radius=acContrastRadius/vec2(size);
+     float outerEffect=max(0.0,edgeShapeNeighbors(geometry,radius,fillCoverage,textEffect).y-fillCoverage);
+     if(outerEffect>0.0){effectCoverage=acEdgeStrength*clamp(outerEffect,0.0,1.0);lit=mix(lit,vec3(0.0),effectCoverage);}
+    }
     float a=sharpInk?fillCoverage:0.0;
     if(a>0.0){
      vec3 ink=linearColour(clamp(displayColour(acCoreInk(fill.rgb,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0));
