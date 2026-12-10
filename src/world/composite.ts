@@ -20,10 +20,12 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  let ac:ReturnType<typeof createWorldACGlow>|undefined,palette:TextPalette|undefined;
  let kernel:ReturnType<typeof createWorldKernelComparison>;
  const mode=worldACMode(),kernelMode=worldKernelMode();
- let wallpaper:WallpaperComposite|null=null,pipelineWallpaper=false,pipelineGlow=false,width=1,height=1,failed=false;
+ let wallpaper:WallpaperComposite|null=null,pipelineWallpaper=false,pipelineGlow=false,width=1,height=1,failed=false,cached=false;
+ let cachedDepth:THREE.DepthTexture|null=null;
  const textCenter=observeWorldTextCenter(scene,camera);
  const graphRatio=()=>budgetPixelRatio(width,height,window.devicePixelRatio,RENDER_BUDGET.scenePixels,RENDER_BUDGET.maxSceneDpr);
   const disposeBloom = () => {
+    cached=false;cachedDepth=null;
     bloom?.dispose();
     output?.dispose();
     composer?.dispose();
@@ -32,18 +34,24 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
     composer = null;
   };
  return {
- setWallpaper(value:WallpaperComposite){wallpaper=value;},
+ setWallpaper(value:WallpaperComposite){wallpaper=value;cached=false;},
+    renderWallpaperOnly(){
+      if(!cached||!composer||!wallpaper?.visible||failed)return false;
+      try{wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);if(cachedDepth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,cachedDepth);return true;}
+      catch(error){cached=false;console.warn('Wallpaper-only composition failed',error);return false;}
+    },
     setGlowPalette(value?:TextPalette){palette=value;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
     refreshTextCenter:textCenter.refresh,
     resize(w: number, h: number) {
       width = w;
-      height = h;
+      height = h;cached=false;cachedDepth=null;
       ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);
       textCenter.refresh();
       // Graph AA/glow remain budgeted independently of final wallpaper/text output.
       if (composer) { composer.setPixelRatio(graphRatio()); composer.setSize(w, h); }
     },
     render() {
+      cached=false;cachedDepth=null;
       const nativeWallpaper=Boolean(wallpaper?.visible),glow=appearance.theme==='neon'&&appearance.glow>0;
       if(composer&&(pipelineWallpaper!==nativeWallpaper||pipelineGlow!==glow))disposeBloom();
       if (!failed) {
@@ -81,6 +89,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);
           }else withoutWorldText(camera,()=>composer!.render());
           if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth);
+          cached=nativeWallpaper;cachedDepth=depth;
           if(kernelMode){
             // Publish only after a complete frame. Distinguish unsupported
             // hardware and disabled glow from a successful comparison draw.

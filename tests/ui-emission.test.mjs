@@ -144,13 +144,16 @@ test('edge contrast categories are independent of text shape and optional in exi
  for(const edgeContrastStrength of [-1,1.1,NaN])assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrastStrength}),false);
 });
 
-test('only edge separation survives; old preset IDs remain readable but inert',()=>{
- assert.deepEqual(AC_EDGE_CONTRAST_MODES.map(([id])=>id),['off','edge-gap']);
- for(const id of ['light','multiply','screen','overlay','soft-light','invert','color','material-light','outer-stroke','drop-shadow','inner-shadow','inner-glow']){
+test('edge separation and contour stroke are executable; other old preset IDs remain readable but inert',()=>{
+ assert.deepEqual(AC_EDGE_CONTRAST_MODES.map(([id])=>id),['off','edge-gap','outer-stroke']);
+ for(const id of ['light','multiply','screen','overlay','soft-light','invert','color','material-light','drop-shadow','inner-shadow','inner-glow']){
   assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrast:id}));
   assert.equal(acEdgeContrastIndex(id),0);
  }
  assert.ok(acUsesInnerContour(acEdgeContrastIndex('edge-gap')));
+ assert.equal(acEdgeContrastIndex('outer-stroke'),2);
+ assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrast:'outer-stroke'}));
+ assert.equal(acUsesInnerContour(acEdgeContrastIndex('outer-stroke')),false);
  assert.equal(acUsesInnerContour(0),false);
  assert.ok(!acEdgeContrastGLSL.includes('acEdgeTarget'));
 });

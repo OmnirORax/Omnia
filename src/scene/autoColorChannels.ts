@@ -2,7 +2,7 @@ export const AUTO_COLOR_CHANNELS=['text','textGlow','border','buttonBorder','bac
 export type AutoColorChannel=typeof AUTO_COLOR_CHANNELS[number];
 
 /** Motif source routing can be more specific than the AC participation switches. */
-export const MOTIF_GLOW_CHANNELS=['glyphGlow','borderGlow','nodeGlow','binderGlow','buttonBorderGlow'] as const;
+export const MOTIF_GLOW_CHANNELS=['glyphGlow','borderGlow','nodeGlow','binderGlow','buttonBorderGlow','trailGlow'] as const;
 export const MOTIF_COLOR_CHANNELS=[...AUTO_COLOR_CHANNELS,'checkbox',...MOTIF_GLOW_CHANNELS] as const;
 export type MotifColorChannel=typeof MOTIF_COLOR_CHANNELS[number];
 export function expandedMotifChannels(channels:readonly MotifColorChannel[] = MOTIF_COLOR_CHANNELS):MotifColorChannel[]{
@@ -25,7 +25,7 @@ export const AUTO_COLOR_LABELS:Record<AutoColorChannel,string>={
  button:'Button surfaces',icon:'Icons',nodes:'Node surfaces',binders:'Binder surfaces',
 };
 export const MOTIF_GLOW_LABELS:Record<typeof MOTIF_GLOW_CHANNELS[number],string>={
- glyphGlow:'Text / icon glow',borderGlow:'Window contour glow',buttonBorderGlow:'Button contour glow',nodeGlow:'Node / Omnic glow',binderGlow:'Binder glow',
+ glyphGlow:'Text / icon glow',borderGlow:'Window contour glow',buttonBorderGlow:'Button contour glow',nodeGlow:'Node / Omnic glow',binderGlow:'Binder glow',trailGlow:'Mouse trail glow',
 };
 
 export type GlowLeaf=typeof MOTIF_GLOW_CHANNELS[number];
