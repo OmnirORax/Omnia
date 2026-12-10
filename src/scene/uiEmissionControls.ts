@@ -112,10 +112,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(host.previewAppearance)host.previewAppearance(candidate);else host.preview(candidate);
  }
  function targetSelector(){
-  const tree=document.createElement('div');tree.className='ac-paint-tree';tree.setAttribute('role','group');tree.setAttribute('aria-label','Automatic appearance targets');body.append(tree);
+  const tree=document.createElement('div');tree.className='ac-paint-tree';tree.setAttribute('data-ui-paint-owner','');tree.setAttribute('role','group');tree.setAttribute('aria-label','Automatic appearance targets');body.append(tree);
   const sources=document.createElement('div'),targets=document.createElement('div');sources.className='ac-paint-sources';targets.className='ac-paint-targets';tree.append(sources,targets);
   function button(parent:HTMLElement,label:string,leaves:readonly PaintLeaf[],face:string,root?:PaintSource){
-   const b=document.createElement('button');b.type='button';b.className='ac-paint-node';b.setAttribute('data-ui-paint-owner','');
+   const b=document.createElement('button');b.type='button';b.className='ac-paint-node';
    const visual=document.createElement('span');visual.className='ac-paint-face';visual.textContent=face;b.append(visual);
    const keys=(s= root??source)=>paintHierarchyKeys(s,leaves);
    const allActive=(k:PaintLeafKey[])=>k.length>0&&k.every(v=>paintLeafActive(rule(),...paintKeyParts(v)));
