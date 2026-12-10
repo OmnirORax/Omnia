@@ -147,7 +147,7 @@ test('edge contrast categories are independent of text shape and optional in exi
 test('contrast categories preserve legacy indices and distinguish spatial effects from inner contour coloring',()=>{
  assert.deepEqual(AC_EDGE_CONTRAST_MODES.slice(0,8).map(([id])=>id),['off','base','exclusion','dark','light','chroma','opponent','difference']);
  assert.equal(new Set(AC_EDGE_CONTRAST_MODES.map(([id])=>id)).size,AC_EDGE_CONTRAST_MODES.length);
- for(const id of ['multiply','screen','overlay','soft-light','invert','color','material-light'])assert.ok(acUsesInnerContour(acEdgeContrastIndex(id)));
+ for(const id of ['multiply','screen','overlay','soft-light','invert','color','material-light','edge-gap'])assert.ok(acUsesInnerContour(acEdgeContrastIndex(id)));
  for(const index of [0,AC_EDGE_OUTER_STROKE,AC_EDGE_DROP_SHADOW,AC_EDGE_INNER_SHADOW,AC_EDGE_INNER_GLOW])assert.equal(acUsesInnerContour(index),false);
 });
 

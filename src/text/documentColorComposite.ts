@@ -1,6 +1,6 @@
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {uiEmissionMathGLSL} from '../properties/uiEmission.ts';
-import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE,AC_EDGE_DROP_SHADOW,AC_EDGE_INNER_SHADOW,AC_EDGE_INNER_GLOW} from '../properties/uiEdgeContrast.ts';
+import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE,AC_EDGE_DROP_SHADOW,AC_EDGE_INNER_SHADOW,AC_EDGE_INNER_GLOW,AC_EDGE_GAP} from '../properties/uiEdgeContrast.ts';
 import {AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acHueSourceGLSL} from '../properties/uiEmission.ts';
 import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
@@ -79,7 +79,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   exactCoverage:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},
   uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
   acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:false},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},
-  acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},
+  acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},acEdgeGaps:{value:new THREE.Vector3(.2,0,0)},
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
@@ -97,7 +97,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
   uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
   uniform sampler2D acHalo,acHaloUniform,acColor,acColorUniform;
-  uniform vec3 uiBackgroundTuning;
+  uniform vec3 uiBackgroundTuning,acEdgeGaps;
   uniform float acLocalRadius;
   uniform sampler2D acLocalMask;
   in vec2 vUv;
@@ -149,6 +149,119 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(acTextEffect==3)slope=-slope;
    return mix(ink,vec3(slope>0.0?1.0:0.0),abs(slope));
   }
+
+  // Sample the SAME propagation and texture fields as the normal paint path.
+  // The new edge mode has no separate glow pass or destination image analysis.
+  vec3 sampleEmission(vec2 geometry,vec2 backdrop){
+    vec3 light=vec3(0.0);
+    if(acReady&&hasGlow&&acTextEmissionEnabled){
+     if(acPreview){
+      float accumulated=0.0;
+      for(int i=0;i<${AC_PREVIEW_LEVELS};i++){
+       vec2 level=acPreviewLevels[i];
+       if(level.y==0.0)continue;
+       vec4 sampleLight=textureLod(acHalo,geometry,level.x);
+       vec3 radiance=sampleLight.rgb;
+       if(acTextAccumulationLimit>=0.0)accumulated+=sampleLight.a*level.y;
+       if(!acCap){radiance*=acGain;if(acUniformIntensity>0.0)radiance+=textureLod(acHaloUniform,geometry,level.x).rgb*acUniformIntensity;}
+       light+=radiance*level.y;
+      }
+      light=max(light,vec3(0.0));
+      float scale=acTextAccumulationScale;
+      if(acTextAccumulationLimit>=0.0&&accumulated>0.0)scale=min(scale,acTextAccumulationLimit/accumulated);
+      light*=scale;
+     }else if(acMode==2){
+      vec4 fieldLight=texture(acHalo,geometry);
+      light=fieldLight.rgb;
+      if(!acCap){light*=acGain;if(acUniformIntensity>0.0)light+=texture(acHaloUniform,geometry).rgb*acUniformIntensity;}
+      float scale=acTextAccumulationScale;
+      if(acTextAccumulationLimit>=0.0&&fieldLight.a>0.0)scale=min(scale,acTextAccumulationLimit/fieldLight.a);
+      light*=scale;
+     }else{
+      float weight=texture(acHalo,geometry).r;
+      weight*=acTextAccumulationScale;
+      if(acTextAccumulationLimit>=0.0)weight=min(weight,acTextAccumulationLimit);
+      vec3 source;
+      if(fixedGlow)source=acSource(linearColour(acHueSource(fixedColor,acHueOnly,acHueShift)),acGain,acUniformIntensity,acCap);
+      else{
+       source=texture(acColor,backdrop).rgb;
+       if(!acCap){source*=acGain;if(acUniformIntensity>0.0)source+=texture(acColorUniform,backdrop).rgb*acUniformIntensity;}
+      }
+      light=weight*source;
+     }
+    }
+    return light;
+  }
+  vec3 sampleTextureAura(vec2 geometry,vec3 original,vec3 base,float patternExterior){
+    vec3 auraDelta=vec3(0.0);
+    if(acReady&&hasGlow&&acTextureGlowEnabled&&patternExterior>0.0){
+     // AC never uses the legacy halo sampler; share its slot to stay within WebGL2's guaranteed 16 fragment texture units.
+     float weight=0.0;
+     if(acAnchorPreview){
+      for(int i=0;i<${AC_PREVIEW_LEVELS};i++){
+       vec2 level=acAnchorLevels[i];
+       if(level.y!=0.0)weight+=textureLod(halo,geometry,level.x).a*level.y;
+      }
+     }else weight=texture(halo,geometry).r;
+     // Inherit the original destination RGB, independent of all ink controls.
+     if(acPatternAccumulationLimit>=0.0)weight=min(weight,acPatternAccumulationLimit);
+     vec3 textureSource=acVisibleColorOnly>0.0?linearColour(uiVisibleColorSource(displayColour(original),acVisibleColorOnly)):original;
+     vec3 pattern=acPatternTarget(textureSource,base,max(weight,0.0),acPatternIntensityCoupled?acGain:1.0,acPatternIntensityCoupled?acUniformIntensity:0.0);
+     auraDelta=(pattern-base)*patternExterior;
+    }
+    return auraDelta;
+  }
+  vec2 nearestExterior(vec2 uv,vec2 texel){
+   // Try one physical pixel, then the current contour's own radius.
+   // Cardinal candidates precede diagonals; stop at the first uncovered sample.
+   vec2 best=uv;float coverage=edgeShape(uv,0);
+   for(int ring=0;ring<2;ring++){
+    vec2 step=texel*(ring==0?1.0:max(1.0,ceil(acContrastRadius)+1.0));
+    for(int j=0;j<8;j++){
+     vec2 direction=j==0?vec2(1,0):j==1?vec2(-1,0):j==2?vec2(0,1):j==3?vec2(0,-1):j==4?vec2(1,1):j==5?vec2(-1,1):j==6?vec2(1,-1):vec2(-1,-1);
+     vec2 q=uv+step*direction;
+     float n=edgeShape(q,0);
+     if(n<coverage){best=q;coverage=n;}
+     if(n<=0.0)return q;
+    }
+   }
+   return best;
+  }
+  vec4 exteriorPaint(vec2 geometry,vec2 screen,bool independent,bool local,out vec3 visible){
+   vec2 outside=nearestExterior(geometry,1.0/vec2(textureSize(mask,0)));
+   vec2 backdrop=spatialFieldUV(screen+(outside-geometry)*maskBounds.zw*vec2(1,-1),backdropSize);
+   vec3 original=linearColour(texture(baseContour,backdrop).rgb);
+   vec3 reference=uiBackground(original,vec3(uiBackgroundTuning.x,0.0,0.0));
+   float neighborhood=local&&acLocalRadius>0.0?textureLod(acLocalMask,outside,0.0).r:0.0;
+   vec3 base=local?mix(reference,uiBackground(reference,vec3(uiBackgroundTuning.y,0.0,1.0)),neighborhood):reference;
+   vec3 aura=sampleTextureAura(outside,original,base,1.0);
+   vec3 light=sampleEmission(outside,backdrop);
+   vec3 ref=displayColour(reference);
+   vec4 layer;
+   if(independent){
+    layer=acEmissionLayer(displayColour(acResponse(light,acHighlight)),0.0);
+    if(uiPeak(abs(aura))>0.0||neighborhood>0.0)layer=over(layer,acOverlay(ref,displayColour(base+aura),0.0));
+   }else layer=acOverlay(ref,displayColour(base+aura),0.0);
+   visible=clamp(layer.rgb+ref*(1.0-layer.a),0.0,1.0);
+   return layer;
+  }
+  vec4 separateEdge(vec4 layer,vec3 reference,vec4 outside,vec3 exterior){
+   vec3 original=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
+   vec3 hsv=edgeHSV(original),adj=edgeHSV(exterior),next=hsv;
+   if(next.y==0.0&&adj.y>0.0)next.x=adj.x;
+   next.y=pushEdgeGap(hsv.y,adj.y,acEdgeGaps.x);
+   if(next.y>0.0&&adj.y>0.0)next.x=pushEdgeHueGap(next.x,adj.x,acEdgeGaps.y);
+   if(next.y!=hsv.y||next.y>0.0&&next.x!=hsv.x)
+    layer=acOverlay(reference,edgeRGB(next),layer.a);
+   if(acEdgeGaps.z>0.0){
+    float alpha=pushEdgeGap(layer.a,outside.a,acEdgeGaps.z);
+    if(alpha!=layer.a){
+     vec3 ink=layer.a>0.0?layer.rgb/layer.a:edgeRGB(next);
+     layer=vec4(clamp(ink,0.0,1.0)*alpha,alpha);
+    }
+   }
+   return layer;
+  }
   void main(){
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
    vec2 glyph=(panel-maskBounds.xy)/maskBounds.zw;
@@ -166,8 +279,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(documentBoldStroke)extraBold*=.5;
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0,contrastCoverage=0.0;
-   bool contrastEdge=acMode>0&&acEdgeContrast>0&&acEdgeStrength>0.0;
-   bool colorEdge=contrastEdge&&acEdgeContrast<${AC_EDGE_OUTER_STROKE};
+   bool gapEdge=acEdgeContrast==${AC_EDGE_GAP}&&uiPeak(acEdgeGaps)>0.0;
+   bool contrastEdge=acMode>0&&acEdgeContrast>0&&acEdgeStrength>0.0&&(acEdgeContrast!=${AC_EDGE_GAP}||gapEdge);
+   bool colorEdge=contrastEdge&&(acEdgeContrast<${AC_EDGE_OUTER_STROKE}||gapEdge);
    if(acTextEffect==1){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
     outlineCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
@@ -208,67 +322,16 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     vec3 original=linearColour(originalDisplay);
     vec3 reference=needsBackdrop?uiBackground(original,vec3(uiBackgroundTuning.x,0.0,0.0)):vec3(0.0);
     vec3 base=local?mix(reference,uiBackground(reference,vec3(uiBackgroundTuning.y,0.0,1.0)),neighborhood):reference;
-    vec3 light=vec3(0.0);
-    if(acReady&&hasGlow&&acTextEmissionEnabled){
-     if(acPreview){
-      float accumulated=0.0;
-      for(int i=0;i<${AC_PREVIEW_LEVELS};i++){
-       vec2 level=acPreviewLevels[i];
-       if(level.y==0.0)continue;
-       vec4 sampleLight=textureLod(acHalo,geometry,level.x);
-       vec3 radiance=sampleLight.rgb;
-       if(acTextAccumulationLimit>=0.0)accumulated+=sampleLight.a*level.y;
-       if(!acCap){radiance*=acGain;if(acUniformIntensity>0.0)radiance+=textureLod(acHaloUniform,geometry,level.x).rgb*acUniformIntensity;}
-       light+=radiance*level.y;
-      }
-      light=max(light,vec3(0.0));
-      float scale=acTextAccumulationScale;
-      if(acTextAccumulationLimit>=0.0&&accumulated>0.0)scale=min(scale,acTextAccumulationLimit/accumulated);
-      light*=scale;
-     }else if(acMode==2){
-      vec4 fieldLight=texture(acHalo,geometry);
-      light=fieldLight.rgb;
-      if(!acCap){light*=acGain;if(acUniformIntensity>0.0)light+=texture(acHaloUniform,geometry).rgb*acUniformIntensity;}
-      float scale=acTextAccumulationScale;
-      if(acTextAccumulationLimit>=0.0&&fieldLight.a>0.0)scale=min(scale,acTextAccumulationLimit/fieldLight.a);
-      light*=scale;
-     }else{
-      float weight=texture(acHalo,geometry).r;
-      weight*=acTextAccumulationScale;
-      if(acTextAccumulationLimit>=0.0)weight=min(weight,acTextAccumulationLimit);
-      vec3 source;
-      if(fixedGlow)source=acSource(linearColour(acHueSource(fixedColor,acHueOnly,acHueShift)),acGain,acUniformIntensity,acCap);
-      else{
-       source=texture(acColor,backdrop).rgb;
-       if(!acCap){source*=acGain;if(acUniformIntensity>0.0)source+=texture(acColorUniform,backdrop).rgb*acUniformIntensity;}
-      }
-      light=weight*source;
-     }
-    }
+    vec3 light=sampleEmission(geometry,backdrop);
     vec3 lit=independent?acResponse(light,acHighlight):base;
-    vec3 auraDelta=vec3(0.0);
-    if(acReady&&hasGlow&&acTextureGlowEnabled&&patternExterior>0.0){
-     // AC never uses the legacy halo sampler; share its slot to stay within WebGL2's guaranteed 16 fragment texture units.
-     float weight=0.0;
-     if(acAnchorPreview){
-      for(int i=0;i<${AC_PREVIEW_LEVELS};i++){
-       vec2 level=acAnchorLevels[i];
-       if(level.y!=0.0)weight+=textureLod(halo,geometry,level.x).a*level.y;
-      }
-     }else weight=texture(halo,geometry).r;
-     // Inherit the original destination RGB, independent of all ink controls.
-     if(acPatternAccumulationLimit>=0.0)weight=min(weight,acPatternAccumulationLimit);
-     vec3 textureSource=acVisibleColorOnly>0.0?linearColour(uiVisibleColorSource(displayColour(original),acVisibleColorOnly)):original;
-     vec3 pattern=acPatternTarget(textureSource,base,max(weight,0.0),acPatternIntensityCoupled?acGain:1.0,acPatternIntensityCoupled?acUniformIntensity:0.0);
-     auraDelta=(pattern-base)*patternExterior;
-    }
+    vec3 auraDelta=sampleTextureAura(geometry,original,base,patternExterior);
     // Texture never changes the emission or its glyph edge-color inputs.
     bool spatialEdge=contrastEdge&&!colorEdge;
     if(!spatialEdge&&uiPeak(light)<=0.0&&uiPeak(abs(auraDelta))<=0.0&&fillCoverage<=0.0&&neighborhood<=0.0)return;
     vec3 illuminated=lit;
     // Explicit color-contrast effects may inspect the visible surroundings,
     // but their backdrop input cannot feed back into the exterior halo.
-    if(independent&&colorEdge&&contrastCoverage>0.0){
+    if(independent&&colorEdge&&!gapEdge&&contrastCoverage>0.0){
      vec4 emission=acEmissionLayer(displayColour(lit),0.0);
      illuminated=linearColour(emission.rgb+displayColour(base)*(1.0-emission.a));
     }
@@ -294,7 +357,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     if(a>0.0){
      vec3 ink=linearColour(clamp(displayColour(acCoreInk(fill.rgb,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0));
      if(textEffect>=2)ink=reliefInk(ink,base,geometry,a);
-     if(colorEdge&&contrastCoverage>0.0){
+     if(colorEdge&&!gapEdge&&contrastCoverage>0.0){
       vec3 material=linearColour(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale));
       ink=mix(ink,acEdgeTarget(ink,material,base,illuminated,ink,light),acEdgeStrength*clamp(contrastCoverage/a,0.0,1.0));
      }
@@ -306,7 +369,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      lit=mix(lit,reliefInk(lit,base,geometry,fillCoverage),fillCoverage);
      effectCoverage=max(effectCoverage,fillCoverage);
     }
-    if(!sharpInk&&colorEdge&&contrastCoverage>0.0){
+    if(!sharpInk&&colorEdge&&!gapEdge&&contrastCoverage>0.0){
      vec3 material=linearColour(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale));
      float amount=acEdgeStrength*clamp(contrastCoverage,0.0,1.0);
      lit=mix(lit,acEdgeTarget(lit,material,base,illuminated,material,light),amount);
@@ -324,6 +387,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      outColor=acEmissionLayer(displayColour(lit),max(a,effectCoverage));
      if(uiPeak(abs(auraDelta))>0.0||neighborhood>0.0)outColor=over(outColor,acOverlay(displayColour(reference),displayColour(base+auraDelta),0.0));
     }else outColor=acOverlay(displayColour(reference),displayColour(lit),a);
+    if(gapEdge&&contrastEdge&&contrastCoverage>0.0&&fillCoverage>0.0){
+     vec3 exterior;vec4 outside=exteriorPaint(geometry,screen,independent,local,exterior);
+     vec4 separated=separateEdge(outColor,displayColour(reference),outside,exterior);
+     outColor=mix(outColor,separated,acEdgeStrength*clamp(contrastCoverage,0.0,1.0));
+    }
     outColor*=acPaintOpacity;
     return;
    }

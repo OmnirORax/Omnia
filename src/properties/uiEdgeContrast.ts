@@ -29,6 +29,7 @@ export const AC_EDGE_CONTRAST_MODES=[
  ["drop-shadow","Drop shadow","Spatial effects"],
  ["inner-shadow","Inner shadow","Spatial effects"],
  ["inner-glow","Inner glow","Spatial effects"],
+ ["edge-gap","Edge separation","Spatial effects"],
 ] as const;
 export type ACEdgeContrast=typeof AC_EDGE_CONTRAST_MODES[number][0];
 export const acEdgeContrastIndex=(mode?:ACEdgeContrast)=>Math.max(0,AC_EDGE_CONTRAST_MODES.findIndex(([id])=>id===mode));
@@ -37,7 +38,8 @@ export const AC_EDGE_OUTER_STROKE=acEdgeContrastIndex('outer-stroke');
 export const AC_EDGE_DROP_SHADOW=acEdgeContrastIndex('drop-shadow');
 export const AC_EDGE_INNER_SHADOW=acEdgeContrastIndex('inner-shadow');
 export const AC_EDGE_INNER_GLOW=acEdgeContrastIndex('inner-glow');
-export const acUsesInnerContour=(mode:number)=>mode>0&&mode<AC_EDGE_OUTER_STROKE;
+export const AC_EDGE_GAP=acEdgeContrastIndex('edge-gap');
+export const acUsesInnerContour=(mode:number)=>mode===AC_EDGE_GAP||mode>0&&mode<AC_EDGE_OUTER_STROKE;
 export const EDGE_GAP_DEFAULTS={saturation:.2,hue:0,opacity:0} as const;
 export type EdgeGapSettings={edgeSaturationGap?:number;edgeHueGap?:number;edgeOpacityGap?:number};
 export function edgeGaps(settings?:EdgeGapSettings){

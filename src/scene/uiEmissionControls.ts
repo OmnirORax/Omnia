@@ -2,7 +2,7 @@ import {intensityDomain,acEditableGlowKeys,acReadGlow,acGlowWorld,acApplyAppeara
 import {nativeACTextPaint} from '../ui/appearance.ts';
 import {textGlowLayers,hasTextEmission} from '../properties/textGlow.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
-import {AC_EDGE_CONTRAST_MODES,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
+import {AC_EDGE_CONTRAST_MODES,acEdgeContrastStrength,edgeGaps} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,isGlowLeaf,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,type GlowLeaf,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
@@ -66,7 +66,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const next={...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,[key]:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}};
   paintTargets(next);host.previewTheme?.(origin,imageV2Palette({...previous.imageV2,uiEmission:settings}));host.preview(next);
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'edgeSaturationGap'|'edgeHueGap'|'edgeOpacityGap'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'>;
  function numeric(key:NumericKey,label:string,max:number,bitmap:boolean){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
@@ -241,7 +241,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   bucket.append(new Option(label,id));
  }
  contrastRow.append('Edge contrast',dropdown(contrast));body.append(contrastRow);
- contrast.title='Fixed color relations on the existing glyph contour. No adaptive analysis.';
+ contrast.title='Color relations on the existing glyph contour.';
  contrast.onchange=()=>attempt(()=>{
   const choice=AC_EDGE_CONTRAST_MODES.find(([id])=>id===contrast.value)?.[0];
   if(choice&&!draft&&active())updateEdge({edgeContrast:choice});
@@ -265,6 +265,21 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   },
  });
  syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||!current().edgeContrast||current().edgeContrast==='off';});
+ for(const [key,label,max,index] of [
+  ['edgeSaturationGap','Saturation separation %',100,0],
+  ['edgeHueGap','Hue separation %',50,1],
+  ['edgeOpacityGap','Opacity separation %',100,2],
+ ] as const){
+  const row=slider(label,0,max,()=>Math.round(edgeGaps(current())[index]*100),n=>updateEdge({[key]:n/100}),{
+   step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>{
+    if(draft||!active())return;
+    const world=host.read();
+    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),[key]:n/100}));
+    else preview(n===undefined?undefined:{[key]:n/100});
+   },
+  });
+  syncs.push(()=>{const selected=current().edgeContrast==='edge-gap';row.style.display=selected?'':'none';row.querySelector('input')!.disabled=!selected||!!draft||!active();});
+ }
  targetSelector();
  const sharpRow=checkbox('Sharp ink',()=>selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!selectedGlowKeys().length);
  const sharpInput=sharpRow.querySelector('input')!;
