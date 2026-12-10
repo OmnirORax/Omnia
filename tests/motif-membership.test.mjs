@@ -107,3 +107,15 @@ test('pre-mode PR108 motif overrides preserve partial membership until explicit 
  assert.deepEqual(active({autoMotifColor:true,motifOverrides:{h5:true,h0:false}}),['h0']);
  assert.deepEqual(active({autoMotifColor:false,motifOverrides:{h5:true}}),['h5']);
 });
+
+test('motif swatch order remains image-ranked independently of selection',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const swatches=await readFile(new URL('../src/scene/motifSwatches.ts',import.meta.url),'utf8');
+ assert.ok(swatches.includes('candidates.toSorted((a,b)=>b.weight-a.weight)'));
+ for(const c of motifCandidates(source,{motifMapping:true})){
+  const candidates=motifCandidates(source,{motifMapping:true});
+  const delta=motifMembershipDelta(c.id,'only',candidates);
+  const isolated=motifCandidates(source,{motifMapping:true,autoMotifColor:false,motifOverrides:delta});
+  assert.deepEqual(isolated.toSorted((a,b)=>b.weight-a.weight).map(c=>c.id),['h0','h3','h5']);
+ }
+});
