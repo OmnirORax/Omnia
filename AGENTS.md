@@ -33,7 +33,7 @@ Read the applicable files before working on these topics, including changes outs
 
 ## Delivery
 
-- Local previews: give the exact commit via `http://127.0.0.1:5174/?rev=<sha>` in the running launcher tab; fetch first if needed (`git fetch origin` in a separate terminal). Never switch historical previews with raw checkout/dev commands against shared saves.
+- Local previews: give the exact commit via `http://127.0.0.1:5174/?rev=<sha>` in the running launcher tab; missing commits are fetched automatically. Never switch historical previews with raw checkout/dev commands against shared saves.
 
 - For changes to persisted workspace data, add synthetic compatibility cases covering newly introduced values, options, boundaries and structures. Reuse builders and data from existing feature tests where possible. For browser world JSON, export an array named `workspaceFixtures` from `tests/fixtures/workspace-compatibility.mjs`, with entries shaped as `{id, edit(world)}`. For data saved elsewhere, extend the compatibility check through that data owner's existing load and save functions. Never use private workspace data.
 - Run `node scripts/workspace-compatibility.mjs [previous [candidate]]` from the checkout after committing the changes and fixtures. It checks both directions using the fixtures tracked in each revision and defaults to HEAD and its first parent. It prints a JSON result with full commit IDs, fixture IDs, outcome and any failure reasons. Exit codes 0, 1 and 2 mean compatible, incompatible and indeterminate respectively. A compatible result covers the fixtures exercised.

@@ -107,6 +107,19 @@ export function diskArchives(directory){
 }
 function git(root,...args){return execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();}
 function commit(root,ref){assert(typeof ref==='string'&&ref&&!ref.startsWith('-'),'Expected a Git revision.');return id(git(root,'rev-parse','--verify',ref+'^{commit}'));}
+// Fetch only for an unresolved commit ID, not on normal reloads or switches.
+export function resolvePreviewRevision(ref,lookup,fetchMissing){
+ try{return lookup(ref);}catch(error){
+  if(typeof ref!=='string'||!/^[a-f0-9]{4,40}$/i.test(ref)||!fetchMissing)throw error;
+ }
+ fetchMissing();
+ try{return lookup(ref);}catch{throw Error('Commit '+ref+' could not be resolved after fetching origin. Check the SHA or use a longer prefix.');}
+}
+function fetchOrigin(root){
+ console.log('Commit not available locally; fetching origin.');
+ try{execFileSync('git',['fetch','origin'],{cwd:root,stdio:['ignore','inherit','inherit'],timeout:60000});}
+ catch(error){throw Error('Could not fetch origin: '+error.message);}
+}
 function directory(root){return resolve(root,git(root,'rev-parse','--git-common-dir'),'omnium-workspaces');}
 function loadRegistry(dir){
  const path=join(dir,'groups.json');
@@ -256,16 +269,17 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
     const requested=requestedRevision(url);
     if(requested!==null&&req.method==='GET'){
      if(switching){reply(409,{error:'A switch is already in progress.'});return;}
+     const trusted=req.headers.host===HOST+':'+PORT&&['none','same-origin',undefined].includes(req.headers['sec-fetch-site']);
      try{
-      const target=commit(root,requested);
+      const target=resolvePreviewRevision(requested,ref=>commit(root,ref),trusted?()=>fetchOrigin(root):undefined);
       if(target===revision){
        if(url.pathname===PREFIX+'switch'){res.statusCode=303;res.setHeader('Location','/?rev='+revision.slice(0,7));res.end();return;}
        return next();
       }
-      if(req.headers.host!==HOST+':'+PORT||!['none','same-origin',undefined].includes(req.headers['sec-fetch-site'])){reply(403,{error:'Open the switch address directly in the historical workspace tab.'});return;}
+      if(!trusted){reply(403,{error:'Open the switch address directly in the historical workspace tab.'});return;}
       assert(onSwitch,'Start the launcher using its launch command.');
       res.setHeader('Content-Type','text/html; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(switchPage(target,instance,token));
-     }catch(error){reply(409,{error:error.message});}
+     }catch(error){reply(trusted?409:403,{error:trusted?error.message:'Open the switch address directly in the historical workspace tab.'});}
      return;
     }
     if(switching){reply(409,{error:'Workspace switch in progress.'});return;}
@@ -336,7 +350,7 @@ async function main(){
  }
  if(command==='status'){console.log(JSON.stringify(loadRegistry(dir),null,2));return;}
  assert(command==='launch'||command==='serve'&&typeof process.send==='function','Usage: launcher.mjs install | init REV | register RESULT.json | status | launch REV');
- const revision=commit(root,arg);
+ const revision=command==='launch'?resolvePreviewRevision(arg,ref=>commit(root,ref),()=>fetchOrigin(root)):commit(root,arg);
  if(command==='launch'){await freePort();return supervise(root,revision);}
  await freePort();
  assert(!git(root,'status','--porcelain','--untracked-files=no'),'Commit or stash tracked changes before switching versions.');

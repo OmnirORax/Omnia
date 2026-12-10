@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,unclassifiedChain,classifyRevision,switchPage,revisionAddress,requestedRevision} from '../scripts/workspace-version-launcher.mjs';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,unclassifiedChain,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -130,4 +130,25 @@ test('stable preview address keeps the active commit editable and preserves unre
  assert.equal(requestedRevision(new URL('http://127.0.0.1:5174/?rev=bbbbbbb')),'bbbbbbb');
  assert.equal(requestedRevision(new URL('http://127.0.0.1:5174/__omnium_workspace__/switch?rev=bbbbbbb')),'bbbbbbb');
  assert.equal(requestedRevision(new URL('http://127.0.0.1:5174/src/main.ts?rev=bbbbbbb')),null);
+});
+
+test('preview resolution fetches once only for a locally unresolved commit',()=>{
+ let fetches=0,lookups=0,available=false;
+ const lookup=ref=>{lookups++;if(!available)throw Error('Unknown revision');return B;};
+ const fetchMissing=()=>{fetches++;available=true;};
+ assert.equal(resolvePreviewRevision('bbbbbbb',lookup,fetchMissing),B);
+ assert.equal(lookups,2);assert.equal(fetches,1);
+ assert.equal(resolvePreviewRevision('bbbbbbb',lookup,fetchMissing),B);
+ assert.equal(lookups,3);assert.equal(fetches,1);
+});
+test('failed or untrusted revision resolution never loops or fetches for arbitrary refs',()=>{
+ let fetches=0;
+ const lookup=()=>{throw Error('Unknown revision');};
+ const fetchMissing=()=>{fetches++;};
+ assert.throws(()=>resolvePreviewRevision('bbbbbbb',lookup,fetchMissing),/could not be resolved after fetching origin/);
+ assert.equal(fetches,1);
+ assert.throws(()=>resolvePreviewRevision('feature/branch',lookup,fetchMissing),/Unknown revision/);
+ assert.throws(()=>resolvePreviewRevision('bbbbbbb',lookup),/Unknown revision/);
+ assert.equal(fetches,1);
+ assert.throws(()=>resolvePreviewRevision('ccccccc',lookup,()=>{throw Error('offline');}),/offline/);
 });
