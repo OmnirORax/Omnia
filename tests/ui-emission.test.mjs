@@ -603,7 +603,7 @@ test('edge contrast B/W exclusion is independent of text effect B/W filtering',a
  assert.ok(shader.includes('if(acEdgeExcludeBW&&neutral)gapEdge=false;'));
  assert.ok(surface.includes('u.acEdgeContrast.value=ac?acEdgeContrastIndex(emission?.edgeContrast):0;'));
  assert.ok(surface.includes('u.acEdgeExcludeBW.value=!!ac&&!!emission?.edgeExcludeBW;'));
- assert.ok(shader.includes('if(preserveBW)offsets.xy=vec2(0.0);'));
+ assert.ok(shader.includes('if(preserveBW){offsets.w-=offsets.x;offsets.xy=vec2(0.0);}'));
  assert.ok(shader.includes('target=vec3(clamp(uiPeak(visible)+offsets.w,0.0,1.0));'));
  assert.ok(shader.includes('separateEdge(outColor,displayColour(reference),fill.rgb,neutral&&(acNeutralEdges||acVisibleColorOnly>0.0))'));
  for(const neutralEdgesOnly of [false,true])for(const edgeExcludeBW of [undefined,false,true]){

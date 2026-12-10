@@ -193,7 +193,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   // evaluation or tolerance test; saturation and brightness share overflow.
   vec4 separateEdge(vec4 layer,vec3 reference,vec3 fallbackInk,bool preserveBW){
    vec4 offsets=acEdgeGaps*acEdgeStrength;
-   if(preserveBW)offsets.xy=vec2(0.0);
+   // A neutral source has zero saturation capacity: transfer the full offset.
+   if(preserveBW){offsets.w-=offsets.x;offsets.xy=vec2(0.0);}
    if(any(notEqual(offsets.xyw,vec3(0.0)))){
     vec3 visible=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
     vec3 target;
