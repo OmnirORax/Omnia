@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry} from '../scripts/workspace-version-launcher.mjs';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,unclassifiedChain,classifyRevision} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -81,4 +81,25 @@ test('historical main entry is gated by bootstrap and an unknown entry fails clo
 test('snapshot excludes the transition marker and preserves all storage keys',()=>{
  const storage=browser();storage.setItem(MARKER,'marker');storage.setItem('world','{}');storage.setItem('shortcuts','[]');
  assert.deepEqual(storageSnapshot(storage),{world:'{}',shortcuts:'[]'});
+});
+
+test('Codex result format maps outcomes and refuses indeterminate reports',()=>{
+ const r=initialize(A);
+ const next=registerCompatibility(r,{previous:A,candidate:B,outcome:'compatible'});
+ assert.equal(groupFor(next,B),A);
+ assert.equal(groupFor(registerCompatibility(next,{previous:B,candidate:C,outcome:'incompatible'}),C),C);
+ assert.throws(()=>registerCompatibility(next,{previous:B,candidate:C,outcome:'indeterminate'}),/completed compatibility/);
+});
+test('unclassified ancestors are checked once in dependency order, cached assignments need no checks',()=>{
+ const parents={[B]:A,[C]:B,[D]:C},calls=[],saved=[];
+ const compare=(previous,current)=>{calls.push(current);return {previous,candidate:current,outcome:current===C?'incompatible':'compatible'};};
+ const r=classifyRevision(initialize(A),D,revision=>parents[revision]??null,compare,next=>saved.push(next));
+ assert.deepEqual(calls,[B,C,D]);assert.equal(saved.length,3);assert.equal(groupFor(r,B),A);assert.equal(groupFor(r,D),C);
+ assert.equal(classifyRevision(r,D,()=>{throw Error('unexpected ancestry read');},compare,()=>{throw Error('unexpected checkpoint');}),r);
+ assert.throws(()=>unclassifiedChain(r,E,()=>null),/No registered ancestor/);
+});
+test('indeterminate comparison preserves earlier checkpoints and does not assign the failed revision',()=>{
+ const saved=[];
+ assert.throws(()=>classifyRevision(initialize(A),C,current=>current===C?B:A,(previous,current)=>({previous,candidate:current,outcome:current===B?'compatible':'indeterminate'}),next=>saved.push(next)),/completed compatibility/);
+ assert.equal(saved.length,1);assert.equal(groupFor(saved[0],B),A);assert.throws(()=>groupFor(saved[0],C),/Unknown revision/);
 });

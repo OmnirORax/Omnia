@@ -1,5 +1,5 @@
 // Local historical-workspace launcher. Install once outside the checked-out tree.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer as createTCPServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
@@ -21,16 +21,18 @@ export function initialize(revision){
  id(revision);return {version:1,commits:{[revision]:revision},groups:{[revision]:{parent:null}}};
 }
 export function registerCompatibility(registry,report){
- const previous=id(report.previous),current=id(report.current);
- assert(typeof report.compatible==='boolean','A completed compatibility test must report compatible: true or false.');
+ const previous=id(report.previous),current=id(report.candidate??report.current);
+ const compatible=report.outcome===undefined?report.compatible:report.outcome==='compatible'?true:report.outcome==='incompatible'?false:undefined;
+ assert(typeof compatible==='boolean','A completed compatibility test must report compatible or incompatible, not an indeterminate outcome.');
+ if(report.outcome!==undefined&&report.compatible!==undefined)assert(report.compatible===compatible,'Conflicting compatibility outcomes.');
  assert(own(registry.commits,previous),'Register the previous revision first.');
- const parent=registry.commits[previous],group=report.compatible?parent:current;
+ const parent=registry.commits[previous],group=compatible?parent:current;
  if(own(registry.commits,current)){
   assert(registry.commits[current]===group,'Existing group assignments cannot be changed automatically.');
   return registry;
  }
  const next=clone(registry);
- if(!report.compatible){assert(!own(next.groups,group),'Group already exists.');next.groups[group]={parent};}
+ if(!compatible){assert(!own(next.groups,group),'Group already exists.');next.groups[group]={parent};}
  next.commits[current]=group;
  return next;
 }
@@ -113,6 +115,53 @@ function loadRegistry(dir){
  assert(value.version===1&&value.commits&&value.groups,'Invalid workspace group registry.');
  return value;
 }
+// Only unclassified revisions are checked. Walk back along the first-parent
+// chain to a known revision; never guess across an unclassified history.
+export function unclassifiedChain(registry,revision,parentOf){
+ const chain=[];let current=id(revision);
+ while(!own(registry.commits,current)){
+  const previous=parentOf(current);
+  assert(previous!==null,'No registered ancestor for this revision. Initialize a separate registry or register its comparison explicitly.');
+  id(previous);chain.push({previous,current});current=previous;
+ }
+ return chain.reverse();
+}
+export function classifyRevision(registry,revision,parentOf,compare,checkpoint){
+ for(const {previous,current} of unclassifiedChain(registry,revision,parentOf)){
+  const result=compare(previous,current);
+  assert(result.previous===previous&&(result.candidate??result.current)===current,'Compatibility result does not match the requested revisions.');
+  registry=registerCompatibility(registry,result);
+  checkpoint(registry);
+ }
+ return registry;
+}
+const TOOL_FILES=['scripts/workspace-compatibility.mjs','scripts/workspace-compatibility/fixtures.mjs','scripts/workspace-compatibility/round-trip.mjs','tests/fixtures/workspace-appearance.mjs'];
+function installTools(root,dir){
+ mkdirSync(dir,{recursive:true});
+ const destination=join(dir,'launcher.mjs');
+ if(resolve(fileURLToPath(import.meta.url))!==resolve(destination))copyFileSync(fileURLToPath(import.meta.url),destination);
+ for(const path of TOOL_FILES){
+  const source=join(root,path),target=join(dir,'tooling',path);
+  assert(existsSync(source),'Install from the integrated compatibility-tooling revision: missing '+path);
+  mkdirSync(dirname(target),{recursive:true});copyFileSync(source,target);
+ }
+ console.log('Installed '+destination);
+}
+function checkerReport(root,dir,previous,current){
+ const checker=join(dir,'tooling','scripts','workspace-compatibility.mjs');
+ assert(existsSync(checker),'Install the integrated compatibility tooling first.');
+ console.log('Checking '+previous.slice(0,7)+' -> '+current.slice(0,7)+' (first use only)');
+ const run=spawnSync(process.execPath,[checker,previous,current],{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024,
+  env:{...process.env,npm_config_cache:process.env.npm_config_cache??join(dir,'npm-cache')}});
+ if(run.error)throw run.error;
+ let report;try{report=JSON.parse(run.stdout);}catch{throw Error('Compatibility checker did not produce JSON. '+(run.stderr??''));}
+ assert(report.previous===previous&&report.candidate===current,'Compatibility checker returned the wrong revisions.');
+ assert(({compatible:0,incompatible:1,indeterminate:2})[report.outcome]===run.status,'Compatibility checker returned an inconsistent exit status.');
+ const reports=join(dir,'reports');mkdirSync(reports,{recursive:true});atomicJSON(join(reports,current+'.json'),report);
+ if(report.outcome==='indeterminate')throw Error('Compatibility is indeterminate; no workspace group was assigned. '+JSON.stringify(report.reasons));
+ console.log(report.outcome==='compatible'?'Reusing existing workspace group.':'Creating a separate compatibility group.');
+ return report;
+}
 function freePort(){
  return new Promise((ok,fail)=>{
   const server=createTCPServer();
@@ -185,10 +234,7 @@ async function main(){
  const root=git(process.cwd(),'rev-parse','--show-toplevel'),dir=directory(root),registryPath=join(dir,'groups.json');
  const [command,arg]=process.argv.slice(2);
  if(command==='install'){
-  mkdirSync(dir,{recursive:true});
-  const destination=join(dir,'launcher.mjs');
-  if(resolve(fileURLToPath(import.meta.url))!==resolve(destination))copyFileSync(fileURLToPath(import.meta.url),destination);
-  console.log('Installed '+destination);return;
+  installTools(root,dir);return;
  }
  if(command==='init'){
   assert(!existsSync(registryPath),'Registry already exists; initialization will not replace it.');
@@ -197,20 +243,25 @@ async function main(){
  if(command==='register'){
   const report=JSON.parse(readFileSync(resolve(arg),'utf8'));
   const registry=registerCompatibility(loadRegistry(dir),report);
-  assert(commit(root,report.previous)===report.previous&&commit(root,report.current)===report.current,'Compared commits must exist locally.');
-  atomicJSON(registryPath,registry);console.log('Registered '+report.current+' in '+groupFor(registry,report.current));return;
+  const current=report.candidate??report.current;
+  assert(commit(root,report.previous)===report.previous&&commit(root,current)===current,'Compared commits must exist locally.');
+  atomicJSON(registryPath,registry);console.log('Registered '+current+' in '+groupFor(registry,current));return;
  }
  if(command==='status'){console.log(JSON.stringify(loadRegistry(dir),null,2));return;}
  assert(command==='launch','Usage: launcher.mjs install | init REV | register RESULT.json | status | launch REV');
- const revision=commit(root,arg),registry=loadRegistry(dir),group=groupFor(registry,revision);
+ const revision=commit(root,arg);
  await freePort();
  assert(!git(root,'status','--porcelain','--untracked-files=no'),'Commit or stash tracked changes before switching versions.');
+ const registry=classifyRevision(loadRegistry(dir),revision,current=>{
+  const parents=git(root,'show','-s','--format=%P',current);return parents?parents.split(' ')[0]:null;
+ },(previous,current)=>checkerReport(root,dir,previous,current),value=>atomicJSON(registryPath,value));
+ const group=groupFor(registry,revision);
  git(root,'switch','--detach',revision);
  const require=createRequire(join(root,'package.json'));
  const {createServer}=await import(pathToFileURL(require.resolve('vite')).href);
  const server=await createServer({root,configFile:join(root,'vite.config.mjs'),
   define:{'import.meta.env.VITE_SUPABASE_URL':'""','import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY':'""'},
-  server:{host:HOST,port:PORT,strictPort:true,cors:false,hmr:false,fs:{deny:['.env','.env.*','**/.git/**','**/omnium-workspaces/**']}},
+  server:{host:HOST,port:PORT,strictPort:true,cors:false,hmr:false,fs:{deny:['.env','.env.*','*.{crt,pem,key,p12,pfx,cer,der}','.npmrc','.yarnrc.yml','**/.git/**','**/reuse/**','**/omnium-workspaces/**']}},
   plugins:[launcherPlugin(registry,group,diskArchives(join(dir,'saves')))]
  });
  await server.listen();
