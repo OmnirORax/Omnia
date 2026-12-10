@@ -3,7 +3,7 @@ import {extractScenePalette,sampleSceneGrid} from '../src/scene/palette.ts';
 import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette} from '../src/scene/colorCombo.ts';
 import {validPaletteSettings} from '../src/properties/textPalette.ts';
 import {createAutoColors,configureImageV2} from '../src/scene/autoColors.ts';
-import {motifMembershipDelta,manualMotifMembership} from '../src/scene/motifMembership.ts';
+import {motifMembershipDelta,manualMotifMembership,selectedMotifRanks,rankMotifCandidates} from '../src/scene/motifMembership.ts';
 const setMotifMembership=(world,origin,id,selection,candidates)=>{const delta=motifMembershipDelta(id,selection,candidates);if(delta)configureImageV2(world,origin,{motifOverrides:{...world.appearance?.imageColors?.[origin?JSON.stringify(origin):'default']?.imageV2?.motifOverrides,...delta}});};
 import {createStore} from '../src/core/store.ts';
 import {readPaint} from '../src/core/appearance.ts';
@@ -111,11 +111,22 @@ test('pre-mode PR108 motif overrides preserve partial membership until explicit 
 test('motif swatch order remains image-ranked independently of selection',async()=>{
  const {readFile}=await import('node:fs/promises');
  const swatches=await readFile(new URL('../src/scene/motifSwatches.ts',import.meta.url),'utf8');
- assert.ok(swatches.includes('candidates.toSorted((a,b)=>b.weight-a.weight)'));
+ assert.ok(swatches.includes('rankMotifCandidates(candidates)'));
  for(const c of motifCandidates(source,{motifMapping:true})){
   const candidates=motifCandidates(source,{motifMapping:true});
   const delta=motifMembershipDelta(c.id,'only',candidates);
   const isolated=motifCandidates(source,{motifMapping:true,autoMotifColor:false,motifOverrides:delta});
   assert.deepEqual(isolated.toSorted((a,b)=>b.weight-a.weight).map(c=>c.id),['h0','h3','h5']);
  }
+});
+
+test('manual motif ranks follow new image occupation and retain gaps',()=>{
+ const first=motifCandidates(source,{motifMapping:true,autoMotifColor:false,motifOverrides:{h0:true,h5:true}});
+ const ranks=selectedMotifRanks(first);assert.deepEqual(ranks,[1,3]);
+ const next={...source,accents:source.accents.map((c,i)=>({...c,weight:[.1,.6,.3][i]}))};
+ const chosen=motifCandidates(next,{motifMapping:true,autoMotifColor:false,motifRanks:ranks});
+ assert.deepEqual(rankMotifCandidates(chosen).filter(c=>c.enabled).map(c=>c.id),['h3','h0']);
+ assert.deepEqual(selectedMotifRanks(motifCandidates({...next,accents:next.accents.slice(0,1)},{motifMapping:true,motifRanks:[3]})),[1]);
+ assert.ok(validPaletteSettings({motifRanks:ranks}));
+ for(const bad of [[],[0],[1,1],[1.5],[12],['1']])assert.equal(validPaletteSettings({motifRanks:bad}),false);
 });

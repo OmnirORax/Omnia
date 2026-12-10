@@ -3,7 +3,7 @@ import {motifControls} from './motifControls.ts';
 import {cropColorSettings} from './colorCombo.ts';
 import {imageV2Palette,motifSourceSettings,type ImageV2Settings} from './imageV2Settings.ts';
 import {autoColorImage,autoColorKey,configureMotifMapping,motifMappingEnabled} from './autoColors.ts';
-import {motifMembershipDelta,manualMotifMembership} from './motifMembership.ts';
+import {motifMembershipDelta,selectedMotifRanks} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -97,30 +97,29 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   });
   checkbox('Inverse occupation',()=>!!current().inverseOccupation,on=>update({inverseOccupation:on}));
   const candidates=()=>host.motifs?.(origin,motifSourceSettings(current()))??[];
-  const autoMotifColor=()=>current().autoMotifColor??!Object.keys(current().motifOverrides??{}).length;
+  const autoMotifColor=()=>current().autoMotifColor??!(current().motifRanks?.length||Object.keys(current().motifOverrides??{}).length);
   checkbox('Auto motif color',autoMotifColor,on=>{
     if(on)update({autoMotifColor:true});
     else{
-      const manual=current().motifOverrides;
-      update({autoMotifColor:false,motifOverrides:manual&&Object.keys(manual).length?manual:manualMotifMembership(candidates())});
+      const ranks=current().motifRanks??selectedMotifRanks(candidates());
+      update({autoMotifColor:false,...(ranks.length?{motifRanks:ranks,motifOverrides:undefined}:{})});
     }
   },()=>!autoEnabled());
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
     const visible=candidates(),delta=motifMembershipDelta(candidate.id,enabled,visible);
     if(!delta)return;
-    if(autoEnabled())update({autoMotifColor:false,motifCustomColor:undefined,motifOverrides:manualMotifMembership(visible,delta)});
-    else update({motifOverrides:{...current().motifOverrides,...delta}});
+    const ranks=selectedMotifRanks(visible,delta);
+    if(ranks.length)update({autoMotifColor:false,motifCustomColor:undefined,motifRanks:ranks,motifOverrides:undefined});
   }));
   body.append(swatches.root);
   const colorRow=document.createElement('label'),color=document.createElement('input'),useSwatches=document.createElement('button');
   color.type='color';color.setAttribute('aria-label','Manual motif color');useSwatches.type='button';useSwatches.textContent='Use swatches';
   colorRow.append('Manual motif color',color,useSwatches);body.append(colorRow);
   color.onchange=()=>attempt(()=>{
-    const manual=current().motifOverrides;
-    update({autoMotifColor:false,motifCustomColor:color.value,
-      motifOverrides:current().autoMotifColor!==undefined&&manual&&Object.keys(manual).length?manual:manualMotifMembership(candidates())});
+    const ranks=current().motifRanks??selectedMotifRanks(candidates());
+    update({autoMotifColor:false,motifCustomColor:color.value,...(ranks.length?{motifRanks:ranks,motifOverrides:undefined}:{})});
   });
-  useSwatches.onclick=()=>attempt(()=>update({autoMotifColor:false,motifCustomColor:undefined,motifOverrides:current().autoMotifColor===undefined?manualMotifMembership(candidates()):current().motifOverrides}));
+  useSwatches.onclick=()=>attempt(()=>{const ranks=current().motifRanks??selectedMotifRanks(candidates());update({autoMotifColor:false,motifCustomColor:undefined,...(ranks.length?{motifRanks:ranks,motifOverrides:undefined}:{})});});
   syncs.push(()=>{
     color.disabled=!autoEnabled();
     color.value=current().motifCustomColor??paint().palette?.colors[0]??'#ffffff';

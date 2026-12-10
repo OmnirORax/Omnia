@@ -1,4 +1,5 @@
 import {extractScenePalette,paletteHex,paletteRGB,paletteFamily,PALETTE_FAMILIES,type SceneSignal,type ScenePalette} from './palette.ts';
+import {rankMotifCandidates} from './motifMembership.ts';
 import {buildCenteredPixelMotifs,buildPixelMotifs} from './pixelMotifs.ts';
 import type {PixelMotifs} from '../properties/pixelMotifs.ts';
 import {paletteInk,activeCustomMotifColor,type PaletteSettings} from '../properties/textPalette.ts';
@@ -7,7 +8,7 @@ const vivid=(color:string,amount:number)=>{const rgb=paletteRGB(color),hi=Math.m
 export type MotifCandidate={id:string;color:string;weight:number;attention:number;enabled:boolean;occupation?:number};
 /** A crop's auto swatches use stable image families and their own membership. */
 export function cropColorSettings(settings:PaletteSettings,swatches?:readonly string[]):PaletteSettings{
- return {...settings,...(swatches?{autoMotifColor:false}:{}),motifOverrides:swatches
+ return {...settings,...(swatches?{autoMotifColor:false,motifRanks:undefined}:{}),motifOverrides:swatches
   ?Object.fromEntries(PALETTE_FAMILIES.map(id=>[id,swatches.includes(id)]))
   :settings.motifOverrides};
 }
@@ -20,7 +21,12 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
  // Attention still determines eligibility, not occupation rank.
  const rankOne=(excludeDisabled=false)=>candidates.reduce<MotifCandidate|undefined>((best,c)=>
   eligible(c)&&(!excludeDisabled||settings.motifOverrides?.[c.id]!==false)&&(!best||c.weight>best.weight)?c:best,undefined);
- if(settings.motifMapping&&settings.autoMotifColor===undefined){
+ if(settings.motifRanks&&!(settings.motifMapping&&settings.autoMotifColor===true)){
+  const ranked=rankMotifCandidates(candidates);
+  for(const rank of settings.motifRanks){const c=ranked[rank-1];if(c)c.enabled=true;}
+  // Missing ranks remain saved; never leave an image without usable ink.
+  if(!candidates.some(c=>c.enabled)&&ranked.length)ranked[0].enabled=true;
+ }else if(settings.motifMapping&&settings.autoMotifColor===undefined){
   // PR108 stored partial overrides without an automatic/manual mode. Retain
   // its exact membership semantics until the user explicitly selects a mode.
   const primary=rankOne();

@@ -16,3 +16,9 @@ export function motifMembershipDelta(id:string,selection:boolean|'only',candidat
 export function manualMotifMembership(candidates:readonly {id:string;enabled:boolean}[],delta:Readonly<Record<string,boolean>>={}){
  return {...Object.fromEntries(candidates.map(c=>[c.id,c.enabled])),...delta};
 }
+
+/** Rank by original image occupation, with attention order breaking ties. */
+export const rankMotifCandidates=<T extends {weight:number}>(candidates:readonly T[])=>candidates.toSorted((a,b)=>b.weight-a.weight);
+export function selectedMotifRanks(candidates:readonly {id:string;enabled:boolean;weight:number}[],delta:Readonly<Record<string,boolean>>={}){
+ return rankMotifCandidates(candidates).flatMap((c,i)=>(delta[c.id]??c.enabled)?[i+1]:[]);
+}
