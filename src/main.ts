@@ -159,9 +159,11 @@ let updateSpatialInk:((world:World)=>void)|undefined;
 const enableSpatialPaint=()=>{
  if(!import.meta.env.DEV&&!store.presentationWorld.appearance?.imageColors?.default?.enabled)return;
  stopSpatialStart();stopSpatialPreview();
- void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts'),import('./ui/spatialPaintDiscovery.ts')])
- .then(([{spatialGpuChrome},{createSpatialNativeInk},{createSpatialPaintDiscovery}])=>{
-  const inputs=(world:World)=>[world.appearance?.imageColors?.default,world.appearance?.text] as const;
+ void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts'),import('./ui/spatialPaintDiscovery.ts'),import('./ui/mouseTrail.ts')])
+ .then(([{spatialGpuChrome},{createSpatialNativeInk},{createSpatialPaintDiscovery},{createMouseTrail}])=>{
+  const inputs=(world:World)=>[world.appearance?.imageColors?.default,world.appearance?.text,world.settings?.mouseTrail] as const;
+  const trail=createMouseTrail();
+  if(import.meta.env.DEV)Object.assign(window,{omniumMouseTrailAudit:()=>trail.metrics()});
   const discovery=createSpatialPaintDiscovery();
   const chrome=spatialGpuChrome(discovery),ink=createSpatialNativeInk(discovery);
   if(import.meta.env.DEV)void import('./ui/spatialPaintAudit.ts').then(({installSpatialPaintAudit})=>
@@ -170,7 +172,9 @@ const enableSpatialPaint=()=>{
   updateSpatialInk=world=>{
    const next=inputs(world);
    if(sameValue(next,inkInputs))return;
-   inkInputs=next;
+   const previous=inkInputs;inkInputs=next;
+   trail.update(next[0],next[1]?.palette,next[2]);
+   if(previous&&sameValue(previous[0],next[0])&&sameValue(previous[1],next[1]))return;
    const paint=worldTextPaint(world);
    ink.update(next[0],next[1]?.palette,paint);
    chrome?.update(next[0],next[1]?.palette,paint);
