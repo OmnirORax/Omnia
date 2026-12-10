@@ -1,5 +1,5 @@
 import {createWorldSpatialPaint} from './world/spatialMaterialPaint.ts';
-import {effectivePaintTuning} from './scene/imageV2Settings.ts';
+import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.ts';
 import {ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
@@ -278,7 +278,8 @@ export function createWorld(host: HTMLElement, input: Input) {
   }
   function hoverPresentation(){const edgeKey=selectedEdges[0]?JSON.stringify(selectedEdges[0]):undefined;for(const connector of connectors){const active=edgeKey===connector.key;if(connector.line.userData.highlighted!==active){connector.line.userData.highlighted=active;connector.line.material.opacity=connector.arrow.material.opacity=active?1:connector.line.userData.baseOpacity;connector.line.material.color.set(active?'#ffb000':connector.line.userData.baseColor);for(const mesh of [connector.line,connector.arrow])spatialPaint.apply(mesh.material,!active&&connector.line.userData.spatialAutomatic,connector.line.userData.spatialBrightness,'binders');}}request();}
   let movementVisible=false;
-  function refreshNodeVisibility(){movementVisible=drive.active||relocating.size>0;axisView.setVisible(!isolation.hidesAll||movementVisible);for(const visual of visuals.values())visual.group.visible=visibility(visual.node);}
+  let visibleGraph=false;
+  function refreshNodeVisibility(){movementVisible=drive.active||relocating.size>0;axisView.setVisible(!isolation.hidesAll||movementVisible);visibleGraph=false;for(const visual of visuals.values()){visual.group.visible=visibility(visual.node);visibleGraph||=visual.group.visible;}}
   function presentation() {
     if(movementVisible!==(drive.active||relocating.size>0)){refreshNodeVisibility();connections();}
     for (const [id,v] of visuals) {
@@ -358,12 +359,30 @@ export function createWorld(host: HTMLElement, input: Input) {
     updateAtomicCarrier(visual.body.material,(actual.opacity??defaults.opacity)*(1-effectivePaintTuning(candidate.appearance?.text?.palette,'nodes',automatic).transparency),actual.translucency??defaults.translucency,actual.glow??defaults.glow,actual.translucencyRadius??defaults.translucencyRadius);
     visual.group.userData.glowIntensity=actual.glow??defaults.glow;visual.group.userData.glowColor=actual.glowColor;
   }
-  let pendingAppearance:World|undefined;
+  let pendingAppearance:World|undefined,renderedAppearanceInputs:readonly unknown[]|undefined;
+  function appearanceInputs(candidate:World){
+   const appearance=candidate.appearance,rules=appearance?.imageColors,rule=rules?.default;
+   const {palette,...text}=appearance?.text??{};
+   return [candidate.nodes,appearance?.nodes,text,paintConsumerInputs(palette,['nodes','binders','text'],['nodeGlow','binderGlow','glyphGlow']),
+    rule?.enabled,ruleAuto(rule,'nodes'),ruleAuto(rule,'binders'),ruleAuto(rule,'text'),ruleAutoGlow(rule,'nodeGlow'),ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'glyphGlow'),rule?.imageV2?.glowTechnique,
+    Object.entries(rules??{}).filter(([key])=>key!=='default')] as const;
+  }
   function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint,mode:'manual'|'automatic'='manual'){
     return previewAppearance(patch?paintPreview(world,target,origins,patch,mode):world);
   }
-  function previewAppearance(candidate:World=world){pendingAppearance=candidate;renderScheduler.request(true);return candidate;}
+  function previewAppearance(candidate:World=world){
+   // Visibility changes go through update(), which applies the committed paint
+   // before presenting the graph. A hidden graph has no live paint consumer.
+   if(!visibleGraph){pendingAppearance=undefined;return candidate;}
+   const inputs=appearanceInputs(candidate);
+   if(sameValue(inputs,renderedAppearanceInputs)){pendingAppearance=undefined;return candidate;}
+   pendingAppearance=candidate;renderScheduler.request(true);return candidate;
+  }
   function applyAppearance(candidate:World){
+    if(!visibleGraph)return;
+    const inputs=appearanceInputs(candidate);
+    if(sameValue(inputs,renderedAppearanceInputs))return;
+    renderedAppearanceInputs=inputs;
     updateSpatialField(candidate);
     const inherit=createInheritanceReader(candidate);
     const nodes=new Map(candidate.nodes.map(node=>[key(node.origin),node]));
@@ -411,7 +430,7 @@ export function createWorld(host: HTMLElement, input: Input) {
       visual.group.visible=true;
     }
     if(!sameValue(next.camera,seenCamera)){seenCamera=next.camera;restoreCamera(next.camera);if(universalHistory.comparison.mode!=='before')universalHistory.branches.changed('world.camera.state');}
-    refreshNodeVisibility();
+    refreshNodeVisibility();renderedAppearanceInputs=appearanceInputs(next);
     if(!input.picking()){connectionSource=undefined;connectionLine.visible=false;}connections();presentation();session.update(next,selection[0]);drive.refresh();
   }
   const navigatorOffset = new T.Vector3();

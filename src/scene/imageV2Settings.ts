@@ -111,3 +111,12 @@ export function validImageV2Settings(value:ImageV2Settings){
   (value.blackWhiteFlood===undefined||typeof value.blackWhiteFlood==='boolean')&&
   (value.glowTechnique===undefined||FIELD_GLOW_TECHNIQUES.some(([id])=>id===value.glowTechnique))&&validPaletteSettings(palette);
 }
+
+/** A consumer compares its resolved paint, not the editor's complete saved
+ * profile collection. Source classification and common field settings stay
+ * intact; unrelated profile edits do not invalidate this consumer. */
+export function paintConsumerInputs(palette:TextPalette|undefined,ink:readonly InkLeaf[],glow:readonly GlowLeaf[]){
+ if(!palette)return;
+ const {paintTuning:_ink,glowProfiles:_glow,motifGlow:_motif,...common}=palette;
+ return [common,ink.map(leaf=>effectivePaintTuning(palette,leaf)),glow.map(leaf=>effectiveMotifGlow(palette,leaf))] as const;
+}

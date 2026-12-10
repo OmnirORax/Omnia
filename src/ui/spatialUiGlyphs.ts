@@ -1,5 +1,6 @@
-import {motifMapped,effectiveMotifGlow,effectivePaintTuning} from '../scene/imageV2Settings.ts';
-import {acEdgeContrastIndex,acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
+import {sameValue} from '../core/equality.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning,paintConsumerInputs} from '../scene/imageV2Settings.ts';
+import {acEdgeContrastStrength} from '../properties/uiEdgeContrast.ts';
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
@@ -351,9 +352,9 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   },
   update(value:TextPalette|undefined){
    if(palette===value)return;
-   const old=activeUiEmission(palette),next=activeUiEmission(value);
-   if(JSON.stringify(palette?.paintTuning)!==JSON.stringify(value?.paintTuning)||motifMapped(palette,'icon')!==motifMapped(value,'icon')||motifMapped(palette,'text')!==motifMapped(value,'text')||motifMapped(palette,'textGlow')!==motifMapped(value,'textGlow')||JSON.stringify(effectiveMotifGlow(palette,'textGlow'))!==JSON.stringify(effectiveMotifGlow(value,'textGlow'))||acNeutralEdges(old)!==acNeutralEdges(next)||acBWThreshold(old)!==acBWThreshold(next)||old?.backgroundBrightness!==next?.backgroundBrightness||old?.backgroundOffset!==next?.backgroundOffset||old?.backgroundMode!==next?.backgroundMode||old?.textEffect!==next?.textEffect||acEdgeThickness(old)!==acEdgeThickness(next)||acContrastThickness(old)!==acContrastThickness(next)||acNearTextRadius(old)!==acNearTextRadius(next)||acEdgeContrastIndex(old?.edgeContrast)!==acEdgeContrastIndex(next?.edgeContrast)||acEdgeContrastStrength(old)!==acEdgeContrastStrength(next))
-    for(const pane of panes.values())pending.add(pane);
+   const before=paintConsumerInputs(palette,['text','icon'],['glyphGlow']),next=paintConsumerInputs(value,['text','icon'],['glyphGlow']);
+   if(sameValue(before,next)){palette=value;return;}
+   for(const pane of panes.values())pending.add(pane);
    palette=value;
    useDocumentWallpaper(fieldHost,value);
    changed();

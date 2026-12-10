@@ -22,7 +22,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
  const manualText=new Set<Element>(),manualSymbols=new Set<Element>();
  const symbolReason=new Map<Element,string>(),textReason=new Map<Element,string>();
  let currentRule:AutoColorRule|undefined,palette:TextPalette|undefined,placementFrame=0;
- let paint:ResolvedPaint={},paletteKey='';
+ let paint:ResolvedPaint={};
  const glyphs=createSpatialUiGlyphs(schedule);
  const autoIcon=()=>ruleAuto(currentRule,'icon');
  const autoText=()=>ruleAuto(currentRule,'text'),autoGlow=()=>ruleAutoGlow(currentRule,'glyphGlow');
@@ -134,9 +134,8 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
    const before=glyphInputs(),wasEnabled=enabled(),iconsEnabled=ruleAuto(currentRule,'icon'),wasAutoGlow=autoGlow();
    const fontChanged=paint.font!==appearance.font||paint.fontSize!==appearance.fontSize||paint.embolden!==appearance.embolden;
    currentRule=rule;paint=appearance;
-   const screen=screenSpatialPalette(value),key=JSON.stringify(screen)??'';
-   const fieldChanged=key!==paletteKey;
-   if(fieldChanged){paletteKey=key;palette=screen;}
+   const screen=screenSpatialPalette(value),fieldChanged=!sameValue(screen,palette);
+   if(fieldChanged)palette=screen;
    if(wasEnabled!==enabled()||iconsEnabled!==ruleAuto(rule,'icon')||wasAutoGlow!==autoGlow()){
     refresh(Array.from(discovery.elements,entry=>({element:entry.element,entry,geometry:false})));
     if(!enabled())glyphs.clear();
