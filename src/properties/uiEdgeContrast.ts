@@ -39,6 +39,8 @@ export const AC_EDGE_DROP_SHADOW=acEdgeContrastIndex('drop-shadow');
 export const AC_EDGE_INNER_SHADOW=acEdgeContrastIndex('inner-shadow');
 export const AC_EDGE_INNER_GLOW=acEdgeContrastIndex('inner-glow');
 export const AC_EDGE_GAP=acEdgeContrastIndex('edge-gap');
+/** The B/W switch bypasses edge separation without changing the saved mode. */
+export const effectiveEdgeContrastIndex=(settings?:{edgeContrast?:ACEdgeContrast;neutralEdgesOnly?:boolean})=>settings?.neutralEdgesOnly&&settings.edgeContrast==='edge-gap'?0:acEdgeContrastIndex(settings?.edgeContrast);
 export const acUsesInnerContour=(mode:number)=>mode===AC_EDGE_GAP||mode>0&&mode<AC_EDGE_OUTER_STROKE;
 export const EDGE_GAP_DEFAULTS={saturation:.2,hue:0,opacity:0} as const;
 export type EdgeGapSettings={edgeSaturationGap?:number;edgeHueGap?:number;edgeOpacityGap?:number};

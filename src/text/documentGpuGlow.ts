@@ -2,7 +2,7 @@ import {motifMapped,effectiveMotifGlow,effectivePaintTuning,DEFAULT_PAINT_TUNING
 import {acHueShift} from '../properties/uiEmission.ts';
 import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
-import {acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour,edgeGaps} from '../properties/uiEdgeContrast.ts';
+import {effectiveEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour,edgeGaps} from '../properties/uiEdgeContrast.ts';
 import {createACGlyphPropagation} from './uiEmissionPropagation.ts';
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreRadiance,acCoreHighlight,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,resolveUiEmissionBackground,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
@@ -189,7 +189,7 @@ export function configureACSurface(u:ReturnType<typeof createDocumentColorCompos
  u.acNeutralThreshold.value=acNeutralThreshold(emission);
  u.acNeutralEdges.value=!!ac&&acNeutralEdges(emission);
  u.acTextEffect.value=ac?acTextEffectIndex(emission?.textEffect):0;
- u.acEdgeContrast.value=ac?acEdgeContrastIndex(emission?.edgeContrast):0;
+ u.acEdgeContrast.value=ac?effectiveEdgeContrastIndex(emission):0;
  u.acEdgeStrength.value=acEdgeContrastStrength(emission);
  u.acEdgeGaps.value.set(...edgeGaps(emission));
  const background=emission&&resolveUiEmissionBackground(emission),local=background?.nearTextBrightness??1;
