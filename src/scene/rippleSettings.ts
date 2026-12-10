@@ -1,4 +1,4 @@
-/** Temporal wallpaper VFX settings; missing legacy values resolve to disabled. */
+/** Temporal wallpaper VFX settings; click is available by default, movement is opt-in. */
 export const RIPPLE_CONTROLS=[
  {key:'speed',label:'Expansion speed',min:40,max:900,step:10},
  {key:'life',label:'Lifetime (s)',min:.15,max:3,step:.05},
@@ -18,7 +18,7 @@ export type RippleKey=typeof RIPPLE_CONTROLS[number]['key'];
 export type RipplePreset=Record<RippleKey,number>&{enabled:boolean;refraction:boolean;emission:boolean};
 export type RippleSettings={movement:RipplePreset;click:RipplePreset};
 const movement:RipplePreset={enabled:false,refraction:true,emission:true,speed:260,life:.85,width:17,waves:1,wavelength:32,dissipation:1.3,distortion:10,spread:22,stops:-.5,distribution:-.6,highlight:.15,spacing:45,velocity:.45};
-const click:RipplePreset={...movement,speed:340,life:1.1,width:24,waves:3,wavelength:35,distortion:19,spread:32,stops:.4,highlight:.2,velocity:0};
+const click:RipplePreset={...movement,enabled:true,speed:340,life:1.1,width:24,waves:3,wavelength:35,distortion:19,spread:32,stops:.4,highlight:.2,velocity:0};
 function normalizePreset(raw:unknown,defaults:RipplePreset):RipplePreset{
  const result={...defaults},r=raw&&typeof raw==='object'?raw as Partial<RipplePreset>:{};
  for(const {key,min,max} of RIPPLE_CONTROLS){const n=r[key];if(typeof n==='number'&&Number.isFinite(n))result[key]=key==='waves'?Math.round(Math.max(min,Math.min(max,n))):Math.max(min,Math.min(max,n));}

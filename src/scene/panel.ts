@@ -163,10 +163,19 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   function ripples(mode:'movement'|'click'='movement'){
     clear();const tabs=document.createElement('div');tabs.className='preset-row';
     button(mode==='movement'?'✓ Movement':'Movement',()=>ripples('movement'),tabs);button(mode==='click'?'✓ Click':'Click',()=>ripples('click'),tabs);body.append(tabs);
-    const read=()=>normalizeRipples(host.read().scene?.vfx.ripples)[mode];
+    const readAll=()=>normalizeRipples(host.read().scene?.vfx.ripples);
+    const read=()=>readAll()[mode];
+    const activation=document.createElement('form');activation.className='preset-row';
+    const toggles=(['movement','click'] as const).map(kind=>{
+      const control=field({key:'scene.ripples.'+kind+'.enabled',label:kind==='movement'?'Movement enabled':'Click enabled',kind:'toggle'},readAll()[kind].enabled);
+      activation.append(control.row);return {kind,control};
+    });
+    subscriptions.push(liveForm(activation,group=>update(settings=>{const next=normalizeRipples(settings.vfx.ripples);for(const {kind,control} of toggles)next[kind].enabled=Boolean(control.value());settings.vfx={...settings.vfx,ripples:next};},group)));
+    subscriptions.push(watchFields(activation,toggles.map(({kind,control})=>({input:control.input,read:()=>readAll()[kind].enabled}))));
+    body.append(activation);
     const form=document.createElement('form'),fields:{key:keyof RipplePreset;control:ReturnType<typeof field>}[]=[];
     const add=(key:keyof RipplePreset,definition:Property)=>{const control=field(definition,read()[key]);fields.push({key,control});form.append(control.row);};
-    for(const [key,label] of [['enabled','Enabled'],['refraction','Refraction'],['emission','Emission']] as const)add(key,{key:'scene.ripples.'+mode+'.'+key,label,kind:'toggle'});
+    for(const [key,label] of [['refraction','Refraction'],['emission','Emission']] as const)add(key,{key:'scene.ripples.'+mode+'.'+key,label,kind:'toggle'});
     for(const c of RIPPLE_CONTROLS){if(mode==='click'&&(c.key==='spacing'||c.key==='velocity'))continue;add(c.key,{key:'scene.ripples.'+mode+'.'+c.key,label:c.label,kind:'number',presentation:'slider',min:c.min,max:c.max,step:c.step});}
     subscriptions.push(liveForm(form,group=>update(settings=>{const next=normalizeRipples(settings.vfx.ripples);Object.assign(next[mode],Object.fromEntries(fields.map(({key,control})=>[key,control.value()])));settings.vfx={...settings.vfx,ripples:normalizeRipples(next)};},group)));
     subscriptions.push(watchFields(form,fields.map(({key,control})=>({input:control.input,read:()=>read()[key]}))));

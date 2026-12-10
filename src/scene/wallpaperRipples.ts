@@ -63,16 +63,16 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  const events=new Float64Array(CAP*STRIDE),data=new Float32Array(CAP*MAX_WAVES*STRIDE);
  const size=new T.Vector2(1,1);
  let runtime:ReturnType<typeof createRuntime>|undefined;
- const metrics={draws:0,profileBuilds:0,activeWaves:0,activeEvents:0};
+ const metrics={draws:0,profileBuilds:0,activeWaves:0,activeEvents:0,clicks:0,lastClickX:0,lastClickY:0};
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const preset=(kind:number)=>kind===0?settings.movement:settings.click;
  const active=(p:RipplePreset)=>p.enabled&&(p.refraction||p.emission);
  const resetMotion=()=>{lastX=lastY=NaN;lastTime=carry=0;};
  const reset=()=>{const had=count>0;head=count=0;metrics.activeEvents=metrics.activeWaves=0;resetMotion();if(had&&!closed)request();};
  const add=(x:number,y:number,t:number,k:number,power:number)=>{
-  if(!active(preset(k))||reduced.matches||document.hidden||!base.uniforms.image.value)return;
+  if(!active(preset(k))||reduced.matches||document.hidden||!base.uniforms.image.value)return false;
   const i=((head+count)%CAP)*STRIDE;if(count===CAP)head=(head+1)%CAP;else count++;
-  events[i]=x;events[i+1]=y;events[i+2]=t;events[i+3]=k;events[i+4]=power;
+  events[i]=x;events[i+1]=y;events[i+2]=t;events[i+3]=k;events[i+4]=power;return true;
  };
  function move(e:PointerEvent){
   if(e.pointerType!=='mouse'||!active(settings.movement)||reduced.matches||document.hidden||!base.uniforms.image.value)return;
@@ -92,9 +92,14 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  }
  function click(e:PointerEvent){
   if(!active(settings.click))return;
-  const x=e.clientX-left,y=height-(e.clientY-top);
+  // Resolve the current displayed canvas rectangle at the click, not at a prior resize.
+  const rect=renderer.domElement.getBoundingClientRect();
+  if(rect.width<=0||rect.height<=0)return;
+  const x=(e.clientX-rect.left)*width/rect.width,y=(rect.bottom-e.clientY)*height/rect.height;
   if(x<0||x>width||y<0||y>height)return;
-  add(x,y,performance.now()/1000,1,1);if(count)request();
+  if(add(x,y,performance.now()/1000,1,1)){
+   metrics.clicks++;metrics.lastClickX=x;metrics.lastClickY=height-y;request();
+  }
  }
  function visibility(){if(document.hidden)reset();}
  function motion(){if(reduced.matches)reset();}
@@ -153,7 +158,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    listen(enabled);if(!enabled){reset();runtime?.dispose();runtime=undefined;return;}
    runtime?.configure();if(count)request();
   },
-  resize(w:number,h:number){width=Math.max(1,w);height=Math.max(1,h);size.set(width,height);const rect=renderer.domElement.getBoundingClientRect();left=rect.left;top=rect.top;reset();},
+  resize(w:number,h:number){const nw=Math.max(1,w),nh=Math.max(1,h),changed=width!==nw||height!==nh;width=nw;height=nh;size.set(width,height);const rect=renderer.domElement.getBoundingClientRect();left=rect.left;top=rect.top;if(changed)reset();},
   reset,
   render(){
    if(!count||closed||!base.uniforms.image.value)return;
@@ -173,7 +178,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    if(n){runtime??=createRuntime();runtime.draw(n);}
    if(count)request();
   },
-  metrics:()=>({...metrics}),
+  metrics:()=>({...metrics,clickEnabled:active(settings.click),movementEnabled:active(settings.movement),wallpaperReady:!!base.uniforms.image.value,reducedMotion:reduced.matches}),
   dispose(){if(closed)return;closed=true;listen(false);reset();runtime?.dispose();runtime=undefined;},
  };
 }
