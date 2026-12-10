@@ -1,4 +1,5 @@
 import {uiEmissionMathGLSL,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {createWallpaperRipples,rippleFragmentDeclarations} from './wallpaperRipples.ts';
 import {createDocumentWallpaper} from './documentWallpaper.ts';
 import {configureSceneCorrection} from './normalizationShader.ts';
 import {createWallpaperSampling,wallpaperSampleGLSL} from './wallpaperSample.ts';
@@ -12,7 +13,7 @@ import {acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
 export interface WallpaperComposite {readonly visible:boolean;without<T>(render:()=>T):T;renderComposite(world:THREE.Texture,ac?:WorldACFrame):void;}
 
 /** A screen-space image behind the existing scene, with the same selection feedback. */
-export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, renderer: THREE.WebGLRenderer) {
+export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, renderer: THREE.WebGLRenderer, requestRipplePaint:()=>void=requestPaint) {
   const {correction,uniforms}=createWallpaperSampling();
   const documentWallpaper=createDocumentWallpaper(renderer,uniforms,requestPaint);
   const material = new THREE.ShaderMaterial({
@@ -20,14 +21,21 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
     uniforms:{...uniforms,uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},uiBackgroundEnabled:{value:false},worldLayer:{value:null},compositeWorld:{value:0},sceneGlowPass:{value:0}},
     vertexShader: 'varying vec2 imageUV; void main() { imageUV = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }',
     fragmentShader: `${wallpaperSampleGLSL}${uiEmissionMathGLSL}
-      #ifdef WORLD_AC
-      ${acEmissionCompositeGLSL}${worldACCompositionGLSL}
+      #if defined(WORLD_AC) || defined(WALLPAPER_RIPPLE)
+      ${acEmissionCompositeGLSL}
       #endif
+      #ifdef WORLD_AC
+      ${worldACCompositionGLSL}
+      #endif
+      ${rippleFragmentDeclarations}
       uniform vec3 uiBackgroundTuning; uniform bool uiBackgroundEnabled;
       uniform float sceneGlowPass; uniform sampler2D worldLayer; uniform float compositeWorld; varying vec2 imageUV;
       void main() {
         if(sceneGlowPass!=0.0){gl_FragColor=vec4(0.0,0.0,0.0,1.0);return;}
         vec3 outputColor=sampleWallpaper(imageUV);
+        #ifdef WALLPAPER_RIPPLE
+        outputColor=rippleWallpaper(imageUV,outputColor);
+        #endif
         if(uiBackgroundEnabled)outputColor=uiBackground(outputColor,uiBackgroundTuning);
         if(compositeWorld>.5){
           vec4 world=texture2D(worldLayer,imageUV);
@@ -42,6 +50,7 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
       }`,
   });
   const compositeQuad=new FullScreenQuad(material);
+  const ripples=createWallpaperRipples(renderer,material,requestRipplePaint);
   const geometry = new THREE.PlaneGeometry(2, 2), mesh = new THREE.Mesh(geometry, material);
   mesh.userData.glowIntensity = 0; mesh.frustumCulled = false; mesh.renderOrder = -100000; mesh.visible = false; mesh.raycast = () => {};
   scene.add(mesh);
@@ -80,7 +89,7 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
       if(ac)Object.assign(material.uniforms,ac);
       else if(material.uniforms.worldACHalo){delete material.uniforms.worldACHalo;delete material.uniforms.worldACCoverage;}
       material.uniforms.worldLayer.value=world;material.uniforms.compositeWorld.value=1;
-      try{renderer.setRenderTarget(null);compositeQuad.render(renderer);}
+      try{renderer.setRenderTarget(null);compositeQuad.render(renderer);ripples.render();}
       finally{material.uniforms.worldLayer.value=null;material.uniforms.compositeWorld.value=0;}
     },
     configureUiEmission(value?:UiEmissionSettings){
@@ -92,7 +101,7 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
     },
     configure(value:SceneVfx){
       const previous=settings;
-      settings=normalizeSceneVfx(value);configureSceneAudioResponse(settings);
+      settings=normalizeSceneVfx(value);ripples.configure(settings.ripples);configureSceneAudioResponse(settings);
       for(const {key} of WAVE_CONTROLS)material.uniforms[key].value=settings[key];
       for(const key of ['pulseTintLow','pulseTintHigh','imageTint'] as const){
         const rgb=new THREE.Color(settings[key]).getRGB({r:0,g:0,b:0},THREE.SRGBColorSpace);
@@ -109,7 +118,7 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
     },
     setURL(url:string|null,image?:string){return this.setSource(url,false,image);},
     async setSource(url:string|HTMLCanvasElement|null,keepPrevious=false,image?:string){
-      const mine=++epoch;
+      const mine=++epoch;ripples.reset();
       if(!url||!keepPrevious){
         configureSceneCorrection(correction,null);cancel();elapsed=0;
         material.uniforms.time.value=0;material.uniforms.bounce.value=1;material.uniforms.light.value=0;material.uniforms.waveAudio.value=1;
@@ -125,10 +134,11 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
       }catch{/* Preserve the current same-source image if replacement fails. */}
     },
     setCorrection(value:Corrections|null){configureSceneCorrection(correction,value);documentWallpaper.refresh();requestPaint();},
-    resize(width: number, height: number) { material.uniforms.viewportAspect.value = width / height;documentWallpaper.resize(width,height); },
+    resize(width: number, height: number) { material.uniforms.viewportAspect.value = width / height;documentWallpaper.resize(width,height);ripples.resize(width,height); },
     feedback(color: THREE.Color, strength: number) {
       material.uniforms.feedbackColor.value.copy(color); material.uniforms.feedbackStrength.value = strength;
     },
-    dispose() { alive = false;documentWallpaper.dispose();cancel();stopAudio();disposeSceneAudio();document.removeEventListener('visibilitychange',visibility);reduced.removeEventListener('change',motion); epoch++; texture?.dispose();scene.remove(mesh);compositeQuad.dispose(); material.dispose(); geometry.dispose(); },
+    rippleMetrics:ripples.metrics,
+    dispose() { alive = false;ripples.dispose();documentWallpaper.dispose();cancel();stopAudio();disposeSceneAudio();document.removeEventListener('visibilitychange',visibility);reduced.removeEventListener('change',motion); epoch++; texture?.dispose();scene.remove(mesh);compositeQuad.dispose(); material.dispose(); geometry.dispose(); },
   };
 }

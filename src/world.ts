@@ -131,7 +131,9 @@ export function createWorld(host: HTMLElement, input: Input) {
   let selectedKeys=new Set<string>(),rangePreview:Set<string>|undefined;
   const selectionMarked=(id:string)=>rangePreview?.has(id)??selectedKeys.has(id);
   let selected: readonly Origin[] = [], selectedEdges: readonly Edge[] = [], filter: ReadonlySet<string> | undefined;
-  const renderScheduler=createRenderScheduler(renderFrame);
+  let fullRenderPending=false;
+  const scheduler=createRenderScheduler(now=>{const full=fullRenderPending;fullRenderPending=false;if(full||!pipeline.renderWallpaperOnly())renderFrame(now);});
+  const renderScheduler={request(interactive=false){fullRenderPending=true;scheduler.request(interactive);},cancel(){fullRenderPending=false;scheduler.cancel();}};
   let scale = 1, inputFrame = 0, hover: string | undefined, lastPoint: Point | undefined, picks: T.Object3D[] = [];
   let mountedWorld: World | undefined,omnic:OmnicSurface|undefined,omnicGesture:{surface:OmnicSurface;id:number;bounds:OmnicSurface['bounds']}|undefined;
   const omnicPoint=new T.Vector3(),omnicCenter=new T.Vector3(),omnicQuaternion=new T.Quaternion(),omnicScale=new T.Vector3();
@@ -169,7 +171,8 @@ export function createWorld(host: HTMLElement, input: Input) {
     commit(id, position) { const result = input.park(visuals.get(id)!.node.origin, vector({x:position.x / scale,y:position.y / scale,z:position.z / scale}),drivingOrigins); return geometry(result); },
   });
   const connectors:{key:string;source:Origin;line:T.Line<T.BufferGeometry,T.LineBasicMaterial>;arrow:T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>}[]=[];
-  const pipeline=createPipeline(renderer,scene,camera,()=>renderScheduler.request()),session=createSceneSession(pipeline.wallpaper,input.feedback);
+  const pipeline=createPipeline(renderer,scene,camera,()=>renderScheduler.request(),()=>scheduler.request()),session=createSceneSession(pipeline.wallpaper,input.feedback);
+  if(import.meta.env.DEV)Object.assign(window,{omniumRippleAudit:()=>pipeline.wallpaper.rippleMetrics()});
   let fontRevision=0,pushDirty=false,pushSignature='',pushRevision=0,relocationPin:string|undefined;const relocating=new Set<string>();
   document.fonts.addEventListener('loadingdone',()=>{fontRevision++;if(world)update(world,selected,filter,selectedEdges);});
   const displayed=(v:Visual)=>v.group.getWorldPosition(new T.Vector3());
