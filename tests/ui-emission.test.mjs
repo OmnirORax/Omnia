@@ -1,5 +1,5 @@
 import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from '../src/text/uiEmissionACComposite.ts';
-import {acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour,AC_EDGE_OUTER_STROKE,AC_EDGE_DROP_SHADOW,AC_EDGE_INNER_SHADOW,AC_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
+import {pushEdgeGap,pushEdgeHueGap,edgeGaps,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour,AC_EDGE_OUTER_STROKE,AC_EDGE_DROP_SHADOW,AC_EDGE_INNER_SHADOW,AC_EDGE_INNER_GLOW} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
@@ -572,4 +572,20 @@ test('retired background modes migrate to independent global and near-text brigh
  assert.equal(validUiEmission({...migrated,nearTextBrightness:2}),false);
  const highlights=resolveUiEmissionBackground({...old,backgroundMode:'highlights'});
  assert.equal(highlights.backgroundMode,'global');assert.equal(highlights.backgroundBrightness,.4);assert.equal(highlights.backgroundOffset,0);
+});
+
+test('edge gap only corrects the missing separation and respects channel bounds',()=>{
+ near(pushEdgeGap(.58,.4,.2),.6);
+ near(pushEdgeGap(.22,.4,.2),.2);
+ near(pushEdgeGap(.7,.4,.2),.7);
+ near(pushEdgeGap(.4,.4,0),.4);
+ near(pushEdgeGap(.95,.9,.2),.7);
+ near(pushEdgeGap(.5,.5,.9),0);
+ near(pushEdgeHueGap(.02,.98,.2),.18);
+ near(pushEdgeHueGap(.94,.02,.2),.82);
+ near(pushEdgeHueGap(.4,.1,.2),.4);
+ assert.deepEqual(edgeGaps(),[.2,0,0]);
+ const settings={...DEFAULT_UI_EMISSION,edgeSaturationGap:.2,edgeHueGap:.2,edgeOpacityGap:.4};
+ assert.ok(validUiEmission(settings));assert.deepEqual(edgeGaps(imageV2Palette({uiEmission:settings}).uiEmission),[.2,.2,.4]);
+ for(const [key,value] of [['edgeSaturationGap',1.1],['edgeHueGap',.51],['edgeOpacityGap',-.1]])assert.equal(validUiEmission({...settings,[key]:value}),false);
 });

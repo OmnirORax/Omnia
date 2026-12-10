@@ -38,7 +38,47 @@ export const AC_EDGE_DROP_SHADOW=acEdgeContrastIndex('drop-shadow');
 export const AC_EDGE_INNER_SHADOW=acEdgeContrastIndex('inner-shadow');
 export const AC_EDGE_INNER_GLOW=acEdgeContrastIndex('inner-glow');
 export const acUsesInnerContour=(mode:number)=>mode>0&&mode<AC_EDGE_OUTER_STROKE;
+export const EDGE_GAP_DEFAULTS={saturation:.2,hue:0,opacity:0} as const;
+export type EdgeGapSettings={edgeSaturationGap?:number;edgeHueGap?:number;edgeOpacityGap?:number};
+export function edgeGaps(settings?:EdgeGapSettings){
+ return [settings?.edgeSaturationGap??EDGE_GAP_DEFAULTS.saturation,settings?.edgeHueGap??EDGE_GAP_DEFAULTS.hue,settings?.edgeOpacityGap??EDGE_GAP_DEFAULTS.opacity] as const;
+}
+/** Closest feasible value outside the reference's forbidden interval. */
+export function pushEdgeGap(value:number,reference:number,gap:number){
+ if(gap<=0||Math.abs(value-reference)>=gap)return value;
+ const low=reference-gap,high=reference+gap;
+ if(low<0&&high>1)return reference>=.5?0:1;
+ if(low<0)return high;
+ if(high>1)return low;
+ return value<reference?low:value>reference?high:reference>=.5?low:high;
+}
+export function pushEdgeHueGap(value:number,reference:number,gap:number){
+ const wrap=(v:number)=>((v%1)+1)%1;
+ const delta=wrap(value-reference+.5)-.5;
+ return gap<=0||Math.abs(delta)>=gap?value:wrap(reference+(delta<0?-gap:gap));
+}
 export const acEdgeContrastGLSL=`
+ float pushEdgeGap(float v,float r,float gap){
+  if(gap<=0.0||abs(v-r)>=gap)return v;
+  float lo=r-gap,hi=r+gap;
+  if(lo<0.0&&hi>1.0)return r>=.5?0.0:1.0;
+  if(lo<0.0)return hi;
+  if(hi>1.0)return lo;
+  return v<r?lo:v>r?hi:r>=.5?lo:hi;
+ }
+ float pushEdgeHueGap(float v,float r,float gap){
+  float d=fract(v-r+.5)-.5;
+  return gap<=0.0||abs(d)>=gap?v:fract(r+(d<0.0?-gap:gap));
+ }
+ vec3 edgeHSV(vec3 rgb){
+  float hi=uiPeak(rgb),lo=min(rgb.r,min(rgb.g,rgb.b)),d=hi-lo;
+  float h=d<=0.0?0.0:hi==rgb.r?(rgb.g-rgb.b)/d:hi==rgb.g?(rgb.b-rgb.r)/d+2.0:(rgb.r-rgb.g)/d+4.0;
+  return vec3(fract(h/6.0),hi>0.0?d/hi:0.0,hi);
+ }
+ vec3 edgeRGB(vec3 hsv){
+  vec3 unit=clamp(abs(mod(vec3(hsv.x*6.0)+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0);
+  return hsv.z*mix(vec3(1.0),unit,hsv.y);
+ }
  float edgeLum(vec3 c){return dot(c,vec3(.3,.59,.11));}
  float edgeSat(vec3 c){return max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));}
  vec3 edgeSetLum(vec3 c,float l){

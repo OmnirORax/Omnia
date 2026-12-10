@@ -1,5 +1,5 @@
 import {PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
-import {AC_EDGE_CONTRAST_MODES,type ACEdgeContrast} from './uiEdgeContrast.ts';
+import {AC_EDGE_CONTRAST_MODES,type ACEdgeContrast,type EdgeGapSettings} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 export type ACPropagation='separate'|'joint';
 export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreProtected?:{gain:number;uniform:number;highlight:number};coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
@@ -92,7 +92,7 @@ export const acTextEffectIndex=(effect?:ACTextEffect)=>Math.max(0,AC_TEXT_EFFECT
 /** Independent AC illumination settings. */
 export const AC_NEAR_TEXT_RADIUS={min:0,max:12,initial:2,step:.25} as const;
 export const acNearTextRadius=(settings?:{nearTextRadius?:number})=>settings?.nearTextRadius??AC_NEAR_TEXT_RADIUS.initial;
-export type UiEmissionSettings={
+export type UiEmissionSettings=EdgeGapSettings&{
  glow?:ACGlowSettings;
  textEffect?:ACTextEffect;
  edgeThickness?:number;
@@ -139,12 +139,15 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='edgeSaturationGap'||key==='edgeHueGap'||key==='edgeOpacityGap'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
   (p.textEffect===undefined||AC_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
   (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
   (p.edgeContrast===undefined||AC_EDGE_CONTRAST_MODES.some(([id])=>id===p.edgeContrast))&&
   (p.edgeContrastStrength===undefined||inRange(p.edgeContrastStrength,0,1))&&
+  (p.edgeSaturationGap===undefined||inRange(p.edgeSaturationGap,0,1))&&
+  (p.edgeHueGap===undefined||inRange(p.edgeHueGap,0,.5))&&
+  (p.edgeOpacityGap===undefined||inRange(p.edgeOpacityGap,0,1))&&
   typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights'||p.backgroundMode==='local')&&
   (p.nearTextRadius===undefined||inRange(p.nearTextRadius,AC_NEAR_TEXT_RADIUS.min,AC_NEAR_TEXT_RADIUS.max))&&
   (p.nearTextBrightness===undefined||inRange(p.nearTextBrightness,0,1))&&
