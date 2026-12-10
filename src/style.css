@@ -212,7 +212,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .theme-pattern-preview{height:18px;background-size:100% 100%;background-repeat:no-repeat;border:1px dashed #fff}.theme-pattern-preview[hidden]{display:none}
 
 /* One compact target row, with source-wide controls above it. */
- .ac-paint-tree{display:flex;flex-direction:column;gap:.65em;min-width:0;padding:4px 5px 7px;background:#17212b!important;border-radius:4px;color:#e8eef5!important;--visual-text-color:#e8eef5;--visual-text-textShadow:none}
+ .ac-paint-tree{display:flex;flex-direction:column;gap:.65em;min-width:0;padding:4px 5px 7px;color:#e8eef5!important;--visual-text-color:#e8eef5;--visual-text-textShadow:none}
  .ac-paint-sources,.ac-paint-targets{display:flex;align-items:center;gap:.45em;flex-wrap:wrap}
  .ac-paint-tree button.ac-paint-node{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:1.55em;min-height:1.55em;padding:0 .2em;border:0;background:transparent!important;color:#e8eef5!important;font:inherit;line-height:1;--visual-text-border-shadow:none;--omnium-spatial-hide-border:transparent;box-shadow:none!important;text-shadow:none!important}
  .ac-paint-tree button.ac-paint-node:hover{background:#ffffff14!important}
