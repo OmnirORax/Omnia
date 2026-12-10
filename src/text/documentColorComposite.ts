@@ -191,16 +191,23 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   }
   // Offset the already-composited pixel. No neighboring reads, second glow
   // evaluation or tolerance test; saturation and brightness share overflow.
-  vec4 separateEdge(vec4 layer,vec3 reference,vec3 fallbackInk){
+  vec4 separateEdge(vec4 layer,vec3 reference,vec3 fallbackInk,bool preserveBW){
    vec4 offsets=acEdgeGaps*acEdgeStrength;
+   if(preserveBW)offsets.xy=vec2(0.0);
    if(any(notEqual(offsets.xyw,vec3(0.0)))){
     vec3 visible=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
-    vec3 hsv=edgeHSV(visible);
-    // A neutral pixel has no hue; use its source ink if it gains saturation.
-    if(hsv.y==0.0&&(offsets.x!=0.0||offsets.w<0.0))hsv.x=edgeHSV(fallbackInk).x;
-    hsv.yz=offsetEdgeSV(hsv.yz,offsets.xw);
-    hsv.x=fract(hsv.x+offsets.y);
-    vec3 target=edgeRGB(hsv);
+    vec3 target;
+    if(preserveBW){
+     // A classified neutral source has no eligible hue. Brightness cannot
+     // overflow into saturation on it.
+     target=vec3(clamp(uiPeak(visible)+offsets.w,0.0,1.0));
+    }else{
+     vec3 hsv=edgeHSV(visible);
+     if(hsv.y==0.0&&(offsets.x!=0.0||offsets.w<0.0))hsv.x=edgeHSV(fallbackInk).x;
+     hsv.yz=offsetEdgeSV(hsv.yz,offsets.xw);
+     hsv.x=fract(hsv.x+offsets.y);
+     target=edgeRGB(hsv);
+    }
     vec4 corrected=acOverlay(reference,target,layer.a);
     float alpha=min(corrected.a,acPaintOpacity);
     layer=vec4(clamp(target-reference*(1.0-alpha),0.0,alpha),alpha);
@@ -262,7 +269,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     // and its presentation never inherit the destination a second time.
     bool needsBackdrop=!independent||acTextureGlowEnabled||neighborhood>0.0||acNeutralEdges||(gapEdge&&contrastCoverage>0.0);
     vec3 originalDisplay=needsBackdrop?texture(baseContour,backdrop).rgb:vec3(0.0);
-    bool neutral=(acNeutralEdges||(gapEdge&&acEdgeExcludeBW))&&!uiVisibleChromatic(originalDisplay,acNeutralThreshold);
+    bool neutral=(acNeutralEdges||(gapEdge&&contrastCoverage>0.0&&(acEdgeExcludeBW||acVisibleColorOnly>0.0)))&&!uiVisibleChromatic(originalDisplay,acNeutralThreshold);
     int textEffect=(!acNeutralEdges||neutral)?acTextEffect:0;
     if(acEdgeExcludeBW&&neutral)gapEdge=false;
     bool sharpInk=acSharp||!acReady;
@@ -302,7 +309,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      // The offset is exact on a solid contour. Subpixel contour coverage
      // represents its occupied area, not another tolerance or strength.
      // Blend premultiplied paint once to retain the original antialiasing.
-     vec4 corrected=separateEdge(outColor,displayColour(reference),fill.rgb);
+     vec4 corrected=separateEdge(outColor,displayColour(reference),fill.rgb,neutral&&(acNeutralEdges||acVisibleColorOnly>0.0));
      outColor=mix(outColor,corrected,clamp(contrastCoverage,0.0,1.0));
     }
     return;
