@@ -17,6 +17,9 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
     let active=false,baseline=0,pending=0,lastSent=-Infinity,timer:ReturnType<typeof setTimeout>|undefined,releaseBitmap:(()=>void)|undefined;
     const sync=()=>{const n=read();if(active&&!Object.is(n,baseline))finish();if(!active){input.max=String(typeof max==='number'?max:max());input.value=String(n);display(n);}};
     const finish=()=>{
+      // The rapidly changing number is painted natively only during input.
+      // Rejoin the shared glyph mask once, at the end of the interaction.
+      value.removeAttribute('data-ui-paint-owner');
       if(!active)return;
       active=false;clearTimeout(timer);timer=undefined;lastSent=-Infinity;
       releaseBitmap?.();releaseBitmap=undefined;preview?.();
@@ -24,6 +27,7 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
     const cancel=()=>{finish();sync();};
     function show(){timer=undefined;if(active){lastSent=performance.now();preview?.(pending);}}
     input.oninput=()=>{
+      if(!value.hasAttribute('data-ui-paint-owner'))value.setAttribute('data-ui-paint-owner','');
       pending=input.valueAsNumber;display(pending);
       if(!preview)return;
       if(!active){baseline=read();active=true;if(bitmap&&usesPixels())releaseBitmap=beginWallpaperSliderPreview();}

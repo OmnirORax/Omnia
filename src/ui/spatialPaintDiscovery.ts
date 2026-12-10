@@ -257,6 +257,9 @@ export function createSpatialPaintDiscovery(){
    const target=record.target instanceof Element?record.target:record.target.parentElement;
    if(!target||spatialOutput(target))continue;
    const attribute=record.attributeName;
+   // Range input already publishes its actual visual interaction through input.
+   // Its accessibility readout is not a second geometry change.
+   if(attribute==='aria-valuetext'&&target.matches('input[type=range]'))continue;
    if(target===root&&attribute==='data-spatial-paint-revision'){invalidateStyles();continue;}
    if(attribute?.startsWith('data-spatial-')&&attribute!=='data-spatial-exclude')continue;
    if(attribute&&record.oldValue===target.getAttribute(attribute))continue;
