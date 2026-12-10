@@ -7,7 +7,7 @@ export async function loadRevision(root,revision){
  const source=path=>import(pathToFileURL(join(root,path)).href);
  const path='tests/fixtures/workspace-compatibility.mjs';
  const {createStore}=await source('src/core/store.ts');
- const fixtures=existsSync(join(root,path))?(await source(path)).workspaceFixtures:await historicalFixtures(source,revision);
+ const fixtures=existsSync(join(root,path))?(await source(path)).workspaceFixtures:await historicalFixtures(source,root);
  if(!Array.isArray(fixtures)||!fixtures.length)throw Error('Expected at least one workspace fixture.');
  if(typeof createStore!=='function')throw Error('The revision does not export createStore.');
  const ids=new Set();
@@ -19,12 +19,13 @@ export async function loadRevision(root,revision){
  return {createStore,fixtures};
 }
 
-async function historicalFixtures(source,revision){
+async function historicalFixtures(source,root){
  const [{addStructure},{writePaint}]=await Promise.all([source('src/core/model.ts'),source('src/core/appearance.ts')]);
  const fixtures=authoredWorkspaceFixtures(addStructure,writePaint);
- // This revision predates the fixture interface. Persist the routes and spread
- // exercised by its mouse-trail.test.mjs.
- if(revision==='f89adc144cffe9e11ad7297dbac74df863ee9fc3'){
+ // Historical revisions predate the fixture interface. Discover the persisted
+ // trail capability rather than relying on one combined-preview commit ID.
+ const channels=await source('src/scene/autoColorChannels.ts');
+ if(channels.MOTIF_GLOW_CHANNELS.includes('trailGlow')&&existsSync(join(root,'src/properties/mouseTrailSettings.ts'))){
   const [hierarchy,glow,settings]=await Promise.all([
    source('src/scene/autoColors.ts'),source('src/scene/imageV2Settings.ts'),
    source('src/properties/mouseTrailSettings.ts'),
