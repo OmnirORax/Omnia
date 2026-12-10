@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry} from '../scripts/workspace-version-launcher.mjs';
+
+const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
+const report=(previous,current,compatible)=>({previous,current,compatible});
+function registry(){
+ let r=initialize(A);
+ r=registerCompatibility(r,report(A,B,true));
+ r=registerCompatibility(r,report(B,C,false));
+ r=registerCompatibility(r,report(C,D,true));
+ return registerCompatibility(r,report(D,E,false));
+}
+function browser(){
+ const values=new Map();
+ return {get length(){return values.size;},key:i=>[...values.keys()][i]??null,getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
+}
+function fixture(t){
+ const dir=mkdtempSync(join(tmpdir(),'omnium-workspace-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const archive=diskArchives(dir),r=registry(),storage=browser();
+ const open=revision=>activateGroup(storage,groupFor(r,revision),request=>prepareTransition(r,groupFor(r,revision),request,archive));
+ return {r,archive,storage,open};
+}
+test('compatible revisions share one group; unknown or contradictory assignments fail closed',()=>{
+ const r=registry();
+ assert.equal(groupFor(r,B),A);assert.equal(groupFor(r,D),C);assert.equal(groupFor(r,E),E);
+ assert.throws(()=>groupFor(r,'f'.repeat(40)),/Unknown revision/);
+ assert.throws(()=>registerCompatibility(r,report(A,B,false)),/cannot be changed/);
+ assert.throws(()=>registerCompatibility(r,report(A,'f'.repeat(40),null)),/completed compatibility/);
+});
+test('switches A/B and C/D without duplicating saves; restores separate edits when crossing groups',async t=>{
+ const {storage,open,archive}=fixture(t);
+ await open(A);storage.setItem('omnium.v2.world.3','old');
+ assert.equal(await open(B),false);assert.equal(storage.getItem('omnium.v2.world.3'),'old');
+ await open(C);assert.equal(storage.getItem('omnium.v2.world.3'),'old');
+ storage.setItem('omnium.v2.world.3','trail');
+ assert.equal(await open(D),false);
+ await open(A);assert.equal(storage.getItem('omnium.v2.world.3'),'old');
+ storage.setItem('omnium.v2.world.3','old-edited');
+ await open(D);assert.equal(storage.getItem('omnium.v2.world.3'),'trail');
+ await open(B);assert.equal(storage.getItem('omnium.v2.world.3'),'old-edited');
+ assert.equal(archive.read(B),undefined);assert.equal(archive.read(D),undefined);
+});
+test('new group inherits its actual parent, not the currently opened historical group',async t=>{
+ const {storage,open}=fixture(t);
+ await open(A);storage.setItem('world','old');
+ await open(C);storage.setItem('world','new');
+ await open(A);storage.setItem('world','old2');
+ await open(E);assert.equal(storage.getItem('world'),'new');
+});
+test('a failed archive write leaves current workspace untouched',async t=>{
+ const {r,storage,open,archive}=fixture(t);
+ await open(A);storage.setItem('world','precious');
+ await assert.rejects(activateGroup(storage,C,request=>prepareTransition(r,C,request,{...archive,write(){throw Error('disk full');}})),/disk full/);
+ assert.equal(storage.getItem('world'),'precious');assert.deepEqual(JSON.parse(storage.getItem(MARKER)),{group:A,pending:false});
+});
+test('interrupted replacement restores the archived destination without overwriting either archive with partial data',async t=>{
+ const {storage,open,archive}=fixture(t);
+ await open(A);storage.setItem('world','old');await open(C);storage.setItem('world','new');await open(A);
+ const set=storage.setItem;let fail=true;
+ storage.setItem=(key,value)=>{if(key==='world'&&fail){fail=false;throw Error('quota');}set(key,value);};
+ await assert.rejects(open(C),/quota/);
+ assert.deepEqual(JSON.parse(storage.getItem(MARKER)),{group:C,pending:true});
+ await open(C);assert.equal(storage.getItem('world'),'new');assert.equal(archive.read(A).world,'old');
+});
+test('unassigned data is not overwritten; parent must be initialized first',async t=>{
+ const {storage,open}=fixture(t);storage.setItem('world','unassigned');
+ await assert.rejects(open(A),/unassigned data/);assert.equal(storage.getItem('world'),'unassigned');
+ storage.removeItem('world');await assert.rejects(open(C),/parent compatibility group/);
+ assert.equal(storage.getItem(MARKER),null);
+});
+test('historical main entry is gated by bootstrap and an unknown entry fails closed',()=>{
+ const html='<html><script type="module" src="/src/main.ts"></script></html>';
+ assert.match(replaceEntry(html),/__omnium_workspace__\/boot.mjs/);
+ assert.throws(()=>replaceEntry('<html></html>'),/Unsupported historical entry/);
+});
+test('snapshot excludes the transition marker and preserves all storage keys',()=>{
+ const storage=browser();storage.setItem(MARKER,'marker');storage.setItem('world','{}');storage.setItem('shortcuts','[]');
+ assert.deepEqual(storageSnapshot(storage),{world:'{}',shortcuts:'[]'});
+});
