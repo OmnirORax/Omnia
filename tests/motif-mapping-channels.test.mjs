@@ -5,7 +5,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,motifAutoChannel} from '../src/scene/autoColorChannels.ts';
 import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel,selectedPaintRouteValues,setSelectedPaintRoute,paintHierarchyKeys,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,ruleAutoGlow} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
-import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile,editGlowLeaves,glowLeafProfile,editPaintTuning,paintLeafTuning,effectivePaintTuning,DEFAULT_PAINT_TUNING} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile,editGlowLeaves,glowLeafProfile,editPaintTuning,paintLeafTuning,effectivePaintTuning,DEFAULT_PAINT_TUNING,windowBackgroundProfile} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
 const mapped=world=>AUTO_COLOR_CHANNELS.filter(channel=>motifMappingChannel(rule(world),channel));
 const automatic=world=>AUTO_COLOR_CHANNELS.filter(channel=>ruleAuto(rule(world),channel));
@@ -302,4 +302,22 @@ test('previous overlapping assignments expose the actual M owner and transfer in
  assert.equal(paintLeafActive(rule(world),'ordinary','background'),true);
  assert.equal(paintLeafActive(rule(world),'motif','background'),false);
  assert.equal(paintLeafActive(rule(world),'ordinary','button'),true);
+});
+
+test('window background switches whole saved profiles, never composes AC and M tuning',()=>{
+ const world=emptyWorld(),ac=paintHierarchyKeys('ordinary',['background']),m=paintHierarchyKeys('motif',['background']);
+ setPaintHierarchyActive(world,undefined,ac,true);
+ const ordinary={brightness:.2,transparency:.7},motif={brightness:.8,transparency:.1};
+ const paintTuning={'ordinary:background':ordinary,'motif:background':motif};
+ configureImageColorRule(world,undefined,{paintTuning},true,true);
+ for(const [keys,expected,mapped] of [[m,motif,true],[ac,ordinary,false],[m,motif,true],[ac,ordinary,false]]){
+  setPaintHierarchyActive(world,undefined,keys,true);
+  assert.deepEqual(windowBackgroundProfile(rule(world).imageV2),{mapped,tuning:expected});
+  assert.deepEqual(rule(world).imageV2.paintTuning,paintTuning);
+ }
+ // The active default must replace the dormant non-default values as well.
+ configureImageColorRule(world,undefined,{paintTuning:editPaintTuning(rule(world).imageV2,ac,DEFAULT_PAINT_TUNING)},true,true);
+ assert.deepEqual(windowBackgroundProfile(rule(world).imageV2).tuning,DEFAULT_PAINT_TUNING);
+ setPaintHierarchyActive(world,undefined,m,true);
+ assert.deepEqual(windowBackgroundProfile(rule(world).imageV2).tuning,motif);
 });

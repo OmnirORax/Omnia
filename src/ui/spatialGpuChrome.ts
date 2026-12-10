@@ -1,4 +1,4 @@
-import {motifMapped,windowBackgroundInk,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha} from '../scene/imageV2Settings.ts';
+import {motifMapped,windowBackgroundInk,windowBackgroundProfile,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
@@ -43,6 +43,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const entries=new Map<Element,Entry>(),pending=new Set<Entry>();
  const placement=createSpatialPlacementIndex();
  let rule:AutoColorRule|undefined,palette:TextPalette|undefined,backgroundInk:ReturnType<typeof windowBackgroundInk>;
+ let backgroundProfile=windowBackgroundProfile();
  let fill={background:false,button:false,border:false,buttonBorder:false};
  const contourConfig=(p:TextPalette|undefined,r:AutoColorRule|undefined,channel:ContourChannel)=>{
   const leaf=glowChannel(channel),enabled=ruleAutoGlow(r,leaf),ac=effectiveMotifGlow(p,leaf,enabled);
@@ -210,8 +211,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    if(!(auto&&box.alpha))continue;
    if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
    const x=box.x-(box.element===entry.root?0:scrollX),y=box.y-(box.element===entry.root?0:scrollY);
-   const tuning=effectivePaintTuning(palette,box.channel,auto),surface=!isContour(box.channel);
-   boxes.push({...box,x,y,alpha:auto?(surface?automaticSurfaceAlpha(box.channel as 'background'|'button',box.alpha,tuning):box.alpha):0,brightness:surface?box.brightness*tuning.brightness:1,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
+   const tuning=box.channel==='background'?backgroundProfile.tuning:effectivePaintTuning(palette,box.channel,auto),surface=!isContour(box.channel);
+   boxes.push({...box,x,y,alpha:auto?(surface?automaticSurfaceAlpha(box.channel as 'background'|'button',box.alpha,tuning):box.alpha):0,brightness:box.channel==='background'?tuning.brightness:surface?box.brightness*tuning.brightness:1,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
    if(!isContour(box.channel))painted.add(box.element);
   }
   return boxes;
@@ -347,7 +348,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const offset=[tile.x+pad-r.left,tile.y+pad-r.top] as const;
     const tileClip=[r.left-pad,r.top-pad,r.left-pad+tile.width,r.top-pad+tile.height] as const;
     for(const local of selections.get(entry)!){
-     paints.push({...local,ink:local.ink??(motifMapped(palette,local.channel)?[0,0,0,-2]:local.channel==='background'?backgroundInk:undefined),x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
+     paints.push({...local,ink:local.ink??((local.channel==='background'?backgroundProfile.mapped:motifMapped(palette,local.channel))?[0,0,0,-2]:local.channel==='background'?backgroundInk:undefined),x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
    batch.setField(field?.base[0],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
@@ -374,17 +375,19 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
   const before=activeUiEmission(palette),emission=activeUiEmission(next);
   const nextContours={border:contourConfig(next,rule,'border'),buttonBorder:contourConfig(next,rule,'buttonBorder')};
-  const nextBackgroundInk=windowBackgroundInk(next);
+  const nextBackgroundProfile=windowBackgroundProfile(rule?.imageV2);
+   const nextBackgroundInk=windowBackgroundInk(next,nextBackgroundProfile.mapped);
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border'),buttonBorder:ruleAuto(rule,'buttonBorder')};
   const changed=new Set<LocalBox['channel']>();
   for(const channel of ['background','button','border','buttonBorder'] as const){
    const on=nextFill[channel],was=fill[channel];
    const different=on!==was||on&&(isContour(channel)?
     !sameValue(contours[channel],nextContours[channel])||!sameValue(before,emission):
-    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel)||channel==='background'&&!sameValue(backgroundInk,nextBackgroundInk));
+    channel==='background'?!sameValue(backgroundProfile,nextBackgroundProfile)||!sameValue(backgroundInk,nextBackgroundInk):
+     !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel));
    if(different){routeRevision[channel]++;changed.add(channel);}
   }
-  backgroundInk=nextBackgroundInk;
+  backgroundInk=nextBackgroundInk;backgroundProfile=nextBackgroundProfile;
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;
    useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)?palette:undefined);

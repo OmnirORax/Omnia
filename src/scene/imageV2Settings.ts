@@ -77,6 +77,11 @@ export function editPaintTuning(settings:PaletteSettings|undefined,keys:readonly
  }
  return next;
 }
+/** Window paint takes one complete profile from the authoritative active rule. */
+export function windowBackgroundProfile(settings?:PaletteSettings){
+ const mapped=motifMapped(settings,'background');
+ return {mapped,tuning:paintLeafTuning(settings,mapped?'motif':'ordinary','background')};
+}
 /** An automatic window fill owns opacity; native alpha is only its discovery gate. */
 export function automaticSurfaceAlpha(leaf:'background'|'button',nativeAlpha:number,tuning:PaintTuning){
  return nativeAlpha>0?(leaf==='background'?1:nativeAlpha)*(1-tuning.transparency):0;
@@ -91,8 +96,8 @@ export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'t
 /** Ordinary window backgrounds use a single occupation-ranked color, not local wallpaper pixels.
  * Explicit motif mapping can still select the mapped field for this channel.
  */
-export function windowBackgroundInk(palette?:TextPalette):readonly [number,number,number,number]|undefined{
- if(!palette||motifMapped(palette,'background'))return;
+export function windowBackgroundInk(palette?:TextPalette,mapped=motifMapped(palette,'background')):readonly [number,number,number,number]|undefined{
+ if(!palette||mapped)return;
  const dominant=palette.dominantColor??palette.colors.reduce<string|undefined>((best,color,index)=>
   !best||(palette.weights?.[index]??0)>(palette.weights?.[palette.colors.indexOf(best)]??0)?color:best,undefined);
  if(!dominant)return;
