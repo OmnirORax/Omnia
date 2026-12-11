@@ -1,6 +1,6 @@
 import {sameValue} from '../core/equality.ts';
 import {motifMapped,effectiveMotifGlow,effectivePaintTuning,paintConsumerInputs} from '../scene/imageV2Settings.ts';
-import {acEdgeContrastStrength,edgeGaps} from '../properties/uiEdgeContrast.ts';
+import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast.ts';
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
@@ -232,7 +232,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   }
   const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=acActiveSpread(ac);
   const width=acEdgeThickness(emission);
-  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,ac?emission.paleAmount:0,acBWThreshold(emission),acNeutralEdges(emission),!!ac&&!!emission.edgeExcludeBW,ac?emission.textEffect:undefined,ac?emission.edgeContrast:undefined,ac?acEdgeContrastStrength(emission):0,emission.edgeContrast==='edge-gap'?edgeGaps(emission):undefined,ac?acContrastThickness(emission):0,ac?acNearTextRadius(emission):0];
+  const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,ac?emission.paleAmount:0,acBWThreshold(emission),acNeutralEdges(emission),!!ac&&!!emission.edgeExcludeBW,ac?emission.textEffect:undefined,ac?emission.edgeContrast:undefined,ac?acEdgeContrastStrength(emission):0,ac?coreColorGaps(emission):undefined,ac?acContrastThickness(emission):0,ac?acNearTextRadius(emission):0];
   const fieldSpread=0,textActive=autoText||autoGlow&&!!sourceGlow;
   try{
    if(fields&&(fieldDirty||spreadKey!==fieldSpread))updateField(fieldSpread);

@@ -1,5 +1,5 @@
 import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from '../src/text/uiEmissionACComposite.ts';
-import {offsetEdgeSV,offsetEdgeHue,edgeGaps,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,acUsesInnerContour} from '../src/properties/uiEdgeContrast.ts';
+import {offsetEdgeSV,offsetEdgeHue,coreColorGaps,coreColorDelta,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
@@ -130,8 +130,8 @@ test('core display-range slider spans visible brightness even if captured halo c
 test('edge contrast categories are independent of text shape and optional in existing presets',()=>{
  assert.equal(acEdgeContrastIndex(),0);
  assert.equal(acEdgeContrastStrength(),1);
- for(const [index,[edgeContrast]] of AC_EDGE_CONTRAST_MODES.entries()){
-  assert.equal(acEdgeContrastIndex(edgeContrast),index);
+ for(const [edgeContrast] of AC_EDGE_CONTRAST_MODES){
+  assert.equal(acEdgeContrastIndex(edgeContrast),edgeContrast==='outer-stroke'?2:0);
   for(const textEffect of ['off','contour','emboss','imprint']){
    const uiEmission={...DEFAULT_UI_EMISSION,enabled:true,textEffect,edgeContrast,edgeContrastStrength:.5};
    assert.ok(validUiEmission(uiEmission));
@@ -144,17 +144,16 @@ test('edge contrast categories are independent of text shape and optional in exi
  for(const edgeContrastStrength of [-1,1.1,NaN])assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrastStrength}),false);
 });
 
-test('edge separation and contour stroke are executable; other old preset IDs remain readable but inert',()=>{
- assert.deepEqual(AC_EDGE_CONTRAST_MODES.map(([id])=>id),['off','edge-gap','outer-stroke']);
+test('outer stroke is the only separate contrast geometry; retired IDs remain readable',()=>{
+ assert.deepEqual(AC_EDGE_CONTRAST_MODES.map(([id])=>id),['off','outer-stroke']);
  for(const id of ['light','multiply','screen','overlay','soft-light','invert','color','material-light','drop-shadow','inner-shadow','inner-glow']){
   assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrast:id}));
   assert.equal(acEdgeContrastIndex(id),0);
  }
- assert.ok(acUsesInnerContour(acEdgeContrastIndex('edge-gap')));
+ assert.equal(acEdgeContrastIndex('edge-gap'),0);
+ assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrast:'edge-gap'}));
  assert.equal(acEdgeContrastIndex('outer-stroke'),2);
  assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrast:'outer-stroke'}));
- assert.equal(acUsesInnerContour(acEdgeContrastIndex('outer-stroke')),false);
- assert.equal(acUsesInnerContour(0),false);
  assert.ok(!acEdgeContrastGLSL.includes('acEdgeTarget'));
 });
 
@@ -373,15 +372,14 @@ test('conditional contour cache compatibility includes wallpaper placement in bo
  assert.ok(preview.includes('neutralBackground?[neutralBackground.uuid,revision,u.acNeutralThreshold.value]:null,neutralPosition,contour?.uuid'));
 });
 
-test('edge separation retains separate text-shape and B/W gates; contour stroke uses its own gate',async()=>{
- const {readFile}=await import('node:fs/promises');
- const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
- assert.ok(shader.includes('int textEffect=(!acNeutralEdges||neutral)?acTextEffect:0;'));
- assert.ok(shader.includes('if(acEdgeExcludeBW&&neutral)gapEdge=false;'));
- assert.ok(shader.includes('bool strokeEdge=acMode>0&&acEdgeContrast==${AC_EDGE_OUTER_STROKE}&&acEdgeStrength>0.0&&acPaintOpacity>0.0;'));
- assert.match(shader,/if\(strokeEdge\)\{\s*vec2 radius=acContrastRadius\/vec2\(size\);\s*float outerEffect=max\(0\.0,edgeShapeNeighbors\(geometry,radius,fillCoverage,textEffect\)\.y-fillCoverage\);/);
- assert.ok(!shader.includes('acEdgeTarget'));
- assert.ok(shader.includes('outColor=mix(outColor,corrected,clamp(contrastCoverage,0.0,1.0));'));
+test('core color and contour stroke are independent of text shape',()=>{
+ const offsets={edgeSaturationGap:.35,edgeHueGap:-.2};
+ for(const textEffect of ['off','contour','emboss','imprint'])for(const edgeContrast of ['off','outer-stroke']){
+  const settings={...DEFAULT_UI_EMISSION,...offsets,textEffect,edgeContrast,edgeContrastStrength:.4};
+  assert.ok(validUiEmission(settings));
+  assert.deepEqual(coreColorGaps(settings),[.35,-.2]);
+  assert.equal(acEdgeContrastStrength(settings),.4);
+ }
 });
 
 test('text and contrast thickness are independent and old presets preserve shared appearance',()=>{
@@ -585,24 +583,15 @@ test('hue wraps and retired brightness and opacity offsets are inert',()=>{
  near(offsetEdgeHue(.98,.2),.18);
  near(offsetEdgeHue(.02,-.2),.82);
  near(offsetEdgeHue(.4,0),.4);
- assert.deepEqual(edgeGaps(),[.2,0]);
+ assert.deepEqual(coreColorGaps(),[0,0]);
+ assert.deepEqual(coreColorGaps({edgeContrast:'edge-gap'}),[.2,0]);
  const settings={...DEFAULT_UI_EMISSION,edgeSaturationGap:-.2,edgeHueGap:-.2,edgeOpacityGap:.4,edgeBrightnessGap:-.3};
  assert.ok(validUiEmission(settings));
- assert.deepEqual(edgeGaps(imageV2Palette({uiEmission:settings}).uiEmission),[-.2,-.2]);
+ assert.deepEqual(coreColorGaps(imageV2Palette({uiEmission:settings}).uiEmission),[-.2,-.2]);
  for(const [key,value] of [['edgeSaturationGap',-1.1],['edgeHueGap',-.51],['edgeOpacityGap',1.1],['edgeBrightnessGap',1.1]])assert.equal(validUiEmission({...settings,[key]:value}),false);
 });
 
-test('edge contrast B/W exclusion is independent of text effect B/W filtering',async()=>{
- const {readFile}=await import('node:fs/promises');
- const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
- const surface=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
- assert.ok(shader.includes('bool neutral=(acNeutralEdges||(gapEdge&&contrastCoverage>0.0&&(acEdgeExcludeBW||acVisibleColorOnly>0.0)))&&!uiVisibleChromatic(originalDisplay,acNeutralThreshold);'));
- assert.ok(shader.includes('if(acEdgeExcludeBW&&neutral)gapEdge=false;'));
- assert.ok(surface.includes('u.acEdgeContrast.value=ac?acEdgeContrastIndex(emission?.edgeContrast):0;'));
- assert.ok(surface.includes('u.acEdgeExcludeBW.value=!!ac&&!!emission?.edgeExcludeBW;'));
- assert.ok(shader.includes('if(preserveBW)offsets.y=0.0;'));
- assert.ok(shader.includes('target=vec3(clamp(uiPeak(visible)-offsets.x,0.0,1.0));'));
- assert.ok(shader.includes('separateEdge(outColor,displayColour(reference),fill.rgb,neutral&&(acNeutralEdges||acVisibleColorOnly>0.0))'));
+test('core color B/W exclusion is independently persisted from text shape',()=>{
  for(const neutralEdgesOnly of [false,true])for(const edgeExcludeBW of [undefined,false,true]){
   const settings={...DEFAULT_UI_EMISSION,edgeContrast:'edge-gap',edgeSaturationGap:.2,neutralEdgesOnly,...(edgeExcludeBW===undefined?{}:{edgeExcludeBW})};
   assert.ok(validUiEmission(settings));
@@ -629,18 +618,22 @@ test('saturation transfers only overflow into brightness, continuously',()=>{
    previous=a;
   }
  }
- assert.equal(edgeGaps({edgeSaturationGap:1})[0],1);
- assert.equal(edgeGaps({edgeSaturationGap:-1})[0],-1);
+ assert.equal(coreColorGaps({edgeSaturationGap:1})[0],1);
+ assert.equal(coreColorGaps({edgeSaturationGap:-1})[0],-1);
 });
 
-test('full edge contrast uses existing fill coverage without contour erosion',async()=>{
- const {readFile}=await import('node:fs/promises');
- const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
- const surface=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
- assert.ok(shader.includes('if(acContrastFull)contrastCoverage=fillCoverage;'));
- assert.ok(shader.includes('if(gapEdge&&acContrastFull)contrastCoverage=fillCoverage;'));
- assert.ok(surface.includes('contrastWidth>=AC_CONTRAST_THICKNESS.max'));
- assert.ok(surface.includes('&&!composite.uniforms.acContrastFull.value;'));
+test('legacy separation strength becomes the effective core offsets on edit',()=>{
+ const legacy={...DEFAULT_UI_EMISSION,edgeContrast:'edge-gap',edgeSaturationGap:.8,edgeHueGap:-.4,edgeContrastStrength:.5,edgeContrastThickness:1.5};
+ assert.deepEqual(coreColorGaps(legacy),[.4,-.2]);
+ const converted={...legacy,...coreColorDelta(legacy)};
+ assert.equal(converted.edgeContrast,'off');
+ assert.deepEqual(coreColorGaps(converted),[.4,-.2]);
+ const changed={...legacy,...coreColorDelta(legacy,{edgeSaturationGap:0})};
+ assert.deepEqual(coreColorGaps(changed),[0,-.2]);
+ const stroke={...converted,edgeContrast:'outer-stroke',edgeContrastStrength:.1};
+ assert.deepEqual(coreColorGaps(stroke),[.4,-.2]);
+ assert.ok(validUiEmission(stroke));
+ assert.deepEqual(coreColorGaps({edgeContrast:'edge-gap',edgeContrastStrength:0}),[0,0]);
 });
 
 test('edge contrast doubles its width independently of text effects',()=>{

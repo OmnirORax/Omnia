@@ -2,7 +2,7 @@ import {resolveMouseTrailSettings,MOUSE_TRAIL_LIMITS,type MouseTrailSettings} fr
 import {intensityDomain,acEditableGlowKeys,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
-import {AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,edgeGaps} from '../properties/uiEdgeContrast.ts';
+import {acEdgeContrastStrength,coreColorGaps,coreColorDelta} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {ruleAutoGlow,configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
@@ -218,26 +218,18 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
  };
  checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
- const contrastRow=document.createElement('label'),contrast=document.createElement('select');
- for(const [id,label] of AC_EDGE_CONTRAST_MODES)contrast.add(new Option(label,id));
- contrastRow.append('Edge contrast',dropdown(contrast));body.append(contrastRow);
- contrast.title='Color relations on the existing glyph contour.';
- contrast.onchange=()=>attempt(()=>{
-  const choice=AC_EDGE_CONTRAST_MODES.find(([id])=>id===contrast.value)?.[0];
-  if(choice&&!draft&&active())updateEdge({edgeContrast:choice});
- });
- syncs.push(()=>{setDropdownValue(contrast,AC_EDGE_CONTRAST_MODES[acEdgeContrastIndex(current().edgeContrast)][0]);contrast.disabled=!!draft||!active();});
- checkbox('Edge contrast exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active()||current().edgeContrast!=='edge-gap');
- const contrastWidthRow=slider('Edge contrast thickness ×',AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
-  step:AC_CONTRAST_THICKNESS.step,format:n=>current().edgeContrast==='edge-gap'&&n>=AC_CONTRAST_THICKNESS.max?'Full':Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
+ checkbox('Contour stroke',()=>current().edgeContrast==='outer-stroke',on=>updateEdge({...coreColorDelta(current()),edgeContrast:on?'outer-stroke':'off'}),()=>!!draft||!active());
+ checkbox('Core color exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active());
+ const contrastWidthRow=slider('Contour stroke thickness ×',AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
+  step:AC_CONTRAST_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
    if(draft||!active())return;
    const world=host.read();
    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastThickness:n}));
    else preview(n===undefined?undefined:{edgeContrastThickness:n});
   },
  });
- syncs.push(()=>{contrastWidthRow.querySelector('input')!.disabled=!!draft||!active()||!acEdgeContrastIndex(current().edgeContrast);});
- const strengthRow=slider('Edge contrast strength %',0,100,()=>acEdgeContrastStrength(current())*100,n=>updateEdge({edgeContrastStrength:n/100}),{
+ syncs.push(()=>{contrastWidthRow.querySelector('input')!.disabled=!!draft||!active()||current().edgeContrast!=='outer-stroke';});
+ const strengthRow=slider('Contour stroke strength %',0,100,()=>acEdgeContrastStrength(current())*100,n=>updateEdge({edgeContrastStrength:n/100}),{
   step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>{
    if(draft||!active())return;
    const world=host.read();
@@ -245,20 +237,20 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    else preview(n===undefined?undefined:{edgeContrastStrength:n/100});
   },
  });
- syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||!acEdgeContrastIndex(current().edgeContrast);});
+ syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||current().edgeContrast!=='outer-stroke';});
  for(const [key,label,max,index] of [
   ['edgeSaturationGap','Saturation offset %',100,0],
   ['edgeHueGap','Hue offset %',50,1],
  ] as const){
-  const row=slider(label,-max,max,()=>Math.round(edgeGaps(current())[index]*100),n=>updateEdge({[key]:n/100}),{
+  const row=slider(label,-max,max,()=>Math.round(coreColorGaps(current())[index]*100),n=>updateEdge(coreColorDelta(current(),{[key]:n/100})),{
    step:1,previewInterval:16,format:n=>(n>0?'+':'')+Math.round(n)+'%',preview:n=>{
     if(draft||!active())return;
     const world=host.read();
-    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),[key]:n/100}));
-    else preview(n===undefined?undefined:{[key]:n/100});
+    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),...coreColorDelta(current(),{[key]:n/100})}));
+    else preview(n===undefined?undefined:coreColorDelta(current(),{[key]:n/100}));
    },
   });
-  syncs.push(()=>{const selected=current().edgeContrast==='edge-gap';row.style.display=selected?'':'none';row.querySelector('input')!.disabled=!selected||!!draft||!active();});
+  syncs.push(()=>{row.querySelector('input')!.disabled=!!draft||!active();});
  }
  targetSelector();
  subscriptions.push(host.subscribe(sync));sync();return;
