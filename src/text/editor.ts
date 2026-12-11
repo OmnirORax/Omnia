@@ -1,7 +1,7 @@
 import {ruleAuto} from '../scene/autoColors.ts';
 import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,useDocumentGpuGlow} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
-import {fontSizeScale,paintColor,type ResolvedPaint} from '../properties/visual.ts';
+import {documentFontPixels,paintColor,type ResolvedPaint} from '../properties/visual.ts';
 import {documentHistoryBindings} from './historyBindings.ts';
 import {documentListLayout} from './listLayout.ts';
 import {documentWordCounter} from './wordCount.ts';
@@ -67,8 +67,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     for (let level = 0; level <= 6; level++) { const b = document.createElement('button'); b.textContent = level ? `H${level}` : '¶'; b.onclick = () => { run(heading(level)); headingMenu?.remove(); headingMenu = undefined; }; headingMenu.append(b); }
     host.before(headingMenu); return true;
   };
-  let fontSize = 13;
-  const font = (delta: number) => () => { fontSize = Math.min(36, Math.max(9, fontSize+delta)); applyDocumentPaint(readPaint(read(),'nodeText',origin)); editor?.requestMeasure(); return true; };
+  let fontSizeOffset = 0;
+  const font = (delta: number) => () => { const paint=readPaint(read(),'nodeText',origin); fontSizeOffset=documentFontPixels(paint,documentFontPixels(paint,fontSizeOffset)-documentFontPixels(paint)+delta)-documentFontPixels(paint); applyDocumentPaint(paint); return true; };
   const regex = () => {
     if (!editor) return false;
     const q = getSearchQuery(editor.state); editor.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search:q.search,replace:q.replace,caseSensitive:q.caseSensitive,regexp:true })) });
@@ -167,7 +167,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   function applyDocumentPaint(paint:ResolvedPaint){
     setDOMTextPaint(host.style,paint);
-    host.style.fontSize=`${fontSize*fontSizeScale(paint)}px`;
+    const size=documentFontPixels(paint,fontSizeOffset);
+    host.style.fontSize=`${size}px`;
     host.style.setProperty('--document-text-color',host.style.color);
     host.style.setProperty('--document-text-shadow',host.style.textShadow);
     const singleFace=!!paint.font&&isImportedFont(paint.font);
@@ -178,7 +179,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     host.style.setProperty('--document-bold-stroke-opacity',String(stroke.opacity));
     const changed=palettePaint.render(paint);
     const palette=paint.palette??paint.fieldPalette??(palettePaint.enabled?paint.inactiveFieldPalette:undefined);
-    const paletteKey=!!palette,typography=JSON.stringify([paint.font,paint.fontSize,paint.embolden,fontSize]);
+    const paletteKey=!!palette,typography=JSON.stringify([paint.font,size,paint.embolden]);
     const effects=[];
     if(paletteKey!==laidOutPalette){laidOutPalette=paletteKey;effects.push(setDocumentPalette.of(palette));}
     if(typography!==laidOutTypography){laidOutTypography=typography;effects.push(setDocumentInkTypography.of(typography));editor?.requestMeasure();}
