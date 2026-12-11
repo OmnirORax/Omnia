@@ -1,10 +1,9 @@
-import {resolveMouseTrailSettings,MOUSE_TRAIL_LIMITS,type MouseTrailSettings} from '../properties/mouseTrailSettings.ts';
 import {intensityDomain,acEditableGlowKeys,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorGaps,coreColorDelta} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
-import {ruleAutoGlow,configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing,unlockedPaintKeys} from './autoColors.ts';
+import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,paintLeafTuning,editPaintTuning,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -260,21 +259,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  if(!balls)return;
  targetSelector();
- if(!origin){
-  const readTrail=()=>resolveMouseTrailSettings(host.read().settings?.mouseTrail);
-  const trailWorld=(world:World,delta:Partial<MouseTrailSettings>):World=>({...world,settings:{...(world.settings??{latticeScale:1,names:'expanded'}),mouseTrail:{...resolveMouseTrailSettings(world.settings?.mouseTrail),...delta}}});
-  const writeTrail=(delta:Partial<MouseTrailSettings>)=>host.change(world=>{world.settings=trailWorld(world,delta).settings;
-   if(delta.enabled&&!ruleAutoGlow(world.appearance?.imageColors?.default,'trailGlow'))setPaintHierarchyActive(world,undefined,paintHierarchyKeys('ordinary',['trailGlow']),true);
-  });
-  checkbox('Mouse trail',()=>readTrail().enabled,enabled=>writeTrail({enabled}),()=>!!draft);
-  for(const [key,label,scale,step] of [['thickness','Trail thickness (px)',1,1],['lifetime','Trail lifetime (ms)',1,10],['taper','Trail taper %',100,1],['fade','Trail fade',1,.05],['opacity','Trail opacity %',100,1]] as const){
-   const [min,max]=MOUSE_TRAIL_LIMITS[key];
-   const row=slider(label,min*scale,max*scale,()=>readTrail()[key]*scale,n=>writeTrail({[key]:n/scale}),{step,preview:n=>{
-    const world=host.read();host.previewAppearance?.(n===undefined?world:trailWorld(world,{[key]:n/scale}));
-   }});
-   syncs.push(()=>{row.querySelector('input')!.disabled=!!draft||!readTrail().enabled;});
-  }
- }
  const paleRow=numeric('paleAmount','Pale %',99,false);
  const saturationRow=numeric('saturation','Saturation %',200,true);
  const brightnessRow=tuningSlider('brightness','Brightness %',100);

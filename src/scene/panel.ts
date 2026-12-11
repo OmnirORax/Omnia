@@ -14,6 +14,9 @@ import {VIEW_ROUTE} from '../ui/viewHistory.ts';
 import { DEFAULT_BACKGROUND } from './defaultBackground.ts';
 import { audioControls } from './audioControls.ts';
 import {normalizeRipples,RIPPLE_CONTROLS,type RipplePreset} from './rippleSettings.ts';
+import {resolveMouseTrailSettings,MOUSE_TRAIL_LIMITS,type MouseTrailSettings} from '../properties/mouseTrailSettings.ts';
+import {ruleAutoGlow,paintHierarchyKeys,setPaintHierarchyActive} from './autoColors.ts';
+import {sceneSlider} from './sceneSlider.ts';
 import { normalizeSceneVfx } from './vfx.ts';
 import { panel } from '../ui/panel.ts';
 import { field } from '../ui/fields.ts';
@@ -160,9 +163,30 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       const unsubscribe = host.session.subscribe(() => { if (!output.isConnected) unsubscribe(); else report(); }); subscriptions.push(unsubscribe); report();
     }
   }
-  function ripples(mode:'movement'|'click'='movement'){
+  function ripples(mode:'movement'|'click'|'trail'='movement'){
     clear();const tabs=document.createElement('div');tabs.className='preset-row';
-    button(mode==='movement'?'✓ Movement':'Movement',()=>ripples('movement'),tabs);button(mode==='click'?'✓ Click':'Click',()=>ripples('click'),tabs);body.append(tabs);
+    button(mode==='movement'?'✓ Movement':'Movement',()=>ripples('movement'),tabs);button(mode==='click'?'✓ Click':'Click',()=>ripples('click'),tabs);button(mode==='trail'?'✓ Trail':'Trail',()=>ripples('trail'),tabs);body.append(tabs);
+    if(mode==='trail'){
+      const syncs:(()=>void)[]=[];
+      const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>false,{feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')});
+      const readTrail=()=>resolveMouseTrailSettings(host.read().settings?.mouseTrail);
+      const trailWorld=(world:World,delta:Partial<MouseTrailSettings>):World=>({...world,settings:{...(world.settings??{latticeScale:1,names:'expanded'}),mouseTrail:{...resolveMouseTrailSettings(world.settings?.mouseTrail),...delta}}});
+      const writeTrail=(delta:Partial<MouseTrailSettings>)=>host.change(world=>{world.settings=trailWorld(world,delta).settings;
+       if(delta.enabled&&!ruleAutoGlow(world.appearance?.imageColors?.default,'trailGlow'))setPaintHierarchyActive(world,undefined,paintHierarchyKeys('ordinary',['trailGlow']),true);
+      });
+      const activation=document.createElement('label'),enabled=document.createElement('input');
+      enabled.type='checkbox';activation.append('Mouse trail',enabled);body.append(activation);
+      enabled.onchange=()=>attempt(()=>writeTrail({enabled:enabled.checked}));
+      syncs.push(()=>{enabled.checked=readTrail().enabled;});
+      for(const [key,label,scale,step] of [['thickness','Trail thickness (px)',1,1],['lifetime','Trail lifetime (ms)',1,10],['taper','Trail taper %',100,1],['fade','Trail fade',1,.05],['opacity','Trail opacity %',100,1]] as const){
+       const [min,max]=MOUSE_TRAIL_LIMITS[key];
+       const row=slider(label,min*scale,max*scale,()=>readTrail()[key]*scale,n=>writeTrail({[key]:n/scale}),{step,preview:n=>{
+        const world=host.read();host.previewAppearance?.(n===undefined?world:trailWorld(world,{[key]:n/scale}));
+       }});
+       syncs.push(()=>{row.querySelector('input')!.disabled=!readTrail().enabled;});
+      }
+      const sync=()=>{for(const update of syncs)update();};subscriptions.push(host.subscribe(sync));sync();return;
+    }
     const readAll=()=>normalizeRipples(host.read().scene?.vfx.ripples);
     const read=()=>readAll()[mode];
     const activation=document.createElement('form');activation.className='preset-row';
