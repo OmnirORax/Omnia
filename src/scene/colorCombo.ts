@@ -14,14 +14,11 @@ export function cropColorSettings(settings:PaletteSettings,swatches?:readonly st
 }
 /** Automatic mapping selects the dominant visible family; manual membership retains attention eligibility. */
 export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}):MotifCandidate[]{
- const candidates:MotifCandidate[]=[...palette.accents,...palette.neutrals].map(c=>({...c,id:c.id??paletteFamily(paletteRGB(c.color))})).filter(c=>!settings.excludeNeutralMotifs||!c.id.startsWith('n')).map(c=>({id:c.id,color:c.id==='n0'?'#000000':c.id==='n2'?'#ffffff':c.id==='n1'?paletteHex(Array(3).fill(paletteRGB(c.color).reduce((a,b)=>a+b,0)/3)):c.color,weight:c.weight,attention:c.salience??0,enabled:false})).sort((a,b)=>b.attention-a.attention||a.id.localeCompare(b.id));
+ const candidates:MotifCandidate[]=[...palette.accents,...palette.neutrals].map(c=>({...c,id:c.id??paletteFamily(paletteRGB(c.color))})).filter(c=>!settings.excludeNeutralMotifs||!c.id.startsWith('n')).map(c=>({id:c.id,color:c.id==='n0'?'#000000':c.id==='n2'?'#ffffff':c.id==='n1'?paletteHex(Array(3).fill(paletteRGB(c.color).reduce((a,b)=>a+b,0)/3)):c.color,weight:c.weight,attention:c.salience??0,enabled:false})).sort((a,b)=>b.attention-a.attention||b.weight-a.weight||a.id.localeCompare(b.id));
  const scores=candidates.map(c=>c.attention).filter(n=>n>0).sort((a,b)=>a-b),middle=Math.floor(scores.length/2),threshold=scores.length?(scores[middle]+scores[Math.floor((scores.length-1)/2)])/16:0;
  const eligible=(c:MotifCandidate)=>threshold===0||c.attention>=threshold;
  // Reuse cached attention; occupation breaks ties. The selected set follows the image.
- const automatic=()=>{
-  const ranked=candidates.toSorted((a,b)=>b.attention-a.attention||b.weight-a.weight);
-  for(const c of ranked.slice(0,settings.autoMotifCount??1))c.enabled=true;
- };
+ const automatic=()=>{for(const c of candidates.slice(0,settings.autoMotifCount??1))c.enabled=true;};
  const rankOne=(excludeDisabled=false)=>candidates.reduce<MotifCandidate|undefined>((best,c)=>
   eligible(c)&&(!excludeDisabled||settings.motifOverrides?.[c.id]!==false)&&(!best||c.weight>best.weight)?c:best,undefined);
  if(settings.motifRanks&&!(settings.motifMapping&&settings.autoMotifColor===true)){
