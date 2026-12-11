@@ -1,5 +1,6 @@
 import {VIEW_CLOSE,VIEW_GEOMETRY} from './viewHistory.ts';
 import {windowDrag} from './windowDrag.ts';
+import {windowResize} from './windowResize.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
@@ -43,11 +44,9 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   }
   root.addEventListener('pointerdown',event=>{
     if(event.target!==root||event.button!==0)return;
-    if(chrome==='edge'&&event.clientY<=root.getBoundingClientRect().top+10){heading.onpointerdown?.call(heading,event);return;}
-    const before=root.style.cssText;
-    const finish=()=>{window.removeEventListener('pointerup',finish,true);window.removeEventListener('pointercancel',finish,true);if(root.isConnected)recordGeometry(before);};
-    window.addEventListener('pointerup',finish,true);window.addEventListener('pointercancel',finish,true);
+    if(chrome==='edge'&&event.clientY<=root.getBoundingClientRect().top+10)heading.onpointerdown?.call(heading,event);
   });
+  windowResize(root,recordGeometry);
   windowDrag(root,heading,recordGeometry);
 
   return { root, body, close: dispose, setTitle(next:string){if(next===title)return;title=next;titleText.data=next;root.setAttribute('aria-label',next);}, setTitleDetail(text:string){const next=text?` ${text}`:'';if(titleDetail.data!==next)titleDetail.data=next;}, show(){if(!root.isConnected){document.body.append(root);stopWindow=registerWindow(root,dispose);}} };

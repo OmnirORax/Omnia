@@ -225,9 +225,12 @@ export function FloatingWindow({
           set({ width: ref.offsetWidth, height: ref.offsetHeight, ...(owner ? {} : position) })
         }
         resizeHandleComponent={{
+          topLeft: <span className="window-resize-grip top-left" aria-label={`Resize ${label} from top left`} />,
+          topRight: <span className="window-resize-grip top-right" aria-label={`Resize ${label} from top right`} />,
+          bottomLeft: <span className="window-resize-grip bottom-left" aria-label={`Resize ${label} from bottom left`} />,
           bottomRight: <span className="window-resize-grip" aria-label={`Resize ${label}`} />,
         }}
-        resizeHandleStyles={shape==='circle'?{bottomRight:{right:'14.645%',bottom:'14.645%'}}:undefined}
+        resizeHandleStyles={shape==='circle'?{topLeft:{left:'14.645%',top:'14.645%'},topRight:{right:'14.645%',top:'14.645%'},bottomLeft:{left:'14.645%',bottom:'14.645%'},bottomRight:{right:'14.645%',bottom:'14.645%'}}:undefined}
       >
         <div
           ref={ref}
