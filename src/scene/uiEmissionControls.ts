@@ -65,7 +65,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const next={...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,[key]:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}};
   host.previewTheme?.(origin,imageV2Palette({...previous.imageV2,uiEmission:settings}));host.preview(next);
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'edgeSaturationGap'|'edgeHueGap'|'edgeOpacityGap'|'edgeBrightnessGap'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'|'edgeExcludeBW'>;
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'edgeSaturationGap'|'edgeHueGap'|'edgeOpacityGap'|'edgeBrightnessGap'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'|'neutralBlackOnly'|'neutralNoGlow'|'edgeExcludeBW'>;
  function numeric(key:NumericKey,label:string,max:number,bitmap:boolean){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
@@ -219,6 +219,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
  };
  checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
+ checkbox('No glow on B/W',()=>!!current().neutralNoGlow,on=>updateEdge({neutralNoGlow:on}),()=>!!draft||!active()||!current().neutralEdgesOnly);
+ checkbox('Black only',()=>!!current().neutralBlackOnly,on=>updateEdge({neutralBlackOnly:on}),()=>!!draft||!active()||!current().neutralEdgesOnly);
  checkbox('Contour stroke',()=>current().edgeContrast==='outer-stroke',on=>updateEdge({...coreColorDelta(current()),edgeContrast:on?'outer-stroke':'off'}),()=>!!draft||!active());
  checkbox('Core color exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active());
  const contrastWidthRow=slider('Contour stroke thickness ×',AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{

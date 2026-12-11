@@ -22,6 +22,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {acKernel} from './src/scene/uiEmissionPropagationMath.mjs';
    import {acGpuTilePlan,acGpuRoundoffFloor} from './src/scene/uiEmissionGpuMath.mjs';
    import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
+   import {createACPreview} from './src/text/uiEmissionPreview.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
    import {measureGlyphRun,rasterDocumentGlyphMask} from './src/text/documentGpuGlow.ts';
@@ -60,6 +61,23 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const quad=new FullScreenQuad(composite.material),output=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
     renderer.setRenderTarget(output);quad.render(renderer);
     const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,glyphs);
+    // Verify actual pre-propagation emitter alpha, including uniform light.
+    const neutralSource=new T.DataTexture(new Uint8Array([0,0,0,255,255,255,255,255,255,0,0,255]),3,1);neutralSource.needsUpdate=true;
+    const neutralMask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255,255,0,0,255]),3,1);neutralMask.needsUpdate=true;
+    const neutralComposite=createDocumentColorComposite(neutralMask,neutralMask,neutralMask),nu=neutralComposite.uniforms;
+    nu.baseFill.value=neutralSource;nu.baseContour.value=neutralSource;nu.maskBounds.value.set(0,0,3,1);nu.surface.value.set(0,0,3,1);nu.backdropSize.value.set(3,1);nu.acNeutralThreshold.value=.17;nu.acNeutralEdges.value=true;
+    const probe=createACPreview(renderer),probeTarget=new T.WebGLRenderTarget(3,1,{depthBuffer:false}),probeMaterial=new T.RawShaderMaterial({glslVersion:T.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,uniforms:{source:{value:null}},fragmentShader:'precision highp float;uniform sampler2D source;out vec4 outColor;void main(){outColor=texelFetch(source,ivec2(gl_FragCoord.xy),0);}'}),probeQuad=new FullScreenQuad(probeMaterial);
+    for(const blackOnly of [false,true])for(const noGlow of [false,true]){
+     nu.acNeutralBlackOnly.value=blackOnly;nu.acNeutralNoGlow.value=noGlow;
+     const light=probe.update({...DEFAULT_AC_GLOW,uniform:1},1,0,nu);
+     for(const source of [light.halo,light.uniform]){
+      probeMaterial.uniforms.source.value=source;renderer.setRenderTarget(probeTarget);probeQuad.render(renderer);
+      const bytes=new Uint8Array(12);renderer.readRenderTargetPixels(probeTarget,0,0,3,1,bytes);
+      const expected=noGlow?[0,blackOnly?255:0,255]:[255,255,255];
+      if(expected.some((v,i)=>bytes[4*i+3]!==v))throw Error('Neutral emitter alpha: '+[blackOnly,noGlow,...bytes]);
+     }
+    }
+    renderer.setRenderTarget(null);probe.dispose();probeTarget.dispose();probeQuad.dispose();probeMaterial.dispose();neutralComposite.material.dispose();neutralSource.dispose();neutralMask.dispose();
     const fieldChecks=[];
     if(${process.env.AC_INDEPENDENT_FIELDS==='1'}){
     // Opt-in diagnostic until GPU numerical equivalence is established.

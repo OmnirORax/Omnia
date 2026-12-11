@@ -5,6 +5,8 @@ import {authoredWorkspaceFixtures} from './workspace-appearance.mjs';
 import {editHierarchicalPreset} from './workspace-ac-preset.mjs';
 import {configureImageColorRule} from '../../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION} from '../../src/properties/uiEmission.ts';
+import {defaultScene} from '../../src/scene/state.ts';
+import {normalizeRipples} from '../../src/scene/rippleSettings.ts';
 
 export const workspaceFixtures=[...authoredWorkspaceFixtures(addStructure,writePaint),{id:'hierarchical-ac-preset',edit:world=>{editHierarchicalPreset(world);}},...['off','contour'].flatMap(textEffect=>['off','outer-stroke','edge-gap'].map(edgeContrast=>({
  id:'core-color-'+textEffect+'-'+edgeContrast,edit:world=>configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,textEffect,edgeContrast,edgeSaturationGap:-1,edgeHueGap:.5,edgeContrastStrength:.4,edgeExcludeBW:true}},true)
@@ -14,4 +16,4 @@ export const workspaceFixtures=[...authoredWorkspaceFixtures(addStructure,writeP
   writePaint(world,'text',[],{fontSize:24,documentFontSize:index?72:6});
   writePaint(world,'nodeText',[node.origin],{documentFontSize:index?6:72});
  }
-}))];
+})),...([false,true].flatMap(neutralBlackOnly=>[false,true].map(neutralNoGlow=>({id:'neutral-effect-'+neutralBlackOnly+'-'+neutralNoGlow,edit:world=>configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,neutralEdgesOnly:true,neutralBlackOnly,neutralNoGlow,bwCutoff:.17,textEffect:'contour'}},true)})))),{id:'subpixel-ripple-width',edit:world=>{world.scene??=defaultScene();world.scene.vfx.ripples=normalizeRipples({movement:{width:.1},click:{width:.3}});}}];

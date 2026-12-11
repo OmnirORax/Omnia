@@ -369,7 +369,7 @@ test('conditional contour cache compatibility includes wallpaper placement in bo
  assert.ok(propagation.includes('cache.request(key,key,job(\'coverage\''));
  assert.ok(propagation.includes('const compatible=JSON.stringify([shape,source,neutralPosition,kernelKey(s,ratio),sourceKey(s)])'));
  assert.ok(preview.includes('const neutralPosition=neutralBackground?['));
- assert.ok(preview.includes('neutralBackground?[neutralBackground.uuid,revision,u.acNeutralThreshold.value]:null,neutralPosition,contour?.uuid'));
+ assert.ok(preview.includes('neutralBackground?[neutralBackground.uuid,revision,neutralMode]:null,neutralPosition,contour?.uuid'));
 });
 
 test('core color and contour stroke are independent of text shape',()=>{
@@ -641,4 +641,14 @@ test('edge contrast doubles its width independently of text effects',()=>{
  assert.ok(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrastThickness:6}));
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeContrastThickness:6.05}),false);
  assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,edgeThickness:6}),false);
+});
+
+test('B/W black-only and no-glow choices are independently preserved in AC settings',()=>{
+ for(const neutralEdgesOnly of [false,true])for(const neutralBlackOnly of [false,true])for(const neutralNoGlow of [false,true]){
+  const settings={...DEFAULT_UI_EMISSION,enabled:true,neutralEdgesOnly,neutralBlackOnly,neutralNoGlow,bwCutoff:.17};
+  assert.ok(validUiEmission(settings));
+  const saved=imageV2Palette({uiEmission:settings}).uiEmission;
+  assert.equal(saved.neutralBlackOnly,neutralBlackOnly);assert.equal(saved.neutralNoGlow,neutralNoGlow);assert.equal(saved.neutralEdgesOnly,neutralEdgesOnly);
+ }
+ for(const key of ['neutralBlackOnly','neutralNoGlow'])assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,[key]:1}),false);
 });

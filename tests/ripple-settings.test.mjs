@@ -17,3 +17,9 @@ test('wave counts and timings remain bounded on imported settings',()=>{
  assert.equal(r.click.life,.15);
  assert.equal(r.click.speed,340);
 });
+
+test('both ripple presets preserve subpixel wave widths and clamp at .1 px',()=>{
+ const r=normalizeRipples({movement:{width:0},click:{width:.3}});
+ assert.equal(r.movement.width,.1);assert.equal(r.click.width,.3);
+ assert.deepEqual(normalizeRipples(r),r);
+});

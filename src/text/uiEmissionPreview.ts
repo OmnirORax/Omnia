@@ -16,7 +16,7 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
   minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:true});
  for(const t of target.textures){t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;}
  const uniforms={
-  mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},neutralOnly:{value:false},neutralThreshold:{value:.5},neutralBackground:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
+  mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},neutralOnly:{value:false},blackOnly:{value:false},excludeNeutral:{value:false},neutralThreshold:{value:.5},neutralBackground:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
   useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},hueShift:{value:0},
   capped:{value:false},gain:{value:1},uniformIntensity:{value:0},sourceLod:{value:0},coverageOnly:{value:false}};
@@ -24,7 +24,7 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
   fragmentShader:`
   precision highp float;precision highp sampler2D;
   uniform sampler2D mask,filled,fill,contour,neutralBackground;uniform vec2 origin,extent,fieldSize;
-  uniform bool useFixedColor,documentBold,hasFilled,capped,hueOnly,useContour,coverageOnly,neutralOnly;
+  uniform bool useFixedColor,documentBold,hasFilled,capped,hueOnly,useContour,coverageOnly,neutralOnly,blackOnly,excludeNeutral;
   uniform vec3 fixedColor;uniform float gain,uniformIntensity,sourceLod,hueShift,neutralThreshold;
   in vec2 vUv;layout(location=0) out vec4 proportional;layout(location=1) out vec4 unit;
   ${SCENE_COLOR_SPACE_GLSL}
@@ -37,7 +37,9 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
    if(hasFilled)a=textureLod(filled,vUv,0.0).a;
    vec2 screen=origin+vec2(vUv.x,1.0-vUv.y)*extent;
    vec2 uv=fract(screen/fieldSize);uv.y=1.0-uv.y;
-   if(useContour&&(!neutralOnly||!uiVisibleChromatic(texture(neutralBackground,uv).rgb,neutralThreshold))){
+   bool eligible=neutralOnly&&uiNeutralEffect(texture(neutralBackground,uv).rgb,neutralThreshold,blackOnly);
+   if(excludeNeutral&&eligible){proportional=unit=vec4(0.0);return;}
+   if(useContour&&(!neutralOnly||eligible)){
     vec4 nativeInk=textureLod(mask,vUv,0.0);
     float extra=(1.0-nativeInk.r)*min(nativeInk.b,${MAX_EMBOLDEN_STROKE_OPACITY});
     a=clamp(imagePixelInnerEdge(nativeInk.r,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);
@@ -74,14 +76,16 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
    const previewRatio=ratio*width/w;
    const filled=u.hasFilledMask.value?u.filledMask.value:null,fixed=u.fixedGlow.value;
    const contour=u.acTextEffect.value===1?u.core.value:null;
-   const neutralBackground=contour&&u.acNeutralEdges.value?u.baseContour.value:null;
+   const excludeNeutral=u.acNeutralNoGlow.value;
+   const neutralBackground=(contour&&u.acNeutralEdges.value||excludeNeutral)?u.baseContour.value:null;
+   const neutralMode=neutralBackground?[u.acNeutralThreshold.value,u.acNeutralBlackOnly.value,excludeNeutral]:null;
    // Only conditional contour sampling depends on the wallpaper position in the preview.
    const neutralPosition=neutralBackground?[u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y,u.maskBounds.value.z,u.maskBounds.value.w,u.backdropSize.value.x,u.backdropSize.value.y]:null;
-   const key=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision,u.acNeutralThreshold.value]:null,neutralPosition,contour?.uuid,contour?u.acContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
+   const key=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision,neutralMode]:null,neutralPosition,contour?.uuid,contour?u.acContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
     coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb',coverageOnly?null:acHueShift(s)]);
    if(key!==previous){
     target.setSize(width,height);
-    uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;uniforms.contour.value=contour;uniforms.useContour.value=!!contour;uniforms.neutralOnly.value=!!neutralBackground;uniforms.neutralThreshold.value=u.acNeutralThreshold.value;uniforms.neutralBackground.value=neutralBackground??fill;
+    uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;uniforms.contour.value=contour;uniforms.useContour.value=!!contour;uniforms.neutralOnly.value=!!neutralBackground;uniforms.blackOnly.value=u.acNeutralBlackOnly.value;uniforms.excludeNeutral.value=excludeNeutral;uniforms.neutralThreshold.value=u.acNeutralThreshold.value;uniforms.neutralBackground.value=neutralBackground??fill;
     uniforms.origin.value.set(u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y);
     uniforms.extent.value.set(u.maskBounds.value.z,u.maskBounds.value.w);uniforms.fieldSize.value.copy(u.backdropSize.value);
     uniforms.useFixedColor.value=fixed;uniforms.fixedColor.value.copy(u.fixedColor.value);
