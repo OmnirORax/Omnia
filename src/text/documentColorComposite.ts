@@ -202,7 +202,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      }else weight=texture(halo,geometry).r;
      // Inherit the original destination RGB, independent of all ink controls.
      if(acPatternAccumulationLimit>=0.0)weight=min(weight,acPatternAccumulationLimit);
-     vec3 textureSource=acVisibleColorOnly>0.0?linearColour(uiVisibleColorSource(displayColour(original),acVisibleColorOnly)):original;
+     vec3 textureSource=acVisibleColorOnly>0.0?linearColour(uiVisibleColorSource(displayColour(original),acVisibleColorOnly,acNeutralBlackOnly)):original;
      vec3 pattern=acPatternTarget(textureSource,base,max(weight,0.0),acPatternIntensityCoupled?acGain:1.0,acPatternIntensityCoupled?acUniformIntensity:0.0);
      auraDelta=(pattern-base)*patternExterior;
     }
@@ -266,7 +266,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     bool needsBackdrop=!independent||acTextureGlowEnabled||neighborhood>0.0||acNeutralEdges||classifyCore;
     vec3 originalDisplay=needsBackdrop?texture(baseContour,backdrop).rgb:vec3(0.0);
     bool effectEligible=acNeutralEdges&&uiNeutralEffect(originalDisplay,acNeutralThreshold,acNeutralBlackOnly);
-    bool neutral=effectEligible||(classifyCore&&!uiVisibleChromatic(originalDisplay,acNeutralThreshold));
+    bool neutral=effectEligible||(classifyCore&&uiNeutralEffect(originalDisplay,acNeutralThreshold,acNeutralBlackOnly));
     int textEffect=(!acNeutralEdges||effectEligible)?acTextEffect:0;
     if(acEdgeExcludeBW&&neutral)coreAdjust=false;
     bool preserveBW=neutral&&(effectEligible||acVisibleColorOnly>0.0);

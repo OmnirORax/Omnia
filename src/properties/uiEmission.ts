@@ -128,6 +128,7 @@ export const AC_BW_DEFAULT=.09;
 export const acBWThreshold=(settings?:UiEmissionSettings)=>settings?.bwCutoff??(settings?.bwThreshold!==undefined?settings.bwThreshold*PALETTE_CHROMA_THRESHOLD:settings?.visibleColorOnly?AC_BW_DEFAULT:0);
 export const acNeutralThreshold=(settings?:UiEmissionSettings)=>acBWThreshold(settings)||AC_BW_DEFAULT;
 export function acNeutralEdges(settings?:UiEmissionSettings){return !!settings?.neutralEdgesOnly;}
+export function acBlackOnly(settings?:UiEmissionSettings){return acNeutralEdges(settings)&&!!settings?.neutralBlackOnly;}
 export type ActiveUiEmission=UiEmissionSettings;
 // Common presentation settings, not a dependency on AC illumination math.
 export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;version?:number}):ActiveUiEmission|undefined{
@@ -199,10 +200,10 @@ export const acHueSourceGLSL=`
 `;
 /** Actual normalized peak and relative chroma thresholds, independent of V2.
  * Input is original display RGB before saturation, lift or gain. */
-export function uiVisibleColorSource(rgb:readonly number[],enabled:boolean,threshold=AC_BW_DEFAULT){
+export function uiVisibleColorSource(rgb:readonly number[],enabled:boolean,threshold=AC_BW_DEFAULT,blackOnly=false){
  if(!enabled||threshold<=0)return rgb.slice();
  const peak=Math.max(...rgb),low=Math.min(...rgb);
- if(threshold<1&&peak>=threshold&&peak-low>=peak*threshold)return rgb.slice();
+ if(peak>=threshold&&(blackOnly||(threshold<1&&peak-low>=peak*threshold)))return rgb.slice();
  return [peak,peak,peak];
 }
 export const uiVisibleChromaticGLSL=`
@@ -218,10 +219,11 @@ export const uiVisibleChromaticGLSL=`
 export const uiEmissionMathGLSL=`
  ${uiVisibleChromaticGLSL}
  float uiPeak(vec3 rgb){return max(rgb.r,max(rgb.g,rgb.b));}
- vec3 uiVisibleColorSource(vec3 rgb,float threshold){
+ vec3 uiVisibleColorSource(vec3 rgb,float threshold,bool blackOnly){
   if(threshold<=0.0)return rgb;
-  return uiVisibleChromatic(rgb,threshold)?rgb:vec3(uiPeak(rgb));
+  return uiNeutralEffect(rgb,threshold,blackOnly)?vec3(uiPeak(rgb)):rgb;
  }
+ vec3 uiVisibleColorSource(vec3 rgb,float threshold){return uiVisibleColorSource(rgb,threshold,false);}
  vec3 uiSetPeak(vec3 rgb,float target){
   float peak=uiPeak(rgb);
   return peak>0.0?rgb*(target/peak):vec3(target);

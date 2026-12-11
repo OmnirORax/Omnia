@@ -1,4 +1,4 @@
-import {DEFAULT_UI_EMISSION,acBWThreshold,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,acBWThreshold,acBlackOnly,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {createUiEmissionField,colorFieldTextures} from './uiEmissionField.ts';
 import type {MotifSourceFrame} from './motifSourceField.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
@@ -61,7 +61,7 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const fit=centered&&!!palette.motifFit,stamp=motifs?.inkMask??motifs?.carrierInk;
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
  // Channel routing, backdrop effects and propagation do not invalidate source texels.
- const key=(worldField?'world-field|':'')+JSON.stringify([uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),
+ const key=(worldField?'world-field|':'')+JSON.stringify([uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),acBlackOnly(uiEmission),
   mapped,pattern,ink?.key,baseInk?.key,scale,centered,layered,debug,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  let frame=cache.get(key);
  if(frame){ink?.release();baseInk?.release();}

@@ -52,6 +52,16 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const ink=acquireImagePixelInk({version:2,mode:'text',colors:['#0000ff'],pixelSources:['#0000ff']});
     render({...frame,mapped:true,ink});const mappedRaw=read(0),mapped=read(2);
     render(frame);const restored=read(0),restoredGlow=read(2);
+    // Real color-field regression: near-white retains chroma only in black-only mode.
+    const detectionSource=new T.DataTexture(new Uint8Array([255,220,220,255,30,0,0,255]),2,1);detectionSource.needsUpdate=true;
+    uniforms.image.value=detectionSource;
+    settings.bwCutoff=.17;settings.neutralEdgesOnly=true;settings.neutralBlackOnly=false;
+    render(frame);const bwInk=read(0);
+    settings.neutralBlackOnly=true;render(frame);const blackInk=read(0);
+    if(bwInk[0]!==bwInk[1]||bwInk[1]!==bwInk[2]||blackInk[0]-blackInk[1]<20||blackInk[1]!==blackInk[2])throw Error('Black-only bright ink: '+[...bwInk,...blackInk]);
+    if(blackInk[4]!==blackInk[5]||blackInk[5]!==blackInk[6]||blackInk.slice(4).some((v,i)=>v!==bwInk[i+4]))throw Error('Black-only dark ink: '+[...bwInk,...blackInk]);
+    delete settings.bwCutoff;delete settings.neutralEdgesOnly;delete settings.neutralBlackOnly;
+    uniforms.image.value=source;render(frame);detectionSource.dispose();
     // Exercise the real glyph compositor too, not just field publication.
     const mask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255]),2,1);mask.needsUpdate=true;
     const composite=createDocumentColorComposite(mask,mask,mask),u=composite.uniforms;

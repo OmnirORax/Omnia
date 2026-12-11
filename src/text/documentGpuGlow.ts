@@ -4,7 +4,7 @@ import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
 import {acEdgeContrastIndex,acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast.ts';
 import {createACGlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreRadiance,acCoreHighlight,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,resolveUiEmissionBackground,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
+import {activeUiEmission,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBlackOnly,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreRadiance,acCoreHighlight,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,resolveUiEmissionBackground,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import type {EditorView} from '@codemirror/view';
@@ -188,7 +188,7 @@ export function configureACSurface(u:ReturnType<typeof createDocumentColorCompos
  u.acVisibleColorOnly.value=ac?acBWThreshold(emission):0;
  u.acNeutralThreshold.value=acNeutralThreshold(emission);
  u.acNeutralEdges.value=!!ac&&acNeutralEdges(emission);
- u.acNeutralBlackOnly.value=u.acNeutralEdges.value&&!!emission?.neutralBlackOnly;
+ u.acNeutralBlackOnly.value=!!ac&&acBlackOnly(emission);
  u.acNeutralNoGlow.value=u.acNeutralEdges.value&&!!emission?.neutralNoGlow;
  u.acEdgeExcludeBW.value=!!ac&&!!emission?.edgeExcludeBW;
  u.acTextEffect.value=ac?acTextEffectIndex(emission?.textEffect):0;

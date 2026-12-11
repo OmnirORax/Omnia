@@ -2,7 +2,7 @@ import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from 
 import {offsetEdgeSV,offsetEdgeHue,coreColorGaps,coreColorDelta,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
@@ -651,4 +651,18 @@ test('B/W black-only and no-glow choices are independently preserved in AC setti
   assert.equal(saved.neutralBlackOnly,neutralBlackOnly);assert.equal(saved.neutralNoGlow,neutralNoGlow);assert.equal(saved.neutralEdgesOnly,neutralEdgesOnly);
  }
  for(const key of ['neutralBlackOnly','neutralNoGlow'])assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,[key]:1}),false);
+});
+
+test('black-only B/W detection preserves bright low-chroma ink while retaining the darkness cutoff',()=>{
+ const nearWhite=[1,220/255,220/255],gray=[.5,.49,.48],dark=[30/255,0,0];
+ for(const source of [nearWhite,gray]){
+  const peak=Math.max(...source);
+  assert.deepEqual(uiVisibleColorSource(source,true,.17,false),[peak,peak,peak]);
+  assert.deepEqual(uiVisibleColorSource(source,true,.17,true),source);
+ }
+ assert.deepEqual(uiVisibleColorSource(dark,true,.17,true),[dark[0],dark[0],dark[0]]);
+ assert.deepEqual(uiVisibleColorSource(dark,true,0,true),dark);
+ assert.deepEqual(uiVisibleColorSource(nearWhite,true,1,true),nearWhite);
+ assert.equal(acBlackOnly({neutralBlackOnly:true}),false);
+ assert.equal(acBlackOnly({neutralEdgesOnly:true,neutralBlackOnly:true}),true);
 });
