@@ -607,9 +607,9 @@ function searchActions():SearchAction[]{return [
  {label:'Fit all',keywords:'camera zoom fit all world',run:()=>{view?.focus(store.world.nodes.map(node=>node.origin),true);close();}},
 ];}
 function appendSetting(parent:HTMLElement,item:SearchSetting,label=item.definition.label){
- const form=document.createElement('form'),control=field({...item.definition,label},item.read()??'');form.append(control.row);parent.append(form);
+ const form=document.createElement('form'),control=field({...item.definition,label},item.read()??'',item.definition.key==='performanceOverlay');form.append(control.row);parent.append(form);
  if(control.input instanceof HTMLInputElement&&control.input.type==='color'&&item.preview){bindColorSession(control.input,{read:()=>String(item.read()),preview:value=>item.preview!(value),cancel:()=>item.preview!(undefined),commit:value=>attempt(()=>{if(item.set)item.set(value);else store.change(world=>item.write!(world,value));})});}else liveForm(form,group=>attempt(()=>{if(item.set)item.set(control.value());else store.change(world=>item.write!(world,control.value()),group);}));
- watchFields(form,[{input:control.input,read:item.read}]);
+ watchFields(form,[{input:control.input,read:item.read,onSync:control.syncPresentation}]);
 }
 function searchRenderer(results:HTMLElement){
  return(query:string)=>{
