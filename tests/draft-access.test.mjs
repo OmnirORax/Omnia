@@ -28,8 +28,9 @@ test('the storage endpoint validates snapshots and handles revision conflicts wi
   if(String(url).includes('/certs'))return Response.json({keys:[jwk]});
   assert.equal(init.headers.apikey,'server-only');calls++;
   if(String(url).includes('rpc/omnium_save_draft')){const body=JSON.parse(init.body);assert.equal(body.expected,1);assert.deepEqual(body.snapshot,world);return Response.json(conflict?null:2);}
-  if(String(url).includes('omnium_site_draft?'))return Response.json([{world,revision:1}]);
-  return Response.json([]);
+  if(String(url).includes('omnium_account_workspaces?workspace_id=is.null&select=revision,snapshot'))return Response.json([{snapshot:{world},revision:1}]);
+  if(String(url).includes('omnium_draft_assets?'))return Response.json([]);
+  throw Error('Unexpected shared storage request');
  };
  try{
   const identity=await token(),env={url:'https://storage.example',key:'server-only'},headers={'x-omnium-access':identity,'content-type':'application/json'};

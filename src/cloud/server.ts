@@ -21,11 +21,11 @@ export async function draftServer(request:Request,env:Environment){
   if(asset){if(assetBusy)return json({error:'Another image transfer is running. Wait a moment and retry.'},429);assetBusy=true;ownsAsset=true;}
   if(request.method==='GET'){
    if(asset){const rows=await db(`omnium_draft_assets?id=eq.${asset}&select=data,type`);if(!rows.length)return json({error:'Image unavailable.'},404);return new Response(decodeBytes(rows[0].data) as Uint8Array<ArrayBuffer>,{headers:{'content-type':rows[0].type,'cache-control':'private, max-age=31536000, immutable'}});}
-   const rows=await db('omnium_site_draft?id=eq.1&select=revision,world');
+   const rows=await db('omnium_account_workspaces?workspace_id=is.null&select=revision,snapshot');
    const state=rows[0];if(!state)return json({error:'Draft not initialized.'},503);
-   checkedWorld(state.world);
-   const references=[...sceneReferences(state.world)],assets=references.length?await db(`omnium_draft_assets?id=in.(${references.join(',')})&select=id,name,type`):[];
-   return json({...state,version:1,assets});
+   const world=checkedWorld(state.snapshot.world);
+   const references=[...sceneReferences(world)],assets=references.length?await db(`omnium_draft_assets?id=in.(${references.join(',')})&select=id,name,type`):[];
+   return json({version:1,revision:state.revision,world,assets});
   }
   if(request.method!=='PUT')return json({error:'Unsupported method.'},405);
   const type=request.headers.get('content-type')?.split(';')[0]??'',binary=!!asset&&isImageType(type);
