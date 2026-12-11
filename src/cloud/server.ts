@@ -89,7 +89,7 @@ export async function draftServer(request:Request,env:Environment){
    });
    if(payload.operation==='read'){
     const snapshot=(data as {snapshot:{world:World}}).snapshot;
-    return json({data:{...data as object,assets:await workspaceImages(checkedWorld(snapshot.world))}});
+    return json({data:{...data as object,assets:await workspaceImages(snapshot.world)}});
    }
    return json({data});
   }

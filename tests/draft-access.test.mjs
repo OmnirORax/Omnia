@@ -175,3 +175,23 @@ test('classified Shared Draft operations retain the Cloudflare gate and shared s
    headers:{'cf-access-jwt-assertion':'ignored',origin:'https://attacker.example'},body:'{}'})})).status,403);
  }finally{globalThis.fetch=original;}
 });
+test('a classified Shared Draft read returns the stored producing World unchanged',async()=>{
+ const {draftServer}=await import('../src/cloud/server.ts'),{emptyWorld}=await import('../src/core/model.ts');
+ const original=globalThis.fetch,groupId='11100000-0000-0000-0000-000000000001',producer='a'.repeat(40);
+ const world=emptyWorld();
+ delete world.scene.image;
+ world.settings.glowDetailProtection=true; // newer validators normalize this older setting
+ const meta={groupId,revision:8,producingCommit:producer,previousProducingCommit:null};
+ globalThis.fetch=async(url,init)=>{
+  if(String(url).includes('/certs'))return Response.json({keys:[jwk]});
+  assert.ok(String(url).endsWith('/rpc/read_workspace_groups'));
+  return Response.json(JSON.parse(init.body).p_revision===8?{...meta,snapshot:{world}}:meta);
+ };
+ try{
+  const result=await draftServer(new Request('https://api.example/',{method:'POST',
+   headers:{'x-omnium-access':await token()},body:JSON.stringify({operation:'read',groupId,readerCommit:producer})}),
+   {url:'https://storage.example',key:'server-only'});
+  assert.equal(result.status,200);
+  assert.deepEqual((await result.json()).data.snapshot.world,world);
+ }finally{globalThis.fetch=original;}
+});
