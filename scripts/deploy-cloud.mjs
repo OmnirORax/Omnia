@@ -20,6 +20,8 @@ export const deployCloud=options=>deployMigrations({...options,files,verify:`sel
  and to_regprocedure('private.save_workspace_snapshot(uuid,uuid,bigint,uuid,jsonb,text[])') is not null as save_ready,
  (select relrowsecurity from pg_class where oid='public.omnium_account_workspaces'::regclass) as rls_ready,
  (select relkind='v' from pg_class where oid='public.omnium_site_draft'::regclass) as legacy_read_view,
- to_regprocedure('public.reserve_content_asset(uuid,uuid,text,text,bigint,text)') is not null as content_assets_ready
-`,flags:['save_ready','rls_ready','legacy_read_view','content_assets_ready']});
+ to_regprocedure('public.reserve_content_asset(uuid,uuid,text,text,bigint,text)') is not null as content_assets_ready,
+ to_regprocedure('public.read_workspace_groups(uuid,uuid,uuid,bigint,text,boolean)') is not null
+ and to_regprocedure('public.save_workspace_group(uuid,uuid,uuid,bigint,uuid,jsonb,text,text,text[],jsonb)') is not null as groups_ready
+`,flags:['save_ready','rls_ready','legacy_read_view','content_assets_ready','groups_ready']});
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){try{console.log(JSON.stringify(await deployCloud({url:process.env.VITE_SUPABASE_URL,token:process.env.SUPABASE_ACCESS_TOKEN,mode:process.argv[2]??'plan'})));}catch(error){console.error(error.message);process.exitCode=1;}}

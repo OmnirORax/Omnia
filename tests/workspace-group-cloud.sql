@@ -18,7 +18,7 @@ select set_config('test.group_b',(public.save_workspace_group(null,null,null,0,g
     'revision',1,'producingCommit',current_setting('test.commit_a')))#>>'{metadata,groupId}'),false);
 select public.test_assert(current_setting('test.group_a')<>current_setting('test.group_b'));
 select public.test_assert((select count(*)=3 and count(group_id)=2 from public.omnium_account_workspaces where workspace_id is null));
-select public.test_assert(public.read_workspace_groups(null,null,current_setting('test.group_b')::uuid,1,current_setting('test.commit_b'))#>'{snapshot,world}'=current_setting('test.next_world')::jsonb);
+select public.test_assert(public.read_workspace_groups(null,null,current_setting('test.group_b')::uuid,1,current_setting('test.commit_a'))#>'{snapshot,world}'=current_setting('test.next_world')::jsonb);
 select public.test_assert((select to_jsonb(s)=current_setting('test.shared_legacy')::jsonb from public.omnium_account_workspaces s
   where workspace_id is null and group_id is null));
 select public.test_assert(jsonb_array_length(public.read_workspace_groups(null,null))=3);
@@ -94,3 +94,27 @@ do $$ begin
 exception when foreign_key_violation then null;
 end $$;
 reset role;
+
+create function public.test_group_race(p_group uuid,p_world jsonb,p_commit text) returns bigint
+language plpgsql as $$
+begin
+  return (public.save_workspace_group(null,null,p_group,2,gen_random_uuid(),
+    jsonb_build_object('world',p_world),p_commit,p_commit)#>>'{metadata,revision}')::bigint;
+exception when unique_violation then
+  return null;
+end;
+$$;
+select dblink_connect('group_writer_a','host=127.0.0.1 dbname=postgres user=postgres');
+select dblink_connect('group_writer_b','host=127.0.0.1 dbname=postgres user=postgres');
+select dblink_send_query('group_writer_a',format('select public.test_group_race(%L,%L,%L)',
+  current_setting('test.group_a'),current_setting('test.next_world'),current_setting('test.commit_b')));
+select dblink_send_query('group_writer_b',format('select public.test_group_race(%L,%L,%L)',
+  current_setting('test.group_a'),current_setting('test.next_world'),current_setting('test.commit_b')));
+select public.test_assert((select count(revision)=1 and max(revision)=3 from (
+  select revision from dblink_get_result('group_writer_a') as result(revision bigint)
+  union all
+  select revision from dblink_get_result('group_writer_b') as result(revision bigint)
+) outcomes));
+select dblink_disconnect('group_writer_a');
+select dblink_disconnect('group_writer_b');
+select public.test_assert((select revision=1 from public.omnium_account_workspaces where group_id=current_setting('test.group_b')::uuid));

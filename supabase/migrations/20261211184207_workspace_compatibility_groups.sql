@@ -254,6 +254,7 @@ declare
   group_identity uuid := p_group;
   creation_request uuid;
   classified boolean := p_commit is not null;
+  writer_commit text := p_commit;
   image jsonb;
 begin
   if shared then
@@ -281,12 +282,15 @@ begin
         where workspace_id is not distinct from p_workspace and group_id = (p_seed->>'groupId')::uuid
           and revision = (p_seed->>'revision')::bigint and producing_commit = p_seed->>'producingCommit';
       if not found then raise sqlstate '23505' using message = 'source_changed'; end if;
+      -- A byte-for-byte seed retains the source writer. The destination
+      -- writer takes over provenance on its first successful save.
+      writer_commit := p_seed->>'producingCommit';
     end if;
     select * into saved from public.omnium_account_workspaces
       where workspace_id is not distinct from p_workspace and creation_request_id = p_request;
     if found then
       if saved.request_id <> p_request or saved.updated_by is distinct from p_actor
-        or saved.producing_commit is distinct from p_commit
+        or saved.producing_commit is distinct from writer_commit
         or saved.snapshot is distinct from p_snapshot
       then raise sqlstate '23505' using message = 'conflict'; end if;
       return saved;
@@ -373,7 +377,7 @@ begin
       producing_commit, previous_producing_commit, creation_request_id)
   values (p_workspace, group_identity, p_expected + 1, p_snapshot,
     case when shared or classified then saved.snapshot end, p_request, p_actor,
-    p_commit, saved.producing_commit, creation_request)
+    writer_commit, saved.producing_commit, creation_request)
   on conflict (workspace_id, group_id) do update
     set revision = excluded.revision, snapshot = excluded.snapshot,
         previous_snapshot = excluded.previous_snapshot, request_id = excluded.request_id,
@@ -408,7 +412,7 @@ language sql set search_path = '' as $$
 $$;
 
 create function private.workspace_group_metadata(saved public.omnium_account_workspaces)
-returns jsonb language sql immutable set search_path = '' as $$
+returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object(
     'groupId', saved.group_id, 'revision', saved.revision, 'producingCommit', saved.producing_commit,
     'previousRevision', case when saved.previous_snapshot is not null then saved.revision - 1 end,

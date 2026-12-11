@@ -1,13 +1,19 @@
 import {build} from 'esbuild';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';import {resolve} from 'node:path';
+import {compatibilityFingerprint,compatibilityStatusContext,compatibilityStatusDescription} from './workspace-version-launcher.mjs';
 const ref='tqjjcabekjjmmspttbli';
 const base=`https://api.supabase.com/v1/projects/${ref}/functions`;
 const functions=['backend','account-workspace','site-draft'];
 const imports={'@supabase/supabase-js':'npm:@supabase/supabase-js@2.118.0',three:'npm:three@0.186.1'};
 export async function buildAccountFunction(name){
  if(!functions.includes(name))throw Error('Unknown cloud function.');
- const output=await build({entryPoints:[`supabase/functions/${name}/index.ts`],bundle:true,write:false,platform:'neutral',format:'esm',target:'es2023',external:name==='site-draft'?[]:Object.keys(imports),metafile:true,logLevel:'silent'});
+ const define={
+  OMNIUM_COMPATIBILITY_CONTEXT:JSON.stringify(compatibilityStatusContext('0'.repeat(40),compatibilityFingerprint(process.cwd())).slice(0,-40)),
+  OMNIUM_COMPATIBLE_STATUS:JSON.stringify(compatibilityStatusDescription('compatible')),
+  OMNIUM_INCOMPATIBLE_STATUS:JSON.stringify(compatibilityStatusDescription('incompatible')),
+ };
+ const output=await build({entryPoints:[`supabase/functions/${name}/index.ts`],bundle:true,write:false,platform:'neutral',format:'esm',target:'es2023',external:name==='site-draft'?[]:Object.keys(imports),define,metafile:true,logLevel:'silent'});
  if(output.outputFiles.length!==1||name==='site-draft'&&Object.values(output.metafile.outputs).some(file=>file.imports.length))throw Error('Expected one self-contained draft service module.');
  return output.outputFiles[0].text;
 }

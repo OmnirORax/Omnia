@@ -29,7 +29,7 @@ test('the storage endpoint validates snapshots and handles revision conflicts wi
   assert.equal(init.headers.apikey,'server-only');calls++;
   if(String(url).includes('rpc/save_draft_with_asset_cleanup')){const body=JSON.parse(init.body);assert.equal(body.expected,1);assert.deepEqual(body.snapshot,world);return Response.json({revision:conflict?null:2,cleanup:[]});}
   if(String(url).endsWith('/rpc/shared_asset_catalog'))return Response.json(null);
-  if(String(url).includes('omnium_account_workspaces?workspace_id=is.null&select=revision,snapshot'))return Response.json([{snapshot:{world},revision:1}]);
+  if(String(url).includes('omnium_account_workspaces?workspace_id=is.null&group_id=is.null&select=revision,snapshot'))return Response.json([{snapshot:{world},revision:1}]);
   if(String(url).includes('omnium_draft_assets?'))return Response.json([]);
   throw Error('Unexpected shared storage request');
  };
@@ -151,5 +151,27 @@ test('canonical Shared Draft images use binary Storage and reuse without leaking
   assert.deepEqual(new Uint8Array(await image.arrayBuffer()),bytes);
   const saved=await draftServer(new Request('https://draft.example/',{method:'PUT',headers,body:JSON.stringify({version:1,revision:1,world})}),env);
   assert.deepEqual(await saved.json(),{revision:2});
+ }finally{globalThis.fetch=original;}
+});
+test('classified Shared Draft operations retain the Cloudflare gate and shared scope',async()=>{
+ const {draftServer}=await import('../src/cloud/server.ts');
+ const env={url:'https://storage.example',key:'server-only'};
+ const original=globalThis.fetch;
+ let calls=0;
+ globalThis.fetch=async(url,init)=>{
+  if(String(url).includes('/certs'))return Response.json({keys:[jwk]});
+  assert.ok(String(url).endsWith('/rpc/read_workspace_groups'));
+  assert.deepEqual(JSON.parse(init.body),{p_workspace:null,p_actor:null});
+  calls++;
+  return Response.json([{groupId:null,revision:8,producingCommit:null}]);
+ };
+ const request=identity=>new Request('https://api.example/',{method:'POST',
+  headers:{'x-omnium-access':identity},body:JSON.stringify({operation:'list',actor:'forged',workspaceId:'forged'})});
+ try{
+  assert.equal((await draftServer(request(''),env)).status,401);
+  assert.deepEqual(await(await draftServer(request(await token()),env)).json(),{data:[{groupId:null,revision:8,producingCommit:null}]});
+  assert.equal(calls,1);
+  assert.equal((await onRequest({request:new Request('https://omnium.nexus/api/draft',{method:'POST',
+   headers:{'cf-access-jwt-assertion':'ignored',origin:'https://attacker.example'},body:'{}'})})).status,403);
  }finally{globalThis.fetch=original;}
 });
