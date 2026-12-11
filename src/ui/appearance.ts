@@ -47,7 +47,7 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const authored=resolvedTextPaint(paint);
  let color=authored.color;
  const previewGlow=preview?.leaf?glowLeafProfile(palette,preview.source,preview.leaf):glow;
- const autoFill=preview?true:fillChannel==='checkbox'&&rule.acChannels?paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox'):ruleAuto(rule,'text')||fillChannel==='checkbox'&&motifMapped(palette,'checkbox');
+ const autoFill=preview?true:fillChannel==='checkbox'?paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox'):ruleAuto(rule,'text');
  const previewChannel=preview?.channel as PaintLeaf|undefined;
  const tuning=preview&&previewChannel&&isInkLeaf(previewChannel)?paintLeafTuning(palette,preview.source,previewChannel):effectivePaintTuning(palette,fillChannel,autoFill);
  if(autoFill){
