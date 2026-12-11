@@ -10,6 +10,7 @@ type Dependencies = {
  rpc:(name:string,body:Record<string,unknown>)=>Promise<unknown>;
  compatibility:WorkspaceCompatibility;
  cleanup?:(assets:Cleanup)=>Promise<void>;
+ unclassified?:()=>Promise<unknown>;
 };
 
 export class WorkspaceGroupFailure extends Error {
@@ -22,6 +23,12 @@ const conflict=():never=>{throw new WorkspaceGroupFailure(409,'Workspace group c
 const id=(value:unknown):string=>typeof value==='string'&&UUID.test(value)?value:invalid();
 const commit=(value:unknown):string=>typeof value==='string'&&GIT_COMMIT.test(value)?value:invalid('Expected a full producing Git commit.');
 const revision=(value:unknown):number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:invalid();
+function imageDeletions(value:unknown,shared:boolean):string[]{
+ const deleted=value??[];
+ if(!Array.isArray(deleted)||deleted.length>1000||deleted.some(item=>typeof item!=='string'||!IMAGE_ID.test(item))
+  ||(!shared&&deleted.length))throw new WorkspaceGroupFailure(400,'Invalid image deletions.');
+ return [...new Set<string>(deleted)];
+}
 const metadata=(value:unknown)=>{
  const state=value as Metadata;
  if(!state||!state.groupId||!state.producingCommit)throw new WorkspaceGroupFailure(404,'Classified workspace group unavailable.');
@@ -47,6 +54,41 @@ export async function workspaceGroupsServer(input:Record<string,unknown>,scope:S
  };
 
  if(input.operation==='list')return deps.rpc('read_workspace_groups',args);
+
+ if(input.operation==='resolve'&&scope.workspace===null){
+  const reader=commit(input.readerCommit),listed=await deps.rpc('read_workspace_groups',args) as Metadata[];
+  const groups=listed.filter(item=>item.groupId!==null).map(metadata);
+  const catalog=groups.map(({groupId,producingCommit})=>({groupId,producingCommit}));
+  const outcomes=new Map<string,Awaited<ReturnType<WorkspaceCompatibility['compare']>>>();
+  const producers=[...new Set(groups.map(item=>item.producingCommit!))];
+  for(let offset=0;offset<producers.length;offset+=4){
+   await Promise.all(producers.slice(offset,offset+4).map(async producer=>{
+    outcomes.set(producer,await deps.compatibility.compare(producer,reader));
+   }));
+  }
+  if([...outcomes.values()].includes('indeterminate'))
+   throw new WorkspaceGroupFailure(412,'Compatibility evidence for these exact commits is unavailable.');
+  const candidates=groups.filter(item=>outcomes.get(item.producingCommit!)==='compatible');
+  if(candidates.length>1)throw new WorkspaceGroupFailure(409,'More than one compatible Shared Draft group exists. Resolve the binding before syncing.');
+  return {group:candidates[0]??null,catalog,hasLegacy:listed.some(item=>item.groupId===null)};
+ }
+
+ if(input.operation==='unclassified'&&scope.workspace===null&&deps.unclassified)return deps.unclassified();
+
+ if((input.operation==='adopt'||input.operation==='create')&&scope.workspace===null&&Object.hasOwn(input,'catalog')){
+  if(input.groupId!==undefined||input.operation==='adopt'&&input.deletedImages!==undefined||!Array.isArray(input.catalog))invalid();
+  const catalog=(input.catalog as Record<string,unknown>[]).map(row=>({groupId:id(row?.groupId),producingCommit:commit(row?.producingCommit)}));
+  const p_commit=commit(input.producingCommit),p_request=id(input.requestId);
+  const p_source_revision=input.operation==='adopt'?revision(input.sourceRevision):null;
+  checkedWorld(structuredClone(input.world));
+  if(!await deps.compatibility.known(p_commit))throw new WorkspaceGroupFailure(412,'The producing commit could not be verified.');
+  const saved=await deps.rpc('create_shared_draft_group',{
+   p_request,p_commit,p_world:input.world,p_catalog:catalog,p_source_revision,
+   p_deleted_images:imageDeletions(input.deletedImages,true),
+  }) as {metadata:Metadata;cleanup:Cleanup};
+  if(saved.cleanup.length&&deps.cleanup)await deps.cleanup(saved.cleanup).catch(()=>{});
+  return saved.metadata;
+ }
 
  if(input.operation==='read'){
   const groupId=id(input.groupId),reader=commit(input.readerCommit);
@@ -80,12 +122,9 @@ export async function workspaceGroupsServer(input:Record<string,unknown>,scope:S
  }else{
   snapshot=scope.workspace===null?{world:checkedWorld(input.world)}:privateSnapshot(input.snapshot);
  }
- const deleted=input.deletedImages??[];
- if(!Array.isArray(deleted)||deleted.length>1000||deleted.some(item=>typeof item!=='string'||!IMAGE_ID.test(item))
-  ||(scope.workspace!==null&&deleted.length))throw new WorkspaceGroupFailure(400,'Invalid image deletions.');
  const saved=await deps.rpc('save_workspace_group',{
   ...args,p_group:group,p_expected:expected,p_request:requestId,p_snapshot:snapshot,
-  p_commit:producing,p_observed_commit:observed,p_seed:seed,p_deleted_images:[...new Set(deleted)],
+  p_commit:producing,p_observed_commit:observed,p_seed:seed,p_deleted_images:imageDeletions(input.deletedImages,scope.workspace===null),
  }) as {metadata:Metadata;cleanup:Cleanup};
  if(saved.cleanup.length&&deps.cleanup)await deps.cleanup(saved.cleanup).catch(()=>{});
  return saved.metadata;

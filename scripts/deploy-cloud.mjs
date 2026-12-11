@@ -13,6 +13,7 @@ export const files=[
  '20261211122741_workspace_snapshots.sql',
  '20261211181653_workspace_image_storage.sql',
  '20261211184207_workspace_compatibility_groups.sql',
+ '20261211192809_adopt_shared_draft.sql',
 ];
 export const sql=guardedMigrations(files);
 export const deployCloud=options=>deployMigrations({...options,files,verify:`select
@@ -22,6 +23,7 @@ export const deployCloud=options=>deployMigrations({...options,files,verify:`sel
  (select relkind='v' from pg_class where oid='public.omnium_site_draft'::regclass) as legacy_read_view,
  to_regprocedure('public.reserve_content_asset(uuid,uuid,text,text,bigint,text)') is not null as content_assets_ready,
  to_regprocedure('public.read_workspace_groups(uuid,uuid,uuid,bigint,text,boolean)') is not null
- and to_regprocedure('public.save_workspace_group(uuid,uuid,uuid,bigint,uuid,jsonb,text,text,text[],jsonb)') is not null as groups_ready
+ and to_regprocedure('public.save_workspace_group(uuid,uuid,uuid,bigint,uuid,jsonb,text,text,text[],jsonb)') is not null
+ and to_regprocedure('public.create_shared_draft_group(uuid,text,jsonb,jsonb,bigint,text[])') is not null as groups_ready
 `,flags:['save_ready','rls_ready','legacy_read_view','content_assets_ready','groups_ready']});
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){try{console.log(JSON.stringify(await deployCloud({url:process.env.VITE_SUPABASE_URL,token:process.env.SUPABASE_ACCESS_TOKEN,mode:process.argv[2]??'plan'})));}catch(error){console.error(error.message);process.exitCode=1;}}

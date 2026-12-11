@@ -52,6 +52,11 @@ export async function draftServer(request:Request,env:Environment){
   const assets='legacy' in result?result.legacy:result.images;
   return assets.map(({id,name,type}:SharedAsset)=>({id,name,type}));
  };
+ const readUnclassified=async()=>{
+  const [state]=await db('omnium_account_workspaces?workspace_id=is.null&group_id=is.null&select=revision,snapshot');
+  if(!state)throw new WorkspaceGroupFailure(404,'The unclassified Shared Draft is unavailable.');
+  return state as {revision:number;snapshot:{world:World}};
+ };
  let ownsAsset=false;
  try{
   const url=new URL(request.url),asset=url.searchParams.get('asset'),reuse=url.searchParams.has('reuse');
@@ -70,8 +75,11 @@ export async function draftServer(request:Request,env:Environment){
     if(!object.ok){await object.body?.cancel();return json({error:'Image unavailable.'},object.status===404?404:503);}
     return imageResponse(object.body,image.type);
    }
-   const rows=await db('omnium_account_workspaces?workspace_id=is.null&group_id=is.null&select=revision,snapshot');
-   const state=rows[0];if(!state)return json({error:'Draft not initialized.'},503);
+   const state=await readUnclassified().catch(error=>{
+    if(error instanceof WorkspaceGroupFailure&&error.status===404)return null;
+    throw error;
+   });
+   if(!state)return json({error:'Draft not initialized.'},503);
    const world=checkedWorld(state.snapshot.world);
    return json({version:1,revision:state.revision,world,assets:await workspaceImages(world),assetReuse:true});
   }
@@ -85,7 +93,7 @@ export async function draftServer(request:Request,env:Environment){
   if(grouped){
    const data=await workspaceGroupsServer(payload,{workspace:null,actor:null},{
     compatibility:env.compatibility??defaultCompatibility,
-    rpc:(name,body)=>db('rpc/'+name,'POST',body,true),cleanup,
+    rpc:(name,body)=>db('rpc/'+name,'POST',body,true),cleanup,unclassified:readUnclassified,
    });
    if(payload.operation==='read'){
     const snapshot=(data as {snapshot:{world:World}}).snapshot;
