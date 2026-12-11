@@ -1,4 +1,5 @@
 import {dropdown} from '../ui/dropdown.ts';
+import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
 import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,validUiEmission,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 type Override=Partial<Omit<UiEmissionSettings,'glow'>>&{glow?:Partial<ACGlowSettings>};
 type Settings=UiEmissionSettings&{glow:ACGlowSettings;diameter?:number};
@@ -33,7 +34,7 @@ function referenceKey(overrides:[Override,Override]):ReferenceKey|undefined{
  const key=Object.keys(overrides[0].glow??overrides[0])[0];
  return targets.find(([id])=>id===key)?.[0];
 }
-export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)=>void){
+export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)=>void,feedback:(message:string)=>void=console.warn){
  const rows:Row[]=[];
  const references=readReferences();
  const currentCanvas=document.createElement('canvas'),liveToggle=document.createElement('input');
@@ -73,18 +74,13 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
   currentCanvas.title=previewOnly.checked?'Current emission · isolated preview':'Current emission · all active settings';
   currentCanvas.setAttribute('aria-label',currentCanvas.title);
  };
- const diameterRow=document.createElement('label'),diameterInput=document.createElement('input'),diameterOutput=document.createElement('output');
- let diameter=20;
- diameterInput.type='range';diameterInput.min='1';diameterInput.max='72';diameterInput.step='1';diameterInput.value=String(diameter);
- diameterInput.setAttribute('aria-label','Emitter diameter');diameterOutput.value=String(diameter);
- diameterRow.className='scene-slider';diameterRow.style.cssText='display:flex;align-items:center;gap:4px;flex-basis:100%';
+ let diameter=20,previewDiameter:number|undefined;
+ const diameterSubscriptions:(()=>void)[]=[],diameterSync:(()=>void)[]=[];
+ const renderDiameter=()=>{if(latest){latest=pending={...latest,diameter:previewDiameter??diameter};schedule();}};
+ const diameterRow=sceneSlider(editor,diameterSubscriptions,action=>{try{action();}catch(error){feedback(String(error));}},diameterSync,()=>{},()=>false,feedback)('Diameter (px)',1,72,()=>diameter,n=>{diameter=n;renderDiameter();},{previewInterval:16,preview:n=>{previewDiameter=n;renderDiameter();}});
+ diameterRow.style.cssText='display:flex;align-items:center;gap:4px;flex-basis:100%';
  diameterRow.title='Preview emitter source diameter in pixels; never changes scene geometry';
- diameterRow.append('Diameter (px)',diameterInput,diameterOutput);
- diameterInput.oninput=()=>{
-  diameter=diameterInput.valueAsNumber;diameterOutput.value=String(diameter);
-  if(latest){latest=pending={...latest,diameter};schedule();}
- };
- editor.prepend(diameterRow);
+ editor.prepend(diameterRow);diameterSync.forEach(sync=>sync());
  header.append(currentButton,toggleLabel,previewOnlyLabel,editor);
  let latest:Settings|undefined;
  function refreshEditor(){
@@ -165,8 +161,8 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
  }
  return {
   header,
-  add(row:HTMLElement,label:string,overrides:()=>[Override,Override],modeButtons?:HTMLElement){
-   const input=row.querySelector('input')!,output=row.querySelector('output')!;
+  add(row:SceneNumericRow,label:string,overrides:()=>[Override,Override],modeButtons?:HTMLElement){
+   const input=row.querySelector('input')!,output=row.querySelector('output');
    const canvas=(side:string)=>{
     const c=document.createElement('canvas');c.width=c.height=SIZE;
     c.style.cssText='width:3.1em;height:3.1em;flex:none;background:transparent;border:0;display:block';
@@ -188,15 +184,14 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
      if(input.disabled)return;
      // Use the range's actual endpoints, including its current intensity
      // mode, and the same commit/sync path as an ordinary slider change.
-     input.value=index===0?input.min:input.max;
-     input.dispatchEvent(new Event('change',{bubbles:true}));
+     row.selectEndpoint(index);
     };
     return button;
    });
    const center=document.createElement('span');center.style.cssText='display:flex;flex:1;min-width:0;align-items:center;gap:4px';
    if(modeButtons)center.append(modeButtons);
-   input.style.cssText='flex:1;min-width:0;width:0;margin:0';
-   center.append(input,output);
+   if(row.valueBox){row.valueBox.style.cssText='flex:1;min-width:0';center.append(row.valueBox);}
+   else{input.style.cssText='flex:1;min-width:0;width:0;margin:0';center.append(input);if(output)center.append(output);}
    row.replaceChildren(buttons[0],center,buttons[1]);
    row.style.cssText='display:flex;align-items:center;gap:5px;min-width:0';
    row.title=label;rows.push({id:String(rows.length),overrides,canvases,buttons,input});
@@ -204,9 +199,9 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
   update(settings:Settings){
    if(disposed)return;
    for(const row of rows)for(const button of row.buttons)button.disabled=row.input.disabled;
-   latest=pending={...settings,diameter};schedule();
+   latest=pending={...settings,diameter:previewDiameter??diameter};schedule();
    if(!editor.hidden)saveMin.disabled=saveMax.disabled=false;
   },
-  dispose(){disposed=true;cancelAnimationFrame(frame);worker?.terminate();rows.length=0;latest=pending=undefined;}
+  dispose(){disposed=true;for(const stop of diameterSubscriptions)stop();cancelAnimationFrame(frame);worker?.terminate();rows.length=0;latest=pending=undefined;}
  };
 }

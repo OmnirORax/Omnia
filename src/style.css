@@ -237,3 +237,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .value-range-box>input{max-width:100%}
 .value-range-indicator{position:absolute;inset:1px;border-radius:3px;overflow:hidden;pointer-events:none}
 .value-range-fill{--omnium-spatial-background:button;display:block;height:100%;background-color:rgb(255 255 255 / .22);transform-origin:left center;pointer-events:none}
+
+.scene-content .scene-value-box .value-range-box{margin-inline-start:auto;width:7em}
+.scene-content .scene-value-box .value-range-box>input{width:100%;margin:0;box-sizing:border-box}

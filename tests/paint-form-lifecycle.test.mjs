@@ -34,5 +34,15 @@ test('closing appearance disposes its body-mounted dial and a late import cannot
   const {syncLiveForms}=await import('../src/ui/formState.ts');
   world.appearance.text.documentFontSize=6;syncLiveForms(true);assert.equal(fill.style.transform,'scaleX(0)');assert.equal(docInput.value,'6');
   pilot.dispose();assert.equal(body.children.length,0);assert.deepEqual(errors,[]);
+  const {sceneSlider}=await import('../src/scene/sceneSlider.ts');
+  const boxSubscriptions=[],boxSync=[],boxBody=new Node('div'),samples=[];let scalar=10,upper=20;
+  const makeBox=sceneSlider(boxBody,boxSubscriptions,run=>run(),boxSync,()=>{},()=>false,e=>errors.push(e));
+  const box=makeBox('Probe',0,()=>upper,()=>scalar,n=>{scalar=n;},{format:n=>n+'%',previewInterval:0,preview:n=>samples.push(n)});
+  const boxInput=box.valueBox.children[0];assert.equal(boxInput.type,'button');assert.equal(boxInput.value,'10%');
+  box.selectEndpoint(1);assert.equal(scalar,20);assert.equal(boxInput.value,'20%');
+  upper=40;boxSync[0]();assert.equal(box.valueBox.children[1].children[0].style.transform,'scaleX(0.5)');
+  box.selectEndpoint(0);assert.equal(scalar,0);assert.equal(boxInput.value,'0%');
+  boxInput.disabled=true;box.selectEndpoint(1);assert.equal(scalar,0);
+  for(const stop of boxSubscriptions)stop();
  }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });

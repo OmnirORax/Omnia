@@ -42,12 +42,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const scene=sceneSettings();
   draft=on?{...scene,glow:glow()}:undefined;
   ballDelta=undefined;sync();
- }):undefined;if(balls)subscriptions.push(()=>balls.dispose());
+ },host.feedback):undefined;if(balls)subscriptions.push(()=>balls.dispose());
  let ballDelta:Partial<UiEmissionSettings>|undefined;
  const syncBalls=()=>{if(!balls)return;const settings={...current(),glow:glow(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_AC_GLOW,...settings.glow}});};
  const syncs:(()=>void)[]=[];
  const sync=()=>{for(const update of syncs)update();syncBalls();};
- const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft);
+ const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft,section==='ac'?host.feedback:undefined);
  function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean){
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';row.append(label,input);body.append(row);
@@ -294,7 +294,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  hueShiftLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
  hueShiftSign.type='button';hueShiftSign.setAttribute('aria-label','Reverse hue shift');
  hueShiftSign.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid currentColor;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
- hueShiftSign.onclick=event=>{event.preventDefault();hueShiftInput.blur();attempt(()=>updateGlow({hueShiftReverse:!glow().hueShiftReverse}));};
+ hueShiftSign.onclick=event=>{event.preventDefault();hueShiftRow.cancelValueEdit();attempt(()=>updateGlow({hueShiftReverse:!glow().hueShiftReverse}));};
  hueShiftLabel.append('Hue shift ',hueShiftSign);hueShiftRow.firstChild!.replaceWith(hueShiftLabel);
  syncs.push(()=>{
   const g=glow(),disabled=!editable()||!acTextEmissionEnabled(g);
@@ -327,7 +327,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // Keep the original 100% reference and both existing increments.
  const intensity=()=>intensityDomain(uniformMode?'uniform':'proportional');
  const intensityMax=()=>intensity().max;
- const intensityRead=()=>intensity().read(glow());
+ const intensityRead=()=>Math.round(intensity().read(glow()));
  const intensityDelta=(n:number)=>intensity().delta(n);
  const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
   step:1,previewInterval:16,format:n=>intensity().format(n),
@@ -340,7 +340,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const button=document.createElement('button');
   button.type='button';button.textContent=symbol;button.title=title;button.setAttribute('aria-label',title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityInput.blur();uniformMode=uniform;syncs[intensityIndex]();syncIntensityMode();syncBalls();};
+  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityRow.cancelValueEdit();uniformMode=uniform;syncs[intensityIndex]();syncIntensityMode();syncBalls();};
   modeLabel.append(button);
   return {button,uniform};
  });
@@ -374,7 +374,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const button=document.createElement('button');button.type='button';button.textContent=target==='emission'?'E':'T';
   button.title=target==='emission'?'Edit emission field':'Edit texture field';button.setAttribute('aria-label',button.title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();spreadInput.blur();const selected=effectiveSpreadTarget();spreadTarget=selected==='both'?(target==='emission'?'texture':'emission'):selected===target?target:'both';sync();};
+  button.onclick=event=>{event.preventDefault();spreadRow.cancelValueEdit();const selected=effectiveSpreadTarget();spreadTarget=selected==='both'?(target==='emission'?'texture':'emission'):selected===target?target:'both';sync();};
   spreadModes.append(button);return {button,target};
  });
  // Existing ball icons illustrate emission, not a wallpaper texture.
