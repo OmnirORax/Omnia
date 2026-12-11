@@ -183,7 +183,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   }
   function fonts() {
     clear();
-    const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','documentFontSize','embolden','color']);
+    const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','documentFontSize','embolden','color'],true);
     body.append(typography.root);subscriptions.push(()=>typography.dispose());
     uiEmissionControls(host,body,subscriptions,attempt,'text');
   }

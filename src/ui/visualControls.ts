@@ -5,33 +5,31 @@ import {watchFields} from './formState.ts';
 import {importFont,isImportedFont} from '../properties/importedFont.ts';
 import type { Origin, World } from '../core/model.ts';
 import { readPaint, writePaint, resetPaint, type VisualTarget } from '../core/appearance.ts';
-import { visualProperties, glowSpread, FONT_SIZE, DOCUMENT_FONT_SIZE, type Paint,type PaintField } from '../properties/visual.ts';
+import { visualProperties, glowSpread, type Paint,type PaintField } from '../properties/visual.ts';
 import { field } from './fields.ts';
 import { liveForm } from './liveForm.ts';
 
-export function paintForm(target: VisualTarget, origins: readonly Origin[], read:()=>World, change:(edit:(world:World)=>void,group?:string)=>void, feedback:(message:string)=>void,preview?:(patch?:Paint)=>void,loadDial=()=>import('./operationMathDial.tsx'),fields?:readonly PaintField[]) {
+export function paintForm(target: VisualTarget, origins: readonly Origin[], read:()=>World, change:(edit:(world:World)=>void,group?:string)=>void, feedback:(message:string)=>void,preview?:(patch?:Paint)=>void,loadDial=()=>import('./operationMathDial.tsx'),fields?:readonly PaintField[],rangeValues=false) {
   let disposed=false;
   const form=document.createElement('form'),initial=readPaint(read(),target,origins[0]);
   const inputs=visualProperties(target==='nodeText'||target==='text',initial).filter(definition=>definition!==glowSpread&&(!fields||fields.includes(definition.key as PaintField))).map(definition=>{
     const key=definition.key as PaintField,entry=field(definition,initial[key]!);
-    form.append(entry.row);return {key,entry,label:definition.label,previous:entry.value(),syncValue:undefined as (()=>void)|undefined};
+    form.append(entry.row);return {key,entry,definition,previous:entry.value(),syncValue:undefined as (()=>void)|undefined};
   });
-  const sizeFields={fontSize:FONT_SIZE,documentFontSize:DOCUMENT_FONT_SIZE} as const;
-  const isSizeField=(key:PaintField):key is keyof typeof sizeFields=>key==='fontSize'||key==='documentFontSize';
-  const stopValues=inputs.flatMap(sizeInput=>{
-    const {key,entry}=sizeInput;
-    if(!isSizeField(key)||!(entry.input instanceof HTMLInputElement))return [];
-    const input=entry.input,range=sizeFields[key];
+  const stopValues=inputs.flatMap(control=>{
+    const {key,entry,definition}=control,{kind,min,max,step=1,label}=definition;
+    if(kind!=='number'||min===undefined||max===undefined||(!rangeValues&&key!=='fontSize'&&key!=='documentFontSize')||!(entry.input instanceof HTMLInputElement))return [];
+    const input=entry.input;
     input.type='button';
-    const binding=bindOperationValueControl(input,{label:sizeInput.label,min:range.min,max:range.max,integer:true,step:1,range:key==='documentFontSize'&&target==='text'&&fields?.includes(key)?entry.row:undefined,read:()=>Number(readPaint(read(),target,origins[0])[key]),preview:n=>preview?.(n===undefined?undefined:{[key]:n}),commit:value=>{if(disposed)return;try{change(world=>writePaint(world,target,origins,{[key]:value}));sizeInput.previous=value;}catch(error){feedback(String(error));}},feedback,loadDial});
-    sizeInput.syncValue=binding.sync;return [binding];
+    const binding=bindOperationValueControl(input,{label,min,max,integer:Number.isInteger(step)&&Number.isInteger(min),step,range:rangeValues||key==='documentFontSize'&&target==='text'&&fields?.includes(key)?entry.row:undefined,read:()=>Number(readPaint(read(),target,origins[0])[key]),preview:n=>preview?.(n===undefined?undefined:{[key]:n}),commit:value=>{if(disposed)return;try{change(world=>writePaint(world,target,origins,{[key]:value}));control.previous=value;}catch(error){feedback(String(error));}},feedback,loadDial});
+    control.syncValue=binding.sync;return [binding];
   });
   if(preview)for(const input of inputs)if(input.entry.input instanceof HTMLInputElement&&input.entry.input.type==='color')bindColorSession(input.entry.input,{
    read:()=>String(readPaint(read(),target,origins[0])[input.key]),preview:value=>preview({[input.key]:value}),cancel:()=>preview(),
    commit:value=>{try{change(world=>writePaint(world,target,origins,{[input.key]:value}));input.previous=value;}catch(error){preview();feedback(String(error));}}
   });
   const stopLive=liveForm(form, group=>{
-    const changed=inputs.filter(input=>!isSizeField(input.key)&&input.entry.value()!==input.previous);if(!changed.length)return;
+    const changed=inputs.filter(input=>!input.syncValue&&input.entry.value()!==input.previous);if(!changed.length)return;
     const patch=Object.fromEntries(changed.map(input=>[input.key,input.entry.value()])) as Paint;
     try{change(world=>writePaint(world,target,origins,patch),group);for(const input of changed)input.previous=input.entry.value();}
     catch(error){feedback(error instanceof Error?error.message:String(error));}

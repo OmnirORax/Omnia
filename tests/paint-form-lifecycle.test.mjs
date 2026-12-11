@@ -12,7 +12,7 @@ test('closing appearance disposes its body-mounted dial and a late import cannot
  try{
   const {paintForm}=await import('../src/ui/visualControls.ts');const world=emptyWorld(),previews=[],writes=[],errors=[];let resolveLoad,mounted=0,unmounted=0,parameter;
   const mountOperationMathDial=(_host,number)=>{mounted++;parameter=number;return()=>{unmounted++;number.restore();};};
-  const make=(load,fields=['fontSize'])=>paintForm('text',[],()=>world,edit=>{writes.push(1);edit(world);},e=>errors.push(e),p=>previews.push(p),load,fields);
+  const make=(load,fields=['fontSize'],rangeValues=false)=>paintForm('text',[],()=>world,edit=>{writes.push(1);edit(world);},e=>errors.push(e),p=>previews.push(p),load,fields,rangeValues);
   const click=form=>{const input=form.root.children.flatMap(n=>n.children).find(n=>n.attributes['aria-label']==='Font size');return input.onclick({detail:1,clientX:120,clientY:110});};
   const pending=make(()=>new Promise(resolve=>resolveLoad=resolve)),opening=click(pending);assert.equal(body.children.length,1);pending.dispose();pending.dispose();assert.equal(body.children.length,0);resolveLoad({mountOperationMathDial});await opening;assert.equal(mounted,0);
   const active=make(async()=>({mountOperationMathDial}));await click(active);assert.equal(mounted,1);parameter.preview(24);assert.deepEqual(previews.at(-1),{fontSize:24});active.dispose();assert.equal(unmounted,1);assert.equal(body.children.length,0);assert.equal(previews.at(-1),undefined);
@@ -34,6 +34,18 @@ test('closing appearance disposes its body-mounted dial and a late import cannot
   const {syncLiveForms}=await import('../src/ui/formState.ts');
   world.appearance.text.documentFontSize=6;syncLiveForms(true);assert.equal(fill.style.transform,'scaleX(0)');assert.equal(docInput.value,'6');
   pilot.dispose();assert.equal(body.children.length,0);assert.deepEqual(errors,[]);
+  // A tab opts in once; each bounded numeric property supplies its own bounds and step.
+  const textTab=make(async()=>({mountOperationMathDial}),['fontSize','documentFontSize','embolden'],true);
+  const boxes=textTab.root.children.map(row=>row.children.find(n=>n.className==='value-range-box'));
+  assert.equal(boxes.length,3);assert.ok(boxes.every(box=>box?.children[0].type==='button'));
+  const [boldBox]=boxes;const boldInput=boldBox.children[0],boldFill=boldBox.children[1].children[0];
+  assert.equal(boldInput.attributes['aria-label'],'Bold strength');assert.equal(boldFill.style.transform,'scaleX(0)');
+  await boldInput.onclick({detail:1,clientX:120,clientY:110});
+  parameter.preview(2.5);assert.equal(boldInput.value,'2.5');assert.equal(boldFill.style.transform,'scaleX(0.25)');assert.deepEqual(previews.at(-1),{embolden:2.5});
+  assert.equal(world.appearance.text.embolden,undefined);
+  parameter.commit(2.5);await Promise.resolve();assert.equal(world.appearance.text.embolden,2.5);assert.equal(boldInput.value,'2.5');
+  world.appearance.text.embolden=7.5;syncLiveForms(true);assert.equal(boldInput.value,'7.5');assert.equal(boldFill.style.transform,'scaleX(0.75)');
+  textTab.dispose();assert.equal(body.children.length,0);assert.deepEqual(errors,[]);
   const {sceneSlider}=await import('../src/scene/sceneSlider.ts');
   const boxSubscriptions=[],boxSync=[],boxBody=new Node('div'),samples=[];let scalar=10,upper=20;
   const makeBox=sceneSlider(boxBody,boxSubscriptions,run=>run(),boxSync,()=>{},()=>false,{feedback:e=>errors.push(e),loadDial:async()=>({mountOperationMathDial})});

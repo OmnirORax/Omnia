@@ -48,7 +48,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const syncBalls=()=>{if(!balls)return;const settings={...current(),glow:glow(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_AC_GLOW,...settings.glow}});};
  const syncs:(()=>void)[]=[];
  const sync=()=>{for(const update of syncs)update();syncBalls();};
- const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft,section==='ac'?box:undefined);
+ const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft,box);
  function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean){
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';row.append(label,input);body.append(row);
