@@ -197,9 +197,9 @@ test('transition payloads and archives cannot inject account credentials',async 
  const {r,archive,storage,open}=fixture(t);
  const key='omnia.backend.auth.example.test';
  await open(A);storage.setItem('world','precious');storage.setItem(key,'live-session');
- const marker=JSON.parse(storage.getItem(MARKER));
+ const marker=JSON.parse(storage.getItem(MARKER)),before=archive.read(A);
  assert.throws(()=>prepareTransition(r,C,{marker,data:{world:'precious',[key]:'synthetic-secret'}},archive),/Invalid workspace storage entry/);
- assert.equal(archive.read(A),undefined);
+ assert.deepEqual(archive.read(A),before);
  assert.throws(()=>archive.write(C,{[key]:'synthetic-secret'}),/Invalid workspace storage entry/);
  await assert.rejects(activateGroup(storage,C,async()=>({world:'other',[key]:'stale-session'})),/Invalid workspace storage entry/);
  assert.equal(storage.getItem('world'),'precious');assert.equal(storage.getItem(key),'live-session');
