@@ -117,9 +117,10 @@ function createSampler(renderer:THREE.WebGLRenderer){
    }
    vec2 screen=origin+vec2(vUv.x,1.0-vUv.y)*extent;
    vec2 uv=fract(screen/fieldSize);uv.y=1.0-uv.y;
-   bool eligible=neutralOnly&&uiNeutralEffect(texture(neutralBackground,uv).rgb,neutralThreshold,blackOnly);
-   if(excludeNeutral&&eligible){outColor=vec4(0.0);return;}
-   if(useContour&&(!neutralOnly||eligible))a=clamp(imagePixelInnerEdge(nativeCover,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);
+   vec3 neutralRGB=neutralOnly?texture(neutralBackground,uv).rgb:vec3(0.0);
+   bool neutral=neutralOnly&&!uiVisibleChromatic(neutralRGB,neutralThreshold);
+   if(excludeNeutral&&neutral){outColor=vec4(0.0);return;}
+   if(useContour&&(!neutralOnly||(neutral&&(!blackOnly||uiNeutralEffect(neutralRGB,neutralThreshold,true)))))a=clamp(imagePixelInnerEdge(nativeCover,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);
    if(a<=0.0){outColor=vec4(0.0);return;}
    if(kind==1){outColor=vec4(1.0,1.0,1.0,a);return;}
    outColor=vec4(acHueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly,hueShift),a);
