@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {verifyAccess} from '../src/cloud/access.ts';
+import {emptyUILayout} from '../src/composer/runtime/ui/layout.ts';
 import {onRequest} from '../functions/api/draft.ts';
 const encode=bytes=>Buffer.from(bytes).toString('base64url');
 const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
@@ -24,17 +25,26 @@ test('the website proxy rejects missing identity, cross-site writes and unsuppor
 test('the storage endpoint validates snapshots and handles revision conflicts without public database access',async()=>{
  const {draftServer}=await import('../src/cloud/server.ts'),{emptyWorld}=await import('../src/core/model.ts');
  const original=globalThis.fetch,world=emptyWorld();let conflict=false,calls=0;
+ world.session={version:1,views:{state:{windows:{doc:{kind:'document',instance:1}},menu:null},poses:{1:'left: 42px'}},layout:emptyUILayout(),details:{doc:{expanded:true}},shortcuts:{},selection:[]};
+ const accountWorkspaceId='00000000-0000-0000-0000-000000000001';
  globalThis.fetch=async(url,init)=>{
   if(String(url).includes('/certs'))return Response.json({keys:[jwk]});
   assert.equal(init.headers.apikey,'server-only');calls++;
-  if(String(url).includes('rpc/omnium_save_draft')){const body=JSON.parse(init.body);assert.equal(body.expected,1);assert.deepEqual(body.snapshot,world);return Response.json(conflict?null:2);}
-  if(String(url).includes('omnium_site_draft?'))return Response.json([{world,revision:1}]);
-  return Response.json([]);
+  if(String(url).endsWith('/rpc/omnium_save_draft')){
+   assert.deepEqual(JSON.parse(init.body),{expected:1,snapshot:world,deleted_images:[]});
+   return Response.json(conflict?null:2);
+  }
+  const route=new URL(url);
+  if(route.pathname==='/rest/v1/omnium_draft_assets')return Response.json([]);
+  assert.equal(route.pathname,'/rest/v1/omnium_account_workspaces');
+  assert.equal(route.searchParams.get('workspace_id'),'is.null');
+  assert.equal(route.searchParams.get('select'),'revision,world:snapshot->world');
+  return Response.json([{world,revision:1}]);
  };
  try{
   const identity=await token(),env={url:'https://storage.example',key:'server-only'},headers={'x-omnium-access':identity,'content-type':'application/json'};
-  let response=await draftServer(new Request('https://api.example/',{headers}),env);assert.equal(response.status,200);assert.deepEqual((await response.json()).world,world);
-  const put=()=>new Request('https://api.example/',{method:'PUT',headers,body:JSON.stringify({version:1,revision:1,world})});
+  let response=await draftServer(new Request('https://api.example/?workspaceId='+accountWorkspaceId,{headers}),env);assert.equal(response.status,200);assert.deepEqual((await response.json()).world,world);
+  const put=()=>new Request('https://api.example/',{method:'PUT',headers,body:JSON.stringify({version:1,revision:1,world,workspaceId:accountWorkspaceId})});
   response=await draftServer(put(),env);assert.deepEqual(await response.json(),{revision:2});conflict=true;assert.equal((await draftServer(put(),env)).status,409);
   const before=calls;response=await draftServer(new Request('https://api.example/',{method:'PUT',headers,body:JSON.stringify({version:2,revision:1,world})}),env);assert.equal(response.status,400);assert.equal(calls,before);
   response=await draftServer(new Request('https://api.example/',{method:'PUT',headers,body:JSON.stringify({version:1,revision:1,world,deletedImages:['invalid']})}),env);assert.equal(response.status,400);assert.equal(calls,before);
