@@ -119,19 +119,3 @@ test('checkbox ink uses its own AC and motif brightness and transparency, indepe
  assert.ok(['#7f0000','#800000'].includes(mapped.color));assert.equal(mapped.opacity,.8);
  assert.equal(nativeACTextPaint(paint,{...rule,acChannels:['button']},palette,'checkbox').color,'#abcdef');
 });
-
-test('checkbox fill has its own solid-mask glow route and editable profile',async()=>{
- const {paintLeafActive,ruleAutoGlow,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing}=await import('../src/scene/autoColors.ts');
- const {editGlowLeaves,glowLeafProfile}=await import('../src/scene/imageV2Settings.ts');
- const {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION}=await import('../src/properties/uiEmission.ts');
- const {validPaletteSettings}=await import('../src/properties/textPalette.ts');
- const rule={enabled:true,manual:[],imageV2:{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true}},acChannels:['checkbox','checkboxGlow']};
- assert.equal(ruleAutoGlow(rule,'checkboxGlow'),true);assert.equal(ruleAutoGlow(rule,'glyphGlow'),false);
- assert.equal(ruleAutoGlow({...rule,acChannels:['checkbox']},'checkboxGlow'),false);
- const motif={...rule,acChannels:[],imageV2:{...rule.imageV2,motifMapping:true,motifChannels:['checkbox','checkboxGlow']}};
- assert.equal(paintLeafActive(motif,'motif','checkboxGlow'),true);assert.equal(ruleAutoGlow(motif,'checkboxGlow'),true);
- const glowProfiles=editGlowLeaves(rule.imageV2,['ordinary:checkboxGlow'],{stops:2,spread:3});
- assert.ok(validPaletteSettings({glowProfiles}));assert.equal(glowLeafProfile({glowProfiles},'ordinary','checkboxGlow').spread,3);
- assert.equal(glowLeafProfile({glowProfiles},'ordinary','glyphGlow').spread,DEFAULT_AC_GLOW.spread);
- assert.deepEqual(paintHierarchyKeys('ordinary',['checkbox','checkboxGlow']),['ordinary:checkbox','ordinary:checkboxGlow']);
-});

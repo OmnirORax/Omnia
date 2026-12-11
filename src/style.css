@@ -28,7 +28,7 @@ input[type="checkbox"]:disabled { cursor:default; opacity:.5; }
 .dom-checkbox { display:inline-grid; grid-template:1em / 1em; place-items:center; flex:none; }
 .dom-checkbox > input[type="checkbox"] { grid-area:1 / 1; margin:0; }
 .dom-checkbox > input[type="checkbox"]::before { display:none; }
- .dom-checkbox-fill { --omnium-spatial-background:checkbox; grid-area:1 / 1; width:60%; height:60%; border-radius:1px; background-color:var(--visual-checkbox-auto-ink,var(--omnium-toggle-ink,var(--visual-checkbox-ink,currentColor))); pointer-events:none; }
+.dom-checkbox-fill { grid-area:1 / 1; width:60%; height:60%; border-radius:1px; background-color:var(--visual-checkbox-auto-ink,var(--omnium-toggle-ink,var(--visual-checkbox-ink,currentColor))); pointer-events:none; }
 .dom-checkbox-fill.mixed { height:20%; }
 .dom-checkbox > input:disabled + .dom-checkbox-fill { opacity:.5; }
 #world { position: fixed; inset: 0; }

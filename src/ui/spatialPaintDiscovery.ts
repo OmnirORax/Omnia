@@ -6,7 +6,7 @@ export type PaintKind='text'|'fill'|'contour'|'symbol'|'glow';
 export type PaintPart={kind:PaintKind;source:string;reason?:string;excluded?:boolean};
 export type PaintElement={
  element:Element;parts:PaintPart[];text:Text[];owner?:HTMLElement;
- background:'button'|'background'|'checkbox';contour:'border'|'buttonBorder';managedGlow:boolean;maskedSymbol:boolean;
+ background:'button'|'background';contour:'border'|'buttonBorder';managedGlow:boolean;maskedSymbol:boolean;
  manualInk:boolean;solidSymbol:boolean;nativeShadow:boolean;
 };
 export type NativePaint={
@@ -180,12 +180,7 @@ export function createSpatialPaintDiscovery(){
      if(style.textShadow!=='none')parts.push({kind:'glow',source:'text-shadow',reason:'Editable text stays native to preserve selection and caret behavior.'});
     }
    }
-   const backgroundRoute=style.getPropertyValue('--omnium-spatial-background').trim();
-   const background=backgroundRoute==='checkbox'?'checkbox':backgroundRoute==='button'||element.matches('button,[role=button]')?'button':'background';
-   if(visible&&background==='checkbox'){
-    if(!parts.some(part=>part.source==='background-color'))parts.push({kind:'fill',source:'background-color'});
-    parts.push({kind:'glow',source:'solid-fill glow'});
-   }
+   const background=style.getPropertyValue('--omnium-spatial-background').trim()==='button'||element.matches('button,[role=button]')?'button':'background';
    const contour=background==='button'||element.matches(BUTTON_CONTOUR_SELECTOR)?'buttonBorder':'border';
    const managedGlow=!!standardBoxGlow&&(style.boxShadow===standardBoxGlow||style.boxShadow===`${transparentShadow}, ${standardBoxGlow}`);
    if(excluded)for(const part of parts){part.excluded=true;part.reason=exclusionReason;}
