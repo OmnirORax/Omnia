@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
+import {createServer} from 'node:http';
 import {crc32,deflateSync} from 'node:zlib';
 import {withDisposablePostgres} from './disposable-postgres.mjs';
 import {sql} from './deploy-cloud.mjs';
 import {copyWorkspaceImages} from './migrate-workspace-images.mjs';
 import {imageIdentity} from '../src/scene/imageIdentity.ts';
 import {workspaceAssetStorage} from '../src/backend/workspaceAssetStorage.ts';
+import {localDraftTransport} from './local-draft-transport.mjs';
+import {onRequest as hostedDraft} from '../functions/api/draft.ts';
+import {draftServer} from '../src/cloud/server.ts';
+import {emptyWorld} from '../src/core/model.ts';
 
 const subject='00000000-0000-0000-0000-000000000001', outsider='00000000-0000-0000-0000-000000000002';
 const jwtSecret='disposable-workspace-image-jwt-test-key-only';
@@ -237,6 +242,58 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
   await ok('complete_shared_asset_cleanup',{p_ids:released.cleanup.map(item=>item.id)});
   assert.equal((await assets.download(reserved)).ok,false);
   console.log('Disposable Supabase Storage, PostgREST and PostgreSQL passed migration readback, retries, endpoint compatibility, authorization, deduplication and recovery protection.');
+
+  // Exercise the HTTP loopback -> Pages -> Access-verified Edge path against
+  // this same disposable draft and bucket. The only Access identity is synthetic.
+  const issuer='https://omnia-web-bae-pages.cloudflareaccess.com',audience='5'.repeat(64),kid='disposable-draft-access';
+  const signing=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,
+   publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+  const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid};
+  const part=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
+  const claims=part({alg:'RS256',kid})+'.'+part({iss:issuer,aud:[audience],exp:Math.floor(Date.now()/1000)+300});
+  const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,new TextEncoder().encode(claims));
+  const assertion=claims+'.'+Buffer.from(signature).toString('base64url');
+  const originalFetch=globalThis.fetch;
+  const middleware=localDraftTransport({login:async()=>assertion,async fetcher(url,init){
+   assert.equal(new URL(url).origin,'https://omnium.nexus');
+   assert.equal(init.redirect,'manual');
+   assert.equal(init.headers['cf-access-token'],assertion);
+   return hostedDraft({request:new Request(url,{...init,headers:{...init.headers,'cf-access-jwt-assertion':assertion}})});
+  }});
+  const localServer=createServer((req,res)=>void middleware(req,res,()=>res.writeHead(404).end()));
+  await new Promise(resolve=>localServer.listen(0,'127.0.0.1',resolve));
+  try{
+   const origin='http://127.0.0.1:'+localServer.address().port;
+   const request=(path,init={})=>originalFetch(origin+path,{
+    ...init,headers:{origin,'sec-fetch-site':'same-origin',...init.headers},
+   });
+   globalThis.fetch=async(url,init)=>{
+    const target=new URL(url);
+    if(url==='https://omnium.nexus/')return new Response(null,{status:302,headers:{location:issuer+'/cdn-cgi/access/login/omnium?kid='+audience}});
+    if(url===issuer+'/cdn-cgi/access/certs')return Response.json({keys:[jwk]});
+    if(target.origin==='https://tqjjcabekjjmmspttbli.supabase.co'&&target.pathname==='/functions/v1/site-draft')
+     return draftServer(new Request(env.url+target.pathname+target.search,{...init,duplex:'half'}),env);
+    return fetcher(url,init);
+   };
+   assert.equal((await request('/api/draft')).status,401);
+   assert.equal((await request('/api/draft/sign-in',{method:'POST'})).status,204);
+   const pulled=await(await request('/api/draft')).json();
+   assert.equal(pulled.revision,22);
+   const imagePath='/api/draft?asset='+encodeURIComponent(nextId);
+   assert.equal((await request(imagePath+'&name=localhost.png',{method:'PUT',body:next,headers:{'content-type':'image/png'}})).status,200);
+   const local=emptyWorld();local.version=3;local.scene.image=nextId;
+   const push=()=>request('/api/draft',{method:'PUT',body:JSON.stringify({version:1,revision:pulled.revision,world:local}),
+    headers:{'content-type':'application/json'}});
+   assert.deepEqual(await(await push()).json(),{revision:23});
+   assert.equal((await push()).status,409);
+   assert.deepEqual((await(await request('/api/draft')).json()).world,local);
+   assert.deepEqual(Buffer.from(await(await request(imagePath)).arrayBuffer()),next);
+   assert.equal((await ok('read_workspace_groups',{p_workspace:null,p_actor:null,p_group:groupB})).revision,3);
+   console.log('Authenticated localhost Pull, binary image transfer, Push and stale conflict passed through the hosted endpoints against the disposable Shared Draft.');
+  }finally{
+   globalThis.fetch=originalFetch;
+   await new Promise(resolve=>localServer.close(resolve));
+  }
  }finally{
   for(const container of started.reverse())docker(['rm','-fv',container]);
  }
