@@ -27,8 +27,11 @@ export function workspaceCompatibility(settings:EvidenceSettings,fetcher:typeof 
   const runId=typeof found.target_url==='string'&&/^https:\/\/github\.com\/OmnirORax\/Omnia\/actions\/runs\/(\d+)$/i.exec(found.target_url)?.[1];
   if(!outcome||!runId)return 'indeterminate';
   const workflow=await get('/actions/runs/'+runId);
-  return workflow?.head_sha===candidate&&workflow.path==='.github/workflows/workspace-compatibility.yml'
-    &&workflow.conclusion==='success'?outcome:'indeterminate';
+  // A manually requested exact comparison runs the current checker, not
+  // historical workflow code. Bind the run title to the requested pair.
+  const exactDispatch=workflow?.event==='workflow_dispatch'&&workflow.display_title==='Workspace compatibility '+previous+' -> '+candidate;
+  return workflow?.path==='.github/workflows/workspace-compatibility.yml'&&workflow.conclusion==='success'
+    &&(workflow.event==='workflow_dispatch'?exactDispatch:workflow.head_sha===candidate)?outcome:'indeterminate';
  };
  return {
   async compare(producer:string,reader:string):Promise<CompatibilityOutcome>{

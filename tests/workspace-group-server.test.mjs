@@ -95,3 +95,17 @@ test('account group metadata binds the actor to verified Auth and preserves view
  assert.equal((await accountWorkspaceServer(request('create'),env,fetcher)).status,403);
  assert.equal(calls,1);
 });
+
+test('on-demand evidence accepts only a successful workflow explicitly naming the exact requested pair',async()=>{
+ const run={head_sha:c,event:'workflow_dispatch',path:'.github/workflows/workspace-compatibility.yml',conclusion:'success',display_title:'Workspace compatibility '+a+' -> '+b};
+ const compare=metadata=>workspaceCompatibility(settings,async url=>{
+  if(url.endsWith('/actions/runs/99'))return Response.json(metadata);
+  return Response.json(url.includes('/commits/'+b+'/')?[{...trusted,context:prefix+a}]:[]);
+ }).compare(a,b);
+ assert.equal(await compare(run),'compatible');
+ assert.equal(await compare({...run,display_title:'Workspace compatibility '+c+' -> '+b}),'indeterminate');
+ assert.equal(await compare({...run,event:'push'}),'indeterminate');
+ assert.equal(await compare({...run,head_sha:b,display_title:'wrong pair'}),'indeterminate');
+ assert.equal(await compare({...run,conclusion:'failure'}),'indeterminate');
+ assert.equal(await compare({...run,path:'.github/workflows/other.yml'}),'indeterminate');
+});
