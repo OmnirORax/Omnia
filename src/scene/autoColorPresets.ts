@@ -54,8 +54,12 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
  world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,manual:[...preset.manual],imageV2}};
  const palette=origin?locate(world,origin)?.textAppearance?.palette:world.appearance?.text?.palette;
  // Synchronize already derived paint immediately; normal AC refresh remains authoritative.
- const {glowProfiles:_oldProfiles,motifGlow:_oldMotif,paintTuning:_oldTuning,...retainedPalette}=palette??{};
- writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{...preset.paint,...presetTypography(preset.paint),...(palette?{palette:{...retainedPalette,...imageV2Palette(imageV2)}}:{})},'automatic');
+ const paint:Paint={...preset.paint,...presetTypography(preset.paint)};
+ if(palette){
+  const {glowProfiles:_oldProfiles,motifGlow:_oldMotif,paintTuning:_oldTuning,...retainedPalette}=palette;
+  paint.palette={...retainedPalette,...imageV2Palette(imageV2)};
+ }
+ writePaint(world,origin?'nodeText':'text',origin?[origin]:[],paint,'automatic');
 }
 
 const emptyPresets:AutoColorPreset[]=[];

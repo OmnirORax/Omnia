@@ -13,7 +13,7 @@ export function editHierarchicalPreset(world){
  },true);
  const rule=world.appearance.imageColors.default;
  rule.paintLocks=['ordinary:borderGlow'];
- writePaint(world,'text',[],{palette:{...imageV2Palette(rule.imageV2),colors:['#123456'],weights:[1]}},'automatic');
+ writePaint(world,'text',[],{palette:{...imageV2Palette(rule.imageV2),version:2,mode:'text',colors:['#123456'],weights:[1]}},'automatic');
  const preset=captureAutoColorPreset(world,undefined,'image','Hierarchical');
  recoverAutoColorPresets(world,{image:[preset]});
  return preset;
