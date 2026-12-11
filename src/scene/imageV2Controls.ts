@@ -94,8 +94,17 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
       update({autoMotifColor:false,...(ranks.length?{motifRanks:ranks,motifOverrides:undefined}:{})});
     }
   },()=>!autoEnabled());
-  const autoCount=slider('Auto motif count',1,PALETTE_FAMILIES.length,()=>current().autoMotifCount??1,n=>update({autoMotifCount:n===1?undefined:n,autoMotifColor:true}),{step:1,preview:n=>preview(n===undefined?undefined:{autoMotifColor:true,autoMotifCount:n})});
-  syncs.push(()=>{autoCount.querySelector('input')!.disabled=!autoEnabled()||!autoMotifColor();});
+  const percentMode=()=>current().autoMotifMode==='percent';
+  const autoCountDelta=(n:number):ImageV2Settings=>percentMode()?{autoMotifColor:true,autoMotifPercent:n}:{autoMotifColor:true,autoMotifCount:n===1?undefined:n};
+  const autoCount=slider('Auto motifs',1,()=>percentMode()?100:PALETTE_FAMILIES.length,()=>percentMode()?current().autoMotifPercent??33:current().autoMotifCount??1,n=>update(autoCountDelta(n)),{step:1,format:n=>percentMode()?`${n}%`:String(n),preview:n=>preview(n===undefined?undefined:autoCountDelta(n))});
+  const countMode=document.createElement('button');countMode.type='button';countMode.setAttribute('aria-label','Switch automatic motif count or percentage');
+  autoCount.insertBefore(countMode,autoCount.valueBox??null);
+  countMode.onclick=event=>{event.preventDefault();autoCount.cancelValueEdit();attempt(()=>update({autoMotifColor:true,autoMotifMode:percentMode()?'count':'percent'}));};
+  syncs.push(()=>{
+    const disabled=!autoEnabled()||!autoMotifColor();
+    autoCount.querySelector('input')!.disabled=disabled;countMode.disabled=disabled;
+    countMode.textContent=percentMode()?'%':'Count';
+  });
   checkbox('Exclude B/W',()=>!!current().excludeNeutralMotifs,on=>update({excludeNeutralMotifs:on}),()=>!autoEnabled());
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
     const visible=candidates(),delta=motifMembershipDelta(candidate.id,enabled,visible);

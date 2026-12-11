@@ -174,3 +174,19 @@ test('automatic motif count selects top attention ranks and preserves manual occ
  for(const n of [1,3,11])assert.ok(validPaletteSettings({autoMotifCount:n}));
  for(const n of [0,12,1.5,'3'])assert.equal(validPaletteSettings({autoMotifCount:n}),false);
 });
+
+test('automatic percentage adapts to image family count after neutral filtering and preserves count mode',()=>{
+ const settings={motifMapping:true,autoMotifColor:true,autoMotifMode:'percent',autoMotifPercent:33,autoMotifCount:2};
+ const active=(p,s)=>motifCandidates(p,s).filter(c=>c.enabled).map(c=>c.id);
+ const nine={...source,accents:Array.from({length:6},(_,i)=>({id:'h'+i,color:'#ff0000',weight:1/9,salience:9-i})),neutrals:Array.from({length:3},(_,i)=>({id:'n'+i,color:'#888888',weight:1/9,salience:3-i}))};
+ assert.deepEqual(active(nine,settings),['h0','h1','h2']);
+ assert.deepEqual(active(source,settings),['h5']);
+ assert.deepEqual(active(nine,{...settings,excludeNeutralMotifs:true}),['h0','h1']);
+ assert.deepEqual(active(nine,{...settings,autoMotifPercent:1}),['h0']);
+ assert.equal(active(nine,{...settings,autoMotifPercent:100}).length,9);
+ assert.deepEqual(active(nine,{...settings,autoMotifMode:'count'}),['h0','h1']);
+ assert.deepEqual(active(source,{...settings,autoMotifColor:false,motifRanks:[1]}),['h0']);
+ for(const n of [1,33,100])assert.ok(validPaletteSettings({...settings,autoMotifPercent:n}));
+ for(const n of [0,101,2.5,'33'])assert.equal(validPaletteSettings({...settings,autoMotifPercent:n}),false);
+ assert.equal(validPaletteSettings({...settings,autoMotifMode:'other'}),false);
+});

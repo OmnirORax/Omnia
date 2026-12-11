@@ -18,7 +18,10 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
  const scores=candidates.map(c=>c.attention).filter(n=>n>0).sort((a,b)=>a-b),middle=Math.floor(scores.length/2),threshold=scores.length?(scores[middle]+scores[Math.floor((scores.length-1)/2)])/16:0;
  const eligible=(c:MotifCandidate)=>threshold===0||c.attention>=threshold;
  // Reuse cached attention; occupation breaks ties. The selected set follows the image.
- const automatic=()=>{for(const c of candidates.slice(0,settings.autoMotifCount??1))c.enabled=true;};
+ const automatic=()=>{
+  const count=settings.autoMotifMode==='percent'?Math.max(1,Math.round(candidates.length*(settings.autoMotifPercent??33)/100)):settings.autoMotifCount??1;
+  for(const c of candidates.slice(0,count))c.enabled=true;
+ };
  const rankOne=(excludeDisabled=false)=>candidates.reduce<MotifCandidate|undefined>((best,c)=>
   eligible(c)&&(!excludeDisabled||settings.motifOverrides?.[c.id]!==false)&&(!best||c.weight>best.weight)?c:best,undefined);
  if(settings.motifRanks&&!(settings.motifMapping&&settings.autoMotifColor===true)){
