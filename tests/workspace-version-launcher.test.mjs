@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility} from '../scripts/workspace-version-launcher.mjs';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -204,4 +204,36 @@ test('transition payloads and archives cannot inject account credentials',async 
  await assert.rejects(activateGroup(storage,C,async()=>({world:'other',[key]:'stale-session'})),/Invalid workspace storage entry/);
  assert.equal(storage.getItem('world'),'precious');assert.equal(storage.getItem(key),'live-session');
  assert.deepEqual(JSON.parse(storage.getItem(MARKER)),marker);
+});
+
+test('exact bidirectional evidence is saved once and reused in either orientation, without another network request',async()=>{
+ const fingerprint='1'.repeat(32),records=new Map(),calls=[];
+ const deps={read:key=>records.get(key),write:(key,report)=>records.set(key,report),
+  published:async(from,to)=>{calls.push(['published',from,to]);return {previous:from,candidate:to,outcome:'compatible',checkerFingerprint:fingerprint,source:'github-actions'};},
+  check(){throw Error('unexpected local check');}};
+ assert.equal((await resolveCompatibilityEvidence(A,B,fingerprint,deps)).outcome,'compatible');
+ const reverse=await resolveCompatibilityEvidence(B,A,fingerprint,deps);
+ assert.equal(reverse.previous,B);assert.equal(reverse.candidate,A);
+ assert.equal(records.size,1);assert.deepEqual(calls,[['published',A,B]]);
+ assert.equal(compatibilityEvidenceKey(A,B),compatibilityEvidenceKey(B,A));
+});
+test('stale or unrelated evidence cannot substitute for an exact comparison; local results are reusable',async()=>{
+ const fingerprint='1'.repeat(32),records=new Map(),calls=[];
+ const key=compatibilityEvidenceKey(A,C);
+ records.set(key,{previous:A,candidate:B,outcome:'compatible',checkerFingerprint:fingerprint});
+ const deps={read:key=>records.get(key),write:(key,report)=>records.set(key,report),
+  published:async()=>({previous:A,candidate:C,outcome:'compatible',checkerFingerprint:'2'.repeat(32)}),
+  check:(from,to)=>{calls.push([from,to]);return {previous:from,candidate:to,outcome:'incompatible'};}};
+ assert.equal((await resolveCompatibilityEvidence(A,C,fingerprint,deps)).outcome,'incompatible');
+ assert.equal((await resolveCompatibilityEvidence(C,A,fingerprint,deps)).outcome,'incompatible');
+ assert.deepEqual(calls,[[A,C]]);
+ assert.equal(records.get(key).checkerFingerprint,fingerprint);
+ await resolveCompatibilityEvidence(A,C,'3'.repeat(32),deps);
+ assert.deepEqual(calls,[[A,C],[A,C]]);
+});
+test('indeterminate or mismatched comparison cannot be cached as completed evidence',async()=>{
+ const fingerprint='1'.repeat(32);
+ const deps={read:()=>undefined,published:async()=>undefined,write(){throw Error('unexpected write');}};
+ await assert.rejects(resolveCompatibilityEvidence(A,B,fingerprint,{...deps,check:()=>({previous:A,candidate:B,outcome:'indeterminate'})}),/indeterminate/);
+ await assert.rejects(resolveCompatibilityEvidence(A,B,fingerprint,{...deps,check:()=>({previous:A,candidate:C,outcome:'compatible'})}),/does not match/);
 });

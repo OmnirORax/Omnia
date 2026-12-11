@@ -177,6 +177,29 @@ export async function publishedCompatibility(repository,previous,candidate,finge
   if(outcome)return {previous,candidate,outcome,source:'github-actions',checkerFingerprint:fingerprint};
  }catch{/* Offline, rate-limited, or missing evidence: use the existing checker. */}
 }
+// Compatibility compares both directions. Reuse an exact pair in either order,
+// never infer compatibility from a chain of reports or group membership.
+export function compatibilityEvidenceKey(previous,candidate){
+ return [id(previous),id(candidate)].sort().join('-');
+}
+function orientEvidence(report,previous,candidate,fingerprint){
+ if(!report||report.checkerFingerprint!==fingerprint||!['compatible','incompatible'].includes(report.outcome))return;
+ if(report.previous===previous&&report.candidate===candidate)return report;
+ if(report.previous===candidate&&report.candidate===previous)return {...report,previous,candidate};
+}
+export async function resolveCompatibilityEvidence(previous,candidate,fingerprint,{read,published,check,write}){
+ const key=compatibilityEvidenceKey(previous,candidate);
+ compatibilityStatusContext(previous,fingerprint);
+ const cached=orientEvidence(read(key),previous,candidate,fingerprint);
+ if(cached)return cached;
+ const remote=orientEvidence(await published(previous,candidate),previous,candidate,fingerprint);
+ if(remote){write(key,remote);return remote;}
+ const report=check(previous,candidate);
+ assert(report.previous===previous&&report.candidate===candidate,'Compatibility result does not match the requested revisions.');
+ const completed=orientEvidence({...report,checkerFingerprint:fingerprint},previous,candidate,fingerprint);
+ assert(completed,'Compatibility is indeterminate; no workspace group was assigned.');
+ write(key,completed);return completed;
+}
 function installTools(root,dir){
  mkdirSync(dir,{recursive:true});
  const destination=join(dir,'launcher.mjs');
@@ -198,8 +221,11 @@ function checkerReport(root,dir,previous,current){
  let report;try{report=JSON.parse(run.stdout);}catch{throw Error('Compatibility checker did not produce JSON. '+(run.stderr??''));}
  assert(report.previous===previous&&report.candidate===current,'Compatibility checker returned the wrong revisions.');
  assert(({compatible:0,incompatible:1,indeterminate:2})[report.outcome]===run.status,'Compatibility checker returned an inconsistent exit status.');
- const reports=join(dir,'reports');mkdirSync(reports,{recursive:true});atomicJSON(join(reports,current+'.json'),report);
- if(report.outcome==='indeterminate')throw Error('Compatibility is indeterminate; no workspace group was assigned. '+JSON.stringify(report.reasons));
+ if(report.outcome==='indeterminate'){
+  const reports=join(dir,'reports');mkdirSync(reports,{recursive:true});
+  atomicJSON(join(reports,compatibilityEvidenceKey(previous,current)+'.indeterminate.json'),report);
+  throw Error('Compatibility is indeterminate; no workspace group was assigned. '+JSON.stringify(report.reasons));
+ }
  console.log(report.outcome==='compatible'?'Reusing existing workspace group.':'Creating a separate compatibility group.');
  return report;
 }
@@ -386,21 +412,21 @@ async function main(){
  // Older installations have no lastRevision. Their registered checkout is
  // sufficient for the first launch; never guess a group from unrelated history.
  const previous=registered.lastRevision??(own(registered.commits,revision)?revision:commit(root,'HEAD'));
- let published;
+ let evidence;
  if(!own(registered.commits,revision)&&previous&&own(registered.commits,previous)){
-  try{
-   const repository=githubRepository(git(root,'remote','get-url','origin'));
-   const fingerprint=compatibilityFingerprint(join(dir,'tooling'));
-   published=await publishedCompatibility(repository,previous,revision,fingerprint);
-  }catch{/* The same local checker remains the fallback. */}
+  const fingerprint=compatibilityFingerprint(join(dir,'tooling')),reports=join(dir,'reports');
+  let repository;try{repository=githubRepository(git(root,'remote','get-url','origin'));}catch{/* No remote; compare locally. */}
+  evidence=await resolveCompatibilityEvidence(previous,revision,fingerprint,{
+   read:key=>{try{return JSON.parse(readFileSync(join(reports,key+'.json'),'utf8'));}catch{return undefined;}},
+   published:(from,to)=>publishedCompatibility(repository,from,to,fingerprint),
+   check:(from,to)=>checkerReport(root,dir,from,to),
+   write:(key,report)=>{mkdirSync(reports,{recursive:true});atomicJSON(join(reports,key+'.json'),report);},
+  });
+  if(evidence.source==='github-actions')console.log('Using precomputed compatibility: '+evidence.outcome);
  }
  const registry=classifyRevision(registered,revision,previous,
-  (from,to)=>{
-   if(!published)return checkerReport(root,dir,from,to);
-   const reports=join(dir,'reports');mkdirSync(reports,{recursive:true});atomicJSON(join(reports,to+'.json'),published);
-   console.log('Using precomputed compatibility: '+published.outcome);
-   return published;
-  },value=>atomicJSON(registryPath,value));
+  ()=>{assert(evidence,'No compatibility evidence for the requested revisions.');return evidence;},
+  value=>atomicJSON(registryPath,value));
  const group=groupFor(registry,revision);
  git(root,'switch','--detach',revision);
  const require=createRequire(join(root,'package.json'));
