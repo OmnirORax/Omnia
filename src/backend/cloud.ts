@@ -1,5 +1,4 @@
 import {accountRequest} from './request.ts';
-import {imageIdentity} from '../scene/imageIdentity.ts';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {ASSET_BUCKET,MAX_ASSET_BYTES,isImageType,type Asset,type BackendRequest,type Workspace,type SceneGenerateInput,type SceneGeneration} from '../composer/supabase/functions/_shared/contracts.ts';
 export type {Asset,Workspace,WorkspaceMember} from '../composer/supabase/functions/_shared/contracts.ts';
@@ -24,11 +23,6 @@ export const cloud = {
     let query=client.from('assets').select('*').eq('workspace_id',workspace).order('created_at',{ascending:false}).limit(200);if(ids)query=query.in('id',[...ids]);const result=await query;
     if (result.error) throw new Error('Files could not be loaded.');
     return result.data;
-  },
-  async upload(client: SupabaseClient, workspace: string, file: File, id: string,current:()=>boolean=()=>true,contentId?:string): Promise<Asset> {
-    if (!isImageType(file.type) || !file.size || file.size > MAX_ASSET_BYTES) throw new Error('Choose a PNG, JPEG, or WebP image up to 10 MiB.');
-    const identity=contentId??await imageIdentity(new Uint8Array(await file.arrayBuffer()));
-    return cloud.ensureImage(client,workspace,{name:file.name,type:file.type,size:file.size,read:async()=>file},identity,id,current);
   },
   async ensureImage(client:SupabaseClient,workspace:string,image:WorkspaceImage,contentId:string,id:string,current:()=>boolean):Promise<Asset>{
     if (!isImageType(image.type) || !image.size || image.size > MAX_ASSET_BYTES) throw new Error('Choose a PNG, JPEG, or WebP image up to 10 MiB.');

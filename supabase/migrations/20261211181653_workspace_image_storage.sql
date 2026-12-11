@@ -173,10 +173,12 @@ begin
   then raise exception 'Shared image storage mode changed'; end if;
   if p_content_id is null or p_content_id !~ '^sha256:[a-f0-9]{64}$'
   then raise sqlstate '22023' using message = 'invalid_input'; end if;
-  if p_copy and not exists (
-    select from public.omnium_draft_assets where id = p_content_id
-      and name = p_name and type = p_media_type and size = p_byte_size
-  ) then raise exception 'Legacy image changed'; end if;
+  if p_copy then
+    if not exists (
+      select from public.omnium_draft_assets where id = p_content_id
+        and name = p_name and type = p_media_type and size = p_byte_size
+    ) then raise exception 'Legacy image changed'; end if;
+  end if;
 
   select * into asset from public.assets where workspace_id is null and content_id = p_content_id for update;
   if found then
@@ -200,7 +202,7 @@ end;
 $$;
 
 -- This is intentionally a separate, explicit operation after the binary-capable
--- site-draft bundle is serving traffic. Applying this migration does not switch storage.
+-- site-draft bundle is serving traffic. Only the database owner can activate.
 create function public.activate_shared_asset_storage() returns boolean
 language plpgsql set search_path = '' as $$
 begin
@@ -242,8 +244,9 @@ grant execute on function private.complete_workspace_asset(uuid,uuid,bigint,text
   private.shared_storage_active(), private.queue_shared_asset_cleanup(),
   public.complete_content_asset(uuid,uuid,bigint,text,text), public.index_account_asset_content(uuid,text),
   public.shared_asset_cleanup(), public.complete_shared_asset_cleanup(uuid[]),
-  public.shared_asset_catalog(text[],boolean), public.reserve_shared_asset(text,text,text,bigint,boolean),
-  public.activate_shared_asset_storage() to service_role;
+  public.shared_asset_catalog(text[],boolean), public.reserve_shared_asset(text,text,text,bigint,boolean)
+  to service_role;
+revoke all on function public.activate_shared_asset_storage() from service_role;
 
 create or replace function private.save_workspace_snapshot(
   p_workspace uuid, p_actor uuid, p_expected bigint, p_request uuid,

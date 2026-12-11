@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {crc32,deflateSync} from 'node:zlib';
+import {withDisposablePostgres} from './disposable-postgres.mjs';
+import {sql} from './deploy-cloud.mjs';
+import {copyWorkspaceImages} from './migrate-workspace-images.mjs';
+import {imageIdentity} from '../src/scene/imageIdentity.ts';
+import {workspaceAssetStorage} from '../src/backend/workspaceAssetStorage.ts';
+
+const subject='00000000-0000-0000-0000-000000000001', outsider='00000000-0000-0000-0000-000000000002';
+const jwtSecret='disposable-workspace-image-jwt-test-key-only';
+const token=(role,sub)=>{
+ const base=Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+
+  Buffer.from(JSON.stringify({role,...(sub?{sub}:{})})).toString('base64url');
+ return base+'.'+createHmac('sha256',jwtSecret).update(base).digest('base64url');
+};
+const env={url:'http://disposable.test',key:token('service_role')};
+const q=value=>"'"+String(value).replaceAll("'","''")+"'";
+function png(red){
+ const int=n=>{const out=Buffer.alloc(4);out.writeUInt32BE(n);return out;};
+ const chunk=(type,data)=>{const bytes=Buffer.concat([Buffer.from(type),data]);return Buffer.concat([int(data.length),bytes,int(crc32(bytes))]);};
+ return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),
+  chunk('IHDR',Buffer.concat([int(1),int(1),Buffer.from([8,6,0,0,0])])),
+  chunk('IDAT',deflateSync(Buffer.from([0,red,0,0,255]))),chunk('IEND',Buffer.alloc(0))]);
+}
+const current=png(10),recovery=png(20),staged=png(30),next=png(40);
+const [currentId,recoveryId,stagedId,nextId]=await Promise.all([current,recovery,staged,next].map(imageIdentity));
+const world=id=>({format:'omnium-world',version:3,nodes:[],...(id?{scene:{image:id}}:{})});
+
+await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
+ const storageName=name+'-storage',restName=name+'-rest',started=[];
+ const scalar=query=>execute('\\pset format unaligned\n\\pset tuples_only on\n'+query).trim();
+ const run=(container,image,vars)=>{
+  docker(['run','-d','--rm','--network','container:'+name,'--name',container,
+   ...Object.entries(vars).flatMap(([key,value])=>['-e',key+'='+value]),image]);
+  started.push(container);
+ };
+ const connection='postgres://postgres@127.0.0.1:5432/postgres';
+ try{
+  execute(`create schema auth;create table auth.users(id uuid primary key);
+   create function auth.uid() returns uuid language sql stable as $$
+    select coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),
+      nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid
+   $$;
+   insert into auth.users values(${q(subject)}),(${q(outsider)});`);
+  run(storageName,'supabase/storage-api:v1.32.0',{
+   DATABASE_URL:connection,DB_INSTALL_ROLES:'true',PGRST_JWT_SECRET:jwtSecret,
+   STORAGE_BACKEND:'file',FILE_STORAGE_BACKEND_PATH:'/tmp/files',REGION:'local',GLOBAL_S3_BUCKET:'local',
+   ENABLE_IMAGE_TRANSFORMATION:'false',
+  });
+  // The attached services share only the database container's loopback. No
+  // service uses host networking, supplies a published port or contacts a live project.
+  const inside=`
+   const request=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+   fetch(request.url,{method:request.method,headers:request.headers,
+    ...(request.body===null?{}:{body:Buffer.from(request.body,'base64')}),signal:AbortSignal.timeout(10000)})
+    .then(async response=>console.log(JSON.stringify({status:response.status,headers:[...response.headers],
+      body:Buffer.from(await response.arrayBuffer()).toString('base64')})))
+    .catch(error=>{console.error(error.message);process.exitCode=1;});
+  `;
+  const send=(url,init={})=>{
+   const output=docker(['exec','-i',storageName,'node','-e',inside],JSON.stringify({
+    url,method:init.method,headers:init.headers,body:init.body==null?null:Buffer.from(init.body).toString('base64'),
+   }));
+   const reply=JSON.parse(output);
+   return new Response(reply.body?Buffer.from(reply.body,'base64'):null,{status:reply.status,headers:reply.headers});
+  };
+  async function ready(url,container){
+   for(let attempt=0;attempt<30;attempt++){
+    try { if(send(url).ok)return; } catch {}
+    await new Promise(resolve=>setTimeout(resolve,300));
+   }
+   throw Error('Disposable service did not start: '+docker(['logs',container]));
+  }
+  await ready('http://127.0.0.1:5000/status',storageName);
+  execute(`grant usage on schema auth to authenticated,anon,service_role;
+   grant execute on function auth.uid() to authenticated,anon,service_role;
+   grant all on storage.objects,storage.buckets to service_role;
+   grant select,insert on storage.objects to authenticated;
+  `+sql);
+  run(restName,'postgrest/postgrest:v12.2.12',{
+   PGRST_DB_URI:connection,PGRST_DB_ANON_ROLE:'anon',PGRST_JWT_SECRET:jwtSecret,
+  });
+  await ready('http://127.0.0.1:3000/',restName);
+  const fetcher=async(path,init={})=>{
+   const url=new URL(path);
+   assert.equal(url.origin,env.url);
+   const services={'rest':'3000','storage':'5000'};
+   const [,service,version,...parts]=url.pathname.split('/');
+   assert.equal(version,'v1');
+   assert.ok(services[service]);
+   return send(`http://127.0.0.1:${services[service]}/${parts.join('/')}${url.search}`,init);
+  };
+  const assets=workspaceAssetStorage(env,fetcher);
+  const rpc=async(name,body,key=env.key)=>{
+   const response=await fetcher(env.url+'/rest/v1/rpc/'+name,{
+    method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},body:JSON.stringify(body),
+   });
+   const text=await response.text();
+   return {status:response.status,data:text?JSON.parse(text):null};
+  };
+  const ok=async(...args)=>{
+   const answer=await rpc(...args);
+   assert.ok(answer.status>=200&&answer.status<300,JSON.stringify(answer));
+   return answer.data;
+  };
+  const owner=token('authenticated',subject),unrelated=token('authenticated',outsider);
+  const account=await ok('create_workspace',{p_name:'Owner',p_request_id:crypto.randomUUID()},owner);
+  const second=await ok('create_workspace',{p_name:'Unrelated',p_request_id:crypto.randomUUID()},unrelated);
+  execute(`insert into public.omnium_account_workspaces(workspace_id,revision,snapshot,previous_snapshot,request_id)
+   values(null,17,${q(JSON.stringify({world:world(currentId)}))},${q(JSON.stringify({world:world(recoveryId)}))},gen_random_uuid());`);
+  async function legacy(bytes,id,name){
+   await ok('omnium_put_draft_asset',{asset_id:id,asset_name:name,asset_type:'image/png',asset_data:bytes.toString('base64'),asset_size:bytes.length});
+  }
+  // Old Edge/Storage contracts stay usable after the schema is applied.
+  await legacy(current,currentId,'current.png');
+  await legacy(recovery,recoveryId,'recovery.png');
+  await legacy(staged,stagedId,'staged.png');
+  const reserve={p_id:crypto.randomUUID(),p_workspace_id:account.id,p_name:'existing.png',p_media_type:'image/png',p_byte_size:current.length};
+  const old=await ok('reserve_asset',reserve,owner);
+  assert.equal(old.object_key,account.id+'/'+old.id);
+  assert.ok((await workspaceAssetStorage({...env,key:owner},fetcher).upload(old,current)).ok);
+  await ok('complete_asset',{p_id:old.id,p_actor:subject,p_byte_size:current.length,p_media_type:'image/png'});
+  assert.equal(await ok('shared_asset_catalog',{p_ids:[currentId]}),null);
+  assert.equal((await rpc('activate_shared_asset_storage',{})).status,403);
+  assert.throws(()=>execute('select public.activate_shared_asset_storage();'),/not fully verified/);
+  execute(`update public.omnium_draft_assets set data=${q(next.toString('base64'))} where id=${q(currentId)};`);
+  await assert.rejects(copyWorkspaceImages(env,fetcher),/SHA-256/);
+  execute(`update public.omnium_draft_assets set data=${q(current.toString('base64'))} where id=${q(currentId)};`);
+
+  // Resume a copy that uploaded the object but never finalized the reservation.
+  const interrupted=await ok('reserve_shared_asset',{p_content_id:currentId,p_name:'current.png',p_media_type:'image/png',p_byte_size:current.length,p_copy:true});
+  assert.ok((await assets.upload(interrupted,current)).ok);
+  const summary=await copyWorkspaceImages(env,fetcher);
+  assert.deepEqual(summary,{shared:3,account:1,historicalDuplicates:0});
+  assert.deepEqual(await copyWorkspaceImages(env,fetcher),summary);
+  assert.equal(await ok('shared_asset_catalog',{p_ids:[currentId]}),null);
+  assert.equal(scalar('select public.activate_shared_asset_storage();'),'t');
+  assert.equal(scalar('select public.activate_shared_asset_storage();'),'f');
+  assert.equal(scalar("select to_regclass('public.omnium_draft_assets') is null;"),'t');
+
+  const catalog=await ok('shared_asset_catalog',{p_ids:[currentId,recoveryId,stagedId]});
+  assert.equal(catalog.length,3);
+  assert.equal(catalog.find(item=>item.id===currentId).object_key,interrupted.object_key);
+  for(const [id,bytes,name] of [[currentId,current,'current.png'],[recoveryId,recovery,'recovery.png'],[stagedId,staged,'staged.png']]){
+   const item=catalog.find(image=>image.id===id);
+   assert.equal(item.name,name);
+   const response=await assets.download(item);
+   assert.ok(response.ok);
+   assert.deepEqual(Buffer.from(await response.arrayBuffer()),bytes);
+  }
+  assert.equal(scalar("select revision from public.omnium_account_workspaces where workspace_id is null;"),'17');
+  assert.equal((await rpc('shared_asset_catalog',{p_ids:[currentId]},owner)).status,403);
+  assert.equal((await rpc('begin_asset_delete',{p_id:interrupted.id},owner)).status,403);
+  assert.equal((await workspaceAssetStorage({...env,key:owner},fetcher).download(interrupted)).ok,false);
+  assert.equal((await workspaceAssetStorage({...env,key:unrelated},fetcher).download(old)).ok,false);
+  assert.deepEqual(Buffer.from(await (await workspaceAssetStorage({...env,key:owner},fetcher).download(old)).arrayBuffer()),current);
+  const reuse=await ok('reserve_content_asset',{...reserve,p_id:crypto.randomUUID(),p_content_id:currentId},owner);
+  assert.equal(reuse.id,old.id);
+  assert.equal(reuse.state,'ready');
+  assert.equal((await rpc('reserve_content_asset',{...reserve,p_content_id:currentId},unrelated)).status,403);
+  const privateNext=await ok('reserve_content_asset',{...reserve,p_id:crypto.randomUUID(),p_workspace_id:second.id,p_content_id:currentId},unrelated);
+  assert.notEqual(privateNext.object_key,old.object_key);
+
+  // The old finalizer cannot complete a new unverified digest reservation.
+  assert.ok((await workspaceAssetStorage({...env,key:unrelated},fetcher).upload(privateNext,current)).ok);
+  const finalization={p_id:privateNext.id,p_actor:outsider,p_byte_size:current.length,p_media_type:'image/png'};
+  assert.equal((await rpc('complete_asset',finalization)).status,409);
+  assert.equal((await rpc('complete_content_asset',{...finalization,p_content_id:recoveryId})).status,409);
+  assert.equal((await ok('complete_content_asset',{...finalization,p_content_id:currentId})).state,'ready');
+  const accountSave=(expected,version,assetId)=>rpc('save_account_workspace',{
+   p_workspace:account.id,p_actor:subject,p_expected:expected,p_request:crypto.randomUUID(),
+   p_snapshot:{format:'omnium-v2-private-workspace',version:1,world:{...world(currentId),version},images:[{sceneId:currentId,assetId}]},
+  });
+  assert.equal((await accountSave(0,2,old.id)).data.revision,1);
+  assert.equal((await accountSave(1,3,old.id)).data.revision,2);
+  assert.equal((await accountSave(2,3,privateNext.id)).status,400);
+  assert.equal((await rpc('begin_asset_delete',{p_id:old.id},owner)).status,409);
+
+  // Storage activation does not change the snapshot revision or its recovery.
+  // Deletion protects both snapshots and only removes bytes after the second save.
+  await ok('shared_asset_catalog',{p_ids:[stagedId],p_renew:true});
+  const save=(expected,id,deleted_images=[])=>ok('save_draft_with_asset_cleanup',{expected,snapshot:world(id),deleted_images});
+  assert.deepEqual(await save(16,stagedId,[currentId]),{revision:null,cleanup:[]});
+  const first=await save(17,stagedId,[currentId,recoveryId]);
+  assert.equal(first.revision,18);
+  assert.ok(first.cleanup.some(item=>item.object_key===catalog.find(image=>image.id===recoveryId).object_key));
+  assert.ok(!first.cleanup.some(item=>item.object_key===interrupted.object_key));
+  await ok('complete_shared_asset_cleanup',{p_ids:first.cleanup.map(asset=>asset.id)});
+  assert.equal((await ok('shared_asset_cleanup',{})).length,first.cleanup.length);
+  await assets.remove(first.cleanup.map(item=>item.object_key));
+  await ok('complete_shared_asset_cleanup',{p_ids:first.cleanup.map(asset=>asset.id)});
+  const last=await save(18,stagedId);
+  assert.equal(last.revision,19);
+  assert.deepEqual(last.cleanup.map(item=>item.object_key),[interrupted.object_key]);
+  await assets.remove(last.cleanup.map(item=>item.object_key));
+  await ok('complete_shared_asset_cleanup',{p_ids:last.cleanup.map(asset=>asset.id)});
+  assert.equal((await assets.download(interrupted)).ok,false);
+  assert.ok((await assets.download(old)).ok);
+
+  // Snapshot-compatible or incompatible World data uses the same content key.
+  const reserved=await ok('reserve_shared_asset',{p_content_id:nextId,p_name:'next',p_media_type:'image/png',p_byte_size:next.length});
+  const again=await ok('reserve_shared_asset',{p_content_id:nextId,p_name:'duplicate',p_media_type:'image/png',p_byte_size:next.length});
+  assert.equal(reserved.id,again.id);
+  assert.ok((await assets.upload(reserved,next)).ok);
+  assert.equal((await assets.upload(reserved,next)).ok,false);
+  await ok('complete_content_asset',{p_id:reserved.id,p_actor:null,p_byte_size:next.length,p_media_type:'image/png',p_content_id:nextId});
+  assert.equal((await save(19,nextId)).revision,20);
+  assert.equal((await ok('shared_asset_catalog',{p_ids:[nextId]}))[0].object_key,reserved.object_key);
+  execute(`insert into public.assets(id,name,media_type,byte_size,content_id)
+   select gen_random_uuid(),'quota-fixture','image/png',1,'sha256:'||lpad(to_hex(i),64,'0')
+   from generate_series(1,100) i;`);
+  assert.match((await rpc('reserve_shared_asset',{p_content_id:currentId,p_name:'current',p_media_type:'image/png',p_byte_size:current.length})).data.message,/library is full/);
+  execute("update public.assets set staged_at=now()-interval '31 minutes' where name='quota-fixture';");
+  const expired=await ok('shared_asset_cleanup',{});
+  assert.equal(expired.length,100);
+  await ok('complete_shared_asset_cleanup',{p_ids:expired.map(item=>item.id)});
+  assert.equal((await ok('reserve_shared_asset',{p_content_id:currentId,p_name:'current',p_media_type:'image/png',p_byte_size:current.length})).state,'pending');
+  console.log('Disposable Supabase Storage, PostgREST and PostgreSQL passed migration readback, retries, endpoint compatibility, authorization, deduplication and recovery protection.');
+ }finally{
+  for(const container of started.reverse())docker(['rm','-fv',container]);
+ }
+});

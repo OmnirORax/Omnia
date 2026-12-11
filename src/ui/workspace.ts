@@ -6,6 +6,7 @@ import { checkedWorld, sceneReferences, TRANSFER_BYTES } from '../core/transfer.
 import { availableChoice, createPartsFile, fullChoice, hasChoice, parsePartsFile, preparePartsImport, scenesForChoice, type PartsFile, type TransferChoice } from '../core/transferParts.ts';
 import type { World } from '../core/model.ts';
 import { listLocalScenes, saveLocalScenes, downloadScene, deleteLocalScene } from '../scene/library.ts';
+import {IMAGE_ID} from '../scene/imageIdentity.ts';
 
 type Host = { account?:()=>void; omnic?:()=>void;atlas?:()=>void;draft?: HTMLElement; read: () => World; replace: (world: World) => void; recover: () => void; beforeReplace: () => void; selected?: () => string[] };
 export function workspacePanel(host: Host) {
@@ -83,7 +84,7 @@ export function workspacePanel(host: Host) {
       if(source&&!pictures){
         const prepared=await prepareWorkspaceImages(file);
         file=prepared.file;pictures=preparedWorkspacePictures(prepared.prepared);
-      }else if(pictures&&[...sceneReferences(file.world)].some(id=>!id.startsWith('sha256:'))){
+      }else if(pictures&&[...sceneReferences(file.world)].some(id=>!IMAGE_ID.test(id))){
         const prepared=await prepareBinaryWorkspaceImages(file,pictures);
         file=prepared.file;pictures=preparedWorkspacePictures(prepared.prepared);
       }

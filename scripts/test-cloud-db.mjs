@@ -30,7 +30,8 @@ world.session={
 const worldLiteral="'"+JSON.stringify(checkedWorld(world)).replaceAll("'","''")+"'";
 
 await withDisposablePostgres('cloud-upgrade',execute=>{
- const setup=fixture('account-cloud.sql').replace('-- MIGRATION',()=>guardedMigrations(files.slice(0,8)));
+ const snapshotCutover=files.indexOf('20261211122741_workspace_snapshots.sql');
+ const setup=fixture('account-cloud.sql').replace('-- MIGRATION',()=>guardedMigrations(files.slice(0,snapshotCutover)));
  const checks=fixture('workspace-snapshot-upgrade.sql')
   .replace('-- SYNTHETIC WORLD',()=>`select set_config('test.shared_world',${worldLiteral},false);`)
   .replace('-- CUTOVER',()=>sql);

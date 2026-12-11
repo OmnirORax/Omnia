@@ -101,3 +101,55 @@ test('the website proxy preserves binary image bodies and content types',async()
  globalThis.fetch=async(_url,init)=>{assert.equal(init.headers['content-type'],'image/png');assert.deepEqual(new Uint8Array(await new Response(init.body).arrayBuffer()),bytes);return Response.json({saved:true});};
  try{assert.equal((await onRequest({request:new Request('https://omnium.nexus/api/draft?asset=image',{method:'PUT',headers:{'cf-access-jwt-assertion':'signed-session',origin:'https://omnium.nexus','content-type':'image/png'},body:bytes})})).status,200);}finally{globalThis.fetch=original;}
 });
+test('canonical Shared Draft images use binary Storage and reuse without leaking object keys',async()=>{
+ const {draftServer}=await import('../src/cloud/server.ts'),{imageIdentity}=await import('../src/scene/imageIdentity.ts');
+ const {emptyWorld}=await import('../src/core/model.ts');
+ const bytes=new Uint8Array([137,80,78,71,13,10,26,10,1,2,3,4]),id=await imageIdentity(bytes);
+ const key='shared/20000000-0000-0000-0000-000000000001',name='sample.png',type='image/png';
+ const world=emptyWorld();world.scene.image=id;
+ const headers={'x-omnium-access':await token(),'content-type':type},env={url:'https://storage.example',key:'server-only'};
+ const original=globalThis.fetch;
+ let uploads=0,ready=false;
+ globalThis.fetch=async(url,init)=>{
+  if(url.includes('/certs'))return Response.json({keys:[jwk]});
+  assert.equal(init.headers.apikey,'server-only');
+  if(url.endsWith('/rpc/shared_asset_catalog')){
+   assert.deepEqual(JSON.parse(init.body).p_ids,[id]);
+   return Response.json(ready?[{id,name,type,object_key:key}]:[]);
+  }
+  if(url.endsWith('/rpc/shared_asset_cleanup'))return Response.json([]);
+  if(url.endsWith('/rpc/reserve_shared_asset')){
+   assert.deepEqual(JSON.parse(init.body),{p_content_id:id,p_name:name,p_media_type:type,p_byte_size:bytes.length});
+   return Response.json({id:'asset-id',object_key:key,name,state:'pending',byte_size:bytes.length,media_type:type,content_id:id});
+  }
+  if(url.endsWith('/rpc/complete_content_asset')){
+   assert.equal(JSON.parse(init.body).p_content_id,id);
+   ready=true;return Response.json({});
+  }
+  if(url.includes('omnium_account_workspaces?'))return Response.json([{revision:1,snapshot:{world}}]);
+  if(url.endsWith('/storage/v1/object/workspace-assets/'+key)){
+   assert.equal(init.method,'POST');assert.equal(init.headers['x-upsert'],'false');assert.deepEqual(init.body,bytes);
+   uploads++;return Response.json({});
+  }
+  if(url.endsWith('/storage/v1/object/authenticated/workspace-assets/'+key))return new Response(bytes);
+  if(url.endsWith('/rpc/save_draft_with_asset_cleanup'))return Response.json({revision:2,cleanup:[{id:'expired',object_key:'shared/expired'}]});
+  if(url.endsWith('/storage/v1/object/workspace-assets'))return new Response('unavailable',{status:503});
+  throw Error('Unexpected shared storage operation');
+ };
+ try{
+  const path='https://draft.example/?asset='+encodeURIComponent(id)+'&name='+name;
+  const upload=()=>draftServer(new Request(path,{method:'PUT',body:bytes,headers}),env);
+  assert.equal((await upload()).status,200);
+  assert.equal((await upload()).status,200);
+  assert.equal(uploads,1);
+  const loaded=await draftServer(new Request('https://draft.example/',{headers}),env);
+  assert.deepEqual((await loaded.json()).assets,[{id,name,type}]);
+  const reused=await draftServer(new Request('https://draft.example/?reuse=1',{method:'PUT',body:JSON.stringify([id]),headers}),env);
+  assert.deepEqual(await reused.json(),{ids:[id]});
+  const image=await draftServer(new Request(path,{headers}),env);
+  assert.equal(image.headers.get('content-type'),type);
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()),bytes);
+  const saved=await draftServer(new Request('https://draft.example/',{method:'PUT',headers,body:JSON.stringify({version:1,revision:1,world})}),env);
+  assert.deepEqual(await saved.json(),{revision:2});
+ }finally{globalThis.fetch=original;}
+});

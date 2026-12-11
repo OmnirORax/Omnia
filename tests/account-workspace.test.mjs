@@ -39,3 +39,15 @@ test('partial V2 export choices survive cloud snapshot validation and invalid ch
  assert.throws(()=>privateSnapshot({...value,parts:{...value.parts,nodes:['unknown-node']}}));
  assert.throws(()=>privateSnapshot({...value,parts:{...value.parts,complete:'yes'}}));
 });
+test('an image already stored in the account scope can be reused without materializing its bytes',async()=>{
+ const {cloud}=await import('../src/backend/cloud.ts');
+ const id='sha256:'+'1'.repeat(64),existing={id:actor,state:'ready',content_id:id};
+ const client={
+  async rpc(name,input){assert.equal(name,'reserve_content_asset');assert.equal(input.p_workspace_id,workspace);assert.equal(input.p_content_id,id);return {data:existing};},
+ };
+ const reused=await cloud.ensureImage(client,workspace,{
+  name:'the same image.png',type:'image/png',size:128,
+  read:()=>{throw Error('Reused assets must not load local or remote bytes');},
+ },id,requestId,()=>true);
+ assert.deepEqual(reused,existing);
+});

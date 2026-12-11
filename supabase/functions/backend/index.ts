@@ -161,14 +161,20 @@ Deno.serve(async request => {
     if (blob.size !== asset.byte_size || blob.size > MAX_ASSET_BYTES || blob.type.split(';')[0] !== asset.media_type ||
       !imageSignatureMatches(bytes, asset.media_type))
       throw new Failure('invalid_input', 400, 'File size, type, or image signature does not match the reservation.');
-    const contentId=asset.content_id?await imageIdentity(bytes):undefined;
+    const contentId=await imageIdentity(bytes);
     if(asset.content_id&&contentId!==asset.content_id)
       throw new Failure('invalid_input',400,'File identity does not match the reservation.');
-    const completed = await service.rpc(contentId?'complete_content_asset':'complete_asset', {
+    const completed = await service.rpc(asset.content_id?'complete_content_asset':'complete_asset', {
       p_id: asset.id, p_actor: identity.data.user.id, p_byte_size: blob.size, p_media_type: asset.media_type,
-      ...(contentId?{p_content_id:contentId}:{}),
+      ...(asset.content_id?{p_content_id:contentId}:{}),
     });
     databaseError(completed.error);
+    if(!asset.content_id){
+      // A client using the old reservation contract can still finish. Reuse its
+      // UUID and enlist the verified bytes in the account's content lookup.
+      const indexed=await service.rpc('index_account_asset_content',{p_id:asset.id,p_content_id:contentId});
+      if(indexed.data===true)completed.data.content_id=contentId;
+    }
     return respond({ data: completed.data, requestId });
   } catch (error) {
     const failure = error instanceof Failure ? error : new Failure('internal_error', 500, 'The operation could not complete.');

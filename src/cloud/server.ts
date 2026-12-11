@@ -21,6 +21,17 @@ export async function draftServer(request:Request,env:Environment){
  const rpc=(name:string,body:unknown)=>db('rpc/'+name,'POST',body);
  const catalog=(ids:string[],renew=false):Promise<SharedAsset[]|null>=>rpc('shared_asset_catalog',{p_ids:ids,p_renew:renew});
  const storage=workspaceAssetStorage(env);
+ const throughCutover=async<T>(ids:string[],legacy:()=>Promise<T>,renew=false)=>{
+  let images=await catalog(ids,renew);
+  if(images!==null)return {images} as const;
+  try{return {legacy:await legacy()} as const;}
+  catch(error){
+   // Activation may commit between checking the mode and reaching the legacy table.
+   images=await catalog(ids,renew);
+   if(images===null)throw error;
+   return {images} as const;
+  }
+ };
  const cleanup=async (assets:CleanupAsset[])=>{
   if(!assets.length)return;
   await storage.remove(assets.map(asset=>asset.object_key));
@@ -33,12 +44,12 @@ export async function draftServer(request:Request,env:Environment){
   if(asset){if(assetBusy)return json({error:'Another image transfer is running. Wait a moment and retry.'},429);assetBusy=true;ownsAsset=true;}
   if(request.method==='GET'){
    if(asset){
-    const images=await catalog([asset]);
-    if(images===null){
-     const [legacy]=await db(`omnium_draft_assets?id=eq.${asset}&select=data,type`);
+    const result=await throughCutover([asset],()=>db(`omnium_draft_assets?id=eq.${asset}&select=data,type`));
+    if('legacy' in result){
+     const [legacy]=result.legacy;
      return legacy?imageResponse(decodeBytes(legacy.data) as Uint8Array<ArrayBuffer>,legacy.type):json({error:'Image unavailable.'},404);
     }
-    const image=images[0];
+    const image=result.images[0];
     if(!image?.object_key)return json({error:'Image unavailable.'},404);
     const object=await storage.download({object_key:image.object_key});
     if(!object.ok){await object.body?.cancel();return json({error:'Image unavailable.'},object.status===404?404:503);}
@@ -47,9 +58,10 @@ export async function draftServer(request:Request,env:Environment){
    const rows=await db('omnium_account_workspaces?workspace_id=is.null&select=revision,snapshot');
    const state=rows[0];if(!state)return json({error:'Draft not initialized.'},503);
    const world=checkedWorld(state.snapshot.world);
-   const references=[...sceneReferences(world)].filter(id=>IMAGE_ID.test(id)),images=await catalog(references);
-   const assets=images??(references.length?await db(`omnium_draft_assets?id=in.(${references.join(',')})&select=id,name,type`):[]);
-   return json({version:1,revision:state.revision,world,assets:assets.map(({id,name,type}:SharedAsset)=>({id,name,type})),assetReuse:images!==null});
+   const references=[...sceneReferences(world)].filter(id=>IMAGE_ID.test(id));
+   const result=references.length?await throughCutover(references,()=>db(`omnium_draft_assets?id=in.(${references.join(',')})&select=id,name,type`)):{images:[]};
+   const assets='legacy' in result?result.legacy:result.images;
+   return json({version:1,revision:state.revision,world,assets:assets.map(({id,name,type}:SharedAsset)=>({id,name,type})),assetReuse:true});
   }
   if(request.method!=='PUT')return json({error:'Unsupported method.'},405);
   const type=request.headers.get('content-type')?.split(';')[0]??'',binary=!!asset&&isImageType(type);
@@ -65,10 +77,10 @@ export async function draftServer(request:Request,env:Environment){
    const file=binary?{id:asset,name:name!,type}:payload as SceneFile;
    const hash=await imageIdentity(bytes as Uint8Array<ArrayBuffer>);
    if(file.id!==asset||hash!==asset)return json({error:'Image identity mismatch.'},400);
-   const images=await catalog([asset],true);
-   if(images===null){
-    await rpc('omnium_put_draft_asset',{asset_id:asset,asset_name:file.name,asset_type:file.type,asset_data:binary?encodeBytes(bytes):payload.data,asset_size:bytes.length});
-   }else if(!images.length){
+   const result=await throughCutover([asset],()=>rpc('omnium_put_draft_asset',{
+    asset_id:asset,asset_name:file.name,asset_type:file.type,asset_data:binary?encodeBytes(bytes):payload.data,asset_size:bytes.length,
+   }),true);
+   if('images' in result&&result.images?.length===0){
     await cleanup(await rpc('shared_asset_cleanup',{}));
     const reserved:StorageAsset=await rpc('reserve_shared_asset',{p_content_id:asset,p_name:file.name,p_media_type:file.type,p_byte_size:bytes.length});
     if(reserved.state==='pending'){
