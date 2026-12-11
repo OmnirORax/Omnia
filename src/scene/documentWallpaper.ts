@@ -210,9 +210,20 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const h=preview&&sameSize&&target?target.height:Math.max(1,Math.floor(height*scale));
    const leaseKey=JSON.stringify([key,w,h]);
    if(lease?.key!==leaseKey){
-    releaseField();let entry=cache.fields.get(leaseKey);
-    if(!entry){entry={frame:{...description},users:0};cache.fields.set(leaseKey,entry);}
-    entry.users++;lease={key:leaseKey,entry};
+    let entry=cache.fields.get(leaseKey);
+    if(!entry){
+     const old=lease?.entry;
+     const frame:Frame={...description};
+     // Transfer only an exclusively owned, same-size allocation. The new
+     // content key forces a full redraw; carry its revision forward so halo
+     // caches cannot mistake the reused texture for its previous contents.
+     if(old?.users===1&&target?.width===w&&target.height===h){
+      frame.fieldTarget=target;frame.emissionRevision=old.frame.emissionRevision;
+      old.frame.fieldTarget=undefined;
+     }
+     entry={frame,users:0};cache.fields.set(leaseKey,entry);
+    }
+    releaseField();entry.users++;lease={key:leaseKey,entry};
    }
    const frame=lease!.entry.frame;
    cache.painter.render(frame,w,h,image,revision,aspect,bounds,visibleTextCenter.carrierMask);
