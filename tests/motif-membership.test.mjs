@@ -130,3 +130,20 @@ test('manual motif ranks follow new image occupation and retain gaps',()=>{
  assert.ok(validPaletteSettings({motifRanks:ranks}));
  for(const bad of [[],[0],[1,1],[1.5],[12],['1']])assert.equal(validPaletteSettings({motifRanks:bad}),false);
 });
+
+
+test('neutral exclusion filters the shared swatch and rank pool, with a safe monochrome rendering fallback',()=>{
+ const neutrals=[{id:'n0',color:'#000000',weight:.5,salience:1},{id:'n1',color:'#777777',weight:.2,salience:1},{id:'n2',color:'#ffffff',weight:.1,salience:1}];
+ const mixed={...source,accents:[{id:'h0',color:'#ff0000',weight:.2,salience:1}],neutrals};
+ const settings={motifMapping:true,autoMotifColor:true,excludeNeutralMotifs:true};
+ assert.deepEqual(motifCandidates(mixed,settings).map(c=>[c.id,c.enabled]),[['h0',true]]);
+ assert.deepEqual(motifCandidates(mixed,{...settings,excludeNeutralMotifs:false}).filter(c=>c.enabled).map(c=>c.id),['n0']);
+ assert.deepEqual(matchedImageColors({source:mixed},settings).textPalette,['#ff0000']);
+ const gray={...mixed,accents:[]};
+ assert.deepEqual(motifCandidates(gray,settings),[]);
+ const fallback=comboPalette(matchedImageColors({source:gray},settings),settings);
+ assert.equal(fallback.motifMapping,false);assert.ok(fallback.colors.length);
+ const custom={...settings,autoMotifColor:false,motifCustomColor:'#ff8800'};
+ assert.ok(matchedImageColors({source:gray},custom).textPalette.every(c=>c==='#ff8800'));
+ assert.ok(validPaletteSettings(settings));assert.ok(validPaletteSettings({...settings,excludeNeutralMotifs:false}));assert.equal(validPaletteSettings({...settings,excludeNeutralMotifs:'yes'}),false);
+});

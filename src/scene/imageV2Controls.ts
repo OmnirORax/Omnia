@@ -93,6 +93,7 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
       update({autoMotifColor:false,...(ranks.length?{motifRanks:ranks,motifOverrides:undefined}:{})});
     }
   },()=>!autoEnabled());
+  checkbox('Exclude B/W',()=>!!current().excludeNeutralMotifs,on=>update({excludeNeutralMotifs:on}),()=>!autoEnabled());
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
     const visible=candidates(),delta=motifMembershipDelta(candidate.id,enabled,visible);
     if(!delta)return;
