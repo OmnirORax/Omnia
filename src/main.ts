@@ -686,7 +686,7 @@ let workspaceView: ReturnType<typeof workspacePanel> | undefined;
 function openWorkspace(restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openWorkspace(restore));return;}
   renderClose(); if (workspaceView?.root.isConnected) { close();workspaceView.root.focus(); return; }
-  workspaceView = workspacePanel({ account:openAccount, omnic:()=>openComposer(),atlas:openLibrary,draft:draftControl, selected: () => selectedOrigins().map(origin => JSON.stringify(origin)), read: () => store.world, replace: world => { store.replace(world); selection.clear(); clearNodeSearch(); refresh(); }, recover: () => { store.recover(); selection.clear(); clearNodeSearch(); refresh(); }, beforeReplace: () => {
+  workspaceView = workspacePanel({ account:openAccount, omnic:()=>openComposer(),atlas:openLibrary,draft:draftControl, selected: () => selectedOrigins().map(origin => JSON.stringify(origin)), read: () => store.world, replace: world => { store.replace(world); clearNodeSearch(); refresh(); }, recover: () => { store.recover(); clearNodeSearch(); refresh(); }, beforeReplace: () => {
     for(const composer of composers.values())composer.close(); library?.close();
     documentEpoch++; view?.cancel(); close(); selection.cancel(); sceneView?.close();
     for (const document of documents.values()) document?.close();
@@ -944,7 +944,7 @@ if(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.
   load:()=>api.load(),save:(world,revision)=>api.save(world,revision),
   marker:()=>{try{const value=JSON.parse(localStorage.getItem('omnium.shared-draft.base.1')??'null');return value&&Number.isSafeInteger(value.revision)&&typeof value.signature==='string'?value as Marker:null;}catch{return null;}},
   remember:value=>{localStorage.setItem('omnium.shared-draft.base.1',JSON.stringify(value));},
-  replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(universalHistory.branches.active||store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();sceneView?.close();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');selection.clear();store.replace(world);refresh();},
+  replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(universalHistory.branches.active||store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();sceneView?.close();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');store.replace(world);refresh();},
   status:(phase,error)=>{indicator.textContent=`Draft · ${phase}`;issue=error??'';renderDraftDetails();},
  });
  saveSharedDraft=sync.save;
@@ -975,7 +975,10 @@ function restoreWorkspaceSession(){
  if(sceneUi)assignAvailableDefault(shortcuts,sceneUi,['U'],catalog);
  selection.set(session.selection as Target[]);viewHistory.restore(session.views);refresh();
 }
-store.subscribeReplace(restoreWorkspaceSession);
+store.subscribeReplace(()=>{
+ selection.clear();
+ restoreWorkspaceSession();
+});
 if(!(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.dev'||location.hostname.endsWith('.omnia-web-bae.pages.dev')))restoreWorkspaceSession();
 
 const autoImageColors=createAutoColors({read:()=>store.world,change:edit=>store.change(edit,'derived:auto-palette'),sample:async image=>{const [{localSceneBlob},{sceneSourceSample}]=await Promise.all([import('./scene/library.ts'),import('./scene/normalizationCache.ts')]);return await sceneSourceSample(await localSceneBlob(image));},error:error=>feedback(String(error))});

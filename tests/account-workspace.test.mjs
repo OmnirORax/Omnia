@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {emptyWorld} from '../src/core/model.ts';
+import {addStructure,emptyWorld} from '../src/core/model.ts';
 import {privateSnapshot} from '../src/backend/workspaceSnapshot.ts';
 import {accountWorkspaceServer} from '../src/backend/workspaceServer.ts';
 import {accountRequest} from '../src/backend/request.ts';
@@ -45,7 +45,8 @@ test('a complete account backup restores the World and session, while a partial 
  const {savePrivateWorkspace,downloadPrivateWorkspace}=await import('../src/backend/workspaces.ts');
  const {emptyUILayout}=await import('../src/composer/runtime/ui/layout.ts');
  const world=snapshot().world;
- world.session={version:1,views:{state:{menu:null,windows:{workspace:{kind:'workspace',instance:1}}},poses:{1:'left: 80px;'}},layout:emptyUILayout(),details:{},shortcuts:{},selection:[]};
+ const selected=addStructure(world,[2,0,1],14);
+ world.session={version:1,views:{state:{menu:null,windows:{workspace:{kind:'workspace',instance:1}}},poses:{1:'left: 80px;'}},layout:emptyUILayout(),details:{},shortcuts:{},selection:[selected.origin]};
  const pose={position:[0,0,8],target:[0,0,0],up:[0,1,0]};
  world.camera={observer:pose,user:pose,detached:true,fov:72,zoom:1,contentsFaceCamera:false};
  let row;
@@ -68,7 +69,7 @@ test('a complete account backup restores the World and session, while a partial 
   await savePrivateWorkspace(client,workspace,createPartsFile(world,fullChoice(world)),null,requestId);
   const loaded=parsePartsFile(JSON.stringify(await downloadPrivateWorkspace(client,workspace)));
   assert.deepEqual(loaded.world,world);
-  const current=emptyWorld();current.session={...world.session,selection:['local selection']};
+  const current=emptyWorld();current.session={...world.session,selection:[]};
   assert.deepEqual(preparePartsImport(current,loaded,fullChoice(world),true),world);
   const partial={...fullChoice(world),appearance:false};
   const restored=preparePartsImport(current,loaded,partial,true);
