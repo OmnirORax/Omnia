@@ -3,7 +3,7 @@ import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,boxBorderInsets,compatibleBoxInset,rasterBoxCoverage,boxCoverageKey,containedBoxEmitter,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
+import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,boxBorderInsets,compatibleBoxInset,rasterBoxCoverage,boxCoverageKey,boxCoverageBounds,containedBoxEmitter,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
 import {activeUiEmission,acActiveSpread,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNearTextRadius} from '../properties/uiEmission.ts';
 import {createGlyphPaintSurface,configureACSurface} from '../text/documentGpuGlow.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
@@ -207,7 +207,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     if(local.left-scrollX<0||local.top-scrollY<0||local.right-scrollX>r.width||local.bottom-scrollY>r.height)continue;
    }
    if(box.sharedEmitter){
-    if(checkboxActive&&box.alpha>0&&contours.buttonBorder.enabled&&contours.buttonBorder.ac&&box.ancestors?.every(ancestor=>painted.has(ancestor))){
+    if(checkboxActive&&box.alpha>0&&box.ancestors?.every(ancestor=>painted.has(ancestor))){
      emitters.push({...box,x:box.x-scrollX,y:box.y-scrollY,glow:true,glowOnly:true});
     }
     continue;
@@ -221,9 +221,26 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    boxes.push({...box,x,y,alpha:auto?(surface?automaticSurfaceAlpha(box.alpha,tuning):box.alpha):0,brightness:surface?box.brightness*tuning.brightness:1,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
    if(!isContour(box.channel))painted.add(box.element);
   }
-  // A solid mark may only join its own already-emitting contour, never create
-  // a new layer or enlarge the propagation bounds. Its native fill stays visible.
-  for(const emitter of emitters)if(boxes.some(box=>box.channel==='buttonBorder'&&box.glow&&box.ring&&box.element===emitter.element.parentElement?.firstElementChild&&containedBoxEmitter(box,emitter)))boxes.push(emitter);
+  // Share an existing emission group with compatible glow, regardless of which
+  // elements supplied its geometry. Never create or enlarge a propagation domain.
+  if(emitters.length){
+   const profile=effectiveMotifGlow(palette,'buttonBorderGlow',true),mapped=contours.buttonBorder.mappedGlow;
+   const shared=sameValue(contours.border,contours.buttonBorder);
+   const groups=(shared?['border']:['buttonBorder','border']) as ContourChannel[];
+   let remaining=emitters;
+   for(const channel of groups){
+    const config=contours[channel];
+    if(!config.enabled||!config.ac||config.mappedGlow!==mapped||!sameValue(config.ac,profile))continue;
+    const members=boxes.filter(b=>isContour(b.channel)&&(shared||b.channel===channel)&&!b.sharedEmitter);
+    if(!members.some(b=>b.glow))continue;
+    const bounds=boxCoverageBounds(members);
+    remaining=remaining.filter(emitter=>{
+     if(!containedBoxEmitter(bounds,emitter))return true;
+     boxes.push({...emitter,channel});return false;
+    });
+    if(!remaining.length)break;
+   }
+  }
   return boxes;
  }
  function sameBoxes(previous:LocalBox[],next:LocalBox[]){
@@ -241,8 +258,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   if(!ac||!field)return;
   // Same stable maximum padding as UI glyphs, only when emission is active.
   const pad=autoGlow?AC_GLOW_MAX_SPREAD+2:Math.ceil(Math.max(acEdgeThickness(emission),acContrastThickness(emission),acNearTextRadius(emission)))+2;
-  const left=Math.floor(Math.min(...boxes.map(b=>b.x)))-pad,top=Math.floor(Math.min(...boxes.map(b=>b.y)))-pad;
-  const right=Math.ceil(Math.max(...boxes.map(b=>b.x+b.shape.width)))+pad,bottom=Math.ceil(Math.max(...boxes.map(b=>b.y+b.shape.height)))+pad;
+  const bounds=boxCoverageBounds(boxes)!;
+  const left=bounds[0]-pad,top=bounds[1]-pad,right=bounds[2]+pad,bottom=bounds[3]+pad;
   const w=right-left,h=bottom-top,edge=Math.min(4096,renderer.capabilities.maxTextureSize);
   const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(4_194_304/(w*h)),edge/Math.max(w,h));
   const maskKey=boxCoverageKey(boxes,[left,top,w,h],ratio);
@@ -395,7 +412,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    if(different){routeRevision[channel]++;changed.add(channel);}
   }
   const nextCheckbox=paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox');
-  if(nextCheckbox!==checkboxActive){checkboxActive=nextCheckbox;routeRevision.buttonBorder++;changed.add('buttonBorder');}
+  if(nextCheckbox!==checkboxActive||nextCheckbox&&(!sameValue(effectiveMotifGlow(palette,'buttonBorderGlow',true),effectiveMotifGlow(next,'buttonBorderGlow',true))||contours.buttonBorder.mappedGlow!==nextContours.buttonBorder.mappedGlow)){checkboxActive=nextCheckbox;routeRevision.buttonBorder++;changed.add('buttonBorder');}
   backgroundInk=nextBackgroundInk;
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;
@@ -478,7 +495,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const report:PaintReporter=({element,owner,background,contour,managedGlow,parts},part)=>{
   if(parts.some(p=>p.source==='shared solid emitter')){
    if(part.source==='background-color')return {status:checkboxActive?'automatic':'manual',reason:'Native checkbox fill retains its independent ink.'};
-   if(part.source==='shared solid emitter')return !checkboxActive||!ruleAutoGlow(rule,'buttonBorderGlow')?{status:'manual',reason:'Checkbox fill or button glow is off.'}:element.hasAttribute('data-spatial-glow-replaced')?{status:'automatic',reason:'Solid emitter shares its existing button contour mask.'}:{status:'unsupported',reason:'No compatible existing button contour emission batch.'};
+   if(part.source==='shared solid emitter')return !checkboxActive?{status:'manual',reason:'Checkbox fill is off.'}:element.hasAttribute('data-spatial-glow-replaced')?{status:'automatic',reason:'Solid emitter shares an existing compatible emission mask.'}:{status:'unsupported',reason:'No compatible existing emission batch contains this fill.'};
   }
   if(!['background-color','border','box-shadow'].includes(part.source))return;
   const channel=part.source==='background-color'?background??'background':contour;
