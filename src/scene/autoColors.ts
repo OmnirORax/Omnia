@@ -16,6 +16,7 @@ export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
 /** Effective activation is the union of the two sources. Legacy rules
  * retain their shared glow gate until the hierarchy is first edited. */
 export function ruleAutoGlow(rule:AutoColorRule|undefined,leaf:GlowLeaf){
+ if(leaf==='checkboxGlow')return paintLeafActive(rule,'ordinary',leaf)||paintLeafActive(rule,'motif',leaf);
  if(!ruleAuto(rule,'textGlow'))return false;
  if(!rule?.acChannels)return true;
  return rule.acChannels.includes(leaf)||motifMappingChannel(rule,leaf);

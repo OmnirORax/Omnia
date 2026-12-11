@@ -3,7 +3,7 @@ import type { Property, Value } from '../properties/pool.ts';
 /** Ordinary DOM paint over the native control; the boolean remains owned by the input. */
 export function checkboxFill(input:HTMLInputElement){
   const root=document.createElement('span'),mark=document.createElement('span');
-  root.className='dom-checkbox';mark.className='dom-checkbox-fill';mark.setAttribute('aria-hidden','true');mark.setAttribute('data-spatial-exclude','');
+  root.className='dom-checkbox';mark.className='dom-checkbox-fill';mark.setAttribute('aria-hidden','true');
   root.append(input,mark);
   const sync=()=>{mark.hidden=!input.checked&&!input.indeterminate;mark.classList.toggle('mixed',input.indeterminate);};
   input.addEventListener('change',sync);sync();
