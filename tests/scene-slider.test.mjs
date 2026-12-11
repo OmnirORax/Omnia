@@ -15,7 +15,7 @@ test('live slider number has one temporary native paint owner across the drag',(
  try{
   const subscriptions=[],syncs=[],body=new Element(),previews=[];let current=0;
   const make=sceneSlider(body,subscriptions,run=>run(),syncs,()=>{},()=>false);
-  const row=make('Spread',0,100,()=>current,n=>{current=n;},{previewInterval:0,preview:n=>previews.push(n)});
+  const row=make('Spread',0,100,()=>current,n=>{current=n;},{preview:n=>previews.push(n)});
   const [,input,output]=row.children;syncs[0]();
   assert.equal(output.hasAttribute('data-ui-paint-owner'),false);
   for(const n of [10,20,30]){input.value=String(n);input.oninput();assert.equal(output.hasAttribute('data-ui-paint-owner'),true);assert.equal(output.value,String(n));}

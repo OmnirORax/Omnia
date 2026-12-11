@@ -37,17 +37,18 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  };
  // Preview-only edits live exclusively in this panel's draft. Neither
  // a world write nor a wallpaper/appearance preview is needed.
+ const box={feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')};
  const balls=section==='ac'?createEmissionBallPreviews(on=>{
   if(on===!!draft)return;
   const scene=sceneSettings();
   draft=on?{...scene,glow:glow()}:undefined;
   ballDelta=undefined;sync();
- },host.feedback):undefined;if(balls)subscriptions.push(()=>balls.dispose());
+ },box):undefined;if(balls)subscriptions.push(()=>balls.dispose());
  let ballDelta:Partial<UiEmissionSettings>|undefined;
  const syncBalls=()=>{if(!balls)return;const settings={...current(),glow:glow(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_AC_GLOW,...settings.glow}});};
  const syncs:(()=>void)[]=[];
  const sync=()=>{for(const update of syncs)update();syncBalls();};
- const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft,section==='ac'?host.feedback:undefined);
+ const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft,section==='ac'?box:undefined);
  function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean){
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';row.append(label,input);body.append(row);
@@ -89,7 +90,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  function tuningSlider(property:keyof PaintTuning,label:string,max:number){
   const row=slider(label,0,max,()=>Math.round(ink()[property]*100),n=>{
    if(!draft&&selectedInkKeys().length)host.change(world=>applyAppearance(world,tuneWorld(world,{[property]:n/100})));
-  },{step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>{
+  },{step:1,format:n=>Math.round(n)+'%',preview:n=>{
    if(draft)return;
    const world=host.read(),next=n===undefined?world:tuneWorld(world,{[property]:n/100});
    previewEditedPaint(world,next,selectedInkKeys());
@@ -174,10 +175,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  ] as const)numeric(key,label,max,bitmap);
  const localBrightness=slider('Near-text brightness %',0,100,()=>Math.round((current().nearTextBrightness??1)*100),n=>{
   host.change(world=>applyAppearance(world,glowWorld(world,{...current(),nearTextBrightness:n/100})));
- },{previewInterval:16,preview:n=>{const world=host.read();if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextBrightness:n/100}));else preview(n===undefined?undefined:{nearTextBrightness:n/100});}});
+ },{preview:n=>{const world=host.read();if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextBrightness:n/100}));else preview(n===undefined?undefined:{nearTextBrightness:n/100});}});
  syncs.push(()=>{localBrightness.querySelector('input')!.disabled=!editable();});
  const localRadius=slider('Near-text radius (px)',AC_NEAR_TEXT_RADIUS.min,AC_NEAR_TEXT_RADIUS.max,()=>acNearTextRadius(current()),n=>update({nearTextRadius:n}),{
-  step:AC_NEAR_TEXT_RADIUS.step,previewInterval:16,format:n=>Number(n.toFixed(2))+' px',
+  step:AC_NEAR_TEXT_RADIUS.step,format:n=>Number(n.toFixed(2))+' px',
   preview:n=>{
    if(draft||!host.previewAppearance){preview(n===undefined?undefined:{nearTextRadius:n});return;}
    const world=host.read();
@@ -203,7 +204,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const settings={...before,...acTextThicknessDelta(before,n)};
    applyAppearance(world,glowWorld(world,settings));
   });
- },{step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
+ },{step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',preview:n=>{
   if(draft||!active())return;
   const world=host.read();
   if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),...acTextThicknessDelta(current(),n)}));
@@ -221,7 +222,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('Contour stroke',()=>current().edgeContrast==='outer-stroke',on=>updateEdge({...coreColorDelta(current()),edgeContrast:on?'outer-stroke':'off'}),()=>!!draft||!active());
  checkbox('Core color exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active());
  const contrastWidthRow=slider('Contour stroke thickness ×',AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
-  step:AC_CONTRAST_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
+  step:AC_CONTRAST_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',preview:n=>{
    if(draft||!active())return;
    const world=host.read();
    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastThickness:n}));
@@ -230,7 +231,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  });
  syncs.push(()=>{contrastWidthRow.querySelector('input')!.disabled=!!draft||!active()||current().edgeContrast!=='outer-stroke';});
  const strengthRow=slider('Contour stroke strength %',0,100,()=>acEdgeContrastStrength(current())*100,n=>updateEdge({edgeContrastStrength:n/100}),{
-  step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>{
+  step:1,format:n=>Math.round(n)+'%',preview:n=>{
    if(draft||!active())return;
    const world=host.read();
    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastStrength:n/100}));
@@ -243,7 +244,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ['edgeHueGap','Hue offset %',50,1],
  ] as const){
   const row=slider(label,-max,max,()=>Math.round(coreColorGaps(current())[index]*100),n=>updateEdge(coreColorDelta(current(),{[key]:n/100})),{
-   step:1,previewInterval:16,format:n=>(n>0?'+':'')+Math.round(n)+'%',preview:n=>{
+   step:1,format:n=>(n>0?'+':'')+Math.round(n)+'%',preview:n=>{
     if(draft||!active())return;
     const world=host.read();
     if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),...coreColorDelta(current(),{[key]:n/100})}));
@@ -266,7 +267,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   checkbox('Mouse trail',()=>readTrail().enabled,enabled=>writeTrail({enabled}),()=>!!draft);
   for(const [key,label,scale,step] of [['thickness','Trail thickness (px)',1,1],['lifetime','Trail lifetime (ms)',1,10],['taper','Trail taper %',100,1],['fade','Trail fade',1,.05],['opacity','Trail opacity %',100,1]] as const){
    const [min,max]=MOUSE_TRAIL_LIMITS[key];
-   const row=slider(label,min*scale,max*scale,()=>readTrail()[key]*scale,n=>writeTrail({[key]:n/scale}),{step,previewInterval:16,preview:n=>{
+   const row=slider(label,min*scale,max*scale,()=>readTrail()[key]*scale,n=>writeTrail({[key]:n/scale}),{step,preview:n=>{
     const world=host.read();host.previewAppearance?.(n===undefined?world:trailWorld(world,{[key]:n/scale}));
    }});
    syncs.push(()=>{row.querySelector('input')!.disabled=!!draft||!readTrail().enabled;});
@@ -288,7 +289,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  bwRow.title='Actual minimum brightness and saturation required to retain color. 0% disables neutralization; 100% neutralizes every color. Only on b/w remains independent and uses 9% when neutralization is off.';
  syncs.push(()=>{bwRow.querySelector('input')!.disabled=!draft&&!active();});
  const hueShiftRow=slider('Hue shift %',AC_HUE_SHIFT.min*100,AC_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??AC_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
-  step:1,previewInterval:16,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
+  step:1,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
  });
  const hueShiftInput=hueShiftRow.querySelector('input')!,hueShiftLabel=document.createElement('span'),hueShiftSign=document.createElement('button');
  hueShiftLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
@@ -330,7 +331,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const intensityRead=()=>Math.round(intensity().read(glow()));
  const intensityDelta=(n:number)=>intensity().delta(n);
  const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
-  step:1,previewInterval:16,format:n=>intensity().format(n),
+  step:1,format:n=>intensity().format(n),
   preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
  });
  const intensityInput=intensityRow.querySelector('input')!;
@@ -366,7 +367,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const spreadRead=()=>effectiveSpreadTarget()==='texture'?acTextureSpread(glow()):glow().spread;
  const spreadDelta=(n:number):GlowEdit=>g=>{const target=effectiveSpreadTarget(g);return target==='both'?{spread:n,textureSpread:n}:acSpreadDelta(g,target,n);};
  const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
-  step:1,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
+  step:1,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
  });
  const spreadInput=spreadRow.querySelector('input')!,spreadModes=document.createElement('span');
  spreadModes.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
@@ -423,7 +424,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // The core slider controls the entire independent radiance, not one of
  // two potentially saturated contributions. Its range is the visible peak.
  const coreIntensityRow=slider('Core intensity %',0,100,()=>acCoreLevel(glow())*100,n=>updateGlow({coreLevel:n/100}),{
-  step:.1,previewInterval:16,format:n=>Number(n.toFixed(1))+'%',
+  step:.1,format:n=>Number(n.toFixed(1))+'%',
   preview:n=>previewGlow(n===undefined?undefined:{coreLevel:n/100}),
  });
  const coreIntensityInput=coreIntensityRow.querySelector('input')!;
@@ -439,7 +440,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  for(const [key,label,min,max,step] of [['distribution','Intensity distribution',-1,1,.05],
   ['highlight','Khronos',0,1,.01],
  ] as const){
-  const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
+  const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
   balls.add(row,label,()=>[{glow:{[key]:min}},{glow:{[key]:max}}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
  }

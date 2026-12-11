@@ -1,5 +1,5 @@
 import {dropdown} from '../ui/dropdown.ts';
-import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
+import {sceneSlider,type SceneNumericRow,type SceneValueBoxBinding} from './sceneSlider.ts';
 import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,validUiEmission,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 type Override=Partial<Omit<UiEmissionSettings,'glow'>>&{glow?:Partial<ACGlowSettings>};
 type Settings=UiEmissionSettings&{glow:ACGlowSettings;diameter?:number};
@@ -34,7 +34,7 @@ function referenceKey(overrides:[Override,Override]):ReferenceKey|undefined{
  const key=Object.keys(overrides[0].glow??overrides[0])[0];
  return targets.find(([id])=>id===key)?.[0];
 }
-export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)=>void,feedback:(message:string)=>void=console.warn){
+export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)=>void,box:SceneValueBoxBinding){
  const rows:Row[]=[];
  const references=readReferences();
  const currentCanvas=document.createElement('canvas'),liveToggle=document.createElement('input');
@@ -77,7 +77,7 @@ export function createEmissionBallPreviews(onPreviewOnlyChange:(enabled:boolean)
  let diameter=20,previewDiameter:number|undefined;
  const diameterSubscriptions:(()=>void)[]=[],diameterSync:(()=>void)[]=[];
  const renderDiameter=()=>{if(latest){latest=pending={...latest,diameter:previewDiameter??diameter};schedule();}};
- const diameterRow=sceneSlider(editor,diameterSubscriptions,action=>{try{action();}catch(error){feedback(String(error));}},diameterSync,()=>{},()=>false,feedback)('Diameter (px)',1,72,()=>diameter,n=>{diameter=n;renderDiameter();},{previewInterval:16,preview:n=>{previewDiameter=n;renderDiameter();}});
+ const diameterRow=sceneSlider(editor,diameterSubscriptions,action=>{try{action();}catch(error){box.feedback(String(error));}},diameterSync,()=>{},()=>false,box)('Diameter (px)',1,72,()=>diameter,n=>{diameter=n;renderDiameter();},{preview:n=>{previewDiameter=n;renderDiameter();}});
  diameterRow.style.cssText='display:flex;align-items:center;gap:4px;flex-basis:100%';
  diameterRow.title='Preview emitter source diameter in pixels; never changes scene geometry';
  editor.prepend(diameterRow);diameterSync.forEach(sync=>sync());

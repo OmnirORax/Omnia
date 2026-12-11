@@ -4,7 +4,7 @@ import {createOperationNumber,type OperationNumber,type ConfirmedMathValue} from
 import {popupControlTarget} from '../composer/runtime/ui/popupPlacement.ts';
 import {confirmWindowWithin} from './windowDismissal.ts';
 let closeActive:(()=>void)|undefined;
-type ValueBoxOptions={label:string;min:number;max:number|(()=>number);integer?:boolean;step:number;read:()=>number;preview:(n?:number)=>void;commit:(n:number)=>void;feedback:(message:string)=>void;loadDial?:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string};
+type ValueBoxOptions={label:string;min:number;max:number|(()=>number);integer?:boolean;step:number;read:()=>number;preview:(n?:number)=>void;commit:(n:number)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string};
 /** Display the same numeric owner as a compact button-fill range; no separate gesture or value. */
 function rangeProjection(input:HTMLInputElement,row:HTMLElement){
  const wrapper=document.createElement('span'),indicator=document.createElement('span'),fill=document.createElement('span');
@@ -40,7 +40,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   const bounds=button.getBoundingClientRect(),placement={target:popupControlTarget(button),requested:{x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2}};
   const panel=document.createElement('div');panel.className='operation-number-dial';panel.dataset.inputOwner='';Object.assign(panel.style,{position:'fixed',left:`${placement.requested.x}px`,top:`${placement.requested.y}px`,zIndex:'10000'});document.body.append(panel);active.panel=panel;button.dataset.mathActive='';const epoch=++active.epoch;panel.tabIndex=-1;panel.focus();
   const done=()=>{if(session!==active||active.epoch!==epoch)return;if(active.sliding)active.resume?.(false);else end();};
-  try{const module=await (options.loadDial??(()=>import('./operationMathDial.tsx')))();if(!disposed&&session===active&&active.epoch===epoch&&active.panel===panel)active.unmount=module.mountOperationMathDial(panel,active.number,done,undefined,placement);}catch(error){if(session===active&&active.epoch===epoch){options.feedback(String(error));if(active.sliding)active.resume?.(false);else end();}}
+  try{const module=await options.loadDial();if(!disposed&&session===active&&active.epoch===epoch&&active.panel===panel)active.unmount=module.mountOperationMathDial(panel,active.number,done,undefined,placement);}catch(error){if(session===active&&active.epoch===epoch){options.feedback(String(error));if(active.sliding)active.resume?.(false);else end();}}
  };
  const stop=registerValueDrag(button,{read:()=>{if(disposed||button.disabled)return;const active=session??start(true),scrub=active.number.scrub();active.scrub=scrub;const current=scrub.toValue(scrub.value);if(current!==active.number.current&&Number.isFinite(current))active.number.preview(current,scrub.configuration(scrub.value));return {...scrub,pixelsPerStep:6,axis:{x:1,y:0}};},
   text:{input:text=>{session?.number.type(text);button.value=text;},accept:text=>session?.number.type(text,true)??false},

@@ -1,14 +1,15 @@
 import {beginWallpaperSliderPreview} from './documentWallpaper.ts';
 import {bindOperationValueControl} from '../ui/operationValueControl.ts';
+export type SceneValueBoxBinding={feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('../ui/operationMathDial.tsx')>};
 export type SceneNumericRow=HTMLLabelElement&{cancelValueEdit:()=>void;selectEndpoint:(index:number)=>void;valueBox?:HTMLElement};
 
-export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,numberSync:(()=>void)[],register:(input:HTMLInputElement)=>void,usesPixels:()=>boolean,boxFeedback?:(message:string)=>void){
+export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,numberSync:(()=>void)[],register:(input:HTMLInputElement)=>void,usesPixels:()=>boolean,box?:SceneValueBoxBinding){
  return function slider(label:string,min:number,max:number|(()=>number),read:()=>number,commit:(n:number)=>void,options:{
-    format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;previewInterval?:number;
+    format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;
   }={}){
-    const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1,previewInterval=110}=options;
-    const row=document.createElement('label') as SceneNumericRow,input=document.createElement('input'),value=boxFeedback?undefined:document.createElement('output');
-    row.className=boxFeedback?'scene-slider scene-value-box':'scene-slider';input.type=boxFeedback?'button':'range';input.min=String(min);input.step=String(step);
+    const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1}=options;
+    const row=document.createElement('label') as SceneNumericRow,input=document.createElement('input'),value=box?undefined:document.createElement('output');
+    row.className=box?'scene-slider scene-value-box':'scene-slider';input.type=box?'button':'range';input.min=String(min);input.step=String(step);
     input.setAttribute('aria-label',label);row.append(label,input);if(value)row.append(value);parent.append(row);
     if(parent===body)register(input);
     const display=(n:number)=>{
@@ -16,7 +17,7 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
       if(value&&value.value!==text)value.value=text;
       if(input.getAttribute('aria-valuetext')!==text)input.setAttribute('aria-valuetext',text);
     };
-    let active=false,baseline=0,pending=0,lastSent=-Infinity,timer:ReturnType<typeof setTimeout>|undefined,releaseBitmap:(()=>void)|undefined;
+    let active=false,baseline=0,releaseBitmap:(()=>void)|undefined;
     const maximum=()=>typeof max==='number'?max:max();
     let binding:ReturnType<typeof bindOperationValueControl>|undefined;
     const sync=()=>{input.max=String(maximum());if(binding){binding.sync();return;}const n=read();if(active&&!Object.is(n,baseline))finish();if(!active){input.value=String(n);display(n);}};
@@ -25,22 +26,20 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
       // Rejoin the shared glyph mask once, at the end of the interaction.
       value?.removeAttribute('data-ui-paint-owner');
       if(!active)return;
-      active=false;clearTimeout(timer);timer=undefined;lastSent=-Infinity;
+      active=false;
       releaseBitmap?.();releaseBitmap=undefined;preview?.();
     };
     const cancel=()=>{finish();sync();};
-    function show(){timer=undefined;if(active){lastSent=performance.now();preview?.(pending);}}
     const sample=(n:number)=>{
       if(value&&!value.hasAttribute('data-ui-paint-owner'))value.setAttribute('data-ui-paint-owner','');
-      pending=n;if(value)display(pending);
+      if(value)display(n);
       if(!preview)return;
       if(!active){baseline=read();active=true;if(bitmap&&usesPixels())releaseBitmap=beginWallpaperSliderPreview();}
-      const delay=previewInterval-(performance.now()-lastSent);
-      if(timer===undefined){if(delay<=0)show();else timer=setTimeout(show,delay);}
+      preview(n);
     };
     const apply=(n:number)=>attempt(()=>{try{finish();if(!input.disabled&&n!==read())commit(n);}finally{sync();}});
-    if(boxFeedback){
-      binding=bindOperationValueControl(input,{label,min,max,step,integer:Number.isInteger(step)&&Number.isInteger(min),read,format,range:row,feedback:boxFeedback,preview:n=>n===undefined?finish():sample(n),commit:apply});
+    if(box){
+      binding=bindOperationValueControl(input,{label,min,max,step,integer:Number.isInteger(step)&&Number.isInteger(min),read,format,range:row,...box,preview:n=>n===undefined?finish():sample(n),commit:apply});
       row.valueBox=binding.element;
       row.cancelValueEdit=()=>{binding?.cancel();finish();sync();};
       subscriptions.push(()=>{binding?.();finish();});

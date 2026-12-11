@@ -5,7 +5,7 @@ import {emptyWorld} from '../src/core/model.ts';
 test('closing appearance disposes its body-mounted dial and a late import cannot reopen it',async()=>{
  const names=['document','window','HTMLInputElement','HTMLSelectElement','cancelAnimationFrame'],saved=Object.fromEntries(names.map(n=>[n,globalThis[n]]));
  class Node{children=[];style={};dataset={};attributes={};isConnected=true;listeners=new Map();type='';value='';
-  constructor(tag){this.tag=tag;}append(...nodes){for(const node of nodes){if(node.parent)node.parent.children=node.parent.children.filter(n=>n!==node);this.children.push(node);node.parent=this;}}remove(){this.isConnected=false;if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);}setAttribute(k,v){this.attributes[k]=v;}addEventListener(k,fn){this.listeners.set(k,fn);}focus(){}closest(){return null;}getBoundingClientRect(){return {left:100,top:100,width:60,height:20};}checkValidity(){return true;}}
+  constructor(tag){this.tag=tag;}append(...nodes){for(const node of nodes){if(typeof node==='string'){this.children.push(node);continue;}if(node.parent)node.parent.children=node.parent.children.filter(n=>n!==node);this.children.push(node);node.parent=this;}}remove(){this.isConnected=false;if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);}setAttribute(k,v){this.attributes[k]=v;}addEventListener(k,fn){this.listeners.set(k,fn);}focus(){}closest(){return null;}getBoundingClientRect(){return {left:100,top:100,width:60,height:20};}checkValidity(){return true;}}
  class Input extends Node{}class Select extends Node{get options(){return this.children;}}
  const body=new Node('body'),document={body,createElement:tag=>tag==='input'?new Input(tag):tag==='select'?new Select(tag):new Node(tag),addEventListener(){}};
  Object.assign(globalThis,{document,window:{addEventListener(){}},HTMLInputElement:Input,HTMLSelectElement:Select,cancelAnimationFrame(){}});
@@ -36,8 +36,8 @@ test('closing appearance disposes its body-mounted dial and a late import cannot
   pilot.dispose();assert.equal(body.children.length,0);assert.deepEqual(errors,[]);
   const {sceneSlider}=await import('../src/scene/sceneSlider.ts');
   const boxSubscriptions=[],boxSync=[],boxBody=new Node('div'),samples=[];let scalar=10,upper=20;
-  const makeBox=sceneSlider(boxBody,boxSubscriptions,run=>run(),boxSync,()=>{},()=>false,e=>errors.push(e));
-  const box=makeBox('Probe',0,()=>upper,()=>scalar,n=>{scalar=n;},{format:n=>n+'%',previewInterval:0,preview:n=>samples.push(n)});
+  const makeBox=sceneSlider(boxBody,boxSubscriptions,run=>run(),boxSync,()=>{},()=>false,{feedback:e=>errors.push(e),loadDial:async()=>({mountOperationMathDial})});
+  const box=makeBox('Probe',0,()=>upper,()=>scalar,n=>{scalar=n;},{format:n=>n+'%',preview:n=>samples.push(n)});
   const boxInput=box.valueBox.children[0];assert.equal(boxInput.type,'button');assert.equal(boxInput.value,'10%');
   box.selectEndpoint(1);assert.equal(scalar,20);assert.equal(boxInput.value,'20%');
   upper=40;boxSync[0]();assert.equal(box.valueBox.children[1].children[0].style.transform,'scaleX(0.5)');
