@@ -127,10 +127,21 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       body.append(row);
     }
     const form = document.createElement('form'), values: { key: string; get: () => Value; input: HTMLInputElement|HTMLSelectElement }[] = [];
+    const syncs:(()=>void)[]=[];
+    const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>false,{feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')});
+    const readScene=()=>host.read().scene??defaultScene();
+    const addNumeric=(p:Property,read:()=>number,edit:(settings:SceneSettings,n:number)=>void,livePreview:boolean)=>{
+      if(p.kind!=='number'||p.min===undefined||p.max===undefined)return false;
+      slider(p.label,p.min,p.max,read,n=>update(settings=>edit(settings,n)),{parent:form,step:p.step??1,preview:livePreview?n=>{
+        const world=host.read();if(n===undefined){host.preview(world);return;}
+        const scene={...readScene()};edit(scene,n);host.preview({...world,scene});
+      }:undefined});return true;
+    };
     if (group === 'normalization') {
       const settings = host.read().scene ?? defaultScene();
       for (const definition of NORMALIZATION_FIELDS) {
         const p = property({ key: normalizationProperty(definition.key), label: definition.label, kind: definition.kind, ...(definition.kind === 'number' ? { min: definition.min, max: definition.max, step: .01 } : {}) });
+        if(addNumeric(p,()=>Number(readScene().normalization[definition.key]),(scene,n)=>{scene.normalization=editNormalization(scene.normalization,{[definition.key]:n});},false))continue;
         const input = field(p, settings.normalization[definition.key]); form.append(input.row); values.push({ key: p.key, get: input.value, input:input.input });
       }
     } else if (group === 'prompt') {
@@ -142,18 +153,20 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       for (const [key, binding] of Object.entries(vfxFunction.inputs)) {
         const wave = key === 'scene.waves' || key === 'scene.maxFps' || WAVE_CONTROLS.some(control => `scene.${control.key}` === key);
         if(wave !== (group === 'waves')) continue;
+        if(addNumeric({...binding.definition,key},()=>Number(binding.read({sceneVfx:readScene().vfx})),(scene,n)=>{scene.vfx=binding.write({sceneVfx:scene.vfx},n).sceneVfx;},true))continue;
         const input = field({ ...binding.definition, key }, binding.read(state)); form.append(input.row); values.push({ key, get: input.value, input:input.input });
 
       }
     }
     const apply = (settings: SceneSettings) => {
       const entries = Object.fromEntries(values.map(input => [input.key, input.get()]));
-      if (group === 'normalization') settings.normalization = editNormalization(settings.normalization,Object.fromEntries(NORMALIZATION_FIELDS.filter(field=>entries[normalizationProperty(field.key)]!==settings.normalization[field.key]).map(field=>[field.key,entries[normalizationProperty(field.key)]])));
+      if (group === 'normalization') settings.normalization = editNormalization(settings.normalization,Object.fromEntries(NORMALIZATION_FIELDS.filter(field=>normalizationProperty(field.key) in entries&&entries[normalizationProperty(field.key)]!==settings.normalization[field.key]).map(field=>[field.key,entries[normalizationProperty(field.key)]])));
       else if (group === 'prompt') Object.assign(settings, entries);
       else for (const [key, value] of Object.entries(entries)) settings.vfx = vfxFunction.inputs[key].write({ sceneVfx: settings.vfx }, value).sceneVfx;
     };
-    liveForm(form, undoGroup => { try { update(apply, undoGroup); } catch (error) { host.feedback(error instanceof Error ? error.message : String(error)); } });
-    watchFields(form,values.map(control=>({input:control.input,read:()=>{const settings=host.read().scene??defaultScene();if(group==='normalization')return settings.normalization[control.key.slice('scene.normalize.'.length) as keyof typeof settings.normalization];if(group==='prompt')return settings[control.key as 'prompt'|'variable'|'source'];return vfxFunction.inputs[control.key].read({sceneVfx:settings.vfx});}})));
+    subscriptions.push(liveForm(form, undoGroup => { try { update(apply, undoGroup); } catch (error) { host.feedback(error instanceof Error ? error.message : String(error)); } }));
+    subscriptions.push(watchFields(form,values.map(control=>({input:control.input,read:()=>{const settings=readScene();if(group==='normalization')return settings.normalization[control.key.slice('scene.normalize.'.length) as keyof typeof settings.normalization];if(group==='prompt')return settings[control.key as 'prompt'|'variable'|'source'];return vfxFunction.inputs[control.key].read({sceneVfx:settings.vfx});}}))));
+    const sync=()=>{for(const update of syncs)update();};subscriptions.push(host.subscribe(sync));sync();
     body.append(form);
     if(group==='prompt'){const mount=document.createElement('div');body.append(mount);const open=button('Cloud generation',async()=>{open.disabled=true;try{const module=await import('../backend/sceneGenerationControls.ts');if(live&&mount.isConnected){subscriptions.push(module.sceneGenerationControls(mount,promptSnapshot,generationRetry,host.account,error=>host.feedback(String(error))));open.remove();}}catch(error){open.disabled=false;throw error;}});}
     if (group === 'prompt') button('Copy resolved prompt', async () => { const input = promptSnapshot(); await navigator.clipboard.writeText(input.resolved); saveCopiedPrompt(input); host.feedback('Prompt copied. Import or paste the resulting image.'); });
@@ -233,7 +246,9 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     button('Light settings',()=>controls('pulse'));
     const response=audioControls({
       read:()=>normalizeSceneVfx(host.read().scene?.vfx).audioResponse,
-      write:(value,group)=>update(settings=>{settings.vfx={...normalizeSceneVfx(settings.vfx),audioResponse:value};},group),
+      write:value=>update(settings=>{settings.vfx={...normalizeSceneVfx(settings.vfx),audioResponse:value};}),
+      preview:value=>{const world=host.read();if(!value){host.preview(world);return;}const scene=world.scene??defaultScene();host.preview({...world,scene:{...scene,vfx:{...scene.vfx,audioResponse:value}}});},
+      loadDial:()=>import('../ui/operationMathDial.tsx'),
       subscribe:host.subscribe,
       error:error=>host.feedback(error instanceof Error?error.message:String(error)),
     });
