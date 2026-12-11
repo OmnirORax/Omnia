@@ -1,0 +1,175 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import {createLocalDraftActions} from './local-draft-actions.ts';
+
+const cloudOrigin='https://omnium.nexus';
+const draftPath='/api/draft';
+const signInPath=draftPath+'/sign-in';
+const loopback=new Set(['127.0.0.1','::1','::ffff:127.0.0.1']);
+const localHosts=new Set(['127.0.0.1','localhost','[::1]']);
+const run=promisify(execFile);
+
+async function accessToken(forceLogin){
+ const call=(args,timeout)=>run('cloudflared',['access',...args],{timeout,maxBuffer:64*1024,windowsHide:true});
+ const read=async()=>tokenInfo((await call(['token',cloudOrigin],15000)).stdout);
+ if(!forceLogin){
+  try{const cached=await read();if(cached)return cached;}
+  catch(error){if(error.code==='ENOENT')throw error;}
+ }
+ // The CLI opens the existing Access application in the user's browser.
+ // Keep all CLI output off the local HTTP response and out of server logs.
+ await call(['login',cloudOrigin],170000);
+ return read();
+}
+
+function tokenInfo(output){
+ const value=output.trim();
+ if(value.length>16000||!/^[-_\w]+\.[-_\w]+\.[-_\w]+$/.test(value))return null;
+ try{
+  const {exp}=JSON.parse(Buffer.from(value.split('.')[1],'base64url'));
+  return Number.isFinite(exp)&&exp>Date.now()/1000+15?{value,expires:exp}:null;
+ }catch{return null;}
+}
+
+function trustedLocal(request){
+ if(!loopback.has(request.socket.remoteAddress)||request.headers['sec-fetch-site']!=='same-origin')return false;
+ try{
+  const secure=request.socket.encrypted===true;
+  const host=new URL((secure?'https://':'http://')+request.headers.host);
+  return host.host===request.headers.host&&localHosts.has(host.hostname)
+   &&Number(host.port||(secure?443:80))===request.socket.localPort
+   &&(request.headers.origin===undefined?request.method==='GET':request.headers.origin===host.origin);
+ }catch{return false;}
+}
+
+function draftQuery(url,method){
+ const params=url.searchParams;
+ if(!url.search)return true;
+ const asset=params.get('asset');
+ if(asset&&/^sha256:[a-f0-9]{64}$/.test(asset)&&params.getAll('asset').length===1){
+  const names=params.getAll('name');
+  return [...params.keys()].every(key=>key==='asset'||method==='PUT'&&key==='name')
+   &&names.length<=1&&(!names.length||!!names[0]&&names[0].length<=120);
+ }
+ return method==='PUT'&&url.search==='?reuse=1';
+}
+
+export function localDraftTransport({fetcher=fetch,login=accessToken}={}){
+ let session=null,signingIn=null,renew=false;
+ const active=()=>session&&session.expires>Date.now()/1000+15;
+ const authorize=()=>{
+  if(active())return Promise.resolve(session);
+  signingIn??=Promise.resolve().then(()=>login(renew)).then(result=>{
+   session=typeof result==='string'?tokenInfo(result):result;
+   if(!active())throw Error('No current Access session.');
+   renew=false;
+   return session;
+  }).finally(()=>{signingIn=null;});
+  return signingIn;
+ };
+ return async(request,response,next)=>{
+  if(!request.url?.startsWith(draftPath))return next();
+  const url=new URL(request.url,'http://127.0.0.1');
+  if(url.pathname!==draftPath&&url.pathname!==signInPath)return next();
+  const method=request.method;
+  function reply(status,message){
+   response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});
+   response.end(message?JSON.stringify({error:message}):undefined);
+  }
+  if(!trustedLocal(request))return reply(403,'Shared Draft is available only to the same loopback workspace.');
+  if(url.pathname===signInPath){
+   if(method!=='POST'||url.search)return reply(405,'Use POST to sign in.');
+   try{await authorize();return reply(204);}
+   catch(error){return reply(401,error.code==='ENOENT'
+    ?'Install cloudflared to sign in to Shared Draft.'
+    :'Cloudflare Access sign-in did not finish. Choose Push or Pull to retry.');}
+  }
+  if(method!=='GET'&&method!=='PUT')return reply(405,'Unsupported draft method.');
+  if(!draftQuery(url,method))return reply(400,'Unsupported draft query.');
+  if(!active())return reply(401,'Choose Push or Pull to sign in to Shared Draft.');
+  const current=session,abort=AbortSignal.timeout(30000);
+  try{
+   // Use the same Access-protected Pages endpoint as the hosted editor.
+   // Browser headers, cookies and upstream redirects never cross this proxy.
+   const headers={'cf-access-token':current.value};
+   if(method==='PUT'){
+    headers.origin=cloudOrigin;
+    headers['content-type']=request.headers['content-type']??'application/json';
+   }
+   const upstream=await fetcher(cloudOrigin+draftPath+url.search,{
+    method,headers,redirect:'manual',signal:abort,
+    ...(method==='PUT'?{body:request,duplex:'half'}:{}),
+   });
+   if(upstream.status>=300&&upstream.status<400||upstream.status===401||upstream.status===403){
+    await upstream.body?.cancel();
+    if(session===current){session=null;renew=true;}
+    return reply(401,'Cloudflare Access needs a new session. Choose Push or Pull to sign in.');
+   }
+   response.writeHead(upstream.status,{'content-type':upstream.headers.get('content-type')??'application/json','cache-control':'no-store'});
+   if(upstream.body)await pipeline(Readable.fromWeb(upstream.body),response,{signal:abort});
+   else response.end();
+  }catch{
+   if(response.headersSent)response.destroy();
+   else reply(502,'The hosted Shared Draft could not be reached.');
+  }
+ };
+}
+
+export function localDraftPlugin({historical=false}={}){
+ const historicalName='omnium-historical-local-shared-draft';
+ return {
+  name:historical?historicalName:'omnium-local-shared-draft',
+  enforce:'pre',
+  configureServer(server){
+   if(historical||!server.config.plugins.some(plugin=>plugin.name===historicalName))
+    server.middlewares.use(localDraftTransport());
+  },
+  ...(historical?{
+   resolveId(id){if(id===virtualActions)return '\0'+id;},
+   load(id){if(id==='\0'+virtualActions)return 'export '+createLocalDraftActions.toString();},
+   transform(source,id){
+    if(id.split('?')[0].replaceAll('\\','/').endsWith('/src/main.ts'))return enableHistoricalDraft(source);
+   },
+  }:{}),
+ };
+}
+
+const nativeGate="if(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.dev'||location.hostname.endsWith('.omnia-web-bae.pages.dev')){";
+const draftMarker='// Builds share one draft; production retains its published starting state.\n';
+const virtualActions='virtual:omnium-local-draft-actions';
+
+/** Adapt the native draft controls of historical builds at serve time. A
+ * revision without the known draft lifecycle keeps its original behavior. */
+export function enableHistoricalDraft(source){
+ const start=source.indexOf(draftMarker+nativeGate);
+ if(start<0)return;
+ const from=start+draftMarker.length;
+ const end=source.indexOf('\n}',from);
+ if(end<0)return;
+ const block=source.slice(from,end);
+ const startup=/^ void sync\.load\(\)(?:\.finally\(restoreWorkspaceSession\))?;$/m;
+ const subscription=/^ store\.subscribe(?:Main)?\(sync\.changed\);$/m;
+ if(!block.includes('const sync=createDraftSync({')||!block.includes('void sync.load(choice)')
+  ||!startup.test(block)||!subscription.test(block))return;
+ const render=block.includes('function renderDraftDetails()')?'renderDraftDetails();':'';
+ const actions=` const localActions=createLocalDraftActions(sync,(connecting,error)=>{
+  if(connecting){issue='Complete Cloudflare Access sign-in in your browser.';indicator.textContent='Draft · Connecting';}
+  else if(error){issue=error;indicator.textContent='Draft · Failed';}
+  ${render}
+ });
+ indicator.textContent='Draft · Local';`;
+ const manual=block
+  .replace(nativeGate,'{')
+  .replace(subscription,actions)
+  .replace(/^ saveSharedDraft=sync\.save;\n/m,'')
+  .replace(/^ (?:window\.addEventListener\('online'|document\.addEventListener\('visibilitychange').*\n/gm,'')
+  .replace(startup,'')
+  .replace("if(sync.phase==='Loading'||sync.phase==='Saving')return;","if(localActions.busy())return;")
+  .replace(/^  if\(sync\.phase==='Failed'\)\{const retry=.*\n/m,'')
+  .replace("issue||sync.phase","issue||(sync.phase==='Loading'?'Ready':sync.phase)")
+  .replaceAll("['Load shared','remote'],['Keep local','local']","['Pull','remote'],['Push','local']")
+  .replaceAll('void sync.load(choice)','void localActions.run(choice)');
+ return `import {createLocalDraftActions} from '${virtualActions}';\n`+source.slice(0,from)+manual+source.slice(end);
+}

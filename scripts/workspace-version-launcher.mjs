@@ -6,6 +6,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync, openSync, fsyncSync, closeSync, copyFileSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { localDraftPlugin } from './local-draft-transport.mjs';
 
 export const MARKER='omnium.dev.compatibility.1';
 const SHA=/^[a-f0-9]{40}$/;
@@ -204,6 +205,10 @@ function installTools(root,dir){
  mkdirSync(dir,{recursive:true});
  const destination=join(dir,'launcher.mjs');
  if(resolve(fileURLToPath(import.meta.url))!==resolve(destination))copyFileSync(fileURLToPath(import.meta.url),destination);
+ for(const name of ['local-draft-transport.mjs','local-draft-actions.ts']){
+  const source=fileURLToPath(new URL(name,import.meta.url)),target=join(dir,name);
+  if(resolve(source)!==resolve(target))copyFileSync(source,target);
+ }
  for(const path of TOOL_FILES){
   const source=join(root,path),target=join(dir,'tooling',path);
   assert(existsSync(source),'Install from the integrated compatibility-tooling revision: missing '+path);
@@ -441,7 +446,7 @@ async function main(){
     await new Promise((ok,fail)=>process.send({type:'switch',revision:target},error=>error?fail(error):ok()));
     await server.close();process.exit(0);
    }catch(error){console.error(error);process.exit(1);}
-  }})]
+  }}),localDraftPlugin({historical:true})]
  });
  await server.listen();
  try{
@@ -449,7 +454,7 @@ async function main(){
  }catch(error){await server.close();throw error;}
  console.log('Historical revision '+revision.slice(0,7)+' | workspace group '+group.slice(0,7)+' | '+ORIGIN);
  console.log('Switch in the same browser tab using '+ORIGIN+'/?rev=COMMIT');
- console.log('Cloud access is disabled; scene originals are retained.');
+ console.log('Shared Draft uses Cloudflare Access for manual Push and Pull. Scene originals are retained.');
  process.send({type:'ready',revision});
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(error.message);process.exitCode=1;});

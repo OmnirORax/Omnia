@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'vite';
+import { localDraftPlugin } from './scripts/local-draft-transport.mjs';
 
 export default defineConfig({
   base: './',
@@ -9,7 +10,7 @@ export default defineConfig({
     watch: { ignored: ['**/reuse/**'] },
     fs: { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/reuse/**'] },
   },
-  plugins: [{
+  plugins: [localDraftPlugin(), {
     name: 'inactive-reuse-boundary',
     enforce: 'pre',
     configureServer(server) {
