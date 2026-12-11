@@ -10,7 +10,8 @@ export function createLocalDraftActions(sync:DraftSync,update:(connecting:boolea
    update(true);
    let failure;
    try{
-    const response=await fetcher('/api/draft/sign-in',{method:'POST',redirect:'error',signal:AbortSignal.timeout(220000)});
+    const response=await fetcher('/api/draft/sign-in',{method:'POST',headers:{'x-omnium-draft-intent':choice},
+     redirect:'error',signal:AbortSignal.timeout(220000)});
     if(!response.ok){
      const result=await response.json().catch(()=>null);
      throw Error(result?.error??'Shared Draft sign-in failed.');

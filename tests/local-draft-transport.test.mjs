@@ -8,8 +8,11 @@ import {enableHistoricalDraft,localDraftTransport,localDraftPlugin} from '../scr
 import {createLocalDraftActions} from '../scripts/local-draft-actions.ts';
 
 const jwt='test.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.signature';
+const revision='a'.repeat(40),groupId='11100000-0000-0000-0000-000000000001';
+const world={format:'omnium-world',version:2,nodes:[]};
+const signIn={method:'POST',headers:{'x-omnium-draft-intent':'local'}};
 async function listen(t,options){
- const handler=localDraftTransport(options);
+ const handler=localDraftTransport({revision,binding:{get:()=>groupId,bind(){}},...options});
  const server=createServer((req,res)=>void handler(req,res,()=>res.writeHead(404).end()));
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(()=>new Promise(resolve=>server.close(resolve)));
@@ -37,8 +40,8 @@ test('loopback transport forwards the existing Access application and draft prot
  });
  assert.equal(wrongHost,403);
  assert.equal(logins,0);
- assert.equal((await request('/api/draft/sign-in',{method:'POST'})).status,204);
- assert.equal((await request('/api/draft/sign-in',{method:'POST'})).status,204);
+ assert.equal((await request('/api/draft/sign-in',signIn)).status,204);
+ assert.equal((await request('/api/draft/sign-in',signIn)).status,204);
  assert.equal(logins,1);
  assert.equal((await request('/api/draft?url=https://another.example')).status,400);
  assert.equal((await request('/api/draft',{method:'POST'})).status,405);
@@ -57,21 +60,23 @@ test('loopback transport forwards the existing Access application and draft prot
 });
 test('an Access redirect is contained and a conflict is never automatically replayed',async t=>{
  const renewals=[];let calls=0;
- const {request}=await listen(t,{login:async renew=>{renewals.push(renew);return jwt;},async fetcher(){
+ const {request}=await listen(t,{login:async renew=>{renewals.push(renew);return jwt;},async fetcher(_url,init){
   calls++;
   if(calls===1)return new Response('untrusted error',{status:302,headers:{location:'https://another.example/'}});
+  if(JSON.parse(init.body).operation==='read')return Response.json({data:{groupId,revision:7,producingCommit:revision,snapshot:{world},assets:[]}});
   return Response.json({error:'Draft changed in another session.'},{status:409});
  }});
- await request('/api/draft/sign-in',{method:'POST'});
+ await request('/api/draft/sign-in',signIn);
  const expired=await request('/api/draft');
  assert.equal(expired.status,401);
  assert.equal(expired.headers.get('location'),null);
  assert.equal((await request('/api/draft')).status,401);
  assert.equal(calls,1);
- await request('/api/draft/sign-in',{method:'POST'});
- assert.equal((await request('/api/draft',{method:'PUT',body:'{}'})).status,409);
+ await request('/api/draft/sign-in',signIn);
+ assert.equal((await request('/api/draft')).status,200);
+ assert.equal((await request('/api/draft',{method:'PUT',body:JSON.stringify({version:1,revision:7,world})})).status,409);
  assert.deepEqual(renewals,[false,true]);
- assert.equal(calls,2);
+ assert.equal(calls,3);
 });
 
 test('native local controls sign in only on demand and submit only an explicit Push',async()=>{

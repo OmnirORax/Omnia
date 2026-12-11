@@ -8,6 +8,9 @@ import {copyWorkspaceImages} from './migrate-workspace-images.mjs';
 import {imageIdentity} from '../src/scene/imageIdentity.ts';
 import {workspaceAssetStorage} from '../src/backend/workspaceAssetStorage.ts';
 import {localDraftTransport} from './local-draft-transport.mjs';
+import {losslessDraftWorld} from './classified-draft-relay.mjs';
+import {sharedDraftBinding} from './workspace-version-launcher.mjs';
+import {createStore} from '../src/core/store.ts';
 import {onRequest as hostedDraft} from '../functions/api/draft.ts';
 import {draftServer} from '../src/cloud/server.ts';
 import {emptyWorld} from '../src/core/model.ts';
@@ -254,45 +257,119 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
   const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,new TextEncoder().encode(claims));
   const assertion=claims+'.'+Buffer.from(signature).toString('base64url');
   const originalFetch=globalThis.fetch;
-  const middleware=localDraftTransport({login:async()=>assertion,async fetcher(url,init){
-   assert.equal(new URL(url).origin,'https://omnium.nexus');
-   assert.equal(init.redirect,'manual');
-   assert.equal(init.headers['cf-access-token'],assertion);
-   return hostedDraft({request:new Request(url,{...init,headers:{...init.headers,'cf-access-jwt-assertion':assertion}})});
-  }});
-  const localServer=createServer((req,res)=>void middleware(req,res,()=>res.writeHead(404).end()));
-  await new Promise(resolve=>localServer.listen(0,'127.0.0.1',resolve));
-  try{
+  const initialRevision='a'.repeat(40),compatible='b'.repeat(40),incompatible='c'.repeat(40),unknown='d'.repeat(40);
+  let registry={groups:{[initialRevision]:{},[incompatible]:{},[unknown]:{}}};
+  const getBinding=revision=>sharedDraftBinding(revision===compatible?initialRevision:revision,()=>registry,value=>{registry=value;});
+  let lostOperation,localServer;
+  const close=()=>localServer&&new Promise(resolve=>localServer.close(resolve));
+  async function launch(revision){
+   await close();
+   const middleware=localDraftTransport({revision,binding:getBinding(revision),verifyWorld:world=>losslessDraftWorld(createStore,world),
+    login:async()=>assertion,async fetcher(url,init){
+     assert.equal(new URL(url).origin,'https://omnium.nexus');
+     assert.equal(init.redirect,'manual');
+     assert.equal(init.headers['cf-access-token'],assertion);
+     assert.ok(init.method!=='PUT'||new URL(url).search,'The relay must never send a legacy snapshot write.');
+     const result=await hostedDraft({request:new Request(url,{...init,headers:{...init.headers,'cf-access-jwt-assertion':assertion}})});
+     if(init.method==='POST'&&JSON.parse(init.body).operation===lostOperation){
+      lostOperation=undefined;
+      assert.ok(result.ok);
+      await result.body.cancel();
+      throw Error('Disposable interrupted reply');
+     }
+     return result;
+    }});
+   localServer=createServer((req,res)=>void middleware(req,res,()=>res.writeHead(404).end()));
+   await new Promise(resolve=>localServer.listen(0,'127.0.0.1',resolve));
    const origin='http://127.0.0.1:'+localServer.address().port;
-   const request=(path,init={})=>originalFetch(origin+path,{
+   return (path,init={})=>originalFetch(origin+path,{
     ...init,headers:{origin,'sec-fetch-site':'same-origin',...init.headers},
    });
+  }
+  const exact={
+   async known(){return true;},
+   async compare(a,b){
+    if(a===b||[a,b].includes(initialRevision)&&[a,b].includes(compatible))return 'compatible';
+    return [a,b].includes(unknown)?'indeterminate':'incompatible';
+   },
+  };
+  const draft='/api/draft';
+  const signIn=(request,intent)=>request(draft+'/sign-in',{method:'POST',headers:{'x-omnium-draft-intent':intent}});
+  const push=(request,revision,world)=>request(draft,{method:'PUT',body:JSON.stringify({version:1,revision,world}),
+   headers:{'content-type':'application/json'}});
+  try{
    globalThis.fetch=async(url,init)=>{
     const target=new URL(url);
     if(url==='https://omnium.nexus/')return new Response(null,{status:302,headers:{location:issuer+'/cdn-cgi/access/login/omnium?kid='+audience}});
     if(url===issuer+'/cdn-cgi/access/certs')return Response.json({keys:[jwk]});
     if(target.origin==='https://tqjjcabekjjmmspttbli.supabase.co'&&target.pathname==='/functions/v1/site-draft')
-     return draftServer(new Request(env.url+target.pathname+target.search,{...init,duplex:'half'}),env);
+     return draftServer(new Request(env.url+target.pathname+target.search,{...init,duplex:'half'}),{...env,compatibility:exact});
     return fetcher(url,init);
    };
-   assert.equal((await request('/api/draft')).status,401);
-   assert.equal((await request('/api/draft/sign-in',{method:'POST'})).status,204);
-   const pulled=await(await request('/api/draft')).json();
-   assert.equal(pulled.revision,22);
-   const imagePath='/api/draft?asset='+encodeURIComponent(nextId);
+   // Start with just the real legacy slot, keeping its current and recovery data.
+   execute("delete from public.omnium_account_workspaces where workspace_id is null and group_id is not null;");
+   const starter=emptyWorld();starter.version=3;delete starter.scene.image;
+   const transforming=structuredClone(starter);transforming.settings.glowDetailProtection=true;
+   const legacySave=(expected,snapshot)=>ok('save_draft_with_asset_cleanup',{expected,snapshot,deleted_images:[]});
+   assert.equal((await legacySave(22,transforming)).revision,23);
+   let request=await launch(initialRevision);
+   assert.equal((await request(draft)).status,401);
+   assert.equal((await signIn(request,'local')).status,204);
+   assert.equal((await request(draft)).status,409);
+   assert.equal((await signIn(request,'remote')).status,204);
+   assert.equal((await request(draft)).status,412);
+   assert.equal(getBinding(initialRevision).get(),undefined);
+   assert.equal((await ok('read_workspace_groups',{p_workspace:null,p_actor:null})).length,1);
+   assert.equal((await legacySave(23,starter)).revision,24);
+   const legacyQuery="select to_jsonb(d) from public.omnium_site_draft d;";
+   const legacyBefore=scalar(legacyQuery);
+   lostOperation='adopt';
+   assert.equal((await request(draft)).status,502);
+   assert.equal(getBinding(initialRevision).get(),undefined);
+   const adopted=await(await request(draft)).json();
+   assert.equal(adopted.revision,1);
+   assert.deepEqual(adopted.world,starter);
+   const firstGroup=getBinding(initialRevision).get();
+   assert.ok(firstGroup);
+   assert.equal((await ok('read_workspace_groups',{p_workspace:null,p_actor:null})).length,2);
+
+   request=await launch(compatible);
+   assert.equal((await signIn(request,'local')).status,204);
+   assert.equal((await(await request(draft)).json()).revision,1);
+   assert.equal(getBinding(compatible).get(),firstGroup);
+   const imagePath=draft+'?asset='+encodeURIComponent(nextId);
    assert.equal((await request(imagePath+'&name=localhost.png',{method:'PUT',body:next,headers:{'content-type':'image/png'}})).status,200);
-   const local=emptyWorld();local.version=3;local.scene.image=nextId;
-   const push=()=>request('/api/draft',{method:'PUT',body:JSON.stringify({version:1,revision:pulled.revision,world:local}),
-    headers:{'content-type':'application/json'}});
-   assert.deepEqual(await(await push()).json(),{revision:23});
-   assert.equal((await push()).status,409);
-   assert.deepEqual((await(await request('/api/draft')).json()).world,local);
+   const local=structuredClone(starter);local.scene.image=nextId;
+   lostOperation='save';
+   assert.equal((await push(request,1,local)).status,502);
+   assert.deepEqual(await(await push(request,1,local)).json(),{revision:2});
+   assert.equal((await push(request,1,starter)).status,409);
    assert.deepEqual(Buffer.from(await(await request(imagePath)).arrayBuffer()),next);
-   assert.equal((await ok('read_workspace_groups',{p_workspace:null,p_actor:null,p_group:groupB})).revision,3);
-   console.log('Authenticated localhost Pull, binary image transfer, Push and stale conflict passed through the hosted endpoints against the disposable Shared Draft.');
+
+   request=await launch(incompatible);
+   assert.equal((await signIn(request,'remote')).status,204);
+   assert.equal((await request(draft)).status,404);
+   assert.equal((await signIn(request,'local')).status,204);
+   assert.equal((await(await request(draft)).json()).revision,0);
+   assert.deepEqual(await(await request(draft+'?reuse=1',{method:'PUT',body:JSON.stringify([nextId])})).json(),{ids:[nextId]});
+   assert.deepEqual(await(await push(request,0,local)).json(),{revision:1});
+   assert.notEqual(getBinding(incompatible).get(),firstGroup);
+
+   request=await launch(unknown);
+   assert.equal((await signIn(request,'local')).status,204);
+   assert.equal((await request(draft)).status,412);
+   assert.equal((await push(request,0,starter)).status,409);
+   assert.equal(getBinding(unknown).get(),undefined);
+   const snapshots=await ok('read_workspace_groups',{p_workspace:null,p_actor:null});
+   assert.equal(snapshots.length,3);
+   assert.equal(snapshots.find(row=>row.groupId===firstGroup).revision,2);
+   assert.equal((await rpc('create_shared_draft_group',{p_request:crypto.randomUUID(),p_commit:unknown,
+    p_world:starter,p_catalog:[]})).status,409);
+   assert.equal(scalar(legacyQuery),legacyBefore);
+   console.log('Classified localhost adoption, compatible switches, incompatible isolation, unknown evidence, shared images and interrupted replies passed.');
   }finally{
    globalThis.fetch=originalFetch;
-   await new Promise(resolve=>localServer.close(resolve));
+   await close();
   }
  }finally{
   for(const container of started.reverse())docker(['rm','-fv',container]);

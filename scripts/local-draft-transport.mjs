@@ -2,7 +2,10 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
+import {pathToFileURL} from 'node:url';
+import {join} from 'node:path';
 import {createLocalDraftActions} from './local-draft-actions.ts';
+import {classifiedDraftRelay,DraftRelayError,losslessDraftWorld} from './classified-draft-relay.mjs';
 
 const cloudOrigin='https://omnium.nexus';
 const draftPath='/api/draft';
@@ -56,7 +59,7 @@ function draftQuery(url,method){
  return method==='PUT'&&url.search==='?reuse=1';
 }
 
-export function localDraftTransport({fetcher=fetch,login=accessToken}={}){
+export function localDraftTransport({fetcher=fetch,login=accessToken,revision,binding,verifyWorld}={}){
  let session=null,signingIn=null,renew=false;
  const active=()=>session&&session.expires>Date.now()/1000+15;
  const authorize=()=>{
@@ -69,6 +72,30 @@ export function localDraftTransport({fetcher=fetch,login=accessToken}={}){
   }).finally(()=>{signingIn=null;});
   return signingIn;
  };
+ const cloud=async(method,search='',body,contentType='application/json',signal=AbortSignal.timeout(30000))=>{
+  if(!active())throw new DraftRelayError(401,'Choose Push or Pull to sign in to Shared Draft.');
+  const current=session;
+  const headers={'cf-access-token':current.value};
+  if(method!=='GET'){headers.origin=cloudOrigin;headers['content-type']=contentType;}
+  const upstream=await fetcher(cloudOrigin+draftPath+search,{
+   method,headers,redirect:'manual',signal,
+   ...(body!==undefined?{body,duplex:'half'}:{}),
+  });
+  if(upstream.status>=300&&upstream.status<400||upstream.status===401||upstream.status===403){
+   await upstream.body?.cancel();
+   if(session===current){session=null;renew=true;}
+   throw new DraftRelayError(401,'Cloudflare Access needs a new session. Choose Push or Pull to sign in.');
+  }
+  return upstream;
+ };
+ const workspace=classifiedDraftRelay({revision,binding,verifyWorld,async classified(input){
+  const upstream=await cloud('POST','',JSON.stringify(input));
+  const data=await upstream.json().catch(()=>null);
+  if(!upstream.ok)throw new DraftRelayError(upstream.status,typeof data?.error==='string'
+   ?data.error:'The classified Shared Draft is unavailable.');
+  if(!data||!('data' in data))throw new DraftRelayError(502,'Invalid classified Shared Draft response.');
+  return data.data;
+ }});
  return async(request,response,next)=>{
   if(!request.url?.startsWith(draftPath))return next();
   const url=new URL(request.url,'http://127.0.0.1');
@@ -78,53 +105,64 @@ export function localDraftTransport({fetcher=fetch,login=accessToken}={}){
    response.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});
    response.end(message?JSON.stringify({error:message}):undefined);
   }
+  const report=error=>reply(error instanceof DraftRelayError?error.status:502,error instanceof DraftRelayError
+   ?error.message:'The hosted Shared Draft could not be reached.');
   if(!trustedLocal(request))return reply(403,'Shared Draft is available only to the same loopback workspace.');
   if(url.pathname===signInPath){
    if(method!=='POST'||url.search)return reply(405,'Use POST to sign in.');
-   try{await authorize();return reply(204);}
-   catch(error){return reply(401,error.code==='ENOENT'
+   try{workspace.requireLauncher();workspace.begin(request.headers['x-omnium-draft-intent']);await authorize();return reply(204);}
+   catch(error){if(error instanceof DraftRelayError)return report(error);return reply(401,error.code==='ENOENT'
     ?'Install cloudflared to sign in to Shared Draft.'
     :'Cloudflare Access sign-in did not finish. Choose Push or Pull to retry.');}
   }
   if(method!=='GET'&&method!=='PUT')return reply(405,'Unsupported draft method.');
   if(!draftQuery(url,method))return reply(400,'Unsupported draft query.');
   if(!active())return reply(401,'Choose Push or Pull to sign in to Shared Draft.');
-  const current=session,abort=AbortSignal.timeout(30000);
+  const abort=AbortSignal.timeout(30000);
   try{
-   // Use the same Access-protected Pages endpoint as the hosted editor.
-   // Browser headers, cookies and upstream redirects never cross this proxy.
-   const headers={'cf-access-token':current.value};
-   if(method==='PUT'){
-    headers.origin=cloudOrigin;
-    headers['content-type']=request.headers['content-type']??'application/json';
+   if(!url.search){
+    const data=method==='GET'?await workspace.load():await workspace.save(await readSnapshot(request));
+    response.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
+    return response.end(JSON.stringify(data));
    }
-   const upstream=await fetcher(cloudOrigin+draftPath+url.search,{
-    method,headers,redirect:'manual',signal:abort,
-    ...(method==='PUT'?{body:request,duplex:'half'}:{}),
-   });
-   if(upstream.status>=300&&upstream.status<400||upstream.status===401||upstream.status===403){
-    await upstream.body?.cancel();
-    if(session===current){session=null;renew=true;}
-    return reply(401,'Cloudflare Access needs a new session. Choose Push or Pull to sign in.');
-   }
+   if(method==='PUT'&&!workspace.pushing())return reply(403,'Choose Push before transferring images.');
+   const upstream=await cloud(method,url.search,method==='PUT'?request:undefined,request.headers['content-type'],abort);
    response.writeHead(upstream.status,{'content-type':upstream.headers.get('content-type')??'application/json','cache-control':'no-store'});
    if(upstream.body)await pipeline(Readable.fromWeb(upstream.body),response,{signal:abort});
    else response.end();
-  }catch{
+  }catch(error){
    if(response.headersSent)response.destroy();
-   else reply(502,'The hosted Shared Draft could not be reached.');
+   else report(error);
   }
  };
 }
 
-export function localDraftPlugin({historical=false}={}){
+async function readSnapshot(request){
+ const chunks=[];let size=0;
+ for await(const chunk of request.iterator({destroyOnReturn:false})){
+  size+=chunk.length;
+  if(size>4_100_000){request.resume();throw new DraftRelayError(413,'Draft exceeds size limit.');}
+  chunks.push(chunk);
+ }
+ try{return JSON.parse(Buffer.concat(chunks).toString('utf8'));}
+ catch{throw new DraftRelayError(400,'Invalid draft JSON.');}
+}
+
+export function localDraftPlugin({historical=false,revision,binding}={}){
  const historicalName='omnium-historical-local-shared-draft';
  return {
   name:historical?historicalName:'omnium-local-shared-draft',
   enforce:'pre',
   configureServer(server){
-   if(historical||!server.config.plugins.some(plugin=>plugin.name===historicalName))
-    server.middlewares.use(localDraftTransport());
+   if(historical||!server.config.plugins.some(plugin=>plugin.name===historicalName)){
+    const verifyWorld=async world=>{
+     try{
+      const {createStore}=await import(pathToFileURL(join(server.config.root,'src/core/store.ts')).href);
+      return losslessDraftWorld(createStore,world);
+     }catch{return false;}
+    };
+    server.middlewares.use(localDraftTransport({revision,binding,verifyWorld}));
+   }
   },
   ...(historical?{
    resolveId(id){if(id===virtualActions)return '\0'+id;},
