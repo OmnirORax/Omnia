@@ -78,7 +78,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const emitter=uiEmissionControls(host,body,subscriptions,attempt,'ac',target);
     const motifTitle=document.createElement('strong');motifTitle.textContent='Motif mapping';body.append(motifTitle);
     motifMappingControls(host,body,target,subscriptions,attempt);
-    if(emitter)body.append(emitter);
+    if(emitter)body.append(emitter.tail,emitter.header);
   }
   async function images(){
     if(!live||currentTab!=='prompt')return;
