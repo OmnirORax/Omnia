@@ -166,9 +166,11 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   function ripples(mode:'movement'|'click'|'trail'='movement'){
     clear();const tabs=document.createElement('div');tabs.className='preset-row';
     button(mode==='movement'?'✓ Movement':'Movement',()=>ripples('movement'),tabs);button(mode==='click'?'✓ Click':'Click',()=>ripples('click'),tabs);button(mode==='trail'?'✓ Trail':'Trail',()=>ripples('trail'),tabs);body.append(tabs);
+    const syncs:(()=>void)[]=[];
+    const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>false,{feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')});
+    const sync=()=>{for(const update of syncs)update();};
+    const bindSync=()=>{subscriptions.push(host.subscribe(sync));sync();};
     if(mode==='trail'){
-      const syncs:(()=>void)[]=[];
-      const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>false,{feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')});
       const readTrail=()=>resolveMouseTrailSettings(host.read().settings?.mouseTrail);
       const trailWorld=(world:World,delta:Partial<MouseTrailSettings>):World=>({...world,settings:{...(world.settings??{latticeScale:1,names:'expanded'}),mouseTrail:{...resolveMouseTrailSettings(world.settings?.mouseTrail),...delta}}});
       const writeTrail=(delta:Partial<MouseTrailSettings>)=>host.change(world=>{world.settings=trailWorld(world,delta).settings;
@@ -185,7 +187,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
        }});
        syncs.push(()=>{row.querySelector('input')!.disabled=!readTrail().enabled;});
       }
-      const sync=()=>{for(const update of syncs)update();};subscriptions.push(host.subscribe(sync));sync();return;
+      bindSync();return;
     }
     const readAll=()=>normalizeRipples(host.read().scene?.vfx.ripples);
     const read=()=>readAll()[mode];
@@ -200,10 +202,23 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const form=document.createElement('form'),fields:{key:keyof RipplePreset;control:ReturnType<typeof field>}[]=[];
     const add=(key:keyof RipplePreset,definition:Property)=>{const control=field(definition,read()[key]);fields.push({key,control});form.append(control.row);};
     for(const [key,label] of [['refraction','Refraction'],['emission','Emission']] as const)add(key,{key:'scene.ripples.'+mode+'.'+key,label,kind:'toggle'});
-    for(const c of RIPPLE_CONTROLS){if(mode==='click'&&(c.key==='spacing'||c.key==='velocity'))continue;add(c.key,{key:'scene.ripples.'+mode+'.'+c.key,label:c.label,kind:'number',presentation:'slider',min:c.min,max:c.max,step:c.step});}
     subscriptions.push(liveForm(form,group=>update(settings=>{const next=normalizeRipples(settings.vfx.ripples);Object.assign(next[mode],Object.fromEntries(fields.map(({key,control})=>[key,control.value()])));settings.vfx={...settings.vfx,ripples:normalizeRipples(next)};},group)));
     subscriptions.push(watchFields(form,fields.map(({key,control})=>({input:control.input,read:()=>read()[key]}))));
     body.append(form);
+    const editedVfx=(settings:SceneSettings,key:typeof RIPPLE_CONTROLS[number]['key'],n:number)=>{
+      const next=normalizeRipples(settings.vfx.ripples);next[mode][key]=n;
+      return {...settings.vfx,ripples:normalizeRipples(next)};
+    };
+    for(const {key,label,min,max,step} of RIPPLE_CONTROLS){
+      if(mode==='click'&&(key==='spacing'||key==='velocity'))continue;
+      slider(label,min,max,()=>read()[key],n=>update(settings=>{settings.vfx=editedVfx(settings,key,n);}),{step,preview:n=>{
+        const world=host.read();
+        if(n===undefined){host.preview(world);return;}
+        const scene=world.scene??defaultScene();
+        host.preview({...world,scene:{...scene,vfx:editedVfx(scene,key,n)}});
+      }});
+    }
+    bindSync();
   }
   function fonts() {
     clear();

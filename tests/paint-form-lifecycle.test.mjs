@@ -56,5 +56,18 @@ test('closing appearance disposes its body-mounted dial and a late import cannot
   box.selectEndpoint(0);assert.equal(scalar,0);assert.equal(boxInput.value,'0%');
   boxInput.disabled=true;box.selectEndpoint(1);assert.equal(scalar,0);
   for(const stop of boxSubscriptions)stop();
+  // Ripple width uses the same parameter owner and preserves fractional values
+  // through preview, cancellation and confirmation without touching its sibling.
+  const {RIPPLE_CONTROLS,normalizeRipples}=await import('../src/scene/rippleSettings.ts');
+  const width=RIPPLE_CONTROLS.find(c=>c.key==='width');
+  let ripples=normalizeRipples(undefined),ripplePreview;
+  const rippleWidth=makeBox(width.label,width.min,width.max,()=>ripples.click.width,n=>{ripples=normalizeRipples({...ripples,click:{...ripples.click,width:n}});},{step:width.step,preview:n=>{ripplePreview=n;}});
+  const rippleInput=rippleWidth.valueBox.children[0];
+  await rippleInput.onclick({detail:1,clientX:120,clientY:110});
+  parameter.preview(.3);assert.equal(rippleInput.value,'0.3');assert.equal(ripplePreview,.3);assert.equal(ripples.click.width,24);
+  rippleWidth.cancelValueEdit();assert.equal(ripplePreview,undefined);assert.equal(rippleInput.value,'24');
+  await rippleInput.onclick({detail:1,clientX:120,clientY:110});
+  parameter.commit(.1);await Promise.resolve();assert.equal(ripples.click.width,.1);assert.equal(ripples.movement.width,17);assert.equal(rippleInput.value,'0.1');
+  for(const stop of boxSubscriptions)stop();
  }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });
