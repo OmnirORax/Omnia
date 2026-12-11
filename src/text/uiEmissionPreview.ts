@@ -38,9 +38,9 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
    vec2 screen=origin+vec2(vUv.x,1.0-vUv.y)*extent;
    vec2 uv=fract(screen/fieldSize);uv.y=1.0-uv.y;
    vec3 neutralRGB=neutralOnly?texture(neutralBackground,uv).rgb:vec3(0.0);
-   bool neutral=neutralOnly&&!uiVisibleChromatic(neutralRGB,neutralThreshold);
+   bool neutral=neutralOnly&&uiNeutralEffect(neutralRGB,neutralThreshold,blackOnly);
    if(excludeNeutral&&neutral){proportional=unit=vec4(0.0);return;}
-   if(useContour&&(!neutralOnly||(neutral&&(!blackOnly||uiNeutralEffect(neutralRGB,neutralThreshold,true))))){
+   if(useContour&&(!neutralOnly||neutral)){
     vec4 nativeInk=textureLod(mask,vUv,0.0);
     float extra=(1.0-nativeInk.r)*min(nativeInk.b,${MAX_EMBOLDEN_STROKE_OPACITY});
     a=clamp(imagePixelInnerEdge(nativeInk.r,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);

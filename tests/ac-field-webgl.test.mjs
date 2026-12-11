@@ -83,7 +83,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
      for(const source of [light.halo,light.uniform]){
       probeMaterial.uniforms.source.value=source;renderer.setRenderTarget(probeTarget);probeQuad.render(renderer);
       const bytes=new Uint8Array(12);renderer.readRenderTargetPixels(probeTarget,0,0,3,1,bytes);
-      const expected=noGlow?[0,0,255]:[255,255,255];
+      const expected=noGlow?[0,blackOnly?255:0,255]:[255,255,255];
       if(expected.some((v,i)=>bytes[4*i+3]!==v))throw Error('Neutral emitter alpha: '+[blackOnly,noGlow,...bytes]);
      }
     }
