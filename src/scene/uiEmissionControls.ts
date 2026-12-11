@@ -4,7 +4,7 @@ import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,edgeGaps} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
-import {ruleAutoGlow,configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,unlockedPaintKeys} from './autoColors.ts';
+import {ruleAutoGlow,configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,paintLeafTuning,editPaintTuning,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -120,17 +120,16 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const visual=document.createElement('span');visual.className='ac-paint-face';visual.textContent=face;b.append(visual);
    const keys=(s= root??source)=>paintHierarchyKeys(s,leaves);
    const allActive=(k:PaintLeafKey[])=>k.length>0&&k.every(v=>paintLeafActive(rule(),...paintKeyParts(v)));
-   const allEditable=(k:PaintLeafKey[])=>k.length>0&&k.every(v=>!paintLeafLocked(rule(),...paintKeyParts(v)));
-   b.title=label+(root?' · Click: switch source or toggle all if already selected':' · Click: toggle in selected source')+' · Right-click: toggle editing';
+   b.title=label+(root?' · Click: switch source or toggle all if already selected':' · Click: toggle in selected source')+' · Right-click: select editing target · Shift+right-click: toggle additional targets';
    b.onclick=e=>{
     if(root){const switching=source!==root;source=root;if(switching||e.shiftKey){sync();return;}}
     const k=keys();if(k.length)attempt(()=>host.change(world=>setPaintHierarchyActive(world,origin,k,!allActive(k))));sync();
    };
-   const edit=()=>{
+   const edit=(additive=false)=>{
     if(root)source=root;
-    const k=keys();if(!draft&&k.length)attempt(()=>host.change(world=>setPaintHierarchyLocked(world,origin,k,allEditable(k))));sync();
+    const k=keys();if(!draft&&k.length)attempt(()=>host.change(world=>togglePaintHierarchyEditing(world,origin,k,additive)));sync();
    };
-   b.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();edit();};
+   b.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();edit(e.shiftKey);};
    b.onkeydown=e=>{if(e.key==='F10'&&e.shiftKey){e.preventDefault();edit();}};
    syncs.push(()=>{
     const k=keys(),a=k.map(v=>paintLeafActive(rule(),...paintKeyParts(v))),l=k.map(v=>!paintLeafLocked(rule(),...paintKeyParts(v)));

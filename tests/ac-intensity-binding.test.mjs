@@ -4,7 +4,7 @@ import {createHoverPreview} from '../src/composer/runtime/ui/hoverPreview.ts';
 import {createScalarDegreeHover} from '../src/composer/runtime/omnic/degreeHover.ts';
 import {exposeACIntensity,functionalDegree,functionalCaption,functionalSelection,acIntensityOrigins} from '../src/scene/functionalNodes.ts';
 import {emptyWorld,validateWorld} from '../src/core/model.ts';
-import {paintHierarchyKeys,setPaintHierarchyActive,setPaintHierarchyLocked} from '../src/scene/autoColors.ts';
+import {paintHierarchyKeys,setPaintHierarchyActive,setPaintHierarchyLocked,togglePaintHierarchyEditing,unlockedPaintKeys,paintLeafActive,paintKeyParts} from '../src/scene/autoColors.ts';
 import {bindACIntensity,acApplyAppearance,intensityDomain} from '../src/scene/acIntensity.ts';
 import {glowLeafProfile} from '../src/scene/imageV2Settings.ts';
 test('intensity binding keeps the existing modes and frozen target set',()=>{
@@ -66,4 +66,31 @@ test('re-exposure upgrades old generated text children without duplicating them'
  const before=a.position.slice();assert.deepEqual(exposeACIntensity(w,undefined,[0,0,0]),id);
  assert.equal(w.nodes.length,4);assert.notDeepEqual(a.position,before);assert.equal(a.visual.character,'%');assert.equal(b.visual.character,'−');
  assert.doesNotThrow(()=>validateWorld(w));
+});
+
+test('right-click isolates the editing subtree; additive selection preserves other sources and activation',()=>{
+ const w=emptyWorld(),a=paintHierarchyKeys('ordinary',['glyphGlow']),b=paintHierarchyKeys('motif',['buttonBorderGlow']),c=paintHierarchyKeys('ordinary',['borderGlow']);
+ setPaintHierarchyActive(w,undefined,[...a,...b,...c],true);
+ setPaintHierarchyLocked(w,undefined,paintHierarchyKeys(),true);
+ const rule=()=>w.appearance.imageColors.default;
+ const selected=()=>unlockedPaintKeys(rule()).sort();
+ const activation=()=>paintHierarchyKeys().filter(k=>paintLeafActive(rule(),...paintKeyParts(k)));
+ const active=activation();
+ togglePaintHierarchyEditing(w,undefined,a);
+ assert.deepEqual(selected(),a);
+ togglePaintHierarchyEditing(w,undefined,b,true);
+ assert.deepEqual(selected(),[...a,...b].sort());
+ togglePaintHierarchyEditing(w,undefined,a);
+ assert.deepEqual(selected(),a);
+ togglePaintHierarchyEditing(w,undefined,a);
+ assert.deepEqual(selected(),[]);
+ togglePaintHierarchyEditing(w,undefined,[...a,...c]);
+ assert.deepEqual(selected(),[...a,...c].sort());
+ togglePaintHierarchyEditing(w,undefined,b,true);
+ togglePaintHierarchyEditing(w,undefined,[...a,...c],true);
+ assert.deepEqual(selected(),b);
+ togglePaintHierarchyEditing(w,undefined,[...b,...c]);
+ assert.deepEqual(selected(),[...b,...c].sort());
+ assert.deepEqual(activation(),active);
+ assert.deepEqual(unlockedPaintKeys(validateWorld(JSON.parse(JSON.stringify(w))).appearance.imageColors.default).sort(),selected());
 });

@@ -60,12 +60,21 @@ export function setPaintHierarchyActive(world:World,origin:Origin|undefined,keys
  });
  installHierarchyRule(world,origin,next('ordinary',ordinary),next('motif',motif),locks);
 }
-export function setPaintHierarchyLocked(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],locked:boolean){
+export function setPaintHierarchyLocked(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],locked:boolean,exclusive=false){
  const key=autoColorKey(origin),before=world.appearance?.imageColors?.[key];
  if(!before?.imageV2)configureImageColorRule(world,origin,{},false,true);
  const rule=world.appearance!.imageColors![key],edit=new Set(keys);
- const locks=paintHierarchyKeys().filter(k=>edit.has(k)?locked:paintLeafLocked(before,...paintKeyParts(k)));
+ const locks=paintHierarchyKeys().filter(k=>edit.has(k)?locked:exclusive||paintLeafLocked(before,...paintKeyParts(k)));
  world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,paintLocks:locks}};
+}
+/** Editing selection is independent of paint activation. Plain selection
+ * isolates the requested subtree; additive selection toggles it in place. */
+export function togglePaintHierarchyEditing(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],additive=false){
+ if(!keys.length)return;
+ const before=world.appearance?.imageColors?.[autoColorKey(origin)],selected=new Set(unlockedPaintKeys(before));
+ const allEditable=keys.every(k=>selected.has(k));
+ const clear=allEditable&&(additive||selected.size===new Set(keys).size);
+ setPaintHierarchyLocked(world,origin,keys,clear,!additive);
 }
 export function setAutoColorChannel(world:World,origin:Origin|undefined,channel:AutoColorChannel,automatic:boolean,exclusive=false){
  const key=autoColorKey(origin);
