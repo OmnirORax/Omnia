@@ -16,6 +16,20 @@ test('a fresh preview loads the same complete draft and acknowledged edits survi
  state.change(world=>{world.scene.vfx.pulseAmount=.8;addStructure(world,[1,2,3],100);});await sync.save();assert.equal(state.phase,'Saved');assert.equal(state.saves,1);assert.deepEqual(state.world,state.remote);assert.equal(state.marker.signature,await signature(state.world));sync.dispose();
  const second=fixture({load:async()=>({world:structuredClone(state.remote),revision:state.marker.revision})});await second.sync.load();assert.deepEqual(second.state.world,state.remote);second.sync.dispose();
 });
+test('autosave waits for the debounce and submits the latest complete world once',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const submitted=pending();let saves=0;
+ const {state,sync}=fixture({save:async(world,revision)=>{saves++;submitted.resolve({world,revision});return revision+1;}});
+ t.after(()=>sync.dispose());
+ await sync.load();
+ state.change(world=>{world.scene.vfx.pulseAmount=.6;});
+ t.mock.timers.tick(1000);
+ state.change(world=>{world.scene.vfx.pulseAmount=.7;});
+ t.mock.timers.tick(499);assert.equal(saves,0);
+ t.mock.timers.tick(1);
+ assert.deepEqual(await submitted.promise,{world:state.world,revision:1});
+ assert.equal(saves,1);
+});
 test('unrecognized local work and remote conflicts require a choice instead of silent replacement',async()=>{
  const {state,sync}=fixture({hasLocal:true});const before=state.world;await sync.load();assert.equal(state.phase,'Conflict');assert.equal(state.world,before);await sync.load('local');await sync.save();assert.deepEqual(state.remote,before);sync.dispose();
 });

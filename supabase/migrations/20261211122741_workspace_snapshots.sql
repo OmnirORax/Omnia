@@ -87,27 +87,6 @@ begin
     select * into saved from public.omnium_account_workspaces
       where workspace_id is null for update;
     if not found then raise exception 'Draft not initialized'; end if;
-    if saved.revision is distinct from p_expected then return null; end if;
-    if jsonb_typeof(world) is distinct from 'object' or octet_length(world::text) > 4000000
-      or coalesce(world->>'format', '') <> 'omnium-world'
-      or coalesce(world->>'version', '') not in ('2', '3')
-    then raise exception 'Invalid draft'; end if;
-    if world->>'version' = '2' and saved.snapshot#>>'{world,version}' = '3'
-    then raise exception 'Open the latest Omnium build before pushing this draft'; end if;
-    if cardinality(p_deleted_images) > 1000 or exists(
-      select 1 from unnest(p_deleted_images) id where id is null or id !~ '^sha256:[a-f0-9]{64}$'
-    ) then raise exception 'Invalid image deletions'; end if;
-    if exists(
-      select 1 from public.omnium_draft_image_refs(world) r where r.image = any(p_deleted_images)
-    ) then raise exception 'Deleted image still used by draft'; end if;
-    if exists(
-      select 1 from public.omnium_draft_image_refs(world) r
-      where not exists(select 1 from public.omnium_draft_assets a where a.id = r.image)
-    ) then raise exception 'Draft image missing'; end if;
-    if (
-      select count(*) > 100 or coalesce(sum(a.size), 0) > 104857600
-      from public.omnium_draft_assets a join public.omnium_draft_image_refs(world) r on r.image = a.id
-    ) then raise exception 'Draft images exceed workspace limit'; end if;
   else
     -- First writes have no snapshot row to lock. Use the same workspace lock
     -- as membership changes and recheck the authenticated actor in this transaction.
@@ -131,9 +110,35 @@ begin
       then raise sqlstate '23505' using message = 'conflict'; end if;
       return saved;
     end if;
-    if coalesce(saved.revision, 0) <> p_expected
-    then raise sqlstate '23505' using message = 'conflict'; end if;
+  end if;
 
+  if coalesce(saved.revision, 0) is distinct from p_expected then
+    if shared then return null; end if;
+    raise sqlstate '23505' using message = 'conflict';
+  end if;
+
+  if shared then
+    if jsonb_typeof(world) is distinct from 'object' or octet_length(world::text) > 4000000
+      or coalesce(world->>'format', '') <> 'omnium-world'
+      or coalesce(world->>'version', '') not in ('2', '3')
+    then raise exception 'Invalid draft'; end if;
+    if world->>'version' = '2' and saved.snapshot#>>'{world,version}' = '3'
+    then raise exception 'Open the latest Omnium build before pushing this draft'; end if;
+    if cardinality(p_deleted_images) > 1000 or exists(
+      select 1 from unnest(p_deleted_images) id where id is null or id !~ '^sha256:[a-f0-9]{64}$'
+    ) then raise exception 'Invalid image deletions'; end if;
+    if exists(
+      select 1 from public.omnium_draft_image_refs(world) r where r.image = any(p_deleted_images)
+    ) then raise exception 'Deleted image still used by draft'; end if;
+    if exists(
+      select 1 from public.omnium_draft_image_refs(world) r
+      where not exists(select 1 from public.omnium_draft_assets a where a.id = r.image)
+    ) then raise exception 'Draft image missing'; end if;
+    if (
+      select count(*) > 100 or coalesce(sum(a.size), 0) > 104857600
+      from public.omnium_draft_assets a join public.omnium_draft_image_refs(world) r on r.image = a.id
+    ) then raise exception 'Draft images exceed workspace limit'; end if;
+  else
     for image in select value from jsonb_array_elements(p_snapshot->'images') loop
       perform 1 from public.assets
       where id = (image->>'assetId')::uuid and workspace_id = p_workspace and state = 'ready'
