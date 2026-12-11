@@ -35,7 +35,7 @@ export type PaintReporter=(entry:PaintElement,part:PaintPart)=>{status:'automati
 const positionOnly=/^(left|right|top|bottom):/;
 const translation=/^transform:\s*translate(?:3d|X|Y)?\(\s*[-.\d]+px(?:,\s*[-.\d]+px){0,2}\)$/;
 const translateProperty=/^translate:\s*-?[\d.]+(?:px|%)?(?:\s+-?[\d.]+(?:px|%)?)?(?:\s+0(?:px)?)?$/;
-const withoutOutputStyles=(style:string)=>style.replace(/--omnium-native-spatial-(?:x|y|field|surface-alpha|background-ink|button-ink|icon-opacity|icon-brightness):[^;]*;?/g,'').trim();
+const withoutOutputStyles=(style:string)=>style.replace(/--omnium-native-spatial-(?:x|y|field|background-ink|button-ink|icon-opacity|icon-brightness):[^;]*;?/g,'').trim();
 const withoutPlacement=(style:string)=>style.split(';').map(part=>part.trim()).filter(part=>part&&!positionOnly.test(part))
  .map(part=>translation.test(part)?'transform:translate':translateProperty.test(part)?'translate:placement':part).join(';');
 export const spatialOutput=(node:Node)=>node instanceof Element&&node.hasAttribute('data-spatial-presentation');
@@ -110,7 +110,7 @@ export function createSpatialPaintDiscovery(){
   changes.set(element,{element,entry,geometry:geometry||!!changes.get(element)?.geometry});
  }
  function forget(element:Element){
-  if(element.hasAttribute('data-spatial-native-surface')&&element instanceof HTMLElement){element.removeAttribute('data-spatial-native-surface');element.style.removeProperty('--omnium-native-spatial-surface-alpha');}
+  if(element.hasAttribute('data-spatial-native-surface')&&element instanceof HTMLElement){element.removeAttribute('data-spatial-native-surface');}
   styles.delete(element);
   if(inventory.has(element))changed(element,undefined,true);
  }
@@ -199,9 +199,8 @@ export function createSpatialPaintDiscovery(){
     const solid=!excluded&&parts.some(p=>p.source==='background-color'&&!p.reason)&&native.backgroundImage==='none'&&alpha!==undefined&&alpha>0&&element.style.getPropertyPriority('background-color')!=='important';
     if(solid){
      if(element.getAttribute('data-spatial-native-surface')!==background)element.setAttribute('data-spatial-native-surface',background);
-     if(element.style.getPropertyValue('--omnium-native-spatial-surface-alpha')!==String(alpha))element.style.setProperty('--omnium-native-spatial-surface-alpha',String(alpha));
     }else if(element.hasAttribute('data-spatial-native-surface')){
-     element.removeAttribute('data-spatial-native-surface');element.style.removeProperty('--omnium-native-spatial-surface-alpha');
+     element.removeAttribute('data-spatial-native-surface');
     }
    }
    const geometry=geometryProperties.map(key=>style[key]).join('\0');

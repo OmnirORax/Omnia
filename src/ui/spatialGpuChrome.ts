@@ -211,7 +211,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
    const x=box.x-(box.element===entry.root?0:scrollX),y=box.y-(box.element===entry.root?0:scrollY);
    const tuning=effectivePaintTuning(palette,box.channel,auto),surface=!isContour(box.channel);
-   boxes.push({...box,x,y,alpha:auto?(surface?automaticSurfaceAlpha(box.channel as 'background'|'button',box.alpha,tuning):box.alpha):0,brightness:surface?box.brightness*tuning.brightness:1,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
+   boxes.push({...box,x,y,alpha:auto?(surface?automaticSurfaceAlpha(box.alpha,tuning):box.alpha):0,brightness:surface?box.brightness*tuning.brightness:1,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
    if(!isContour(box.channel))painted.add(box.element);
   }
   return boxes;

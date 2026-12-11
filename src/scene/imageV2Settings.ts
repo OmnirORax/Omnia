@@ -77,9 +77,9 @@ export function editPaintTuning(settings:PaletteSettings|undefined,keys:readonly
  }
  return next;
 }
-/** An automatic window fill owns opacity; native alpha is only its discovery gate. */
-export function automaticSurfaceAlpha(leaf:'background'|'button',nativeAlpha:number,tuning:PaintTuning){
- return nativeAlpha>0?(leaf==='background'?1:nativeAlpha)*(1-tuning.transparency):0;
+/** An automatic surface owns opacity; native alpha is only its discovery gate. */
+export function automaticSurfaceAlpha(nativeAlpha:number,tuning:PaintTuning){
+ return nativeAlpha>0?1-tuning.transparency:0;
 }
 /** Only mapped automatic emission uses the override. */
 export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'textGlow'|GlowLeaf,automatic=true){

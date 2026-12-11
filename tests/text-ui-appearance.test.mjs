@@ -87,13 +87,14 @@ test('native AC preview uses independent paint brightness and transparency',()=>
  assert.equal(other.color,'#006600');assert.equal(other.opacity,1);
 });
 
-test('AC window fill opacity is independent of the old CSS alpha',()=>{
- const tuning={brightness:0,transparency:0};
- assert.equal(automaticSurfaceAlpha('background',.12,tuning),1);
- assert.equal(automaticSurfaceAlpha('background',.12,{...tuning,transparency:.5}),.5);
- assert.equal(automaticSurfaceAlpha('background',.12,{...tuning,transparency:1}),0);
- assert.equal(automaticSurfaceAlpha('background',0,tuning),0);
- assert.equal(automaticSurfaceAlpha('button',.12,tuning),.12);
+test('automatic button and window fills own opacity independently of native CSS alpha',()=>{
+ for(const nativeAlpha of [.01,.12,.5,1]){
+  for(const transparency of [0,.5,1]){
+   const tuning={brightness:0,transparency};
+   assert.equal(automaticSurfaceAlpha(nativeAlpha,tuning),1-transparency);
+  }
+ }
+ assert.equal(automaticSurfaceAlpha(0,{brightness:1,transparency:0}),0);
 });
 test('AC brightness only attenuates and old saved gains are compatible',()=>{
  const settings={paintTuning:{'ordinary:background':{brightness:2,transparency:0}}};
