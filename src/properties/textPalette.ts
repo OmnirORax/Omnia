@@ -1,25 +1,33 @@
 import {validUiEmissionV4,type UiEmissionV4Settings} from '../core/compatibility/uiEmissionV4.ts';
-import {validUiEmission,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,type ACGlowSettings,type UiEmissionSettings} from './uiEmission.ts';
+import {validUiEmission,validACGlow,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,type ACGlowSettings,type UiEmissionSettings} from './uiEmission.ts';
 import {PALETTE_FAMILIES} from '../scene/palette.ts';
-import {MOTIF_COLOR_CHANNELS,type MotifColorChannel} from '../scene/autoColorChannels.ts';
+import {MOTIF_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,PAINT_SOURCES,glowLeafKey,type MotifColorChannel,type GlowLeafKey,type InkLeafKey,validInkLeafKey} from '../scene/autoColorChannels.ts';
 import {SELECTIVE_CONTRAST} from './imagePixelContrast.ts';
 import {validPixelContourTuning,type PixelContourTuning} from './imagePixelContour.ts';
 import {MOTIF_COPY_MODES,MOTIF_EXTENTS,MOTIF_GROUPINGS,validMotifCrop,validMotifTuning,validPixelMotifs,type MotifCopyMode,type MotifCrop,type MotifExtent,type MotifGrouping,type MotifTuning,type PixelMotifs} from './pixelMotifs.ts';
 const PALETTE_COLOR_LIMIT=PALETTE_FAMILIES.length;
 export const PALETTE_SCALE={min:.01,max:4096,step:.01} as const;
-export type MotifGlowSettings=Pick<ACGlowSettings,'stops'|'uniform'|'spread'>;
-export type PaletteSettings={motifGlow?:MotifGlowSettings;motifMapping?:boolean;motifChannels?:readonly MotifColorChannel[];uiEmissionV4?:UiEmissionV4Settings;uiEmission?:UiEmissionSettings;glowAboveFill?:boolean;diagnosticContrast?:boolean;diagnosticContour?:boolean;diagnosticClassification?:boolean;diagnosticLinear?:boolean;diagnosticNative?:boolean;selectiveContrast?:boolean;selectiveContrastRatio?:number;selectiveShadow?:number;pixelEndpointFlood?:boolean;pixelContourTuning?:PixelContourTuning;repeatMotifs?:boolean;centerImagePixels?:boolean;motifFit?:boolean;motifCrop?:MotifCrop;motifCopies?:MotifCopyMode;motifExtent?:MotifExtent;motifGrouping?:MotifGrouping;motifTuning?:MotifTuning;paleAmount?:number;debugPattern?:boolean;motifOverrides?:Readonly<Record<string,boolean>>;inverseOccupation?:boolean;scale?:number;absolutePixelSaturation?:number};
+export type MotifGlowSettings=Pick<ACGlowSettings,'stops'|'uniform'|'spread'>|ACGlowSettings;
+export type PaintTuning={brightness:number;transparency:number};
+export type PaintTunings=Partial<Record<InkLeafKey,PaintTuning>>;
+export type GlowLeafProfiles=Partial<Record<GlowLeafKey,ACGlowSettings>>;
+export type PaletteSettings={paintTuning?:PaintTunings;glowProfiles?:GlowLeafProfiles;motifGlow?:MotifGlowSettings;motifMapping?:boolean;autoMotifColor?:boolean;motifCustomColor?:string;motifChannels?:readonly MotifColorChannel[];uiEmissionV4?:UiEmissionV4Settings;uiEmission?:UiEmissionSettings;glowAboveFill?:boolean;diagnosticContrast?:boolean;diagnosticContour?:boolean;diagnosticClassification?:boolean;diagnosticLinear?:boolean;diagnosticNative?:boolean;selectiveContrast?:boolean;selectiveContrastRatio?:number;selectiveShadow?:number;pixelEndpointFlood?:boolean;pixelContourTuning?:PixelContourTuning;repeatMotifs?:boolean;centerImagePixels?:boolean;motifFit?:boolean;motifCrop?:MotifCrop;motifCopies?:MotifCopyMode;motifExtent?:MotifExtent;motifGrouping?:MotifGrouping;motifTuning?:MotifTuning;paleAmount?:number;debugPattern?:boolean;motifOverrides?:Readonly<Record<string,boolean>>;motifRanks?:readonly number[];inverseOccupation?:boolean;scale?:number;absolutePixelSaturation?:number};
+/** A chosen color only participates in the manual motif mode. */
+export const activeCustomMotifColor=(p?:PaletteSettings)=>p?.motifMapping&&p.autoMotifColor===false?p.motifCustomColor:undefined;
 export type TextPalette=PaletteSettings&{version:2;dominantColor?:string;pixelMotifs?:PixelMotifs;mode:'text';colors:readonly string[];pixelSources?:readonly string[];weights?:readonly number[];strength?:number};
-const settingKeys=['motifGlow','motifMapping','motifChannels','uiEmissionV4','uiEmission','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','pixelEndpointFlood','pixelContourTuning','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','paleAmount','debugPattern','motifOverrides','inverseOccupation','scale','absolutePixelSaturation'];
+const settingKeys=['paintTuning','glowProfiles','motifGlow','motifMapping','autoMotifColor','motifCustomColor','motifChannels','uiEmissionV4','uiEmission','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','pixelEndpointFlood','pixelContourTuning','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','paleAmount','debugPattern','motifOverrides','motifRanks','inverseOccupation','scale','absolutePixelSaturation'];
 const derivedKeys=['version','pixelMotifs','mode','colors','pixelSources','weights','strength','dominantColor'];
 export function validPaletteSettings(p:PaletteSettings){return !!p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).every(key=>settingKeys.includes(key))&&validPaletteValues(p);}
 export function validMotifGlow(value:unknown):value is MotifGlowSettings{
- if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==3)return false;
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ if('propagation' in value)return validACGlow(value);
+ if(Object.keys(value).length!==3)return false;
  const {stops,uniform,spread}=value as MotifGlowSettings;
  return Number.isFinite(stops)&&stops>=AC_GLOW_STOPS.min&&stops<=AC_GLOW_STOPS.max&&Number.isFinite(uniform)&&uniform>=AC_GLOW_UNIFORM.min&&uniform<=AC_GLOW_UNIFORM.max&&Number.isFinite(spread)&&spread>=0&&spread<=AC_GLOW_MAX_SPREAD;
 }
 function validPaletteValues(p:PaletteSettings){
- return (p.motifGlow===undefined||validMotifGlow(p.motifGlow))&& (p.motifMapping===undefined||typeof p.motifMapping==='boolean')&&
+ return (p.paintTuning===undefined||!!p.paintTuning&&typeof p.paintTuning==='object'&&!Array.isArray(p.paintTuning)&&Object.entries(p.paintTuning).every(([key,v])=>validInkLeafKey(key)&&!!v&&typeof v==='object'&&Object.keys(v).length===2&&Number.isFinite(v.brightness)&&v.brightness>=0&&v.brightness<=2&&Number.isFinite(v.transparency)&&v.transparency>=0&&v.transparency<=1))&&(p.glowProfiles===undefined||!!p.glowProfiles&&typeof p.glowProfiles==='object'&&!Array.isArray(p.glowProfiles)&&Object.entries(p.glowProfiles).every(([key,value])=>PAINT_SOURCES.some(s=>MOTIF_GLOW_CHANNELS.some(c=>glowLeafKey(s,c)===key))&&validACGlow(value)))&&(p.motifGlow===undefined||validMotifGlow(p.motifGlow))&& (p.motifMapping===undefined||typeof p.motifMapping==='boolean')&&(p.autoMotifColor===undefined||typeof p.autoMotifColor==='boolean')&&
+  (p.motifCustomColor===undefined||typeof p.motifCustomColor==='string'&&/^#[0-9a-f]{6}$/i.test(p.motifCustomColor))&&
   (p.motifChannels===undefined||Array.isArray(p.motifChannels)&&p.motifChannels.length<=MOTIF_COLOR_CHANNELS.length&&new Set(p.motifChannels).size===p.motifChannels.length&&p.motifChannels.every(channel=>MOTIF_COLOR_CHANNELS.includes(channel)))&&
   (p.uiEmissionV4===undefined||validUiEmissionV4(p.uiEmissionV4))&&(p.uiEmission===undefined||validUiEmission(p.uiEmission))&&validPixelContourTuning(p.pixelContourTuning)&&
   (p.selectiveShadow===undefined||Number.isFinite(p.selectiveShadow)&&p.selectiveShadow>=0&&p.selectiveShadow<=1)&&
@@ -33,6 +41,7 @@ function validPaletteValues(p:PaletteSettings){
   (p.motifCopies===undefined||MOTIF_COPY_MODES.some(([id])=>id===p.motifCopies))&&
   (p.motifCrop===undefined||validMotifCrop(p.motifCrop))&&
   (p.paleAmount===undefined||Number.isFinite(p.paleAmount)&&p.paleAmount>=0&&p.paleAmount<=.99)&&
+  (p.motifRanks===undefined||Array.isArray(p.motifRanks)&&p.motifRanks.length>0&&p.motifRanks.length<=PALETTE_FAMILIES.length&&new Set(p.motifRanks).size===p.motifRanks.length&&p.motifRanks.every(n=>Number.isInteger(n)&&n>=1&&n<=PALETTE_FAMILIES.length))&&
   (p.motifOverrides===undefined||!!p.motifOverrides&&typeof p.motifOverrides==='object'&&!Array.isArray(p.motifOverrides)&&Object.entries(p.motifOverrides).length<=PALETTE_FAMILIES.length&&Object.entries(p.motifOverrides).every(([key,value])=>/^(?:h[0-7]|n[0-2])$/.test(key)&&typeof value==='boolean'))&&
   (p.scale===undefined||Number.isFinite(p.scale)&&p.scale>=PALETTE_SCALE.min&&p.scale<=PALETTE_SCALE.max);
 }

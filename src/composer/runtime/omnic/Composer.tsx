@@ -1,7 +1,7 @@
 import {Dropdown} from '../../../ui/DropdownField.tsx';
-import {ObjectDegreeMenu} from './ObjectDegreeMenu';
+import {ObjectDegreeMenu} from './ObjectDegreeMenuView.tsx';
 import {useNavigationState} from '../../../ui/useNavigationState.tsx';
-import {useHoverPreview} from '../ui/HoverPreview';
+import {useHoverPreview} from '../ui/HoverPreviewScope.tsx';
 import type {RecipeResolver} from './model';
 import { contextEditTargets } from "./componentTargets";
 import {preserveLegacyRegionFills} from './fillRegion';

@@ -1,11 +1,14 @@
 import * as T from 'three';
 import {nearestPaletteTrait,paletteColorTraits,paletteHueFamily,paletteFamily,paletteRGB,PALETTE_FAMILIES,PALETTE_DARK_THRESHOLD,PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
-import type {TextPalette} from './textPalette.ts';
+import {activeCustomMotifColor,type TextPalette} from './textPalette.ts';
 
 const HUES=360,TONES=256,WIDTH=HUES+TONES;
 const MOTIF_REPLACEMENT_ROW=4,MOTIF_FIELD_ROW=6;
+// Alpha is a lookup tag, not paint coverage: 0 is absent, 255 inherits hue,
+// and 128 denotes a literal manual RGB source.
+const CUSTOM_INK=128;
 export type ImagePixelInk={key:string;texture:T.DataTexture;absoluteSaturation:number;release:()=>void};
-const inkLookup=(p:TextPalette)=>[p.pixelSources??p.colors,p.colors,!!p.inverseOccupation,p.inverseOccupation?p.weights:undefined,p.pixelMotifs?.owners,p.pixelMotifs?.fill];
+const inkLookup=(p:TextPalette)=>[p.pixelSources??p.colors,p.colors,!!p.inverseOccupation,p.inverseOccupation?p.weights:undefined,p.pixelMotifs?.owners,p.pixelMotifs?.fill,activeCustomMotifColor(p)];
 export const imagePixelInkKey=(p:TextPalette)=>JSON.stringify([...inkLookup(p),p.absolutePixelSaturation??1]);
 const textures=new Map<string,{texture:T.DataTexture;uses:number}>();
 
@@ -16,7 +19,8 @@ export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
  const textureKey=JSON.stringify(inkLookup(p)),key=imagePixelInkKey(p);
  let entry=textures.get(textureKey);
  if(!entry){
-  const rgb=sources.map(paletteRGB),traits=rgb.map(paletteColorTraits),colors=p.colors.map(paletteRGB);
+  const custom=activeCustomMotifColor(p),tag=custom?CUSTOM_INK:255;
+  const rgb=sources.map(paletteRGB),traits=rgb.map(paletteColorTraits),colors=p.colors.map(color=>paletteRGB(custom??color));
   const enabled=new Set(traits.filter(swatch=>swatch.chromatic).map(swatch=>paletteHueFamily(swatch.hue)));
   const order=rgb.map((_,i)=>i).sort((a,b)=>(p.weights?.[b]??1)-(p.weights?.[a]??1));
   const destinations=rgb.map((_,i)=>p.inverseOccupation?order[order.length-1-order.indexOf(i)]:i);
@@ -28,7 +32,7 @@ export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
     const owner=family===defaultFamily?0:owners[family];
     if(owner<0)continue;
     const destination=destinations[owner];
-    data.set([...colors[destination],255],MOTIF_REPLACEMENT_ROW*rowBytes+family*4);
+    data.set([...colors[destination],tag],MOTIF_REPLACEMENT_ROW*rowBytes+family*4);
     data.set([...rgb[owner],destination!==owner?255:0],(MOTIF_REPLACEMENT_ROW+1)*rowBytes+family*4);
    }
    // One byte per source cell, packed four per texel after the ink lookup.
@@ -42,13 +46,13 @@ export function acquireImagePixelInk(p:TextPalette):ImagePixelInk{
     const owner=owners[family];
     if(owner>=0){
      const destination=destinations[owner];
-     data.set([...colors[destination],255],(WIDTH*2+slot)*4);
+     data.set([...colors[destination],tag],(WIDTH*2+slot)*4);
      data.set([...rgb[owner],destination!==owner?255:0],(WIDTH*3+slot)*4);
     }
    }
    const nearest=nearestPaletteTrait({chromatic,hue,value:chromatic?1:tone/255},traits);
    const destination=destinations[nearest];
-   data.set([...colors[destination],255],slot*4);
+   data.set([...colors[destination],tag],slot*4);
    // Neutral pixels have no hue of their own when they borrow a colored swatch.
    const neutralReplacement=!chromatic&&traits[nearest].chromatic;
    const useSourceHue=traits[nearest].chromatic&&!enabled.has(paletteHueFamily(hue));
@@ -85,6 +89,7 @@ export const imagePixelInkGLSL=`
   return int(slot);
  }
  vec3 resolveImagePixel(vec3 rgb,vec4 mapped,vec4 source,bool chromatic){
+  if(mapped.a==${CUSTOM_INK}.0/255.0)return mapped.rgb;
   float high=max(rgb.r,max(rgb.g,rgb.b)),low=min(rgb.r,min(rgb.g,rgb.b));
   float delta=high-low;
   vec3 ink=mapped.rgb;

@@ -9,6 +9,7 @@ import { parseWorkspaceFile } from '../src/core/transfer.ts';
 import { visualProperties,paintColor } from '../src/properties/visual.ts';
 import { documentBoldScale,documentBoldStroke,emboldenStrokeEm,emboldenStrokeOpacity } from '../src/properties/embolden.ts';
 import { textStyle } from '../src/ui/appearance.ts';
+import {editWorkspaceAppearance} from './fixtures/workspace-appearance.mjs';
 
 test('connectors share source node defaults, overrides and inherited visual channels',()=>{
  const world=emptyWorld(),parent=addStructure(world,[0,0,0],1),other=addStructure(world,[8,0,0],2),variant=childNode(world,parent.origin,true);
@@ -63,7 +64,7 @@ test('variant text paint inherits, overrides, resets, copies and materializes on
 test('appearance survives save, export, reload and undo without damaging other settings',()=>{
   let saved=null;const store=createStore({getItem:()=>saved,setItem:(_key,value)=>saved=value});let origin;
   store.change(world=>{origin=addStructure(world,[0,0,0],1).origin;});
-  store.change(world=>{writePaint(world,'nodeText',[origin],{color:'#123456',glow:2,glowSpread:10,font:'electric'});writePaint(world,'background',[],{translucency:.4});});
+  store.change(world=>editWorkspaceAppearance(world,origin,writePaint));
   const restored=createStore({getItem:()=>saved,setItem:()=>{}}).world;
   const exported=parseWorkspaceFile(JSON.stringify({format:'omnium-v2-workspace',version:1,world:{...restored,scene:{...restored.scene,image:null}},scenes:[]}));
   assert.deepEqual(exported.world.appearance,store.world.appearance);assert.deepEqual(locate(exported.world,origin).textAppearance,locate(store.world,origin).textAppearance);

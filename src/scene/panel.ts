@@ -4,6 +4,7 @@ import {uiEmissionControls} from './uiEmissionControls.ts';
 import {paintForm} from '../ui/visualControls.ts';
 import {motifMappingControls} from './imageV2Controls.ts';
 import {autoColorPresetControls} from './autoColorPresets.ts';
+import {appearanceStateControls} from './appearanceStateControls.ts';
 import {type MotifCandidate} from './colorCombo.ts';
 import type {Paint} from '../properties/visual.ts';
 import {imageTrash} from './imageTrash.ts';
@@ -12,6 +13,7 @@ import {watchFields} from '../ui/formState.ts';
 import {VIEW_ROUTE} from '../ui/viewHistory.ts';
 import { DEFAULT_BACKGROUND } from './defaultBackground.ts';
 import { audioControls } from './audioControls.ts';
+import {normalizeRipples,RIPPLE_CONTROLS,type RipplePreset} from './rippleSettings.ts';
 import { normalizeSceneVfx } from './vfx.ts';
 import { panel } from '../ui/panel.ts';
 import { field } from '../ui/fields.ts';
@@ -29,12 +31,12 @@ import { resolveScenePrompt } from './contracts.ts';
 import { locate, sameOrigin, type Origin, type World } from '../core/model.ts';
 import type { createSceneSession } from './session.ts';
 
-type Host = { motifs?:(origin?:Origin,settings?:PaletteSettings)=>readonly MotifCandidate[];subscribeMotifs?:(listener:()=>void)=>()=>void; previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined; previewText?:(origin:Origin|undefined,patch?:Paint)=>void; account?:()=>void; subscribe:(listener:()=>void)=>()=>void; read: () => World; selected: () => readonly Origin[]; change: (edit: (world: World) => void, group?: string) => void; preview: (world: World) => void; previewAppearance?: (world:World)=>void; session: ReturnType<typeof createSceneSession>; feedback: (text: string) => void };
-export const SCENE_TABS=[['image','UI'],['font','Font'],['image-v2','Motifs'],['waves','Waves'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Prompt']]as const;
+type Host = { exposeIntensity?:(origin?:Origin)=>void; motifs?:(origin?:Origin,settings?:PaletteSettings)=>readonly MotifCandidate[];subscribeMotifs?:(listener:()=>void)=>()=>void; previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined; previewText?:(origin:Origin|undefined,patch?:Paint)=>void; account?:()=>void; subscribe:(listener:()=>void)=>()=>void; read: () => World; selected: () => readonly Origin[]; change: (edit: (world: World) => void, group?: string) => void; preview: (world: World) => void; previewAppearance?: (world:World)=>void; session: ReturnType<typeof createSceneSession>; feedback: (text: string) => void };
+export const SCENE_TABS=[['image','AC'],['font','Text'],['image-v2','Motifs'],['waves','Waves'],['ripples','Ripples'],['pulse','Pulse'],['audio','Audio'],['normalization','Normalize'],['prompt','Image']]as const;
 export type SceneTab=typeof SCENE_TABS[number][0];
 export function scenePanel(host: Host,initialTab:SceneTab='image') {
-  let live = true, imageVersion=0;let storage:SceneStorage=localSceneStorage,accountImages=false;const materialized=new Map<string,string>(),generationRetry:import('../backend/sceneGenerationControls.ts').GenerationRetry={}; let target: Origin | undefined = host.selected()[0];
-  let imageTab:'image'|'image-v2'=initialTab==='image-v2'?initialTab:'image';
+  let live = true, imageVersion=0;let storage:SceneStorage=localSceneStorage,accountImages=false;const materialized=new Map<string,string>(),generationRetry:import('../backend/sceneGenerationControls.ts').GenerationRetry={}; let target: Origin | undefined = initialTab==='image-v2'||initialTab==='prompt'?host.selected()[0]:undefined;
+  let currentTab:SceneTab=initialTab;
   const subscriptions: (() => void)[] = [];
   const view = panel('Scene', () => { live = false; for (const stop of subscriptions.splice(0)) stop(); host.previewTheme?.(target);host.preview(host.read()); });
   const navigation = document.createElement('nav'), body = document.createElement('div'); navigation.className = 'scene-tabs'; body.className = 'scene-content'; view.body.append(navigation, body);
@@ -45,7 +47,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   function currentImage() { const w = host.read(), node = target && locate(w, target); return node?.scene !== undefined ? node.scene : w.scene?.image ?? null; }
   function assign(image: string | null) { host.change(world => { if (target) { const node = locate(world, target); if (!node) throw Error('Image destination no longer exists.'); node.scene = image; } else { world.scene ??= defaultScene(); world.scene.image = image; } }); }
   function promptSnapshot(): ScenePromptSnapshot {
-    const world = host.read(), node = target && locate(world, target); if (!node) throw Error('Select a node for the prompt input.');
+    const world = host.read(), origin=target??host.selected()[0],node = origin && locate(world, origin); if (!node) throw Error('Select a node for the prompt input.');
     const settings = world.scene ?? defaultScene(), input = { id: JSON.stringify(node.origin), label: node.label, notes: node.text?.content.map(part => typeof part === 'string' ? part : part.word ?? '').join('') ?? '' };
     return { prompt: settings.prompt, variable: settings.variable, source: settings.source, node: input, resolved: resolveScenePrompt(settings.prompt, settings.variable, settings.source, input), copiedAt: new Date().toISOString() };
   }
@@ -58,17 +60,28 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   }
   async function receive(file: File, captured: Origin | undefined, previous: string | null) {
     const input = captured ? (() => { try { return promptSnapshot(); } catch { return null; } })() : null;
-    const library=storage,image=await library.upload(file,input);await applyImage(library,image,captured,previous,input);if(live)await images();
+    const library=storage,image=await library.upload(file,input);await applyImage(library,image,captured,previous,input);if(live&&currentTab==='prompt')await images();
   }
-  async function images() {
-    clear();const version=++imageVersion;
+  function destination(refresh:()=>void|Promise<void>){
     const scope = document.createElement('select'); scope.setAttribute('aria-label', 'Scene destination');
     for (const [value, label] of [['default','Default background'],['node','Selected node']]) { const option = document.createElement('option'); option.value = value; option.textContent = label; if (value === 'node') option.disabled = !host.selected().length; scope.append(option); }
-    scope.value = target ? 'node' : 'default'; scope.onchange = () => { target = scope.value === 'node' ? host.selected()[0] : undefined; attempt(images); }; body.append(dropdown(scope));
-    const mode=imageTab;
-    if(mode!=='image-v2')subscriptions.push(autoColorPresetControls(host,body,undefined,mode,attempt));
-    if(imageTab==='image-v2')motifMappingControls(host,body,target,subscriptions,attempt);
-    else uiEmissionControls(host,body,subscriptions,attempt);
+    scope.value = target ? 'node' : 'default'; scope.onchange = () => { target = scope.value === 'node' ? host.selected()[0] : undefined; attempt(refresh); }; body.append(dropdown(scope));
+  }
+  function autoColors(){
+    clear();destination(autoColors);
+    subscriptions.push(autoColorPresetControls(host,body,target,'image',attempt));
+    subscriptions.push(appearanceStateControls(host,body,target,attempt));
+    if(host.exposeIntensity)button('Expose intensity in world',()=>host.exposeIntensity?.(target));
+    const emitter=uiEmissionControls(host,body,subscriptions,attempt,'ac',target);
+    const motifTitle=document.createElement('strong');motifTitle.textContent='Motif mapping';body.append(motifTitle);
+    motifMappingControls(host,body,target,subscriptions,attempt);
+    if(emitter)body.append(emitter);
+  }
+  async function images(){
+    if(!live||currentTab!=='prompt')return;
+    clear();const version=++imageVersion;
+    destination(images);
+    controls('prompt',false);
     const location=document.createElement('select');location.setAttribute('aria-label','Image storage');
     for(const [value,label] of [['local','Local'],['account','Account cloud']]){const option=document.createElement('option');option.value=value;option.textContent=label;location.append(option);}location.value=accountImages?'account':'local';location.onchange=()=>{accountImages=location.value==='account';if(!accountImages)storage=localSceneStorage;attempt(images);};body.append(dropdown(location));
     if(accountImages){
@@ -101,8 +114,8 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       }, row).disabled=!library.writable();list.append(row);
     }
   }
-  function controls(group: 'waves' | 'pulse' | 'normalization' | 'prompt') {
-    clear();
+  function controls(group: 'waves' | 'pulse' | 'normalization' | 'prompt',reset=true) {
+    if(reset)clear();
     if (group === 'waves') {
       const row = document.createElement('div'); row.className = 'preset-row';
       button('+', () => { update(settings => { settings.presets = appendWavePreset(settings.presets, settings.vfx.waves, settings.vfx); }); controls('waves'); }, row);
@@ -147,10 +160,32 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       const unsubscribe = host.session.subscribe(() => { if (!output.isConnected) unsubscribe(); else report(); }); subscriptions.push(unsubscribe); report();
     }
   }
+  function ripples(mode:'movement'|'click'='movement'){
+    clear();const tabs=document.createElement('div');tabs.className='preset-row';
+    button(mode==='movement'?'✓ Movement':'Movement',()=>ripples('movement'),tabs);button(mode==='click'?'✓ Click':'Click',()=>ripples('click'),tabs);body.append(tabs);
+    const readAll=()=>normalizeRipples(host.read().scene?.vfx.ripples);
+    const read=()=>readAll()[mode];
+    const activation=document.createElement('form');activation.className='preset-row';
+    const toggles=(['movement','click'] as const).map(kind=>{
+      const control=field({key:'scene.ripples.'+kind+'.enabled',label:kind==='movement'?'Movement enabled':'Click enabled',kind:'toggle'},readAll()[kind].enabled);
+      activation.append(control.row);return {kind,control};
+    });
+    subscriptions.push(liveForm(activation,group=>update(settings=>{const next=normalizeRipples(settings.vfx.ripples);for(const {kind,control} of toggles)next[kind].enabled=Boolean(control.value());settings.vfx={...settings.vfx,ripples:next};},group)));
+    subscriptions.push(watchFields(activation,toggles.map(({kind,control})=>({input:control.input,read:()=>readAll()[kind].enabled}))));
+    body.append(activation);
+    const form=document.createElement('form'),fields:{key:keyof RipplePreset;control:ReturnType<typeof field>}[]=[];
+    const add=(key:keyof RipplePreset,definition:Property)=>{const control=field(definition,read()[key]);fields.push({key,control});form.append(control.row);};
+    for(const [key,label] of [['refraction','Refraction'],['emission','Emission']] as const)add(key,{key:'scene.ripples.'+mode+'.'+key,label,kind:'toggle'});
+    for(const c of RIPPLE_CONTROLS){if(mode==='click'&&(c.key==='spacing'||c.key==='velocity'))continue;add(c.key,{key:'scene.ripples.'+mode+'.'+c.key,label:c.label,kind:'number',presentation:'slider',min:c.min,max:c.max,step:c.step});}
+    subscriptions.push(liveForm(form,group=>update(settings=>{const next=normalizeRipples(settings.vfx.ripples);Object.assign(next[mode],Object.fromEntries(fields.map(({key,control})=>[key,control.value()])));settings.vfx={...settings.vfx,ripples:normalizeRipples(next)};},group)));
+    subscriptions.push(watchFields(form,fields.map(({key,control})=>({input:control.input,read:()=>read()[key]}))));
+    body.append(form);
+  }
   function fonts() {
     clear();
-    const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden']);
+    const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden','color']);
     body.append(typography.root);subscriptions.push(()=>typography.dispose());
+    uiEmissionControls(host,body,subscriptions,attempt,'text');
   }
   function audio() {
     clear();
@@ -169,7 +204,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const statusUpdate = () => { output.textContent = sceneAudioSnapshot().status; };
     const unsubscribe = subscribeSceneAudio(() => { if (!output.isConnected) unsubscribe(); else statusUpdate(); }); subscriptions.push(unsubscribe); statusUpdate();
   }
-  const show=(tab:SceneTab)=>{view.root.dispatchEvent(new CustomEvent(VIEW_ROUTE,{detail:[tab]}));if(tab==='image'||tab==='image-v2'){imageTab=tab;attempt(images);}else if(tab==='font')fonts();else if(tab==='audio')audio();else controls(tab);};
-  for(const [tab,label]of SCENE_TABS)button(label,()=>show(tab),navigation);
+  const show=(tab:SceneTab)=>{currentTab=tab;view.root.dispatchEvent(new CustomEvent(VIEW_ROUTE,{detail:[tab]}));if(tab==='image'||tab==='image-v2')autoColors();else if(tab==='prompt')attempt(images);else if(tab==='font')fonts();else if(tab==='audio')audio();else if(tab==='ripples')ripples();else controls(tab);};
+  for(const [tab,label]of SCENE_TABS)if(tab!=='image-v2')button(label,()=>show(tab),navigation);
   show(initialTab);return view;
 }

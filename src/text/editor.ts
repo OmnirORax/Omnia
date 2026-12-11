@@ -138,7 +138,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }});
   let previousLexicon=workspaceLexicon(read()),previousGlyphs=createGlyphPresentation(read());
   const paintSession=createDocumentPaintSession(applyDocumentPaint);
-  let laidOutPalette='',laidOutTypography='';
+  let laidOutPalette=false,laidOutTypography='';
   let gpuGlow:typeof palettePaint.gpuPixelGlow;
   function refreshAppearance(){
     if(editor&&!failed&&!syncing){
@@ -178,16 +178,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     host.style.setProperty('--document-bold-stroke-opacity',String(stroke.opacity));
     const changed=palettePaint.render(paint);
     const palette=paint.palette??paint.fieldPalette??(palettePaint.enabled?paint.inactiveFieldPalette:undefined);
-    const paletteKey=JSON.stringify(palette)??'',typography=JSON.stringify([paint.font,paint.fontSize,paint.embolden,fontSize]);
+    const paletteKey=!!palette,typography=JSON.stringify([paint.font,paint.fontSize,paint.embolden,fontSize]);
     const effects=[];
     if(paletteKey!==laidOutPalette){laidOutPalette=paletteKey;effects.push(setDocumentPalette.of(palette));}
     if(typography!==laidOutTypography){laidOutTypography=typography;effects.push(setDocumentInkTypography.of(typography));editor?.requestMeasure();}
     if(changed)effects.push(showDocumentPalette.of(palettePaint.enabled));
-    if(gpuGlow||palettePaint.gpuPixelGlow){
-      gpuGlow=palettePaint.gpuPixelGlow;
-      effects.push(useDocumentGpuGlow.of(gpuGlow));
-    }
+    const nextGlow=palettePaint.gpuPixelGlow;
+    if(gpuGlow!==nextGlow){gpuGlow=nextGlow;effects.push(useDocumentGpuGlow.of(gpuGlow));}
     if(effects.length)editor?.dispatch({effects});
+    else if(gpuGlow&&editor)editor.plugin(documentPalette)?.gpuGlow?.requestPosition();
   }
   function revealSearchMatch(value:string){
     if(!editor)return;

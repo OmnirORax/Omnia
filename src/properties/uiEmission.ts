@@ -1,5 +1,5 @@
 import {PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
-import {AC_EDGE_CONTRAST_MODES,type ACEdgeContrast} from './uiEdgeContrast.ts';
+import {validEdgeContrast,type ACEdgeContrast,type EdgeGapSettings} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 export type ACPropagation='separate'|'joint';
 export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreProtected?:{gain:number;uniform:number;highlight:number};coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
@@ -83,6 +83,7 @@ export function acCoreModeDelta(glow:ACGlowSettings,mode:ACCoreMode):Partial<ACG
 export const AC_TEXT_EFFECTS=[['off','Off'],['contour','Contour'],['emboss','Emboss'],['imprint','Imprint']] as const;
 export type ACTextEffect=typeof AC_TEXT_EFFECTS[number][0];
 export const AC_EDGE_THICKNESS={...PIXEL_CONTOUR_TUNING.width,min:.1} as const;
+export const AC_CONTRAST_THICKNESS={...AC_EDGE_THICKNESS,max:2*AC_EDGE_THICKNESS.max} as const;
 export const acEdgeThickness=(settings?:{edgeThickness?:number})=>settings?.edgeThickness??AC_EDGE_THICKNESS.initial;
 // Legacy presets used a shared width. Capture that width when either control is edited.
 export const acContrastThickness=(settings?:{edgeThickness?:number;edgeContrastThickness?:number})=>settings?.edgeContrastThickness??acEdgeThickness(settings);
@@ -92,24 +93,34 @@ export const acTextEffectIndex=(effect?:ACTextEffect)=>Math.max(0,AC_TEXT_EFFECT
 /** Independent AC illumination settings. */
 export const AC_NEAR_TEXT_RADIUS={min:0,max:12,initial:2,step:.25} as const;
 export const acNearTextRadius=(settings?:{nearTextRadius?:number})=>settings?.nearTextRadius??AC_NEAR_TEXT_RADIUS.initial;
-export type UiEmissionSettings={
+export type UiEmissionSettings=EdgeGapSettings&{
  glow?:ACGlowSettings;
  textEffect?:ACTextEffect;
  edgeThickness?:number;
  edgeContrastThickness?:number;
  edgeContrast?:ACEdgeContrast;
  edgeContrastStrength?:number;
- enabled:boolean; backgroundMode:'global'|'highlights'|'local'; nearTextRadius?:number; backgroundBrightness:number; backgroundOffset:number;
+ enabled:boolean; backgroundMode:'global'|'highlights'|'local'; nearTextRadius?:number; nearTextBrightness?:number; backgroundBrightness:number; backgroundOffset:number;
  visibleColorOnly?:boolean;
  bwThreshold?:number; // legacy V2-relative multiplier
  bwCutoff?:number; // actual normalized brightness and saturation cutoff
  neutralEdgesOnly?:boolean;
+ edgeExcludeBW?:boolean;
  fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
 };
 export const DEFAULT_UI_EMISSION:Readonly<UiEmissionSettings>=Object.freeze({
  enabled:false,backgroundMode:'global',backgroundBrightness:.8,backgroundOffset:0,
  fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1,
 });
+/** Retire global highlight compression and black lift. Old local settings
+ * keep their near-text effect without dimming the entire wallpaper. */
+export function resolveUiEmissionBackground(settings:UiEmissionSettings):UiEmissionSettings{
+ if(settings.backgroundMode==='global'&&settings.backgroundOffset===0)return settings;
+ const local=settings.backgroundMode==='local';
+ return {...settings,backgroundMode:'global',backgroundOffset:0,
+  backgroundBrightness:local&&settings.nearTextBrightness===undefined?1:settings.backgroundBrightness,
+  ...(local?{nearTextBrightness:settings.nearTextBrightness??settings.backgroundBrightness}:{})};
+}
 export const AC_BW_DEFAULT=.09;
 // Interpret previously saved multipliers as their actual saturation cutoff.
 export const acBWThreshold=(settings?:UiEmissionSettings)=>settings?.bwCutoff??(settings?.bwThreshold!==undefined?settings.bwThreshold*PALETTE_CHROMA_THRESHOLD:settings?.visibleColorOnly?AC_BW_DEFAULT:0);
@@ -130,14 +141,19 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='nearTextRadius'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='edgeSaturationGap'||key==='edgeHueGap'||key==='edgeOpacityGap'||key==='edgeBrightnessGap'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly'||key==='edgeExcludeBW')&&(p.edgeExcludeBW===undefined||typeof p.edgeExcludeBW==='boolean')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
   (p.textEffect===undefined||AC_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
-  (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
-  (p.edgeContrast===undefined||AC_EDGE_CONTRAST_MODES.some(([id])=>id===p.edgeContrast))&&
+  (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max))&&
+  (p.edgeContrast===undefined||validEdgeContrast(p.edgeContrast))&&
   (p.edgeContrastStrength===undefined||inRange(p.edgeContrastStrength,0,1))&&
+  (p.edgeSaturationGap===undefined||inRange(p.edgeSaturationGap,-1,1))&&
+  (p.edgeHueGap===undefined||inRange(p.edgeHueGap,-.5,.5))&&
+  (p.edgeOpacityGap===undefined||inRange(p.edgeOpacityGap,-1,1))&&
+  (p.edgeBrightnessGap===undefined||inRange(p.edgeBrightnessGap,-1,1))&&
   typeof p.enabled==='boolean'&&(p.backgroundMode==='global'||p.backgroundMode==='highlights'||p.backgroundMode==='local')&&
   (p.nearTextRadius===undefined||inRange(p.nearTextRadius,AC_NEAR_TEXT_RADIUS.min,AC_NEAR_TEXT_RADIUS.max))&&
+  (p.nearTextBrightness===undefined||inRange(p.nearTextBrightness,0,1))&&
   inRange(p.backgroundBrightness,0,1)&&inRange(p.backgroundOffset,0,1)&&inRange(p.fillGain,0,2)&&inRange(p.fillOffset,0,1)&&
   inRange(p.emissionFloor,0,1)&&inRange(p.brightnessInheritance,0,1)&&inRange(p.paleAmount,0,.99)&&inRange(p.saturation,0,2);
 }

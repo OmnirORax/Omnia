@@ -1,4 +1,4 @@
-import {bindWorldSpatialBloomViewport,paintWorldSpatialEmission} from './world/spatialMaterialPaint.ts';
+import {bindWorldSpatialBloomViewport,paintWorldSpatialEmission,worldSpatialGlowChannel} from './world/spatialMaterialPaint.ts';
 import {glowScale,projectedGlowDetail} from './glowScale.ts';
 import {inheritedOwner} from './graph/inheritedValue.ts';
 import {inheritMaterialCoverage,materialGlowDetail} from './materialCoverage.ts';
@@ -6,26 +6,70 @@ import { bloomSize } from "./renderBudget.ts";
 import * as THREE from "three";
 import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import {acHueSourceGLSL,acHueShift,acTextEmissionEnabled,uiEmissionMathGLSL,type ACGlowSettings} from './properties/uiEmission.ts';
+import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
+import {acEmissionCompositeGLSL} from './text/uiEmissionACComposite.ts';
+import type {WorldACFrame} from './world/acGlow.ts';
+import type {WorldKernelComparison,WorldSourceChannel} from './world/kernelComparison.ts';
+import {worldLabelEmission,bindTextEmissionViewport} from './textureGlow.ts';
+import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 
+export type GraphGlowExperiment={
+ readonly frame?:WorldACFrame;
+ readonly externalComposite?:boolean;
+ readonly directSource?:boolean;
+ readonly sourceMipmaps?:boolean;
+ readonly includeWorldLabels?:boolean;
+ beginSources?:()=>void;
+ includeSourceSettings?:(settings:ACGlowSettings|undefined)=>void;
+ sourceNormalization?:()=>number;
+ sourceSettings?:(channel:ReturnType<typeof worldSpatialGlowChannel>)=>ACGlowSettings|undefined;
+ render:(renderer:THREE.WebGLRenderer,source:THREE.WebGLRenderTarget,base:THREE.WebGLRenderTarget,output:THREE.WebGLRenderTarget|null)=>void;
+ dispose:()=>void;
+};
 type Colored = THREE.Material & { color?: THREE.Color; map?: THREE.Texture | null; alphaMap?: THREE.Texture | null };
 /** Selective, narrow bloom. The base image stays untouched, including at zero glow. */
 export class SceneGlow extends Pass {
   private target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-  private bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0, 0);
+  private bloom:UnrealBloomPass|null=null;
   private cache = new Map<THREE.Object3D,Map<THREE.Material,{material:THREE.Material;frame:number}>>();
   private frame=0;private outputHeight=0;
   private instance=new THREE.Matrix4();private instanceWorld=new THREE.Matrix4();private zero=new THREE.Vector3();
   private mix = new THREE.ShaderMaterial({
-    uniforms: { base: { value: null }, glow: { value: this.bloom.renderTargetsHorizontal[0].texture } },
+    uniforms: { base: { value: null }, glow: { value: null as THREE.Texture|null },kernelGain:{value:1},kernelSecond:{value:null as THREE.Texture|null},kernelThird:{value:null as THREE.Texture|null},kernelSplit:{value:false},kernelTriple:{value:false} },
     vertexShader: 'varying vec2 uv0; void main(){uv0=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `uniform sampler2D base; uniform sampler2D glow; varying vec2 uv0; void main(){vec4 center=texture2D(base,uv0);gl_FragColor=vec4(center.rgb+texture2D(glow,uv0).rgb,center.a);}`,
+    fragmentShader: `uniform sampler2D base; uniform sampler2D glow; uniform float kernelGain; varying vec2 uv0; void main(){vec4 center=texture2D(base,uv0);gl_FragColor=vec4(center.rgb+texture2D(glow,uv0).rgb*kernelGain,center.a);}`,
     depthTest: false, depthWrite: false,
   });
   private quad = new FullScreenQuad(this.mix);
   private scene:THREE.Scene;
   private camera:THREE.Camera;
-  constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number) {
-    super();this.scene=scene;this.camera=camera;this.target.samples = 0;
+  private experiment?:GraphGlowExperiment;
+  private kernel?:WorldKernelComparison;
+  private kernelAttachments=1;
+  private legacyStrength=.22;private legacySpread=.15;
+  constructor(scene: THREE.Scene, camera: THREE.Camera, _samples: number,experiment?:GraphGlowExperiment,kernel?:WorldKernelComparison) {
+    super();
+    this.experiment=experiment;this.kernel=kernel;
+    if(kernel?.haloOnly)this.mix.fragmentShader=this.mix.fragmentShader.replace('center.rgb+','').replace('center.a);','1.0);');
+    if(kernel?.sourceControls){
+      this.mix.fragmentShader='uniform sampler2D kernelSecond,kernelThird;uniform bool kernelSplit,kernelTriple;\n'+this.mix.fragmentShader.replace('texture2D(glow,uv0).rgb*kernelGain','(texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0))+(kernelTriple?texture2D(kernelThird,uv0).rgb:vec3(0.0)))*kernelGain');
+    }
+    if(kernel?.response){
+      // Change only the propagated light's HDR response, after legacy gain.
+      // Keep the accepted kernel, source and additive destination composition.
+      this.mix.fragmentShader=SCENE_COLOR_SPACE_GLSL+uiEmissionMathGLSL+acEmissionCompositeGLSL+this.mix.fragmentShader.replace(kernel.sourceControls?'(texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0))+(kernelTriple?texture2D(kernelThird,uv0).rgb:vec3(0.0)))*kernelGain':'texture2D(glow,uv0).rgb*kernelGain',kernel.sourceControls?'acResponse((texture2D(glow,uv0).rgb+(kernelSplit?texture2D(kernelSecond,uv0).rgb:vec3(0.0))+(kernelTriple?texture2D(kernelThird,uv0).rgb:vec3(0.0)))*kernelGain,0.0)':'acResponse(texture2D(glow,uv0).rgb*kernelGain,0.0)');
+    }
+    if(experiment){
+      this.target.dispose();
+      this.target=new THREE.WebGLRenderTarget(1,1,{count:2,type:THREE.HalfFloatType});
+      if(experiment.sourceMipmaps)for(const texture of this.target.textures){texture.generateMipmaps=true;texture.minFilter=THREE.LinearMipmapLinearFilter;texture.magFilter=THREE.LinearFilter;}
+      if(experiment.externalComposite)this.needsSwap=false;
+    }
+    this.scene=scene;this.camera=camera;this.target.samples = 0;
+    if(experiment||kernel)return;
+    this.bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.22,0,0);
+    this.mix.uniforms.glow.value=this.bloom.renderTargetsHorizontal[0].texture;
     // Only these two levels have ever contributed to configure()'s halo.
     // Remove the unused shader terms before releasing their buffers; merely
     // changing nMips would leave the composite sampling stale textures.
@@ -44,6 +88,8 @@ export class SceneGlow extends Pass {
     }
   }
   configure(strength: number, spread: number) {
+    this.legacyStrength=strength;this.legacySpread=spread;
+    if(!this.bloom)return;
     this.bloom.strength = strength;
     // Keep only the close blur scales. Broad, low-resolution layers create haze.
     this.bloom.compositeMaterial.uniforms.bloomFactors.value = this.bloom.nMips===2?[1,spread*.12]:[1,spread*.12,0,0,0];
@@ -64,6 +110,39 @@ export class SceneGlow extends Pass {
       if (original instanceof THREE.ShaderMaterial || original instanceof THREE.LineBasicMaterial || original instanceof THREE.PointsMaterial || original instanceof THREE.SpriteMaterial) material = original.clone();
       else material = new THREE.MeshBasicMaterial({ map: (original as Colored).map, alphaMap: (original as Colored).alphaMap, side: original.side });
       inheritMaterialCoverage(original,material);
+      if(this.experiment){
+       const before=material.onBeforeCompile,enabled={value:0},tuning={value:new THREE.Vector4(1,0,1,0)},hueOnly={value:false};
+       material.userData.acEmissionEnabled=enabled;material.userData.acSourceTuning=tuning;material.userData.acHueOnly=hueOnly;
+       material.onBeforeCompile=(shader,renderer)=>{
+        before.call(material!,shader,renderer);
+        shader.uniforms.acEmissionEnabled=enabled;
+        shader.uniforms.worldACSourceTuning=tuning;shader.uniforms.worldACSourceHue=hueOnly;
+        const sourceMath=SCENE_COLOR_SPACE_GLSL.replaceAll('displayColour','worldACDisplay').replaceAll('linearColour','worldACLinear')+acHueSourceGLSL.replaceAll('acHueSource','worldACSourceHueRGB');
+        shader.fragmentShader='layout(location=1) out vec4 acCoverage;uniform float acEmissionEnabled;uniform vec4 worldACSourceTuning;uniform bool worldACSourceHue;\n'+(this.experiment?.directSource?sourceMath:'')+shader.fragmentShader;
+        const end=shader.fragmentShader.lastIndexOf('}');
+        shader.fragmentShader=shader.fragmentShader.slice(0,end)+(this.experiment?.directSource?`\n          vec3 worldACRGB=worldACLinear(worldACSourceHueRGB(worldACDisplay(max(gl_FragColor.rgb,vec3(0.0))),worldACSourceHue,worldACSourceTuning.w));
+          float worldACPeak=max(worldACRGB.r,max(worldACRGB.g,worldACRGB.b));
+          vec3 worldACRadiance=worldACPeak>0.0?worldACRGB*(worldACSourceTuning.x+worldACSourceTuning.y/worldACPeak):vec3(worldACSourceTuning.y);
+          gl_FragColor.rgb=worldACRadiance*worldACSourceTuning.z;\n`:'')+'acCoverage=vec4(vec3(acEmissionEnabled),gl_FragColor.a);\n'+shader.fragmentShader.slice(end);
+       };
+       const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|ac-source-mrt-'+Number(!!this.experiment?.directSource);
+      }
+      if(this.kernel?.sourceControls){
+       const tuning={value:new THREE.Vector3(1,0,0)},before=material.onBeforeCompile,split=this.kernelAttachments>1,triple=this.kernelAttachments>2;
+       material.userData.kernelSourceTuning=tuning;
+       material.onBeforeCompile=(shader,renderer)=>{
+        before.call(material!,shader,renderer);shader.uniforms.kernelSourceTuning=tuning;
+        shader.fragmentShader='uniform vec3 kernelSourceTuning;\n'+(split?'layout(location=1) out vec4 motifRadiance;\n':'')+(triple?'layout(location=2) out vec4 thirdRadiance;\n':'')+shader.fragmentShader;
+        const end=shader.fragmentShader.lastIndexOf('}');
+        shader.fragmentShader=shader.fragmentShader.slice(0,end)+`\n         vec3 rawRadiance=max(gl_FragColor.rgb,vec3(0.0));
+         float sourcePeak=max(rawRadiance.r,max(rawRadiance.g,rawRadiance.b));
+         vec3 tunedRadiance=rawRadiance*kernelSourceTuning.x;
+         if(kernelSourceTuning.y>0.0&&sourcePeak>0.0)tunedRadiance+=rawRadiance*(kernelSourceTuning.y/sourcePeak);
+         ${triple?'thirdRadiance=vec4(kernelSourceTuning.z>1.5?tunedRadiance:vec3(0.0),gl_FragColor.a);':''}
+         ${split?'motifRadiance=vec4(kernelSourceTuning.z>0.5&&kernelSourceTuning.z<1.5?tunedRadiance:vec3(0.0),gl_FragColor.a);gl_FragColor.rgb=kernelSourceTuning.z>0.5?vec3(0.0):tunedRadiance;':'gl_FragColor.rgb=tunedRadiance;'}\n`+shader.fragmentShader.slice(end);
+       };
+       const key=material.customProgramCacheKey();material.customProgramCacheKey=()=>key+'|kernel-source-'+(triple?3:split?2:1);
+      }
       sources.set(original,{material,frame:this.frame});
     }
     if('map' in material)(material as Colored).map=(original as Colored).map;
@@ -71,49 +150,81 @@ export class SceneGlow extends Pass {
     material.transparent = original.transparent; material.opacity = original.opacity;
     material.depthTest = original.depthTest; material.depthWrite = original.depthWrite; material.alphaTest = original.alphaTest;
     material.visible = original.visible;
-    const color = (material as Colored).color;
-    if (color) {const tint=inheritedOwner(owner,'glowColor')?.userData.glowColor;if(tint)color.set(tint);else color.copy((original as Colored).color??new THREE.Color('white'));color.multiplyScalar(intensity);}
+    const label=this.experiment?.includeWorldLabels?worldLabelEmission(original):undefined;
+    const color = (material as Colored).color,tint=label?undefined:inheritedOwner(owner,'glowColor')?.userData.glowColor;
+    const direct=!!this.experiment?.directSource,channel=tint?undefined:worldSpatialGlowChannel(original),ac=direct?(label?label.settings:this.experiment?.sourceSettings?.(channel)):undefined;
+    const local=direct&&ac&&!acTextEmissionEnabled(ac)?0:intensity;
+    const maskGain=direct?(local>0?1:0):intensity;
+    if(color){if(tint)color.set(tint);else if((original as Colored).color)color.copy((original as Colored).color!);else color.set('white');color.multiplyScalar(maskGain);}
     // Shaders declaring this capability supply their own emission-only bloom mask.
     // Share live uniforms so audio/time/texture changes cannot freeze in a cached clone.
     if (material instanceof THREE.ShaderMaterial && original instanceof THREE.ShaderMaterial && original.uniforms.sceneGlowPass) {
       for (const key in original.uniforms) if(key!=='sceneGlowPass') material.uniforms[key]=original.uniforms[key];
-      material.uniforms.sceneGlowPass.value=intensity>0?intensity:-1;
+      material.uniforms.sceneGlowPass.value=maskGain>0?maskGain:-1;
     }
     if (material instanceof THREE.ShaderMaterial && original instanceof THREE.ShaderMaterial && material.uniforms.resolution && original.uniforms.resolution) material.uniforms.resolution.value.copy(original.uniforms.resolution.value);
-    paintWorldSpatialEmission(original,material,intensity);
+    paintWorldSpatialEmission(original,material,maskGain,!direct||!tint);
+    if(this.kernel?.sourceControls){
+      // Preserve the accepted legacy source and its local intensity. Apply
+      // uniform direction per fragment before the emitters overlap.
+      const tuning=this.kernel.sourceTuning?.(worldSpatialGlowChannel(original));
+      material.userData.kernelSourceTuning.value.set(tuning?.gain??1,(tuning?.uniform??0)*maskGain,tuning?.group??0);
+    }
+    if(this.experiment){material.userData.acEmissionEnabled.value=local>0?1:0;
+      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local/(this.experiment.sourceNormalization?.()??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?.sourceMode==='hue';}
+    }
     return material;
   }
   override render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget, delta: number) {
     const saved: { object: THREE.Mesh | THREE.Line | THREE.Points | THREE.Sprite; material: THREE.Material | THREE.Material[];owner?:THREE.Object3D;intensity:number }[] = [];
-    this.frame++;const background = this.scene.background,ownerScales=new Map<THREE.Object3D,number>();
+    this.frame++;const background = this.scene.background,ownerScales=new Map<THREE.Object3D,number>(),layers=this.camera.layers.mask;
+    this.experiment?.beginSources?.();
+    const sourceChannels:WorldSourceChannel[]=[];
     try {
       this.scene.background = new THREE.Color(0);
+      if(this.experiment?.includeWorldLabels)this.camera.layers.enable(WORLD_TEXT_LAYER);
       this.scene.traverseVisible(object => {
         if(!object.layers.test(this.camera.layers))return;
         if (!(object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points || object instanceof THREE.Sprite)) return;
-        const owner=inheritedOwner<THREE.Object3D>(object,'glowIntensity'),intensity=Number(owner?.userData.glowIntensity??0);
+        const label=this.experiment?.includeWorldLabels&&!Array.isArray(object.material)?worldLabelEmission(object.material):undefined;
+        if(label&&label.strength>0)this.experiment?.includeSourceSettings?.(label.settings);
+        const owner=label?undefined:inheritedOwner<THREE.Object3D>(object,'glowIntensity'),intensity=label?label.strength:Number(owner?.userData.glowIntensity??0);
         saved.push({ object, material: object.material,owner,intensity });
+        if(this.kernel?.sourceControls&&intensity>0)for(const m of Array.isArray(object.material)?object.material:[object.material])if(m.visible&&m.opacity>0)sourceChannels.push(worldSpatialGlowChannel(m));
         if(owner&&intensity>0){
           const sourceScale=(material:THREE.Material)=>material.visible&&material.opacity>0?this.scale(object,material):1;
           const fade=Array.isArray(object.material)?Math.min(...object.material.map(sourceScale)):sourceScale(object.material);
           ownerScales.set(owner,Math.min(ownerScales.get(owner)??1,fade));
         }
       });
+      if(this.kernel?.sourceControls){
+       const count=this.kernel.prepareSources?.(sourceChannels)??1;
+       if(count!==this.kernelAttachments){
+        const {width,height}=this.target;this.target.dispose();this.target=new THREE.WebGLRenderTarget(width,height,{count,type:THREE.HalfFloatType});this.kernelAttachments=count;
+        for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose();this.cache.clear();
+       }
+      }
       for(const {object,material,owner,intensity}of saved){
         const gain=intensity*(owner?ownerScales.get(owner)??1:1),mask=(source:THREE.Material)=>this.mask(source,gain,object);
         object.material=Array.isArray(material)?material.map(mask):mask(material);
       }
       bindWorldSpatialBloomViewport(this.target.width,this.target.height);
+      if(this.experiment?.includeWorldLabels)bindTextEmissionViewport(this.target.width,this.target.height);
       renderer.setRenderTarget(this.target); renderer.clear(); renderer.render(this.scene, this.camera);
     } finally {
       for (const { object, material } of saved) object.material = material;
-      this.scene.background = background;
+      this.scene.background = background;this.camera.layers.mask=layers;
     }
     for(const [owner,sources]of this.cache){for(const [original,entry]of sources)if(entry.frame!==this.frame){entry.material.dispose();sources.delete(original);}if(!sources.size)this.cache.delete(owner);}
-    this.bloom.render(renderer, write, this.target, delta, false);
+    if(this.experiment){this.experiment.render(renderer,this.target,read,this.renderToScreen?null:write);return;}
+    if(this.kernel){
+      this.mix.uniforms.glow.value=this.kernel.propagate(renderer,this.target,this.legacySpread);
+      if(this.kernel.sourceControls){const second=this.kernel.secondHalo,third=this.kernel.thirdHalo;this.mix.uniforms.kernelSecond.value=second??this.mix.uniforms.glow.value;this.mix.uniforms.kernelThird.value=third??this.mix.uniforms.glow.value;this.mix.uniforms.kernelSplit.value=!!second;this.mix.uniforms.kernelTriple.value=!!third;}
+      this.mix.uniforms.kernelGain.value=this.legacyStrength*(1+this.legacySpread*.12)*(this.kernel.gain?.()??1);
+    }else this.bloom!.render(renderer, write, this.target, delta, false);
     this.mix.uniforms.base.value = read.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : write); this.quad.render(renderer);
   }
-  override setSize(width: number, height: number) { this.outputHeight=Math.max(1,height); const size = bloomSize(width, height); this.target.setSize(size.width, size.height); this.bloom.setSize(size.width, size.height); }
-  override dispose() { this.target.dispose(); this.bloom.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
+  override setSize(width: number, height: number) { this.outputHeight=Math.max(1,height); const size = bloomSize(width, height); this.target.setSize(size.width, size.height); this.bloom?.setSize(size.width, size.height); }
+  override dispose() { this.experiment?.dispose();this.kernel?.dispose();this.target.dispose(); this.bloom?.dispose(); this.mix.dispose(); this.quad.dispose(); for(const sources of this.cache.values())for(const entry of sources.values())entry.material.dispose(); this.cache.clear(); }
 }

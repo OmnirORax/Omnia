@@ -20,7 +20,9 @@ function shade(ink,rgb){
  const chromatic=Function('high','delta',`return ${condition};`)(high,delta);
  const slot=chromatic?Math.floor(traits.hue):360+Math.floor(high*255+.5);
  const texel=row=>Array.from(data.slice((row*width+slot)*4,(row*width+slot)*4+4),c=>c/255);
- const target=texel(0),source=texel(1),sourceHigh=Math.max(...source.slice(0,3)),sourceLow=Math.min(...source.slice(0,3)),sourceDelta=sourceHigh-sourceLow;
+ const target=texel(0),source=texel(1);
+ if(target[3]===128/255)return target.slice(0,3);
+ const sourceHigh=Math.max(...source.slice(0,3)),sourceLow=Math.min(...source.slice(0,3)),sourceDelta=sourceHigh-sourceLow;
  const inkHigh=Math.max(...target.slice(0,3)),inkLow=Math.min(...target.slice(0,3));
  const useMappedSaturation=expression(/bool useMappedSaturation=([^;]+);/,{chromatic,source:{a:source[3]}});
  const saturation=expression(/float saturation=([^;]+);/,{
@@ -95,4 +97,15 @@ test('V2 tuning accepts finite authored amounts and keeps legacy defaults',()=>{
  assert.equal(validPixelContourTuning({gain:1.5,triggerRatio:2,targetRatio:2.5,hueTolerance:.65,minimumChroma:.1,width:2}),true);
  for(const invalid of [{runSize:6},{gain:-1},{gain:Infinity},{triggerRatio:0},{targetRatio:NaN},{width:0},{hueTolerance:1.1},{other:0},null,[]])
   assert.equal(validPixelContourTuning(invalid),false);
+});
+
+test('custom manual motif RGB replaces every mapped hue without changing source membership',()=>{
+ const p={...palette,motifMapping:true,autoMotifColor:false,motifCustomColor:'#416d93'};
+ const manual=acquireImagePixelInk(p),automatic=acquireImagePixelInk({...p,autoMotifColor:true}),unmapped=acquireImagePixelInk({...p,motifMapping:false});
+ try{
+  for(const sample of [[0,0,0],[1,1,1],[.8,.15,.3],[.03,.4,.9]])assert.deepEqual(shade(manual,sample),[65/255,109/255,147/255]);
+  assert.notEqual(manual.texture,automatic.texture);
+  assert.equal(automatic.texture,unmapped.texture);
+  assert.notDeepEqual(shade(automatic,[.8,.15,.3]),shade(manual,[.8,.15,.3]));
+ }finally{manual.release();automatic.release();unmapped.release();}
 });

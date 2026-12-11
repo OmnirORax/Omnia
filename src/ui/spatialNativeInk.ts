@@ -1,5 +1,5 @@
 import {sameValue} from '../core/equality.ts';
-import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
+import {ruleAuto,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {createSpatialUiGlyphs} from './spatialUiGlyphs.ts';
 import {screenSpatialPalette} from '../scene/documentWallpaper.ts';
@@ -22,10 +22,10 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
  const manualText=new Set<Element>(),manualSymbols=new Set<Element>();
  const symbolReason=new Map<Element,string>(),textReason=new Map<Element,string>();
  let currentRule:AutoColorRule|undefined,palette:TextPalette|undefined,placementFrame=0;
- let paint:ResolvedPaint={},paletteKey='';
+ let paint:ResolvedPaint={};
  const glyphs=createSpatialUiGlyphs(schedule);
  const autoIcon=()=>ruleAuto(currentRule,'icon');
- const autoText=()=>ruleAuto(currentRule,'text'),autoGlow=()=>ruleAuto(currentRule,'textGlow');
+ const autoText=()=>ruleAuto(currentRule,'text'),autoGlow=()=>ruleAutoGlow(currentRule,'glyphGlow');
  const enabled=()=>!!currentRule?.enabled&&!!currentRule.imageV2&&!!palette;
 
  function align(){
@@ -134,9 +134,8 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
    const before=glyphInputs(),wasEnabled=enabled(),iconsEnabled=ruleAuto(currentRule,'icon'),wasAutoGlow=autoGlow();
    const fontChanged=paint.font!==appearance.font||paint.fontSize!==appearance.fontSize||paint.embolden!==appearance.embolden;
    currentRule=rule;paint=appearance;
-   const screen=screenSpatialPalette(value),key=JSON.stringify(screen)??'';
-   const fieldChanged=key!==paletteKey;
-   if(fieldChanged){paletteKey=key;palette=screen;}
+   const screen=screenSpatialPalette(value),fieldChanged=!sameValue(screen,palette);
+   if(fieldChanged)palette=screen;
    if(wasEnabled!==enabled()||iconsEnabled!==ruleAuto(rule,'icon')||wasAutoGlow!==autoGlow()){
     refresh(Array.from(discovery.elements,entry=>({element:entry.element,entry,geometry:false})));
     if(!enabled())glyphs.clear();

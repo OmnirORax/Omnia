@@ -1,7 +1,9 @@
 // AC uses the lab's actual sampled kernel and RGB packing. A tile contains
 // a full radius of source context on all sides; only its uncontaminated
 // interior is copied out of the circular FFT. This bounds scratch memory.
-import {dotProfile} from './bloomLabDot.mjs';
+import {dotProfile,boundedRadiance} from './bloomLabDot.mjs';
+/** The direct trail uses the canonical radial falloff without source accumulation. */
+export function acTrailProfile(distribution,samples){return Float32Array.from({length:samples},(_,i)=>boundedRadiance(i/(samples-1),distribution));}
 import {preparePropagation,radialField} from './bloomLabMath.mjs';
 import {textKernelSpectrum,packTextSource,packCappedTextSource} from './bloomLabTextMath.mjs';
 export function acKernel(spread,distribution,ratio,kind){

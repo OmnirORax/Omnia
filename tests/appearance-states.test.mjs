@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {emptyWorld,addStructure} from '../src/core/model.ts';
+import {checkedWorld} from '../src/core/transfer.ts';
+import {sameValue} from '../src/core/equality.ts';
+import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,setPaintHierarchyLocked} from '../src/scene/autoColors.ts';
+import {editPaintTuning,editGlowLeaves} from '../src/scene/imageV2Settings.ts';
+import {captureAppearanceState,applyAppearanceState,saveAppearanceStateNode,compareAppearanceStates} from '../src/scene/appearanceStates.ts';
+import {copyNode} from '../src/core/nodeOperations.ts';
+test('appearance state nodes preserve the entire authored rule and restore without touching unrelated state',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('motif',['buttonBorder','buttonBorderGlow']);
+ setPaintHierarchyActive(world,undefined,keys,true);setPaintHierarchyLocked(world,undefined,keys,false);
+ let rule=world.appearance.imageColors.default;
+ configureImageColorRule(world,undefined,{paintTuning:editPaintTuning(rule.imageV2,['motif:buttonBorder'],{brightness:1.2}),glowProfiles:editGlowLeaves(rule.imageV2,['motif:buttonBorderGlow'],{spread:42})},undefined,true);
+ const first=saveAppearanceStateNode(world,undefined,[0,0,0]),captured=structuredClone(first.appearanceState);
+ assert.equal(captured.typography.font,'builtin:default');
+ assert.equal(saveAppearanceStateNode(world,undefined,[1,0,0]),first);
+ configureImageColorRule(world,undefined,{uiEmission:{...world.appearance.imageColors.default.imageV2.uiEmission,saturation:.7}},undefined,true);
+ const second=saveAppearanceStateNode(world,undefined,[1,0,0]);
+ assert.notEqual(first,second);assert.deepEqual(first.appearanceState,captured);
+ assert.ok(compareAppearanceStates([first,second]).some(r=>!r.shared&&r.path.join('.').endsWith('saturation')));
+ const restored=checkedWorld(JSON.parse(JSON.stringify(world)));
+ restored.scene.prompt='unrelated';
+ applyAppearanceState(restored,restored.nodes[0].appearanceState);
+ assert.ok(sameValue(captureAppearanceState(restored),captured));assert.equal(restored.scene.prompt,'unrelated');assert.equal(restored.nodes.length,2);
+ const copy=copyNode(restored,restored.nodes[0],[2,0,0]);assert.deepEqual(copy.appearanceState,captured);assert.notEqual(copy.appearanceState,restored.nodes[0].appearanceState);
+});
+test('absent rule is restored as absence and invalid saved payloads are rejected',()=>{
+ const world=emptyWorld(),state=captureAppearanceState(world);
+ configureImageColorRule(world,undefined,{},true);applyAppearanceState(world,state);
+ assert.equal(world.appearance.imageColors.default,undefined);
+ const node=addStructure(world,[0,0,0]);node.appearanceState={...state,kind:'invalid'};
+ assert.throws(()=>checkedWorld(world),/Invalid saved appearance state/);
+});

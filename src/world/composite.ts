@@ -8,34 +8,50 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {SceneGlow} from '../sceneGlow.ts';
+import {createWorldACGlow,worldACMode,worldACLabelsEnabled} from './acGlow.ts';
+import {createWorldKernelComparison,worldKernelMode} from './kernelComparison.ts';
+import type {TextPalette} from '../properties/textPalette.ts';
 import {defaultSettings} from '../composer/runtime/workspaceActions.ts';
 /** Shared graph glow and native-resolution wallpaper composition. */
 export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Scene,camera:THREE.PerspectiveCamera){
  const appearance=defaultSettings().appearance;camera.layers.enable(WORLD_TEXT_LAYER);
  scene.background=new THREE.Color(appearance.theme==='neon'?appearance.background:0x101927);
  let composer:EffectComposer|null=null,bloom:SceneGlow|null=null,output:OutputPass|null=null;
- let wallpaper:WallpaperComposite|null=null,pipelineWallpaper=false,pipelineGlow=false,width=1,height=1,failed=false;
+ let ac:ReturnType<typeof createWorldACGlow>|undefined,palette:TextPalette|undefined;
+ let kernel:ReturnType<typeof createWorldKernelComparison>;
+ const mode=worldACMode(),kernelMode=worldKernelMode();
+ let wallpaper:WallpaperComposite|null=null,pipelineWallpaper=false,pipelineGlow=false,width=1,height=1,failed=false,cached=false;
+ let cachedDepth:THREE.DepthTexture|null=null;
  const textCenter=observeWorldTextCenter(scene,camera);
  const graphRatio=()=>budgetPixelRatio(width,height,window.devicePixelRatio,RENDER_BUDGET.scenePixels,RENDER_BUDGET.maxSceneDpr);
   const disposeBloom = () => {
+    cached=false;cachedDepth=null;
     bloom?.dispose();
     output?.dispose();
     composer?.dispose();
-    bloom = null;
+    bloom = null;ac=undefined;kernel=undefined;
     output = null;
     composer = null;
   };
  return {
- setWallpaper(value:WallpaperComposite){wallpaper=value;},
+ setWallpaper(value:WallpaperComposite){wallpaper=value;cached=false;},
+    renderWallpaperOnly(){
+      if(!cached||!composer||!wallpaper?.visible||failed)return false;
+      try{wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);if(cachedDepth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,cachedDepth);return true;}
+      catch(error){cached=false;console.warn('Wallpaper-only composition failed',error);return false;}
+    },
+    setGlowPalette(value?:TextPalette){palette=value;ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);},
     refreshTextCenter:textCenter.refresh,
     resize(w: number, h: number) {
       width = w;
-      height = h;
+      height = h;cached=false;cachedDepth=null;
+      ac?.configure(palette,width,height);kernel?.configure?.(palette,width,height);
       textCenter.refresh();
       // Graph AA/glow remain budgeted independently of final wallpaper/text output.
       if (composer) { composer.setPixelRatio(graphRatio()); composer.setSize(w, h); }
     },
     render() {
+      cached=false;cachedDepth=null;
       const nativeWallpaper=Boolean(wallpaper?.visible),glow=appearance.theme==='neon'&&appearance.glow>0;
       if(composer&&(pipelineWallpaper!==nativeWallpaper||pipelineGlow!==glow))disposeBloom();
       if (!failed) {
@@ -49,7 +65,10 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             composer = new EffectComposer(renderer, target);
             composer.addPass(new RenderPass(scene, camera));
             if(glow){
-              bloom = new SceneGlow(scene, camera, target.samples);
+              if(mode){ac=createWorldACGlow(renderer,mode,nativeWallpaper,worldACLabelsEnabled());ac.configure(palette,width,height);}
+              kernel=kernelMode?createWorldKernelComparison(renderer,kernelMode):undefined;
+              kernel?.configure?.(palette,width,height);
+              bloom = new SceneGlow(scene, camera, target.samples,ac,kernel);
               bloom.configure(appearance.glow, appearance.glowSpread);composer.addPass(bloom);
             }
             if(!nativeWallpaper){output = new OutputPass();composer.addPass(output);}
@@ -67,11 +86,21 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
             }finally{scene.background=background;renderer.setClearColor(clear,alpha);}
             // Composite a native-resolution image after graph-only AA/glow. Apply
             // output colour conversion once, in the wallpaper's final shader.
-            wallpaper.renderComposite(composer.readBuffer.texture);
+            wallpaper.renderComposite(composer.readBuffer.texture,ac?.frame);
           }else withoutWorldText(camera,()=>composer!.render());
-          if(depth)renderWorldText(renderer,scene,camera,depth);
+          if(depth&&!kernel?.haloOnly)renderWorldText(renderer,scene,camera,depth);
+          cached=nativeWallpaper;cachedDepth=depth;
+          if(kernelMode){
+            // Publish only after a complete frame. Distinguish unsupported
+            // hardware and disabled glow from a successful comparison draw.
+            const status=kernel?(kernelMode.controls?(kernel.controlsActive?(kernelMode.sources?'sources':'controls'):'controls-no-ac'):kernel.response?'response':'kernel'):glow?'legacy-fallback':'disabled';
+            if(renderer.domElement.dataset.worldGlowMode!==status){renderer.domElement.dataset.worldGlowMode=status;console.info('World glow comparison:',status);}
+            if(kernel?.diagnostics){const details=JSON.stringify(kernel.diagnostics);if(renderer.domElement.dataset.worldGlowTuning!==details)renderer.domElement.dataset.worldGlowTuning=details;}
+          }
           return;
-        } catch {
+        } catch(error) {
+          if(mode||kernelMode)console.warn('Experimental world AC failed',error);
+          if(kernelMode)renderer.domElement.dataset.worldGlowMode='render-failed';
           failed = true;disposeBloom();renderer.setRenderTarget(null);
         }
       }

@@ -1,4 +1,4 @@
-import {motifMapped,windowBackgroundInk,effectiveMotifGlow} from '../scene/imageV2Settings.ts';
+import {motifMapped,windowBackgroundInk,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
@@ -10,19 +10,22 @@ import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
 import {createSpatialPlacementIndex,createWindowPaintSurface,packWindowPaint} from './spatialPresentation.ts';
-import {ruleAuto,type AutoColorRule} from '../scene/autoColors.ts';
+import {ruleAuto,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
 
-type LocalBox=GeometryPaint&{element:HTMLElement;channel:'background'|'border'|'button';ancestors?:HTMLElement[];glowOnly?:boolean};
+type ContourChannel='border'|'buttonBorder';
+const glowChannel=(channel:ContourChannel)=>channel==='border'?'borderGlow':'buttonBorderGlow';
+const isContour=(channel:LocalBox['channel']):channel is ContourChannel=>channel==='border'||channel==='buttonBorder';
+type LocalBox=GeometryPaint&{element:HTMLElement;channel:'background'|'button'|ContourChannel;ancestors?:HTMLElement[];glowOnly?:boolean};
 type Entry={
  root:HTMLElement;elements:Set<HTMLElement>;ordered:HTMLElement[];orderDirty:boolean;
  rects:Map<HTMLElement,DOMRect>;boxes:Map<HTMLElement,LocalBox[]>;paintDirty:Set<HTMLElement>;
  presentation:ReturnType<typeof createWindowPaintSurface>;rect?:DOMRect;local:LocalBox[];dirty:boolean;position:boolean;
- active:LocalBox[];outputKey?:readonly number[];localOrigin?:{left:number;top:number};
- acSurface?:ReturnType<typeof createGlyphPaintSurface>;acOutput?:HTMLCanvasElement;acMaskKey?:string;
+ active:LocalBox[];outputKey?:readonly number[];surfaceKey?:readonly number[];localOrigin?:{left:number;top:number};
+ acLayers?:Map<ContourChannel,{surface:ReturnType<typeof createGlyphPaintSurface>;output:HTMLCanvasElement;maskKey?:string;renderKey?:readonly unknown[]}>;
 };
 const translationMatrix=/^matrix\(1, 0, 0, 1, -?(?:\d*\.)?\d+, -?(?:\d*\.)?\d+\)$/;
 const backdropHasEffect=(value:string)=>value!=='none'&&value!=='blur(0px)';
-const boxAttr=(channel:LocalBox['channel'])=>channel==='border'?'data-spatial-gpu-border':'data-spatial-gpu-background';
+const boxAttr=(channel:LocalBox['channel'])=>isContour(channel)?'data-spatial-gpu-border':'data-spatial-gpu-background';
 const px=(v:string)=>/^\d+(?:\.\d+)?px$/.test(v)?parseFloat(v):NaN;
 const quantize=(n:number)=>Math.round(n*64)/64;
 function shape(rect:DOMRect,style:CSSStyleDeclaration):(BoxCoverage&{uniform:boolean})|undefined{
@@ -40,14 +43,20 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const entries=new Map<Element,Entry>(),pending=new Set<Entry>();
  const placement=createSpatialPlacementIndex();
  let rule:AutoColorRule|undefined,palette:TextPalette|undefined,backgroundInk:ReturnType<typeof windowBackgroundInk>;
- let fill={background:false,button:false,border:false},autoGlow=false,glow=0,spread=0;
- const elementPaint=new Map<HTMLElement,{background?:'background'|'button';contour:boolean;managedGlow:boolean}>();
+ let fill={background:false,button:false,border:false,buttonBorder:false};
+ const contourConfig=(p:TextPalette|undefined,r:AutoColorRule|undefined,channel:ContourChannel)=>{
+  const leaf=glowChannel(channel),enabled=ruleAutoGlow(r,leaf),ac=effectiveMotifGlow(p,leaf,enabled);
+  return {enabled,ac,mappedFill:motifMapped(p,channel),mappedGlow:motifMapped(p,leaf),tuning:effectivePaintTuning(p,channel,ruleAuto(r,channel))};
+ };
+ let contours={border:contourConfig(undefined,undefined,'border'),buttonBorder:contourConfig(undefined,undefined,'buttonBorder')};
+ const elementPaint=new Map<HTMLElement,{background?:'background'|'button';contour?:ContourChannel;managedGlow:boolean}>();
  const geometryReason=new WeakMap<Element,string>();
  let failureReason='The spatial field is unavailable.';
  let field:ReturnType<ReturnType<typeof createDocumentColorFields>['update']>;
  let frame=0,fieldDirty=true,closed=false,failed=false;
  let width=0,height=0,measurements=0,paintUpdates=0,geometryDirty=true;
- let geometryShapes:BoxCoverage[]=[],coreRevision=0;
+ let geometryShapes:BoxCoverage[]=[];
+ const routeRevision={background:0,button:0,border:0,buttonBorder:0};
  let layout:ReturnType<typeof packWindowPaint>,layoutKey='';
  let presentationMs=0,frames=0,visits=0,copies=0,acRasters=0,acDraws=0;
  const metrics={get draws(){return batch.metrics.draws+acDraws;},get bakes(){return batch.metrics.bakes+acRasters;},get acRasters(){return acRasters;},get measurements(){return measurements;},get paintUpdates(){return paintUpdates;},get presentationMs(){return presentationMs;},get frames(){return frames;},get visits(){return visits;},get copies(){return copies;}};
@@ -70,8 +79,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    }
   }
   entry.active=active;
-  entry.presentation.canvas.hidden=!active.some(box=>box.channel!=='border');
-  if(entry.acOutput)entry.acOutput.hidden=!active.some(box=>box.channel==='border');
+  entry.presentation.canvas.hidden=!active.some(box=>!isContour(box.channel));
+  for(const layer of entry.acLayers?.values()??[])layer.output.hidden=!active.some(box=>isContour(box.channel));
   entry.root.toggleAttribute('data-spatial-gpu-paint',!!active.length);
  }
  function fail(){failed=true;failureReason='The shared GPU renderer failed.';for(const entry of entries.values())presentPaint(entry,[]);}
@@ -139,7 +148,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     for(let parent:HTMLElement|null=element;parent&&parent!==entry.root;parent=parent.parentElement){
      const layer=styleOf(parent),paint=discovery.nativePaint(parent);
      const alpha=paint?parseInk(paint.backgroundColor)?.[3]:parseInk(layer.backgroundColor)?.[3];
-     const hasFill=entry.boxes.get(parent)?.some(box=>box.channel!=='border');
+     const hasFill=entry.boxes.get(parent)?.some(box=>!isContour(box.channel));
      if(parent!==element&&hasFill&&alpha)ancestors.push(parent);
      if(layer.opacity!=='1'||layer.zIndex!=='auto'||layer.isolation!=='auto'||layer.position==='fixed'||transform(layer)||
       layer.filter!=='none'||backdropHasEffect(layer.backdropFilter)||layer.clipPath!=='none'||layer.maskImage!=='none'||layer.mixBlendMode!=='normal'||
@@ -166,7 +175,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    const nativeBorder=parts.contour&&first>=0&&solid&&insetCompatible&&outline&&style.borderImageSource==='none'&&
     !['border','border-color','border-top-color','border-left-color','border-bottom-color','border-right-color'].some(key=>element.style.getPropertyPriority(key)==='important');
    if(nativeBorder||parts.managedGlow)
-    boxes.push({element,ancestors,shape:coverage,x,y,channel:'border',alpha:nativeBorder?outline[3]:0,ring:true,
+    boxes.push({element,ancestors,shape:coverage,x,y,channel:parts.contour??'border',alpha:nativeBorder?outline[3]:0,ring:true,
      brightness:native.borderBrightness});
    if(!boxes.length)geometryReason.set(element,'No compatible solid fill or single-ink solid border mask could be generated.');
   };
@@ -197,12 +206,13 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     if(local.left-scrollX<0||local.top-scrollY<0||local.right-scrollX>r.width||local.bottom-scrollY>r.height)continue;
    }
    const auto=fill[box.channel];
-   const halo=box.channel==='border'&&!!elementPaint.get(box.element)?.managedGlow&&autoGlow&&glow>0;
+   const halo=isContour(box.channel)&&!!elementPaint.get(box.element)?.managedGlow&&contours[box.channel].enabled&&!!contours[box.channel].ac;
    if(!(auto&&box.alpha))continue;
    if(box.ancestors?.some(ancestor=>!painted.has(ancestor)))continue;
    const x=box.x-(box.element===entry.root?0:scrollX),y=box.y-(box.element===entry.root?0:scrollY);
-   boxes.push({...box,x,y,alpha:auto?box.alpha:0,brightness:box.channel==='border'?1:box.brightness,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
-   if(box.channel!=='border')painted.add(box.element);
+   const tuning=effectivePaintTuning(palette,box.channel,auto),surface=!isContour(box.channel);
+   boxes.push({...box,x,y,alpha:auto?(surface?automaticSurfaceAlpha(box.alpha,tuning):box.alpha):0,brightness:surface?box.brightness*tuning.brightness:1,glow:halo,glowOnly:halo&&(!auto||!box.alpha)});
+   if(!isContour(box.channel))painted.add(box.element);
   }
   return boxes;
  }
@@ -213,12 +223,11 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     a.brightness===b.brightness&&a.glow===b.glow&&a.glowOnly===b.glowOnly&&a.ring===b.ring&&sameValue(a.shape,b.shape);
   });
  }
- function clearAC(entry:Entry){
-  entry.acSurface?.dispose();entry.acSurface=undefined;entry.acMaskKey=undefined;
-  entry.acOutput?.remove();entry.acOutput=undefined;
+ function clearAC(entry:Entry,keep?:ReadonlySet<ContourChannel>){
+  for(const [channel,layer] of entry.acLayers??[]){if(keep?.has(channel))continue;layer.surface.dispose();layer.output.remove();entry.acLayers!.delete(channel);}
  }
- function renderAC(entry:Entry,boxes:LocalBox[]){
-  const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'borderGlow',autoGlow),r=entry.rect!;
+ function renderAC(entry:Entry,boxes:LocalBox[],channel:ContourChannel){
+  const emission=activeUiEmission(palette),config=contours[channel],ac=config.ac,autoGlow=config.enabled,r=entry.rect!;
   if(!ac||!field)return;
   // Same stable maximum padding as UI glyphs, only when emission is active.
   const pad=autoGlow?AC_GLOW_MAX_SPREAD+2:Math.ceil(Math.max(acEdgeThickness(emission),acContrastThickness(emission),acNearTextRadius(emission)))+2;
@@ -227,18 +236,24 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const w=right-left,h=bottom-top,edge=Math.min(4096,renderer.capabilities.maxTextureSize);
   const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(4_194_304/(w*h)),edge/Math.max(w,h));
   const maskKey=boxCoverageKey(boxes,[left,top,w,h],ratio);
-  if(!entry.acOutput){
-   entry.acOutput=createWindowPaintSurface(entry.root).canvas;
-   entry.presentation.canvas.after(entry.acOutput);
+  const layers:NonNullable<Entry['acLayers']>=entry.acLayers??=new Map();
+  let layer=layers.get(channel);
+  if(!layer){
+   const output=createWindowPaintSurface(entry.root).canvas;
+   entry.presentation.canvas.after(output);
+   layer={output,surface:createGlyphPaintSurface(entry.root,fail,()=>{if(layer)layer.renderKey=undefined;entry.outputKey=undefined;enqueue(entry);},output)};layers.set(channel,layer);
   }
-  const surface=entry.acSurface??=createGlyphPaintSurface(entry.root,fail,()=>{entry.outputKey=undefined;enqueue(entry);},entry.acOutput);
-  if(entry.acMaskKey!==maskKey){
+  const surface=layer.surface;
+  const renderKey=[maskKey,r.left,r.top,entry.localOrigin,field.baseRevision,field.base[0],field.base[2],field.width,field.height,routeRevision[channel]];
+  // Texture identities and numeric revisions are stable across unrelated edits.
+  if(layer.renderKey?.every((v,i)=>v===renderKey[i])&&layer.renderKey.length===renderKey.length&&!layer.output.hidden)return;
+  if(layer.maskKey!==maskKey){
    surface.rasterizeCoverage(canvas=>{
     canvas.width=Math.ceil(w*ratio);canvas.height=Math.ceil(h*ratio);
     const ctx=canvas.getContext('2d');if(!ctx)throw Error('AC box coverage unavailable');
     rasterBoxCoverage(ctx,boxes,left,top,ratio);
    });
-   entry.acMaskKey=maskKey;acRasters++;
+   layer.maskKey=maskKey;acRasters++;
   }
   const u=surface.composite,output=surface.output,origin=entry.localOrigin;
   output.style.left=`${(origin?-origin.left:r.left)+left}px`;
@@ -248,13 +263,13 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   u.surface.value.set(r.left+left,r.top+top,w,h);
   u.maskBounds.value.set(0,0,surface.canvas.width/ratio,surface.canvas.height/ratio);
   u.backdropSize.value.set(field.width,field.height);
-  u.baseFill.value=field.base[motifMapped(palette,'border')?2:0];u.baseContour.value=field.base[1];
-  u.emissionFill.value=field.base[motifMapped(palette,'borderGlow')?2:0];
+  u.baseFill.value=field.base[config.mappedFill?2:0];u.baseContour.value=field.base[1];
+  u.emissionFill.value=field.base[config.mappedGlow?2:0];
   u.manualFill.value=false;u.fixedGlow.value=false;
-  u.hasGlow.value=autoGlow&&(spread>0||!ac.sharp);
-  configureACSurface(u,emission,ac);
+  u.hasGlow.value=autoGlow&&(acActiveSpread(ac)>0||!ac.sharp);
+  configureACSurface(u,emission,ac,config.tuning);
   surface.render(ratio,ac,field.baseRevision,acEdgeThickness(emission),acContrastThickness(emission));
-  acDraws++;copies++;
+  layer.renderKey=renderKey;acDraws++;copies++;
  }
  function render(){
   frame=0;
@@ -267,7 +282,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const previous=field;
     field=colors.update(0);
     fieldChanged=!!field?.rebuilt||field?.base[2]!==previous?.base[2]||field?.width!==previous?.width||field?.height!==previous?.height;
-    if(fieldChanged)for(const entry of entries.values())pending.add(entry);
+    if(fieldChanged)for(const entry of entries.values())if(entry.active.length||entry.local.some(box=>fill[box.channel]))pending.add(entry);
    }
    const canPaint=!!field;
    const pad=2;
@@ -287,23 +302,32 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     if(!boxes.length){
      clearAC(entry);
      if(entry.active.length)presentPaint(entry,[]);
-     entry.outputKey=undefined;
+     entry.outputKey=entry.surfaceKey=undefined;
      continue;
     }
     const {left,top,width,height}=entry.rect!,origin=entry.localOrigin;
-    const key=[left,top,width,height,origin?.left??Infinity,origin?.top??Infinity,coreRevision,
-     ...(boxes.some(box=>box.glow)?[glow,spread]:[])];
+    const placementKey=[left,top,width,height,origin?.left??Infinity,origin?.top??Infinity];
+    const key=[...placementKey,...(['background','button','border','buttonBorder'] as const).map(channel=>boxes.some(b=>b.channel===channel)?routeRevision[channel]:-1)];
     if(!fieldChanged&&sameValue(key,entry.outputKey)&&sameBoxes(entry.active,boxes))continue;
-    const borders=boxes.filter(box=>box.channel==='border'),surfaces=boxes.filter(box=>box.channel!=='border');
-    if(borders.length)renderAC(entry,borders);else clearAC(entry);
-    if(!surfaces.length){entry.outputKey=key;presentPaint(entry,boxes);continue;}
+    const borders=boxes.filter(box=>isContour(box.channel)),surfaces=boxes.filter(box=>!isContour(box.channel));
+    const groups=new Map<ContourChannel,LocalBox[]>();
+    const shared=sameValue(contours.border,contours.buttonBorder);
+    for(const box of borders){const channel=shared?'border':box.channel as ContourChannel;const group=groups.get(channel);if(group)group.push(box);else groups.set(channel,[box]);}
+    clearAC(entry,new Set(groups.keys()));
+    for(const [channel,group] of groups)renderAC(entry,group,channel);
+    if(!surfaces.length){entry.surfaceKey=undefined;entry.outputKey=key;presentPaint(entry,boxes);continue;}
+    const surfaceKey=[...placementKey,...(['background','button'] as const).map(channel=>surfaces.some(b=>b.channel===channel)?routeRevision[channel]:-1)];
+    if(!fieldChanged&&sameValue(surfaceKey,entry.surfaceKey)&&sameBoxes(entry.active.filter(b=>!isContour(b.channel)),surfaces)){
+     entry.outputKey=key;presentPaint(entry,boxes);continue;
+    }
+    entry.surfaceKey=surfaceKey;
     combined.set(entry,boxes);selections.set(entry,surfaces);
     outputKeys.set(entry,key);
    }
    if(!selections.size)return;
    // The coverage atlas is shared by every group. The presentation atlas contains
    // just the outputs being replaced in this frame, so clean canvases stay intact.
-   if(geometryDirty){geometryShapes=[...entries.values()].flatMap(e=>e.local.filter(p=>p.channel!=='border').map(p=>p.shape));geometryDirty=false;}
+   if(geometryDirty){geometryShapes=[...entries.values()].flatMap(e=>e.local.filter(p=>!isContour(p.channel)).map(p=>p.shape));geometryDirty=false;}
    const active=[...selections.keys()];
    const sizes=active.map(({rect:r})=>({width:Math.ceil(r!.width)+2*pad,height:Math.ceil(r!.height)+2*pad}));
    const signature=sizes.map(s=>`${s.width}:${s.height}`).join(',');
@@ -313,7 +337,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    }
    if(!layout||layout.width*layout.height>4_194_304){
     failureReason='The box presentation atlas exceeded its size budget.';
-    for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
+    for(const entry of active){presentPaint(entry,[]);entry.outputKey=entry.surfaceKey=undefined;}
     return;
    }
    width=layout.width;height=layout.height;
@@ -329,7 +353,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    batch.setField(field?.base[0],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
    if(!batch.setGeometry(paints,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';
-    for(const entry of active){presentPaint(entry,[]);entry.outputKey=undefined;}
+    for(const entry of active){presentPaint(entry,[]);entry.outputKey=entry.surfaceKey=undefined;}
     return;
    }
    if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
@@ -348,26 +372,27 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
-  const before=activeUiEmission(palette),emission=activeUiEmission(next),ac=effectiveMotifGlow(next,'borderGlow',ruleAuto(rule,'textGlow'));
+  const before=activeUiEmission(palette),emission=activeUiEmission(next);
+  const nextContours={border:contourConfig(next,rule,'border'),buttonBorder:contourConfig(next,rule,'buttonBorder')};
   const nextBackgroundInk=windowBackgroundInk(next);
-  const routingChanged=!sameValue(backgroundInk,nextBackgroundInk)||(['background','button','border','borderGlow'] as const).some(channel=>motifMapped(palette,channel)!==motifMapped(next,channel));
+  const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border'),buttonBorder:ruleAuto(rule,'buttonBorder')};
+  const changed=new Set<LocalBox['channel']>();
+  for(const channel of ['background','button','border','buttonBorder'] as const){
+   const on=nextFill[channel],was=fill[channel];
+   const different=on!==was||on&&(isContour(channel)?
+    !sameValue(contours[channel],nextContours[channel])||!sameValue(before,emission):
+    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel)||channel==='background'&&!sameValue(backgroundInk,nextBackgroundInk));
+   if(different){routeRevision[channel]++;changed.add(channel);}
+  }
   backgroundInk=nextBackgroundInk;
-   const canonicalChanged=routingChanged||!sameValue(before,emission)||!sameValue(effectiveMotifGlow(palette,'borderGlow',autoGlow),ac);
   if(!sameValue(next,palette)){
-   palette=next;fieldDirty=true;useDocumentWallpaper(fieldHost,palette);
+   palette=next;fieldDirty=true;
+   useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)?palette:undefined);
+  }else if(!sameValue(nextFill,fill)){
+   fieldDirty=true;useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)?palette:undefined);
   }
-  if(canonicalChanged){coreRevision++;for(const entry of entries.values())pending.add(entry);}
-  const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border')};
-  const nextAutoGlow=ruleAuto(rule,'textGlow');
-  const nextGlow=nextAutoGlow&&ac?1:0;
-  const nextSpread=ac&&nextAutoGlow?acActiveSpread(ac):0;
-  const glowChanged=canonicalChanged||nextGlow!==glow||nextSpread!==spread&&nextGlow>0;
-  if(nextAutoGlow!==autoGlow)coreRevision++;
-  if(!sameValue(nextFill,fill)||glowChanged){
-   for(const entry of entries.values())if(entry.local.some(box=>nextFill[box.channel]!==fill[box.channel]||
-    glowChanged&&box.channel==='border'))pending.add(entry);
-  }
-  fill=nextFill;autoGlow=nextAutoGlow;glow=nextGlow;spread=nextSpread;
+  if(changed.size)for(const entry of entries.values())if(entry.local.some(box=>changed.has(box.channel)))pending.add(entry);
+  fill=nextFill;contours=nextContours;
   schedule();
  }
  function remove(entry:Entry){
@@ -382,7 +407,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    const before=membership.get(element);
    const owner=paint?.owner;
    const fill=paint?.parts.some(part=>part.source==='background-color'&&!part.reason);
-   const contour=!!paint?.parts.some(part=>part.source==='border'&&!part.reason);
+   const contour=paint?.parts.some(part=>part.source==='border'&&!part.reason)?paint.contour:undefined;
    const glow=!!paint?.managedGlow&&paint.parts.some(part=>part.source==='box-shadow'&&!part.reason);
    const next=owner&&(fill||contour||glow)?owner:undefined;
    if(before&&before.root!==next){
@@ -437,13 +462,14 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const scroll=(event:Event)=>{
   if(event.target instanceof Element)positionWithin(event.target,true);
  };
- const report:PaintReporter=({element,owner,background,managedGlow},part)=>{
+ const report:PaintReporter=({element,owner,background,contour,managedGlow},part)=>{
   if(!['background-color','border','box-shadow'].includes(part.source))return;
-  const channel=part.source==='background-color'?background??'background':part.source==='border'?'border':'textGlow';
-  if(!ruleAuto(rule,channel))return {status:'manual',reason:`Auto ${channel} is off.`};
+  const channel=part.source==='background-color'?background??'background':contour;
+  if(!(part.source==='box-shadow'?ruleAutoGlow(rule,glowChannel(contour)):ruleAuto(rule,channel)))return {status:'manual',reason:`Auto ${channel} is off.`};
   const marker=part.source==='background-color'?'data-spatial-gpu-background':part.source==='border'?'data-spatial-gpu-border':'data-spatial-glow-replaced';
   if(element.hasAttribute(marker))return {status:'automatic',reason:'Shared AC coverage compositor.'};
-  const local=owner&&entries.get(owner)?.local.find(box=>box.element===element&&box.channel===(part.source==='box-shadow'?'border':channel));
+  if(part.source==='background-color'&&element.hasAttribute('data-spatial-native-surface')&&document.documentElement.hasAttribute('data-spatial-auto-'+channel))return {status:'automatic',reason:'Native solid-fill fallback preserves paint order.'};
+  const local=owner&&entries.get(owner)?.local.find(box=>box.element===element&&box.channel===channel);
   const maskReason=part.source==='background-color'?'The background clip, ink or priority prevents a compatible solid fill mask.':
    'This paint requires a supported single-ink solid border mask.';
   const reason=part.source==='box-shadow'&&!managedGlow?'The CSS shadow has no compatible resolved glow profile.':

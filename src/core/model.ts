@@ -1,3 +1,5 @@
+import {validMouseTrailSettings,type MouseTrailSettings} from '../properties/mouseTrailSettings.ts';
+import {validateAppearanceState,type AppearanceState} from '../scene/appearanceStateData.ts';
 import {normalizeImagePalette} from './compatibility/imageColors.ts';
 import {validateOriginDirections,type OriginDirections} from './originDirections.ts';
 import {validateWorkspaceSession,type WorkspaceSession} from './workspaceSession.ts';
@@ -29,15 +31,17 @@ export type Binding =
   | { mode: 'follow'; origin: Origin }
   | { mode: 'position'; at: Vec3 }
   | { mode: 'structure'; specification: string };
+export type FunctionalBinding={id:'ac'|'ac.intensity'|'ac.intensity.proportional'|'ac.intensity.uniform';destination?:Origin};
 export type Structure = { origin: Origin; label: string; position: Vec3; color: string; colorOverride?: boolean; invariant: boolean; parts: Binding[];
   parent?: Origin; variantOf?: Origin; overrides?: string[]; hidden?: boolean; collapsed?: boolean;
   omnic?:Recipe;omnicDraft?:Recipe;omnicEdits?:RecipeEdit[];omnicRevision?:number;omnicHistory?:Recipe[];catalog?:Catalog;lexiconWords?:string[];
+  appearanceState?:AppearanceState;functional?:FunctionalBinding;
   orientation?: Rotation; text?: NodeText; textAppearance?: Paint; visual?: Visual; scene?: string | null;
   brightness?: number; opacity?: number; glow?: number; glowColor?:string; translucency?: number; translucencyRadius?: number;
 };
 export type Relationship = { from: Binding; to: Binding; label: string; kind: string };
 export type World = { userDirections?:OriginDirections; session?:WorkspaceSession; format: 'omnium-world'; version: 1 | 2 | 3; atlases?:AtlasView[];activeAtlas?:number; axes?:AxisFrame[];activeAxis?:string;brush?:Brush;camera?:CameraState; nodes: Structure[]; assets?: VisualAsset[]; relationships?: Relationship[]; scene?: SceneSettings; appearance?: Appearance;
-  settings?: { latticeScale: number; names: 'all' | 'expanded' | 'selection'; navigation?: NavigationOptions } };
+  settings?: { latticeScale: number; names: 'all' | 'expanded' | 'selection'; navigation?: NavigationOptions; mouseTrail?:MouseTrailSettings } };
 export const emptyWorld = (): World => ({ format: 'omnium-world', version: 2, nodes: [], assets: [], relationships: [], appearance:{background:{translucency:1},text:{font:DEFAULT_TEXT_FONT,color:'#ff000d',glow:1}}, scene: defaultScene(), settings: { latticeScale: 1, names: 'expanded' } });
 export const samePoint = (a: Vec3, b: Vec3) => a.every((n, i) => n === b[i]);
 export const sameOrigin = (a: Origin, b: Origin) => a.born === b.born && samePoint(a.at, b.at);
@@ -130,6 +134,7 @@ export function validateWorld(value: unknown,previous?:World): World {
   if(w.brush!==undefined&&(!previous||w.brush!==previous.brush))brushShape(w.brush);
   if(!previous||w.settings!==previous.settings){
    validateNavigation(w.settings?.navigation);
+   if(w.settings?.mouseTrail!==undefined&&!validMouseTrailSettings(w.settings.mouseTrail))throw Error('Invalid mouse trail settings.');
    if(w.settings)delete (w.settings as World['settings']&{glowDetailProtection?:unknown}).glowDetailProtection;
    if(w.settings&&(!Number.isFinite(w.settings.latticeScale)||w.settings.latticeScale<=0||!['all','expanded','selection'].includes(w.settings.names)))throw Error('Invalid world settings.');
   }
@@ -160,6 +165,8 @@ export function validateWorld(value: unknown,previous?:World): World {
     if (node.parent !== undefined && !origin(node.parent) || node.variantOf !== undefined && !origin(node.variantOf)) throw Error('Invalid node parent or variant.');
     if (node.overrides !== undefined && (!Array.isArray(node.overrides) || node.overrides.some(key => !['brightness','color','label','text','visual','opacity','glow','glowColor','translucency','translucencyRadius','scene','textAppearance'].includes(key)))) throw Error('Invalid variant override.');
     if (node.hidden !== undefined && typeof node.hidden !== 'boolean' || node.collapsed !== undefined && typeof node.collapsed !== 'boolean') throw Error('Invalid node visibility.');
+    if(node.functional!==undefined&&(!node.functional||!['ac','ac.intensity','ac.intensity.proportional','ac.intensity.uniform'].includes(node.functional.id)||node.functional.destination!==undefined&&!origin(node.functional.destination)))throw Error('Invalid functional node binding.');
+    if(node.appearanceState!==undefined&&(!knownNodes?.has(node)))validateAppearanceState(node.appearanceState);
     if(node.glowColor!==undefined&&!/^#[\da-f]{6}$/i.test(node.glowColor))throw Error('Invalid glow color.');
     if(node.brightness!==undefined&&(!Number.isFinite(node.brightness)||node.brightness<0||node.brightness>3))throw Error('Invalid node brightness.');
     if(node.colorOverride!==undefined&&typeof node.colorOverride!=='boolean')throw Error('Invalid node color override.');

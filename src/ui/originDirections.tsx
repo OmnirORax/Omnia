@@ -4,7 +4,7 @@ import {SNAP_MODE_ITEMS} from '../properties/snapMode.ts';
 import {createRoot} from 'react-dom/client';
 import {useReducer,useSyncExternalStore,useState} from 'react';
 import {OriginAxisView} from './OriginAxisView.tsx';
-import {DialSlot,dialRingSlots} from '../composer/runtime/ui/DialSlots.tsx';
+import {DialSlot,dialRingSlots} from '../composer/runtime/ui/DialSlotsView.tsx';
 import {DEFAULT_ORIGIN_DIRECTIONS,refineOriginDirections,changeOriginMode,directionCount,originDirectionAllowed,type OriginDirections} from '../core/originDirections.ts';
 import {activeWorldAxes,type AxisFrame} from '../core/axes.ts';
 import './originDirections.css';

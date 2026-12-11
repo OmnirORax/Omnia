@@ -1,0 +1,184 @@
+import * as T from 'three';
+import {acTrailProfile} from './uiEmissionPropagationMath.mjs';
+import {AC_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
+import {normalizeRipples,type RippleSettings,type RipplePreset} from './rippleSettings.ts';
+
+const CAP=128,MAX_WAVES=5,STRIDE=5,SAMPLES=2*AC_GLOW_MAX_SPREAD+1;
+// 192 sides keep the chord error below half a CSS pixel even at the maximum authored radius.
+const SEGMENTS=192;
+export const rippleFragmentDeclarations=`
+#ifdef WALLPAPER_RIPPLE
+ uniform vec2 rippleSize;
+ uniform vec4 rippleLook[2];
+ uniform vec2 rippleHighlight;
+ uniform sampler2D rippleProfile;
+ varying vec4 rippleEventV;
+ varying float rippleKindV;
+ vec3 rippleWallpaper(vec2 uv,vec3 base){
+  int kind=int(rippleKindV+.5);
+  vec4 look=rippleLook[kind]; // width, spread, distortion, gain
+  vec2 p=uv*rippleSize,delta=p-rippleEventV.xy;
+  float d=length(delta),q=d-rippleEventV.z,fade=rippleEventV.w;
+  vec2 direction=delta/max(d,.00001);
+  float halfWidth=look.x*.5,t=q/max(.001,halfWidth);
+  float envelope=1.0-smoothstep(0.0,1.0,abs(t));
+  float offset=sin(t*3.14159265)*envelope*look.z*fade;
+  float core=1.0-smoothstep(max(0.0,halfWidth-.75),halfWidth+.75,abs(q));
+  float outside=max(0.0,abs(q)-halfWidth);
+  float x=clamp(outside/max(look.y,.001),0.0,1.0)*float(${SAMPLES-1});
+  float halo=look.y>0.0?texture2D(rippleProfile,vec2((floor(x+.5)+.5)/float(${SAMPLES}),(float(kind)+.5)*.5)).r:core;
+  float weight=max(core,halo)*fade*look.w;
+  if(abs(offset)<.00001&&weight<.00001)discard;
+  vec3 warped=abs(offset)>.00001?sampleWallpaper(uv+direction*offset/rippleSize):base;
+  if(weight<=0.0)return warped;
+  // Emission inherits the static undistorted source at the nearest core pixel.
+  vec2 emitter=(rippleEventV.xy+direction*clamp(d,max(0.0,rippleEventV.z-halfWidth),rippleEventV.z+halfWidth))/rippleSize;
+  vec3 ink=linearColour(sampleStaticWallpaperDisplay(emitter,1.0/rippleSize));
+  vec4 emission=acEmissionLayer(displayColour(acResponse(ink*weight,rippleHighlight[kind])),0.0);
+  return linearColour(displayColour(warped)*(1.0-emission.a)+emission.rgb);
+ }
+#endif
+`;
+const vertex=`
+attribute vec4 rippleEvent;
+attribute float rippleKind;
+uniform vec2 rippleSize;
+uniform vec4 rippleLook[2];
+varying vec2 imageUV;
+varying vec4 rippleEventV;
+varying float rippleKindV;
+void main(){
+ rippleEventV=rippleEvent;rippleKindV=rippleKind;
+ vec4 look=rippleLook[int(rippleKind+.5)];
+ float extent=look.x*.5+look.y+2.0;
+ float r=max(0.0,rippleEvent.z+position.z*extent);
+ vec2 p=rippleEvent.xy+position.xy*r;
+ imageUV=p/rippleSize;gl_Position=vec4(imageUV*2.0-1.0,0.0,1.0);
+}
+`;
+export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMaterial,request:()=>void){
+ let settings=normalizeRipples(undefined),listening=false,closed=false;
+ let head=0,count=0,lastX=NaN,lastY=NaN,lastTime=0,carry=0;
+ let width=1,height=1,left=0,top=0;
+ const events=new Float64Array(CAP*STRIDE),data=new Float32Array(CAP*MAX_WAVES*STRIDE);
+ const size=new T.Vector2(1,1);
+ let runtime:ReturnType<typeof createRuntime>|undefined;
+ const metrics={draws:0,profileBuilds:0,activeWaves:0,activeEvents:0,clicks:0,lastClickX:0,lastClickY:0};
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ const preset=(kind:number)=>kind===0?settings.movement:settings.click;
+ const active=(p:RipplePreset)=>p.enabled&&(p.refraction||p.emission);
+ const resetMotion=()=>{lastX=lastY=NaN;lastTime=carry=0;};
+ const reset=()=>{const had=count>0;head=count=0;metrics.activeEvents=metrics.activeWaves=0;resetMotion();if(had&&!closed)request();};
+ const add=(x:number,y:number,t:number,k:number,power:number)=>{
+  if(!active(preset(k))||reduced.matches||document.hidden||!base.uniforms.image.value)return false;
+  const i=((head+count)%CAP)*STRIDE;if(count===CAP)head=(head+1)%CAP;else count++;
+  events[i]=x;events[i+1]=y;events[i+2]=t;events[i+3]=k;events[i+4]=power;return true;
+ };
+ function move(e:PointerEvent){
+  if(e.pointerType!=='mouse'||!active(settings.movement)||reduced.matches||document.hidden||!base.uniforms.image.value)return;
+  const x=e.clientX-left,y=height-(e.clientY-top),now=performance.now()/1000,s=settings.movement;
+  if(x<0||x>width||y<0||y>height){resetMotion();return;}
+  if(Number.isFinite(lastX)){
+   const dx=x-lastX,dy=y-lastY,d=Math.hypot(dx,dy);
+   if(d>0){
+    const speed=d/Math.max(.001,now-lastTime),power=1-s.velocity+s.velocity*Math.min(1.4,.35+speed/800);
+    const first=s.spacing-carry,skipped=Math.max(0,Math.floor((d-first)/s.spacing)-CAP+1);
+    let added=false;
+    for(let a=first+skipped*s.spacing;a<=d;a+=s.spacing){const f=a/d;add(lastX+dx*f,lastY+dy*f,lastTime+(now-lastTime)*f,0,power);added=true;}
+    carry=(carry+d)%s.spacing;if(added)request();
+   }
+  }
+  lastX=x;lastY=y;lastTime=now;
+ }
+ function click(e:PointerEvent){
+  if(!active(settings.click))return;
+  // Resolve the current displayed canvas rectangle at the click, not at a prior resize.
+  const rect=renderer.domElement.getBoundingClientRect();
+  if(rect.width<=0||rect.height<=0)return;
+  const x=(e.clientX-rect.left)*width/rect.width,y=(rect.bottom-e.clientY)*height/rect.height;
+  if(x<0||x>width||y<0||y>height)return;
+  if(add(x,y,performance.now()/1000,1,1)){
+   metrics.clicks++;metrics.lastClickX=x;metrics.lastClickY=height-y;request();
+  }
+ }
+ function visibility(){if(document.hidden)reset();}
+ function motion(){if(reduced.matches)reset();}
+ function listen(on:boolean){
+  if(on===listening)return;listening=on;
+  if(on){
+   window.addEventListener('pointermove',move,{capture:true,passive:true});window.addEventListener('pointerdown',click,{capture:true,passive:true});
+   window.addEventListener('blur',resetMotion);document.addEventListener('visibilitychange',visibility);reduced.addEventListener('change',motion);
+  }else{
+   window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerdown',click,true);
+   window.removeEventListener('blur',resetMotion);document.removeEventListener('visibilitychange',visibility);reduced.removeEventListener('change',motion);
+  }
+ }
+ function createRuntime(){
+  const profileData=new Float32Array(SAMPLES*2);
+  const profile=new T.DataTexture(profileData,SAMPLES,2,T.RedFormat,T.FloatType);profile.generateMipmaps=false;profile.minFilter=profile.magFilter=T.NearestFilter;
+  const look=[new T.Vector4(),new T.Vector4()],highlight=new T.Vector2(),distribution=[NaN,NaN];
+  const geometry=new T.InstancedBufferGeometry();
+  const positions=new Float32Array((SEGMENTS+1)*6),indices=new Uint16Array(SEGMENTS*6);
+  for(let i=0;i<=SEGMENTS;i++){
+   const a=i/SEGMENTS*Math.PI*2,x=Math.cos(a),y=Math.sin(a),j=i*6;
+   positions.set([x,y,-1,x,y,1],j);
+   if(i<SEGMENTS){const k=i*2;indices.set([k,k+1,k+2,k+1,k+3,k+2],j);}
+  }
+  geometry.setAttribute('position',new T.BufferAttribute(positions,3));geometry.setIndex(new T.BufferAttribute(indices,1));
+  const instances=new T.InstancedInterleavedBuffer(data,STRIDE,1).setUsage(T.DynamicDrawUsage);
+  geometry.setAttribute('rippleEvent',new T.InterleavedBufferAttribute(instances,4,0));geometry.setAttribute('rippleKind',new T.InterleavedBufferAttribute(instances,1,4));geometry.instanceCount=0;
+  const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:base.fragmentShader,
+   uniforms:{...base.uniforms,rippleSize:{value:size},rippleLook:{value:look},rippleHighlight:{value:highlight},rippleProfile:{value:profile}},
+   defines:{WALLPAPER_RIPPLE:1},depthTest:false,depthWrite:false,toneMapped:false,side:T.DoubleSide,blending:T.NoBlending});
+  const mesh=new T.Mesh(geometry,material),scene=new T.Scene(),camera=new T.Camera();mesh.frustumCulled=false;scene.add(mesh);
+  function configure(){
+   for(let k=0;k<2;k++){
+    const p=preset(k);look[k].set(p.width,p.emission?p.spread:0,p.refraction?p.distortion:0,p.emission?2**p.stops:0);
+    highlight.setComponent(k,p.highlight);
+    if(distribution[k]!==p.distribution){distribution[k]=p.distribution;profileData.set(acTrailProfile(p.distribution,SAMPLES),k*SAMPLES);profile.needsUpdate=true;metrics.profileBuilds++;}
+   }
+  }
+  configure();
+  return {configure,draw(n:number){
+   const ac=Boolean(base.defines?.WORLD_AC);
+   if(ac!==Boolean(material.defines.WORLD_AC)){material.defines=ac?{WALLPAPER_RIPPLE:1,WORLD_AC:1}:{WALLPAPER_RIPPLE:1};material.needsUpdate=true;}
+   // World textures can be replaced by a real graph render, but are never rebuilt here.
+   Object.assign(material.uniforms,base.uniforms);
+   geometry.instanceCount=n;instances.clearUpdateRanges();instances.addUpdateRange(0,n*STRIDE);instances.needsUpdate=true;
+   const auto=renderer.autoClear;renderer.autoClear=false;
+   try{renderer.render(scene,camera);metrics.draws++;}finally{renderer.autoClear=auto;}
+  },dispose(){geometry.dispose();material.dispose();profile.dispose();}};
+ }
+ return {
+  configure(value?:RippleSettings){
+   const next=normalizeRipples(value);
+   const spacingChanged=next.movement.spacing!==settings.movement.spacing;
+   settings=next;if(spacingChanged)resetMotion();
+   const enabled=active(settings.movement)||active(settings.click);
+   listen(enabled);if(!enabled){reset();runtime?.dispose();runtime=undefined;return;}
+   runtime?.configure();if(count)request();
+  },
+  resize(w:number,h:number){const nw=Math.max(1,w),nh=Math.max(1,h),changed=width!==nw||height!==nh;width=nw;height=nh;size.set(width,height);const rect=renderer.domElement.getBoundingClientRect();left=rect.left;top=rect.top;if(changed)reset();},
+  reset,
+  render(){
+   if(!count||closed||!base.uniforms.image.value)return;
+   const now=performance.now()/1000;let kept=0,n=0;
+   for(let j=0;j<count;j++){
+    const i=((head+j)%CAP)*STRIDE,k=events[i+3],p=preset(k),birth=events[i+2];
+    if(!active(p)||now-birth>=p.life+(p.waves-1)*p.wavelength/p.speed)continue;
+    const target=((head+kept++)%CAP)*STRIDE;
+    for(let a=0;a<STRIDE;a++)events[target+a]=events[i+a];
+    for(let r=0;r<p.waves;r++){
+     const age=now-birth-r*p.wavelength/p.speed;
+     if(age<0||age>=p.life)continue;
+     const o=n++*STRIDE;data[o]=events[target];data[o+1]=events[target+1];data[o+2]=age*p.speed;data[o+3]=(1-age/p.life)**p.dissipation*events[target+4];data[o+4]=k;
+    }
+   }
+   count=kept;metrics.activeEvents=count;metrics.activeWaves=n;
+   if(n){runtime??=createRuntime();runtime.draw(n);}
+   if(count)request();
+  },
+  metrics:()=>({...metrics,clickEnabled:active(settings.click),movementEnabled:active(settings.movement),wallpaperReady:!!base.uniforms.image.value,reducedMotion:reduced.matches}),
+  dispose(){if(closed)return;closed=true;listen(false);reset();runtime?.dispose();runtime=undefined;},
+ };
+}

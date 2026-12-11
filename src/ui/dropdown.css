@@ -1,7 +1,8 @@
 .omnium-dropdown {
   display: inline-flex;
   min-width: 0;
-  max-width: 100%;
+  max-width: min(100%, 24ch);
+  box-sizing: border-box;
   vertical-align: middle;
 }
 .panel label > .omnium-dropdown { flex: 0 0 min(115px, 60%); }
@@ -14,6 +15,8 @@ button.omnium-dropdown-trigger {
   gap: .45em;
   min-width: 0;
   width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   height: auto;
   padding: .18em .45em;
   border: 1px solid var(--visual-text-border-color, #ffffff36);
@@ -25,16 +28,17 @@ button.omnium-dropdown-trigger {
   text-align: start;
 }
 button.omnium-dropdown-trigger:disabled { position: relative; opacity: .5; }
-.omnium-dropdown-value { min-width: 0; overflow-wrap: anywhere; }
-.preset-row .omnium-dropdown-value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.omnium-dropdown-value { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .omnium-dropdown-arrow { flex: none; }
 
 .omnium-dropdown-menu {
+  --omnium-spatial-background: button;
   position: fixed;
   inset: auto;
   z-index: 1;
   box-sizing: border-box;
   width: max-content;
+  max-width: 36ch;
   margin: 0;
   padding: .17em;
   max-height: min(16em, var(--dropdown-available-height, 100vh));
@@ -49,7 +53,7 @@ button.omnium-dropdown-trigger:disabled { position: relative; opacity: .5; }
   line-height: 1.25;
 }
 .omnium-dropdown-menu :is([role="group"], .omnium-dropdown-group) { display: block; }
-.omnium-dropdown-group { padding: .3em .45em .15em; font-weight: 600; }
+.omnium-dropdown-group { padding: .3em .45em .15em; font-weight: 600; overflow-wrap: anywhere; }
 .omnium-dropdown-option {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 1em;

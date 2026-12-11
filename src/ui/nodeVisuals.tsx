@@ -3,7 +3,7 @@ import {UIHistoryScope,useNavigationState} from './useNavigationState.tsx';
 import {createRoot} from 'react-dom/client';
 import {useRef,useSyncExternalStore} from 'react';
 import {ComposerRuntime} from '../composer/runtime/host.tsx';
-import {PropertyTree} from '../composer/runtime/appearance/PropertyTree.tsx';
+import {PropertyTree} from '../composer/runtime/appearance/PropertyTreeView.tsx';
 import {PropertyEditor} from '../composer/runtime/appearance/Controls.tsx';
 import {NODE_BODY,NODE_VISUAL_PROPERTIES,type NodePaint} from '../properties/nodeVisuals.ts';
 import {readPaint,writePaint,resetPaint} from '../core/appearance.ts';

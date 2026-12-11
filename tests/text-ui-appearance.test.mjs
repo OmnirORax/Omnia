@@ -1,3 +1,4 @@
+import {automaticSurfaceAlpha,paintLeafTuning,editPaintTuning,windowBackgroundInk} from '../src/scene/imageV2Settings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyWorld,addStructure,validateWorld} from '../src/core/model.ts';
@@ -32,7 +33,7 @@ test('text controls own UI decoration capabilities while fills and body channels
 });
 test('text and UI decoration switch together even when a legacy background has a different glow',()=>{
  const properties=new Map(),rules=[],attributes=new Map();
- globalThis.document={createElement:()=>({dataset:{},textContent:''}),head:{append:element=>rules.push(element)},documentElement:{style:{setProperty:(key,value)=>properties.set(key,value),removeProperty:key=>properties.delete(key)},toggleAttribute:(key,value)=>attributes.set(key,value)}};
+ globalThis.document={createElement:()=>({dataset:{},textContent:''}),head:{append:element=>rules.push(element)},documentElement:{style:{setProperty:(key,value)=>properties.set(key,value),removeProperty:key=>properties.delete(key),getPropertyValue:key=>properties.get(key)??''},setAttribute:(key,value)=>attributes.set(key,value),toggleAttribute:(key,value)=>attributes.set(key,value)}};
  const background={color:'#112233',translucency:.5,glow:2,glowColor:'#ff0000'};
  updateUIAppearance({text:{color:'#00aaff',glow:0},background});
  assert.equal(properties.get('--visual-text-border-shadow'),'var(--omnium-custom-shadow,0 0 0 transparent)');
@@ -63,4 +64,42 @@ test('native text fallback follows AC fill and glow independently of motif class
  assert.equal(noGlow.glow,0);
  const manual=nativeACTextPaint(paint,{...rule,manual:['text','textGlow']},palette);
  assert.equal(manual.color,'#abcdef');assert.equal(manual.glowColor,'#123456');assert.equal(manual.glow,0);
+});
+
+ test('compact preview uses its target emission profile and selected source',()=>{
+ const uiEmission={enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1};
+ const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission};
+ const rule={enabled:true,manual:[],imageV2:{uiEmission}};
+ const paint={color:'#abcdef',glow:0,palette};
+ const ac=nativeACTextPaint(paint,rule,palette,'text',{channel:'border',source:'ordinary',leaf:'borderGlow'});
+ const motif=nativeACTextPaint(paint,rule,palette,'text',{channel:'border',source:'motif',leaf:'borderGlow'});
+ assert.equal(ac.color,'#006600');assert.equal(motif.color,'#ff0000');
+ assert.equal(ac.glowColor,'#00ff00');assert.equal(motif.glowColor,'#ff0000');
+});
+
+test('native AC preview uses independent paint brightness and transparency',()=>{
+ const uiEmission={enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1};
+ const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission,paintTuning:{'ordinary:background':{brightness:.5,transparency:.25}}};
+ const rule={enabled:true,manual:[],imageV2:{uiEmission}};
+ const p=nativeACTextPaint({color:'#abcdef'},rule,palette,'text',{channel:'background',source:'ordinary'});
+ assert.equal(p.color,'#003300');assert.equal(p.opacity,.75);
+ const other=nativeACTextPaint({color:'#abcdef'},rule,palette,'text',{channel:'button',source:'ordinary'});
+ assert.equal(other.color,'#006600');assert.equal(other.opacity,1);
+});
+
+test('automatic button and window fills own opacity independently of native CSS alpha',()=>{
+ for(const nativeAlpha of [.01,.12,.5,1]){
+  for(const transparency of [0,.5,1]){
+   const tuning={brightness:0,transparency};
+   assert.equal(automaticSurfaceAlpha(nativeAlpha,tuning),1-transparency);
+  }
+ }
+ assert.equal(automaticSurfaceAlpha(0,{brightness:1,transparency:0}),0);
+});
+test('AC brightness only attenuates and old saved gains are compatible',()=>{
+ const settings={paintTuning:{'ordinary:background':{brightness:2,transparency:0}}};
+ assert.equal(paintLeafTuning(settings,'ordinary','background').brightness,1);
+ assert.equal(editPaintTuning(settings,['ordinary:background'],{brightness:0})['ordinary:background'].brightness,0);
+ assert.deepEqual(editPaintTuning(settings,['ordinary:background'],{brightness:2}),{});
+ assert.deepEqual(windowBackgroundInk({colors:['#0000ff']}),[0,0,1,1]);
 });

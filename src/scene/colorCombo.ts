@@ -1,13 +1,14 @@
 import {extractScenePalette,paletteHex,paletteRGB,paletteFamily,PALETTE_FAMILIES,type SceneSignal,type ScenePalette} from './palette.ts';
+import {rankMotifCandidates} from './motifMembership.ts';
 import {buildCenteredPixelMotifs,buildPixelMotifs} from './pixelMotifs.ts';
 import type {PixelMotifs} from '../properties/pixelMotifs.ts';
-import {paletteInk,type PaletteSettings} from '../properties/textPalette.ts';
+import {paletteInk,activeCustomMotifColor,type PaletteSettings} from '../properties/textPalette.ts';
 export type ImageColorCombo={text:string;textGlow:string;textPalette:string[];textPixelSources?:string[];textPixelMotifs?:PixelMotifs;textWeights:number[];textStrength:number;source:ScenePalette};
 const vivid=(color:string,amount:number)=>{const rgb=paletteRGB(color),hi=Math.max(...rgb),lo=Math.min(...rgb),span=hi-lo;if(!hi)return '#ffffff';const saturation=Math.min(1,amount);return paletteHex(rgb.map(c=>span?255*(1-saturation+saturation*(c-lo)/span):255));};
 export type MotifCandidate={id:string;color:string;weight:number;attention:number;enabled:boolean;occupation?:number};
 /** A crop's auto swatches use stable image families and their own membership. */
 export function cropColorSettings(settings:PaletteSettings,swatches?:readonly string[]):PaletteSettings{
- return {...settings,motifOverrides:swatches
+ return {...settings,...(swatches?{autoMotifColor:false,motifRanks:undefined}:{}),motifOverrides:swatches
   ?Object.fromEntries(PALETTE_FAMILIES.map(id=>[id,swatches.includes(id)]))
   :settings.motifOverrides};
 }
@@ -16,16 +17,32 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
  const candidates:MotifCandidate[]=[...palette.accents,...palette.neutrals].map(c=>({...c,id:c.id??paletteFamily(paletteRGB(c.color))})).map(c=>({id:c.id,color:c.id==='n0'?'#000000':c.id==='n2'?'#ffffff':c.id==='n1'?paletteHex(Array(3).fill(paletteRGB(c.color).reduce((a,b)=>a+b,0)/3)):c.color,weight:c.weight,attention:c.salience??0,enabled:false})).sort((a,b)=>b.attention-a.attention||a.id.localeCompare(b.id));
  const scores=candidates.map(c=>c.attention).filter(n=>n>0).sort((a,b)=>a-b),middle=Math.floor(scores.length/2),threshold=scores.length?(scores[middle]+scores[Math.floor((scores.length-1)/2)])/16:0;
  const eligible=(c:MotifCandidate)=>threshold===0||c.attention>=threshold;
- // Mapping defaults to the first occupation-ranked motif, not all eligible
- // motifs. Attention still determines eligibility, not occupation rank.
+ // Automatic membership and manual membership are mutually exclusive.
+ // Attention still determines eligibility, not occupation rank.
  const rankOne=(excludeDisabled=false)=>candidates.reduce<MotifCandidate|undefined>((best,c)=>
   eligible(c)&&(!excludeDisabled||settings.motifOverrides?.[c.id]!==false)&&(!best||c.weight>best.weight)?c:best,undefined);
- const primary=settings.motifMapping?rankOne():undefined;
- for(const c of candidates)c.enabled=settings.motifOverrides?.[c.id]??(settings.motifMapping?c===primary:eligible(c));
- // Legacy partial overrides can exclude the new default without explicitly
- // selecting a replacement. Preserve their exclusions and choose the next rank.
- if(settings.motifMapping&&!candidates.some(c=>c.enabled)){
-  const next=rankOne(true);if(next)next.enabled=true;
+ if(settings.motifRanks&&!(settings.motifMapping&&settings.autoMotifColor===true)){
+  const ranked=rankMotifCandidates(candidates);
+  for(const rank of settings.motifRanks){const c=ranked[rank-1];if(c)c.enabled=true;}
+  // Missing ranks remain saved; never leave an image without usable ink.
+  if(!candidates.some(c=>c.enabled)&&ranked.length)ranked[0].enabled=true;
+ }else if(settings.motifMapping&&settings.autoMotifColor===undefined){
+  // PR108 stored partial overrides without an automatic/manual mode. Retain
+  // its exact membership semantics until the user explicitly selects a mode.
+  const primary=rankOne();
+  for(const c of candidates)c.enabled=settings.motifOverrides?.[c.id]??(c===primary);
+  if(!candidates.some(c=>c.enabled)){const next=rankOne(true);if(next)next.enabled=true;}
+ }else if(settings.motifMapping&&settings.autoMotifColor===true){
+  const primary=rankOne();for(const c of candidates)c.enabled=c===primary;
+ }else if(settings.motifMapping){
+  const overrides=settings.motifOverrides;
+  // Manual membership is a snapshot, not an additive layer on auto rank 1.
+  for(const c of candidates)c.enabled=overrides?overrides[c.id]===true:eligible(c);
+  // A different wallpaper may not contain any of the saved manual families.
+  // Keep the manual snapshot intact and display the eligible rank-one fallback.
+  if(!candidates.some(c=>c.enabled)){const primary=rankOne();if(primary)primary.enabled=true;}
+ }else{
+  for(const c of candidates)c.enabled=settings.motifOverrides?.[c.id]??eligible(c);
  }
  const members=candidates.filter(c=>c.enabled),order=members.map((_,i)=>i).sort((a,b)=>members[b].weight-members[a].weight||a-b),total=members.reduce((sum,c)=>sum+c.weight,0);
  for(let rank=0;rank<order.length;rank++)members[order[rank]].occupation=members[order[settings.inverseOccupation?order.length-1-rank:rank]].weight/total;
@@ -33,8 +50,8 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
 }
 export function imageTextPalette(palette:ScenePalette,settings:PaletteSettings={}){
  const selected=motifCandidates(palette,settings).filter(c=>c.enabled);if(!selected.length)throw Error('Keep at least one motif color.');
- const ink=paletteInk(settings),saturation=settings.absolutePixelSaturation??1;
- return selected.map(c=>{const rgb=paletteRGB(c.color),neutral=Math.max(...rgb)===Math.min(...rgb),rawGlow=neutral?c.color:vivid(c.color,saturation),textGlow=rawGlow;return {source:c.color,textGlow,text:paletteHex(paletteRGB(textGlow).map(v=>255*(1-ink)+v*ink)),weight:c.occupation!,strength:ink};});
+ const ink=paletteInk(settings),saturation=settings.absolutePixelSaturation??1,custom=activeCustomMotifColor(settings);
+ return selected.map(c=>{const rgb=paletteRGB(c.color),neutral=Math.max(...rgb)===Math.min(...rgb),rawGlow=neutral?c.color:vivid(c.color,saturation),textGlow=custom??rawGlow;return {source:c.color,textGlow,text:paletteHex(paletteRGB(textGlow).map(v=>255*(1-ink)+v*ink)),weight:c.occupation!,strength:ink};});
 }
 const motifLayouts=new WeakMap<ScenePalette,Map<string,PixelMotifs|undefined>>();
 function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:string|undefined,settings:PaletteSettings){

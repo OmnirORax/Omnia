@@ -1,3 +1,7 @@
+import {functionalDegree,hasFunctionalDegree,exposeACIntensity,acIntensityOrigins,functionalCaption,functionalSelection} from './scene/functionalNodes.ts';
+import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
+import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
+import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
 import {createAutoColors} from './scene/autoColors.ts';
 import {selectedDocumentText} from './text/export.ts';
 import {bindColorSession} from './ui/colorSession.ts';
@@ -87,10 +91,12 @@ shortcuts.subscribe(()=>{
 const comparisonControls=installComparisonControls(universalHistory.comparison,universalHistory.branches,()=>{
  dismissDropdown();
  const active=document.activeElement;if(active instanceof HTMLElement&&active.closest('input,textarea,select,[role=combobox],[contenteditable],.cm-editor'))active.blur();
- flushLiveForms();releaseShortcuts.cancel();view?.cancel();
+ flushLiveForms();releaseShortcuts.cancel();worldDegreeSession.cancel();view?.cancel();
 },feedback);
 // An active numeric session gets its inputs before scene and shortcut routing.
 installValueDrag();
+const worldDegreeSession=createHoverPreview(()=>!document.documentElement.classList.contains('value-dragging'));
+installHoverPreviewDriver(worldDegreeSession);
 installPointerBindings(()=>view?.inputContext==='rotate'?'world':view?.inputContext??'world');
 const hierarchyCommands=createHeldCommands(releaseShortcuts,()=>[
  {binding:worldBinding('V'),run:command=>attempt(()=>view?.toggleHierarchy(command==='next',true))},
@@ -153,9 +159,11 @@ let updateSpatialInk:((world:World)=>void)|undefined;
 const enableSpatialPaint=()=>{
  if(!import.meta.env.DEV&&!store.presentationWorld.appearance?.imageColors?.default?.enabled)return;
  stopSpatialStart();stopSpatialPreview();
- void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts'),import('./ui/spatialPaintDiscovery.ts')])
- .then(([{spatialGpuChrome},{createSpatialNativeInk},{createSpatialPaintDiscovery}])=>{
-  const inputs=(world:World)=>[world.appearance?.imageColors?.default,world.appearance?.text] as const;
+ void Promise.all([import('./ui/spatialGpuChrome.ts'),import('./ui/spatialNativeInk.ts'),import('./ui/spatialPaintDiscovery.ts'),import('./ui/mouseTrail.ts')])
+ .then(([{spatialGpuChrome},{createSpatialNativeInk},{createSpatialPaintDiscovery},{createMouseTrail}])=>{
+  const inputs=(world:World)=>[world.appearance?.imageColors?.default,world.appearance?.text,world.settings?.mouseTrail] as const;
+  const trail=createMouseTrail();
+  if(import.meta.env.DEV)Object.assign(window,{omniumMouseTrailAudit:()=>trail.metrics()});
   const discovery=createSpatialPaintDiscovery();
   const chrome=spatialGpuChrome(discovery),ink=createSpatialNativeInk(discovery);
   if(import.meta.env.DEV)void import('./ui/spatialPaintAudit.ts').then(({installSpatialPaintAudit})=>
@@ -164,7 +172,9 @@ const enableSpatialPaint=()=>{
   updateSpatialInk=world=>{
    const next=inputs(world);
    if(sameValue(next,inkInputs))return;
-   inkInputs=next;
+   const previous=inkInputs;inkInputs=next;
+   trail.update(next[0],next[1]?.palette,next[2]);
+   if(previous&&sameValue(previous[0],next[0])&&sameValue(previous[1],next[1]))return;
    const paint=worldTextPaint(world);
    ink.update(next[0],next[1]?.palette,paint);
    chrome?.update(next[0],next[1]?.palette,paint);
@@ -215,6 +225,7 @@ const view = (() => {
       saveMainCamera:state=>store.saveMainCamera(state),
       placeOrigin(plan){attempt(()=>store.change(world=>{const reference=view!.reference,directions=planarOriginDirections(reference.directions,activeWorldAxes(reference)),frame=setSpatialOrigin(world,plan.anchor,plan.position,plan.right,plan.up,'camera');frame.directions=structuredClone(directions);frame.activeAxes=sideAxes(directions.sides!);delete frame.packing;if(plan.aim)aimFramePoint(world,frame.id,plan.aim);}));},
       originChord(){if(pointerActivation()==='gesture:origin-rotation'){releaseShortcuts.consume(originShortcutBinding());return true;}const binding=originShortcutBinding();if(!releaseShortcuts.held(binding))return false;releaseShortcuts.consume(binding);return true;},
+      degreeActive:()=>worldDegreeSession.active(),
       committedSelection:()=>selection.committed.filter(isNode),
       hover(origin,edge){selection.hover(edge??origin);return selectedOrigins();},
       pick, picking: () => selection.requesting,
@@ -245,6 +256,24 @@ const view = (() => {
   } catch { status.textContent = 'The 3D renderer could not start. WebGL is required; your saved world is preserved.'; return undefined; }
 })();
 
+function selectedFunctionalNode(){return functionalSelection(store.world,selection.committed.filter(isNode),view?.hoveredOrigin);}
+function adjustFunctionalDegree(){
+ const node=selectedFunctionalNode();if(!view)return;if(!node)throw Error('Point at or select an intensity child (% or −) first.');
+ if(store.presentationWorld!==store.world)throw Error('Exit comparison before editing.');
+ if(view.inputContext!=='world')throw Error('Finish the current world operation first.');
+ worldDegreeSession.cancel();selection.hover(undefined);selection.set([node.origin]);renderClose();view.focusInput();
+ const binding=functionalDegree(store.world,node)!;
+ const point=cursorPosition();
+ const restore=()=>{showAppearancePreview(view.previewAppearance(store.world));statusText.data=store.message||message;};
+ const gesture=createScalarDegreeHover({kind:'number',min:binding.min,max:binding.max,step:binding.step},binding.value,n=>{
+  try{showAppearancePreview(view.previewAppearance(binding.preview(store.world,n)));statusText.data=node.label+' '+binding.format(n)+' · Click to confirm · Esc to cancel';}
+  catch(error){worldDegreeSession.cancel();feedback(String(error));}
+ },n=>{
+  try{if(n!==binding.value)universalHistory.transaction(()=>store.change(w=>binding.commit(w,n)));restore();}
+  catch(error){restore();feedback(String(error));}
+ },restore);
+ if(gesture){worldDegreeSession.enter({},gesture,point.x,point.y);statusText.data=node.label+' '+binding.format(binding.value)+' · Move mouse · Click to confirm';}
+}
 function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint,mode:'manual'|'automatic'='manual'){
  if(store.presentationWorld!==store.world)return;
  showAppearancePreview(view?.previewPaint(target,origins,patch,mode)??store.world);
@@ -252,7 +281,7 @@ function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint
 function showAppearancePreview(candidate:World){
  if(store.presentationWorld!==store.world)return;
  updateSpatialInk?.(candidate);
- updateUIAppearance(candidate.appearance,worldTextPaint(candidate));for(const document of documents.values())document?.previewAppearance(candidate);
+ updateUIAppearance(candidate.appearance,worldTextPaint(candidate),candidate!==store.world);for(const document of documents.values())document?.previewAppearance(candidate);
 }
 let comparisonCamera:ReturnType<NonNullable<typeof view>['cameraState']>|undefined;
 function refresh(reason?:'document') {
@@ -276,7 +305,7 @@ function refresh(reason?:'document') {
 }
 store.subscribe(refresh);
 store.subscribePresentation(()=>{comparisonTransition=true;try{refresh();}finally{comparisonTransition=false;}});
-store.subscribeReplace(()=>view?.restoreCamera(store.world.camera));
+store.subscribeReplace(()=>{worldDegreeSession.cancel();view?.restoreCamera(store.world.camera);});
 universalHistory.subscribe(requestFormSync);
 function open(title: string,scopeSearch?:(query:string)=>void,globalOnly=false) {
   disposeTools?.();disposeTools=undefined;tools.replaceChildren(); tools.hidden = false;
@@ -449,6 +478,7 @@ const context=defineMenu('context',(_position: Vec3|undefined,origin?:Origin,edg
   open(origin ? `${selectedOrigins().length} selected` : 'Omnium');
   if (!origin) { button('Create structure', () => {close();view?.toggleCreation();},tools,'W'); button('Omnic',()=>openComposer(undefined)); button('Library · Atlas',openLibrary); button('👁', appearance).setAttribute('aria-label', 'Appearance'); return; }
   const node = selectedNodes(store.world)[0]; if (!node) return;
+  if(selectedOrigins().length===1&&hasFunctionalDegree(node))button('Adjust value · '+functionalCaption(store.world,node),adjustFunctionalDegree,tools,'-');
   for (const capability of capabilities(node).filter(c => !['color','carrier','move'].includes(c.key))) button(capability.label, () => editCapability(capability.key),tools,capability.key==='label'?'L':undefined);
   button('👁', appearance).setAttribute('aria-label', 'Appearance');
   for (const capability of capabilities(node).filter(c => ['color','carrier'].includes(c.key))) {
@@ -668,7 +698,7 @@ let sceneView: ReturnType<typeof scenePanel> | undefined;
 function openScene(tab:SceneTab='image',restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openScene(tab,restore));return;}
   renderClose(); if (!view) return; sceneView?.close();
-  sceneView = scenePanel({motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => {if(store.presentationWorld===store.world)view.session.update(candidate, selectedOrigins()[0]);}, previewAppearance: candidate=>{if(store.presentationWorld===store.world)showAppearancePreview(view.previewAppearance(candidate));}, session: view.session, feedback },tab);
+  sceneView = scenePanel({exposeIntensity:destination=>{let origin:Origin|undefined;const anchor=destination&&locate(store.world,destination),position=anchor?.position??view.center(),basis=view.frameBasis();store.change(world=>{origin=exposeACIntensity(world,destination,position,basis);});if(!origin)return;const origins=acIntensityOrigins(store.world,origin);sceneView?.close();selection.hover(undefined);pick(origin);view.revealContent(origins);view.focus(origins,true);feedback('Point at % or − and press '+worldBinding('-')+' to adjust intensity.');},motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => {if(store.presentationWorld===store.world)view.session.update(candidate, selectedOrigins()[0]);}, previewAppearance: candidate=>{if(store.presentationWorld===store.world)showAppearancePreview(view.previewAppearance(candidate));}, session: view.session, feedback },tab);
   viewHistory.adopt('scene',{kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
 }
 const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string}>();
@@ -786,7 +816,7 @@ element('workspace').onclick = ()=>openWorkspace();
 function travelHistory(direction:'undo'|'redo'){
   dismissDropdown();
   const field=document.activeElement,editing=field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement||field instanceof HTMLElement&&field.matches('[role=combobox]');
-  if(editing)field.blur();flushLiveForms();view?.cancel();selection.cancel();
+  if(editing)field.blur();flushLiveForms();worldDegreeSession.cancel();view?.cancel();selection.cancel();
   const count=travelGlobalHistory(direction);if(count)syncLiveForms(true);
   if(editing&&field.isConnected)field.focus({preventScroll:true});refresh();
 }
@@ -814,7 +844,7 @@ window.addEventListener('keydown',event=>{
   event.preventDefault();event.stopImmediatePropagation();message='';refresh();
 },true);
 function originShortcutBinding(){return shortcuts.get({category:'Omnium',id:worldShortcutId('O'),label:'Set origin',defaultKey:'X'});}
-function runWorldAction(id:string):void{if(id!==worldShortcutId('O'))releaseShortcuts.consume(originShortcutBinding());attempt(()=>worldShortcutActions(true).find(action=>action.id===id)?.execute());}
+function runWorldAction(id:string):void{if(id!==worldShortcutId('-')&&worldDegreeSession.active())worldDegreeSession.cancel();if(id!==worldShortcutId('O'))releaseShortcuts.consume(originShortcutBinding());attempt(()=>worldShortcutActions(true).find(action=>action.id===id)?.execute());}
 async function copySelectedDocuments(){
  try{
   flushLiveForms();const origins=selection.committed.filter(isNode),text=selectedDocumentText(store.world,origins);
@@ -843,6 +873,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {label:'Create nodes',key:'W',run:()=>view?.toggleCreation()},
  {label:'Search',key:'S',run:searchSettings},
  {label:'Scene · UI',key:'U',run:()=>openScene('image')},
+ ...((includeUnavailable||hasFunctionalDegree(selectedFunctionalNode()))?[{label:'Adjust value',key:'-',run:adjustFunctionalDegree}]:[]),
  {label:'Find nodes',key:'Ctrl+S',scope:'application',run:openNodeSearch},
  ...((includeUnavailable||selectedOrigins().length>1)?[{label:'Align selection',key:'I',run:()=>view?.alignSelection()}]:[]),
  ...((includeUnavailable||selectedOrigins().length||view?.hoveredOrigin)?[{label:'Document',key:'D',run:()=>openDocument()}]:[]),
@@ -853,6 +884,7 @@ installContextActions();
 registerControlShortcutCatalog(()=>[...COMPARISON_SHORTCUTS,...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope}))]);
 registerContextActions({label:'Omnium',owns:element=>!!element.closest('#world,header'),read:()=>{
  const mode=view?.inputContext;
+ if(worldDegreeSession.active())return [{label:'Adjust value',key:'Move mouse'},{label:'Confirm',key:'Click',run:()=>worldDegreeSession.commit()},{label:'Cancel',key:'Esc',run:()=>worldDegreeSession.cancel()}];
  if(mode==='rotate')return [{label:'Confirm rotation',key:'MB3',run:()=>view?.confirmRotation()},{label:'Aim at node',key:'MB3 on node'},{label:'Rotate preview',key:'Move mouse'},{label:'Step settings · math dial',key:'Shift'},{label:'Cancel',key:'Esc',run:()=>view?.cancel()}];
  if(mode==='align')return [{label:'Rotate alignment axis',key:'Right drag'},{label:`Gap ${view?.alignmentGap??0} (0 = adjacent)`,key:'0–9'},{label:'Face origin toward node',key:worldBinding('Ctrl+X'),run:aimOrigin},{label:'Apply alignment',key:'Enter'},{label:'Cancel',key:'Esc',run:()=>view?.cancel()}];
  if(mode==='origin')return [{label:'Choose origin slot',key:'Click'},{label:'Cancel origin picker',key:'X / Esc'}];
