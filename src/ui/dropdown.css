@@ -32,6 +32,7 @@ button.omnium-dropdown-trigger:disabled { position: relative; opacity: .5; }
 .omnium-dropdown-arrow { flex: none; }
 
 .omnium-dropdown-menu {
+  --omnium-spatial-background: button;
   position: fixed;
   inset: auto;
   z-index: 1;
