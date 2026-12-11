@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync, fork } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer as createTCPServer } from 'node:net';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync, openSync, fsyncSync, closeSync, copyFileSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -141,6 +141,37 @@ export function classifyRevision(registry,revision,previous,compare,checkpoint){
  return next;
 }
 const TOOL_FILES=['scripts/workspace-compatibility.mjs','scripts/workspace-compatibility/fixtures.mjs','scripts/workspace-compatibility/round-trip.mjs','tests/fixtures/workspace-appearance.mjs'];
+// The report is reusable only for the exact revision pair and checker inputs.
+export function compatibilityFingerprint(root){
+ const hash=createHash('sha256');
+ for(const path of TOOL_FILES)hash.update(path+'\0').update(readFileSync(join(root,path),'utf8').replace(/\r\n/g,'\n')).update('\0');
+ return hash.digest('hex').slice(0,32);
+}
+export function compatibilityStatusContext(previous,fingerprint){
+ id(previous);assert(/^[a-f0-9]{32}$/.test(fingerprint),'Invalid compatibility checker fingerprint.');
+ return 'workspace-compat/v1/'+fingerprint+'/'+previous;
+}
+export function compatibilityStatusDescription(outcome){
+ assert(outcome==='compatible'||outcome==='incompatible','Cannot publish an incomplete comparison.');
+ return outcome==='compatible'?'Workspace compatible':'Workspace incompatible (separate group)';
+}
+export function githubRepository(remote){
+ const match=/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(remote);
+ return match?match[1]+'/'+match[2]:undefined;
+}
+export async function publishedCompatibility(repository,previous,candidate,fingerprint,fetcher=fetch){
+ if(!repository||!(/^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/.test(repository)))return;
+ const context=compatibilityStatusContext(previous,fingerprint);id(candidate);
+ try{
+  const response=await fetcher('https://api.github.com/repos/'+repository+'/commits/'+candidate+'/statuses?per_page=100',{headers:{accept:'application/vnd.github+json'},signal:AbortSignal.timeout(2500)});
+  if(!response.ok)return;
+  const statuses=await response.json();if(!Array.isArray(statuses))return;
+  const status=statuses.find(item=>item?.context===context);
+  if(status?.state!=='success'||status.creator?.login!=='github-actions[bot]')return;
+  const outcome=['compatible','incompatible'].find(value=>status.description===compatibilityStatusDescription(value));
+  if(outcome)return {previous,candidate,outcome,source:'github-actions',checkerFingerprint:fingerprint};
+ }catch{/* Offline, rate-limited, or missing evidence: use the existing checker. */}
+}
 function installTools(root,dir){
  mkdirSync(dir,{recursive:true});
  const destination=join(dir,'launcher.mjs');
@@ -350,8 +381,21 @@ async function main(){
  // Older installations have no lastRevision. Their registered checkout is
  // sufficient for the first launch; never guess a group from unrelated history.
  const previous=registered.lastRevision??(own(registered.commits,revision)?revision:commit(root,'HEAD'));
+ let published;
+ if(!own(registered.commits,revision)&&previous&&own(registered.commits,previous)){
+  try{
+   const repository=githubRepository(git(root,'remote','get-url','origin'));
+   const fingerprint=compatibilityFingerprint(join(dir,'tooling'));
+   published=await publishedCompatibility(repository,previous,revision,fingerprint);
+  }catch{/* The same local checker remains the fallback. */}
+ }
  const registry=classifyRevision(registered,revision,previous,
-  (from,to)=>checkerReport(root,dir,from,to),value=>atomicJSON(registryPath,value));
+  (from,to)=>{
+   if(!published)return checkerReport(root,dir,from,to);
+   const reports=join(dir,'reports');mkdirSync(reports,{recursive:true});atomicJSON(join(reports,to+'.json'),published);
+   console.log('Using precomputed compatibility: '+published.outcome);
+   return published;
+  },value=>atomicJSON(registryPath,value));
  const group=groupFor(registry,revision);
  git(root,'switch','--detach',revision);
  const require=createRequire(join(root,'package.json'));
