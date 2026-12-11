@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds,resolveBoxRadii,insetBoxCoverage,compatibleBoxInset,rasterBoxCoverage,boxCoverageKey} from '../src/text/spatialGeometryBatch.ts';
+import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds,resolveBoxRadii,insetBoxCoverage,compatibleBoxInset,rasterBoxCoverage,boxCoverageKey,containedBoxEmitter} from '../src/text/spatialGeometryBatch.ts';
 
 test('spatial coverage shares local shapes and leaves blur padding between distinct tiles',()=>{
  const panel={width:98,height:53,border:1,radii:[6,6,6,6]};
@@ -152,4 +152,13 @@ test('UI and translucency windows fit the existing coverage budget together',()=
  const tiles=[...atlas.tiles.values()];
  for(const [index,tile] of tiles.entries())for(const other of tiles.slice(index+1))
   assert.ok(tile.x+tile.w<=other.x||other.x+other.w<=tile.x||tile.y+tile.h<=other.y||other.y+other.h<=tile.y);
+});
+
+test('checkbox solid emitter fits its existing contour mask without expanding propagation bounds',()=>{
+ const contour={shape:{width:12,height:12,border:1,radii:[2,2,2,2]},x:20,y:30,alpha:1,brightness:1,ring:true};
+ const fill={shape:{width:8,height:8,border:0,radii:[1,1,1,1]},x:22,y:32,alpha:1,brightness:1};
+ assert.ok(containedBoxEmitter(contour,fill));assert.equal(containedBoxEmitter(contour,{...fill,x:26}),false);
+ const calls=[];const ctx={scale(){},translate(){},beginPath(){calls.push([]);},roundRect(x,y,w,h){calls.at(-1).push([x,y,w,h]);},fill(){}};
+ rasterBoxCoverage(ctx,[contour,fill],20,30,1);
+ assert.deepEqual(calls,[[[20,30,12,12],[21,31,10,10]],[[22,32,8,8]]]);
 });

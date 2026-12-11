@@ -64,6 +64,10 @@ export function rasterBoxCoverage(ctx:CanvasRenderingContext2D,items:readonly Ge
  }
  ctx.globalAlpha=1;
 }
+/** A solid emitter can join a contour without expanding its propagation domain. */
+export function containedBoxEmitter(outer:GeometryPaint,inner:GeometryPaint){
+ return inner.x>=outer.x&&inner.y>=outer.y&&inner.x+inner.shape.width<=outer.x+outer.shape.width&&inner.y+inner.shape.height<=outer.y+outer.shape.height;
+}
 export function boxCoverageKey(items:readonly GeometryPaint[],bounds:readonly number[],ratio:number){
  return JSON.stringify([bounds,ratio,items.map(item=>[key(item.shape),item.x,item.y,item.alpha,!!item.ring])]);
 }
