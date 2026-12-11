@@ -65,9 +65,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   host.previewTheme?.(origin,imageV2Palette({...previous.imageV2,uiEmission:settings}));host.preview(next);
  }
  type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'edgeSaturationGap'|'edgeHueGap'|'edgeOpacityGap'|'edgeBrightnessGap'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'|'neutralBlackOnly'|'neutralNoGlow'|'edgeExcludeBW'>;
- function numeric(key:NumericKey,label:string,max:number,bitmap:boolean){
+ function numeric(key:NumericKey,label:string,max:number,bitmap:boolean,previewInterval=0){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
-   preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
+   preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,previewInterval,
   });
   if(key==='paleAmount')balls?.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!draft&&!active();});
@@ -351,7 +351,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const values=profiles.flatMap(g=>{const target=effectiveSpreadTarget(g);return [...(target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
   limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.disabled=!editable()||!values.length;
  });
- const fillIntensityRow=numeric('fillGain','Fill intensity %',200,true);
+ const fillIntensityRow=numeric('fillGain','Fill intensity %',200,true,16);
  const fillBlackLiftRow=numeric('fillOffset','Fill black lift %',100,true);
  const sharpRow=checkbox('Sharp ink',()=>selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!selectedGlowKeys().length);
  const sharpInput=sharpRow.querySelector('input')!;

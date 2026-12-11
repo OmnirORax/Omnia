@@ -5,9 +5,9 @@ export type SceneNumericRow=HTMLLabelElement&{cancelValueEdit:()=>void;selectEnd
 
 export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,numberSync:(()=>void)[],register:(input:HTMLInputElement)=>void,usesPixels:()=>boolean,box?:SceneValueBoxBinding){
  return function slider(label:string,min:number,max:number|(()=>number),read:()=>number,commit:(n:number)=>void,options:{
-    format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;
+    format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;previewInterval?:number;
   }={}){
-    const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1}=options;
+    const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1,previewInterval=0}=options;
     const row=document.createElement('label') as SceneNumericRow,input=document.createElement('input'),value=box?undefined:document.createElement('output');
     row.className=box?'scene-slider scene-value-box':'scene-slider';input.type=box?'button':'range';input.min=String(min);input.step=String(step);
     input.setAttribute('aria-label',label);row.append(label,input);if(value)row.append(value);parent.append(row);
@@ -17,7 +17,7 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
       if(value&&value.value!==text)value.value=text;
       if(input.getAttribute('aria-valuetext')!==text)input.setAttribute('aria-valuetext',text);
     };
-    let active=false,baseline=0,releaseBitmap:(()=>void)|undefined;
+    let active=false,baseline=0,pending=0,lastSent=-Infinity,timer:ReturnType<typeof setTimeout>|undefined,releaseBitmap:(()=>void)|undefined;
     const maximum=()=>typeof max==='number'?max:max();
     let binding:ReturnType<typeof bindOperationValueControl>|undefined;
     const sync=()=>{input.max=String(maximum());if(binding){binding.sync();return;}const n=read();if(active&&!Object.is(n,baseline))finish();if(!active){input.value=String(n);display(n);}};
@@ -26,16 +26,20 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
       // Rejoin the shared glyph mask once, at the end of the interaction.
       value?.removeAttribute('data-ui-paint-owner');
       if(!active)return;
-      active=false;
+      active=false;clearTimeout(timer);timer=undefined;lastSent=-Infinity;
       releaseBitmap?.();releaseBitmap=undefined;preview?.();
     };
     const cancel=()=>{finish();sync();};
+    const show=()=>{timer=undefined;if(active){lastSent=performance.now();preview?.(pending);}};
     const sample=(n:number)=>{
       if(value&&!value.hasAttribute('data-ui-paint-owner'))value.setAttribute('data-ui-paint-owner','');
       if(value)display(n);
       if(!preview)return;
       if(!active){baseline=read();active=true;if(bitmap&&usesPixels())releaseBitmap=beginWallpaperSliderPreview();}
-      preview(n);
+      if(!previewInterval){preview(n);return;}
+      pending=n;
+      const delay=previewInterval-(performance.now()-lastSent);
+      if(timer===undefined){if(delay<=0)show();else timer=setTimeout(show,delay);}
     };
     const apply=(n:number)=>attempt(()=>{try{finish();if(!input.disabled&&n!==read())commit(n);}finally{sync();}});
     if(box){
