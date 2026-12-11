@@ -12,6 +12,7 @@ export const files=[
  {file:'20261123000100_account_workspaces.sql',table:'omnium_account_workspaces'},
  '20261211122741_workspace_snapshots.sql',
  '20261211181653_workspace_image_storage.sql',
+ '20261211184207_workspace_compatibility_groups.sql',
 ];
 export const sql=guardedMigrations(files);
 export const deployCloud=options=>deployMigrations({...options,files,verify:`select

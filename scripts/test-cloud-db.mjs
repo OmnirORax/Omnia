@@ -35,7 +35,7 @@ await withDisposablePostgres('cloud-upgrade',execute=>{
  const checks=fixture('workspace-snapshot-upgrade.sql')
   .replace('-- SYNTHETIC WORLD',()=>`select set_config('test.shared_world',${worldLiteral},false);`)
   .replace('-- CUTOVER',()=>sql);
- execute(setup+'\n'+checks);
+ execute(setup+'\n'+checks+'\n'+fixture('workspace-group-cloud.sql'));
  execute(sql);
- console.log('Cloud upgrade passed complete World/session and recovery preservation, concurrent writes, scope isolation and shared image lifecycle.');
+ console.log('Cloud upgrade passed World/session preservation, independent group revisions and provenance, legacy isolation, and recovery image protection.');
 });

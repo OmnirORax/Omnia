@@ -216,6 +216,26 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
   assert.equal(expired.length,100);
   await ok('complete_shared_asset_cleanup',{p_ids:expired.map(item=>item.id)});
   assert.equal((await ok('reserve_shared_asset',{p_content_id:currentId,p_name:'current',p_media_type:'image/png',p_byte_size:current.length})).state,'pending');
+  const producer='a'.repeat(40);
+  const groupSave=(group,expected,id,deleted=[])=>ok('save_workspace_group',{
+   p_workspace:null,p_actor:null,p_group:group,p_expected:expected,p_request:crypto.randomUUID(),
+   p_snapshot:{world:world(id)},p_commit:producer,p_observed_commit:group?producer:null,p_deleted_images:deleted,
+  });
+  const groupA=(await groupSave(null,0,nextId)).metadata.groupId;
+  const groupB=(await groupSave(null,0,nextId)).metadata.groupId;
+  assert.notEqual(groupA,groupB);
+  assert.equal((await ok('shared_asset_catalog',{p_ids:[nextId]}))[0].object_key,reserved.object_key);
+  assert.deepEqual((await save(20,null,[nextId])).cleanup,[]);
+  assert.deepEqual((await save(21,null)).cleanup,[]);
+  assert.deepEqual((await groupSave(groupA,1,null)).cleanup,[]);
+  assert.deepEqual((await groupSave(groupA,2,null)).cleanup,[]);
+  assert.deepEqual((await groupSave(groupB,1,null)).cleanup,[]);
+  assert.ok((await assets.download(reserved)).ok);
+  const released=await groupSave(groupB,2,null);
+  assert.deepEqual(released.cleanup.map(item=>item.object_key),[reserved.object_key]);
+  await assets.remove(released.cleanup.map(item=>item.object_key));
+  await ok('complete_shared_asset_cleanup',{p_ids:released.cleanup.map(item=>item.id)});
+  assert.equal((await assets.download(reserved)).ok,false);
   console.log('Disposable Supabase Storage, PostgREST and PostgreSQL passed migration readback, retries, endpoint compatibility, authorization, deduplication and recovery protection.');
  }finally{
   for(const container of started.reverse())docker(['rm','-fv',container]);

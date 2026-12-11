@@ -31,7 +31,7 @@ test('account transport rejects cancellation while waiting for the current sessi
 });
 test('cloud migration planning is read-only and checks all historical dependencies before the V2 delta',async()=>{
  const calls=[];const result=await deployCloud({url:'https://tqjjcabekjjmmspttbli.supabase.co',token:'synthetic',mode:'plan',fetcher:async(_url,options)=>{calls.push(JSON.parse(options.body));return {ok:true,json:async()=>[{history_exists:false}]};}});
- assert.deepEqual(result.pending,['20261024000100','20261024000200','20261024000300','20261113000100','20261113000200','20261114000100','20261114000200','20261123000100','20261211122741','20261211181653']);assert.ok(calls.every(call=>call.read_only));
+ assert.deepEqual(result.pending,['20261024000100','20261024000200','20261024000300','20261113000100','20261113000200','20261114000100','20261114000200','20261123000100','20261211122741','20261211181653','20261211184207']);assert.ok(calls.every(call=>call.read_only));
 });
 test('partial V2 export choices survive cloud snapshot validation and invalid choices are rejected',()=>{
  const value=snapshot();value.parts={nodes:[],settings:true,scene:false,appearance:false,complete:false};
