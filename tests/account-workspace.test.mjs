@@ -39,3 +39,40 @@ test('partial V2 export choices survive cloud snapshot validation and invalid ch
  assert.throws(()=>privateSnapshot({...value,parts:{...value.parts,nodes:['unknown-node']}}));
  assert.throws(()=>privateSnapshot({...value,parts:{...value.parts,complete:'yes'}}));
 });
+
+test('a complete account backup restores the World and session, while a partial import keeps the current session',async()=>{
+ const {createPartsFile,fullChoice,parsePartsFile,preparePartsImport}=await import('../src/core/transferParts.ts');
+ const {savePrivateWorkspace,downloadPrivateWorkspace}=await import('../src/backend/workspaces.ts');
+ const {emptyUILayout}=await import('../src/composer/runtime/ui/layout.ts');
+ const world=snapshot().world;
+ world.session={version:1,views:{state:{menu:null,windows:{workspace:{kind:'workspace',instance:1}}},poses:{1:'left: 80px;'}},layout:emptyUILayout(),details:{},shortcuts:{},selection:[]};
+ const pose={position:[0,0,8],target:[0,0,0],up:[0,1,0]};
+ world.camera={observer:pose,user:pose,detached:true,fov:72,zoom:1,contentsFaceCamera:false};
+ let row;
+ const client={
+  auth:{getSession:async()=>({data:{session:{access_token:'synthetic'}}})},
+  from(table){
+   if(table==='assets')return {select:()=>({eq:()=>({order:()=>({limit:()=>({in:async()=>({data:[]})})})})})};
+   assert.equal(table,'omnium_account_workspaces');
+   return {select:()=>({eq:()=>({maybeSingle:async()=>({data:row})})})};
+  },
+ };
+ const transport=globalThis.fetch;
+ try{
+  globalThis.fetch=async(path,options)=>{
+   assert.equal(path,'/api/account-workspace');
+   const body=JSON.parse(options.body);assert.equal(body.workspaceId,workspace);
+   row={workspace_id:workspace,revision:1,request_id:requestId,updated_by:actor,snapshot:privateSnapshot(body.snapshot)};
+   return Response.json({data:row});
+  };
+  await savePrivateWorkspace(client,workspace,createPartsFile(world,fullChoice(world)),null,requestId);
+  const loaded=parsePartsFile(JSON.stringify(await downloadPrivateWorkspace(client,workspace)));
+  assert.deepEqual(loaded.world,world);
+  const current=emptyWorld();current.session={...world.session,selection:['local selection']};
+  assert.deepEqual(preparePartsImport(current,loaded,fullChoice(world),true),world);
+  const partial={...fullChoice(world),appearance:false};
+  const restored=preparePartsImport(current,loaded,partial,true);
+  assert.deepEqual(restored.session,current.session);
+  assert.equal(restored.camera,undefined);
+ }finally{globalThis.fetch=transport;}
+});

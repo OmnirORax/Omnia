@@ -65,7 +65,7 @@ export function workspacePanel(host: Host) {
   function button(label: string, action: () => void) { const b = document.createElement('button'); b.textContent = label; b.onclick = action; buttons.push(b); actions.append(b); }
   if(host.omnic)button('Omnic',host.omnic);if(host.atlas)button('Atlas',host.atlas);
   async function selectedFile(){
-    const file=createPartsFile(structuredClone(checkedWorld(source?.world??host.read())),choice);
+    const file=createPartsFile(checkedWorld(source?.world??host.read()),choice);
     if(source){const required=scenesForChoice(source,choice);file.scenes=source.scenes.filter(image=>required.has(image.id));if(source.parts?.complete===false)file.parts!.complete=false;return file;}
     return withWorkspaceImages(file);
   }

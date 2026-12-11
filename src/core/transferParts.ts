@@ -41,8 +41,17 @@ export function subsetWorld(world: World, choice: TransferChoice): World {
   return structuredClone(checkedWorld({ ...emptyWorld(), version:world.version,atlases:choice.settings?world.atlases:undefined,activeAtlas:choice.settings?world.activeAtlas:undefined, nodes, assets: world.assets?.filter(asset => assets.has(asset.id)), relationships: world.relationships?.filter(relation => inside(relation.from) && inside(relation.to)),
     settings: choice.settings ? world.settings : undefined, scene: choice.scene ? world.scene : undefined, appearance: choice.appearance ? world.appearance : undefined }));
 }
+function selectsWholeWorld(world: World, choice: TransferChoice) {
+  return choice.nodes.length === world.nodes.length && choice.settings && choice.scene && choice.appearance;
+}
 export function createPartsFile(world: World, choice: TransferChoice): PartsFile {
-  const subset = subsetWorld(world, choice);
+  let subset: World;
+  if (selectsWholeWorld(world, choice)) {
+    checkChoice(world, choice);
+    subset = structuredClone(checkedWorld(world));
+  } else {
+    subset = subsetWorld(world, choice);
+  }
   return { format: 'omnium-v2-workspace', version: 1, world: subset, scenes: [], parts: { ...structuredClone(choice), complete: choice.nodes.length === world.nodes.length } };
 }
 export function checkedTransferParts(world:World,value:unknown):NonNullable<PartsFile['parts']>{
@@ -61,6 +70,9 @@ export function preparePartsImport(current: World, file: PartsFile, choice: Tran
   const available = availableChoice(file);
   checkChoice(file.world, choice);
   if (choice.nodes.some(id => !available.nodes.includes(id)) || choice.settings && !available.settings || choice.scene && !available.scene || choice.appearance && !available.appearance) throw Error('Choose parts present in this file.');
+  if (replace && file.parts?.complete !== false && selectsWholeWorld(file.world, choice)) {
+    return structuredClone(checkedWorld(file.world));
+  }
   const incoming = subsetWorld(file.world, choice), next = structuredClone(current);
   if(incoming.version===3)next.version=3;
   if (replace) {
