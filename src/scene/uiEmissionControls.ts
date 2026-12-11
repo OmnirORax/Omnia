@@ -168,6 +168,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const keys=selectedGlowKeys(),next=delta&&keys.length?editWorld(world,delta):world;
   previewEditedPaint(world,next,keys);
  };
+ // Edge appearance is independent from glyph shape and from core/halo gain.
+ const updateEdge=(delta:Partial<UiEmissionSettings>)=>{
+  host.change(world=>{
+   const settings={...current(),...delta};
+   applyAppearance(world,glowWorld(world,settings));
+  });
+ };
  if(section==='text'){
  for(const [key,label,max,bitmap] of [
   ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
@@ -185,6 +192,25 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   },
  });
  syncs.push(()=>{localRadius.querySelector('input')!.disabled=!editable()||(current().nearTextBrightness??1)>=1;});
+ checkbox('Contour stroke',()=>current().edgeContrast==='outer-stroke',on=>updateEdge({...coreColorDelta(current()),edgeContrast:on?'outer-stroke':'off'}),()=>!!draft||!active());
+ const contrastWidthRow=slider('Contour stroke thickness ×',AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
+  step:AC_CONTRAST_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',preview:n=>{
+   if(draft||!active())return;
+   const world=host.read();
+   if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastThickness:n}));
+   else preview(n===undefined?undefined:{edgeContrastThickness:n});
+  },
+ });
+ syncs.push(()=>{contrastWidthRow.querySelector('input')!.disabled=!!draft||!active()||current().edgeContrast!=='outer-stroke';});
+ const strengthRow=slider('Contour stroke strength %',0,100,()=>acEdgeContrastStrength(current())*100,n=>updateEdge({edgeContrastStrength:n/100}),{
+  step:1,format:n=>Math.round(n)+'%',preview:n=>{
+   if(draft||!active())return;
+   const world=host.read();
+   if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastStrength:n/100}));
+   else preview(n===undefined?undefined:{edgeContrastStrength:n/100});
+  },
+ });
+ syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||current().edgeContrast!=='outer-stroke';});
  targetSelector();
  subscriptions.push(host.subscribe(sync));sync();return;
  }
@@ -392,37 +418,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   else preview(n===undefined?undefined:acTextThicknessDelta(current(),n));
  }});
  syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!!draft||!active()||!s.textEffect||s.textEffect==='off';});
- // Edge appearance is independent from glyph shape and from core/halo gain.
- const updateEdge=(delta:Partial<UiEmissionSettings>)=>{
-  host.change(world=>{
-   const settings={...current(),...delta};
-   applyAppearance(world,glowWorld(world,settings));
-  });
- };
  body.append(bwRow);
  checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
  checkbox('No glow on B/W',()=>!!current().neutralNoGlow,on=>updateEdge({neutralNoGlow:on}),()=>!!draft||!active()||!current().neutralEdgesOnly);
  checkbox('Black only',()=>!!current().neutralBlackOnly,on=>updateEdge({neutralBlackOnly:on}),()=>!!draft||!active()||!current().neutralEdgesOnly);
- checkbox('Contour stroke',()=>current().edgeContrast==='outer-stroke',on=>updateEdge({...coreColorDelta(current()),edgeContrast:on?'outer-stroke':'off'}),()=>!!draft||!active());
  checkbox('Core color exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active());
- const contrastWidthRow=slider('Contour stroke thickness ×',AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
-  step:AC_CONTRAST_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',preview:n=>{
-   if(draft||!active())return;
-   const world=host.read();
-   if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastThickness:n}));
-   else preview(n===undefined?undefined:{edgeContrastThickness:n});
-  },
- });
- syncs.push(()=>{contrastWidthRow.querySelector('input')!.disabled=!!draft||!active()||current().edgeContrast!=='outer-stroke';});
- const strengthRow=slider('Contour stroke strength %',0,100,()=>acEdgeContrastStrength(current())*100,n=>updateEdge({edgeContrastStrength:n/100}),{
-  step:1,format:n=>Math.round(n)+'%',preview:n=>{
-   if(draft||!active())return;
-   const world=host.read();
-   if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastStrength:n/100}));
-   else preview(n===undefined?undefined:{edgeContrastStrength:n/100});
-  },
- });
- syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||current().edgeContrast!=='outer-stroke';});
  for(const [key,label,max,index] of [
   ['edgeSaturationGap','Saturation offset %',100,0],
   ['edgeHueGap','Hue offset %',50,1],
