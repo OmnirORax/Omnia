@@ -6,6 +6,7 @@ import {autoColorImage,autoColorKey,configureMotifMapping,motifMappingEnabled} f
 import {motifMembershipDelta,selectedMotifRanks} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
+import {PALETTE_FAMILIES} from './palette.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {useDocumentWallpaper} from './documentWallpaper.ts';
 import {readPaint} from '../core/appearance.ts';
@@ -93,6 +94,8 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
       update({autoMotifColor:false,...(ranks.length?{motifRanks:ranks,motifOverrides:undefined}:{})});
     }
   },()=>!autoEnabled());
+  const autoCount=slider('Auto motif count',1,PALETTE_FAMILIES.length,()=>current().autoMotifCount??1,n=>update({autoMotifCount:n===1?undefined:n,autoMotifColor:true}),{step:1,preview:n=>preview(n===undefined?undefined:{autoMotifColor:true,autoMotifCount:n})});
+  syncs.push(()=>{autoCount.querySelector('input')!.disabled=!autoEnabled()||!autoMotifColor();});
   checkbox('Exclude B/W',()=>!!current().excludeNeutralMotifs,on=>update({excludeNeutralMotifs:on}),()=>!autoEnabled());
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
     const visible=candidates(),delta=motifMembershipDelta(candidate.id,enabled,visible);

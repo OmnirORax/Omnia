@@ -11,7 +11,7 @@ export const uiEmissionPalette=(emission:UiEmissionSettings):PaletteSettings=>({
 /** Classification and selected geometry survive independently of AC settings. */
 export function motifSourceSettings(settings:ImageV2Settings={}):PaletteSettings{
  return {
-  motifMapping:settings.motifMapping,autoMotifColor:settings.autoMotifColor,excludeNeutralMotifs:settings.excludeNeutralMotifs,motifCustomColor:settings.motifCustomColor,motifChannels:settings.motifChannels,
+  motifMapping:settings.motifMapping,autoMotifColor:settings.autoMotifColor,autoMotifCount:settings.autoMotifCount,excludeNeutralMotifs:settings.excludeNeutralMotifs,motifCustomColor:settings.motifCustomColor,motifChannels:settings.motifChannels,
   scale:settings.scale,inverseOccupation:settings.inverseOccupation,
   motifOverrides:settings.motifOverrides,motifRanks:settings.motifRanks,repeatMotifs:settings.repeatMotifs,centerImagePixels:settings.centerImagePixels,
   motifFit:settings.motifFit,motifCrop:settings.motifCrop,motifCopies:settings.motifCopies,
@@ -107,7 +107,7 @@ export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
 export function validImageV2Settings(value:ImageV2Settings){
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const {glowTechnique:_glow,blackWhiteFlood:_flood,...palette}=value;
- return Object.keys(value).every(key=>['paintTuning','uiEmissionV4','uiEmission','motifMapping','autoMotifColor','excludeNeutralMotifs','motifCustomColor','motifChannels','motifGlow','glowProfiles','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','motifRanks','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
+ return Object.keys(value).every(key=>['paintTuning','uiEmissionV4','uiEmission','motifMapping','autoMotifColor','autoMotifCount','excludeNeutralMotifs','motifCustomColor','motifChannels','motifGlow','glowProfiles','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','motifRanks','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
   (value.blackWhiteFlood===undefined||typeof value.blackWhiteFlood==='boolean')&&
   (value.glowTechnique===undefined||FIELD_GLOW_TECHNIQUES.some(([id])=>id===value.glowTechnique))&&validPaletteSettings(palette);
 }

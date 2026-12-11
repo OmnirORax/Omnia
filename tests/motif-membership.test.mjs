@@ -151,3 +151,26 @@ test('neutral exclusion filters the shared swatch and rank pool, with a safe mon
  assert.ok(matchedImageColors({source:gray},custom).textPalette.every(c=>c==='#ff8800'));
  assert.ok(validPaletteSettings(settings));assert.ok(validPaletteSettings({...settings,excludeNeutralMotifs:false}));assert.equal(validPaletteSettings({...settings,excludeNeutralMotifs:'yes'}),false);
 });
+
+test('automatic motif count selects top attention ranks and preserves manual occupation ranks',()=>{
+ const settings={motifMapping:true,autoMotifColor:true,autoMotifCount:2};
+ const active=(p,s)=>motifCandidates(p,s).filter(c=>c.enabled).map(c=>c.id);
+ assert.deepEqual(active(source,settings),['h5','h3']);
+ assert.deepEqual(active(source,{...settings,autoMotifColor:undefined}),['h5','h3']);
+ assert.deepEqual(active(source,{...settings,autoMotifCount:3}),['h5','h3','h0']);
+ assert.deepEqual(active(source,{...settings,autoMotifCount:11}),['h5','h3','h0']);
+ assert.deepEqual(active(source,{...settings,autoMotifColor:false,motifRanks:[1,3]}),['h5','h0']);
+ assert.deepEqual(active(source,{...settings,motifRanks:[1]}),['h5','h3']);
+ const neutral={...source,neutrals:[{id:'n0',color:'#000000',weight:.1,salience:2}]};
+ assert.deepEqual(active(neutral,settings),['n0','h5']);
+ assert.deepEqual(active(neutral,{...settings,excludeNeutralMotifs:true}),['h5','h3']);
+ const next={...source,accents:source.accents.map(c=>({...c,salience:c.id==='h0'?2:c.salience}))};
+ assert.deepEqual(active(next,settings),['h0','h5']);
+ const tied={...source,accents:source.accents.map(c=>({...c,salience:1}))};
+ assert.deepEqual(active(tied,settings),['h3','h0'].sort((a,b)=>a.localeCompare(b)));
+ const combo=matchedImageColors({source},settings);
+ assert.deepEqual(combo.textPalette,['#0000ff','#00ff00']);
+ assert.ok(Math.abs(combo.textWeights.reduce((a,b)=>a+b,0)-1)<1e-12);
+ for(const n of [1,3,11])assert.ok(validPaletteSettings({autoMotifCount:n}));
+ for(const n of [0,12,1.5,'3'])assert.equal(validPaletteSettings({autoMotifCount:n}),false);
+});

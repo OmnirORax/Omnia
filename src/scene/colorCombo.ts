@@ -17,8 +17,11 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
  const candidates:MotifCandidate[]=[...palette.accents,...palette.neutrals].map(c=>({...c,id:c.id??paletteFamily(paletteRGB(c.color))})).filter(c=>!settings.excludeNeutralMotifs||!c.id.startsWith('n')).map(c=>({id:c.id,color:c.id==='n0'?'#000000':c.id==='n2'?'#ffffff':c.id==='n1'?paletteHex(Array(3).fill(paletteRGB(c.color).reduce((a,b)=>a+b,0)/3)):c.color,weight:c.weight,attention:c.salience??0,enabled:false})).sort((a,b)=>b.attention-a.attention||a.id.localeCompare(b.id));
  const scores=candidates.map(c=>c.attention).filter(n=>n>0).sort((a,b)=>a-b),middle=Math.floor(scores.length/2),threshold=scores.length?(scores[middle]+scores[Math.floor((scores.length-1)/2)])/16:0;
  const eligible=(c:MotifCandidate)=>threshold===0||c.attention>=threshold;
- // Automatic dominance is visual attention, not pixel occupation. Use occupation only to break ties.
- const dominant=candidates.reduce<MotifCandidate|undefined>((best,c)=>!best||c.attention>best.attention||c.attention===best.attention&&c.weight>best.weight?c:best,undefined);
+ // Reuse cached attention; occupation breaks ties. The selected set follows the image.
+ const automatic=()=>{
+  const ranked=candidates.toSorted((a,b)=>b.attention-a.attention||b.weight-a.weight);
+  for(const c of ranked.slice(0,settings.autoMotifCount??1))c.enabled=true;
+ };
  const rankOne=(excludeDisabled=false)=>candidates.reduce<MotifCandidate|undefined>((best,c)=>
   eligible(c)&&(!excludeDisabled||settings.motifOverrides?.[c.id]!==false)&&(!best||c.weight>best.weight)?c:best,undefined);
  if(settings.motifRanks&&!(settings.motifMapping&&settings.autoMotifColor===true)){
@@ -29,11 +32,14 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
  }else if(settings.motifMapping&&settings.autoMotifColor===undefined){
   // PR108 stored partial overrides without an automatic/manual mode. Retain
   // its exact membership semantics until the user explicitly selects a mode.
-  const primary=Object.keys(settings.motifOverrides??{}).length?rankOne():dominant;
-  for(const c of candidates)c.enabled=settings.motifOverrides?.[c.id]??(c===primary);
-  if(!candidates.some(c=>c.enabled)){const next=rankOne(true);if(next)next.enabled=true;}
+  if(!Object.keys(settings.motifOverrides??{}).length)automatic();
+  else{
+   const primary=rankOne();
+   for(const c of candidates)c.enabled=settings.motifOverrides?.[c.id]??(c===primary);
+   if(!candidates.some(c=>c.enabled)){const next=rankOne(true);if(next)next.enabled=true;}
+  }
  }else if(settings.motifMapping&&settings.autoMotifColor===true){
-  for(const c of candidates)c.enabled=c===dominant;
+  automatic();
  }else if(settings.motifMapping){
   const overrides=settings.motifOverrides;
   // Manual membership is a snapshot, not an additive layer on auto rank 1.
