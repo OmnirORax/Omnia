@@ -17,8 +17,8 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
  const candidates:MotifCandidate[]=[...palette.accents,...palette.neutrals].map(c=>({...c,id:c.id??paletteFamily(paletteRGB(c.color))})).filter(c=>!settings.excludeNeutralMotifs||!c.id.startsWith('n')).map(c=>({id:c.id,color:c.id==='n0'?'#000000':c.id==='n2'?'#ffffff':c.id==='n1'?paletteHex(Array(3).fill(paletteRGB(c.color).reduce((a,b)=>a+b,0)/3)):c.color,weight:c.weight,attention:c.salience??0,enabled:false})).sort((a,b)=>b.attention-a.attention||a.id.localeCompare(b.id));
  const scores=candidates.map(c=>c.attention).filter(n=>n>0).sort((a,b)=>a-b),middle=Math.floor(scores.length/2),threshold=scores.length?(scores[middle]+scores[Math.floor((scores.length-1)/2)])/16:0;
  const eligible=(c:MotifCandidate)=>threshold===0||c.attention>=threshold;
- // Automatic mapping ignores salience; legacy/manual membership retains it.
- const dominant=candidates.reduce<MotifCandidate|undefined>((best,c)=>!best||c.weight>best.weight?c:best,undefined);
+ // Automatic dominance is visual attention, not pixel occupation. Use occupation only to break ties.
+ const dominant=candidates.reduce<MotifCandidate|undefined>((best,c)=>!best||c.attention>best.attention||c.attention===best.attention&&c.weight>best.weight?c:best,undefined);
  const rankOne=(excludeDisabled=false)=>candidates.reduce<MotifCandidate|undefined>((best,c)=>
   eligible(c)&&(!excludeDisabled||settings.motifOverrides?.[c.id]!==false)&&(!best||c.weight>best.weight)?c:best,undefined);
  if(settings.motifRanks&&!(settings.motifMapping&&settings.autoMotifColor===true)){

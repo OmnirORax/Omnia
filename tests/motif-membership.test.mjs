@@ -38,26 +38,28 @@ test('shared palette membership validates bounded deltas',()=>{
  for(const bad of [{motifOverrides:{h0:'yes'}},{motifOverrides:['h0']},{motifOverrides:{alien:true}},{inverseOccupation:'yes'},{inverseDistribution:1}])assert.equal(validPaletteSettings(bad),false);
 });
 
-test('mapping defaults to the most occupied motif even when attention is low',()=>{
+test('automatic mapping selects the highest-attention motif independently of occupation',()=>{
  const settings={motifMapping:true},candidates=motifCandidates(source,settings);
- assert.deepEqual(candidates.filter(c=>c.enabled).map(c=>[c.id,c.occupation]),[['h0',1]]);
+ assert.deepEqual(candidates.filter(c=>c.enabled).map(c=>[c.id,c.occupation]),[['h5',1]]);
  assert.deepEqual(motifCandidates(source).filter(c=>c.enabled).map(c=>c.id),['h5','h3','h0']);
  const combo=matchedImageColors({source},settings);
- assert.deepEqual(combo.textPalette,['#ff0000']);assert.deepEqual(combo.textWeights,[1]);
- const overrides={h5:true,h0:false};
+ assert.deepEqual(combo.textPalette,['#0000ff']);assert.deepEqual(combo.textWeights,[1]);
+ const overrides={h0:true,h5:false};
  const automatic=motifCandidates(source,{...settings,autoMotifColor:true,motifOverrides:overrides});
- assert.deepEqual(automatic.filter(c=>c.enabled).map(c=>c.id),['h0']);
+ assert.deepEqual(automatic.filter(c=>c.enabled).map(c=>c.id),['h5']);
  const explicit=motifCandidates(source,{...settings,autoMotifColor:false,motifOverrides:overrides});
- assert.deepEqual(explicit.filter(c=>c.enabled).map(c=>c.id),['h5']);
- const manual=manualMotifMembership(candidates,{h5:true});
+ assert.deepEqual(explicit.filter(c=>c.enabled).map(c=>c.id),['h0']);
+ const manual=manualMotifMembership(candidates,{h0:true});
  const additional=motifCandidates(source,{...settings,autoMotifColor:false,motifOverrides:manual});
  assert.deepEqual(additional.filter(c=>c.enabled).map(c=>c.id),['h5','h0']);
- assert.deepEqual(motifCandidates(source,{...settings,autoMotifColor:true,motifOverrides:manual}).filter(c=>c.enabled).map(c=>c.id),['h0']);
+ assert.deepEqual(motifCandidates(source,{...settings,autoMotifColor:true,motifOverrides:manual}).filter(c=>c.enabled).map(c=>c.id),['h5']);
  assert.deepEqual(motifCandidates(source,{...settings,autoMotifColor:false,motifOverrides:manual}).filter(c=>c.enabled).map(c=>c.id),['h5','h0']);
  const sampled=extractScenePalette(accentImage());
- for(const autoMotifColor of [undefined,true])assert.deepEqual(motifCandidates(sampled,{...settings,autoMotifColor}).filter(c=>c.enabled).map(c=>c.id),['h5']);
+ for(const autoMotifColor of [undefined,true])assert.deepEqual(motifCandidates(sampled,{...settings,autoMotifColor}).filter(c=>c.enabled).map(c=>c.id),['h0']);
  const sparse={...source,accents:source.accents.map(c=>c.id==='h0'?{...c,salience:0}:c)};
- assert.deepEqual(motifCandidates(sparse,{...settings,autoMotifColor:true}).filter(c=>c.enabled).map(c=>c.id),['h0']);
+ assert.deepEqual(motifCandidates(sparse,{...settings,autoMotifColor:true}).filter(c=>c.enabled).map(c=>c.id),['h5']);
+ const uniform={...source,accents:source.accents.map(c=>({...c,salience:0}))};
+ assert.deepEqual(motifCandidates(uniform,{...settings,autoMotifColor:true}).filter(c=>c.enabled).map(c=>c.id),['h0']);
 });
 test('automatic dominant mapping follows the image and does not persist a selected family',async()=>{
  const store=createStore({getItem:()=>null,setItem(){}}),errors=[];
@@ -76,15 +78,15 @@ test('automatic selection ignores saved manual membership and switching back res
  const store=createStore({getItem:()=>null,setItem(){}}),errors=[];
  const auto=createAutoColors({read:()=>store.world,change:edit=>store.change(edit),sample:async()=>accentImage(),error:e=>errors.push(e)});
  const stop=store.subscribe(auto.update);
- const manual={h0:true,h5:false};
+ const manual={h5:true,h0:false};
  store.change(w=>configureImageV2(w,undefined,{motifMapping:true,autoMotifColor:false,motifOverrides:manual},true));await auto.settle();
- assert.deepEqual(auto.motifs(store.world).filter(c=>c.enabled).map(c=>c.id),['h0']);
- store.change(w=>configureImageV2(w,undefined,{autoMotifColor:true}));await auto.settle();
  assert.deepEqual(auto.motifs(store.world).filter(c=>c.enabled).map(c=>c.id),['h5']);
+ store.change(w=>configureImageV2(w,undefined,{autoMotifColor:true}));await auto.settle();
+ assert.deepEqual(auto.motifs(store.world).filter(c=>c.enabled).map(c=>c.id),['h0']);
  assert.deepEqual(store.world.appearance.imageColors.default.imageV2.motifOverrides,manual);
  validateWorld(JSON.parse(JSON.stringify(store.world)));
  store.change(w=>configureImageV2(w,undefined,{autoMotifColor:false}));await auto.settle();
- assert.deepEqual(auto.motifs(store.world).filter(c=>c.enabled).map(c=>c.id),['h0']);
+ assert.deepEqual(auto.motifs(store.world).filter(c=>c.enabled).map(c=>c.id),['h5']);
  assert.deepEqual(errors,[]);stop();auto.dispose();
 });
 
@@ -93,7 +95,7 @@ test('custom color is an independent manual motif source, retained when auto mod
  const manual=matchedImageColors({source},settings),automatic=matchedImageColors({source},{...settings,autoMotifColor:true});
  assert.deepEqual(manual.textPalette,['#416d93','#416d93']);
  assert.deepEqual(manual.textPixelSources,['#00ff00','#ff0000']);
- assert.deepEqual(automatic.textPalette,['#ff0000']);
+ assert.deepEqual(automatic.textPalette,['#0000ff']);
  assert.deepEqual(matchedImageColors({source},{...settings,motifCustomColor:undefined}).textPixelSources,manual.textPixelSources);
  assert.ok(validPaletteSettings(settings));
  assert.equal(validPaletteSettings({...settings,motifCustomColor:'red'}),false);
@@ -102,11 +104,11 @@ test('custom color is an independent manual motif source, retained when auto mod
 test('pre-mode PR108 motif overrides preserve partial membership until explicit auto or manual selection',()=>{
  const settings={motifMapping:true};
  const active=delta=>motifCandidates(source,{...settings,...delta}).filter(c=>c.enabled).map(c=>c.id);
- assert.deepEqual(active({}),['h0']);
+ assert.deepEqual(active({}),['h5']);
  assert.deepEqual(active({motifOverrides:{h5:true,h0:false}}),['h5']);
  assert.deepEqual(active({motifOverrides:{h5:true}}),['h5','h0']);
  assert.deepEqual(active({motifOverrides:{h0:false}}),['h3']);
- assert.deepEqual(active({autoMotifColor:true,motifOverrides:{h5:true,h0:false}}),['h0']);
+ assert.deepEqual(active({autoMotifColor:true,motifOverrides:{h5:true,h0:false}}),['h5']);
  assert.deepEqual(active({autoMotifColor:false,motifOverrides:{h5:true}}),['h5']);
 });
 
