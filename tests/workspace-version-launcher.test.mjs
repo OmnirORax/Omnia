@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence} from '../scripts/workspace-version-launcher.mjs';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence,sharedDraftBinding} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -236,4 +236,26 @@ test('indeterminate or mismatched comparison cannot be cached as completed evide
  const deps={read:()=>undefined,published:async()=>undefined,write(){throw Error('unexpected write');}};
  await assert.rejects(resolveCompatibilityEvidence(A,B,fingerprint,{...deps,check:()=>({previous:A,candidate:B,outcome:'indeterminate'})}),/indeterminate/);
  await assert.rejects(resolveCompatibilityEvidence(A,B,fingerprint,{...deps,check:()=>({previous:A,candidate:C,outcome:'compatible'})}),/does not match/);
+});
+
+test('server-assigned Shared Draft bindings survive compatible revisions and are never inherited by incompatible groups',()=>{
+ let r=registry(),writes=0;
+ const cloud='11000000-0000-0000-0000-000000000001',other='11000000-0000-0000-0000-000000000002';
+ const binding=revision=>sharedDraftBinding(groupFor(r,revision),()=>r,value=>{r=value;writes++;});
+ const first=binding(A);assert.equal(first.get(),undefined);first.bind(cloud);
+ assert.equal(binding(B).get(),cloud);assert.equal(binding(C).get(),undefined);
+ assert.throws(()=>binding(C).bind(cloud),/already bound/);
+ assert.throws(()=>first.bind(other),/already has/);
+ first.bind(cloud);assert.equal(writes,1);
+ binding(C).bind(other);assert.equal(binding(D).get(),other);
+ const F='f'.repeat(40);
+ r=registerCompatibility(r,report(D,F,false));assert.equal(binding(F).get(),undefined);
+ assert.equal(binding(A).get(),cloud);assert.equal(binding(D).get(),other);
+ assert.throws(()=>binding(F).bind(F),/server-assigned/);
+ assert.equal(writes,2);
+});
+test('failed Shared Draft binding checkpoint leaves the previous registry unchanged',()=>{
+ const r=registry(),binding=sharedDraftBinding(A,()=>r,()=>{throw Error('disk full');});
+ assert.throws(()=>binding.bind('11000000-0000-0000-0000-000000000001'),/disk full/);
+ assert.equal(binding.get(),undefined);
 });
