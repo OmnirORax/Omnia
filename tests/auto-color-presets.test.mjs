@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
 import {checkedWorld} from '../src/core/transfer.ts';
 import {createStore} from '../src/core/store.ts';
-import {captureAutoColorPreset,readLegacyAutoColorPresets,recoverAutoColorPresets,encodeAutoColorPresets,importAutoColorPresets} from '../src/scene/autoColorPresets.ts';
+import {applyAutoColorPreset,matchingAutoColorPreset,captureAutoColorPreset,readLegacyAutoColorPresets,recoverAutoColorPresets,encodeAutoColorPresets,importAutoColorPresets} from '../src/scene/autoColorPresets.ts';
 import {validAutoColorPresets} from '../src/scene/autoColorPresetData.ts';
+import {configureImageColorRule} from '../src/scene/autoColors.ts';
+import {glowLeafProfile,paintLeafTuning} from '../src/scene/imageV2Settings.ts';
+import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {editHierarchicalPreset} from './fixtures/workspace-ac-preset.mjs';
 
 test('named auto-color presets survive workspace serialization and replacement',()=>{
  const world=emptyWorld(),preset=captureAutoColorPreset(world,undefined,'image','Neon');
@@ -42,4 +46,38 @@ test('preset-only transfer reads legacy browser data and preserves unrelated wor
  const {autoColorPresets,...scene}=target.scene;
  assert.deepEqual({...target,scene},before);
  assert.throws(()=>importAutoColorPresets(target,'image-v4',payload),/Incompatible/);
+});
+
+test('legacy presets replace stale per-target intensity and restore shared inheritance',()=>{
+ const world=emptyWorld(),legacy={name:'Legacy',enabled:true,manual:[],settings:{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,glow:{...DEFAULT_AC_GLOW,stops:2,uniform:3}}},paint:{}};
+ editHierarchicalPreset(world);
+ applyAutoColorPreset(world,undefined,'image',legacy);
+ const settings=world.appearance.imageColors.default.imageV2;
+ for(const source of ['ordinary','motif'])for(const leaf of ['glyphGlow','borderGlow']){
+  assert.equal(glowLeafProfile(settings,source,leaf).stops,2);
+  assert.equal(glowLeafProfile(settings,source,leaf).uniform,3);
+ }
+ assert.equal(settings.glowProfiles,undefined);
+ assert.equal(settings.motifGlow,undefined);
+ assert.equal(settings.paintTuning,undefined);
+ assert.equal(settings.motifCustomColor,'#123456');
+ assert.deepEqual(world.appearance.imageColors.default.paintLocks,['ordinary:borderGlow']);
+});
+
+test('named hierarchical presets round-trip distinct glow and paint values and match the actual live state',()=>{
+ const world=emptyWorld(),preset=editHierarchicalPreset(world);
+ const restored=checkedWorld(JSON.parse(JSON.stringify(world)));
+ const saved=restored.scene.autoColorPresets.image[0];
+ assert.deepEqual(saved,JSON.parse(JSON.stringify(preset)));
+ configureImageColorRule(world,undefined,{glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:9}},paintTuning:{}});
+ assert.equal(matchingAutoColorPreset(world,undefined,'image',[preset]),'');
+ applyAutoColorPreset(world,undefined,'image',saved);
+ const settings=world.appearance.imageColors.default.imageV2;
+ assert.equal(glowLeafProfile(settings,'ordinary','glyphGlow').stops,4);
+ assert.equal(glowLeafProfile(settings,'motif','borderGlow').stops,7);
+ assert.equal(glowLeafProfile(settings,'motif','glyphGlow').stops,5);
+ assert.equal(paintLeafTuning(settings,'ordinary','text').brightness,.6);
+ assert.equal(paintLeafTuning(settings,'ordinary','text').transparency,.3);
+ assert.equal(matchingAutoColorPreset(world,undefined,'image',[preset]),preset.name);
+ assert.equal(world.appearance.text.palette.glowProfiles['ordinary:glyphGlow'].stops,4);
 });

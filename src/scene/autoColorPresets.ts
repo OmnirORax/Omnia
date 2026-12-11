@@ -1,6 +1,7 @@
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {sameValue} from '../core/equality.ts';
 import {autoColorKey,configureImageColorRule} from './autoColors.ts';
+import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {authoredTextPaint,writePaint} from '../core/appearance.ts';
 import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
@@ -12,12 +13,21 @@ export type {AutoColorPreset,AutoColorPresetMode} from './autoColorPresetData.ts
 const storageKey=(mode:AutoColorPresetMode)=>'omnia.autoColorPresets.'+mode;
 
 const presetEmission=(uiEmission:UiEmissionSettings|undefined,enabled:boolean)=>({...DEFAULT_UI_EMISSION,...uiEmission,enabled,glow:{...DEFAULT_AC_GLOW,...uiEmission?.glow}});
+// Capture the authored appearance controls, not motif classification or derived pixels.
+function presetSettings(settings:ImageV2Settings,enabled:boolean):ImageV2Settings{
+ const {glowProfiles,motifGlow,paintTuning}=settings;
+ return {uiEmission:presetEmission(settings.uiEmission,enabled),
+  ...(glowProfiles&&Object.keys(glowProfiles).length?{glowProfiles}:{}),
+  ...(motifGlow?{motifGlow}:{}),
+  ...(paintTuning&&Object.keys(paintTuning).length?{paintTuning}:{}),
+ };
+}
 const presetTypography=(paint:Paint)=>{const {font,fontName,fontSize,embolden}=resolvedTextPaint(paint);return {font,fontName,fontSize,embolden};};
 export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,name:string):AutoColorPreset{
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=rule?.imageV2??{};
  if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
- const uiEmission=current.uiEmission,enabled=!!rule?.enabled&&!!rule.imageV2;
- const settings={uiEmission:presetEmission(uiEmission,enabled)};
+ const enabled=!!rule?.enabled&&!!rule.imageV2;
+ const settings=presetSettings(current,enabled);
  return structuredClone({name,enabled,manual:rule?.manual??[],settings,paint:presetTypography(authoredTextPaint(world,origin))});
 }
 
@@ -26,7 +36,7 @@ export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode
  const current=captureAutoColorPreset(world,origin,mode,'');
  const matches=(preset:AutoColorPreset)=>preset.enabled===current.enabled&&
   sameValue([...preset.manual].sort(),[...current.manual].sort())&&
-  sameValue(presetEmission(preset.settings.uiEmission,preset.enabled),current.settings.uiEmission)&&sameValue(presetTypography(preset.paint),current.paint);
+  sameValue(presetSettings(preset.settings,preset.enabled),current.settings)&&sameValue(presetTypography(preset.paint),current.paint);
  return (presets.find(p=>p.name===preferred&&matches(p))??presets.find(matches))?.name??'';
 }
 
@@ -36,10 +46,16 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
  const key=autoColorKey(origin);
  configureImageColorRule(world,origin,{uiEmission:structuredClone(preset.settings.uiEmission)},preset.enabled,true);
  const rule=world.appearance!.imageColors![key];
- // Preset application replaces the AC snapshot, not merges optional settings
- // from the previous preset. Motif settings remain independently owned.
- world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,manual:[...preset.manual],imageV2:{...rule.imageV2,uiEmission:structuredClone(presetEmission(preset.settings.uiEmission,preset.enabled))}}};
- writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{...preset.paint,...presetTypography(preset.paint)},'automatic');
+ // Replace the appearance snapshot, including absent overrides. Legacy presets
+ // have only shared glow values; removing stale profiles restores inheritance.
+ // Motif classification, hierarchy routing and edit locks remain independent.
+ const {uiEmission:_emission,glowProfiles:_profiles,motifGlow:_motifGlow,paintTuning:_tuning,...retained}=rule.imageV2??{};
+ const imageV2={...retained,...structuredClone(presetSettings(preset.settings,preset.enabled))};
+ world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,manual:[...preset.manual],imageV2}};
+ const palette=origin?locate(world,origin)?.textAppearance?.palette:world.appearance?.text?.palette;
+ // Synchronize already derived paint immediately; normal AC refresh remains authoritative.
+ const {glowProfiles:_oldProfiles,motifGlow:_oldMotif,paintTuning:_oldTuning,...retainedPalette}=palette??{};
+ writePaint(world,origin?'nodeText':'text',origin?[origin]:[],{...preset.paint,...presetTypography(preset.paint),...(palette?{palette:{...retainedPalette,...imageV2Palette(imageV2)}}:{})},'automatic');
 }
 
 const emptyPresets:AutoColorPreset[]=[];
