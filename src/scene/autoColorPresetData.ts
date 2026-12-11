@@ -14,7 +14,7 @@ export function validPreset(value:unknown,mode:AutoColorPresetMode):value is Aut
  const p=value as AutoColorPreset;
  if(typeof p.name!=='string'||!p.name.trim()||typeof p.enabled!=='boolean'||!Array.isArray(p.manual)||
   p.manual.some(c=>!AUTO_COLOR_CHANNELS.includes(c))||new Set(p.manual).size!==p.manual.length||!validImageV2Settings(p.settings))return false;
- if(mode==='image'&&(!p.settings.uiEmission||p.settings.uiEmission.enabled!==p.enabled||Object.keys(p.settings).length!==1))return false;
+ if(mode==='image'&&(!p.settings.uiEmission||p.settings.uiEmission.enabled!==p.enabled||Object.keys(p.settings).some(k=>!['uiEmission','glowProfiles','motifGlow','paintTuning'].includes(k))))return false;
  if(mode==='image-v4'&&(!p.settings.uiEmissionV4||p.settings.uiEmissionV4.enabled!==p.enabled||Object.keys(p.settings).length!==1))return false;
  if(mode==='image-v2'&&(p.settings.uiEmission||p.settings.uiEmissionV4))return false;
  if(!p.paint||typeof p.paint!=='object'||Array.isArray(p.paint)||Object.keys(p.paint).some(k=>!textKeys.some(key=>key===k)))return false;
