@@ -53,7 +53,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     render({...frame,mapped:true,ink});const mappedRaw=read(0),mapped=read(2);
     render(frame);const restored=read(0),restoredGlow=read(2);
     // Real color-field regression: near-white retains chroma only in black-only mode.
-    const detectionSource=new T.DataTexture(new Uint8Array([255,220,220,255,30,0,0,255]),2,1);detectionSource.needsUpdate=true;
+    const detectionSource=new T.DataTexture(new Uint8Array([255,220,220,255,30,0,0,255]),2,1);detectionSource.colorSpace=T.SRGBColorSpace;detectionSource.needsUpdate=true;
     uniforms.image.value=detectionSource;
     settings.bwCutoff=.17;settings.neutralEdgesOnly=true;settings.neutralBlackOnly=false;
     render(frame);const bwInk=read(0);
