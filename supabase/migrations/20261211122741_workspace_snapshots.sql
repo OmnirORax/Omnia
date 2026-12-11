@@ -195,5 +195,5 @@ create view public.omnium_site_draft with (security_invoker = true) as
 select 1 as id, revision, snapshot->'world' as world,
   previous_snapshot->'world' as previous_world, updated_at
 from public.omnium_account_workspaces where workspace_id is null;
-revoke all on public.omnium_site_draft from public, anon, authenticated;
+revoke all on public.omnium_site_draft from public, anon, authenticated, service_role;
 grant select on public.omnium_site_draft to service_role;

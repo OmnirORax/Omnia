@@ -9,6 +9,8 @@ insert into public.omnium_draft_assets(id,name,type,data,size,uploaded_at)
 select 'sha256:'||repeat(id,64),id,'image/png','data',1,'-infinity'
 from unnest(array['a','b','f']) id;
 
+-- Hosted default relation grants must not make the legacy view writable.
+alter default privileges in schema public grant all on tables to service_role;
 -- CUTOVER
 select public.test_assert((select relkind='v' from pg_class where oid='public.omnium_site_draft'::regclass));
 select public.test_assert((select revision=1 and snapshot=current_setting('test.snapshot')::jsonb
@@ -16,6 +18,7 @@ select public.test_assert((select revision=1 and snapshot=current_setting('test.
   where workspace_id=current_setting('test.workspace')::uuid));
 
 set role service_role;
+select public.test_assert(not has_table_privilege('public.omnium_site_draft','UPDATE'));
 select public.test_assert((select revision=41 and snapshot->'world'=current_setting('test.shared_world')::jsonb
   and previous_snapshot->'world'=current_setting('test.recovery_world')::jsonb
   and updated_at='2026-11-20T15:00:00Z' from public.omnium_account_workspaces where workspace_id is null));
