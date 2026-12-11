@@ -27,7 +27,8 @@ test('the storage endpoint validates snapshots and handles revision conflicts wi
  globalThis.fetch=async(url,init)=>{
   if(String(url).includes('/certs'))return Response.json({keys:[jwk]});
   assert.equal(init.headers.apikey,'server-only');calls++;
-  if(String(url).includes('rpc/omnium_save_draft')){const body=JSON.parse(init.body);assert.equal(body.expected,1);assert.deepEqual(body.snapshot,world);return Response.json(conflict?null:2);}
+  if(String(url).includes('rpc/save_draft_with_asset_cleanup')){const body=JSON.parse(init.body);assert.equal(body.expected,1);assert.deepEqual(body.snapshot,world);return Response.json({revision:conflict?null:2,cleanup:[]});}
+  if(String(url).endsWith('/rpc/shared_asset_catalog'))return Response.json(null);
   if(String(url).includes('omnium_account_workspaces?workspace_id=is.null&select=revision,snapshot'))return Response.json([{snapshot:{world},revision:1}]);
   if(String(url).includes('omnium_draft_assets?'))return Response.json([]);
   throw Error('Unexpected shared storage request');
@@ -80,6 +81,7 @@ test('binary and legacy image uploads validate identity and do not overlap in on
  let calls=0,wait,started;const pending=new Promise(resolve=>{wait=resolve;}),entered=new Promise(resolve=>{started=resolve;});
  globalThis.fetch=async(url,init)=>{
   if(String(url).includes('/certs'))return Response.json({keys:[jwk]});
+  if(String(url).endsWith('/rpc/shared_asset_catalog'))return Response.json(null);
   const value=JSON.parse(init.body);assert.equal(value.asset_data,encodeBytes(bytes));assert.equal(value.asset_size,bytes.length);assert.equal(value.asset_name,'image.png');calls++;started();await pending;return new Response(null,{status:204});
  };
  try{

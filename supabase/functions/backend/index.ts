@@ -3,6 +3,7 @@ const WORKSPACE_BYTES=4_000_000;
 import { createClient } from '@supabase/supabase-js';
 import { ASSET_BUCKET, MAX_ASSET_BYTES, imageSignatureMatches, parseBackendRequest, resolveScenePrompt, type Asset, type ErrorCode } from '../_shared/contracts.ts';
 import { generateSceneImage, SceneProviderFailure } from './scene-provider.ts';
+import { imageIdentity } from '../../../src/scene/imageIdentity.ts';
 
 class Failure extends Error {
   constructor(readonly code: ErrorCode, readonly status: number, message: string) { super(message); }
@@ -110,17 +111,20 @@ Deno.serve(async request => {
         const prompt = resolveScenePrompt(input.prompt, input.variable, input.source, input.node);
         const bytes = await generateSceneImage(prompt, providerKey, Deno.env.get('OMNIA_SCENE_MODEL') ?? 'chatgpt-image-latest');
         // reserve_asset revalidates the user's current role before accepting output.
-        const reserved = await user.rpc('reserve_asset', { p_id: input.requestId, p_workspace_id: input.workspaceId,
-          p_name: `${input.node.label.slice(0, 160) || 'Scene'}.webp`, p_media_type: 'image/webp', p_byte_size: bytes.length });
+        const contentId=await imageIdentity(bytes as Uint8Array<ArrayBuffer>);
+        const reserved = await user.rpc('reserve_content_asset', { p_id: input.requestId, p_workspace_id: input.workspaceId,
+          p_name: `${input.node.label.slice(0, 160) || 'Scene'}.webp`, p_media_type: 'image/webp', p_byte_size: bytes.length, p_content_id:contentId });
         databaseError(reserved.error);
         const asset = reserved.data as Asset;
         const linked = await service.from('scene_generations').update({ asset_id: asset.id }).eq('id', input.requestId);
         databaseError(linked.error);
-        const uploaded = await service.storage.from(ASSET_BUCKET).upload(asset.object_key, bytes, { contentType: 'image/webp', upsert: false });
-        if (uploaded.error) throw new Failure('dependency_unavailable', 503, 'Generated image could not be stored.');
-        const finalized = await service.rpc('complete_asset', { p_id: asset.id, p_actor: identity.data.user.id,
-          p_byte_size: bytes.length, p_media_type: 'image/webp' });
-        databaseError(finalized.error);
+        if(asset.state==='pending'){
+          const uploaded = await service.storage.from(ASSET_BUCKET).upload(asset.object_key, bytes, { contentType: 'image/webp', upsert: false });
+          if (uploaded.error) throw new Failure('dependency_unavailable', 503, 'Generated image could not be stored.');
+          const finalized = await service.rpc('complete_content_asset', { p_id: asset.id, p_actor: identity.data.user.id,
+            p_byte_size: bytes.length, p_media_type: 'image/webp', p_content_id:contentId });
+          databaseError(finalized.error);
+        }
         const saved = await service.from('scene_generations').update({ state: 'ready', updated_at: new Date().toISOString() })
           .eq('id', input.requestId).select('*').single();
         databaseError(saved.error);
@@ -153,12 +157,16 @@ Deno.serve(async request => {
     if (asset.state !== 'pending') throw new Failure('conflict', 409, 'The asset is being deleted.');
     const download = await user.storage.from(ASSET_BUCKET).download(asset.object_key);
     if (download.error || !download.data) throw new Failure('conflict', 409, 'Upload the reserved file before finalizing.');
-    const blob = download.data;
+    const blob = download.data,bytes=new Uint8Array(await blob.arrayBuffer());
     if (blob.size !== asset.byte_size || blob.size > MAX_ASSET_BYTES || blob.type.split(';')[0] !== asset.media_type ||
-      !imageSignatureMatches(new Uint8Array(await blob.arrayBuffer()), asset.media_type))
+      !imageSignatureMatches(bytes, asset.media_type))
       throw new Failure('invalid_input', 400, 'File size, type, or image signature does not match the reservation.');
-    const completed = await service.rpc('complete_asset', {
+    const contentId=asset.content_id?await imageIdentity(bytes):undefined;
+    if(asset.content_id&&contentId!==asset.content_id)
+      throw new Failure('invalid_input',400,'File identity does not match the reservation.');
+    const completed = await service.rpc(contentId?'complete_content_asset':'complete_asset', {
       p_id: asset.id, p_actor: identity.data.user.id, p_byte_size: blob.size, p_media_type: asset.media_type,
+      ...(contentId?{p_content_id:contentId}:{}),
     });
     databaseError(completed.error);
     return respond({ data: completed.data, requestId });

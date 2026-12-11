@@ -8,6 +8,7 @@ export type WorkspaceMember = { workspace_id: string; user_id: string; role: 'ow
 export type Asset = {
   id: string; workspace_id: string; created_by: string; name: string; media_type: ImageType;
   byte_size: number; object_key: string; state: 'pending' | 'ready' | 'deleting'; created_at: string;
+  content_id?: string | null;
 };
 export type BackendRequest =
   | { operation: 'workspace.create'; name: string; requestId: string }

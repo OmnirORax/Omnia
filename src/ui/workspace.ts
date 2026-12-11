@@ -1,7 +1,8 @@
 import {dropdown} from './dropdown.ts';
-import {withWorkspaceImages,prepareWorkspaceImages} from '../core/workspaceImages.ts';
+import {withWorkspaceImages,prepareWorkspaceImages,prepareBinaryWorkspaceImages,preparedWorkspacePictures,
+  localWorkspaceImages,withBinaryWorkspaceImages,type WorkspaceImage} from '../core/workspaceImages.ts';
 import { panel } from './panel.ts';
-import { checkedWorld, TRANSFER_BYTES } from '../core/transfer.ts';
+import { checkedWorld, sceneReferences, TRANSFER_BYTES } from '../core/transfer.ts';
 import { availableChoice, createPartsFile, fullChoice, hasChoice, parsePartsFile, preparePartsImport, scenesForChoice, type PartsFile, type TransferChoice } from '../core/transferParts.ts';
 import type { World } from '../core/model.ts';
 import { listLocalScenes, saveLocalScenes, downloadScene, deleteLocalScene } from '../scene/library.ts';
@@ -21,7 +22,8 @@ export function workspacePanel(host: Host) {
   for(const [value,label] of [['file','File'],['account','Account cloud']]){const option=document.createElement('option');option.value=value;option.textContent=label;destination.append(option);}
   view.body.prepend(dropdown(destination),cloudRoot,filename, options);
   destination.onchange=()=>{if(busy)return;stopCloud();cloudContext=undefined;cloudRoot.replaceChildren();filename.hidden=destination.value!=='file';if(destination.value==='account')void run(async()=>{const {workspacePicker}=await import('../backend/workspacePicker.ts');if(!live)return;const picker=workspacePicker(cloudRoot,context=>{cloudContext=context;},{create:true,account:host.account,error:error=>{output.textContent=String(error);}});stopCloud=picker.dispose;});};
-  let source: PartsFile | undefined, baseline: World | undefined, choice: TransferChoice, replace = false;
+  let source: PartsFile | undefined, sourcePictures: ReadonlyMap<string,WorkspaceImage>|undefined,
+    baseline: World | undefined, choice: TransferChoice, replace = false;
   function choices() {
     options.replaceChildren();
     const world = source?.world ?? host.read(), available = source ? availableChoice(source) : fullChoice(world);
@@ -64,36 +66,55 @@ export function workspacePanel(host: Host) {
   }
   function button(label: string, action: () => void) { const b = document.createElement('button'); b.textContent = label; b.onclick = action; buttons.push(b); actions.append(b); }
   if(host.omnic)button('Omnic',host.omnic);if(host.atlas)button('Atlas',host.atlas);
-  async function selectedFile(){
+  function selectedFile(){
     const file=createPartsFile(structuredClone(checkedWorld(source?.world??host.read())),choice);
     if(source){const required=scenesForChoice(source,choice);file.scenes=source.scenes.filter(image=>required.has(image.id));if(source.parts?.complete===false)file.parts!.complete=false;return file;}
-    return withWorkspaceImages(file);
+    return file;
   }
   button('Save', () => void run(async () => {
     const context=cloudContext,valid=context?.current(),id=context?.state.id;
     if(destination.value==='account'&&(!context||!id||!context.state.canWrite))throw Error('Choose an account workspace with write access.');
-    const file=await selectedFile();
-    if(context&&id&&valid){const {loadPrivateWorkspace,savePrivateWorkspace}=await import('../backend/workspaces.ts');const expected=await loadPrivateWorkspace(context.client,id);if(!live||!valid())return;await savePrivateWorkspace(context.client,id,file,expected,crypto.randomUUID(),()=>live&&valid());if(valid())output.textContent='Saved';return;}
+    let file=selectedFile();
+    if(context&&id&&valid){
+      const {loadPrivateWorkspace,savePrivateWorkspace}=await import('../backend/workspaces.ts');
+      const expected=await loadPrivateWorkspace(context.client,id);
+      if(!live||!valid())return;
+      let pictures=sourcePictures;
+      if(source&&!pictures){
+        const prepared=await prepareWorkspaceImages(file);
+        file=prepared.file;pictures=preparedWorkspacePictures(prepared.prepared);
+      }else if(pictures&&[...sceneReferences(file.world)].some(id=>!id.startsWith('sha256:'))){
+        const prepared=await prepareBinaryWorkspaceImages(file,pictures);
+        file=prepared.file;pictures=preparedWorkspacePictures(prepared.prepared);
+      }
+      pictures??=await localWorkspaceImages(sceneReferences(file.world));
+      await savePrivateWorkspace(context.client,id,file,pictures,expected,crypto.randomUUID(),()=>live&&valid());
+      if(valid())output.textContent='Saved';
+      return;
+    }
+    if(sourcePictures)await withBinaryWorkspaceImages(file,sourcePictures);
+    else if(!source)await withWorkspaceImages(file);
     const blob=new Blob([JSON.stringify(file)],{type:'application/json'});if(blob.size>TRANSFER_BYTES)throw Error('Workspace file exceeds 145 MiB.');
     downloadScene(blob,`${filename.value.trim().replace(/[^a-zA-Z0-9 _.-]/g,'_').replace(/\.json$/i,'')||'omnium-workspace'}.json`);output.textContent='Saved';
   }));
   const input = document.createElement('input'); input.type = 'file'; input.accept = '.json,application/json'; input.hidden = true; view.body.append(input);
-  button('Load', () => {if(destination.value==='file'){input.click();return;}void run(async()=>{const context=cloudContext,id=context?.state.id;if(!context||!id)throw Error('Choose an account workspace.');const valid=context.current(),{downloadPrivateWorkspace}=await import('../backend/workspaces.ts'),file=await downloadPrivateWorkspace(context.client,id);if(live&&valid())stageText(JSON.stringify(file));});});
+  button('Load', () => {if(destination.value==='file'){input.click();return;}void run(async()=>{const context=cloudContext,id=context?.state.id;if(!context||!id)throw Error('Choose an account workspace.');const valid=context.current(),{openPrivateWorkspace}=await import('../backend/workspaces.ts'),{file,pictures}=await openPrivateWorkspace(context.client,id);if(live&&valid())stage(file,pictures);});});
   input.onchange = () => {
     const file = input.files?.[0]; input.value = ''; if (!file) return;
     void run(async () => {
       if (file.size > TRANSFER_BYTES) throw Error('Workspace file exceeds 145 MiB.');
-      stageText(await file.text());
+      stage(parsePartsFile(await file.text()));
     });
   };
-  function stageText(text:string){const candidate=parsePartsFile(text);if(!live)return;source=candidate;baseline=host.read();replace=false;choices();output.textContent='Choose parts, then Import selected';}
-  button('Current workspace', () => { source = undefined; baseline = undefined; choices(); output.textContent = ''; });
+  function stage(candidate:PartsFile,pictures?:ReadonlyMap<string,WorkspaceImage>){if(!live)return;source=candidate;sourcePictures=pictures;baseline=host.read();replace=false;choices();output.textContent='Choose parts, then Import selected';}
+  button('Current workspace', () => { source = undefined; sourcePictures=undefined; baseline = undefined; choices(); output.textContent = ''; });
   button('Import selected', () => void run(async () => {
       if (!source || !baseline) throw Error('Open an import file first.');
       if (!hasChoice(choice)) throw Error('Choose at least one part.');
       if (replace && !confirm('Replace workspace content? The previous workspace is kept for recovery.')) return;
       const required = scenesForChoice(source, choice);
-      const {file:selectedFile,prepared}=await prepareWorkspaceImages({...source,world:createPartsFile(source.world,choice).world,scenes:source.scenes.filter(image=>required.has(image.id))});
+      const selection={...source,world:createPartsFile(source.world,choice).world,scenes:source.scenes.filter(image=>required.has(image.id))};
+      const {file:selectedFile,prepared}=sourcePictures?await prepareBinaryWorkspaceImages(selection,sourcePictures):await prepareWorkspaceImages(selection);
       const world = preparePartsImport(baseline, selectedFile, choice, replace);
       if (host.read() !== baseline) throw Error('Workspace changed during import. Retry.');
       const existing = new Set((prepared.length ? await listLocalScenes(true) : []).map(item => item.id));
