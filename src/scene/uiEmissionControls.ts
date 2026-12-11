@@ -421,7 +421,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
  checkbox('No glow on B/W',()=>!!current().neutralNoGlow,on=>updateEdge({neutralNoGlow:on}),()=>!!draft||!active()||!current().neutralEdgesOnly);
  checkbox('Black only',()=>!!current().neutralBlackOnly,on=>updateEdge({neutralBlackOnly:on}),()=>!!draft||!active()||!current().neutralEdgesOnly);
- checkbox('Core color exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active());
+ checkbox('Modification exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active());
  for(const [key,label,max,index] of [
   ['edgeSaturationGap','Saturation offset %',100,0],
   ['edgeHueGap','Hue offset %',50,1],
