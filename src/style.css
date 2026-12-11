@@ -231,3 +231,9 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  .ac-paint-world>.ac-paint-node{min-width:0;padding:0}
  .ac-paint-circle>.ac-paint-face{width:1em;height:1em;border:1px solid currentColor;border-radius:50%;background:currentColor!important}
  .ac-paint-binder>.ac-paint-face{width:.9em;min-height:0;height:2px;background:currentColor!important}
+
+/* Bounded numeric range indicator: existing value-box hit target and paint stay independent. */
+.value-range-box{position:relative;display:inline-grid;min-width:0;max-width:100%}
+.value-range-box>input{max-width:100%}
+.value-range-indicator{position:absolute;inset:1px;border-radius:3px;overflow:hidden;pointer-events:none}
+.value-range-fill{display:block;height:100%;background:currentColor;opacity:.22;transform-origin:left center;pointer-events:none}
