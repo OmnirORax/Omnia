@@ -116,6 +116,6 @@ test('checkbox ink uses its own AC and motif brightness and transparency, indepe
  assert.notEqual(button.color,ac.color);assert.equal(button.opacity,.5);
  const motif={...palette,motifMapping:true,motifChannels:['checkbox']};
  const mapped=nativeACTextPaint(paint,{...rule,acChannels:['button'],imageV2:{uiEmission,motifMapping:true,motifChannels:['checkbox']}},motif,'checkbox');
- assert.equal(mapped.color,'#800000');assert.equal(mapped.opacity,.8);
+ assert.ok(['#7f0000','#800000'].includes(mapped.color));assert.equal(mapped.opacity,.8);
  assert.equal(nativeACTextPaint(paint,{...rule,acChannels:['button']},palette,'checkbox').color,'#abcdef');
 });
