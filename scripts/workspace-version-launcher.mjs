@@ -128,25 +128,17 @@ function loadRegistry(dir){
  assert(value.version===1&&value.commits&&value.groups,'Invalid workspace group registry.');
  return value;
 }
-// Only unclassified revisions are checked. Walk back along the first-parent
-// chain to a known revision; never guess across an unclassified history.
-export function unclassifiedChain(registry,revision,parentOf){
- const chain=[];let current=id(revision);
- while(!own(registry.commits,current)){
-  const previous=parentOf(current);
-  assert(previous!==null,'No registered ancestor for this revision. Initialize a separate registry or register its comparison explicitly.');
-  id(previous);chain.push({previous,current});current=previous;
- }
- return chain.reverse();
-}
-export function classifyRevision(registry,revision,parentOf,compare,checkpoint){
- for(const {previous,current} of unclassifiedChain(registry,revision,parentOf)){
-  const result=compare(previous,current);
-  assert(result.previous===previous&&(result.candidate??result.current)===current,'Compatibility result does not match the requested revisions.');
-  registry=registerCompatibility(registry,result);
-  checkpoint(registry);
- }
- return registry;
+// Unknown destinations are checked directly against the last served revision.
+ // Git ancestry is irrelevant to whether a workspace can be shared.
+export function classifyRevision(registry,revision,previous,compare,checkpoint){
+ const current=id(revision);
+ if(own(registry.commits,current))return registry;
+ assert(previous&&own(registry.commits,previous),'Open a previously registered workspace revision first.');
+ const result=compare(id(previous),current);
+ assert(result.previous===previous&&(result.candidate??result.current)===current,'Compatibility result does not match the requested revisions.');
+ const next=registerCompatibility(registry,result);
+ checkpoint(next);
+ return next;
 }
 const TOOL_FILES=['scripts/workspace-compatibility.mjs','scripts/workspace-compatibility/fixtures.mjs','scripts/workspace-compatibility/round-trip.mjs','tests/fixtures/workspace-appearance.mjs'];
 function installTools(root,dir){
@@ -354,9 +346,12 @@ async function main(){
  if(command==='launch'){await freePort();return supervise(root,revision);}
  await freePort();
  assert(!git(root,'status','--porcelain','--untracked-files=no'),'Commit or stash tracked changes before switching versions.');
- const registry=classifyRevision(loadRegistry(dir),revision,current=>{
-  const parents=git(root,'show','-s','--format=%P',current);return parents?parents.split(' ')[0]:null;
- },(previous,current)=>checkerReport(root,dir,previous,current),value=>atomicJSON(registryPath,value));
+ const registered=loadRegistry(dir);
+ // Older installations have no lastRevision. Their registered checkout is
+ // sufficient for the first launch; never guess a group from unrelated history.
+ const previous=registered.lastRevision??(own(registered.commits,revision)?revision:commit(root,'HEAD'));
+ const registry=classifyRevision(registered,revision,previous,
+  (from,to)=>checkerReport(root,dir,from,to),value=>atomicJSON(registryPath,value));
  const group=groupFor(registry,revision);
  git(root,'switch','--detach',revision);
  const require=createRequire(join(root,'package.json'));
@@ -374,6 +369,9 @@ async function main(){
   }})]
  });
  await server.listen();
+ try{
+  if(registry.lastRevision!==revision)atomicJSON(registryPath,{...registry,lastRevision:revision});
+ }catch(error){await server.close();throw error;}
  console.log('Historical revision '+revision.slice(0,7)+' | workspace group '+group.slice(0,7)+' | '+ORIGIN);
  console.log('Switch in the same browser tab using '+ORIGIN+'/?rev=COMMIT');
  console.log('Cloud access is disabled; scene originals are retained.');

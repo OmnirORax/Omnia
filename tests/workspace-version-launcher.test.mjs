@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,unclassifiedChain,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision} from '../scripts/workspace-version-launcher.mjs';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -90,18 +90,26 @@ test('Codex result format maps outcomes and refuses indeterminate reports',()=>{
  assert.equal(groupFor(registerCompatibility(next,{previous:B,candidate:C,outcome:'incompatible'}),C),C);
  assert.throws(()=>registerCompatibility(next,{previous:B,candidate:C,outcome:'indeterminate'}),/completed compatibility/);
 });
-test('unclassified ancestors are checked once in dependency order, cached assignments need no checks',()=>{
- const parents={[B]:A,[C]:B,[D]:C},calls=[],saved=[];
- const compare=(previous,current)=>{calls.push(current);return {previous,candidate:current,outcome:current===C?'incompatible':'compatible'};};
- const r=classifyRevision(initialize(A),D,revision=>parents[revision]??null,compare,next=>saved.push(next));
- assert.deepEqual(calls,[B,C,D]);assert.equal(saved.length,3);assert.equal(groupFor(r,B),A);assert.equal(groupFor(r,D),C);
- assert.equal(classifyRevision(r,D,()=>{throw Error('unexpected ancestry read');},compare,()=>{throw Error('unexpected checkpoint');}),r);
- assert.throws(()=>unclassifiedChain(r,E,()=>null),/No registered ancestor/);
+test('only the requested revision is compared to the last registered revision; existing assignments are reused',()=>{
+ const calls=[],saved=[];
+ const compare=(previous,current)=>{calls.push([previous,current]);return {previous,candidate:current,outcome:'compatible'};};
+ const r=classifyRevision(initialize(A),D,A,compare,next=>saved.push(next));
+ assert.deepEqual(calls,[[A,D]]);assert.equal(saved.length,1);assert.equal(groupFor(r,D),A);
+ assert.throws(()=>groupFor(r,B),/Unknown revision/);assert.throws(()=>groupFor(r,C),/Unknown revision/);
+ assert.equal(classifyRevision(r,D,null,()=>{throw Error('unexpected comparison');},()=>{throw Error('unexpected checkpoint');}),r);
+ const next=classifyRevision(r,E,D,compare,value=>saved.push(value));
+ assert.deepEqual(calls,[[A,D],[D,E]]);assert.equal(groupFor(next,E),A);
 });
-test('indeterminate comparison preserves earlier checkpoints and does not assign the failed revision',()=>{
- const saved=[];
- assert.throws(()=>classifyRevision(initialize(A),C,current=>current===C?B:A,(previous,current)=>({previous,candidate:current,outcome:current===B?'compatible':'indeterminate'}),next=>saved.push(next)),/completed compatibility/);
- assert.equal(saved.length,1);assert.equal(groupFor(saved[0],B),A);assert.throws(()=>groupFor(saved[0],C),/Unknown revision/);
+test('direct incompatible destination inherits the comparison group; indeterminate and unknown baselines do not assign a group',()=>{
+ const initial=registry(),F='f'.repeat(40),saved=[];
+ const compare=(previous,current)=>({previous,candidate:current,outcome:'incompatible'});
+ const next=classifyRevision(initial,F,D,compare,value=>saved.push(value));
+ assert.equal(groupFor(next,F),F);assert.equal(next.groups[F].parent,C);
+ assert.equal(saved.length,1);
+ assert.throws(()=>classifyRevision(initial,F,D,(previous,current)=>({previous,candidate:current,outcome:'indeterminate'}),value=>saved.push(value)),/completed compatibility/);
+ assert.throws(()=>classifyRevision(initial,F,F,()=>{throw Error('unexpected comparison');},value=>saved.push(value)),/previously registered/);
+ assert.throws(()=>classifyRevision(initial,F,D,()=>({previous:A,candidate:F,outcome:'compatible'}),value=>saved.push(value)),/does not match/);
+ assert.equal(saved.length,1);assert.throws(()=>groupFor(initial,F),/Unknown revision/);
 });
 
 test('neutral switch page uses the existing workspace lock and waits for a new server instance',()=>{
