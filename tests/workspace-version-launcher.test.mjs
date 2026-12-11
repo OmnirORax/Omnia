@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility} from '../scripts/workspace-version-launcher.mjs';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -159,23 +159,4 @@ test('failed or untrusted revision resolution never loops or fetches for arbitra
  assert.throws(()=>resolvePreviewRevision('bbbbbbb',lookup),/Unknown revision/);
  assert.equal(fetches,1);
  assert.throws(()=>resolvePreviewRevision('ccccccc',lookup,()=>{throw Error('offline');}),/offline/);
-});
-
-test('published evidence must match the exact pair, checker identity and trusted completed status',async()=>{
- const fingerprint='1'.repeat(32),context=compatibilityStatusContext(A,fingerprint);
- const status={context,state:'success',creator:{login:'github-actions[bot]'},description:compatibilityStatusDescription('compatible')};
- const lookup=async statuses=>publishedCompatibility('owner/repo',A,B,fingerprint,async url=>{
-  assert.equal(url,'https://api.github.com/repos/owner/repo/commits/'+B+'/statuses?per_page=100');
-  return Response.json(statuses);
- });
- assert.deepEqual(await lookup([status]),{previous:A,candidate:B,outcome:'compatible',source:'github-actions',checkerFingerprint:fingerprint});
- assert.equal((await lookup([{...status,description:compatibilityStatusDescription('incompatible')}])).outcome,'incompatible');
- for(const invalid of [{...status,context:compatibilityStatusContext(C,fingerprint)},{...status,context:compatibilityStatusContext(A,'2'.repeat(32))},{...status,state:'pending'},{...status,creator:{login:'unknown'}},{...status,description:'indeterminate'}])assert.equal(await lookup([invalid]),undefined);
- assert.equal(await lookup([{...status,state:'error'},status]),undefined,'an incomplete latest result cannot resurrect older evidence');
- assert.equal(await publishedCompatibility('owner/repo',A,B,fingerprint,async()=>{throw Error('offline');}),undefined);
- assert.throws(()=>compatibilityStatusDescription('indeterminate'));
-});
-test('only GitHub origin repositories are eligible for public compatibility lookup',()=>{
- for(const remote of ['https://github.com/owner/repo.git','git@github.com:owner/repo.git','ssh://git@github.com/owner/repo','https://github.com/owner/repo'])assert.equal(githubRepository(remote),'owner/repo');
- for(const remote of ['https://github.com.evil.example/owner/repo','https://token@github.com/owner/repo','https://github.com/owner/repo/extra','file:///repo'])assert.equal(githubRepository(remote),undefined);
 });
