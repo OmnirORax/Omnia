@@ -342,7 +342,9 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
    const local=structuredClone(starter);local.scene.image=nextId;
    lostOperation='save';
    assert.equal((await push(request,1,local)).status,502);
-   assert.deepEqual(await(await push(request,1,local)).json(),{revision:2});
+   assert.equal((await signIn(request,'local')).status,204);
+   assert.equal((await(await request(draft)).json()).revision,2);
+   assert.deepEqual(await(await push(request,2,local)).json(),{revision:2});
    assert.equal((await push(request,1,starter)).status,409);
    assert.deepEqual(Buffer.from(await(await request(imagePath)).arrayBuffer()),next);
 
@@ -352,7 +354,12 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
    assert.equal((await signIn(request,'local')).status,204);
    assert.equal((await(await request(draft)).json()).revision,0);
    assert.deepEqual(await(await request(draft+'?reuse=1',{method:'PUT',body:JSON.stringify([nextId])})).json(),{ids:[nextId]});
-   assert.deepEqual(await(await push(request,0,local)).json(),{revision:1});
+   lostOperation='create';
+   assert.equal((await push(request,0,local)).status,502);
+   assert.equal(getBinding(incompatible).get(),undefined);
+   assert.equal((await signIn(request,'local')).status,204);
+   assert.equal((await(await request(draft)).json()).revision,1);
+   assert.deepEqual(await(await push(request,1,local)).json(),{revision:1});
    assert.notEqual(getBinding(incompatible).get(),firstGroup);
 
    request=await launch(unknown);

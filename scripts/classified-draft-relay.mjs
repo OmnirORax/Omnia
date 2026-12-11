@@ -34,7 +34,7 @@ export function losslessDraftWorld(createStore,world){
 }
 
 export function classifiedDraftRelay({revision,binding,verifyWorld,classified}){
- let observed,intent,busy=false;
+ let observed,intent,busy=false,interrupted;
  const supported=typeof revision==='string'&&sha.test(revision)&&typeof binding?.get==='function'&&typeof binding?.bind==='function';
  const requireLauncher=()=>{
   if(!supported)throw new DraftRelayError(409,'Open this revision in the workspace launcher to sync Shared Draft.');
@@ -102,11 +102,28 @@ export function classifiedDraftRelay({revision,binding,verifyWorld,classified}){
    if(intent!=='local'||input?.version!==1||!version(input.revision)||!input.world)
     throw new DraftRelayError(400,'Start an explicit Push before saving the Shared Draft.');
    if(!observed||observed.revision!==input.revision||observed.group!==binding.get())throw conflict();
-   const operation=observed.group
+   const deletedImages=input.deletedImages??[];
+   const content=requestId({world:input.world,deletedImages});
+   const prior=interrupted?.command;
+   const retry=interrupted?.content===content&&observed.producer===revision&&(
+    prior.operation==='save'?prior.groupId===observed.group&&prior.expectedRevision+1===observed.revision
+     :observed.revision===1
+   );
+   const operation=retry?{...prior,world:input.world}:observed.group
     ?{operation:'save',groupId:observed.group,expectedRevision:observed.revision,expectedCommit:observed.producer,
-      producingCommit:revision,world:input.world,deletedImages:input.deletedImages??[]}
-    :{operation:'create',producingCommit:revision,world:input.world,catalog:observed.catalog,deletedImages:input.deletedImages??[]};
-   const saved=await classified({...operation,requestId:requestId(operation)});
+      producingCommit:revision,world:input.world,deletedImages}
+    :{operation:'create',producingCommit:revision,world:input.world,catalog:observed.catalog,deletedImages};
+   const id=retry?interrupted.id:requestId(operation);
+   let saved;
+   try{saved=await classified({...operation,requestId:id});}
+   catch(error){
+    // Historical editors start a retry with a fresh GET. If the preceding
+    // write committed, carry its original request ID through that new read.
+    const {world:_,...command}=operation;
+    interrupted=error instanceof DraftRelayError&&error.status<500?undefined:{command,content,id};
+    throw error;
+   }
+   interrupted=undefined;
    const group=checkGroup(saved);
    if(observed.group&&group!==observed.group)throw new DraftRelayError(502,'Shared Draft save returned a different group.');
    bind(group);
