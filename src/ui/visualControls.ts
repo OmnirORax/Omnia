@@ -13,7 +13,7 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
   let disposed=false;
   const form=document.createElement('form'),initial=readPaint(read(),target,origins[0]);
   const inputs=visualProperties(target==='nodeText'||target==='text',initial).filter(definition=>definition!==glowSpread&&(!fields||fields.includes(definition.key as PaintField))).map(definition=>{
-    const key=definition.key as PaintField,entry=field(definition,initial[key]!);form.append(entry.row);return {key,entry,previous:entry.value()};
+    const key=definition.key as PaintField,entry=field(definition,initial[key]!);form.append(entry.row);return {key,entry,label:definition.label,previous:entry.value()};
   });
   const sizeFields={fontSize:FONT_SIZE,documentFontSize:DOCUMENT_FONT_SIZE} as const;
   const isSizeField=(key:PaintField):key is keyof typeof sizeFields=>key==='fontSize'||key==='documentFontSize';
@@ -22,7 +22,7 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
     if(!isSizeField(key)||!(entry.input instanceof HTMLInputElement))return [];
     const input=entry.input,range=sizeFields[key];
     input.type='button';
-    return [bindOperationValueControl(input,{label:input.getAttribute('aria-label')!,min:range.min,max:range.max,integer:true,step:1,read:()=>Number(readPaint(read(),target,origins[0])[key]),preview:n=>preview?.(n===undefined?undefined:{[key]:n}),commit:value=>{if(disposed)return;try{change(world=>writePaint(world,target,origins,{[key]:value}));input.value=String(value);sizeInput.previous=value;}catch(error){feedback(String(error));}},feedback,loadDial})];
+    return [bindOperationValueControl(input,{label:sizeInput.label,min:range.min,max:range.max,integer:true,step:1,read:()=>Number(readPaint(read(),target,origins[0])[key]),preview:n=>preview?.(n===undefined?undefined:{[key]:n}),commit:value=>{if(disposed)return;try{change(world=>writePaint(world,target,origins,{[key]:value}));input.value=String(value);sizeInput.previous=value;}catch(error){feedback(String(error));}},feedback,loadDial})];
   });
   if(preview)for(const input of inputs)if(input.entry.input instanceof HTMLInputElement&&input.entry.input.type==='color')bindColorSession(input.entry.input,{
    read:()=>String(readPaint(read(),target,origins[0])[input.key]),preview:value=>preview({[input.key]:value}),cancel:()=>preview(),
