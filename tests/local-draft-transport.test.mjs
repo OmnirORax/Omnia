@@ -115,6 +115,8 @@ test('historical adapter enables only the known native draft lifecycle and prese
  assert.equal(enableHistoricalDraft(source.replace('store.subscribe(sync.changed);','other();')),undefined);
  assert.equal(enableHistoricalDraft(readFileSync(new URL('../src/main.ts',import.meta.url),'utf8')),undefined);
  const plugin=localDraftPlugin({historical:true}),name=plugin.resolveId('virtual:omnium-local-draft-actions');
+ assert.match(plugin.transform('historical helper','/test/scripts/local-draft-actions.ts'),/from 'virtual:omnium-local-draft-actions'/);
+ assert.match(plugin.load(name),/x-omnium-draft-intent/);
  const module=await import('data:text/javascript,'+encodeURIComponent(plugin.load(name)));
  assert.equal(typeof module.createLocalDraftActions,'function');
  await build({stdin:{contents:adapted,loader:'ts'},bundle:true,external:['virtual:omnium-local-draft-actions'],write:false});

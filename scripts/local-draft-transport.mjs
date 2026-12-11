@@ -168,7 +168,11 @@ export function localDraftPlugin({historical=false,revision,binding}={}){
    resolveId(id){if(id===virtualActions)return '\0'+id;},
    load(id){if(id==='\0'+virtualActions)return 'export '+createLocalDraftActions.toString();},
    transform(source,id){
-    if(id.split('?')[0].replaceAll('\\','/').endsWith('/src/main.ts'))return enableHistoricalDraft(source);
+    const path=id.split('?')[0].replaceAll('\\','/');
+    // Historical builds that already have local controls use the installed
+    // action helper so their original GET/PUT protocol still gets an intent.
+    if(path.endsWith('/scripts/local-draft-actions.ts'))return `export {createLocalDraftActions} from '${virtualActions}';`;
+    if(path.endsWith('/src/main.ts'))return enableHistoricalDraft(source);
    },
   }:{}),
  };
