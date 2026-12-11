@@ -14,7 +14,7 @@ import { liveForm } from './liveForm.ts';
 function documentSizeRange(input:HTMLInputElement,row:HTMLElement){
  const wrapper=document.createElement('span'),indicator=document.createElement('span'),fill=document.createElement('span');
  wrapper.className='value-range-box';indicator.className='value-range-indicator';fill.className='value-range-fill';
- indicator.dataset.uiPaintOwner='';indicator.setAttribute('aria-hidden','true');
+ indicator.setAttribute('aria-hidden','true');
  row.append(wrapper);wrapper.append(input,indicator);indicator.append(fill);
  let last=-1;
  return (value:number)=>{

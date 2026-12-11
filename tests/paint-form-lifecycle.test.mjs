@@ -25,7 +25,7 @@ test('closing appearance disposes its body-mounted dial and a late import cannot
   const [normalRow,docRow]=pilot.root.children;
   assert.ok(normalRow.children.some(n=>n instanceof Input));
   const wrapper=docRow.children.find(n=>n.className==='value-range-box'),[docInput,indicator]=wrapper.children,fill=indicator.children[0];
-  assert.equal(docInput.type,'button');assert.equal(indicator.attributes['aria-hidden'],'true');
+  assert.equal(docInput.type,'button');assert.equal(indicator.attributes['aria-hidden'],'true');assert.equal(indicator.dataset.uiPaintOwner,undefined,'range fill participates in ordinary paint discovery');
   assert.equal(fill.style.transform,`scaleX(${7/66})`);
   await docInput.onclick({detail:1,clientX:120,clientY:110});
   parameter.preview(39);assert.equal(fill.style.transform,'scaleX(0.5)');assert.equal(docInput.value,'39');assert.equal(world.appearance.text.documentFontSize,undefined);
