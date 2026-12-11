@@ -35,7 +35,7 @@ export const fontSizeScale=(paint:Paint={})=>(paint.fontSize??FONT_SIZE.initial)
 export const fontSize=property({key:'fontSize',label:'Font size',kind:'number',min:FONT_SIZE.min,max:FONT_SIZE.max,step:1,unit:'px'});
 export const DOCUMENT_FONT_SIZE={...FONT_SIZE,initial:13} as const;
 export const documentFontPixels=(paint:Paint={},offset=0)=>Math.max(DOCUMENT_FONT_SIZE.min,Math.min(DOCUMENT_FONT_SIZE.max,(paint.documentFontSize??DOCUMENT_FONT_SIZE.initial)+offset));
-export const documentFontSize=property({key:'documentFontSize',label:'Document font size',kind:'number',presentation:'slider',min:DOCUMENT_FONT_SIZE.min,max:DOCUMENT_FONT_SIZE.max,step:1,unit:'px'});
+export const documentFontSize=property({key:'documentFontSize',label:'Document font size',kind:'number',min:DOCUMENT_FONT_SIZE.min,max:DOCUMENT_FONT_SIZE.max,step:1,unit:'px'});
 export const embolden = property({key:'embolden',label:'Bold strength',kind:'number',min:0,max:10,step:.25});
 export const visualProperties = (text: boolean,paint?:Paint) => text ? [color,textGlow,glowSpread,glowColor,embolden,paint?.font&&isImportedFont(paint.font)?{...font,options:[...FONT_OPTIONS,{id:paint.font,label:paint.fontName??'Imported font'}]}:font,fontSize,documentFontSize] : [color,translucency];
 export const TEXT_DEFAULTS = {color:'#eeeee8',glow:0,glowSpread:TEXT_GLOW_SPREAD.initial,font:'system',fontSize:FONT_SIZE.initial,documentFontSize:DOCUMENT_FONT_SIZE.initial,embolden:0};

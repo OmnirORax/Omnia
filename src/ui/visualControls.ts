@@ -5,7 +5,7 @@ import {watchFields} from './formState.ts';
 import {importFont,isImportedFont} from '../properties/importedFont.ts';
 import type { Origin, World } from '../core/model.ts';
 import { readPaint, writePaint, resetPaint, type VisualTarget } from '../core/appearance.ts';
-import { visualProperties, glowSpread, FONT_SIZE, type Paint,type PaintField } from '../properties/visual.ts';
+import { visualProperties, glowSpread, FONT_SIZE, DOCUMENT_FONT_SIZE, type Paint,type PaintField } from '../properties/visual.ts';
 import { field } from './fields.ts';
 import { liveForm } from './liveForm.ts';
 
@@ -15,15 +15,21 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
   const inputs=visualProperties(target==='nodeText'||target==='text',initial).filter(definition=>definition!==glowSpread&&(!fields||fields.includes(definition.key as PaintField))).map(definition=>{
     const key=definition.key as PaintField,entry=field(definition,initial[key]!);form.append(entry.row);return {key,entry,previous:entry.value()};
   });
-  const sizeInput=inputs.find(input=>input.key==='fontSize');
-  const stopValue=sizeInput&&sizeInput.entry.input instanceof HTMLInputElement?bindOperationValueControl(sizeInput.entry.input,{label:'Font size',min:FONT_SIZE.min,max:FONT_SIZE.max,integer:true,step:1,read:()=>Number(readPaint(read(),target,origins[0]).fontSize),preview:n=>preview?.(n===undefined?undefined:{fontSize:n}),commit:value=>{if(disposed)return;try{change(world=>writePaint(world,target,origins,{fontSize:value}));sizeInput.entry.input.value=String(value);sizeInput.previous=value;}catch(error){feedback(String(error));}},feedback,loadDial}):undefined;
-  if(sizeInput&&sizeInput.entry.input instanceof HTMLInputElement)sizeInput.entry.input.type='button';
+  const sizeFields={fontSize:FONT_SIZE,documentFontSize:DOCUMENT_FONT_SIZE} as const;
+  const isSizeField=(key:PaintField):key is keyof typeof sizeFields=>key==='fontSize'||key==='documentFontSize';
+  const stopValues=inputs.flatMap(sizeInput=>{
+    const {key,entry}=sizeInput;
+    if(!isSizeField(key)||!(entry.input instanceof HTMLInputElement))return [];
+    const input=entry.input,range=sizeFields[key];
+    input.type='button';
+    return [bindOperationValueControl(input,{label:input.getAttribute('aria-label')!,min:range.min,max:range.max,integer:true,step:1,read:()=>Number(readPaint(read(),target,origins[0])[key]),preview:n=>preview?.(n===undefined?undefined:{[key]:n}),commit:value=>{if(disposed)return;try{change(world=>writePaint(world,target,origins,{[key]:value}));input.value=String(value);sizeInput.previous=value;}catch(error){feedback(String(error));}},feedback,loadDial})];
+  });
   if(preview)for(const input of inputs)if(input.entry.input instanceof HTMLInputElement&&input.entry.input.type==='color')bindColorSession(input.entry.input,{
    read:()=>String(readPaint(read(),target,origins[0])[input.key]),preview:value=>preview({[input.key]:value}),cancel:()=>preview(),
    commit:value=>{try{change(world=>writePaint(world,target,origins,{[input.key]:value}));input.previous=value;}catch(error){preview();feedback(String(error));}}
   });
   const stopLive=liveForm(form, group=>{
-    const changed=inputs.filter(input=>input.key!=='fontSize'&&input.entry.value()!==input.previous);if(!changed.length)return;
+    const changed=inputs.filter(input=>!isSizeField(input.key)&&input.entry.value()!==input.previous);if(!changed.length)return;
     const patch=Object.fromEntries(changed.map(input=>[input.key,input.entry.value()])) as Paint;
     try{change(world=>writePaint(world,target,origins,patch),group);for(const input of changed)input.previous=input.entry.value();}
     catch(error){feedback(error instanceof Error?error.message:String(error));}
@@ -46,5 +52,5 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
   }
   const stopFields=watchFields(form,inputs.map(input=>({input:input.entry.input,read:()=>{const paint=readPaint(read(),target,origins[0]);if(input.key==='font'&&isImportedFont(String(paint.font))){let option=Array.from((input.entry.input as HTMLSelectElement).options).find(option=>option.value===paint.font);if(!option){option=document.createElement('option');option.value=paint.font!;input.entry.input.append(option);}const name=paint.fontName??'Imported font';if(option.textContent!==name)option.textContent=name;}return paint[input.key];},onSync:()=>{input.previous=input.entry.value();}})));
   if(!fields)form.append(reset);
-  return {root:form,dispose(){if(disposed)return;disposed=true;stopValue?.();stopLive();stopFields();}};
+  return {root:form,dispose(){if(disposed)return;disposed=true;for(const stop of stopValues)stop();stopLive();stopFields();}};
 }

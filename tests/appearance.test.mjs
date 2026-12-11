@@ -155,5 +155,5 @@ test('global Nodes defaults share workspace export and history without rewriting
  assert.equal(documentFontPixels(readPaint(restored,'nodeText',node.origin)),18);
  for(const documentFontSize of [5,73,13.5,NaN])assert.throws(()=>writePaint(world,'text',[],{documentFontSize}),/Invalid/);
  const fields=visualProperties(true),i=fields.findIndex(p=>p.key==='fontSize');
- assert.equal(fields[i+1].key,'documentFontSize');assert.equal(fields[i+1].presentation,'slider');
+ assert.equal(fields[i+1].key,'documentFontSize');assert.equal(fields[i+1].presentation,fields[i].presentation);
 });
