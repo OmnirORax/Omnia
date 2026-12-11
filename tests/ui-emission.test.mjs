@@ -373,12 +373,13 @@ test('conditional contour cache compatibility includes wallpaper placement in bo
  assert.ok(preview.includes('neutralBackground?[neutralBackground.uuid,revision,u.acNeutralThreshold.value]:null,neutralPosition,contour?.uuid'));
 });
 
-test('the surviving contour mode retains separate text-shape and B/W gates',async()=>{
+test('edge separation retains separate text-shape and B/W gates; contour stroke uses its own gate',async()=>{
  const {readFile}=await import('node:fs/promises');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  assert.ok(shader.includes('int textEffect=(!acNeutralEdges||neutral)?acTextEffect:0;'));
  assert.ok(shader.includes('if(acEdgeExcludeBW&&neutral)gapEdge=false;'));
- assert.ok(!shader.includes('edgeShapeNeighbors'));
+ assert.ok(shader.includes('bool strokeEdge=acMode>0&&acEdgeContrast==${AC_EDGE_OUTER_STROKE}&&acEdgeStrength>0.0&&acPaintOpacity>0.0;'));
+ assert.match(shader,/if\(strokeEdge\)\{\s*vec2 radius=acContrastRadius\/vec2\(size\);\s*float outerEffect=max\(0\.0,edgeShapeNeighbors\(geometry,radius,fillCoverage,textEffect\)\.y-fillCoverage\);/);
  assert.ok(!shader.includes('acEdgeTarget'));
  assert.ok(shader.includes('outColor=mix(outColor,corrected,clamp(contrastCoverage,0.0,1.0));'));
 });
