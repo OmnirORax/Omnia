@@ -147,7 +147,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    });
    parent.append(b);return b;
   }
-  const all=origin?PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'):PAINT_LEAVES;
+  const all=origin?PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple'):PAINT_LEAVES;
   button(sources,'Automatic color',all,'AC','ordinary');
   button(sources,'Motif color',all,'M','motif');
   button(targets,'Text and icons',['text','icon','glyphGlow'],'T');
@@ -159,7 +159,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const world=document.createElement('div');world.className='ac-paint-world';targets.append(world);
   button(world,'Node and Omnic',['nodes','nodeGlow'],'').classList.add('ac-paint-circle');
   button(world,'Binder',['binders','binderGlow'],'').classList.add('ac-paint-binder');
-  if(!origin)button(targets,'Mouse trail',['trailGlow'],'∿');
+  if(!origin){button(targets,'Mouse trail',['trailGlow'],'∿');button(targets,'Ripple color',['ripple'],'◎');}
  }
  const previewGlow=(delta?:GlowEdit)=>{
   ballDelta=delta?{glow:{...glow(),...deltaFor(delta)}}:undefined;syncBalls();
