@@ -179,3 +179,29 @@ test('only GitHub origin repositories are eligible for public compatibility look
  for(const remote of ['https://github.com/owner/repo.git','git@github.com:owner/repo.git','ssh://git@github.com/owner/repo','https://github.com/owner/repo'])assert.equal(githubRepository(remote),'owner/repo');
  for(const remote of ['https://github.com.evil.example/owner/repo','https://token@github.com/owner/repo','https://github.com/owner/repo/extra','file:///repo'])assert.equal(githubRepository(remote),undefined);
 });
+
+test('account identity stays on the origin across group transitions and is never archived',async t=>{
+ const {storage,open,archive}=fixture(t);
+ const session='omnia.backend.auth.example.test',verifier=session+'-code-verifier';
+ storage.setItem(session,'synthetic-session');storage.setItem(verifier,'synthetic-verifier');
+ await open(A);storage.setItem('world','first');
+ await open(C);storage.setItem('world','second');storage.setItem(session,'rotated-session');
+ await open(A);
+ assert.equal(storage.getItem('world'),'first');
+ assert.equal(storage.getItem(session),'rotated-session');
+ assert.equal(storage.getItem(verifier),'synthetic-verifier');
+ assert.deepEqual(archive.read(A),{world:'first'});assert.deepEqual(archive.read(C),{world:'second'});
+ await open(C);assert.equal(storage.getItem('world'),'second');assert.equal(storage.getItem(session),'rotated-session');
+});
+test('transition payloads and archives cannot inject account credentials',async t=>{
+ const {r,archive,storage,open}=fixture(t);
+ const key='omnia.backend.auth.example.test';
+ await open(A);storage.setItem('world','precious');storage.setItem(key,'live-session');
+ const marker=JSON.parse(storage.getItem(MARKER));
+ assert.throws(()=>prepareTransition(r,C,{marker,data:{world:'precious',[key]:'synthetic-secret'}},archive),/Invalid workspace storage entry/);
+ assert.equal(archive.read(A),undefined);
+ assert.throws(()=>archive.write(C,{[key]:'synthetic-secret'}),/Invalid workspace storage entry/);
+ await assert.rejects(activateGroup(storage,C,async()=>({world:'other',[key]:'stale-session'})),/Invalid workspace storage entry/);
+ assert.equal(storage.getItem('world'),'precious');assert.equal(storage.getItem(key),'live-session');
+ assert.deepEqual(JSON.parse(storage.getItem(MARKER)),marker);
+});

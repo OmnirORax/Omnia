@@ -41,10 +41,15 @@ export function groupFor(registry,revision){
  return id(registry.commits[revision]);
 }
 function knownGroup(registry,group){id(group);assert(own(registry.groups,group),'Unknown workspace group.');return group;}
+// Account identity belongs to the browser origin, never a workspace group.
+// Include the SDK's derived keys (for example the PKCE verifier).
+function isWorkspaceStorageKey(key){
+ return key!==MARKER&&!key.startsWith('omnia.backend.auth.');
+}
 export function checkSnapshot(value){
  assert(value&&typeof value==='object'&&!Array.isArray(value),'Invalid workspace snapshot.');
  for(const [key,item] of Object.entries(value)){
-  assert(key!==MARKER&&typeof item==='string','Invalid workspace storage entry.');
+  assert(isWorkspaceStorageKey(key)&&typeof item==='string','Invalid workspace storage entry.');
  }
  return value;
 }
@@ -71,7 +76,7 @@ export function prepareTransition(registry,target,request,archives){
 export function storageSnapshot(storage){
  const entries=[];
  for(let i=0;i<storage.length;i++){
-  const key=storage.key(i);if(key===null||key===MARKER)continue;
+  const key=storage.key(i);if(key===null||!isWorkspaceStorageKey(key))continue;
   const value=storage.getItem(key);if(value!==null)entries.push([key,value]);
  }
  return Object.fromEntries(entries);
@@ -234,7 +239,7 @@ function browserModule(group,token,revision){
  return [
   'const MARKER='+JSON.stringify(MARKER)+';',
   'const assert='+assert.toString()+';',
-  checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),
+  isWorkspaceStorageKey.toString(),checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),
   'const target='+JSON.stringify(group)+',token='+JSON.stringify(token)+';',
   "function fail(error){document.body.replaceChildren();const pre=document.createElement('pre');pre.textContent='Historical workspace not opened: '+String(error);pre.style.whiteSpace='pre-wrap';document.body.append(pre);}",
   "addEventListener('pageshow',event=>{if(event.persisted)location.reload();});",
