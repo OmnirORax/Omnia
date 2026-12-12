@@ -87,8 +87,11 @@ export function effectiveContourWidth(settings:PaletteSettings|undefined){
 export function effectiveInkMaterial(settings:PaletteSettings|undefined,leaf:InkLeaf){
  return paintLeafMaterial(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf);
 }
+export function effectiveInkFilterBinding(settings:PaletteSettings|undefined,leaf:InkLeaf){
+ return settings?.inkFilters?.components[leaf]?.shared;
+}
 export function effectiveInkFilterColors(settings:PaletteSettings|undefined,leaf:InkLeaf){
- const id=settings?.inkFilters?.components[leaf]?.shared;
+ const id=effectiveInkFilterBinding(settings,leaf);
  return id?settings?.inkFilters?.shared[id]?.colors:undefined;
 }
 export function effectiveInkFilterPalette(settings:TextPalette|undefined,leaf:InkLeaf){
@@ -155,5 +158,5 @@ export function validImageV2Settings(value:ImageV2Settings){
 export function paintConsumerInputs(palette:TextPalette|undefined,ink:readonly InkLeaf[],glow:readonly GlowLeaf[]){
  if(!palette)return;
  const {inkFilters:_filters,inkFilterPalettes:_filterPalettes,paintTuning:_ink,glowProfiles:_glow,motifGlow:_motif,...common}=palette;
- return [common,ink.map(leaf=>[effectivePaintTuning(palette,leaf),effectiveInkFilterColors(palette,leaf),effectiveInkFilterPalette(palette,leaf)]),glow.map(leaf=>effectiveMotifGlow(palette,leaf))] as const;
+ return [common,ink.map(leaf=>[effectiveInkFilterBinding(palette,leaf),effectivePaintTuning(palette,leaf),effectiveInkFilterColors(palette,leaf),effectiveInkFilterPalette(palette,leaf)]),glow.map(leaf=>effectiveMotifGlow(palette,leaf))] as const;
 }

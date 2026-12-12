@@ -51,7 +51,7 @@ test('filter state rejects missing references and unsupported/out-of-range DOFs'
 import {emptyWorld} from '../src/core/model.ts';
 import {writePaint} from '../src/core/appearance.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
-import {imageV2Palette,effectivePaintTuning,effectiveInkFilterPalette,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,effectivePaintTuning,effectiveInkFilterBinding,effectiveInkFilterPalette,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
 import {acEditMaterialWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
 import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {validTextPalette} from '../src/properties/textPalette.ts';
@@ -165,4 +165,12 @@ test('each linked filter resolves to a shared cached 616x2 lookup rather than a 
  assert.equal(one.texture.image.width,616);assert.equal(one.texture.image.height,2);
  one.release();two.release();
  assert.equal(hasInkFilterBinding(palette,'icon'),false);
+});
+
+test('consumer ownership changes even when a new filter has no color remap yet',()=>{
+ const first=createInkFilter(undefined,'A'),profiles=linkInkFilter(first.profiles,['text'],first.id);
+ const unbound={version:2,mode:'text',colors:['#ffffff']},bound={...unbound,inkFilters:profiles};
+ assert.equal(effectiveInkFilterBinding(unbound,'text'),undefined);
+ assert.equal(effectiveInkFilterBinding(bound,'text'),first.id);
+ assert.notDeepEqual(paintConsumerInputs(unbound,['text'],[]),paintConsumerInputs(bound,['text'],[]));
 });
