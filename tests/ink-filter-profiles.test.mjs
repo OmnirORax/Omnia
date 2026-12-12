@@ -47,3 +47,45 @@ test('filter state rejects missing references and unsupported/out-of-range DOFs'
  assert.equal(resolveACInkDelta(acInkMaterial(),{saturation:-2}).saturation,0);
  assert.deepEqual(editACInkDelta(acInkMaterial(),{saturation:.5},{saturation:3}),{saturation:.5});
 });
+
+import {emptyWorld} from '../src/core/model.ts';
+import {writePaint} from '../src/core/appearance.ts';
+import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
+import {imageV2Palette,effectivePaintTuning,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
+import {acEditMaterialWorld,acEditedPaintVisible,acGlowWorld} from '../src/scene/acIntensity.ts';
+import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {validTextPalette} from '../src/properties/textPalette.ts';
+import {captureAutoColorPreset,applyAutoColorPreset} from '../src/scene/autoColorPresets.ts';
+import {validPreset} from '../src/scene/autoColorPresetData.ts';
+
+test('linked material is resolved for both routes; old snapshots remain unchanged',()=>{
+ const world=emptyWorld(),{id,profiles}=createInkFilter(undefined,'Shared');
+ const inkFilters=linkInkFilter(editSharedInkFilter(profiles,id,{saturation:1.5}),['text','background'],id);
+ const oldMaterial={...acInkMaterial(),saturation:.2};
+ const settings={inkFilters,paintTuning:{'ordinary:text':{brightness:.6,transparency:.1,material:oldMaterial},'motif:textContour':{brightness:1,transparency:0,material:oldMaterial}},uiEmission:{...DEFAULT_UI_EMISSION,enabled:true}};
+ configureImageColorRule(world,undefined,settings,true);
+ const palette={...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']};
+ writePaint(world,'text',[],{palette},'automatic');
+ assert.equal(effectivePaintTuning(palette,'text').material.saturation,1.5);
+ assert.equal(effectivePaintTuning({...palette,motifMapping:true,motifChannels:['text']},'text').material.saturation,1.5);
+ assert.equal(paintLeafMaterial(settings,'motif','textContour').saturation,.2);
+ assert.equal(editPaintTuning(settings,['ordinary:text'],{brightness:.8})['ordinary:text'].material.saturation,.2);
+ assert.ok(validImageV2Settings(settings));assert.ok(validTextPalette(palette));
+ const keys=paintHierarchyKeys('ordinary',['text']);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const next=acEditMaterialWorld(world,undefined,keys,{saturation:2});
+ const current=next.appearance.imageColors.default.imageV2;
+ assert.deepEqual(current.inkFilters.components.text.local,{saturation:.5});
+ assert.deepEqual(current.paintTuning,settings.paintTuning);
+ assert.equal(next.appearance.text.palette.inkFilters.components.text.local.saturation,.5);
+ assert.equal(effectivePaintTuning(next.appearance.text.palette,'background').material.saturation,1.5);
+ assert.equal(acEditedPaintVisible(world,next,undefined,keys),true);
+ const updated=acGlowWorld(next,undefined,current.uiEmission,undefined,undefined,editSharedInkFilter(current.inkFilters,id,{saturation:1}));
+ assert.equal(effectivePaintTuning(updated.appearance.text.palette,'text').material.saturation,1.5);
+ assert.equal(effectivePaintTuning(updated.appearance.text.palette,'background').material.saturation,1);
+ assert.deepEqual(paintConsumerInputs(next.appearance.text.palette,['icon'],[]),paintConsumerInputs(updated.appearance.text.palette,['icon'],[]));
+ const preset=captureAutoColorPreset(updated,undefined,'image','Shared');
+ assert.ok(validPreset(preset,'image'));
+ const restored=emptyWorld();applyAutoColorPreset(restored,undefined,'image',preset);
+ assert.deepEqual(restored.appearance.imageColors.default.imageV2.inkFilters,preset.settings.inkFilters);
+});

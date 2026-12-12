@@ -4,8 +4,9 @@ import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type Pai
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
 import {sameValue} from '../core/equality.ts';
+import {resolveInkFilter,editLocalInkFilter} from './inkFilterProfiles.ts';
 
-export type ImageV2Settings=Pick<PaletteSettings,'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'autoMotifCount'|'autoMotifMode'|'autoMotifPercent'|'excludeNeutralMotifs'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'motifRanks'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
+export type ImageV2Settings=Pick<PaletteSettings,'inkFilters'|'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'autoMotifCount'|'autoMotifMode'|'autoMotifPercent'|'excludeNeutralMotifs'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'motifRanks'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
 export const uiEmissionPalette=(emission:UiEmissionSettings):PaletteSettings=>({uiEmission:emission,paleAmount:emission.paleAmount,absolutePixelSaturation:emission.saturation,pixelEndpointFlood:false});
 /** Classification and selected geometry survive independently of AC settings. */
@@ -59,15 +60,21 @@ export function editGlowLeaves(settings:PaletteSettings|undefined,keys:readonly 
 }
 /** Defaults preserve authored appearance; each source and paint leaf retains its own values. */
 export const DEFAULT_PAINT_TUNING:Readonly<PaintTuning>=Object.freeze({brightness:1,transparency:0});
-export function paintLeafTuning(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):PaintTuning{
+function storedPaintLeafTuning(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):PaintTuning{
  const value=settings?.paintTuning?.[`${source}:${leaf}`]??DEFAULT_PAINT_TUNING;
  // Old saved 100–200% settings remain readable, but the control now only attenuates.
  return value.brightness>1?{...value,brightness:1}:value;
 }
+/** Bound components have one material response regardless of their legacy
+ * AC/M source route. Unbound components retain their authored snapshots. */
+export function paintLeafTuning(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):PaintTuning{
+ const stored=storedPaintLeafTuning(settings,source,leaf),material=resolveInkFilter(settings?.inkFilters,leaf);
+ return material?{...stored,material}:stored;
+}
 export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:InkLeaf,automatic=true){
  return automatic?paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf):DEFAULT_PAINT_TUNING;
 }
-/** Resolve a full snapshot on first edit, so later shared-default changes cannot leak into it. */
+/** Resolve the linked material, or the legacy snapshot/default when unbound. */
 export function paintLeafMaterial(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):ACInkMaterial{
  return paintLeafTuning(settings,source,leaf).material??acInkMaterial(settings?.uiEmission);
 }
@@ -84,16 +91,27 @@ export function editInkMaterials(settings:PaletteSettings|undefined,keys:readonl
  let next=settings?.paintTuning??{};
  for(const key of new Set(keys)){
   const [source,leaf]=key.split(':') as [PaintSource,InkLeaf];
-  const material={...paintLeafMaterial(settings,source,leaf),...delta};
+  const material={...storedPaintLeafTuning(settings,source,leaf).material??acInkMaterial(settings?.uiEmission),...delta};
   next=editPaintTuning({...settings,paintTuning:next},[key],{material});
  }
  return next;
+}
+/** Existing controls edit local differences for linked leaves, never a
+ * duplicate AC/M snapshot. Multiple legacy route keys can name the same leaf. */
+export function editInkResponses(settings:PaletteSettings|undefined,keys:readonly InkLeafKey[],delta:Partial<ACInkMaterial>):Pick<PaletteSettings,'paintTuning'|'inkFilters'>{
+ const inkFilters=settings?.inkFilters,linked:InkLeaf[]=[],legacy:InkLeafKey[]=[];
+ for(const key of new Set(keys)){
+  const leaf=key.split(':')[1] as InkLeaf;
+  if(inkFilters?.components[leaf])linked.push(leaf);else legacy.push(key);
+ }
+ return {paintTuning:legacy.length?editInkMaterials(settings,legacy,delta):settings?.paintTuning,
+  inkFilters:inkFilters&&linked.length?editLocalInkFilter(inkFilters,linked,delta):inkFilters};
 }
 export function editPaintTuning(settings:PaletteSettings|undefined,keys:readonly InkLeafKey[],delta:Partial<PaintTuning>):PaintTunings{
  const next={...settings?.paintTuning};
  for(const key of new Set(keys)){
   const [source,leaf]=key.split(':') as [PaintSource,InkLeaf];
-  const value={...paintLeafTuning(settings,source,leaf),...delta};
+  const value={...storedPaintLeafTuning(settings,source,leaf),...delta};
   value.brightness=Math.max(0,Math.min(1,value.brightness));
   if(sameValue(value,DEFAULT_PAINT_TUNING))delete next[key];else next[key]=value;
  }
@@ -112,13 +130,13 @@ export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'t
 }
 export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
  const emission={...DEFAULT_UI_EMISSION,...settings.uiEmission,enabled:true};
- return {...motifSourceSettings(settings),...uiEmissionPalette(emission),...(settings.paintTuning?{paintTuning:settings.paintTuning}:{}),...(settings.motifGlow?{motifGlow:settings.motifGlow}:{}),...(settings.glowProfiles?{glowProfiles:settings.glowProfiles}:{})};
+ return {...motifSourceSettings(settings),...uiEmissionPalette(emission),...(settings.inkFilters?{inkFilters:settings.inkFilters}:{}),...(settings.paintTuning?{paintTuning:settings.paintTuning}:{}),...(settings.motifGlow?{motifGlow:settings.motifGlow}:{}),...(settings.glowProfiles?{glowProfiles:settings.glowProfiles}:{})};
 }
 
 export function validImageV2Settings(value:ImageV2Settings){
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const {glowTechnique:_glow,blackWhiteFlood:_flood,...palette}=value;
- return Object.keys(value).every(key=>['paintTuning','uiEmissionV4','uiEmission','motifMapping','autoMotifColor','autoMotifCount','autoMotifMode','autoMotifPercent','excludeNeutralMotifs','motifCustomColor','motifChannels','motifGlow','glowProfiles','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','motifRanks','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
+ return Object.keys(value).every(key=>['inkFilters','paintTuning','uiEmissionV4','uiEmission','motifMapping','autoMotifColor','autoMotifCount','autoMotifMode','autoMotifPercent','excludeNeutralMotifs','motifCustomColor','motifChannels','motifGlow','glowProfiles','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','motifRanks','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
   (value.blackWhiteFlood===undefined||typeof value.blackWhiteFlood==='boolean')&&
   (value.glowTechnique===undefined||FIELD_GLOW_TECHNIQUES.some(([id])=>id===value.glowTechnique))&&validPaletteSettings(palette);
 }
@@ -128,6 +146,6 @@ export function validImageV2Settings(value:ImageV2Settings){
  * intact; unrelated profile edits do not invalidate this consumer. */
 export function paintConsumerInputs(palette:TextPalette|undefined,ink:readonly InkLeaf[],glow:readonly GlowLeaf[]){
  if(!palette)return;
- const {paintTuning:_ink,glowProfiles:_glow,motifGlow:_motif,...common}=palette;
+ const {inkFilters:_filters,paintTuning:_ink,glowProfiles:_glow,motifGlow:_motif,...common}=palette;
  return [common,ink.map(leaf=>effectivePaintTuning(palette,leaf)),glow.map(leaf=>effectiveMotifGlow(palette,leaf))] as const;
 }

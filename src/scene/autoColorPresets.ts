@@ -15,11 +15,12 @@ const storageKey=(mode:AutoColorPresetMode)=>'omnia.autoColorPresets.'+mode;
 const presetEmission=(uiEmission:UiEmissionSettings|undefined,enabled:boolean)=>({...DEFAULT_UI_EMISSION,...uiEmission,enabled,glow:{...DEFAULT_AC_GLOW,...uiEmission?.glow}});
 // Capture the authored appearance controls, not motif classification or derived pixels.
 function presetSettings(settings:ImageV2Settings,enabled:boolean):ImageV2Settings{
- const {glowProfiles,motifGlow,paintTuning}=settings;
+ const {glowProfiles,motifGlow,paintTuning,inkFilters}=settings;
  return {uiEmission:presetEmission(settings.uiEmission,enabled),
   ...(glowProfiles&&Object.keys(glowProfiles).length?{glowProfiles}:{}),
   ...(motifGlow?{motifGlow}:{}),
   ...(paintTuning&&Object.keys(paintTuning).length?{paintTuning}:{}),
+  ...(inkFilters?{inkFilters}:{}),
  };
 }
 const presetTypography=(paint:Paint)=>{const {font,fontName,fontSize,embolden}=resolvedTextPaint(paint);return {font,fontName,fontSize,embolden};};
@@ -49,14 +50,14 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
  // Replace the appearance snapshot, including absent overrides. Legacy presets
  // have only shared glow values; removing stale profiles restores inheritance.
  // Motif classification, hierarchy routing and edit locks remain independent.
- const {uiEmission:_emission,glowProfiles:_profiles,motifGlow:_motifGlow,paintTuning:_tuning,...retained}=rule.imageV2??{};
+ const {uiEmission:_emission,glowProfiles:_profiles,motifGlow:_motifGlow,paintTuning:_tuning,inkFilters:_filters,...retained}=rule.imageV2??{};
  const imageV2={...retained,...structuredClone(presetSettings(preset.settings,preset.enabled))};
  world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,manual:[...preset.manual],imageV2}};
  const palette=origin?locate(world,origin)?.textAppearance?.palette:world.appearance?.text?.palette;
  // Synchronize already derived paint immediately; normal AC refresh remains authoritative.
  const paint:Paint={...preset.paint,...presetTypography(preset.paint)};
  if(palette){
-  const {glowProfiles:_oldProfiles,motifGlow:_oldMotif,paintTuning:_oldTuning,...retainedPalette}=palette;
+  const {glowProfiles:_oldProfiles,motifGlow:_oldMotif,paintTuning:_oldTuning,inkFilters:_oldFilters,...retainedPalette}=palette;
   paint.palette={...retainedPalette,...imageV2Palette(imageV2)};
  }
  writePaint(world,origin?'nodeText':'text',origin?[origin]:[],paint,'automatic');

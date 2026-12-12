@@ -3,10 +3,11 @@ import {sameValue} from '../core/equality.ts';
 import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,acGlowNeutralFilter,type ACGlowNeutralFilter,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {autoColorKey,paintKeyParts,unlockedPaintKeys,paintLeafLocked,paintLeafActive} from './autoColors.ts';
 import {isGlowLeaf,isInkLeaf,type InkLeafKey,type InkLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
-import {editGlowLeaves,glowLeafProfile,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkMaterials,type GlowEdit} from './imageV2Settings.ts';
+import {editGlowLeaves,glowLeafProfile,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkResponses,type GlowEdit} from './imageV2Settings.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {paintPreview} from '../core/appearance.ts';
 import type {GlowLeafProfiles,PaintTunings} from '../properties/textPalette.ts';
+import type {InkFilterProfiles} from './inkFilterProfiles.ts';
 
 export const intensityModes=['proportional','uniform'] as const;
 export type IntensityMode=typeof intensityModes[number];
@@ -40,7 +41,8 @@ export function acEditNeutralWorld(world:World,origin:Origin|undefined,delta:Par
  const editInk=ink.length>0&&Object.keys(material).length>0;
  if(!editInk&&!glow.length)return world;
  const profiles=glow.length?editGlowLeaves(previous,glow,g=>({neutralFilter:{...acGlowNeutralFilter(previous.uiEmission,g),...delta}})):undefined;
- return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),profiles,editInk?editInkMaterials(previous,ink,material):undefined);
+ const edits=editInk?editInkResponses(previous,ink,material):undefined;
+ return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),profiles,edits?.paintTuning,edits?.inkFilters);
 }
 export function acReadMaterial(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],source:PaintSource='ordinary'){
  const settings=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
@@ -52,7 +54,8 @@ export function acEditMaterialWorld(world:World,origin:Origin|undefined,keys:rea
  const previous=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
  const unlocked=new Set(acEditableMaterialKeys(world,origin)),selected=keys.filter(k=>unlocked.has(k));
  if(!previous||!selected.length)return world;
- return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),undefined,editInkMaterials(previous,selected,delta));
+ const edits=editInkResponses(previous,selected,delta);
+ return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),undefined,edits.paintTuning,edits.inkFilters);
 }
 /** The legacy text shape is global; independent contour ink keeps its own
  * source-specific width. Freeze inherited widths before changing the legacy
@@ -80,13 +83,14 @@ export function acReadGlow(world:World,origin:Origin|undefined,keys:readonly Glo
  if(!selected)return resolveACGlow(settings?.uiEmission?.glow);
  const [s,l]=paintKeyParts(selected);return glowLeafProfile(settings,s,l as GlowLeaf);
 }
-export function acGlowWorld(world:World,origin:Origin|undefined,settings:UiEmissionSettings,profiles?:GlowLeafProfiles,tuning?:PaintTunings):World{
+export function acGlowWorld(world:World,origin:Origin|undefined,settings:UiEmissionSettings,profiles?:GlowLeafProfiles,tuning?:PaintTunings,filters?:InkFilterProfiles):World{
   const key=autoColorKey(origin),appearance=world.appearance,rule=appearance?.imageColors?.[key];
   if(!rule)return world;
-  const uiEmission=resolveUiEmissionBackground(settings),glowProfiles=profiles??rule.imageV2?.glowProfiles,paintTuning=tuning??rule.imageV2?.paintTuning;
+  const uiEmission=resolveUiEmissionBackground(settings),glowProfiles=profiles??rule.imageV2?.glowProfiles,paintTuning=tuning??rule.imageV2?.paintTuning,inkFilters=filters??rule.imageV2?.inkFilters;
+  const patch={uiEmission,...(glowProfiles?{glowProfiles}:{}),...(paintTuning?{paintTuning}:{}),...(inkFilters?{inkFilters}:{})};
   const palette=origin?locate(world,origin)?.textAppearance?.palette:appearance?.text?.palette;
-  const candidate=palette?paintPreview(world,origin?'nodeText':'text',origin?[origin]:[],{palette:{...palette,uiEmission,...(glowProfiles?{glowProfiles}:{}),...(paintTuning?{paintTuning}:{})}},'automatic'):{...world,appearance:{...appearance}};
-  candidate.appearance={...candidate.appearance,imageColors:{...appearance?.imageColors,[key]:{...rule,imageV2:{...rule.imageV2,uiEmission,...(glowProfiles?{glowProfiles}:{}),...(paintTuning?{paintTuning}:{})}}}};
+  const candidate=palette?paintPreview(world,origin?'nodeText':'text',origin?[origin]:[],{palette:{...palette,...patch}},'automatic'):{...world,appearance:{...appearance}};
+  candidate.appearance={...candidate.appearance,imageColors:{...appearance?.imageColors,[key]:{...rule,imageV2:{...rule.imageV2,...patch}}}};
   return candidate;
  }
 export function acApplyAppearance(world:World,next:World,origin?:Origin){
@@ -118,6 +122,10 @@ export function acEditedPaintVisible(before:World,after:World,origin:Origin|unde
  const key=autoColorKey(origin),rule=before.appearance?.imageColors?.[key],next=after.appearance?.imageColors?.[key];
  return keys.some(k=>{
   const [source,leaf]=paintKeyParts(k);
+  if(isInkLeaf(leaf)&&(rule?.imageV2?.inkFilters?.components[leaf]||next?.imageV2?.inkFilters?.components[leaf])){
+   const active=(['ordinary','motif'] as const).find(s=>paintLeafActive(rule,s,leaf));
+   return !!active&&!sameValue(paintLeafTuning(rule?.imageV2,active,leaf),paintLeafTuning(next?.imageV2,active,leaf));
+  }
   if(!paintLeafActive(rule,source,leaf))return false;
   const resolve=isGlowLeaf(leaf)?(r:typeof rule)=>glowLeafProfile(r?.imageV2,source,leaf):(r:typeof rule)=>paintLeafTuning(r?.imageV2,source,leaf);
   return !sameValue(resolve(rule),resolve(next));
