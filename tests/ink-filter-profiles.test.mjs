@@ -1,3 +1,4 @@
+import {AC_GLOW_MAX_SPREAD} from '../src/properties/uiEmission.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
@@ -180,7 +181,7 @@ test('one response edit handles mixed material and scalar DOFs in a single trans
 
 test('texture spread is an independent shared emitter DOF with carrier-specific support',()=>{
  const {id,profiles}=createInkFilter(undefined,'Texture');
- const shared=editSharedInkFilter(profiles,id,{textureSpread:180});
+ const shared=editSharedInkFilter(profiles,id,{textureSpread:AC_GLOW_MAX_SPREAD});
  const linked=coupleInkFilter(shared,'glyphGlow',id,{textureSpread:20});
  assert.equal(resolveGlowFilterTuning(linked,'glyphGlow').textureSpread,180);
  const local=editLocalInkFilter(linked,['glyphGlow'],{textureSpread:75});
