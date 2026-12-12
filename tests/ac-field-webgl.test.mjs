@@ -80,6 +80,13 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     configureTextContour(u,contourSettings,true,contourFields);
     const recolored=drawContour();
     if(recolored[0]!==0||recolored[1]!==0||recolored[2]!==255||recolored[3]!==glyphs[3]||recolored.slice(4).some((v,i)=>v!==glyphs[i+4]))throw Error('Contour altered interior or coverage: '+recolored);
+    // Legacy text-effect restriction must not suppress the new colored inward edge.
+    u.acNeutralEdges.value=true;u.acNeutralThreshold.value=.17;
+    for(const blackOnly of [false,true]){
+     u.acNeutralBlackOnly.value=blackOnly;
+     if(drawContour().some((v,i)=>v!==recolored[i]))throw Error('Legacy B/W restriction leaked into independent contour');
+    }
+    u.acNeutralEdges.value=false;u.acNeutralBlackOnly.value=false;
     configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:0,transparency:0}}},true,contourFields);
     const dark=drawContour();
     if(dark[0]||dark[1]||dark[2]||dark[3]!==glyphs[3]||dark.slice(4).some((v,i)=>v!==glyphs[i+4]))throw Error('Contour brightness: '+dark);
