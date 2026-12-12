@@ -128,7 +128,7 @@ test('one scene preset couples across origins and remains the only authored defi
  const read=(w,target)=>resolvedInkSettings(w,w.appearance.imageColors[target?JSON.stringify(target):'default'].imageV2);
  for(const target of [undefined,origin]){
   const raw=world.appearance.imageColors[target?JSON.stringify(target):'default'].imageV2.inkFilters;
-  assert.deepEqual(raw.shared,{});assert.equal(raw.components.text.shared,id);
+  assert.deepEqual(raw.shared,{});assert.deepEqual(raw.components.text.links,{saturation:id,brightness:id});
   assert.equal(captureInkResponse(read(world,target),'ordinary','text').saturation,1.5);
  }
  const local=acEditMaterialWorld(world,origin,keys,{saturation:1.2});
@@ -151,4 +151,39 @@ test('recovery of two reusable presets with colliding IDs is lossless and idempo
  assert.equal(first.scene.autoColorPresets.image.length,2);
  assert.equal(new Set(first.scene.autoColorPresets.image.map(p=>p.id)).size,2);
  assert.ok(validAutoColorPresets(first.scene.autoColorPresets));
+});
+
+test('sparse reusable configs replace only overlapping supported DOFs and preserve unrelated local values',()=>{
+ let world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['text','textContour']);
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7},paintTuning:{'ordinary:text':{brightness:.6,transparency:.3}}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const first=createLibraryInkPreset(world,{saturation:1.5,contourWidth:3});world=first.world;
+ const second=createLibraryInkPreset(world,{brightness:.8});world=second.world;
+ const third=createLibraryInkPreset(world,{saturation:1.8});world=third.world;
+ world=acAssignInkFilterWorld(world,undefined,keys,first.id);
+ const read=(w,leaf)=>captureInkResponse(resolvedInkSettings(w,w.appearance.imageColors.default.imageV2),'ordinary',leaf);
+ assert.equal(read(world,'text').brightness,.6);
+ assert.equal(read(world,'text').transparency,.3);
+ assert.equal(read(world,'text').saturation,1.5);
+ assert.equal(read(world,'textContour').contourWidth,3);
+ world=acAssignInkFilterWorld(world,undefined,keys,second.id);
+ world=acEditMaterialWorld(world,undefined,keys,{saturation:1.2});
+ world=acAssignInkFilterWorld(world,undefined,keys,third.id);
+ const profiles=world.appearance.imageColors.default.imageV2.inkFilters;
+ assert.deepEqual(profiles.components.text.links,{saturation:third.id,brightness:second.id});
+ assert.deepEqual(profiles.components.textContour.links,{saturation:third.id,contourWidth:first.id,brightness:second.id});
+ assert.equal(read(world,'text').brightness,.8);
+ assert.ok(Math.abs(read(world,'text').saturation-1.5)<1e-12);
+ assert.equal(read(world,'text').transparency,.3);
+ world=acEditSharedInkFilterWorld(world,undefined,second.id,{brightness:.4});
+ assert.equal(read(world,'text').brightness,.4);
+ assert.ok(Math.abs(read(world,'text').saturation-1.5)<1e-12);
+ const saved=checkedWorld(JSON.parse(JSON.stringify(world)));
+ assert.deepEqual(saved.appearance.imageColors.default.imageV2.inkFilters,profiles);
+ const snapshot=captureAutoColorPreset(saved,undefined,'image','Combined');
+ const detached=emptyWorld();applyAutoColorPreset(detached,undefined,'image',snapshot);
+ assert.deepEqual(read(detached,'text'),read(saved,'text'));
+ assert.throws(()=>deleteLibraryInkPreset(saved,first.id),/Uncouple/);
+ const broken=structuredClone(saved);broken.appearance.imageColors.default.imageV2.inkFilters.components.text.links.contourWidth=first.id;
+ assert.throws(()=>checkedWorld(broken),/Invalid image colour rule/);
 });

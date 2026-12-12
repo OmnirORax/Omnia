@@ -74,6 +74,8 @@ workspaceFixtures.push({id:'scene-shared-config-reference',edit:world=>{
  const created=createLibraryInkPreset(world,{saturation:0,brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.max});
  acApplyAppearance(world,created.world);
  acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,created.id));
+ const second=createLibraryInkPreset(world,{brightness:0,fillGain:2,edgeExcludeBW:true});
+ acApplyAppearance(world,second.world);acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,second.id));
  const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});

@@ -8,7 +8,7 @@ import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,pa
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafContourWidth,captureInkResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
-import {libraryInkId,sharedInkFilterMaterial,sharedInkFilterTuning,type InkFilterEdit} from './inkFilterProfiles.ts';
+import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,type InkFilterEdit} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
@@ -88,7 +88,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  
  const material=()=>draft?acInkMaterial(draft):sharedInkFilterMaterial(filters(),sharedId())??acReadMaterial(host.read(),origin,selectedInkKeys(),source);
  const materialEditable=()=>!!draft||!!sharedId()||selectedInkKeys().length>0;
- const sharedConsumers=()=>{const id=sharedId();return id?paintHierarchyKeys(undefined,PAINT_LEAVES.filter(leaf=>isInkLeaf(leaf)&&filters()?.components[leaf]?.shared===id)):[];};
+ const sharedConsumers=()=>{const id=sharedId();return id?paintHierarchyKeys(undefined,PAINT_LEAVES.filter(leaf=>isInkLeaf(leaf)&&inkBindingIds(filters()?.components[leaf]).includes(id))):[];};
  const materialWorld=(world:World,delta:InkFilterEdit)=>sharedId()?acEditSharedInkFilterWorld(world,origin,sharedId(),delta):acEditMaterialWorld(world,origin,selectedInkKeys(),delta);
  const neutralEditable=()=>materialEditable()||neutralGlowKeys().length>0;
  const glowNeutral=()=>acGlowNeutralFilter(current(),draft?glow():preferred(neutralGlowKeys())?profile(preferred(neutralGlowKeys())!):undefined);
@@ -164,7 +164,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const id=sharedId();
   const visible=next!==world&&(acEditedPaintVisible(world,next,origin,keys)||libraryInkId(id)&&inkPresetConsumers(world,id).some(key=>{
    const target=key==='default'?undefined:JSON.parse(key) as Origin;
-   const leaves=Object.entries(world.appearance?.imageColors?.[key]?.imageV2?.inkFilters?.components??{}).filter(([,b])=>b?.shared===id).map(([leaf])=>leaf as InkLeaf);
+   const leaves=Object.entries(world.appearance?.imageColors?.[key]?.imageV2?.inkFilters?.components??{}).filter(([,b])=>inkBindingIds(b).includes(id)).map(([leaf])=>leaf as InkLeaf);
    return acEditedPaintVisible(world,next,target,paintHierarchyKeys(undefined,leaves));
   }));
   if(!visible&&!scenePreview)return;
@@ -236,13 +236,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   input.setAttribute('aria-label','Filter assignment for unlocked components');inputRow.append('Assign filter',dropdown(input));body.append(inputRow);
   let optionKey='',shownName='';
   edit.onchange=()=>{cancelEdits();sharedEdit=edit.value;sync();};
-  add.onclick=()=>attempt(()=>{
+  add.onclick=event=>attempt(()=>{
    cancelEdits();let id='';
    host.change(world=>{
     const settings=resolvedInkSettings(world,world.appearance?.imageColors?.[key]?.imageV2),keys=selectedInkKeys();
     const selected=preferred(keys);
     const leaves=new Set(keys.map(k=>paintKeyParts(k)[1]));
-    const config=selected&&leaves.size===1?captureInkResponse(settings,motifMapped(settings,paintKeyParts(selected)[1])?'motif':'ordinary',paintKeyParts(selected)[1] as InkLeaf):{};
+    const config=!event.shiftKey&&selected&&leaves.size===1?captureInkResponse(settings,motifMapped(settings,paintKeyParts(selected)[1])?'motif':'ordinary',paintKeyParts(selected)[1] as InkLeaf):{};
     const created=createLibraryInkPreset(world,config);
     id=created.id;applyAppearance(world,created.world);
    });
@@ -263,7 +263,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    if(signature!==optionKey||!edit.options.length){
     optionKey=signature;
     edit.replaceChildren(new Option('Local components',''),...entries.map(([id,f])=>new Option(f.name,id)));
-    const mixed=new Option('Mixed / no target','');mixed.disabled=true;
+    const mixed=new Option('Multiple / mixed / no target','');mixed.disabled=true;
     input.replaceChildren(mixed,new Option('Original','original'),new Option('Legacy (previous settings)','legacy'),...entries.map(([id,f])=>new Option(f.name,id)));
    }
    const id=sharedId();setDropdownValue(edit,id);
@@ -274,8 +274,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    edit.disabled=!!draft||!active();
    const keys=selectedInkKeys(),leafCount=new Set(keys.map(k=>paintKeyParts(k)[1])).size;
    add.disabled=edit.disabled||leafCount>1;
-   add.title=leafCount>1?'Select one carrier to save its configuration':leafCount===1?'Save selected carrier configuration as a reusable filter':'Create an empty shared filter';
-   const values=keys.map(k=>{const binding=profiles?.components[paintKeyParts(k)[1] as InkLeaf];return binding?binding.shared??'original':'legacy';});
+   add.title=leafCount>1?'Select one carrier to save its configuration':leafCount===1?'Save selected carrier configuration; Shift-click creates an empty filter':'Create an empty shared filter';
+   const bindings=keys.map(k=>profiles?.components[paintKeyParts(k)[1] as InkLeaf]);
+   const values=bindings.map(binding=>{const ids=inkBindingIds(binding);return !binding?'legacy':ids.length===1?ids[0]:ids.length?'':'original';});
+   const ids=[...new Set(bindings.flatMap(inkBindingIds))];
+   const coupled=ids.map(id=>profiles?.shared[id]?.name??id).join(', ');
+   input.title=(coupled?'Coupled: '+coupled+'. ':'')+'Assign only the DOFs saved in the selected filter; other assignments remain.';
    setDropdownValue(input,values.length&&values.every(v=>v===values[0])?values[0]:'');
    input.disabled=!!draft||!active()||!keys.length;
   });

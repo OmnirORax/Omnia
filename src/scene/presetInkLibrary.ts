@@ -1,7 +1,7 @@
 import type {World} from '../core/model.ts';
 import {defaultScene} from './state.ts';
 import {nextLibraryInkId,type AutoColorPreset} from './autoColorPresetData.ts';
-import {libraryInkId,editInkConfig,type InkFilterProfiles,type InkFilterEdit} from './inkFilterProfiles.ts';
+import {libraryInkId,editInkConfig,inkBindingIds,remapInkBinding,type InkFilterProfiles,type InkFilterEdit} from './inkFilterProfiles.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 
 const empty:AutoColorPreset[]=[];
@@ -19,7 +19,7 @@ export function availableInkFilters(world:World,profiles?:InkFilterProfiles):Ink
 /** Supply just referenced definitions to the existing resolver, not the library. */
 export function resolveLibraryInkFilters(world:World,profiles?:InkFilterProfiles):InkFilterProfiles|undefined{
  if(!profiles)return;
- const ids=new Set(Object.values(profiles.components).flatMap(b=>libraryInkId(b?.shared)?[b.shared]:[]));
+ const ids=new Set(Object.values(profiles.components).flatMap(inkBindingIds).filter(libraryInkId));
  if(!ids.size)return profiles;
  const definitions=libraryInkDefinitions(world),shared={...profiles.shared};
  for(const id of ids){const definition=definitions[id];if(!definition)throw Error('Missing shared preset '+id);shared[id]=definition;}
@@ -45,12 +45,12 @@ export function snapshotInkFilters(world:World,profiles:InkFilterProfiles):InkFi
   let n=1;while(Object.hasOwn(shared,'f'+n))n++;const local='f'+n;shared[local]=shared[id];delete shared[id];remap.set(id,local);
  }
  const components={...resolved.components};
- for(const [leaf,binding] of Object.entries(components))if(binding?.shared&&remap.has(binding.shared))
-  Object.assign(components,{[leaf]:{...binding,shared:remap.get(binding.shared)}});
+ for(const [leaf,binding] of Object.entries(components))if(binding)
+  Object.assign(components,{[leaf]:remapInkBinding(binding,remap)});
  return {shared,components};
 }
 export function inkPresetConsumers(world:World,id:string){
- return Object.entries(world.appearance?.imageColors??{}).filter(([,rule])=>Object.values(rule.imageV2?.inkFilters?.components??{}).some(b=>b?.shared===id)).map(([key])=>key);
+ return Object.entries(world.appearance?.imageColors??{}).filter(([,rule])=>Object.values(rule.imageV2?.inkFilters?.components??{}).some(b=>inkBindingIds(b).includes(id))).map(([key])=>key);
 }
 function withEntries(world:World,list:AutoColorPreset[]):World{
  const scene=world.scene??defaultScene();return {...world,scene:{...scene,autoColorPresets:{...scene.autoColorPresets,image:list}}};
@@ -78,6 +78,6 @@ export function validateLibraryInkReferences(world:World){
  const ids=new Set(entries(world).flatMap(p=>p.id?[p.id]:[]));
  for(const rule of Object.values(world.appearance?.imageColors??{})){
   const profiles=rule.imageV2?.inkFilters;if(!profiles)continue;
-  if(Object.keys(profiles.shared).some(libraryInkId)||Object.values(profiles.components).some(b=>libraryInkId(b?.shared)&&!ids.has(b.shared)))throw Error('Invalid shared preset reference.');
+  if(Object.keys(profiles.shared).some(libraryInkId)||Object.values(profiles.components).flatMap(inkBindingIds).some(id=>libraryInkId(id)&&!ids.has(id)))throw Error('Invalid shared preset reference.');
  }
 }
