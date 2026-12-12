@@ -83,6 +83,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
+  acTextContour:{value:false},acTextContourInk:{value:null as THREE.Texture|null},acTextContourTuning:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
@@ -91,6 +92,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec4 surface,maskBounds;
   uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,manualFillColor;
+  uniform bool acTextContour;uniform sampler2D acTextContourInk;uniform vec2 acTextContourTuning;
   uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
   uniform int acMode,acTextEffect,acEdgeContrast;
   uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges,acNeutralBlackOnly,acEdgeExcludeBW;
@@ -219,6 +221,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    return edgeRGB(hsv);
   }
 
+  vec3 textContourInk(vec2 backdrop,bool coreAdjust,bool preserveBW){
+   vec3 source=texture(acTextContourInk,backdrop).rgb;
+   vec3 ink=clamp(displayColour(acCoreInk(source,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,acPale))*acTextContourTuning.x,0.0,1.0);
+   return coreAdjust?adjustCoreColor(ink,source,preserveBW):ink;
+  }
   void main(){
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
    vec2 glyph=(panel-maskBounds.xy)/maskBounds.zw;
@@ -237,7 +244,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
    float outlineCoverage=0.0;
    bool strokeEdge=acMode>0&&acEdgeContrast==${AC_EDGE_OUTER_STROKE}&&acEdgeStrength>0.0&&acPaintOpacity>0.0;
-   if(acTextEffect==1){
+   if(acTextEffect==1||(acTextContour&&fillCoverage>0.0)){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
     outlineCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
    }
@@ -274,9 +281,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     // Exclude the full original glyph footprint, even with hollow text or sharp ink off.
     float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);
     if(textEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
+    float edge=acTextContour&&(!acNeutralEdges||effectEligible)?min(fillCoverage,clamp(outlineCoverage,0.0,1.0)):0.0;
     if(textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){
      vec3 ink=clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0);
      if(coreAdjust)ink=adjustCoreColor(ink,fill.rgb,preserveBW);
+     if(edge>0.0)ink=mix(ink,textContourInk(backdrop,coreAdjust,preserveBW),edge*acTextContourTuning.y);
      outColor=vec4(ink,1.0)*acPaintOpacity;return;
     }
     vec3 original=linearColour(originalDisplay);
@@ -293,10 +302,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      float outerEffect=max(0.0,edgeShapeNeighbors(geometry,radius,fillCoverage,textEffect).y-fillCoverage);
      if(outerEffect>0.0){effectCoverage=acEdgeStrength*clamp(outerEffect,0.0,1.0);lit=mix(lit,vec3(0.0),effectCoverage);}
     }
-    float a=sharpInk?fillCoverage:0.0;
+    float a=sharpInk?fillCoverage:edge*acTextContourTuning.y;
     if(a>0.0){
      vec3 inkDisplay=clamp(displayColour(acCoreInk(fill.rgb,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0);
      if(coreAdjust)inkDisplay=adjustCoreColor(inkDisplay,fill.rgb,preserveBW);
+     if(edge>0.0)inkDisplay=mix(inkDisplay,textContourInk(backdrop,coreAdjust,preserveBW),sharpInk?edge/max(fillCoverage,.00001)*acTextContourTuning.y:1.0);
      vec3 ink=linearColour(inkDisplay);
      if(textEffect>=2)ink=reliefInk(ink,base,geometry,a);
      lit=mix(lit,ink,a);

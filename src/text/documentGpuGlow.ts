@@ -252,7 +252,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
   },
   render(pixelRatio:number,ac:ACGlowSettings,fieldRevision:number,contourWidth:number,contrastWidth=contourWidth){
     if(ac){composite.uniforms.acEdgeRadius.value=contourWidth*pixelRatio;composite.uniforms.acContrastRadius.value=contrastWidth*pixelRatio;}
-    const textContour=!!ac&&composite.uniforms.acTextEffect.value===1;
+    const textContour=!!ac&&(composite.uniforms.acTextEffect.value===1||composite.uniforms.acTextContour.value);
     if(textContour&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
      contourMask.bake(mask,contourWidth,pixelRatio);
      composite.uniforms.acContourRevision.value++;
