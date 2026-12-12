@@ -1,3 +1,4 @@
+import {acInkMaterial} from '../src/properties/acSourceInk.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeRipples} from '../src/scene/rippleSettings.ts';
@@ -43,4 +44,14 @@ test('ripple motif ink is independent of trail, uses a uniform resolved color an
  setPaintHierarchyActive(world,undefined,ac,false);
  assert.equal(paintLeafActive(rule(),'ordinary','ripple'),false);
  validateWorld(JSON.parse(JSON.stringify(world)));
+});
+
+test('ripple material follows the selected source without changing the ripple geometry or other profiles',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['ripple']);
+ setPaintHierarchyActive(world,undefined,keys,true);
+ const material={...acInkMaterial(),saturation:.2,edgeHueGap:.3};
+ const palette={version:2,mode:'text',colors:['#34abef'],paintTuning:{'ordinary:ripple':{brightness:.6,transparency:.25,material}}};
+ assert.deepEqual(ripplePaint(world.appearance.imageColors.default,palette),{color:undefined,brightness:.6,transparency:.25,material});
+ setPaintHierarchyActive(world,undefined,paintHierarchyKeys('motif',['ripple']),true);
+ assert.deepEqual(ripplePaint(world.appearance.imageColors.default,{...palette,motifMapping:true,motifChannels:['ripple']}),{color:'#34abef',brightness:1,transparency:0});
 });

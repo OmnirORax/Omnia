@@ -17,15 +17,17 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
    import {acquireImagePixelInk} from './src/properties/imagePixelInk.ts';
    import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
+   import {acSourceInkRGB,acSourceTuning,acInkMaterial} from './src/properties/acSourceInk.ts';
    import {createACGpuPropagation,supportsACGpu} from './src/text/uiEmissionGpuPropagation.ts';
    import {mipmapGlowVertex} from './src/scene/mipmapTextGlow.ts';
    import {acKernel} from './src/scene/uiEmissionPropagationMath.mjs';
    import {acGpuTilePlan,acGpuRoundoffFloor} from './src/scene/uiEmissionGpuMath.mjs';
    import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
+   import {createSpatialGeometryBatch} from './src/text/spatialGeometryBatch.ts';
    import {createACPreview} from './src/text/uiEmissionPreview.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
-   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface,configureTextContour} from './src/text/documentGpuGlow.ts';
+   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface,configureGlyphMaterials,configureTextContour} from './src/text/documentGpuGlow.ts';
    import {sceneSlider} from './src/scene/sceneSlider.ts';
    import {field as propertyField} from './src/ui/fields.ts';
    import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
@@ -52,6 +54,28 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const ink=acquireImagePixelInk({version:2,mode:'text',colors:['#0000ff'],pixelSources:['#0000ff']});
     render({...frame,mapped:true,ink});const mappedRaw=read(0),mapped=read(2);
     render(frame);const restored=read(0),restoredGlow=read(2);
+    // The same attachments can publish independent raw sources without changing
+    // backdrop or motif geometry. A material operation must not invalidate them.
+    const mappedFrame={...frame,mapped:true,ink};
+    const rawRender=()=>field.render(target,settings,mappedFrame,undefined,2,bounds,undefined,false,true);
+    rawRender();const untunedOrdinary=read(0),untunedMapped=read(2),untunedBackdrop=read(1);
+    settings.fillGain=.36;settings.fillOffset=.08;settings.saturation=.4;settings.bwCutoff=.17;
+    rawRender();
+    if([read(0),read(1),read(2)].some((v,i)=>v.some((x,j)=>x!==[untunedOrdinary,untunedBackdrop,untunedMapped][i][j])))throw Error('Raw fields changed with material parameters');
+    render(mappedFrame);
+    const tuning=acSourceTuning(settings);
+    for(const [index,original] of [[0,untunedOrdinary],[2,untunedMapped]]){
+     const result=read(index);
+     for(let pixel=0;pixel<2;pixel++){
+      const expected=acSourceInkRGB(original.slice(pixel*4,pixel*4+3).map(v=>v/255),tuning);
+      if(expected.some((v,c)=>Math.abs(result[pixel*4+c]-v*255)>2))throw Error('Cached and local source response differ: '+result+' vs '+expected);
+     }
+    }
+    const bitmapMaterial={...acInkMaterial(DEFAULT_UI_EMISSION),saturation:0,paleAmount:.2};
+    field.render(target,settings,frame,undefined,2,bounds,undefined,false,false,{material:bitmapMaterial,brightness:.5});
+    const bitmapInk=read(0);
+    if(bitmapInk.some((v,i)=>Math.abs(v-(i%4===3?255:128))>1))throw Error('Native bitmap material: '+bitmapInk);
+    settings.fillGain=1;settings.fillOffset=0;settings.saturation=1;delete settings.bwCutoff;render(frame);
     // Real color-field regression: near-white retains chroma only in black-only mode.
     const detectionSource=new T.DataTexture(new Uint8Array([255,220,220,255,30,0,0,255]),2,1);detectionSource.colorSpace=T.SRGBColorSpace;detectionSource.needsUpdate=true;
     uniforms.image.value=detectionSource;
@@ -87,6 +111,13 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
      if(drawContour().some((v,i)=>v!==recolored[i]))throw Error('Legacy B/W restriction leaked into independent contour');
     }
     u.acNeutralEdges.value=false;u.acNeutralBlackOnly.value=false;
+    // A second radius may share the same glyph geometry but select a different
+    // inward coverage. The legacy core still belongs to the old shape effect.
+    u.acSeparateContour.value=true;u.acContourCore.value=mask;
+    if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Independent zero-width contour changed fill');
+    u.acContourCore.value=inset;
+    if(drawContour().some((v,i)=>v!==recolored[i]))throw Error('Separate contour coverage lost ink');
+    u.acSeparateContour.value=false;
     configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:0,transparency:0}}},true,contourFields);
     const dark=drawContour();
     if(dark[0]||dark[1]||dark[2]||dark[3]!==glyphs[3]||dark.slice(4).some((v,i)=>v!==glyphs[i+4]))throw Error('Contour brightness: '+dark);
@@ -94,6 +125,55 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Disabled contour did not restore original fill');
     configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:1,transparency:1}}},true,contourFields);
     if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Transparent contour did not restore original fill');
+    // Real raw-source material evaluation: the same texture is sampled by
+    // both regions; changing the contour profile cannot recolor the interior.
+    const materialBase=acInkMaterial(DEFAULT_UI_EMISSION);
+    const renderMaterial=(delta,fillTransparency=0)=>{
+     const palette={...contourSettings,uiEmission:DEFAULT_UI_EMISSION,paintTuning:{
+      'ordinary:text':{brightness:1,transparency:fillTransparency},
+      'motif:textContour':{brightness:1,transparency:0,material:{...materialBase,...delta}}}};
+     configureACSurface(u,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,palette.paintTuning['ordinary:text']);
+     configureGlyphMaterials(u,palette,'text');
+     configureTextContour(u,palette,true,contourFields);
+     return drawContour();
+    };
+    const baselineMaterial=renderMaterial({});
+    if(baselineMaterial[2]!==255||baselineMaterial[3]!==255)throw Error('Raw contour baseline: '+baselineMaterial);
+    for(const [delta,expected] of [
+     [{saturation:0},[255,255,255]],
+     [{fillGain:0},[0,0,0]],
+     [{paleAmount:.5},[128,128,255]],
+     [{edgeSaturationGap:-1},[255,255,255]],
+     [{edgeHueGap:1/3},[255,0,0]],
+     [{bwCutoff:1},[255,255,255]],
+     [{bwCutoff:1,neutralBlackOnly:true},[0,0,255]],
+    ]){
+     const result=renderMaterial(delta);
+     if(expected.some((v,i)=>Math.abs(result[i]-v)>1)||result.slice(3).some((v,i)=>v!==baselineMaterial[i+3]))throw Error('Independent material: '+JSON.stringify(delta)+' '+result);
+    }
+    const transparentFill=renderMaterial({},1);
+    if(transparentFill[2]!==255||transparentFill[3]!==255||transparentFill[7]!==0)throw Error('Base fill opacity leaked into contour: '+transparentFill);
+    edgeInk.image.data.set([0,0,128,255,0,0,128,255]);edgeInk.needsUpdate=true;
+    const lifted=renderMaterial({fillOffset:.2}),liftExpected=acSourceInkRGB([0,0,128/255],{...materialBase,fillOffset:.2});
+    if(liftExpected.some((v,i)=>Math.abs(lifted[i]-v*255)>1)||lifted.slice(3).some((v,i)=>v!==baselineMaterial[i+3]))throw Error('Independent black lift: '+lifted);
+    // Two profiles use one instanced draw, one source and the same mask atlas.
+    const boxBatch=createSpatialGeometryBatch(renderer),boxTarget=new T.WebGLRenderTarget(16,8,{depthBuffer:false});
+    const boxShape={width:8,height:8,radii:[0,0,0,0],border:0};
+    const boxItems=[{shape:boxShape,x:0,y:0,alpha:1,brightness:1,materialSlot:0},{shape:boxShape,x:8,y:0,alpha:1,brightness:1,materialSlot:1}];
+    const blue=new T.DataTexture(new Uint8Array([0,0,255,255]),1,1);blue.needsUpdate=true;
+    boxBatch.setField(blue,blue,16,8);
+    const boxRead=profile=>{
+     boxBatch.setMaterials(acSourceTuning(DEFAULT_UI_EMISSION),[profile,undefined]);
+     if(!boxBatch.setGeometry(boxItems))throw Error('Box packing failed');
+     renderer.setRenderTarget(boxTarget);boxBatch.render(16,8);
+     const pixels=new Uint8Array(64);renderer.readRenderTargetPixels(boxTarget,0,4,16,1,pixels);
+     return [[...pixels.slice(16,20)],[...pixels.slice(48,52)]];
+    };
+    const boxBefore=boxRead(undefined),bakes=boxBatch.metrics.bakes;
+    const boxAfter=boxRead({...materialBase,saturation:0});
+    if(boxBefore.some(p=>p.join(',')!=='0,0,255,255')||boxAfter[0].join(',')!=='255,255,255,255'||boxAfter[1].join(',')!=='0,0,255,255'||boxBatch.metrics.bakes!==bakes)throw Error('Independent box material or cached coverage: '+JSON.stringify([boxBefore,boxAfter]));
+    boxBatch.dispose();boxTarget.dispose();blue.dispose();
+    u.acRawSource.value=false;u.acPaintOpacity.value=1;configureTextContour(u,contourSettings,false,contourFields);
     u.core.value=mask;inset.dispose();edgeInk.dispose();
     // Verify actual pre-propagation emitter alpha, including uniform light.
     const neutralSource=new T.DataTexture(new Uint8Array([0,0,0,255,255,255,255,255,255,0,0,255]),3,1);neutralSource.needsUpdate=true;
@@ -111,6 +191,15 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
       const expected=noGlow?[0,blackOnly?255:0,255]:[255,255,255];
       if(expected.some((v,i)=>bytes[4*i+3]!==v))throw Error('Neutral emitter alpha: '+[blackOnly,noGlow,...bytes]);
      }
+    }
+    // The emitter's own B/W profile must not inherit the legacy shape classifier.
+    configureACSurface(nu,{...DEFAULT_UI_EMISSION,bwCutoff:1,neutralEdgesOnly:true,neutralBlackOnly:false,neutralNoGlow:true},DEFAULT_AC_GLOW);
+    for(const blackOnly of [false,true])for(const exclude of [false,true]){
+     const light=probe.update({...DEFAULT_AC_GLOW,uniform:1,neutralFilter:{cutoff:.17,blackOnly,exclude}},1,0,nu);
+     probeMaterial.uniforms.source.value=light.halo;renderer.setRenderTarget(probeTarget);probeQuad.render(renderer);
+     const bytes=new Uint8Array(12);renderer.readRenderTargetPixels(probeTarget,0,0,3,1,bytes);
+     const expected=exclude?[0,blackOnly?255:0,255]:[255,255,255];
+     if(expected.some((v,i)=>bytes[4*i+3]!==v))throw Error('Profile B/W filter: '+bytes);
     }
     renderer.setRenderTarget(null);probe.dispose();probeTarget.dispose();probeQuad.dispose();probeMaterial.dispose();neutralComposite.material.dispose();neutralSource.dispose();neutralMask.dispose();
     const fieldChecks=[];

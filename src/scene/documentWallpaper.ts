@@ -1,3 +1,4 @@
+import {acSourceTuning,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,acBWThreshold,acBlackOnly,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {createUiEmissionField,colorFieldTextures} from './uiEmissionField.ts';
 import type {MotifSourceFrame} from './motifSourceField.ts';
@@ -7,10 +8,10 @@ import * as THREE from 'three';
 import type {WallpaperSampleUniforms} from './wallpaperSample.ts';
 import {visibleTextCenter,type ScreenTextBounds} from '../text/visibleTextCenter.ts';
 import {createTextWork} from '../text/textWork.ts';
-import {motifMapped} from './imageV2Settings.ts';
+import {motifMapped,effectivePaintTuning} from './imageV2Settings.ts';
 import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from './autoColorChannels.ts';
 
-type Frame=MotifSourceFrame&{uiEmission:UiEmissionSettings;key:string;field:boolean;fieldTarget?:THREE.WebGLRenderTarget;
+type Frame=MotifSourceFrame&{uiEmission:UiEmissionSettings;key:string;sourceKey:string;rawSource?:boolean;bitmap?:{material:ACInkMaterial;brightness:number};field:boolean;fieldTarget?:THREE.WebGLRenderTarget;
  fieldKey?:string;emissionRevision?:number;revision?:number;bounds?:ScreenTextBounds;carrierMask?:Uint8Array;fitAspect?:number;
  texture:{value:THREE.Texture|null};uses:number;url?:string;mappedUrl?:string;};
 type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void;gpuOnly:boolean;spatialGlow:boolean;mapped:boolean};
@@ -46,7 +47,7 @@ function syncTextCenter(){
  const active=[...frames.values(),...fieldFrames.values()];
  visibleTextCenter.setEnabled(active.some(frame=>frame.centered),active.some(frame=>!!frame.copies?.carrier));
 }
-function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boolean){
+function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boolean,rawSource=false,bitmap?:Frame['bitmap']){
  const cache=field&&!worldField?fieldFrames:frames;
  const uiEmission={...DEFAULT_UI_EMISSION,...palette.uiEmission,enabled:true};
  const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs,cropInk=motifs?.inkPalette,layered=centered||!!cropInk;
@@ -61,11 +62,11 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const fit=centered&&!!palette.motifFit,stamp=motifs?.inkMask??motifs?.carrierInk;
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
  // Channel routing, backdrop effects and propagation do not invalidate source texels.
- const key=(worldField?'world-field|':'')+JSON.stringify([uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),acBlackOnly(uiEmission),
-  mapped,pattern,ink?.key,baseInk?.key,scale,centered,layered,debug,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const sourceKey=(worldField?'world-field|':'')+JSON.stringify([mapped,pattern,ink?.key,baseInk?.key,scale,centered,layered,debug,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const key=rawSource?'raw:'+sourceKey:bitmap?JSON.stringify([sourceKey,bitmap]):JSON.stringify([sourceKey,uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),acBlackOnly(uiEmission)]);
  let frame=cache.get(key);
  if(frame){ink?.release();baseInk?.release();}
- else{frame={uiEmission,field,key,mapped,pattern,scale,centered,layered,extent,pitch,fit,ink,baseInk,debug,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
+ else{frame={uiEmission,field,key,sourceKey,rawSource,bitmap,mapped,pattern,scale,centered,layered,extent,pitch,fit,ink,baseInk,debug,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
  frame.uses++;
  const owned=frame,notify=()=>{if(owned.centered)syncTextCenter();for(const listener of listeners)listener();};
  if(owned.uses===1)notify();
@@ -85,8 +86,8 @@ export function screenSpatialPalette(palette?:TextPalette){
  const {centerImagePixels,repeatMotifs,pixelMotifs,motifFit,motifCrop,motifCopies,motifExtent,motifGrouping,motifTuning,scale,...base}=palette;
  return base;
 }
-export function acquireTextWallpaper(palette:TextPalette,worldField=false){
- return retainWallpaperFrame(palette,!palette.debugPattern,worldField);
+export function acquireTextWallpaper(palette:TextPalette,worldField=false,rawSource=false){
+ return retainWallpaperFrame(palette,!palette.debugPattern,worldField,rawSource);
 }
 function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:string,glow?:string){
  displayBitmaps(host,url,base,glow);
@@ -111,7 +112,14 @@ export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette,prese
  const spatial=source!=='document',spatialGlow=source==='spatial-glow';
  const gpuOnly=!!palette&&!palette.debugPattern&&!spatial;
  const mapped=!!palette&&(channel?motifMapped(palette,channel):!!palette.debugPattern&&!!palette.motifMapping&&(palette.motifChannels??AUTO_COLOR_CHANNELS).length>0);
- const previous=consumers.get(host),next=palette&&acquireTextWallpaper(palette,spatial);
+ const tuning=source==='spatial-fill'&&channel==='icon'?effectivePaintTuning(palette,'icon'):undefined;
+ const bitmap=tuning?.material?{material:tuning.material,brightness:tuning.brightness}:undefined;
+ const profile=acSourceTuning({...DEFAULT_UI_EMISSION,...palette?.uiEmission});
+ // Native bitmap consumers can share the world's raw publication when no
+ // material transformation is needed. A distinct bitmap is only requested
+ // when its actual output pixels differ from the raw source.
+ const raw=spatial&&!bitmap&&profile.fillGain===1&&profile.fillOffset===0&&profile.saturation===1&&profile.bwCutoff===0;
+ const previous=consumers.get(host),next=palette&&retainWallpaperFrame(palette,!palette.debugPattern,spatial,raw,bitmap);
  if(!!previous?.gpuOnly===gpuOnly&&!!previous?.spatialGlow===spatialGlow&&!!previous?.mapped===mapped&&previous?.ink.key===next?.key){
   next?.release();
   if(previous){previous.present=present;if(present)syncDocumentFrame(host,previous,false);}
@@ -155,7 +163,7 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
    emissionField??=createUiEmissionField(renderer,uniforms);
    frame.fieldTarget??=colorFieldTextures(w,h);
    frame.fieldTarget.setSize(w,h);
-   emissionField.render(frame.fieldTarget,frame.uiEmission,frame,sourceImage,aspect,bounds,carrierMask,geometryChanged);
+   emissionField.render(frame.fieldTarget,frame.uiEmission,frame,sourceImage,aspect,bounds,carrierMask,geometryChanged,frame.rawSource,frame.bitmap);
    frame.revision=sourceRevision;frame.fieldKey=frame.key;frame.emissionRevision=(frame.emissionRevision??0)+1;
    frame.carrierMask=carrierMask;frame.fitAspect=fit;frame.bounds=bounds;
   }
@@ -175,7 +183,7 @@ function createRendererFields(renderer:THREE.WebGLRenderer,source:ColorFieldSour
  return {source,painter,fields:new Map<string,SharedField>(),users:0,dispose(){painter.dispose();}};
 }
 /** Lease the shared canonical source field; pattern geometry and both colors are resolved in one pass. */
-export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTMLElement,changed:()=>void,screenOnly=false){
+export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTMLElement,changed:()=>void,screenOnly=false,rawSource=false){
  let shared:ReturnType<typeof createRendererFields>|undefined,lease:{key:string;entry:SharedField}|undefined;
  let previousWidth=0,previousHeight=0,seen:Frame|undefined,seenRevision:number|undefined;
  function releaseField(){
@@ -208,12 +216,13 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const target=lease?.entry.frame.fieldTarget;
    const w=preview&&sameSize&&target?target.width:Math.max(1,Math.floor(width*scale));
    const h=preview&&sameSize&&target?target.height:Math.max(1,Math.floor(height*scale));
-   const leaseKey=JSON.stringify([key,w,h]);
+   const contentKey=rawSource?'raw:'+description.sourceKey:key;
+   const leaseKey=JSON.stringify([contentKey,w,h]);
    if(lease?.key!==leaseKey){
     let entry=cache.fields.get(leaseKey);
     if(!entry){
      const old=lease?.entry;
-     const frame:Frame={...description};
+     const frame:Frame={...description,key:contentKey,rawSource};
      // Transfer only an exclusively owned, same-size allocation. The new
      // content key forces a full redraw; carry its revision forward so halo
      // caches cannot mistake the reused texture for its previous contents.

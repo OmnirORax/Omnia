@@ -1,4 +1,6 @@
-import {motifMapped,effectiveMotifGlow,effectivePaintTuning,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
+import {acSourceTuning,type ACSourceTuning} from '../properties/acSourceInk.ts';
+import type {InkLeaf} from '../scene/autoColorChannels.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
 import {acHueShift} from '../properties/uiEmission.ts';
 import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
@@ -183,6 +185,7 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
 }
 /** Configure AC independently of the shape producer. */
 export function configureACSurface(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],emission?:ActiveUiEmission,ac?:ACGlowSettings,tuning=DEFAULT_PAINT_TUNING){
+ u.acRawSource.value=false;u.acFillIndependent.value=false;
  u.acPaintBrightness.value=tuning.brightness;u.acPaintOpacity.value=1-tuning.transparency;
  u.acPale.value=ac?emission?.paleAmount??0:0;
  u.acVisibleColorOnly.value=ac?acBWThreshold(emission):0;
@@ -190,6 +193,7 @@ export function configureACSurface(u:ReturnType<typeof createDocumentColorCompos
  u.acNeutralEdges.value=!!ac&&acNeutralEdges(emission);
  u.acNeutralBlackOnly.value=!!ac&&acBlackOnly(emission);
  u.acNeutralNoGlow.value=!!ac&&!!emission?.neutralNoGlow;
+ u.acGlowBWCutoff.value=ac?.neutralFilter?.cutoff??-1;u.acGlowBlackOnly.value=ac?.neutralFilter?.blackOnly??false;
  u.acEdgeExcludeBW.value=!!ac&&!!emission?.edgeExcludeBW;
  u.acTextEffect.value=ac?acTextEffectIndex(emission?.textEffect):0;
  u.acEdgeContrast.value=ac?acEdgeContrastIndex(emission?.edgeContrast):0;
@@ -200,12 +204,33 @@ export function configureACSurface(u:ReturnType<typeof createDocumentColorCompos
  u.acLocalRadius.value=ac?acNearTextRadius(emission):0;
 }
 
+function setSourceMaterial(vector:THREE.Vector4,tuning:ACSourceTuning){vector.set(tuning.fillGain,tuning.fillOffset,tuning.saturation,tuning.bwCutoff);}
+/** Glyph consumers sample raw AC/M colors; emission still inherits its legacy source response.
+ * Source tuning does not alter shape or require a separately transformed texture. */
+export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],leaf:InkLeaf,automatic=true){
+ const tuning=effectiveInkMaterial(palette,leaf),emission=activeUiEmission(palette);
+ u.acRawSource.value=true;
+ setSourceMaterial(u.acEmissionMaterial.value,acSourceTuning(emission));
+ setSourceMaterial(u.acFillMaterial.value,tuning);
+ u.acFillBlackOnly.value=tuning.neutralBlackOnly;
+ u.acFillIndependent.value=automatic&&!!effectivePaintTuning(palette,leaf).material;
+ if(automatic){
+  u.acPale.value=tuning.paleAmount;
+  u.acCoreOffsets.value.set(tuning.edgeSaturationGap,tuning.edgeHueGap);
+  u.acEdgeExcludeBW.value=tuning.edgeExcludeBW;
+ }
+}
 /** Contour ink selects an already published source field, never an emission profile. */
 export function configureTextContour(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],active:boolean,base:readonly THREE.Texture[]){
  const tuning=effectivePaintTuning(palette,'textContour');
  u.acTextContour.value=active&&tuning.transparency<1;
+ u.acContourWidth.value=effectiveContourWidth(palette);
  u.acTextContourInk.value=base[motifMapped(palette,'textContour')?2:0];
  u.acTextContourTuning.value.set(tuning.brightness,1-tuning.transparency);
+ const material=effectiveInkMaterial(palette,'textContour');
+ setSourceMaterial(u.acContourMaterial.value,material);
+ u.acContourBlackOnly.value=material.neutralBlackOnly;u.acContourPale.value=material.paleAmount;
+ u.acContourOffsets.value.set(material.edgeSaturationGap,material.edgeHueGap);u.acContourExcludeBW.value=material.edgeExcludeBW;
 }
 
 export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmissionReady:()=>void=()=>{},existingOutput?:HTMLCanvasElement){
@@ -225,10 +250,11 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  let localMask:ReturnType<typeof createNearTextMask>|undefined,localMaskKey='';
  let acPropagation:ReturnType<typeof createACGlyphPropagation>|undefined;
  let bakedContourVersion=-1,bakedContourWidth=0,bakedContourRatio=0;
+ let alternateContour:ReturnType<typeof createDocumentContour>|undefined,alternateVersion=-1,alternateWidth=0,alternateRatio=0;
  let viewportWidth=0,viewportHeight=0;
  function uploadCoverage(){
   const next=coverage.upload();
-  if(next!==mask){mask=next;composite.uniforms.mask.value=mask;bakedContourVersion=-1;}
+  if(next!==mask){mask=next;composite.uniforms.mask.value=mask;bakedContourVersion=alternateVersion=-1;}
  }
  return {renderer,canvas,output,composite:composite.uniforms,
   rasterizeCoverage(draw:(canvas:HTMLCanvasElement)=>void){
@@ -260,15 +286,24 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
   },
   render(pixelRatio:number,ac:ACGlowSettings,fieldRevision:number,contourWidth:number,contrastWidth=contourWidth){
     if(ac){composite.uniforms.acEdgeRadius.value=contourWidth*pixelRatio;composite.uniforms.acContrastRadius.value=contrastWidth*pixelRatio;}
-    const textContour=!!ac&&(composite.uniforms.acTextEffect.value===1||composite.uniforms.acTextContour.value);
-    if(textContour&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
-     contourMask.bake(mask,contourWidth,pixelRatio);
-     composite.uniforms.acContourRevision.value++;
+    const u=composite.uniforms,legacy=!!ac&&u.acTextEffect.value===1,ink=!!ac&&u.acTextContour.value;
+    const width=legacy?contourWidth:u.acContourWidth.value;
+    if((legacy||ink)&&(bakedContourVersion!==mask.version||bakedContourWidth!==width||bakedContourRatio!==pixelRatio)){
+     contourMask.bake(mask,width,pixelRatio);
+     u.acContourRevision.value++;
      bakedContourVersion=mask.version;
-     bakedContourWidth=contourWidth;
+     bakedContourWidth=width;
      bakedContourRatio=pixelRatio;
     }
-    const u=composite.uniforms;
+    const separate=legacy&&ink&&u.acContourWidth.value!==contourWidth;
+    if(separate){
+     alternateContour??=createDocumentContour(renderer);
+     if(alternateVersion!==mask.version||alternateWidth!==u.acContourWidth.value||alternateRatio!==pixelRatio){
+      alternateContour.bake(mask,u.acContourWidth.value,pixelRatio);
+      alternateVersion=mask.version;alternateWidth=u.acContourWidth.value;alternateRatio=pixelRatio;
+     }
+    }else if(alternateContour){alternateContour.dispose();alternateContour=undefined;alternateVersion=-1;}
+    u.acSeparateContour.value=separate;u.acContourCore.value=alternateContour?.texture??contourMask.texture;
     if(ac&&u.uiBackgroundTuning.value.z===2&&u.acLocalRadius.value>0){
      localMask??=createNearTextMask(renderer);
      const hollow=u.acTextEffect.value===1&&!u.acNeutralEdges.value;
@@ -308,7 +343,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
   },
   dispose(){
    if(!existingOutput)output.remove();
-   acPropagation?.dispose();composite.material.dispose();contourMask.dispose();localMask?.dispose();halo.dispose();glow.dispose();coverage.dispose();filledCoverage?.dispose();
+   acPropagation?.dispose();composite.material.dispose();contourMask.dispose();alternateContour?.dispose();localMask?.dispose();halo.dispose();glow.dispose();coverage.dispose();filledCoverage?.dispose();
    release();
   },
  };
@@ -385,7 +420,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    surface??=createGlyphPaintSurface(layer,fail,()=>{lastKey='';requestPosition();});
    const {renderer,canvas,composite}=surface;
    composite.documentBoldStroke.value=true;
-   fields??=createDocumentColorFields(renderer,frameHost,requestPosition);
+   fields??=createDocumentColorFields(renderer,frameHost,requestPosition,false,true);
    const spread=acActiveSpread(ac),sourceGlow=paint.fixedGlow?paint.glow??0:1;
    const colorFields=fields?.update();
    if(!colorFields){suspend();return;}
@@ -442,7 +477,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.baseFill.value=base[motifMapped(palette,'text')?2:0];
     composite.baseContour.value=base[1];
     composite.emissionFill.value=base[motifMapped(palette,'textGlow')?2:0];
-    if(paintChanged)configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));
+    if(paintChanged){configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));configureGlyphMaterials(composite,palette,'text',!paint.fieldPalette);}
     configureTextContour(composite,palette,!!paint.textContour,base);
     composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);
    }

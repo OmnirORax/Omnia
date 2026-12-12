@@ -2,7 +2,8 @@ import {PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
 import {validEdgeContrast,type ACEdgeContrast,type EdgeGapSettings} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 export type ACPropagation='separate'|'joint';
-export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreProtected?:{gain:number;uniform:number;highlight:number};coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number};
+export type ACGlowNeutralFilter={cutoff:number;blackOnly:boolean;exclude:boolean};
+export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreProtected?:{gain:number;uniform:number;highlight:number};coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number;neutralFilter?:ACGlowNeutralFilter};
 export type ACAuraMode='emission'|'pattern'|'mixed';
 // Legacy modes remain readable in saved presets. Mixed means full text emission
 // plus texture whenever its former mix was nonzero, including at 100%.
@@ -23,7 +24,8 @@ export function validACGlow(value:unknown):value is ACGlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as ACGlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_AC_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='coreProtected'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread')&&
+ return Object.keys(value).every(k=>k in DEFAULT_AC_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='coreProtected'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread'||k==='neutralFilter')&&
+  (p.neutralFilter===undefined||!!p.neutralFilter&&typeof p.neutralFilter==='object'&&Object.keys(p.neutralFilter).length===3&&range(p.neutralFilter.cutoff,0,1)&&typeof p.neutralFilter.blackOnly==='boolean'&&typeof p.neutralFilter.exclude==='boolean')&&
   (p.auraMode===undefined||p.auraMode==='emission'||p.auraMode==='pattern'||p.auraMode==='mixed')&&
   (p.patternMix===undefined||range(p.patternMix,0,1))&&
   (p.textEmissionEnabled===undefined||typeof p.textEmissionEnabled==='boolean')&&
@@ -129,6 +131,10 @@ export const acBWThreshold=(settings?:UiEmissionSettings)=>settings?.bwCutoff??(
 export const acNeutralThreshold=(settings?:UiEmissionSettings)=>acBWThreshold(settings)||AC_BW_DEFAULT;
 export function acNeutralEdges(settings?:UiEmissionSettings){return !!settings?.neutralEdgesOnly;}
 export function acBlackOnly(settings?:UiEmissionSettings){return !!settings?.neutralBlackOnly;}
+/** An explicitly edited emitter owns its classification; old saves inherit the legacy values. */
+export function acGlowNeutralFilter(settings?:UiEmissionSettings,glow?:ACGlowSettings):ACGlowNeutralFilter{
+ return glow?.neutralFilter??{cutoff:acBWThreshold(settings),blackOnly:acBlackOnly(settings),exclude:!!settings?.neutralNoGlow};
+}
 export type ActiveUiEmission=UiEmissionSettings;
 // Common presentation settings, not a dependency on AC illumination math.
 export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;version?:number}):ActiveUiEmission|undefined{

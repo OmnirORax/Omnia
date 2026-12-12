@@ -1,3 +1,7 @@
+import {acSourceInkGLSL,acMaterialInkGLSL,acMaterialUniforms,acMaterialDisplayRGB,type ACInkMaterial,type ACSourceTuning} from '../properties/acSourceInk.ts';
+import {uiEmissionMathGLSL} from '../properties/uiEmission.ts';
+import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
+import {acEdgeContrastGLSL} from '../properties/uiEdgeContrast.ts';
 import * as THREE from 'three';
 import {packWindowPaint} from '../ui/spatialPresentation.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
@@ -7,7 +11,7 @@ export type BoxCoverage={width:number;height:number;radii:readonly number[];radi
 export type DisplayInk=readonly [number,number,number,number];
 export type GeometryPaint={
  shape:BoxCoverage;x:number;y:number;ink?:DisplayInk;glowInk?:DisplayInk;
- alpha:number;brightness:number;ring?:boolean;glow?:boolean;
+ alpha:number;brightness:number;ring?:boolean;glow?:boolean;materialSlot?:0|1;
  offset?:readonly [number,number];
  clip?:readonly [number,number,number,number];
 };
@@ -120,6 +124,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
   mask:{value:blank as THREE.Texture},inner:{value:blank as THREE.Texture},
   fillField:{value:blank as THREE.Texture},mappedField:{value:blank as THREE.Texture},
   viewport:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2(1,1)},
+  sourceTuning:{value:[new THREE.Vector4(1,0,1,0),new THREE.Vector4(1,0,1,0)]},inkTuning:{value:[new THREE.Vector4(),new THREE.Vector4()]},
  };
  const geometry=new THREE.InstancedBufferGeometry();
  const vertices:number[]=[],indices:number[]=[];
@@ -161,10 +166,16 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
    precision highp float;
    uniform sampler2D mask,inner,fillField,mappedField;
    uniform vec2 fieldSize;
+   uniform vec4 sourceTuning[2],inkTuning[2];
    in vec2 screen,uv;
    flat in vec4 fillInk,settings,clip;
    out vec4 color;
    ${spatialCoverageCompositeGLSL}
+   ${SCENE_COLOR_SPACE_GLSL}
+   ${uiEmissionMathGLSL}
+   ${acEdgeContrastGLSL}
+   ${acSourceInkGLSL}
+   ${acMaterialInkGLSL}
    void main(){
     if(any(lessThan(screen,clip.xy))||any(greaterThanEqual(screen,clip.zw)))discard;
     vec2 sampleUV=flip(uv);
@@ -177,7 +188,8 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
     {
      // The field alpha describes emission, while geometry supplies surface coverage.
      vec4 fill=fillInk.a<0.0?vec4((fillInk.a< -1.5?texture(mappedField,fieldUV):texture(fillField,fieldUV)).rgb,1.0):fillInk;
-     fill.rgb=clamp(fill.rgb*settings.y,0.0,1.0);
+     if(fillInk.a<0.0&&settings.w>0.0){int slot=int(settings.w)-1;fill.rgb=acMaterialInk(fill.rgb,sourceTuning[slot],inkTuning[slot],settings.y);}
+     else fill.rgb=clamp(fill.rgb*settings.y,0.0,1.0);
      color=spatialInk(fill,fillCoverage);
     }
    }`,
@@ -191,6 +203,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
  const cachedBounds=new Map<string,readonly PaintBounds[]>();
  const boundSlots:PaintBounds[]=[];
  const metrics={draws:0,get bakes(){return bakes;}};
+ let materials:readonly (ACInkMaterial|undefined)[]=[];
  function attributes(size:number){
   if(size<=capacity)return;
   // Three caches the instance limit and buffer bindings on first draw.
@@ -234,6 +247,10 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
  }
  return {
   metrics,
+  setMaterials(legacy:ACSourceTuning,profiles:readonly [ACInkMaterial|undefined,ACInkMaterial|undefined]){
+   materials=profiles;
+   for(const slot of [0,1] as const){const p=profiles[slot],v=acMaterialUniforms(p??legacy,p);uniforms.sourceTuning.value[slot].set(...v.source);uniforms.inkTuning.value[slot].set(...v.ink);}
+  },
   setField(fill:THREE.Texture|undefined,mapped:THREE.Texture|undefined,w:number,h:number){
    uniforms.fillField.value=fill??blank;uniforms.mappedField.value=mapped??blank;uniforms.fieldSize.value.set(w,h);
   },
@@ -262,8 +279,11 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
     }
     set('placement',i,item.offset?.[0]??0,item.offset?.[1]??0,0,0);
     set('clipRect',i,...(item.clip??[-1e5,-1e5,1e5,1e5]));
-    set('fillColor',i,...(item.ink??[0,0,0,-1]));
-    set('options',i,item.alpha,item.brightness,+!!item.ring,0);
+    let ink=item.ink??[0,0,0,-1] as const,brightness=item.brightness;
+    const profile=item.materialSlot===undefined?undefined:materials[item.materialSlot];
+    if(ink[3]>0&&profile){const rgb=acMaterialDisplayRGB(ink.slice(0,3),profile,brightness);ink=[rgb[0],rgb[1],rgb[2],ink[3]];brightness=1;}
+    set('fillColor',i,...ink);
+    set('options',i,item.alpha,brightness,+!!item.ring,item.materialSlot===undefined?0:item.materialSlot+1);
     i++;
    }
    count=i;geometry.instanceCount=count;

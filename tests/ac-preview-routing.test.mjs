@@ -10,16 +10,16 @@ test('unlocked inactive profiles retain settings without requesting scene paint'
  setPaintHierarchyActive(world,undefined,paintHierarchyKeys('ordinary',['text','glyphGlow']),true);
  setPaintHierarchyLocked(world,undefined,keys,false);
  const glow=['ordinary:borderGlow'],next=acEditGlowWorld(world,undefined,glow,{spread:42});
- assert.equal(next.appearance.imageColors.default.imageV2.glowProfiles['ordinary:borderGlow'].spread,42);
+ assert.equal(next.appearance.imageColors.default.imageV2.glowProfiles.borderGlow.spread,42);
  assert.equal(acEditedPaintVisible(world,next,undefined,glow),false);
  setPaintHierarchyActive(world,undefined,keys,true);
  assert.equal(acEditedPaintVisible(world,acEditGlowWorld(world,undefined,glow,{spread:42}),undefined,glow),true);
  assert.equal(acEditedPaintVisible(world,acEditGlowWorld(world,undefined,glow,{spread:20}),undefined,glow),false);
 });
-test('editing AC while its motif replacement is active does not request rendering',()=>{
+test('editing a carrier requests rendering whichever coloring rule is active',()=>{
  const world=emptyWorld(),keys=['ordinary:borderGlow'],motif=['motif:borderGlow'];
  setPaintHierarchyActive(world,undefined,keys,true);setPaintHierarchyActive(world,undefined,motif,true);
- assert.equal(acEditedPaintVisible(world,acEditGlowWorld(world,undefined,keys,{spread:42}),undefined,keys),false);
+ assert.equal(acEditedPaintVisible(world,acEditGlowWorld(world,undefined,keys,{spread:42}),undefined,keys),true);
  assert.equal(acEditedPaintVisible(world,acEditGlowWorld(world,undefined,motif,{spread:42}),undefined,motif),true);
 });
 

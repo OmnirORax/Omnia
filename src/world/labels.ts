@@ -2,7 +2,7 @@ import {effectivePaintTuning} from '../scene/imageV2Settings.ts';
 import {setTextPaint} from '../properties/textPaint.ts';
 import {WORLD_TEXT_LAYER,nativeTextMaterial} from './textPass.ts';
 import {textGlowLayers} from '../properties/textGlow.ts';
-import {packedTextureGlow,packGlowCoverage,updateTextureGlowColor,updateTextureTextPalette,updateTextureGlowStrength} from '../textureGlow.ts';
+import {packedTextureGlow,packGlowCoverage,packWorldContourDistance,updateTextureGlowColor,updateTextureTextPalette,updateTextureGlowStrength} from '../textureGlow.ts';
 import {worldACLabelsEnabled} from './acGlow.ts';
 import {imageHull} from './contentEnvelope.ts';
 import * as THREE from 'three';
@@ -37,6 +37,7 @@ export function textSprite(value: string, color: string, selected = false, node 
     // Clean ink stays fully covered, independently of halo strength.
     context.globalAlpha=1;context.shadowBlur=0;draw();
   };
+  let contourPacked=false;
   const paint = (border: string, ink: string, glow: number, spread:number=TEXT_DEFAULTS.glowSpread) => {
     ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.shadowBlur = 0;
     if (!contentOnly && node) {
@@ -63,6 +64,7 @@ export function textSprite(value: string, color: string, selected = false, node 
       const combined=ctx.getImageData(0,0,canvas.width,canvas.height);
       if(!canonical&&glow>0){const clean=sharpTextContext(canvas.width,canvas.height);drawInk(clean,"#ffffff",0,spread);packGlowCoverage(clean.getImageData(0,0,canvas.width,canvas.height).data,combined.data);}
       else packGlowCoverage(combined.data,combined.data);
+      if(contourPacked)packWorldContourDistance(combined.data,canvas.width,canvas.height);
       ctx.putImageData(combined,0,0);
     }
   };
@@ -87,6 +89,12 @@ export function textSprite(value: string, color: string, selected = false, node 
     }),
   );
   if(contentOnly){packedTextureGlow(sprite.material,canonical);updateTextureGlowStrength(sprite.material,textGlow);nativeTextMaterial(sprite.material);sprite.layers.set(WORLD_TEXT_LAYER);}
+  sprite.userData.setTextContour=(active:boolean)=>{
+    if(!contentOnly||!active||contourPacked)return;
+    const combined=ctx.getImageData(0,0,canvas.width,canvas.height);
+    packWorldContourDistance(combined.data,canvas.width,canvas.height);
+    ctx.putImageData(combined,0,0);contourPacked=true;texture.needsUpdate=true;
+  };
   sprite.userData.lightningMask = () => {
     const mask = document.createElement("canvas"); mask.width = canvas.width; mask.height = canvas.height;
     const ink = mask.getContext("2d")!; ink.font = canvasFont(font);
@@ -132,9 +140,10 @@ export function updateLabelPaint(mesh:ReturnType<typeof textSprite>,paint:Resolv
  const style={...TEXT_DEFAULTS,...paint};
  const nextScale=fontSizeScale(style),oldScale=mesh.userData.labelFontScale??1;if(nextScale!==oldScale){mesh.scale.multiplyScalar(nextScale/oldScale);mesh.userData.labelFontScale=nextScale;}
  const rendered=setTextPaint({setColor:color=>{mesh.material.color.set(color);mesh.userData.textColor=color;},setGlow:(color,strength,spread)=>{const ink=mesh.userData.textColor as string;mesh.userData.setTextStyle(ink,ink,strength,spread);updateTextureGlowColor(mesh.material,color);}},paint);
- updateTextureTextPalette(mesh.material,paint.palette??paint.fieldPalette,paint.fixedGlow,!!paint.fieldPalette,paint.inactiveFieldPalette);
+ const contourActive=updateTextureTextPalette(mesh.material,paint.palette??paint.fieldPalette,paint.fixedGlow,!!paint.fieldPalette,paint.inactiveFieldPalette,!!paint.textContour);
+ mesh.userData.setTextContour?.(contourActive);
  mesh.userData.glowColor=style.glowColor===undefined?undefined:rendered.glowColor;
- mesh.material.opacity=1-effectivePaintTuning(paint.palette??paint.fieldPalette,'text',!!paint.palette).transparency;
+ mesh.material.opacity=contourActive?1:1-effectivePaintTuning(paint.palette??paint.fieldPalette,'text',!!paint.palette).transparency;
  mesh.userData.labelPaint=style;mesh.userData.textColor=rendered.color;
 }
 export function label(caption:string,paint?:Paint){
@@ -146,7 +155,7 @@ export function label(caption:string,paint?:Paint){
    const current=mesh.userData.labelPaint as typeof style;
    const fresh=textSprite(caption,current.color,false,false,false,current.font,current.glow,current.color,{},true,32,current.glowSpread);
    mesh.material.map?.dispose();mesh.material.dispose();mesh.material=fresh.material;
-   for(const name of ['setTextStyle','setSurfaceStyle','setSelected','lightningMask','contentHull'])mesh.userData[name]=fresh.userData[name];
+   for(const name of ['setTextStyle','setSurfaceStyle','setSelected','setTextContour','lightningMask','contentHull'])mesh.userData[name]=fresh.userData[name];
    mesh.userData.aspect=fresh.userData.aspect;mesh.scale.copy(fresh.scale);mesh.userData.labelFontScale=1;
    updateLabelPaint(mesh,current);fresh.geometry.dispose();mesh.userData.requestRender?.();
  });

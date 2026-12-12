@@ -4,7 +4,11 @@ import {authoredWorkspaceFixtures} from './workspace-appearance.mjs';
 
 import {editHierarchicalPreset} from './workspace-ac-preset.mjs';
 import {configureImageColorRule,setPaintHierarchyActive,paintHierarchyKeys,setPaintHierarchyLocked} from '../../src/scene/autoColors.ts';
-import {DEFAULT_UI_EMISSION} from '../../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,DEFAULT_AC_GLOW} from '../../src/properties/uiEmission.ts';
+import {acInkMaterial} from '../../src/properties/acSourceInk.ts';
+import {captureAutoColorPreset,recoverAutoColorPresets,applyAutoColorPreset} from '../../src/scene/autoColorPresets.ts';
+import {imageV2Palette,editInkResponses,editGlowLeaves} from '../../src/scene/imageV2Settings.ts';
+import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter} from '../../src/scene/inkFilterProfiles.ts';
 import {defaultScene} from '../../src/scene/state.ts';
 import {normalizeRipples} from '../../src/scene/rippleSettings.ts';
 
@@ -16,4 +20,47 @@ export const workspaceFixtures=[...authoredWorkspaceFixtures(addStructure,writeP
   writePaint(world,'text',[],{fontSize:24,documentFontSize:index?72:6});
   writePaint(world,'nodeText',[node.origin],{documentFontSize:index?6:72});
  }
-})),...([false,true].flatMap(neutralBlackOnly=>[false,true].map(neutralNoGlow=>({id:'neutral-effect-'+neutralBlackOnly+'-'+neutralNoGlow,edit:world=>configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,neutralEdgesOnly:true,neutralBlackOnly,neutralNoGlow,bwCutoff:.17,textEffect:'contour'}},true)})))),...[false,true].map(excludeNeutralMotifs=>({id:'exclude-neutral-motifs-'+excludeNeutralMotifs,edit:world=>{configureImageColorRule(world,undefined,{motifMapping:true,excludeNeutralMotifs},true);writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#ff0000'],motifMapping:true,excludeNeutralMotifs}});}})),...['ordinary','motif'].map(source=>({id:'ripple-color-'+source,edit:world=>{const keys=paintHierarchyKeys(source,['ripple']);setPaintHierarchyActive(world,undefined,keys,true);setPaintHierarchyLocked(world,undefined,keys,false);configureImageColorRule(world,undefined,{paintTuning:{[source+':ripple']:{brightness:.6,transparency:.25}}});writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#34abef'],motifMapping:source==='motif',motifChannels:source==='motif'?['ripple']:[],paintTuning:{[source+':ripple']:{brightness:.6,transparency:.25}}}});}})),...[1,3,11].map(autoMotifCount=>({id:'automatic-motif-count-'+autoMotifCount,edit:world=>{const settings={motifMapping:true,autoMotifColor:true,autoMotifCount};configureImageColorRule(world,undefined,settings,true);writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#ff0000'],...settings}});}})),...['count','percent'].flatMap(autoMotifMode=>[1,33,100].map(autoMotifPercent=>({id:'automatic-motif-'+autoMotifMode+'-'+autoMotifPercent,edit:world=>{const settings={motifMapping:true,autoMotifColor:true,autoMotifMode,autoMotifPercent,autoMotifCount:3};configureImageColorRule(world,undefined,settings,true);writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#ff0000'],...settings}});}}))),...['ordinary','motif'].map(source=>({id:'text-contour-'+source,edit:world=>{const keys=paintHierarchyKeys(source,['textContour']);setPaintHierarchyActive(world,undefined,keys,true);setPaintHierarchyLocked(world,undefined,keys,false);configureImageColorRule(world,undefined,{paintTuning:{[source+':textContour']:{brightness:.6,transparency:.25}}});writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#34abef'],motifMapping:source==='motif',motifChannels:source==='motif'?['textContour']:[],paintTuning:{[source+':textContour']:{brightness:.6,transparency:.25}}}});}})),{id:'subpixel-ripple-width',edit:world=>{world.scene??=defaultScene();world.scene.vfx.ripples=normalizeRipples({movement:{width:.1},click:{width:.3}});}}];
+})),...([false,true].flatMap(neutralBlackOnly=>[false,true].map(neutralNoGlow=>({id:'neutral-effect-'+neutralBlackOnly+'-'+neutralNoGlow,edit:world=>configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,neutralEdgesOnly:true,neutralBlackOnly,neutralNoGlow,bwCutoff:.17,textEffect:'contour'}},true)})))),...[false,true].map(excludeNeutralMotifs=>({id:'exclude-neutral-motifs-'+excludeNeutralMotifs,edit:world=>{configureImageColorRule(world,undefined,{motifMapping:true,excludeNeutralMotifs},true);writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#ff0000'],motifMapping:true,excludeNeutralMotifs}});}})),...['ordinary','motif'].map(source=>({id:'ripple-color-'+source,edit:world=>{const keys=paintHierarchyKeys(source,['ripple']);setPaintHierarchyActive(world,undefined,keys,true);setPaintHierarchyLocked(world,undefined,keys,false);configureImageColorRule(world,undefined,{paintTuning:{[source+':ripple']:{brightness:.6,transparency:.25}}});writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#34abef'],motifMapping:source==='motif',motifChannels:source==='motif'?['ripple']:[],paintTuning:{[source+':ripple']:{brightness:.6,transparency:.25}}}});}})),...[1,3,11].map(autoMotifCount=>({id:'automatic-motif-count-'+autoMotifCount,edit:world=>{const settings={motifMapping:true,autoMotifColor:true,autoMotifCount};configureImageColorRule(world,undefined,settings,true);writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#ff0000'],...settings}});}})),...['count','percent'].flatMap(autoMotifMode=>[1,33,100].map(autoMotifPercent=>({id:'automatic-motif-'+autoMotifMode+'-'+autoMotifPercent,edit:world=>{const settings={motifMapping:true,autoMotifColor:true,autoMotifMode,autoMotifPercent,autoMotifCount:3};configureImageColorRule(world,undefined,settings,true);writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#ff0000'],...settings}});}}))),...['ordinary','motif'].map(source=>({id:'text-contour-'+source,edit:world=>{const keys=paintHierarchyKeys(source,['textContour']);setPaintHierarchyActive(world,undefined,keys,true);setPaintHierarchyLocked(world,undefined,keys,false);configureImageColorRule(world,undefined,{paintTuning:{[source+':textContour']:{brightness:.6,transparency:.25}}});writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#34abef'],motifMapping:source==='motif',motifChannels:source==='motif'?['textContour']:[],paintTuning:{[source+':textContour']:{brightness:.6,transparency:.25}}}});}})),...['ordinary','motif'].flatMap(source=>[0,1].map(bound=>({id:'ink-material-'+source+'-'+bound,edit:world=>{const material={...acInkMaterial(),fillGain:bound*2,fillOffset:bound,saturation:bound*2,bwCutoff:bound,neutralBlackOnly:!!bound,paleAmount:bound*.99,edgeSaturationGap:bound?1:-1,edgeHueGap:bound?.5:-.5,edgeExcludeBW:!!bound};const paintTuning={[source+':textContour']:{brightness:.6,transparency:.25,material}};configureImageColorRule(world,undefined,{paintTuning},true);writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#34abef'],paintTuning}});}}))),...['ordinary','motif'].flatMap(source=>[AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max].map(contourWidth=>({id:'contour-width-'+source+'-'+contourWidth,edit:world=>{const paintTuning={[source+':textContour']:{brightness:1,transparency:0,contourWidth}};configureImageColorRule(world,undefined,{paintTuning},true);writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#34abef'],paintTuning}});}}))),...['ordinary','motif'].flatMap(source=>[0,1].map(cutoff=>({id:'emitter-neutral-'+source+'-'+cutoff,edit:world=>{const glowProfiles={[source+':glyphGlow']:{...DEFAULT_AC_GLOW,neutralFilter:{cutoff,blackOnly:!!cutoff,exclude:!cutoff}}};configureImageColorRule(world,undefined,{glowProfiles},true);writePaint(world,'text',[],{palette:{version:2,mode:'text',colors:['#34abef'],glowProfiles}});}}))),{id:'subpixel-ripple-width',edit:world=>{world.scene??=defaultScene();world.scene.vfx.ripples=normalizeRipples({movement:{width:.1},click:{width:.3}});}}];
+
+workspaceFixtures.push(...[0,1].map(bound=>({id:'shared-ink-filters-'+bound,edit:world=>{
+ const {id,profiles}=createInkFilter(undefined,'Eye candy');
+ const shared=editSharedInkFilter(profiles,id,{fillGain:bound*2,fillOffset:bound,saturation:bound*2,bwCutoff:bound,neutralBlackOnly:!!bound,paleAmount:bound*.99,edgeSaturationGap:bound?1:-1,edgeHueGap:bound?.5:-.5,edgeExcludeBW:!!bound});
+ const linked=linkInkFilter(linkInkFilter(shared,['text','textContour'],id),['background']);
+ const inkFilters=editLocalInkFilter(linked,['textContour'],{fillGain:(1-bound)*2,fillOffset:1-bound,saturation:(1-bound)*2,bwCutoff:1-bound,neutralBlackOnly:!bound,paleAmount:(1-bound)*.99,edgeSaturationGap:bound?-1:1,edgeHueGap:bound?-.5:.5,edgeExcludeBW:!bound});
+ configureImageColorRule(world,undefined,{inkFilters},true);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
+ recoverAutoColorPresets(world,{image:[captureAutoColorPreset(world,undefined,'image','Shared filter '+bound)]});
+}})));
+
+workspaceFixtures.push(...[0,1].map(bound=>({id:'shared-ink-response-'+bound,edit:world=>{
+ const {id,profiles}=createInkFilter(undefined,'Response');
+ const shared=editSharedInkFilter(profiles,id,{brightness:bound,transparency:1-bound,contourWidth:bound?AC_EDGE_THICKNESS.max:AC_EDGE_THICKNESS.min});
+ const inkFilters=editLocalInkFilter(linkInkFilter(shared,['text','textContour'],id),['textContour'],{brightness:1-bound,transparency:bound,contourWidth:bound?AC_EDGE_THICKNESS.min:AC_EDGE_THICKNESS.max});
+ configureImageColorRule(world,undefined,{inkFilters},true);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
+ recoverAutoColorPresets(world,{image:[captureAutoColorPreset(world,undefined,'image','Response '+bound)]});
+}})));
+
+workspaceFixtures.push({id:'captured-carrier-filter',edit:world=>{
+ const {id,profiles}=createInkFilter(undefined,'Saved text',{saturation:1,edgeExcludeBW:false,brightness:.6,transparency:0});
+ const inkFilters=linkInkFilter(profiles,['text','background'],id);
+ configureImageColorRule(world,undefined,{inkFilters},true);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
+ recoverAutoColorPresets(world,{image:[captureAutoColorPreset(world,undefined,'image','Captured carrier')]});
+}});
+
+workspaceFixtures.push({id:'selected-carrier-config-preset',edit:world=>{
+ configureImageColorRule(world,undefined,{paintTuning:{'ordinary:text':{brightness:.25,transparency:.8},'ordinary:textContour':{brightness:.7,transparency:.2,contourWidth:AC_EDGE_THICKNESS.max}},glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4}}},true);
+ const preset=captureAutoColorPreset(world,undefined,'image','Selected carriers',['text','textContour','glyphGlow']);
+ recoverAutoColorPresets(world,{image:[preset]});
+ applyAutoColorPreset(world,undefined,'image',preset);
+ const settings=world.appearance.imageColors.default.imageV2;
+ writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
+}});
+
+workspaceFixtures.push({id:'canonical-carrier-response',edit:world=>{
+ configureImageColorRule(world,undefined,{paintTuning:{'ordinary:text':{brightness:.4,transparency:.2}},glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4}}},true);
+ const previous=world.appearance.imageColors.default.imageV2;
+ configureImageColorRule(world,undefined,{...editInkResponses(previous,['ordinary:text','motif:text'],{saturation:.3}),glowProfiles:editGlowLeaves(previous,['ordinary:glyphGlow','motif:glyphGlow'],{spread:42})},true);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
+}});

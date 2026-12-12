@@ -1,0 +1,128 @@
+import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta,type ACInkMaterial,type ACInkDelta} from '../properties/acSourceInk.ts';
+import {PAINT_LEAVES,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
+import {AC_EDGE_THICKNESS} from '../properties/uiEmission.ts';
+
+/** Use existing material domains; these additional scalar response DOFs
+ * have one owner irrespective of the selected coloring rule. */
+export const INK_TUNING_DOFS={
+ brightness:{min:0,max:1,initial:1},
+ transparency:{min:0,max:1,initial:0},
+ contourWidth:AC_EDGE_THICKNESS,
+} as const;
+export type InkTuningKey=keyof typeof INK_TUNING_DOFS;
+export type InkTuning=Record<InkTuningKey,number>;
+export type InkFilterEdit=Partial<ACInkMaterial&InkTuning>;
+export type InkFilterDelta=ACInkDelta&Partial<InkTuning>;
+const tuningKeys=Object.keys(INK_TUNING_DOFS) as InkTuningKey[];
+export function supportsInkTuning(leaf:InkLeaf,key:InkTuningKey){return key!=='contourWidth'||leaf==='textContour';}
+function tuningValue(key:InkTuningKey,base:number,delta:number){
+ const {min,max}=INK_TUNING_DOFS[key];return Math.max(min,Math.min(max,base+delta));
+}
+function validInkFilterDelta(value:unknown,leaf?:InkLeaf):value is InkFilterDelta{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const material:Record<string,unknown>={};
+ for(const [key,v] of Object.entries(value)){
+  if(!Object.hasOwn(INK_TUNING_DOFS,key)){material[key]=v;continue;}
+  const k=key as InkTuningKey,{min,max}=INK_TUNING_DOFS[k];
+  if(leaf&&!supportsInkTuning(leaf,k)||typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>max-min)return false;
+ }
+ return validACInkDelta(material);
+}
+function sharedTuning(delta:InkFilterDelta|undefined,key:InkTuningKey){
+ return tuningValue(key,INK_TUNING_DOFS[key].initial,delta?.[key]??0);
+}
+export function sharedInkFilterTuning(profiles:InkFilterProfiles|undefined,id:string,key:InkTuningKey){
+ return sharedTuning(profiles?.shared[id]?.delta,key);
+}
+function editFilterDelta(base:ACInkMaterial,previous:InkFilterDelta,edit:InkFilterEdit,scalarBase:(key:InkTuningKey)=>number,leaf?:InkLeaf):InkFilterDelta{
+ const next:InkFilterDelta=editACInkDelta(base,previous,edit,leaf===undefined);
+ for(const key of tuningKeys){
+  const v=edit[key],{min,max}=INK_TUNING_DOFS[key];
+  if(v===undefined||leaf&&!supportsInkTuning(leaf,key)||!Number.isFinite(v)||v<min||v>max)continue;
+  // Explicit zero distinguishes an authored default from an omitted DOF.
+  next[key]=v-scalarBase(key);
+ }
+ return next;
+}
+
+/** One shared input, optional named preset, then local component parameters.
+ * No AC/M distinction or renderer resource ownership in this model. */
+export type InkFilterProfiles={
+ shared:Record<string,{name:string;delta:InkFilterDelta}>;
+ components:Partial<Record<InkLeaf,{shared?:string;local?:InkFilterDelta}>>;
+};
+const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const validName=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=100;
+export function validInkFilterProfiles(value:unknown):value is InkFilterProfiles{
+ if(!record(value)||Object.keys(value).length!==2||!record(value.shared)||!record(value.components))return false;
+ const shared=value.shared;
+ return Object.entries(shared).every(([id,f])=>/^f[1-9][0-9]*$/.test(id)&&record(f)&&Object.keys(f).length===2&&validName(f.name)&&validInkFilterDelta(f.delta))&&
+ Object.entries(value.components).every(([leaf,b])=>PAINT_LEAVES.some(l=>l===leaf&&isInkLeaf(l))&&record(b)&&Object.keys(b).every(k=>k==='shared'||k==='local')&&
+  (b.shared===undefined||typeof b.shared==='string'&&Object.hasOwn(shared,b.shared))&&(b.local===undefined||validInkFilterDelta(b.local,leaf as InkLeaf)));
+}
+export function sharedInkFilterMaterial(profiles:InkFilterProfiles|undefined,id:string):ACInkMaterial|undefined{
+ const filter=profiles?.shared[id];return filter?resolveACInkDelta(acInkMaterial(),filter.delta):undefined;
+}
+export function inkFilterBase(profiles:InkFilterProfiles,leaf:InkLeaf):ACInkMaterial{
+ const id=profiles.components[leaf]?.shared;
+ return (id?sharedInkFilterMaterial(profiles,id):undefined)??acInkMaterial();
+}
+/** Undefined means legacy/unassigned. An empty binding explicitly uses the
+ * original source with no modification. */
+export function resolveInkFilter(profiles:InkFilterProfiles|undefined,leaf:InkLeaf):ACInkMaterial|undefined{
+ const binding=profiles?.components[leaf];if(!profiles||!binding)return;
+ return resolveACInkDelta(inkFilterBase(profiles,leaf),binding.local);
+}
+/** A missing scalar DOF retains the legacy response until explicitly authored.
+ * Projection never writes a contour-width value into a non-contour carrier. */
+export function resolveInkFilterTuning(profiles:InkFilterProfiles|undefined,leaf:InkLeaf):Partial<InkTuning>|undefined{
+ const binding=profiles?.components[leaf];if(!binding||!profiles)return;
+ const shared=binding.shared?profiles.shared[binding.shared]?.delta:undefined,local=binding.local;
+ const result:Partial<InkTuning>={};
+ for(const key of tuningKeys)if(supportsInkTuning(leaf,key)&&(shared?.[key]!==undefined||local?.[key]!==undefined))
+  result[key]=tuningValue(key,sharedTuning(shared,key),local?.[key]??0);
+ return result;
+}
+/** Capture a complete carrier response in the existing local-config format.
+ * Defaults are implicit for material DOFs and explicit for scalar overrides
+ * that must supersede a historical route value. */
+export function captureInkConfig(leaf:InkLeaf,values:InkFilterEdit):InkFilterDelta{
+ return editFilterDelta(acInkMaterial(),{},values,key=>INK_TUNING_DOFS[key].initial,leaf);
+}
+export function createInkFilter(profiles:InkFilterProfiles|undefined,name?:string,config:InkFilterEdit={}){
+ const before:InkFilterProfiles=profiles??{shared:{},components:{}};
+ let n=1;while(Object.hasOwn(before.shared,'f'+n))n++;
+ const id='f'+n;
+ return {id,profiles:{...before,shared:{...before.shared,[id]:{name:validName(name)?name.trim():'Filter '+n,delta:editFilterDelta(acInkMaterial(),{},config,key=>INK_TUNING_DOFS[key].initial)}}}};
+}
+export function editSharedInkFilter(profiles:InkFilterProfiles,id:string,edit:InkFilterEdit={},name?:string):InkFilterProfiles{
+ const before=profiles.shared[id];if(!before)return profiles;
+ return {...profiles,shared:{...profiles.shared,[id]:{name:validName(name)?name.trim():before.name,delta:editFilterDelta(acInkMaterial(),before.delta,edit,key=>INK_TUNING_DOFS[key].initial)}}};
+}
+/** A link changes only upstream ownership; previously authored local offsets
+ * survive relinking. A first link has no local modifications. */
+export function linkInkFilter(profiles:InkFilterProfiles,leaves:readonly InkLeaf[],id?:string):InkFilterProfiles{
+ if(id!==undefined&&!Object.hasOwn(profiles.shared,id))return profiles;
+ const components={...profiles.components};
+ for(const leaf of new Set(leaves)){
+  const local=components[leaf]?.local;
+  components[leaf]={...(id?{shared:id}:{}),...(local?{local}:{})};
+ }
+ return {...profiles,components};
+}
+export function editLocalInkFilter(profiles:InkFilterProfiles,leaves:readonly InkLeaf[],edit:InkFilterEdit):InkFilterProfiles{
+ const components={...profiles.components};
+ for(const leaf of new Set(leaves)){
+  const binding=components[leaf];if(!binding)continue;
+  const local=editFilterDelta(inkFilterBase(profiles,leaf),binding.local??{},edit,key=>sharedInkFilterTuning(profiles,binding.shared??'',key),leaf);
+  components[leaf]={...(binding.shared?{shared:binding.shared}:{}),...(Object.keys(local).length?{local}:{})};
+ }
+ return {...profiles,components};
+}
+
+/** Return to the still-retained legacy settings during the migration. */
+export function unlinkInkFilter(profiles:InkFilterProfiles,leaves:readonly InkLeaf[]):InkFilterProfiles{
+ const components={...profiles.components};
+ for(const leaf of new Set(leaves))delete components[leaf];
+ return {...profiles,components};
+}

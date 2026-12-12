@@ -4,7 +4,7 @@ import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {configureACSurface,configureTextContour,createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
+import {configureACSurface,configureGlyphMaterials,configureTextContour,createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
 import {textSlices} from '../text/textSlices.ts';
 import {emboldenStrokeEm,emboldenStrokeOpacity} from '../properties/embolden.ts';
 import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
@@ -246,7 +246,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     const includeText=textActive&&!!pane.elements.size;
     // A pane has one fill mapping and glow accumulation pass. Keep incompatible paint native.
     const includeSvg=hasSymbols&&autoIcon&&(!includeText||
-     autoText&&motifMapped(palette,'text')===motifMapped(palette,'icon')&&(autoGlow||!sourceGlow));
+     autoText&&!autoContour&&motifMapped(palette,'text')===motifMapped(palette,'icon')&&sameValue(effectivePaintTuning(palette,'text'),effectivePaintTuning(palette,'icon'))&&(autoGlow||!sourceGlow));
     const svgRouting=includeSvg?includeText?2:1:0;
     if(!includeText&&!includeSvg){
      pane.svgRouting=svgRouting;
@@ -269,7 +269,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     }
     const {surface}=pane,{renderer,composite,output,canvas}=surface;
     if(!fields){
-     fields=createDocumentColorFields(renderer,fieldHost,changed,true);
+     fields=createDocumentColorFields(renderer,fieldHost,changed,true,true);
      updateField(fieldSpread);
      pending.delete(pane);
     }
@@ -324,6 +324,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
     configureACSurface(composite,emission,ac,tuning);
+    configureGlyphMaterials(composite,palette,svgOnly?'icon':'text',svgOnly?autoIcon:autoText);
     configureTextContour(composite,palette,autoContour&&!svgOnly,field.base);
     composite.hasGlow.value=(!svgOnly||autoGlow)&&glow>0&&(spread>0||!ac.sharp);
     surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission));

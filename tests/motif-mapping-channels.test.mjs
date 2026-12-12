@@ -5,7 +5,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,motifAutoChannel} from '../src/scene/autoColorChannels.ts';
 import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel,selectedPaintRouteValues,setSelectedPaintRoute,paintHierarchyKeys,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,ruleAutoGlow} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
-import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile,editGlowLeaves,glowLeafProfile,editPaintTuning,paintLeafTuning,effectivePaintTuning,DEFAULT_PAINT_TUNING} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,motifMapped,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile,editGlowLeaves,glowLeafProfile,editPaintTuning,paintLeafTuning,effectivePaintTuning,DEFAULT_PAINT_TUNING} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
 const mapped=world=>AUTO_COLOR_CHANNELS.filter(channel=>motifMappingChannel(rule(world),channel));
 const automatic=world=>AUTO_COLOR_CHANNELS.filter(channel=>ruleAuto(rule(world),channel));
@@ -47,14 +47,11 @@ test('pattern selection is independent of motif classification',()=>{
  assert.equal(p.uiEmission.enabled,true);
 });
 
-test('unmapped window backgrounds use the occupation-ranked solid color, independently of border mapping',()=>{
- const palette={version:2,mode:'text',colors:['#ff0000','#00ff00'],weights:[.1,.9],dominantColor:'#0000ff',motifMapping:false};
- const expected=[0,0,1,1];
- assert.deepEqual(windowBackgroundInk(palette),expected);
- assert.deepEqual(windowBackgroundInk({...palette,motifMapping:true,motifChannels:['border']}),expected);
- assert.equal(windowBackgroundInk({...palette,motifMapping:true,motifChannels:['background']}),undefined);
- assert.deepEqual(windowBackgroundInk({...palette,dominantColor:undefined}),[0,1,0,1]);
- assert.equal(windowBackgroundInk(undefined),undefined);
+test('window backgrounds independently select the ordinary or motif source, like other surfaces',()=>{
+ const palette={version:2,mode:'text',colors:['#ff0000','#00ff00'],weights:[.1,.9],dominantColor:'#0000ff',motifMapping:true};
+ assert.equal(motifMapped({...palette,motifChannels:['border']},'background'),false);
+ assert.equal(motifMapped({...palette,motifChannels:['background']},'background'),true);
+ assert.equal(motifMapped({...palette,motifMapping:false,motifChannels:['background']},'background'),false);
 });
 
 test('legacy glow mapping expands to independent source routes without changing AC participation',()=>{
@@ -199,13 +196,13 @@ test('retained glow overrides apply only to unlocked leaves, including inactive 
  const edited={...settings,glowProfiles:profiles};
  assert.equal(glowLeafProfile(edited,'ordinary','nodeGlow').stops,4);
  assert.equal(glowLeafProfile(edited,'ordinary','borderGlow').stops,DEFAULT_AC_GLOW.stops);
- assert.equal(glowLeafProfile(edited,'motif','nodeGlow').stops,DEFAULT_AC_GLOW.stops);
+ assert.equal(glowLeafProfile(edited,'motif','nodeGlow').stops,4);
  assert.equal(effectiveMotifGlow(imageV2Palette(edited),'nodeGlow').spread,60);
  assert.ok(validImageV2Settings(edited));
  rule(world).imageV2=edited;
  setPaintHierarchyActive(world,undefined,node,false);
  setPaintHierarchyActive(world,undefined,border,true);
- assert.equal(rule(world).imageV2.glowProfiles['ordinary:nodeGlow'].spread,60);
+ assert.equal(rule(world).imageV2.glowProfiles.nodeGlow.spread,60);
  setPaintHierarchyActive(world,undefined,node,true);
  assert.equal(effectiveMotifGlow(imageV2Palette(rule(world).imageV2),'nodeGlow').spread,60);
 });

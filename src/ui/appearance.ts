@@ -1,10 +1,11 @@
 import {sameValue} from '../core/equality.ts';
 import {createRootPaintRevision} from './spatialPresentationStyle.ts';
 import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
-import {activeUiEmission,activeACGlow,acBWThreshold,acBlackOnly,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeACGlow,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled} from '../properties/uiEmission.ts';
+import {acSourceInkRGB,acSourceTuning,acAdjustInkRGB,acMaterialDisplayRGB} from '../properties/acSourceInk.ts';
 import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
-import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning,windowBackgroundInk} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning} from '../scene/imageV2Settings.ts';
 import {isInkLeaf,type MotifColorChannel,type PaintSource,type GlowLeaf,type PaintLeaf} from '../scene/autoColorChannels.ts';
 import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
 import type {TextPalette} from '../properties/textPalette.ts';
@@ -32,14 +33,11 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const hex=(rgb:readonly number[])=>paletteHex(rgb.map(v=>255*v));
  const peak=(rgb:readonly number[])=>Math.max(...rgb);
  const setPeak=(rgb:readonly number[],target:number)=>peak(rgb)>0?rgb.map(v=>v*target/peak(rgb)):[target,target,target];
- const source=(channel:MotifColorChannel)=>{
+ const rawSource=(channel:MotifColorChannel)=>{
   const selected=((preview?preview.source==='motif':motifMapped(palette,channel))?palette.colors[0]:palette.dominantColor)??palette.colors[0];
-  const rgb=uiVisibleColorSource(paletteRGB(selected).map(v=>v/255),true,acBWThreshold(emission),acBlackOnly(emission));
-  const hi=peak(rgb),lo=Math.min(...rgb),amount=emission.saturation;
-  const adjusted=rgb.map(v=>amount<=1?hi+(v-hi)*amount:hi>lo?v+((v-lo)*hi/(hi-lo)-v)*(amount-1):v);
-  const linear=adjusted.map(toLinear);
-  return setPeak(linear,Math.max(0,Math.min(1,peak(linear)*emission.fillGain+emission.fillOffset))).map(toDisplay);
+  return paletteRGB(selected).map(v=>v/255);
  };
+ const source=(channel:MotifColorChannel)=>acSourceInkRGB(rawSource(channel),acSourceTuning(emission));
  const radiance=(rgb:readonly number[],gain:number,uniform:number,highlight=glow.highlight)=>{
   const linear=rgb.map(toLinear);
   return acEmissionResponse(setPeak(linear,gain*peak(linear)+uniform),highlight).map(toDisplay);
@@ -52,9 +50,11 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const tuning=preview&&previewChannel&&isInkLeaf(previewChannel)?paintLeafTuning(palette,preview.source,previewChannel):effectivePaintTuning(palette,fillChannel,autoFill);
  if(autoFill){
   const coreGlow=preview?previewGlow:fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAutoGlow(rule,'glyphGlow'))??glow:glow;
-  const fill=source(preview?.channel??fillChannel),core=acCoreRadiance(coreGlow);
-  const ink=coreGlow.coreLock?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
-  color=hex(ink.map(v=>Math.min(1,(v+(1-v)*emission.paleAmount)*tuning.brightness)));
+  const raw=rawSource(preview?.channel??fillChannel),material=tuning.material;
+  const fill=acSourceInkRGB(raw,material??acSourceTuning(emission)),core=acCoreRadiance(coreGlow);
+  const ink=coreGlow.coreLock||preview?.channel==='textContour'?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
+  const shaded=ink.map(v=>Math.min(1,(v+(1-v)*(material?.paleAmount??emission.paleAmount))*tuning.brightness));
+  color=hex(material?acAdjustInkRGB(shaded,fill,raw,material):shaded);
  }
  if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  const mappedGlow=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
@@ -110,20 +110,19 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   for(const channel of ['background','button'] as const){
    const automatic=!!palette?.colors.length&&ruleAuto(rule,channel),source=motifMapped(palette,channel)?'motif':'ordinary';
    document.documentElement.toggleAttribute('data-spatial-auto-'+channel,automatic);
-   const p=nativeACTextPaint(text,rule,palette,'text',{channel,source}),ranked=channel==='background'?windowBackgroundInk(palette):undefined;
+   const p=nativeACTextPaint(text,rule,palette,'text',{channel,source});
    const tuning=effectivePaintTuning(palette,channel,automatic);
-   const color=ranked?paletteHex(ranked.slice(0,3).map(v=>255*v*tuning.brightness)):p.color;
-   root.setProperty('--omnium-native-spatial-'+channel+'-ink',automatic?paintColor({color,opacity:1-tuning.transparency}):'');
+   root.setProperty('--omnium-native-spatial-'+channel+'-ink',automatic?paintColor({color:p.color,opacity:1-tuning.transparency}):'');
   }
   const iconTuning=effectivePaintTuning(palette,'icon',ruleAuto(rule,'icon'));
-  root.setProperty('--omnium-native-spatial-icon-brightness',String(iconTuning.brightness));
+  root.setProperty('--omnium-native-spatial-icon-brightness',String(iconTuning.material?1:iconTuning.brightness));
   root.setProperty('--omnium-native-spatial-icon-opacity',String(1-iconTuning.transparency));
   const checkboxAuto=paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox');
   root.setProperty('--visual-checkbox-auto-ink',checkboxAuto?paintColor({color:checkbox.color,opacity:checkbox.opacity??1}):'');
   const dominant=palette?.dominantColor;
   const border=textBorderStyle({...nativeText,color:ruleAuto(rule,'border')?(dominant??nativeText.color):appearance?.text?.color,glowColor:ruleAutoGlow(rule,'borderGlow')?(dominant??nativeText.glowColor):appearance?.text?.glowColor});const borderTuning=effectivePaintTuning(palette,'border',ruleAuto(rule,'border'));
   const borderColor=ruleAuto(rule,'border')&&motifMapped(palette,'border')?palette?.colors[0]??border.borderColor:border.borderColor;
-  const tunedBorder=borderTuning.brightness===1?borderColor:paletteHex(paletteRGB(borderColor).map(c=>Math.min(255,c*borderTuning.brightness)));
+  const tunedBorder=borderTuning.material?paletteHex(acMaterialDisplayRGB(paletteRGB(borderColor).map(v=>v/255),borderTuning.material,borderTuning.brightness).map(v=>v*255)):borderTuning.brightness===1?borderColor:paletteHex(paletteRGB(borderColor).map(c=>Math.min(255,c*borderTuning.brightness)));
   root.setProperty('--visual-text-border-base-color',borderColor);
   root.setProperty('--visual-text-border-color',borderTuning.transparency===0?tunedBorder:paintColor({color:tunedBorder,opacity:1-borderTuning.transparency}));root.setProperty('--visual-text-border-shadow',border.boxShadow);
   const buttonBorderAuto=ruleAuto(rule,'buttonBorder'),buttonBorderGlow=ruleAutoGlow(rule,'buttonBorderGlow');
