@@ -1,6 +1,6 @@
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta,type ACInkMaterial,type ACInkDelta} from '../properties/acSourceInk.ts';
 import {PAINT_LEAVES,isInkLeaf,isGlowLeaf,type InkLeaf,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
-import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW,acTextureSpread,type ACGlowSettings} from '../properties/uiEmission.ts';
 
 /** Use existing material domains; these additional scalar response DOFs
  * have one owner irrespective of the selected coloring rule. */
@@ -15,6 +15,7 @@ export const GLOW_TUNING_DOFS={
  stops:{...AC_GLOW_STOPS,initial:DEFAULT_AC_GLOW.stops},
  uniform:{...AC_GLOW_UNIFORM,initial:DEFAULT_AC_GLOW.uniform},
  spread:{min:0,max:AC_GLOW_MAX_SPREAD,initial:DEFAULT_AC_GLOW.spread},
+ textureSpread:{min:0,max:AC_GLOW_MAX_SPREAD,initial:acTextureSpread(DEFAULT_AC_GLOW)},
  distribution:{min:-1,max:1,initial:DEFAULT_AC_GLOW.distribution},
  highlight:{min:0,max:1,initial:DEFAULT_AC_GLOW.highlight},
 } as const;
@@ -22,6 +23,13 @@ const scalarDofs={...INK_TUNING_DOFS,...GLOW_TUNING_DOFS};
 export type GlowTuningKey=keyof typeof GLOW_TUNING_DOFS;
 type ScalarDof=keyof typeof scalarDofs;
 export type GlowTuning=Pick<ACGlowSettings,GlowTuningKey>;
+const COMMON_GLOW_TUNING_KEYS=['stops','uniform','spread','distribution','highlight'] as const satisfies readonly GlowTuningKey[];
+const TEXT_GLOW_TUNING_KEYS=[...COMMON_GLOW_TUNING_KEYS,'textureSpread'] as const satisfies readonly GlowTuningKey[];
+/** Each carrier declares the emitter DOFs its renderer actually consumes. */
+export const GLOW_TUNING_SUPPORT:Readonly<Record<GlowLeaf,readonly GlowTuningKey[]>>={
+ glyphGlow:TEXT_GLOW_TUNING_KEYS,borderGlow:TEXT_GLOW_TUNING_KEYS,buttonBorderGlow:TEXT_GLOW_TUNING_KEYS,
+ nodeGlow:COMMON_GLOW_TUNING_KEYS,binderGlow:COMMON_GLOW_TUNING_KEYS,trailGlow:COMMON_GLOW_TUNING_KEYS,
+};
 export function glowTuningEdit(g:Partial<ACGlowSettings>):Partial<GlowTuning>{
  return Object.fromEntries(Object.entries(g).filter(([key,value])=>Object.hasOwn(GLOW_TUNING_DOFS,key)&&value!==undefined));
 }
@@ -33,7 +41,7 @@ export type InkDof=keyof InkFilterEdit;
 export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string>>;local?:InkFilterDelta};
 const materialDofs=acInkMaterial();
 function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
- return isGlowLeaf(leaf)?Object.hasOwn(GLOW_TUNING_DOFS,key):Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
+ return isGlowLeaf(leaf)?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey):Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
 }
 export function inkBindingIds(binding?:InkFilterBinding):string[]{
  return binding?.shared?[binding.shared]:[...new Set(Object.values(binding?.links??{}))];
