@@ -2,8 +2,8 @@ import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {intensityDomain,acEditableGlowKeys,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
-import {acEdgeContrastStrength,coreColorGaps,coreColorDelta} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,paintLeafTuning,editPaintTuning,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
@@ -41,7 +41,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const balls=section==='ac'?createEmissionBallPreviews(on=>{
   if(on===!!draft)return;
   const scene=sceneSettings();
-  draft=on?{...scene,glow:glow()}:undefined;
+  draft=on?{...scene,...material(),glow:glow()}:undefined;
   ballDelta=undefined;sync();
  },box):undefined;if(balls)subscriptions.push(()=>balls.dispose());
  let ballDelta:Partial<UiEmissionSettings>|undefined;

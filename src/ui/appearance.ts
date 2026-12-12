@@ -2,7 +2,7 @@ import {sameValue} from '../core/equality.ts';
 import {createRootPaintRevision} from './spatialPresentationStyle.ts';
 import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
 import {activeUiEmission,activeACGlow,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled} from '../properties/uiEmission.ts';
-import {acSourceInkRGB,acSourceTuning} from '../properties/acSourceInk.ts';
+import {acSourceInkRGB,acSourceTuning,acAdjustInkRGB} from '../properties/acSourceInk.ts';
 import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
 import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning,windowBackgroundInk} from '../scene/imageV2Settings.ts';
@@ -33,10 +33,11 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const hex=(rgb:readonly number[])=>paletteHex(rgb.map(v=>255*v));
  const peak=(rgb:readonly number[])=>Math.max(...rgb);
  const setPeak=(rgb:readonly number[],target:number)=>peak(rgb)>0?rgb.map(v=>v*target/peak(rgb)):[target,target,target];
- const source=(channel:MotifColorChannel)=>{
+ const rawSource=(channel:MotifColorChannel)=>{
   const selected=((preview?preview.source==='motif':motifMapped(palette,channel))?palette.colors[0]:palette.dominantColor)??palette.colors[0];
-  return acSourceInkRGB(paletteRGB(selected).map(v=>v/255),acSourceTuning(emission));
+  return paletteRGB(selected).map(v=>v/255);
  };
+ const source=(channel:MotifColorChannel)=>acSourceInkRGB(rawSource(channel),acSourceTuning(emission));
  const radiance=(rgb:readonly number[],gain:number,uniform:number,highlight=glow.highlight)=>{
   const linear=rgb.map(toLinear);
   return acEmissionResponse(setPeak(linear,gain*peak(linear)+uniform),highlight).map(toDisplay);
@@ -49,9 +50,11 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const tuning=preview&&previewChannel&&isInkLeaf(previewChannel)?paintLeafTuning(palette,preview.source,previewChannel):effectivePaintTuning(palette,fillChannel,autoFill);
  if(autoFill){
   const coreGlow=preview?previewGlow:fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAutoGlow(rule,'glyphGlow'))??glow:glow;
-  const fill=source(preview?.channel??fillChannel),core=acCoreRadiance(coreGlow);
-  const ink=coreGlow.coreLock?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
-  color=hex(ink.map(v=>Math.min(1,(v+(1-v)*emission.paleAmount)*tuning.brightness)));
+  const raw=rawSource(preview?.channel??fillChannel),material=tuning.material;
+  const fill=acSourceInkRGB(raw,material??acSourceTuning(emission)),core=acCoreRadiance(coreGlow);
+  const ink=coreGlow.coreLock||preview?.channel==='textContour'?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
+  const shaded=ink.map(v=>Math.min(1,(v+(1-v)*(material?.paleAmount??emission.paleAmount))*tuning.brightness));
+  color=hex(material?acAdjustInkRGB(shaded,fill,raw,material):shaded);
  }
  if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  const mappedGlow=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;

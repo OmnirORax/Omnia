@@ -17,7 +17,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
    import {acquireImagePixelInk} from './src/properties/imagePixelInk.ts';
    import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
-   import {acSourceInkRGB,acSourceTuning} from './src/properties/acSourceInk.ts';
+   import {acSourceInkRGB,acSourceTuning,acInkMaterial} from './src/properties/acSourceInk.ts';
    import {createACGpuPropagation,supportsACGpu} from './src/text/uiEmissionGpuPropagation.ts';
    import {mipmapGlowVertex} from './src/scene/mipmapTextGlow.ts';
    import {acKernel} from './src/scene/uiEmissionPropagationMath.mjs';
@@ -26,7 +26,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {createACPreview} from './src/text/uiEmissionPreview.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
-   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface,configureTextContour} from './src/text/documentGpuGlow.ts';
+   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface,configureGlyphMaterials,configureTextContour} from './src/text/documentGpuGlow.ts';
    import {sceneSlider} from './src/scene/sceneSlider.ts';
    import {field as propertyField} from './src/ui/fields.ts';
    import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
@@ -113,6 +113,38 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Disabled contour did not restore original fill');
     configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:1,transparency:1}}},true,contourFields);
     if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Transparent contour did not restore original fill');
+    // Real raw-source material evaluation: the same texture is sampled by
+    // both regions; changing the contour profile cannot recolor the interior.
+    const materialBase=acInkMaterial(DEFAULT_UI_EMISSION);
+    const renderMaterial=(delta,fillTransparency=0)=>{
+     const palette={...contourSettings,uiEmission:DEFAULT_UI_EMISSION,paintTuning:{
+      'ordinary:text':{brightness:1,transparency:fillTransparency},
+      'motif:textContour':{brightness:1,transparency:0,material:{...materialBase,...delta}}}};
+     configureACSurface(u,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,palette.paintTuning['ordinary:text']);
+     configureGlyphMaterials(u,palette,'text');
+     configureTextContour(u,palette,true,contourFields);
+     return drawContour();
+    };
+    const baselineMaterial=renderMaterial({});
+    if(baselineMaterial[2]!==255||baselineMaterial[3]!==255)throw Error('Raw contour baseline: '+baselineMaterial);
+    for(const [delta,expected] of [
+     [{saturation:0},[255,255,255]],
+     [{fillGain:0},[0,0,0]],
+     [{paleAmount:.5},[128,128,255]],
+     [{edgeSaturationGap:-1},[255,255,255]],
+     [{edgeHueGap:1/3},[255,0,0]],
+     [{bwCutoff:1},[255,255,255]],
+     [{bwCutoff:1,neutralBlackOnly:true},[0,0,255]],
+    ]){
+     const result=renderMaterial(delta);
+     if(expected.some((v,i)=>Math.abs(result[i]-v)>1)||result.slice(3).some((v,i)=>v!==baselineMaterial[i+3]))throw Error('Independent material: '+JSON.stringify(delta)+' '+result);
+    }
+    const transparentFill=renderMaterial({},1);
+    if(transparentFill[2]!==255||transparentFill[3]!==255||transparentFill[7]!==0)throw Error('Base fill opacity leaked into contour: '+transparentFill);
+    edgeInk.image.data.set([0,0,128,255,0,0,128,255]);edgeInk.needsUpdate=true;
+    const lifted=renderMaterial({fillOffset:.2}),liftExpected=acSourceInkRGB([0,0,128/255],{...materialBase,fillOffset:.2});
+    if(liftExpected.some((v,i)=>Math.abs(lifted[i]-v*255)>1)||lifted.slice(3).some((v,i)=>v!==baselineMaterial[i+3]))throw Error('Independent black lift: '+lifted);
+    u.acRawSource.value=false;u.acPaintOpacity.value=1;configureTextContour(u,contourSettings,false,contourFields);
     u.core.value=mask;inset.dispose();edgeInk.dispose();
     // Verify actual pre-propagation emitter alpha, including uniform light.
     const neutralSource=new T.DataTexture(new Uint8Array([0,0,0,255,255,255,255,255,255,0,0,255]),3,1);neutralSource.needsUpdate=true;

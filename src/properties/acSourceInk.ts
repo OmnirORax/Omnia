@@ -1,6 +1,7 @@
 import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
 import {DEFAULT_UI_EMISSION,acBWThreshold,acBlackOnly,uiVisibleColorSource,type UiEmissionSettings} from './uiEmission.ts';
-import {coreColorGaps} from './uiEdgeContrast.ts';
+import {coreColorGaps,offsetEdgeSV} from './uiEdgeContrast.ts';
+import {colorHue} from '../scene/palette.ts';
 
 /** Color response is a material operation, not part of wallpaper/motif identity.
  * Legacy emission settings are resolved at the boundary, before evaluation. */
@@ -30,6 +31,20 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
  const linear=adjusted.map(toLinear),peak=Math.max(...linear);
  const target=Math.max(0,Math.min(1,peak*tuning.fillGain+tuning.fillOffset));
  return (peak>0?linear.map(v=>v*target/peak):[target,target,target]).map(toDisplay);
+}
+/** CPU fallback for native ink; matches the compositor's material-local offsets. */
+export function acAdjustInkRGB(ink:readonly number[],fallback:readonly number[],raw:readonly number[],material:ACInkMaterial):number[]{
+ const ds=material.edgeSaturationGap,dh=material.edgeHueGap;
+ if(ds===0&&dh===0)return ink.slice();
+ const peak=Math.max(...raw),threshold=material.bwCutoff||.09;
+ const neutral=material.neutralBlackOnly?peak<threshold:!(threshold<1&&peak>=threshold&&peak-Math.min(...raw)>=peak*threshold);
+ if(neutral&&material.edgeExcludeBW)return ink.slice();
+ const hi=Math.max(...ink),lo=Math.min(...ink);
+ if(neutral&&material.bwCutoff>0){const v=Math.max(0,Math.min(1,hi-ds));return [v,v,v];}
+ const s=hi>0?(hi-lo)/hi:0;
+ const hue=colorHue(s===0&&ds!==0?fallback:ink)/360;
+ const [sat,value]=offsetEdgeSV(s,hi,ds);
+ return [0,4,2].map(n=>{const unit=Math.max(0,Math.min(1,Math.abs(((6*(hue+dh)+n)%6+6)%6-3)-1));return value*(1-sat+sat*unit);});
 }
 /** Requires uiEmissionMathGLSL and SCENE_COLOR_SPACE_GLSL in the caller.
  * vec4 = gain, black lift, saturation, B/W cutoff; keep the operation identical
