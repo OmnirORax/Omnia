@@ -84,8 +84,8 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
    pixelContourV2:true,pixelGlowMode:'field',pixelWaitForIdle:false};
   const ready=new Promise(resolve=>{painted=resolve;});
   spatialPaint.update(palette);
-  first=acquireTextWallpaper(palette,true);
-  second=acquireTextWallpaper(palette,true);
+  first=acquireTextWallpaper(palette,true,true);
+  second=acquireTextWallpaper({...palette,uiEmission:{fillGain:.4,saturation:.2}},true,true);
   assert.equal(first.colorTextures,undefined);
   await ready;
   assert.equal(draws,1);
@@ -96,7 +96,7 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
   const surfaceShader={uniforms:{},fragmentShader:'#include <color_fragment>'};
   body.onBeforeCompile(surfaceShader,renderer);
   assert.strictEqual(surfaceShader.uniforms.spatialWorldField.value,output.textures[0]);
-  assert.match(surfaceShader.fragmentShader,/diffuseColor.rgb=linearColour\(fieldSample.rgb\)\*spatialWorldWeight/);
+  assert.match(surfaceShader.fragmentShader,/diffuseColor.rgb=linearColour\(sourceInk\)\*spatialWorldWeight/);
 
   spatialPaint.applyGlow(body,true);
   paintWorldSpatialEmission(body,mask,.4);
