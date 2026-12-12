@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
-import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,resolveInkFilter,resolveInkFilterTuning,validInkFilterProfiles,sharedInkFilterTuning} from '../src/scene/inkFilterProfiles.ts';
+import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,validInkFilterProfiles,sharedInkFilterTuning} from '../src/scene/inkFilterProfiles.ts';
 
 test('named filters share only authored differences, with local component offsets',()=>{
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
@@ -176,4 +176,18 @@ test('one response edit handles mixed material and scalar DOFs in a single trans
  const next=acEditMaterialWorld(world,undefined,keys,{saturation:.4,brightness:.6,contourWidth:AC_EDGE_THICKNESS.max});
  const tuning=effectivePaintTuning(next.appearance.imageColors.default.imageV2,'text');
  assert.equal(tuning.material.saturation,.4);assert.equal(tuning.brightness,.6);assert.equal(tuning.contourWidth,undefined);
+});
+
+test('texture spread is an independent shared emitter DOF with carrier-specific support',()=>{
+ const {id,profiles}=createInkFilter(undefined,'Texture');
+ const shared=editSharedInkFilter(profiles,id,{textureSpread:180});
+ const linked=coupleInkFilter(shared,'glyphGlow',id,{textureSpread:20});
+ assert.equal(resolveGlowFilterTuning(linked,'glyphGlow').textureSpread,180);
+ const local=editLocalInkFilter(linked,['glyphGlow'],{textureSpread:75});
+ assert.equal(resolveGlowFilterTuning(local,'glyphGlow').textureSpread,75);
+ for(const leaf of ['glyphGlow','borderGlow','buttonBorderGlow'])
+  assert.ok(validInkFilterProfiles({...shared,components:{[leaf]:{links:{textureSpread:id}}}}),leaf);
+ for(const leaf of ['nodeGlow','binderGlow','trailGlow'])
+  assert.equal(validInkFilterProfiles({...shared,components:{[leaf]:{links:{textureSpread:id}}}}),false,leaf);
+ assert.equal(resolveGlowFilterTuning(local,'nodeGlow'),undefined);
 });
