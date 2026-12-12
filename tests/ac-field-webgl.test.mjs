@@ -25,7 +25,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {createACPreview} from './src/text/uiEmissionPreview.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
-   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface} from './src/text/documentGpuGlow.ts';
+   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface,configureTextContour} from './src/text/documentGpuGlow.ts';
    import {sceneSlider} from './src/scene/sceneSlider.ts';
    import {field as propertyField} from './src/ui/fields.ts';
    import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
@@ -71,6 +71,23 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const quad=new FullScreenQuad(composite.material),output=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
     renderer.setRenderTarget(output);quad.render(renderer);
     const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,glyphs);
+    // Recolor only the existing inward ring. The original fill and its alpha remain intact.
+    const inset=new T.DataTexture(new Uint8Array([0,0,0,255,255,0,0,255]),2,1);inset.needsUpdate=true;
+    const edgeInk=new T.DataTexture(new Uint8Array([0,0,255,255,0,0,255,255]),2,1);edgeInk.needsUpdate=true;
+    u.core.value=inset;
+    const contourFields=[target.textures[0],target.textures[1],edgeInk],contourSettings={motifMapping:true,motifChannels:['textContour']};
+    const drawContour=()=>{renderer.setRenderTarget(output);quad.render(renderer);const bytes=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,bytes);return [...bytes];};
+    configureTextContour(u,contourSettings,true,contourFields);
+    const recolored=drawContour();
+    if(recolored[0]!==0||recolored[1]!==0||recolored[2]!==255||recolored[3]!==glyphs[3]||recolored.slice(4).some((v,i)=>v!==glyphs[i+4]))throw Error('Contour altered interior or coverage: '+recolored);
+    configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:0,transparency:0}}},true,contourFields);
+    const dark=drawContour();
+    if(dark[0]||dark[1]||dark[2]||dark[3]!==glyphs[3]||dark.slice(4).some((v,i)=>v!==glyphs[i+4]))throw Error('Contour brightness: '+dark);
+    configureTextContour(u,contourSettings,false,contourFields);
+    if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Disabled contour did not restore original fill');
+    configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:1,transparency:1}}},true,contourFields);
+    if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Transparent contour did not restore original fill');
+    u.core.value=mask;inset.dispose();edgeInk.dispose();
     // Verify actual pre-propagation emitter alpha, including uniform light.
     const neutralSource=new T.DataTexture(new Uint8Array([0,0,0,255,255,255,255,255,255,0,0,255]),3,1);neutralSource.needsUpdate=true;
     const neutralMask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255,255,0,0,255]),3,1);neutralMask.needsUpdate=true;
