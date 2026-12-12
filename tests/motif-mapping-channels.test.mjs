@@ -303,3 +303,22 @@ test('previous overlapping assignments expose the actual M owner and transfer in
  assert.equal(paintLeafActive(rule(world),'motif','background'),false);
  assert.equal(paintLeafActive(rule(world),'ordinary','button'),true);
 });
+
+test('text contour is opt-in and transfers AC/M ownership independently of text fill',()=>{
+ const world=emptyWorld();
+ configureImageColorRule(world,undefined,{},true);
+ assert.equal(paintLeafActive(rule(world),'ordinary','textContour'),false);
+ assert.equal(paintLeafActive(rule(world),'motif','textContour'),false);
+ const ordinary=paintHierarchyKeys('ordinary',['textContour']),motif=paintHierarchyKeys('motif',['textContour']);
+ setPaintHierarchyActive(world,undefined,ordinary,true);
+ assert.equal(paintLeafActive(rule(world),'ordinary','textContour'),true);
+ assert.equal(ruleAuto(rule(world),'text'),true);
+ setPaintHierarchyActive(world,undefined,motif,true);
+ assert.equal(paintLeafActive(rule(world),'ordinary','textContour'),false);
+ assert.equal(paintLeafActive(rule(world),'motif','textContour'),true);
+ setPaintHierarchyActive(world,undefined,paintHierarchyKeys('ordinary',['text']),false);
+ assert.equal(ruleAuto(rule(world),'text'),false);
+ assert.equal(paintLeafActive(rule(world),'motif','textContour'),true);
+ setPaintHierarchyActive(world,undefined,motif,false);
+ assert.equal(paintLeafActive(rule(world),'motif','textContour'),false);
+});

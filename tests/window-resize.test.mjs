@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {resizeCorner,resizeFromCorner,windowResize} from '../src/ui/windowResize.ts';
+
+const box={left:100,top:80,width:340,height:200},limits={minWidth:240,maxWidth:600,minHeight:40,maxHeight:500};
+test('all four corners keep the opposite corner anchored',()=>{
+ for(const [x,y,corner] of [[101,81,'nw'],[439,81,'ne'],[101,279,'sw'],[439,279,'se']])assert.equal(resizeCorner(box,x,y),corner);
+ assert.equal(resizeCorner(box,270,81),undefined);assert.equal(resizeCorner(box,99,81),undefined);
+ assert.deepEqual(resizeFromCorner(box,'nw',30,20,limits),{left:130,top:100,width:310,height:180});
+ assert.deepEqual(resizeFromCorner(box,'ne',30,20,limits),{left:100,top:100,width:370,height:180});
+ assert.deepEqual(resizeFromCorner(box,'sw',30,20,limits),{left:130,top:80,width:310,height:220});
+ assert.deepEqual(resizeFromCorner(box,'se',30,20,limits),{left:100,top:80,width:370,height:220});
+ assert.deepEqual(resizeFromCorner(box,'nw',999,999,limits),{left:200,top:240,width:240,height:40});
+ assert.deepEqual(resizeFromCorner(box,'nw',-999,-999,limits),{left:-160,top:-220,width:600,height:500});
+});
+
+test('corner pointer capture commits once, preserves ordinary controls and restores on cancel',()=>{
+ const previous={Element:globalThis.Element,getComputedStyle:globalThis.getComputedStyle,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
+ class Element{closest(){return null;}}
+ Object.assign(globalThis,{Element,getComputedStyle:()=>({minWidth:'240px',maxWidth:'600px',minHeight:'40px',maxHeight:'500px'}),innerWidth:800,innerHeight:600});
+ try{
+  const handlers=new Map(),attributes=new Map(),records=[];
+  const root={style:{cssText:'baseline'},isConnected:true,getBoundingClientRect:()=>box,
+   addEventListener:(type,fn)=>handlers.set(type,fn),getAttribute:key=>attributes.get(key)??null,setAttribute:(k,v)=>attributes.set(k,v),removeAttribute:k=>attributes.delete(k),
+   setPointerCapture:id=>assert.equal(id,1),hasPointerCapture:()=>true,releasePointerCapture(){}};
+  windowResize(root,before=>records.push(before));
+  const event={target:new Element(),button:0,buttons:1,pointerId:1,clientX:101,clientY:81,preventDefault(){},stopImmediatePropagation(){}};
+  handlers.get('pointerdown')(event);
+  handlers.get('pointermove')({...event,clientX:131,clientY:101});
+  assert.equal(root.style.left,'130px');assert.equal(root.style.width,'310px');
+  root.style.cssText='changed';handlers.get('pointerup')(event);handlers.get('lostpointercapture')(event);assert.deepEqual(records,['baseline']);
+  handlers.get('pointerdown')(event);root.style.cssText='another';handlers.get('pointercancel')(event);assert.equal(root.style.cssText,'changed');assert.equal(records.length,1);
+  handlers.get('pointerdown')({...event,target:Object.assign(new Element(),{closest:()=>true})});
+  root.style.cssText='control';handlers.get('pointerup')(event);assert.equal(records.length,1);
+ }finally{Object.assign(globalThis,previous);}
+});

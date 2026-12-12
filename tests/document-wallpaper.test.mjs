@@ -169,3 +169,36 @@ test('CSS consumers share raw publication and request mapped publication only wh
   useDocumentWallpaper(first);useDocumentWallpaper(second);wallpaper.dispose();
  }
 });
+
+test('exclusive same-size source fields reuse textures while shared fields remain immutable to their other owners',t=>{
+ const previousDocument=globalThis.document;
+ globalThis.document={documentElement:{style:{setProperty(){},removeProperty(){}}}};
+ t.after(()=>{globalThis.document=previousDocument;});
+ const host={toggleAttribute(){},style:{setProperty(){},removeProperty(){}}};
+ let target=null,draws=0;
+ const renderer={capabilities:{maxTextureSize:4096},getRenderTarget:()=>target,setRenderTarget:next=>{target=next;},render(){draws++;}};
+ const {uniforms}=createWallpaperSampling();uniforms.image.value=new T.Texture();
+ const wallpaper=createDocumentWallpaper(renderer,uniforms),fields=createDocumentColorFields(renderer,host,()=>{}),second=createDocumentColorFields(renderer,host,()=>{});
+ let palette={version:2,mode:'text',colors:['#12347b'],uiEmission:{enabled:true,fillGain:1,fillOffset:0,saturation:1,bwCutoff:0}};
+ try{
+  wallpaper.resize(800,600);useDocumentWallpaper(host,palette);
+  const first=fields.update();
+  let revision=first.baseRevision;
+  for(const [key,value] of [['fillGain',1.2],['fillOffset',.1],['bwCutoff',.17],['saturation',.8]]){
+   palette={...palette,uiEmission:{...palette.uiEmission,[key]:value}};
+   useDocumentWallpaper(host,palette);
+   const next=fields.update();
+   assert.strictEqual(next.base,first.base);
+   assert.ok(next.baseRevision>revision);revision=next.baseRevision;
+  }
+  assert.equal(draws,5);
+  assert.strictEqual(second.update().base,first.base);
+  useDocumentWallpaper(host,{...palette,uiEmission:{...palette.uiEmission,fillGain:1.4}});
+  const changed=fields.update();
+  assert.notStrictEqual(changed.base,first.base,'never overwrite another active lease');
+  assert.strictEqual(second.update().base,changed.base);
+  assert.equal(draws,6);
+  wallpaper.resize(640,480);
+  assert.notStrictEqual(fields.update().base,changed.base,'different dimensions retain the normal allocation path');
+ }finally{second.dispose();fields.dispose();useDocumentWallpaper(host);wallpaper.dispose();}
+});

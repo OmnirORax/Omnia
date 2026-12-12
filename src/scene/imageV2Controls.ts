@@ -6,13 +6,13 @@ import {autoColorImage,autoColorKey,configureMotifMapping,motifMappingEnabled} f
 import {motifMembershipDelta,selectedMotifRanks} from './motifMembership.ts';
 import type {MotifCandidate} from './colorCombo.ts';
 import {motifSwatches} from './motifSwatches.ts';
+import {PALETTE_FAMILIES} from './palette.ts';
 import {sceneSlider} from './sceneSlider.ts';
 import {useDocumentWallpaper} from './documentWallpaper.ts';
 import {readPaint} from '../core/appearance.ts';
 import type {Paint} from '../properties/visual.ts';
 import type {Origin,World} from '../core/model.ts';
 import {PALETTE_SCALE,type PaletteSettings} from '../properties/textPalette.ts';
-import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 
 type ImageV2Host={
 
@@ -36,7 +36,7 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
   const update=(delta:ImageV2Settings={},enabled?:boolean)=>
     host.change(world=>configureMotifMapping(world,origin,delta,enabled));
   const syncs:(()=>void)[]=[];
-  const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true);
+  const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>true,{feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')});
   function checkbox(label:string,read:()=>boolean,commit:(checked:boolean)=>void,disabled?:()=>boolean){
     const row=document.createElement('label'),input=document.createElement('input');
     input.type='checkbox';row.append(label,input);body.append(row);
@@ -57,12 +57,7 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
     previewPalette=host.previewTheme?.(origin,delta&&imageV2Palette({...current(),...delta}))?.palette;
     renderStrip();
   }
-  const scaleRow=document.createElement('label'),scale=document.createElement('input');
-  scale.type='button';scale.setAttribute('aria-label','Scale ×');scaleRow.append('Scale ×',scale);body.append(scaleRow);
-  subscriptions.push(bindOperationValueControl(scale,{label:'Scale ×',...PALETTE_SCALE,integer:false,
-    read:()=>current().scale??1,preview:n=>preview(n===undefined?undefined:{scale:n}),commit:n=>update({scale:n}),
-    feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')}));
-  syncs.push(()=>{scale.value=String(current().scale??1);});
+  slider('Scale ×',PALETTE_SCALE.min,PALETTE_SCALE.max,()=>current().scale??1,n=>update({scale:n}),{step:PALETTE_SCALE.step,preview:n=>preview(n===undefined?undefined:{scale:n})});
   const showPattern=document.createElement('button');
   showPattern.type='button';showPattern.textContent='Show pattern';body.append(showPattern);
   showPattern.onclick=()=>attempt(()=>update({debugPattern:!current().debugPattern}));
@@ -86,13 +81,7 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
       return row;
     },
     numeric(label,read,min,max,write){
-      const row=document.createElement('label'),input=document.createElement('input');
-      input.type='button';input.setAttribute('aria-label',label);row.append(label,input);body.append(row);
-      subscriptions.push(bindOperationValueControl(input,{label,min,get max(){return max();},integer:true,step:1,read,
-        preview:n=>preview(n===undefined?undefined:write(n)),commit:n=>update(write(n)),feedback:host.feedback,
-        loadDial:()=>import('../ui/operationMathDial.tsx')}));
-      syncs.push(()=>{input.value=String(read());});
-      return row;
+      return slider(label,min,max,read,n=>update(write(n)),{step:1,preview:n=>preview(n===undefined?undefined:write(n))});
     },
   });
   checkbox('Inverse occupation',()=>!!current().inverseOccupation,on=>update({inverseOccupation:on}));
@@ -105,6 +94,18 @@ export function motifMappingControls(host:ImageV2Host,body:HTMLElement,target:Or
       update({autoMotifColor:false,...(ranks.length?{motifRanks:ranks,motifOverrides:undefined}:{})});
     }
   },()=>!autoEnabled());
+  const percentMode=()=>current().autoMotifMode==='percent';
+  const autoCountDelta=(n:number):ImageV2Settings=>percentMode()?{autoMotifColor:true,autoMotifPercent:n}:{autoMotifColor:true,autoMotifCount:n===1?undefined:n};
+  const autoCount=slider('Auto motifs',1,()=>percentMode()?100:PALETTE_FAMILIES.length,()=>percentMode()?current().autoMotifPercent??33:current().autoMotifCount??1,n=>update(autoCountDelta(n)),{step:1,format:n=>percentMode()?`${n}%`:String(n),preview:n=>preview(n===undefined?undefined:autoCountDelta(n))});
+  const countMode=document.createElement('button');countMode.type='button';countMode.setAttribute('aria-label','Switch automatic motif count or percentage');
+  autoCount.insertBefore(countMode,autoCount.valueBox??null);
+  countMode.onclick=event=>{event.preventDefault();autoCount.cancelValueEdit();attempt(()=>update({autoMotifColor:true,autoMotifMode:percentMode()?'count':'percent'}));};
+  syncs.push(()=>{
+    const disabled=!autoEnabled()||!autoMotifColor();
+    autoCount.querySelector('input')!.disabled=disabled;countMode.disabled=disabled;
+    countMode.textContent=percentMode()?'%':'Count';
+  });
+  checkbox('Exclude B/W',()=>!!current().excludeNeutralMotifs,on=>update({excludeNeutralMotifs:on}),()=>!autoEnabled());
   const swatches=motifSwatches((candidate,enabled)=>attempt(()=>{
     const visible=candidates(),delta=motifMembershipDelta(candidate.id,enabled,visible);
     if(!delta)return;

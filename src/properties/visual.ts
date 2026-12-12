@@ -20,8 +20,8 @@ export const FONT_OPTIONS = [
   { id:'mono',label:'Monospace',family:'ui-monospace, SFMono-Regular, Consolas, monospace' },
   { id:'electric',label:'Rubik Glitch',family:"'Rubik Glitch', system-ui, sans-serif" },
 ] as const;
-export type Paint = { color?: string; brightness?:number; brightnessEnabled?:boolean; opacity?:number; glowColor?:string; translucency?: number; glow?: number; glowSpread?:number; font?: string; fontName?:string; fontSize?:number; palette?:TextPalette; embolden?: number };
-export type ResolvedPaint = Paint & { fixedGlow?: boolean; fieldPalette?:TextPalette; inactiveFieldPalette?:TextPalette; fieldGlowTechnique?:FieldGlowTechnique };
+export type Paint = { color?: string; brightness?:number; brightnessEnabled?:boolean; opacity?:number; glowColor?:string; translucency?: number; glow?: number; glowSpread?:number; font?: string; fontName?:string; fontSize?:number; documentFontSize?:number; palette?:TextPalette; embolden?: number };
+export type ResolvedPaint = Paint & { fixedGlow?: boolean; textContour?:boolean; fieldPalette?:TextPalette; inactiveFieldPalette?:TextPalette; fieldGlowTechnique?:FieldGlowTechnique };
 export type PaintField=Exclude<keyof Paint,'palette'>;
 export type Appearance = { imageColors?:Record<string,import('../scene/autoColors.ts').AutoColorRule>; text?: Paint; background?: Paint; nodes?: NodePaint };
 export const color = property({key:'color',label:'Color',kind:'color'});
@@ -33,9 +33,12 @@ export const font = property({key:'font',label:'Font',kind:'select',options:FONT
 export const FONT_SIZE={min:6,max:72,initial:12} as const;
 export const fontSizeScale=(paint:Paint={})=>(paint.fontSize??FONT_SIZE.initial)/FONT_SIZE.initial;
 export const fontSize=property({key:'fontSize',label:'Font size',kind:'number',min:FONT_SIZE.min,max:FONT_SIZE.max,step:1,unit:'px'});
+export const DOCUMENT_FONT_SIZE={...FONT_SIZE,initial:13} as const;
+export const documentFontPixels=(paint:Paint={},offset=0)=>Math.max(DOCUMENT_FONT_SIZE.min,Math.min(DOCUMENT_FONT_SIZE.max,(paint.documentFontSize??DOCUMENT_FONT_SIZE.initial)+offset));
+export const documentFontSize=property({key:'documentFontSize',label:'Document font size',kind:'number',min:DOCUMENT_FONT_SIZE.min,max:DOCUMENT_FONT_SIZE.max,step:1,unit:'px'});
 export const embolden = property({key:'embolden',label:'Bold strength',kind:'number',min:0,max:10,step:.25});
-export const visualProperties = (text: boolean,paint?:Paint) => text ? [color,textGlow,glowSpread,glowColor,embolden,paint?.font&&isImportedFont(paint.font)?{...font,options:[...FONT_OPTIONS,{id:paint.font,label:paint.fontName??'Imported font'}]}:font,fontSize] : [color,translucency];
-export const TEXT_DEFAULTS = {color:'#eeeee8',glow:0,glowSpread:TEXT_GLOW_SPREAD.initial,font:'system',fontSize:FONT_SIZE.initial,embolden:0};
+export const visualProperties = (text: boolean,paint?:Paint) => text ? [color,textGlow,glowSpread,glowColor,embolden,paint?.font&&isImportedFont(paint.font)?{...font,options:[...FONT_OPTIONS,{id:paint.font,label:paint.fontName??'Imported font'}]}:font,fontSize,documentFontSize] : [color,translucency];
+export const TEXT_DEFAULTS = {color:'#eeeee8',glow:0,glowSpread:TEXT_GLOW_SPREAD.initial,font:'system',fontSize:FONT_SIZE.initial,documentFontSize:DOCUMENT_FONT_SIZE.initial,embolden:0};
 export const BACKGROUND_DEFAULTS = {color:'#191c1b',translucency:.04};
 export const fontFamily = (id?: string) => (id&&isImportedFont(id)?importedFontFamily(id):FONT_OPTIONS.find(font=>font.id===id)?.family) ?? FONT_OPTIONS[0].family;
 export const paintColor = (paint: Paint) => `${paint.color}${Math.round(translucentOpacity(paint.opacity??1,paint.translucency)*255).toString(16).padStart(2,'0')}`;
@@ -51,6 +54,7 @@ export function validatePaint(paint: Paint | undefined, text: boolean) {
     paint.brightness!==undefined&&(!Number.isFinite(paint.brightness)||paint.brightness<0||paint.brightness>1) ||
     paint.palette!==undefined&&(!text||!validTextPalette(paint.palette)) ||
     paint.fontSize!==undefined&&(!text||!Number.isInteger(paint.fontSize)||paint.fontSize<FONT_SIZE.min||paint.fontSize>FONT_SIZE.max) ||
+    paint.documentFontSize!==undefined&&(!text||!Number.isInteger(paint.documentFontSize)||paint.documentFontSize<DOCUMENT_FONT_SIZE.min||paint.documentFontSize>DOCUMENT_FONT_SIZE.max) ||
     paint.fontName!==undefined&&(!text||typeof paint.fontName!=='string'||!paint.fontName.trim()||paint.fontName.length>160) ||
     paint.font!==undefined&&(!text||!FONT_OPTIONS.some(font=>font.id===paint.font)&&!isImportedFont(paint.font)) ||
     paint.embolden!==undefined&&(!text||!Number.isFinite(paint.embolden)||paint.embolden<0||paint.embolden>10))throw Error('Invalid visual properties.');

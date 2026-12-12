@@ -17,3 +17,30 @@ test('wave counts and timings remain bounded on imported settings',()=>{
  assert.equal(r.click.life,.15);
  assert.equal(r.click.speed,340);
 });
+
+test('both ripple presets preserve subpixel wave widths and clamp at .1 px',()=>{
+ const r=normalizeRipples({movement:{width:0},click:{width:.3}});
+ assert.equal(r.movement.width,.1);assert.equal(r.click.width,.3);
+ assert.deepEqual(normalizeRipples(r),r);
+});
+
+
+import {ripplePaint} from '../src/scene/ripplePaint.ts';
+import {emptyWorld,validateWorld} from '../src/core/model.ts';
+import {setPaintHierarchyActive,paintHierarchyKeys,paintLeafActive} from '../src/scene/autoColors.ts';
+test('ripple motif ink is independent of trail, uses a uniform resolved color and retains ripple geometry',()=>{
+ const world=emptyWorld(),ac=paintHierarchyKeys('ordinary',['ripple']),m=paintHierarchyKeys('motif',['ripple']);
+ const rule=()=>world.appearance.imageColors.default;
+ const palette={version:2,mode:'text',colors:['#34abef'],motifMapping:true,motifChannels:['ripple'],paintTuning:{'motif:ripple':{brightness:.6,transparency:.25}}};
+ setPaintHierarchyActive(world,undefined,paintHierarchyKeys('motif',['trailGlow']),true);
+ assert.equal(paintLeafActive(rule(),'motif','ripple'),false);
+ assert.equal(ripplePaint(rule(),palette).color,undefined);
+ setPaintHierarchyActive(world,undefined,m,true);
+ assert.deepEqual(ripplePaint(rule(),palette),{color:'#34abef',brightness:.6,transparency:.25});
+ setPaintHierarchyActive(world,undefined,ac,true);
+ assert.equal(paintLeafActive(rule(),'motif','trailGlow'),true);
+ assert.deepEqual(ripplePaint(rule(),palette),{color:undefined,brightness:1,transparency:0});
+ setPaintHierarchyActive(world,undefined,ac,false);
+ assert.equal(paintLeafActive(rule(),'ordinary','ripple'),false);
+ validateWorld(JSON.parse(JSON.stringify(world)));
+});

@@ -105,6 +105,8 @@ export type UiEmissionSettings=EdgeGapSettings&{
  bwThreshold?:number; // legacy V2-relative multiplier
  bwCutoff?:number; // actual normalized brightness and saturation cutoff
  neutralEdgesOnly?:boolean;
+ neutralBlackOnly?:boolean;
+ neutralNoGlow?:boolean;
  edgeExcludeBW?:boolean;
  fillGain:number; fillOffset:number; emissionFloor:number; brightnessInheritance:number; paleAmount:number; saturation:number;
 };
@@ -126,6 +128,7 @@ export const AC_BW_DEFAULT=.09;
 export const acBWThreshold=(settings?:UiEmissionSettings)=>settings?.bwCutoff??(settings?.bwThreshold!==undefined?settings.bwThreshold*PALETTE_CHROMA_THRESHOLD:settings?.visibleColorOnly?AC_BW_DEFAULT:0);
 export const acNeutralThreshold=(settings?:UiEmissionSettings)=>acBWThreshold(settings)||AC_BW_DEFAULT;
 export function acNeutralEdges(settings?:UiEmissionSettings){return !!settings?.neutralEdgesOnly;}
+export function acBlackOnly(settings?:UiEmissionSettings){return !!settings?.neutralBlackOnly;}
 export type ActiveUiEmission=UiEmissionSettings;
 // Common presentation settings, not a dependency on AC illumination math.
 export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;version?:number}):ActiveUiEmission|undefined{
@@ -141,7 +144,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='edgeSaturationGap'||key==='edgeHueGap'||key==='edgeOpacityGap'||key==='edgeBrightnessGap'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly'||key==='edgeExcludeBW')&&(p.edgeExcludeBW===undefined||typeof p.edgeExcludeBW==='boolean')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
+ return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='edgeSaturationGap'||key==='edgeHueGap'||key==='edgeOpacityGap'||key==='edgeBrightnessGap'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly'||key==='neutralBlackOnly'||key==='neutralNoGlow'||key==='edgeExcludeBW')&&(p.edgeExcludeBW===undefined||typeof p.edgeExcludeBW==='boolean')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.neutralBlackOnly===undefined||typeof p.neutralBlackOnly==='boolean')&&(p.neutralNoGlow===undefined||typeof p.neutralNoGlow==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
   (p.textEffect===undefined||AC_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
   (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max))&&
@@ -197,10 +200,10 @@ export const acHueSourceGLSL=`
 `;
 /** Actual normalized peak and relative chroma thresholds, independent of V2.
  * Input is original display RGB before saturation, lift or gain. */
-export function uiVisibleColorSource(rgb:readonly number[],enabled:boolean,threshold=AC_BW_DEFAULT){
+export function uiVisibleColorSource(rgb:readonly number[],enabled:boolean,threshold=AC_BW_DEFAULT,blackOnly=false){
  if(!enabled||threshold<=0)return rgb.slice();
  const peak=Math.max(...rgb),low=Math.min(...rgb);
- if(threshold<1&&peak>=threshold&&peak-low>=peak*threshold)return rgb.slice();
+ if(peak>=threshold&&(blackOnly||(threshold<1&&peak-low>=peak*threshold)))return rgb.slice();
  return [peak,peak,peak];
 }
 export const uiVisibleChromaticGLSL=`
@@ -208,14 +211,19 @@ export const uiVisibleChromaticGLSL=`
   float hi=max(rgb.r,max(rgb.g,rgb.b)),lo=min(rgb.r,min(rgb.g,rgb.b));
   return threshold<1.0&&hi>=threshold&&hi-lo>=hi*threshold;
  }
+ // Black uses the same peak cutoff as the existing B/W classifier.
+ bool uiNeutralEffect(vec3 rgb,float threshold,bool blackOnly){
+  return blackOnly?max(rgb.r,max(rgb.g,rgb.b))<threshold:!uiVisibleChromatic(rgb,threshold);
+ }
 `;
 export const uiEmissionMathGLSL=`
  ${uiVisibleChromaticGLSL}
  float uiPeak(vec3 rgb){return max(rgb.r,max(rgb.g,rgb.b));}
- vec3 uiVisibleColorSource(vec3 rgb,float threshold){
+ vec3 uiVisibleColorSource(vec3 rgb,float threshold,bool blackOnly){
   if(threshold<=0.0)return rgb;
-  return uiVisibleChromatic(rgb,threshold)?rgb:vec3(uiPeak(rgb));
+  return uiNeutralEffect(rgb,threshold,blackOnly)?vec3(uiPeak(rgb)):rgb;
  }
+ vec3 uiVisibleColorSource(vec3 rgb,float threshold){return uiVisibleColorSource(rgb,threshold,false);}
  vec3 uiSetPeak(vec3 rgb,float target){
   float peak=uiPeak(rgb);
   return peak>0.0?rgb*(target/peak):vec3(target);

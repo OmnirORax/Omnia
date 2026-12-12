@@ -27,7 +27,7 @@ import {createImmersiveMode,handleImmersiveShortcut,type KeyboardLock} from './u
 import {createSettingsCatalog} from './ui/settingsCatalog.ts';
 import {createPerformanceOverlay} from './ui/performanceOverlay.ts';
 import {installBrowserShortcutGuard,browserShortcutsEnabled,enableBrowserShortcuts} from './ui/browserShortcuts.ts';
-import {viewHistory,type ViewSpec} from './ui/viewHistory.ts';
+import {viewHistory,VIEW_CLOSE,type ViewSpec} from './ui/viewHistory.ts';
 import {loadEditorModule} from './ui/moduleLoader.ts';
 import {sameValue} from './core/equality.ts';
 import {updateNativeLayout,onNativeAppearanceEdit} from './composer/runtime/historyBridge.ts';
@@ -607,9 +607,9 @@ function searchActions():SearchAction[]{return [
  {label:'Fit all',keywords:'camera zoom fit all world',run:()=>{view?.focus(store.world.nodes.map(node=>node.origin),true);close();}},
 ];}
 function appendSetting(parent:HTMLElement,item:SearchSetting,label=item.definition.label){
- const form=document.createElement('form'),control=field({...item.definition,label},item.read()??'');form.append(control.row);parent.append(form);
+ const form=document.createElement('form'),control=field({...item.definition,label},item.read()??'',item.definition.key==='performanceOverlay');form.append(control.row);parent.append(form);
  if(control.input instanceof HTMLInputElement&&control.input.type==='color'&&item.preview){bindColorSession(control.input,{read:()=>String(item.read()),preview:value=>item.preview!(value),cancel:()=>item.preview!(undefined),commit:value=>attempt(()=>{if(item.set)item.set(value);else store.change(world=>item.write!(world,value));})});}else liveForm(form,group=>attempt(()=>{if(item.set)item.set(control.value());else store.change(world=>item.write!(world,control.value()),group);}));
- watchFields(form,[{input:control.input,read:item.read}]);
+ watchFields(form,[{input:control.input,read:item.read,onSync:control.syncPresentation}]);
 }
 function searchRenderer(results:HTMLElement){
  return(query:string)=>{
@@ -688,18 +688,21 @@ function openWorkspace(restore?:ViewSpec) {
   renderClose(); if (workspaceView?.root.isConnected) { close();workspaceView.root.focus(); return; }
   workspaceView = workspacePanel({ account:openAccount, omnic:()=>openComposer(),atlas:openLibrary,draft:draftControl, selected: () => selectedOrigins().map(origin => JSON.stringify(origin)), read: () => store.world, replace: world => { store.replace(world); selection.clear(); clearNodeSearch(); refresh(); }, recover: () => { store.recover(); selection.clear(); clearNodeSearch(); refresh(); }, beforeReplace: () => {
     for(const composer of composers.values())composer.close(); library?.close();
-    documentEpoch++; view?.cancel(); close(); selection.cancel(); sceneView?.close();
+    documentEpoch++; view?.cancel(); close(); selection.cancel(); closeScenes();
     for (const document of documents.values()) document?.close();
     if ([...documents.values()].some(document => document?.root.isConnected)) throw Error('An open document could not close. Preserve it before importing.');
   } });
   viewHistory.adopt('workspace',{kind:'workspace'},workspaceView,restore);
 }
-let sceneView: ReturnType<typeof scenePanel> | undefined;
+const sceneViews=new Set<ReturnType<typeof scenePanel>>();
+function closeScenes(){for(const scene of sceneViews)scene.close();}
 function openScene(tab:SceneTab='image',restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openScene(tab,restore));return;}
-  renderClose(); if (!view) return; sceneView?.close();
-  sceneView = scenePanel({exposeIntensity:destination=>{let origin:Origin|undefined;const anchor=destination&&locate(store.world,destination),position=anchor?.position??view.center(),basis=view.frameBasis();store.change(world=>{origin=exposeACIntensity(world,destination,position,basis);});if(!origin)return;const origins=acIntensityOrigins(store.world,origin);sceneView?.close();selection.hover(undefined);pick(origin);view.revealContent(origins);view.focus(origins,true);feedback('Point at % or − and press '+worldBinding('-')+' to adjust intensity.');},motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => {if(store.presentationWorld===store.world)view.session.update(candidate, selectedOrigins()[0]);}, previewAppearance: candidate=>{if(store.presentationWorld===store.world)showAppearancePreview(view.previewAppearance(candidate));}, session: view.session, feedback },tab);
-  viewHistory.adopt('scene',{kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
+  renderClose(); if (!view) return;
+  const sceneView = scenePanel({exposeIntensity:destination=>{let origin:Origin|undefined;const anchor=destination&&locate(store.world,destination),position=anchor?.position??view.center(),basis=view.frameBasis();store.change(world=>{origin=exposeACIntensity(world,destination,position,basis);});if(!origin)return;const origins=acIntensityOrigins(store.world,origin);sceneView.close();selection.hover(undefined);pick(origin);view.revealContent(origins);view.focus(origins,true);feedback('Point at % or − and press '+worldBinding('-')+' to adjust intensity.');},motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => {if(store.presentationWorld===store.world)view.session.update(candidate, selectedOrigins()[0]);}, previewAppearance: candidate=>{if(store.presentationWorld===store.world)showAppearancePreview(view.previewAppearance(candidate));}, session: view.session, feedback },tab);
+  sceneViews.add(sceneView);
+  sceneView.root.addEventListener(VIEW_CLOSE,()=>sceneViews.delete(sceneView),{once:true});
+  viewHistory.adoptInstance({kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
 }
 const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string}>();
 let documentEpoch = 0;
@@ -944,7 +947,7 @@ if(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.
   load:()=>api.load(),save:(world,revision)=>api.save(world,revision),
   marker:()=>{try{const value=JSON.parse(localStorage.getItem('omnium.shared-draft.base.1')??'null');return value&&Number.isSafeInteger(value.revision)&&typeof value.signature==='string'?value as Marker:null;}catch{return null;}},
   remember:value=>{localStorage.setItem('omnium.shared-draft.base.1',JSON.stringify(value));},
-  replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(universalHistory.branches.active||store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();sceneView?.close();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');selection.clear();store.replace(world);refresh();},
+  replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(universalHistory.branches.active||store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();closeScenes();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');selection.clear();store.replace(world);refresh();},
   status:(phase,error)=>{indicator.textContent=`Draft · ${phase}`;issue=error??'';renderDraftDetails();},
  });
  saveSharedDraft=sync.save;

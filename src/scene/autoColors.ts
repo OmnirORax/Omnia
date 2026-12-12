@@ -29,6 +29,7 @@ export function paintLeafActive(rule:AutoColorRule|undefined,source:PaintSource,
  // the next explicit activation replaces it, so AC can take ownership in one click.
  return source==='motif'?motif:!motif&&(rule.acChannels?.includes(leaf)??(leaf==='checkbox'?ruleAuto(rule,'text'):!!gate));
 }
+export function textContourActive(rule?:AutoColorRule){return paintLeafActive(rule,'ordinary','textContour')||paintLeafActive(rule,'motif','textContour');}
 export function paintLeafLocked(rule:AutoColorRule|undefined,source:PaintSource,leaf:PaintLeaf){
  return rule?.paintLocks?.includes(paintLeafKey(source,leaf))??!paintLeafActive(rule,source,leaf);
 }
@@ -132,7 +133,7 @@ export function setMotifMappingChannel(world:World,origin:Origin|undefined,chann
  const channels=automatic?[...new Set([...previous,...targets])]:previous.filter(c=>!targets.includes(c));
  configureImageColorRule(world,origin,{motifMapping:channels.length>0,motifChannels:channels},automatic?true:rule?.enabled??false,true);
  if(automatic){
-  if(channel==='checkbox'){
+  if(channel==='checkbox'||channel==='textContour'){
    if(!rule?.enabled)world.appearance!.imageColors![autoColorKey(origin)].manual=[...AUTO_COLOR_CHANNELS];
   }else{
    const acChannel=motifAutoChannel(channel)!;

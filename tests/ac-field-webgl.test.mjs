@@ -22,9 +22,10 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {acKernel} from './src/scene/uiEmissionPropagationMath.mjs';
    import {acGpuTilePlan,acGpuRoundoffFloor} from './src/scene/uiEmissionGpuMath.mjs';
    import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
+   import {createACPreview} from './src/text/uiEmissionPreview.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
-   import {measureGlyphRun,rasterDocumentGlyphMask} from './src/text/documentGpuGlow.ts';
+   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface,configureTextContour} from './src/text/documentGpuGlow.ts';
    import {sceneSlider} from './src/scene/sceneSlider.ts';
    import {field as propertyField} from './src/ui/fields.ts';
    import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
@@ -51,6 +52,16 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const ink=acquireImagePixelInk({version:2,mode:'text',colors:['#0000ff'],pixelSources:['#0000ff']});
     render({...frame,mapped:true,ink});const mappedRaw=read(0),mapped=read(2);
     render(frame);const restored=read(0),restoredGlow=read(2);
+    // Real color-field regression: near-white retains chroma only in black-only mode.
+    const detectionSource=new T.DataTexture(new Uint8Array([255,220,220,255,30,0,0,255]),2,1);detectionSource.colorSpace=T.SRGBColorSpace;detectionSource.needsUpdate=true;
+    uniforms.image.value=detectionSource;
+    settings.bwCutoff=.17;settings.neutralEdgesOnly=false;settings.neutralBlackOnly=false;
+    render(frame);const bwInk=read(0);
+    settings.neutralBlackOnly=true;render(frame);const blackInk=read(0);
+    if(bwInk[0]!==bwInk[1]||bwInk[1]!==bwInk[2]||blackInk[0]-blackInk[1]<20||blackInk[1]!==blackInk[2])throw Error('Black-only bright ink: '+[...bwInk,...blackInk]);
+    if(blackInk[4]!==blackInk[5]||blackInk[5]!==blackInk[6]||blackInk.slice(4).some((v,i)=>v!==bwInk[i+4]))throw Error('Black-only dark ink: '+[...bwInk,...blackInk]);
+    delete settings.bwCutoff;delete settings.neutralEdgesOnly;delete settings.neutralBlackOnly;
+    uniforms.image.value=source;render(frame);detectionSource.dispose();
     // Exercise the real glyph compositor too, not just field publication.
     const mask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255]),2,1);mask.needsUpdate=true;
     const composite=createDocumentColorComposite(mask,mask,mask),u=composite.uniforms;
@@ -60,6 +71,48 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const quad=new FullScreenQuad(composite.material),output=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
     renderer.setRenderTarget(output);quad.render(renderer);
     const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,glyphs);
+    // Recolor only the existing inward ring. The original fill and its alpha remain intact.
+    const inset=new T.DataTexture(new Uint8Array([0,0,0,255,255,0,0,255]),2,1);inset.needsUpdate=true;
+    const edgeInk=new T.DataTexture(new Uint8Array([0,0,255,255,0,0,255,255]),2,1);edgeInk.needsUpdate=true;
+    u.core.value=inset;
+    const contourFields=[target.textures[0],target.textures[1],edgeInk],contourSettings={motifMapping:true,motifChannels:['textContour']};
+    const drawContour=()=>{renderer.setRenderTarget(output);quad.render(renderer);const bytes=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,bytes);return [...bytes];};
+    configureTextContour(u,contourSettings,true,contourFields);
+    const recolored=drawContour();
+    if(recolored[0]!==0||recolored[1]!==0||recolored[2]!==255||recolored[3]!==glyphs[3]||recolored.slice(4).some((v,i)=>v!==glyphs[i+4]))throw Error('Contour altered interior or coverage: '+recolored);
+    // Legacy text-effect restriction must not suppress the new colored inward edge.
+    u.acNeutralEdges.value=true;u.acNeutralThreshold.value=.17;
+    for(const blackOnly of [false,true]){
+     u.acNeutralBlackOnly.value=blackOnly;
+     if(drawContour().some((v,i)=>v!==recolored[i]))throw Error('Legacy B/W restriction leaked into independent contour');
+    }
+    u.acNeutralEdges.value=false;u.acNeutralBlackOnly.value=false;
+    configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:0,transparency:0}}},true,contourFields);
+    const dark=drawContour();
+    if(dark[0]||dark[1]||dark[2]||dark[3]!==glyphs[3]||dark.slice(4).some((v,i)=>v!==glyphs[i+4]))throw Error('Contour brightness: '+dark);
+    configureTextContour(u,contourSettings,false,contourFields);
+    if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Disabled contour did not restore original fill');
+    configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:1,transparency:1}}},true,contourFields);
+    if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Transparent contour did not restore original fill');
+    u.core.value=mask;inset.dispose();edgeInk.dispose();
+    // Verify actual pre-propagation emitter alpha, including uniform light.
+    const neutralSource=new T.DataTexture(new Uint8Array([0,0,0,255,255,255,255,255,255,0,0,255]),3,1);neutralSource.needsUpdate=true;
+    const neutralMask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255,255,0,0,255]),3,1);neutralMask.needsUpdate=true;
+    const neutralComposite=createDocumentColorComposite(neutralMask,neutralMask,neutralMask),nu=neutralComposite.uniforms;
+    nu.baseFill.value=neutralSource;nu.baseContour.value=neutralSource;nu.maskBounds.value.set(0,0,3,1);nu.surface.value.set(0,0,3,1);nu.backdropSize.value.set(3,1);nu.acNeutralThreshold.value=.17;nu.acNeutralEdges.value=true;
+    const probe=createACPreview(renderer),probeTarget=new T.WebGLRenderTarget(3,1,{depthBuffer:false}),probeMaterial=new T.RawShaderMaterial({glslVersion:T.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,uniforms:{source:{value:null}},fragmentShader:'precision highp float;uniform sampler2D source;out vec4 outColor;void main(){outColor=texelFetch(source,ivec2(gl_FragCoord.xy),0);}'}),probeQuad=new FullScreenQuad(probeMaterial);
+    for(const contourOnly of [false,true])for(const blackOnly of [false,true])for(const noGlow of [false,true]){
+     configureACSurface(nu,{...DEFAULT_UI_EMISSION,bwCutoff:.17,neutralEdgesOnly:contourOnly,neutralBlackOnly:blackOnly,neutralNoGlow:noGlow},DEFAULT_AC_GLOW);
+     if(nu.acNeutralEdges.value!==contourOnly||nu.acNeutralBlackOnly.value!==blackOnly||nu.acNeutralNoGlow.value!==noGlow)throw Error('Independent B/W controls not configured');
+     const light=probe.update({...DEFAULT_AC_GLOW,uniform:1},1,0,nu);
+     for(const source of [light.halo,light.uniform]){
+      probeMaterial.uniforms.source.value=source;renderer.setRenderTarget(probeTarget);probeQuad.render(renderer);
+      const bytes=new Uint8Array(12);renderer.readRenderTargetPixels(probeTarget,0,0,3,1,bytes);
+      const expected=noGlow?[0,blackOnly?255:0,255]:[255,255,255];
+      if(expected.some((v,i)=>bytes[4*i+3]!==v))throw Error('Neutral emitter alpha: '+[blackOnly,noGlow,...bytes]);
+     }
+    }
+    renderer.setRenderTarget(null);probe.dispose();probeTarget.dispose();probeQuad.dispose();probeMaterial.dispose();neutralComposite.material.dispose();neutralSource.dispose();neutralMask.dispose();
     const fieldChecks=[];
     if(${process.env.AC_INDEPENDENT_FIELDS==='1'}){
     // Opt-in diagnostic until GPU numerical equivalence is established.

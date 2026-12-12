@@ -103,3 +103,19 @@ test('AC brightness only attenuates and old saved gains are compatible',()=>{
  assert.deepEqual(editPaintTuning(settings,['ordinary:background'],{brightness:2}),{});
  assert.deepEqual(windowBackgroundInk({colors:['#0000ff']}),[0,0,1,1]);
 });
+
+
+test('checkbox ink uses its own AC and motif brightness and transparency, independent of button and text fills',()=>{
+ const uiEmission={enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1};
+ const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission,paintTuning:{'ordinary:checkbox':{brightness:1,transparency:0},'ordinary:button':{brightness:.25,transparency:.5},'motif:checkbox':{brightness:.5,transparency:.2}}};
+ const paint={color:'#abcdef',palette};
+ const rule={enabled:true,manual:[],acChannels:['checkbox','button'],imageV2:{uiEmission}};
+ const ac=nativeACTextPaint(paint,rule,palette,'checkbox');
+ assert.equal(ac.color,'#006600');assert.equal(ac.opacity,1);
+ const button=nativeACTextPaint(paint,rule,palette,'text',{channel:'button',source:'ordinary'});
+ assert.notEqual(button.color,ac.color);assert.equal(button.opacity,.5);
+ const motif={...palette,motifMapping:true,motifChannels:['checkbox']};
+ const mapped=nativeACTextPaint(paint,{...rule,acChannels:['button'],imageV2:{uiEmission,motifMapping:true,motifChannels:['checkbox']}},motif,'checkbox');
+ assert.ok(['#7f0000','#800000'].includes(mapped.color));assert.equal(mapped.opacity,.8);
+ assert.equal(nativeACTextPaint(paint,{...rule,acChannels:['button']},palette,'checkbox').color,'#abcdef');
+});

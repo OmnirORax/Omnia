@@ -25,6 +25,12 @@ input[type="checkbox"]::before {
 input[type="checkbox"]:checked::before { visibility:visible; }
 input[type="checkbox"]:indeterminate::before { visibility:visible; height:20%; }
 input[type="checkbox"]:disabled { cursor:default; opacity:.5; }
+.dom-checkbox { display:inline-grid; grid-template:1em / 1em; place-items:center; flex:none; }
+.dom-checkbox > input[type="checkbox"] { grid-area:1 / 1; margin:0; }
+.dom-checkbox > input[type="checkbox"]::before { display:none; }
+ .dom-checkbox-fill { --omnium-spatial-background:checkbox; grid-area:1 / 1; width:60%; height:60%; border-radius:1px; background-color:var(--visual-checkbox-auto-ink,var(--omnium-toggle-ink,var(--visual-checkbox-ink,currentColor))); pointer-events:none; }
+.dom-checkbox-fill.mixed { height:20%; }
+.dom-checkbox > input:disabled + .dom-checkbox-fill { opacity:.5; }
 #world { position: fixed; inset: 0; }
 #world canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
 header { position: fixed; top: 14px; left: 16px; display: flex; align-items: center; gap: 5px; padding: 4px; background: #141618ed; border: 1px solid #ffffff0c; border-radius: 7px; }
@@ -75,7 +81,9 @@ header button { width: 28px; height: 28px; font-size: calc(18px * var(--visual-t
 [hidden] { display: none !important; }
 @media(max-width: 420px) { header { left: 8px; top: 8px; } #find { width: 90px; } .wordmark { font-size: calc(13px * var(--visual-text-scale, 1)); } }
 @media(max-width: 390px) { #performance-overlay { top:48px; } }
-.panel { position:fixed; z-index:8; top:64px; right:16px; width:340px; min-width:240px; max-width:calc(100vw - 16px); max-height:calc(100svh - 16px); resize:both; overflow:auto; border:1px solid #42483b; border-radius:6px; background:#191c1bf5; box-shadow:0 6px 24px #0005; }
+.panel { position:fixed; z-index:8; top:64px; right:16px; width:340px; min-width:240px; max-width:calc(100vw - 16px); max-height:calc(100svh - 16px); min-height:40px; resize:none; overflow:auto; border:1px solid #42483b; border-radius:6px; background:#191c1bf5; box-shadow:0 6px 24px #0005; }
+:root .panel[data-spatial-resize-cursor="nwse"], :root .panel[data-spatial-resize-cursor="nwse"] * { cursor:nwse-resize !important; }
+:root .panel[data-spatial-resize-cursor="nesw"], :root .panel[data-spatial-resize-cursor="nesw"] * { cursor:nesw-resize !important; }
 .panel > header { position:sticky; top:0; left:auto; display:flex; justify-content:space-between; align-items:center; gap:8px; margin:0; padding:5px 8px; border:0; border-bottom:1px solid #ffffff10; border-radius:0; background:#191c1b; cursor:move; }
 .panel > header button { width:24px; height:24px; font-size:calc(16px * var(--visual-text-scale, 1)); }
 .panel-body { padding:6px; }
@@ -223,6 +231,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  .ac-paint-node[data-source-selected="true"]::before{content:"";position:absolute;inset:-.12em;border:2px solid #e8eef5;border-radius:.2em;pointer-events:none}
  .ac-paint-world{display:inline-flex;align-items:center;position:relative}
  .ac-paint-contour>.ac-paint-face,.ac-paint-background>.ac-paint-face{box-sizing:border-box;width:1em;height:1em;border-radius:.06em}
+ .ac-paint-text-contour>.ac-paint-face{font-weight:700;-webkit-text-fill-color:transparent;-webkit-text-stroke:.7px currentColor}
  .ac-paint-contour>.ac-paint-face{border:1px solid currentColor!important}
  .ac-paint-background>.ac-paint-face{background:currentColor!important}
  .ac-paint-button>.ac-paint-face,.ac-paint-button-contour>.ac-paint-face{box-sizing:border-box;width:1.2em;height:.72em;min-height:0;border-radius:.2em}
@@ -231,3 +240,12 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  .ac-paint-world>.ac-paint-node{min-width:0;padding:0}
  .ac-paint-circle>.ac-paint-face{width:1em;height:1em;border:1px solid currentColor;border-radius:50%;background:currentColor!important}
  .ac-paint-binder>.ac-paint-face{width:.9em;min-height:0;height:2px;background:currentColor!important}
+
+/* Bounded numeric range indicator: existing value-box hit target and paint stay independent. */
+.value-range-box{position:relative;display:inline-grid;min-width:0;max-width:100%}
+.value-range-box>input{max-width:100%}
+.value-range-indicator{position:absolute;inset:1px;border-radius:3px;overflow:hidden;pointer-events:none}
+.value-range-fill{--omnium-spatial-background:button;display:block;height:100%;background-color:rgb(255 255 255 / .22);transform-origin:left center;pointer-events:none}
+
+.scene-content .scene-value-box .value-range-box{margin-inline-start:auto;width:7em}
+.scene-content .scene-value-box .value-range-box>input{width:100%;margin:0;box-sizing:border-box}

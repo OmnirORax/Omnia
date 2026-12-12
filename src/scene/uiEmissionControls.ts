@@ -1,10 +1,9 @@
-import {resolveMouseTrailSettings,MOUSE_TRAIL_LIMITS,type MouseTrailSettings} from '../properties/mouseTrailSettings.ts';
 import {intensityDomain,acEditableGlowKeys,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
-import {AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength,edgeGaps} from '../properties/uiEdgeContrast.ts';
+import {acEdgeContrastStrength,coreColorGaps,coreColorDelta} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,acBWThreshold,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
-import {ruleAutoGlow,configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing,unlockedPaintKeys} from './autoColors.ts';
+import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,paintLeafTuning,editPaintTuning,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -37,17 +36,18 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  };
  // Preview-only edits live exclusively in this panel's draft. Neither
  // a world write nor a wallpaper/appearance preview is needed.
+ const box={feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')};
  const balls=section==='ac'?createEmissionBallPreviews(on=>{
   if(on===!!draft)return;
   const scene=sceneSettings();
   draft=on?{...scene,glow:glow()}:undefined;
   ballDelta=undefined;sync();
- }):undefined;if(balls)subscriptions.push(()=>balls.dispose());
+ },box):undefined;if(balls)subscriptions.push(()=>balls.dispose());
  let ballDelta:Partial<UiEmissionSettings>|undefined;
  const syncBalls=()=>{if(!balls)return;const settings={...current(),glow:glow(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_AC_GLOW,...settings.glow}});};
  const syncs:(()=>void)[]=[];
  const sync=()=>{for(const update of syncs)update();syncBalls();};
- const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft);
+ const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft,box);
  function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean){
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';row.append(label,input);body.append(row);
@@ -64,10 +64,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const next={...world,appearance:{...world.appearance,imageColors:{...world.appearance?.imageColors,[key]:{...previous,imageV2:{...previous.imageV2,uiEmission:settings}}}}};
   host.previewTheme?.(origin,imageV2Palette({...previous.imageV2,uiEmission:settings}));host.preview(next);
  }
- type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'edgeSaturationGap'|'edgeHueGap'|'edgeOpacityGap'|'edgeBrightnessGap'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'|'edgeExcludeBW'>;
- function numeric(key:NumericKey,label:string,max:number,bitmap:boolean){
+ type NumericKey=Exclude<keyof UiEmissionSettings,'enabled'|'backgroundMode'|'glow'|'textEffect'|'edgeThickness'|'edgeContrastThickness'|'edgeContrast'|'edgeContrastStrength'|'edgeSaturationGap'|'edgeHueGap'|'edgeOpacityGap'|'edgeBrightnessGap'|'nearTextRadius'|'nearTextBrightness'|'visibleColorOnly'|'bwThreshold'|'bwCutoff'|'neutralEdgesOnly'|'neutralBlackOnly'|'neutralNoGlow'|'edgeExcludeBW'>;
+ function numeric(key:NumericKey,label:string,max:number,bitmap:boolean,previewInterval=0){
   const row=slider(label,0,max,()=>Math.round(current()[key]*100),n=>update({[key]:n/100}),{
-   preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,
+   preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,previewInterval,
   });
   if(key==='paleAmount')balls?.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
   syncs.push(()=>{row.querySelector('input')!.disabled=!draft&&!active();});
@@ -89,7 +89,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  function tuningSlider(property:keyof PaintTuning,label:string,max:number){
   const row=slider(label,0,max,()=>Math.round(ink()[property]*100),n=>{
    if(!draft&&selectedInkKeys().length)host.change(world=>applyAppearance(world,tuneWorld(world,{[property]:n/100})));
-  },{step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>{
+  },{step:1,format:n=>Math.round(n)+'%',preview:n=>{
    if(draft)return;
    const world=host.read(),next=n===undefined?world:tuneWorld(world,{[property]:n/100});
    previewEditedPaint(world,next,selectedInkKeys());
@@ -147,18 +147,20 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    });
    parent.append(b);return b;
   }
-  const all=origin?PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'):PAINT_LEAVES;
+  const all=origin?PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple'):PAINT_LEAVES;
   button(sources,'Automatic color',all,'AC','ordinary');
   button(sources,'Motif color',all,'M','motif');
   button(targets,'Text and icons',['text','icon','glyphGlow'],'T');
+  button(targets,'Text contour',['textContour'],'T').classList.add('ac-paint-text-contour');
   button(targets,'Window contours',['border','borderGlow'],'').classList.add('ac-paint-contour');
   button(targets,'Backgrounds',['background'],'').classList.add('ac-paint-background');
   button(targets,'Button contours',['buttonBorder','buttonBorderGlow'],'').classList.add('ac-paint-button-contour');
-  button(targets,'Button surfaces and checkbox marks',['button','checkbox'],'').classList.add('ac-paint-button');
+  button(targets,'Button surfaces',['button'],'').classList.add('ac-paint-button');
+   button(targets,'Checkbox fill',['checkbox'],'▣');
   const world=document.createElement('div');world.className='ac-paint-world';targets.append(world);
   button(world,'Node and Omnic',['nodes','nodeGlow'],'').classList.add('ac-paint-circle');
   button(world,'Binder',['binders','binderGlow'],'').classList.add('ac-paint-binder');
-  if(!origin)button(targets,'Mouse trail',['trailGlow'],'∿');
+  if(!origin){button(targets,'Mouse trail',['trailGlow'],'∿');button(targets,'Ripple color',['ripple'],'◎');}
  }
  const previewGlow=(delta?:GlowEdit)=>{
   ballDelta=delta?{glow:{...glow(),...deltaFor(delta)}}:undefined;syncBalls();
@@ -167,49 +169,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const keys=selectedGlowKeys(),next=delta&&keys.length?editWorld(world,delta):world;
   previewEditedPaint(world,next,keys);
  };
- if(section==='text'){
- for(const [key,label,max,bitmap] of [
-  ['backgroundBrightness','Background brightness %',100,false],
-  ['fillGain','Fill intensity %',200,true],['fillOffset','Fill black lift %',100,true],
- ] as const)numeric(key,label,max,bitmap);
- const localBrightness=slider('Near-text brightness %',0,100,()=>Math.round((current().nearTextBrightness??1)*100),n=>{
-  host.change(world=>applyAppearance(world,glowWorld(world,{...current(),nearTextBrightness:n/100})));
- },{previewInterval:16,preview:n=>{const world=host.read();if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextBrightness:n/100}));else preview(n===undefined?undefined:{nearTextBrightness:n/100});}});
- syncs.push(()=>{localBrightness.querySelector('input')!.disabled=!editable();});
- const localRadius=slider('Near-text radius (px)',AC_NEAR_TEXT_RADIUS.min,AC_NEAR_TEXT_RADIUS.max,()=>acNearTextRadius(current()),n=>update({nearTextRadius:n}),{
-  step:AC_NEAR_TEXT_RADIUS.step,previewInterval:16,format:n=>Number(n.toFixed(2))+' px',
-  preview:n=>{
-   if(draft||!host.previewAppearance){preview(n===undefined?undefined:{nearTextRadius:n});return;}
-   const world=host.read();
-   host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextRadius:n}));
-  },
- });
- syncs.push(()=>{localRadius.querySelector('input')!.disabled=!editable()||(current().nearTextBrightness??1)>=1;});
- const effectRow=document.createElement('label'),effect=document.createElement('select');
- for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
- effectRow.append('Text effect',dropdown(effect));body.append(effectRow);
- effect.onchange=()=>attempt(()=>{
-  const choice=AC_TEXT_EFFECTS.find(([id])=>id===effect.value)?.[0];
-  if(!choice||draft)return;
-  host.change(world=>{
-   const settings={...current(),textEffect:choice};
-   applyAppearance(world,glowWorld(world,settings));
-  });
- });
- syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!!draft||!active();});
- const edgeRow=slider('Text effect thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>acEdgeThickness(current()),n=>{
-  host.change(world=>{
-   const before=current();
-   const settings={...before,...acTextThicknessDelta(before,n)};
-   applyAppearance(world,glowWorld(world,settings));
-  });
- },{step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
-  if(draft||!active())return;
-  const world=host.read();
-  if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),...acTextThicknessDelta(current(),n)}));
-  else preview(n===undefined?undefined:acTextThicknessDelta(current(),n));
- }});
- syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!!draft||!active()||!s.textEffect||s.textEffect==='off';});
  // Edge appearance is independent from glyph shape and from core/halo gain.
  const updateEdge=(delta:Partial<UiEmissionSettings>)=>{
   host.change(world=>{
@@ -217,70 +176,46 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    applyAppearance(world,glowWorld(world,settings));
   });
  };
- checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
- const contrastRow=document.createElement('label'),contrast=document.createElement('select');
- for(const [id,label] of AC_EDGE_CONTRAST_MODES)contrast.add(new Option(label,id));
- contrastRow.append('Edge contrast',dropdown(contrast));body.append(contrastRow);
- contrast.title='Color relations on the existing glyph contour.';
- contrast.onchange=()=>attempt(()=>{
-  const choice=AC_EDGE_CONTRAST_MODES.find(([id])=>id===contrast.value)?.[0];
-  if(choice&&!draft&&active())updateEdge({edgeContrast:choice});
+ if(section==='text'){
+ const localBrightness=slider('Near-text brightness %',0,100,()=>Math.round((current().nearTextBrightness??1)*100),n=>{
+  host.change(world=>applyAppearance(world,glowWorld(world,{...current(),nearTextBrightness:n/100})));
+ },{preview:n=>{const world=host.read();if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextBrightness:n/100}));else preview(n===undefined?undefined:{nearTextBrightness:n/100});}});
+ syncs.push(()=>{localBrightness.querySelector('input')!.disabled=!editable();});
+ const localRadius=slider('Near-text radius (px)',AC_NEAR_TEXT_RADIUS.min,AC_NEAR_TEXT_RADIUS.max,()=>acNearTextRadius(current()),n=>update({nearTextRadius:n}),{
+  step:AC_NEAR_TEXT_RADIUS.step,format:n=>Number(n.toFixed(2))+' px',
+  preview:n=>{
+   if(draft||!host.previewAppearance){preview(n===undefined?undefined:{nearTextRadius:n});return;}
+   const world=host.read();
+   host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextRadius:n}));
+  },
  });
- syncs.push(()=>{setDropdownValue(contrast,AC_EDGE_CONTRAST_MODES[acEdgeContrastIndex(current().edgeContrast)][0]);contrast.disabled=!!draft||!active();});
- checkbox('Edge contrast exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active()||current().edgeContrast!=='edge-gap');
- const contrastWidthRow=slider('Edge contrast thickness ×',AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
-  step:AC_CONTRAST_THICKNESS.step,format:n=>current().edgeContrast==='edge-gap'&&n>=AC_CONTRAST_THICKNESS.max?'Full':Number(n.toFixed(2))+'×',previewInterval:16,preview:n=>{
+ syncs.push(()=>{localRadius.querySelector('input')!.disabled=!editable()||(current().nearTextBrightness??1)>=1;});
+ checkbox('Contour stroke',()=>current().edgeContrast==='outer-stroke',on=>updateEdge({...coreColorDelta(current()),edgeContrast:on?'outer-stroke':'off'}),()=>!!draft||!active());
+ const contrastWidthRow=slider('Contour stroke thickness ×',AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max,()=>acContrastThickness(current()),n=>updateEdge({edgeContrastThickness:n}),{
+  step:AC_CONTRAST_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',preview:n=>{
    if(draft||!active())return;
    const world=host.read();
    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastThickness:n}));
    else preview(n===undefined?undefined:{edgeContrastThickness:n});
   },
  });
- syncs.push(()=>{contrastWidthRow.querySelector('input')!.disabled=!!draft||!active()||!acEdgeContrastIndex(current().edgeContrast);});
- const strengthRow=slider('Edge contrast strength %',0,100,()=>acEdgeContrastStrength(current())*100,n=>updateEdge({edgeContrastStrength:n/100}),{
-  step:1,previewInterval:16,format:n=>Math.round(n)+'%',preview:n=>{
+ syncs.push(()=>{contrastWidthRow.querySelector('input')!.disabled=!!draft||!active()||current().edgeContrast!=='outer-stroke';});
+ const strengthRow=slider('Contour stroke strength %',0,100,()=>acEdgeContrastStrength(current())*100,n=>updateEdge({edgeContrastStrength:n/100}),{
+  step:1,format:n=>Math.round(n)+'%',preview:n=>{
    if(draft||!active())return;
    const world=host.read();
    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),edgeContrastStrength:n/100}));
    else preview(n===undefined?undefined:{edgeContrastStrength:n/100});
   },
  });
- syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||!acEdgeContrastIndex(current().edgeContrast);});
- for(const [key,label,max,index] of [
-  ['edgeSaturationGap','Saturation offset %',100,0],
-  ['edgeHueGap','Hue offset %',50,1],
- ] as const){
-  const row=slider(label,-max,max,()=>Math.round(edgeGaps(current())[index]*100),n=>updateEdge({[key]:n/100}),{
-   step:1,previewInterval:16,format:n=>(n>0?'+':'')+Math.round(n)+'%',preview:n=>{
-    if(draft||!active())return;
-    const world=host.read();
-    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),[key]:n/100}));
-    else preview(n===undefined?undefined:{[key]:n/100});
-   },
-  });
-  syncs.push(()=>{const selected=current().edgeContrast==='edge-gap';row.style.display=selected?'':'none';row.querySelector('input')!.disabled=!selected||!!draft||!active();});
- }
+ syncs.push(()=>{strengthRow.querySelector('input')!.disabled=!!draft||!active()||current().edgeContrast!=='outer-stroke';});
  targetSelector();
  subscriptions.push(host.subscribe(sync));sync();return;
  }
  if(!balls)return;
  targetSelector();
- if(!origin){
-  const readTrail=()=>resolveMouseTrailSettings(host.read().settings?.mouseTrail);
-  const trailWorld=(world:World,delta:Partial<MouseTrailSettings>):World=>({...world,settings:{...(world.settings??{latticeScale:1,names:'expanded'}),mouseTrail:{...resolveMouseTrailSettings(world.settings?.mouseTrail),...delta}}});
-  const writeTrail=(delta:Partial<MouseTrailSettings>)=>host.change(world=>{world.settings=trailWorld(world,delta).settings;
-   if(delta.enabled&&!ruleAutoGlow(world.appearance?.imageColors?.default,'trailGlow'))setPaintHierarchyActive(world,undefined,paintHierarchyKeys('ordinary',['trailGlow']),true);
-  });
-  checkbox('Mouse trail',()=>readTrail().enabled,enabled=>writeTrail({enabled}),()=>!!draft);
-  for(const [key,label,scale,step] of [['thickness','Trail thickness (px)',1,1],['lifetime','Trail lifetime (ms)',1,10],['taper','Trail taper %',100,1],['fade','Trail fade',1,.05],['opacity','Trail opacity %',100,1]] as const){
-   const [min,max]=MOUSE_TRAIL_LIMITS[key];
-   const row=slider(label,min*scale,max*scale,()=>readTrail()[key]*scale,n=>writeTrail({[key]:n/scale}),{step,previewInterval:16,preview:n=>{
-    const world=host.read();host.previewAppearance?.(n===undefined?world:trailWorld(world,{[key]:n/scale}));
-   }});
-   syncs.push(()=>{row.querySelector('input')!.disabled=!!draft||!readTrail().enabled;});
-  }
- }
  const paleRow=numeric('paleAmount','Pale %',99,false);
+ const backgroundRow=numeric('backgroundBrightness','Background brightness %',100,false);
  const saturationRow=numeric('saturation','Saturation %',200,true);
  const brightnessRow=tuningSlider('brightness','Brightness %',100);
  const transparencyRow=tuningSlider('transparency','Transparency %',100);
@@ -293,16 +228,16 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const bwRow=slider('b/w %',0,100,()=>Math.round(acBWThreshold(current())*100),n=>update({bwCutoff:n/100}),{
   step:1,format:n=>Math.round(n)+'%',preview:n=>preview(n===undefined?undefined:{bwCutoff:n/100}),bitmap:true,
  });
- bwRow.title='Actual minimum brightness and saturation required to retain color. 0% disables neutralization; 100% neutralizes every color. Only on b/w remains independent and uses 9% when neutralization is off.';
+ bwRow.title='Actual minimum brightness and saturation required to retain color. 0% disables neutralization; 100% neutralizes every color. Contour and glow B/W filters remain independent and use 9% when neutralization is off.';
  syncs.push(()=>{bwRow.querySelector('input')!.disabled=!draft&&!active();});
  const hueShiftRow=slider('Hue shift %',AC_HUE_SHIFT.min*100,AC_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??AC_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
-  step:1,previewInterval:16,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
+  step:1,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
  });
  const hueShiftInput=hueShiftRow.querySelector('input')!,hueShiftLabel=document.createElement('span'),hueShiftSign=document.createElement('button');
  hueShiftLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
  hueShiftSign.type='button';hueShiftSign.setAttribute('aria-label','Reverse hue shift');
  hueShiftSign.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid currentColor;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
- hueShiftSign.onclick=event=>{event.preventDefault();hueShiftInput.blur();attempt(()=>updateGlow({hueShiftReverse:!glow().hueShiftReverse}));};
+ hueShiftSign.onclick=event=>{event.preventDefault();hueShiftRow.cancelValueEdit();attempt(()=>updateGlow({hueShiftReverse:!glow().hueShiftReverse}));};
  hueShiftLabel.append('Hue shift ',hueShiftSign);hueShiftRow.firstChild!.replaceWith(hueShiftLabel);
  syncs.push(()=>{
   const g=glow(),disabled=!editable()||!acTextEmissionEnabled(g);
@@ -335,10 +270,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // Keep the original 100% reference and both existing increments.
  const intensity=()=>intensityDomain(uniformMode?'uniform':'proportional');
  const intensityMax=()=>intensity().max;
- const intensityRead=()=>intensity().read(glow());
+ const intensityRead=()=>Math.round(intensity().read(glow()));
  const intensityDelta=(n:number)=>intensity().delta(n);
  const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
-  step:1,previewInterval:16,format:n=>intensity().format(n),
+  step:1,format:n=>intensity().format(n),
   preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
  });
  const intensityInput=intensityRow.querySelector('input')!;
@@ -348,7 +283,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const button=document.createElement('button');
   button.type='button';button.textContent=symbol;button.title=title;button.setAttribute('aria-label',title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityInput.blur();uniformMode=uniform;syncs[intensityIndex]();syncIntensityMode();syncBalls();};
+  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityRow.cancelValueEdit();uniformMode=uniform;syncs[intensityIndex]();syncIntensityMode();syncBalls();};
   modeLabel.append(button);
   return {button,uniform};
  });
@@ -374,7 +309,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const spreadRead=()=>effectiveSpreadTarget()==='texture'?acTextureSpread(glow()):glow().spread;
  const spreadDelta=(n:number):GlowEdit=>g=>{const target=effectiveSpreadTarget(g);return target==='both'?{spread:n,textureSpread:n}:acSpreadDelta(g,target,n);};
  const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
-  step:1,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
+  step:1,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
  });
  const spreadInput=spreadRow.querySelector('input')!,spreadModes=document.createElement('span');
  spreadModes.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
@@ -382,7 +317,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const button=document.createElement('button');button.type='button';button.textContent=target==='emission'?'E':'T';
   button.title=target==='emission'?'Edit emission field':'Edit texture field';button.setAttribute('aria-label',button.title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();spreadInput.blur();const selected=effectiveSpreadTarget();spreadTarget=selected==='both'?(target==='emission'?'texture':'emission'):selected===target?target:'both';sync();};
+  button.onclick=event=>{event.preventDefault();spreadRow.cancelValueEdit();const selected=effectiveSpreadTarget();spreadTarget=selected==='both'?(target==='emission'?'texture':'emission'):selected===target?target:'both';sync();};
   spreadModes.append(button);return {button,target};
  });
  // Existing ball icons illustrate emission, not a wallpaper texture.
@@ -417,6 +352,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const values=profiles.flatMap(g=>{const target=effectiveSpreadTarget(g);return [...(target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
   limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.disabled=!editable()||!values.length;
  });
+ const fillIntensityRow=numeric('fillGain','Fill intensity %',200,true,16);
+ const fillBlackLiftRow=numeric('fillOffset','Fill black lift %',100,true);
  const sharpRow=checkbox('Sharp ink',()=>selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!selectedGlowKeys().length);
  const sharpInput=sharpRow.querySelector('input')!;
  syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=values.some(Boolean)&&!values.every(Boolean);});
@@ -431,7 +368,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // The core slider controls the entire independent radiance, not one of
  // two potentially saturated contributions. Its range is the visible peak.
  const coreIntensityRow=slider('Core intensity %',0,100,()=>acCoreLevel(glow())*100,n=>updateGlow({coreLevel:n/100}),{
-  step:.1,previewInterval:16,format:n=>Number(n.toFixed(1))+'%',
+  step:.1,format:n=>Number(n.toFixed(1))+'%',
   preview:n=>previewGlow(n===undefined?undefined:{coreLevel:n/100}),
  });
  const coreIntensityInput=coreIntensityRow.querySelector('input')!;
@@ -444,16 +381,63 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   coreIntensityInput.setAttribute('aria-label','Core intensity');
  }
  syncs.push(syncCore);
+ const tailRows:HTMLElement[]=[paleRow,backendRow];
  for(const [key,label,min,max,step] of [['distribution','Intensity distribution',-1,1,.05],
   ['highlight','Khronos',0,1,.01],
  ] as const){
-  const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,previewInterval:16,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
+  const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
   balls.add(row,label,()=>[{glow:{[key]:min}},{glow:{[key]:max}}]);
+  tailRows.push(row);
   syncs.push(()=>{row.querySelector('input')!.disabled=!editable();});
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,hueShiftRow,saturationRow,bwRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow,sharpRow,coreRow,coreIntensityRow);
+ paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow,fillIntensityRow,fillBlackLiftRow,sharpRow,coreRow,coreIntensityRow);
+ const effectRow=document.createElement('label'),effect=document.createElement('select');
+ for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
+ effectRow.append('Text effect',dropdown(effect));body.append(effectRow);
+ effect.onchange=()=>attempt(()=>{
+  const choice=AC_TEXT_EFFECTS.find(([id])=>id===effect.value)?.[0];
+  if(!choice||draft)return;
+  host.change(world=>{
+   const settings={...current(),textEffect:choice};
+   applyAppearance(world,glowWorld(world,settings));
+  });
+ });
+ syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!!draft||!active();});
+ const edgeRow=slider('Text / contour thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>acEdgeThickness(current()),n=>{
+  host.change(world=>{
+   const before=current();
+   const settings={...before,...acTextThicknessDelta(before,n)};
+   applyAppearance(world,glowWorld(world,settings));
+  });
+ },{step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',preview:n=>{
+  if(draft||!active())return;
+  const world=host.read();
+  if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),...acTextThicknessDelta(current(),n)}));
+  else preview(n===undefined?undefined:acTextThicknessDelta(current(),n));
+ }});
+ syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!!draft||!active()||((!s.textEffect||s.textEffect==='off')&&!paintLeafActive(rule(),'ordinary','textContour')&&!paintLeafActive(rule(),'motif','textContour'));});
+ body.append(bwRow);
+ checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
+ checkbox('No glow on B/W',()=>!!current().neutralNoGlow,on=>updateEdge({neutralNoGlow:on}),()=>!!draft||!active());
+ checkbox('Black only',()=>!!current().neutralBlackOnly,on=>update({neutralBlackOnly:on}),()=>!!draft||!active());
+ checkbox('Modification exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active());
+ for(const [key,label,max,index] of [
+  ['edgeSaturationGap','Saturation offset %',100,0],
+  ['edgeHueGap','Hue offset %',50,1],
+ ] as const){
+  const row=slider(label,-max,max,()=>Math.round(coreColorGaps(current())[index]*100),n=>updateEdge(coreColorDelta(current(),{[key]:n/100})),{
+   step:1,format:n=>(n>0?'+':'')+Math.round(n)+'%',preview:n=>{
+    if(draft||!active())return;
+    const world=host.read();
+    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),...coreColorDelta(current(),{[key]:n/100})}));
+    else preview(n===undefined?undefined:coreColorDelta(current(),{[key]:n/100}));
+   },
+  });
+  syncs.push(()=>{row.querySelector('input')!.disabled=!!draft||!active();});
+ }
+ const tail=document.createDocumentFragment();tail.append(...tailRows);
  subscriptions.push(host.subscribe(sync));sync();
- return balls.header;
+ return {header:balls.header,tail};
 }

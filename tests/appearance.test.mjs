@@ -6,7 +6,7 @@ import { inherited } from '../src/core/lattice.ts';
 import { childNode,copyNode,detachNode } from '../src/core/nodeOperations.ts';
 import { createStore } from '../src/core/store.ts';
 import { parseWorkspaceFile } from '../src/core/transfer.ts';
-import { visualProperties,paintColor } from '../src/properties/visual.ts';
+import { visualProperties,paintColor,documentFontPixels,fontSizeScale,DOCUMENT_FONT_SIZE } from '../src/properties/visual.ts';
 import { documentBoldScale,documentBoldStroke,emboldenStrokeEm,emboldenStrokeOpacity } from '../src/properties/embolden.ts';
 import { textStyle } from '../src/ui/appearance.ts';
 import {editWorkspaceAppearance} from './fixtures/workspace-appearance.mjs';
@@ -135,4 +135,25 @@ test('global Nodes defaults share workspace export and history without rewriting
  store.change(world=>writePaint(world,'nodeDefaults',[],{color:'#123456',glow:.7}));
  const restored=validateWorld(JSON.parse(JSON.stringify(store.world)));assert.equal(readPaint(restored,'nodes',origin).color,'#123456');assert.equal(restored.nodes[0].color,'#ffb000');
  store.undo();assert.equal(store.world.appearance.nodes,undefined);store.redo();assert.equal(readPaint(store.world,'nodes',origin).color,'#123456');
+});
+
+ test('document font size is independent of UI and world label font size',()=>{
+ const world=emptyWorld(),node=addStructure(world,[0,0,0],1);
+ const size=()=>documentFontPixels(readPaint(world,'nodeText',node.origin));
+ const scale=()=>fontSizeScale(readPaint(world,'text'));
+ assert.equal(size(),13);
+ writePaint(world,'text',[],{fontSize:24});
+ assert.equal(scale(),2);assert.equal(size(),13);
+ writePaint(world,'text',[],{documentFontSize:30});
+ assert.equal(size(),30);assert.equal(scale(),2);
+ writePaint(world,'nodeText',[node.origin],{documentFontSize:18});
+ assert.equal(size(),18);assert.equal(readPaint(world,'text').documentFontSize,30);
+ assert.equal(documentFontPixels({documentFontSize:18},2),20);
+ assert.equal(documentFontPixels({documentFontSize:18},100),DOCUMENT_FONT_SIZE.max);
+ assert.equal(documentFontPixels({documentFontSize:18},-100),DOCUMENT_FONT_SIZE.min);
+ const restored=validateWorld(JSON.parse(JSON.stringify(world)));
+ assert.equal(documentFontPixels(readPaint(restored,'nodeText',node.origin)),18);
+ for(const documentFontSize of [5,73,13.5,NaN])assert.throws(()=>writePaint(world,'text',[],{documentFontSize}),/Invalid/);
+ const fields=visualProperties(true),i=fields.findIndex(p=>p.key==='fontSize');
+ assert.equal(fields[i+1].key,'documentFontSize');assert.equal(fields[i+1].presentation,fields[i].presentation);
 });

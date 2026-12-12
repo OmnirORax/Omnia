@@ -374,6 +374,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     return previewAppearance(patch?paintPreview(world,target,origins,patch,mode):world);
   }
   function previewAppearance(candidate:World=world){
+   session.updateRippleInk(candidate);
    // Visibility changes go through update(), which applies the committed paint
    // before presenting the graph. A hidden graph has no live paint consumer.
    if(!visibleGraph){pendingAppearance=undefined;return candidate;}

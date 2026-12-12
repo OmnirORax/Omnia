@@ -14,6 +14,9 @@ import {VIEW_ROUTE} from '../ui/viewHistory.ts';
 import { DEFAULT_BACKGROUND } from './defaultBackground.ts';
 import { audioControls } from './audioControls.ts';
 import {normalizeRipples,RIPPLE_CONTROLS,type RipplePreset} from './rippleSettings.ts';
+import {resolveMouseTrailSettings,MOUSE_TRAIL_LIMITS,type MouseTrailSettings} from '../properties/mouseTrailSettings.ts';
+import {ruleAutoGlow,paintHierarchyKeys,setPaintHierarchyActive} from './autoColors.ts';
+import {sceneSlider} from './sceneSlider.ts';
 import { normalizeSceneVfx } from './vfx.ts';
 import { panel } from '../ui/panel.ts';
 import { field } from '../ui/fields.ts';
@@ -75,7 +78,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const emitter=uiEmissionControls(host,body,subscriptions,attempt,'ac',target);
     const motifTitle=document.createElement('strong');motifTitle.textContent='Motif mapping';body.append(motifTitle);
     motifMappingControls(host,body,target,subscriptions,attempt);
-    if(emitter)body.append(emitter);
+    if(emitter)body.append(emitter.tail,emitter.header);
   }
   async function images(){
     if(!live||currentTab!=='prompt')return;
@@ -124,10 +127,21 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       body.append(row);
     }
     const form = document.createElement('form'), values: { key: string; get: () => Value; input: HTMLInputElement|HTMLSelectElement }[] = [];
+    const syncs:(()=>void)[]=[];
+    const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>false,{feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')});
+    const readScene=()=>host.read().scene??defaultScene();
+    const addNumeric=(p:Property,read:()=>number,edit:(settings:SceneSettings,n:number)=>void,livePreview:boolean)=>{
+      if(p.kind!=='number'||p.min===undefined||p.max===undefined)return false;
+      slider(p.label,p.min,p.max,read,n=>update(settings=>edit(settings,n)),{parent:form,step:p.step??1,preview:livePreview?n=>{
+        const world=host.read();if(n===undefined){host.preview(world);return;}
+        const scene={...readScene()};edit(scene,n);host.preview({...world,scene});
+      }:undefined});return true;
+    };
     if (group === 'normalization') {
       const settings = host.read().scene ?? defaultScene();
       for (const definition of NORMALIZATION_FIELDS) {
         const p = property({ key: normalizationProperty(definition.key), label: definition.label, kind: definition.kind, ...(definition.kind === 'number' ? { min: definition.min, max: definition.max, step: .01 } : {}) });
+        if(addNumeric(p,()=>Number(readScene().normalization[definition.key]),(scene,n)=>{scene.normalization=editNormalization(scene.normalization,{[definition.key]:n});},false))continue;
         const input = field(p, settings.normalization[definition.key]); form.append(input.row); values.push({ key: p.key, get: input.value, input:input.input });
       }
     } else if (group === 'prompt') {
@@ -139,18 +153,20 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       for (const [key, binding] of Object.entries(vfxFunction.inputs)) {
         const wave = key === 'scene.waves' || key === 'scene.maxFps' || WAVE_CONTROLS.some(control => `scene.${control.key}` === key);
         if(wave !== (group === 'waves')) continue;
+        if(addNumeric({...binding.definition,key},()=>Number(binding.read({sceneVfx:readScene().vfx})),(scene,n)=>{scene.vfx=binding.write({sceneVfx:scene.vfx},n).sceneVfx;},true))continue;
         const input = field({ ...binding.definition, key }, binding.read(state)); form.append(input.row); values.push({ key, get: input.value, input:input.input });
 
       }
     }
     const apply = (settings: SceneSettings) => {
       const entries = Object.fromEntries(values.map(input => [input.key, input.get()]));
-      if (group === 'normalization') settings.normalization = editNormalization(settings.normalization,Object.fromEntries(NORMALIZATION_FIELDS.filter(field=>entries[normalizationProperty(field.key)]!==settings.normalization[field.key]).map(field=>[field.key,entries[normalizationProperty(field.key)]])));
+      if (group === 'normalization') settings.normalization = editNormalization(settings.normalization,Object.fromEntries(NORMALIZATION_FIELDS.filter(field=>normalizationProperty(field.key) in entries&&entries[normalizationProperty(field.key)]!==settings.normalization[field.key]).map(field=>[field.key,entries[normalizationProperty(field.key)]])));
       else if (group === 'prompt') Object.assign(settings, entries);
       else for (const [key, value] of Object.entries(entries)) settings.vfx = vfxFunction.inputs[key].write({ sceneVfx: settings.vfx }, value).sceneVfx;
     };
-    liveForm(form, undoGroup => { try { update(apply, undoGroup); } catch (error) { host.feedback(error instanceof Error ? error.message : String(error)); } });
-    watchFields(form,values.map(control=>({input:control.input,read:()=>{const settings=host.read().scene??defaultScene();if(group==='normalization')return settings.normalization[control.key.slice('scene.normalize.'.length) as keyof typeof settings.normalization];if(group==='prompt')return settings[control.key as 'prompt'|'variable'|'source'];return vfxFunction.inputs[control.key].read({sceneVfx:settings.vfx});}})));
+    subscriptions.push(liveForm(form, undoGroup => { try { update(apply, undoGroup); } catch (error) { host.feedback(error instanceof Error ? error.message : String(error)); } }));
+    subscriptions.push(watchFields(form,values.map(control=>({input:control.input,read:()=>{const settings=readScene();if(group==='normalization')return settings.normalization[control.key.slice('scene.normalize.'.length) as keyof typeof settings.normalization];if(group==='prompt')return settings[control.key as 'prompt'|'variable'|'source'];return vfxFunction.inputs[control.key].read({sceneVfx:settings.vfx});}}))));
+    const sync=()=>{for(const update of syncs)update();};subscriptions.push(host.subscribe(sync));sync();
     body.append(form);
     if(group==='prompt'){const mount=document.createElement('div');body.append(mount);const open=button('Cloud generation',async()=>{open.disabled=true;try{const module=await import('../backend/sceneGenerationControls.ts');if(live&&mount.isConnected){subscriptions.push(module.sceneGenerationControls(mount,promptSnapshot,generationRetry,host.account,error=>host.feedback(String(error))));open.remove();}}catch(error){open.disabled=false;throw error;}});}
     if (group === 'prompt') button('Copy resolved prompt', async () => { const input = promptSnapshot(); await navigator.clipboard.writeText(input.resolved); saveCopiedPrompt(input); host.feedback('Prompt copied. Import or paste the resulting image.'); });
@@ -160,9 +176,32 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       const unsubscribe = host.session.subscribe(() => { if (!output.isConnected) unsubscribe(); else report(); }); subscriptions.push(unsubscribe); report();
     }
   }
-  function ripples(mode:'movement'|'click'='movement'){
+  function ripples(mode:'movement'|'click'|'trail'='movement'){
     clear();const tabs=document.createElement('div');tabs.className='preset-row';
-    button(mode==='movement'?'✓ Movement':'Movement',()=>ripples('movement'),tabs);button(mode==='click'?'✓ Click':'Click',()=>ripples('click'),tabs);body.append(tabs);
+    button(mode==='movement'?'✓ Movement':'Movement',()=>ripples('movement'),tabs);button(mode==='click'?'✓ Click':'Click',()=>ripples('click'),tabs);button(mode==='trail'?'✓ Trail':'Trail',()=>ripples('trail'),tabs);body.append(tabs);
+    const syncs:(()=>void)[]=[];
+    const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>false,{feedback:host.feedback,loadDial:()=>import('../ui/operationMathDial.tsx')});
+    const sync=()=>{for(const update of syncs)update();};
+    const bindSync=()=>{subscriptions.push(host.subscribe(sync));sync();};
+    if(mode==='trail'){
+      const readTrail=()=>resolveMouseTrailSettings(host.read().settings?.mouseTrail);
+      const trailWorld=(world:World,delta:Partial<MouseTrailSettings>):World=>({...world,settings:{...(world.settings??{latticeScale:1,names:'expanded'}),mouseTrail:{...resolveMouseTrailSettings(world.settings?.mouseTrail),...delta}}});
+      const writeTrail=(delta:Partial<MouseTrailSettings>)=>host.change(world=>{world.settings=trailWorld(world,delta).settings;
+       if(delta.enabled&&!ruleAutoGlow(world.appearance?.imageColors?.default,'trailGlow'))setPaintHierarchyActive(world,undefined,paintHierarchyKeys('ordinary',['trailGlow']),true);
+      });
+      const activation=document.createElement('label'),enabled=document.createElement('input');
+      enabled.type='checkbox';activation.append('Mouse trail',enabled);body.append(activation);
+      enabled.onchange=()=>attempt(()=>writeTrail({enabled:enabled.checked}));
+      syncs.push(()=>{enabled.checked=readTrail().enabled;});
+      for(const [key,label,scale,step] of [['thickness','Trail thickness (px)',1,1],['lifetime','Trail lifetime (ms)',1,10],['taper','Trail taper %',100,1],['fade','Trail fade',1,.05],['opacity','Trail opacity %',100,1]] as const){
+       const [min,max]=MOUSE_TRAIL_LIMITS[key];
+       const row=slider(label,min*scale,max*scale,()=>readTrail()[key]*scale,n=>writeTrail({[key]:n/scale}),{step,preview:n=>{
+        const world=host.read();host.previewAppearance?.(n===undefined?world:trailWorld(world,{[key]:n/scale}));
+       }});
+       syncs.push(()=>{row.querySelector('input')!.disabled=!readTrail().enabled;});
+      }
+      bindSync();return;
+    }
     const readAll=()=>normalizeRipples(host.read().scene?.vfx.ripples);
     const read=()=>readAll()[mode];
     const activation=document.createElement('form');activation.className='preset-row';
@@ -176,14 +215,27 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const form=document.createElement('form'),fields:{key:keyof RipplePreset;control:ReturnType<typeof field>}[]=[];
     const add=(key:keyof RipplePreset,definition:Property)=>{const control=field(definition,read()[key]);fields.push({key,control});form.append(control.row);};
     for(const [key,label] of [['refraction','Refraction'],['emission','Emission']] as const)add(key,{key:'scene.ripples.'+mode+'.'+key,label,kind:'toggle'});
-    for(const c of RIPPLE_CONTROLS){if(mode==='click'&&(c.key==='spacing'||c.key==='velocity'))continue;add(c.key,{key:'scene.ripples.'+mode+'.'+c.key,label:c.label,kind:'number',presentation:'slider',min:c.min,max:c.max,step:c.step});}
     subscriptions.push(liveForm(form,group=>update(settings=>{const next=normalizeRipples(settings.vfx.ripples);Object.assign(next[mode],Object.fromEntries(fields.map(({key,control})=>[key,control.value()])));settings.vfx={...settings.vfx,ripples:normalizeRipples(next)};},group)));
     subscriptions.push(watchFields(form,fields.map(({key,control})=>({input:control.input,read:()=>read()[key]}))));
     body.append(form);
+    const editedVfx=(settings:SceneSettings,key:typeof RIPPLE_CONTROLS[number]['key'],n:number)=>{
+      const next=normalizeRipples(settings.vfx.ripples);next[mode][key]=n;
+      return {...settings.vfx,ripples:normalizeRipples(next)};
+    };
+    for(const {key,label,min,max,step} of RIPPLE_CONTROLS){
+      if(mode==='click'&&(key==='spacing'||key==='velocity'))continue;
+      slider(label,min,max,()=>read()[key],n=>update(settings=>{settings.vfx=editedVfx(settings,key,n);}),{step,preview:n=>{
+        const world=host.read();
+        if(n===undefined){host.preview(world);return;}
+        const scene=world.scene??defaultScene();
+        host.preview({...world,scene:{...scene,vfx:editedVfx(scene,key,n)}});
+      }});
+    }
+    bindSync();
   }
   function fonts() {
     clear();
-    const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','embolden','color']);
+    const typography=paintForm('text',[],host.read,host.change,host.feedback,patch=>host.previewText?.(undefined,patch),undefined,['font','fontSize','documentFontSize','embolden','color'],true);
     body.append(typography.root);subscriptions.push(()=>typography.dispose());
     uiEmissionControls(host,body,subscriptions,attempt,'text');
   }
@@ -194,7 +246,9 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     button('Light settings',()=>controls('pulse'));
     const response=audioControls({
       read:()=>normalizeSceneVfx(host.read().scene?.vfx).audioResponse,
-      write:(value,group)=>update(settings=>{settings.vfx={...normalizeSceneVfx(settings.vfx),audioResponse:value};},group),
+      write:value=>update(settings=>{settings.vfx={...normalizeSceneVfx(settings.vfx),audioResponse:value};}),
+      preview:value=>{const world=host.read();if(!value){host.preview(world);return;}const scene=world.scene??defaultScene();host.preview({...world,scene:{...scene,vfx:{...scene.vfx,audioResponse:value}}});},
+      loadDial:()=>import('../ui/operationMathDial.tsx'),
       subscribe:host.subscribe,
       error:error=>host.feedback(error instanceof Error?error.message:String(error)),
     });

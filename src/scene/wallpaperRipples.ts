@@ -1,5 +1,7 @@
 import * as T from 'three';
 import {acTrailProfile} from './uiEmissionPropagationMath.mjs';
+import {paletteRGB} from './palette.ts';
+import type {ripplePaint} from './ripplePaint.ts';
 import {AC_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
 import {normalizeRipples,type RippleSettings,type RipplePreset} from './rippleSettings.ts';
 
@@ -11,6 +13,8 @@ export const rippleFragmentDeclarations=`
  uniform vec2 rippleSize;
  uniform vec4 rippleLook[2];
  uniform vec2 rippleHighlight;
+ uniform vec4 rippleInk;
+ uniform vec2 rippleInkTuning;
  uniform sampler2D rippleProfile;
  varying vec4 rippleEventV;
  varying float rippleKindV;
@@ -31,10 +35,15 @@ export const rippleFragmentDeclarations=`
   if(abs(offset)<.00001&&weight<.00001)discard;
   vec3 warped=abs(offset)>.00001?sampleWallpaper(uv+direction*offset/rippleSize):base;
   if(weight<=0.0)return warped;
-  // Emission inherits the static undistorted source at the nearest core pixel.
-  vec2 emitter=(rippleEventV.xy+direction*clamp(d,max(0.0,rippleEventV.z-halfWidth),rippleEventV.z+halfWidth))/rippleSize;
-  vec3 ink=linearColour(sampleStaticWallpaperDisplay(emitter,1.0/rippleSize));
+  // M uses uniform motif ink; ordinary ink samples the undistorted source.
+  vec3 sourceInk=rippleInk.rgb;
+  if(rippleInk.a<.5){
+   vec2 emitter=(rippleEventV.xy+direction*clamp(d,max(0.0,rippleEventV.z-halfWidth),rippleEventV.z+halfWidth))/rippleSize;
+   sourceInk=sampleStaticWallpaperDisplay(emitter,1.0/rippleSize);
+  }
+  vec3 ink=linearColour(sourceInk*rippleInkTuning.x);
   vec4 emission=acEmissionLayer(displayColour(acResponse(ink*weight,rippleHighlight[kind])),0.0);
+  emission*=rippleInkTuning.y;
   return linearColour(displayColour(warped)*(1.0-emission.a)+emission.rgb);
  }
 #endif
@@ -61,7 +70,8 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  let head=0,count=0,lastX=NaN,lastY=NaN,lastTime=0,carry=0;
  let width=1,height=1,left=0,top=0;
  const events=new Float64Array(CAP*STRIDE),data=new Float32Array(CAP*MAX_WAVES*STRIDE);
- const size=new T.Vector2(1,1);
+ const size=new T.Vector2(1,1),ink=new T.Vector4(),inkTuning=new T.Vector2(1,1);
+ let inkKey='';
  let runtime:ReturnType<typeof createRuntime>|undefined;
  const metrics={draws:0,profileBuilds:0,activeWaves:0,activeEvents:0,clicks:0,lastClickX:0,lastClickY:0};
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -128,7 +138,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   const instances=new T.InstancedInterleavedBuffer(data,STRIDE,1).setUsage(T.DynamicDrawUsage);
   geometry.setAttribute('rippleEvent',new T.InterleavedBufferAttribute(instances,4,0));geometry.setAttribute('rippleKind',new T.InterleavedBufferAttribute(instances,1,4));geometry.instanceCount=0;
   const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:base.fragmentShader,
-   uniforms:{...base.uniforms,rippleSize:{value:size},rippleLook:{value:look},rippleHighlight:{value:highlight},rippleProfile:{value:profile}},
+   uniforms:{...base.uniforms,rippleSize:{value:size},rippleLook:{value:look},rippleHighlight:{value:highlight},rippleInk:{value:ink},rippleInkTuning:{value:inkTuning},rippleProfile:{value:profile}},
    defines:{WALLPAPER_RIPPLE:1},depthTest:false,depthWrite:false,toneMapped:false,side:T.DoubleSide,blending:T.NoBlending});
   const mesh=new T.Mesh(geometry,material),scene=new T.Scene(),camera=new T.Camera();mesh.frustumCulled=false;scene.add(mesh);
   function configure(){
@@ -150,6 +160,11 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   },dispose(){geometry.dispose();material.dispose();profile.dispose();}};
  }
  return {
+  configureInk(value:ReturnType<typeof ripplePaint>){
+   const key=JSON.stringify(value);if(key===inkKey)return;inkKey=key;
+   const rgb=value.color?paletteRGB(value.color):[0,0,0];ink.set(rgb[0]/255,rgb[1]/255,rgb[2]/255,value.color?1:0);
+   inkTuning.set(value.brightness,1-value.transparency);if(count)request();
+  },
   configure(value?:RippleSettings){
    const next=normalizeRipples(value);
    const spacingChanged=next.movement.spacing!==settings.movement.spacing;
