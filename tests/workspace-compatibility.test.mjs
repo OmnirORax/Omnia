@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createStore} from '../src/core/store.ts';
+import {createShortcutStore} from '../src/ui/shortcuts.ts';
+import {shortcutOwner} from '../scripts/workspace-compatibility/fixtures.mjs';
 import {checkDirection} from '../scripts/workspace-compatibility/round-trip.mjs';
 import {workspaceFixtures} from './fixtures/workspace-compatibility.mjs';
 
@@ -67,4 +69,20 @@ test('a fixture failing in its own producer is a fixture error',()=>{
  assert.deepEqual(checkDirection(broken,origin).reasons,[{
   kind:'fixture_error',stage:'produce',fixture:'empty-edit',message:'The fixture did not produce a save.',
  }]);
+});
+
+test('independent shortcut owner exercises real assignments and reloads in both directions',()=>{
+ const revision={...origin,owners:{shortcuts:shortcutOwner(createShortcutStore)}};
+ assert.deepEqual(checkDirection(revision,revision),{fixtures:['authored-appearance','shortcut-overrides'],reasons:[]});
+ const target={...revision,owners:{shortcuts:shortcutOwner(()=>{
+  const store=createShortcutStore();
+  return {...store,getSnapshot(){const value=structuredClone(store.getSnapshot());if(value.Document)delete value.Document['Ctrl+B'];return value;}};
+ })}};
+ assert.deepEqual(checkDirection(revision,target).reasons,[{kind:'data_loss',stage:'load',fixture:'shortcut-overrides',path:'/Document/Ctrl+B'}]);
+ assert.equal(checkDirection(revision,origin).reasons[0].kind,'load_rejected');
+});
+test('session fixture covers actual workspace save, load and replacement',()=>{
+ const session=workspaceFixtures.find(f=>f.id==='workspace-session');
+ const revision={createStore,fixtures:[session]};
+ assert.deepEqual(checkDirection(revision,revision),{fixtures:['workspace-session'],reasons:[]});
 });

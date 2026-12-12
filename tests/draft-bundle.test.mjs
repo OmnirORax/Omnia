@@ -71,7 +71,7 @@ test('exact site-draft upload bundle matches canonical validation and rejects un
    assert.throws(()=>checkedWorld(structuredClone(bad)),/Invalid/);
    assert.throws(()=>validateDraftWorld(structuredClone(bad)),/Invalid/);
   }
-  for(const method of ['GET','PUT']){
+  for(const method of ['GET','PUT','POST']){
    const response=await handler(new Request('https://example.test',{method,...(method==='PUT'?{body:JSON.stringify({version:1,revision:1,world})}:{})}));
    assert.equal(response.status,401);assert.equal((await response.json()).error,blocked);
   }

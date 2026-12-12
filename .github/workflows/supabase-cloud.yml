@@ -2,7 +2,7 @@ name: Account cloud backend
 on:
   pull_request:
     branches: [master]
-    paths: ['src/**', 'supabase/**', 'scripts/*cloud*', 'scripts/*account-functions*', 'scripts/migration-sql.mjs', 'scripts/disposable-postgres.mjs', 'tests/draft-bundle.test.mjs', 'package.json', 'package-lock.json', '.github/workflows/supabase-cloud.yml', '.github/workflows/cloudflare-pages.yml']
+    paths: ['src/**', 'supabase/**', 'scripts/*cloud*', 'scripts/*account-functions*', 'scripts/*workspace-image*', 'scripts/migration-sql.mjs', 'scripts/disposable-postgres.mjs', 'tests/draft-bundle.test.mjs', 'package.json', 'package-lock.json', '.github/workflows/supabase-cloud.yml', '.github/workflows/cloudflare-pages.yml']
   workflow_call:
     inputs:
       mode:
@@ -31,6 +31,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node scripts/test-cloud-db.mjs
+      - run: node scripts/test-workspace-image-storage.mjs
       - run: node scripts/test-metrics-db.mjs
       - run: node --test tests/draft-bundle.test.mjs
   deploy:

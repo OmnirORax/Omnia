@@ -69,7 +69,7 @@ function roundTrip(origin,receiver,save){
  }
 }
 
-export function checkDirection(producer,consumer){
+function checkOwner(producer,consumer){
  const reasons=[],fixtures=[];
  for(const {id,edit} of producer.fixtures){
   fixtures.push(id);
@@ -91,4 +91,24 @@ export function checkDirection(producer,consumer){
   if(failure)reasons.push({...failure,fixture:id});
  }
  return {fixtures,reasons};
+}
+
+export function checkDirection(producer,consumer){
+ const result=checkOwner(producer,consumer);
+ for(const [name,owner] of Object.entries(producer.owners??{})){
+  const target=consumer.owners?.[name];
+  if(!target){
+   // First verify the producer's own fixture, so a broken test cannot
+   // incorrectly classify a historical revision as incompatible.
+   const native=checkOwner(owner,owner);
+   result.fixtures.push(...native.fixtures);
+   result.reasons.push(...native.reasons);
+   for(const fixture of native.fixtures)if(!native.reasons.some(reason=>reason.fixture===fixture))
+    result.reasons.push({kind:'load_rejected',stage:'load',fixture,message:'No compatible '+name+' persistence owner was found.'});
+   continue;
+  }
+  const checked=checkOwner(owner,target);
+  result.fixtures.push(...checked.fixtures);result.reasons.push(...checked.reasons);
+ }
+ return result;
 }

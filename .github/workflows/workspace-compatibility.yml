@@ -1,0 +1,48 @@
+name: Workspace compatibility
+run-name: Workspace compatibility ${{ github.event_name == 'workflow_dispatch' && format('{0} -> {1}', inputs.previous, inputs.candidate) || github.sha }}
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+    inputs:
+      previous:
+        description: Full SHA of the first revision
+        required: true
+        type: string
+      candidate:
+        description: Full SHA of the second revision
+        required: true
+        type: string
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Compare exact revisions
+        env:
+          PREVIOUS_PUSH: ${{ github.event.before }}
+          EXACT_PREVIOUS: ${{ inputs.previous }}
+          EXACT_CANDIDATE: ${{ inputs.candidate }}
+        run: node scripts/workspace-compatibility-ci.mjs check "$RUNNER_TEMP/workspace-compatibility" "$PREVIOUS_PUSH" "$EXACT_PREVIOUS" "$EXACT_CANDIDATE"
+      - name: Publish completed comparisons
+        if: ${{ always() && !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXACT_PREVIOUS: ${{ inputs.previous }}
+          EXACT_CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          if [ -d "$RUNNER_TEMP/workspace-compatibility" ]; then
+            node scripts/workspace-compatibility-ci.mjs publish "$RUNNER_TEMP/workspace-compatibility" "" "$EXACT_PREVIOUS" "$EXACT_CANDIDATE"
+          fi

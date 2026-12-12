@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision} from '../scripts/workspace-version-launcher.mjs';
+import {MARKER,initialize,registerCompatibility,groupFor,prepareTransition,activateGroup,storageSnapshot,diskArchives,replaceEntry,classifyRevision,switchPage,revisionAddress,requestedRevision,resolvePreviewRevision,compatibilityStatusContext,compatibilityStatusDescription,githubRepository,publishedCompatibility,compatibilityEvidenceKey,resolveCompatibilityEvidence,sharedDraftBinding} from '../scripts/workspace-version-launcher.mjs';
 
 const A='a'.repeat(40),B='b'.repeat(40),C='c'.repeat(40),D='d'.repeat(40),E='e'.repeat(40);
 const report=(previous,current,compatible)=>({previous,current,compatible});
@@ -159,4 +159,103 @@ test('failed or untrusted revision resolution never loops or fetches for arbitra
  assert.throws(()=>resolvePreviewRevision('bbbbbbb',lookup),/Unknown revision/);
  assert.equal(fetches,1);
  assert.throws(()=>resolvePreviewRevision('ccccccc',lookup,()=>{throw Error('offline');}),/offline/);
+});
+
+test('published evidence must match the exact pair, checker identity and trusted completed status',async()=>{
+ const fingerprint='1'.repeat(32),context=compatibilityStatusContext(A,fingerprint);
+ const status={context,state:'success',creator:{login:'github-actions[bot]'},description:compatibilityStatusDescription('compatible')};
+ const lookup=async statuses=>publishedCompatibility('owner/repo',A,B,fingerprint,async url=>{
+  assert.equal(url,'https://api.github.com/repos/owner/repo/commits/'+B+'/statuses?per_page=100');
+  return Response.json(statuses);
+ });
+ assert.deepEqual(await lookup([status]),{previous:A,candidate:B,outcome:'compatible',source:'github-actions',checkerFingerprint:fingerprint});
+ assert.equal((await lookup([{...status,description:compatibilityStatusDescription('incompatible')}])).outcome,'incompatible');
+ for(const invalid of [{...status,context:compatibilityStatusContext(C,fingerprint)},{...status,context:compatibilityStatusContext(A,'2'.repeat(32))},{...status,state:'pending'},{...status,creator:{login:'unknown'}},{...status,description:'indeterminate'}])assert.equal(await lookup([invalid]),undefined);
+ assert.equal(await lookup([{...status,state:'error'},status]),undefined,'an incomplete latest result cannot resurrect older evidence');
+ assert.equal(await publishedCompatibility('owner/repo',A,B,fingerprint,async()=>{throw Error('offline');}),undefined);
+ assert.throws(()=>compatibilityStatusDescription('indeterminate'));
+});
+test('only GitHub origin repositories are eligible for public compatibility lookup',()=>{
+ for(const remote of ['https://github.com/owner/repo.git','git@github.com:owner/repo.git','ssh://git@github.com/owner/repo','https://github.com/owner/repo'])assert.equal(githubRepository(remote),'owner/repo');
+ for(const remote of ['https://github.com.evil.example/owner/repo','https://token@github.com/owner/repo','https://github.com/owner/repo/extra','file:///repo'])assert.equal(githubRepository(remote),undefined);
+});
+
+test('account identity stays on the origin across group transitions and is never archived',async t=>{
+ const {storage,open,archive}=fixture(t);
+ const session='omnia.backend.auth.example.test',verifier=session+'-code-verifier';
+ storage.setItem(session,'synthetic-session');storage.setItem(verifier,'synthetic-verifier');
+ await open(A);storage.setItem('world','first');
+ await open(C);storage.setItem('world','second');storage.setItem(session,'rotated-session');
+ await open(A);
+ assert.equal(storage.getItem('world'),'first');
+ assert.equal(storage.getItem(session),'rotated-session');
+ assert.equal(storage.getItem(verifier),'synthetic-verifier');
+ assert.deepEqual(archive.read(A),{world:'first'});assert.deepEqual(archive.read(C),{world:'second'});
+ await open(C);assert.equal(storage.getItem('world'),'second');assert.equal(storage.getItem(session),'rotated-session');
+});
+test('transition payloads and archives cannot inject account credentials',async t=>{
+ const {r,archive,storage,open}=fixture(t);
+ const key='omnia.backend.auth.example.test';
+ await open(A);storage.setItem('world','precious');storage.setItem(key,'live-session');
+ const marker=JSON.parse(storage.getItem(MARKER)),before=archive.read(A);
+ assert.throws(()=>prepareTransition(r,C,{marker,data:{world:'precious',[key]:'synthetic-secret'}},archive),/Invalid workspace storage entry/);
+ assert.deepEqual(archive.read(A),before);
+ assert.throws(()=>archive.write(C,{[key]:'synthetic-secret'}),/Invalid workspace storage entry/);
+ await assert.rejects(activateGroup(storage,C,async()=>({world:'other',[key]:'stale-session'})),/Invalid workspace storage entry/);
+ assert.equal(storage.getItem('world'),'precious');assert.equal(storage.getItem(key),'live-session');
+ assert.deepEqual(JSON.parse(storage.getItem(MARKER)),marker);
+});
+
+test('exact bidirectional evidence is saved once and reused in either orientation, without another network request',async()=>{
+ const fingerprint='1'.repeat(32),records=new Map(),calls=[];
+ const deps={read:key=>records.get(key),write:(key,report)=>records.set(key,report),
+  published:async(from,to)=>{calls.push(['published',from,to]);return {previous:from,candidate:to,outcome:'compatible',checkerFingerprint:fingerprint,source:'github-actions'};},
+  check(){throw Error('unexpected local check');}};
+ assert.equal((await resolveCompatibilityEvidence(A,B,fingerprint,deps)).outcome,'compatible');
+ const reverse=await resolveCompatibilityEvidence(B,A,fingerprint,deps);
+ assert.equal(reverse.previous,B);assert.equal(reverse.candidate,A);
+ assert.equal(records.size,1);assert.deepEqual(calls,[['published',A,B]]);
+ assert.equal(compatibilityEvidenceKey(A,B),compatibilityEvidenceKey(B,A));
+});
+test('stale or unrelated evidence cannot substitute for an exact comparison; local results are reusable',async()=>{
+ const fingerprint='1'.repeat(32),records=new Map(),calls=[];
+ const key=compatibilityEvidenceKey(A,C);
+ records.set(key,{previous:A,candidate:B,outcome:'compatible',checkerFingerprint:fingerprint});
+ const deps={read:key=>records.get(key),write:(key,report)=>records.set(key,report),
+  published:async()=>({previous:A,candidate:C,outcome:'compatible',checkerFingerprint:'2'.repeat(32)}),
+  check:(from,to)=>{calls.push([from,to]);return {previous:from,candidate:to,outcome:'incompatible'};}};
+ assert.equal((await resolveCompatibilityEvidence(A,C,fingerprint,deps)).outcome,'incompatible');
+ assert.equal((await resolveCompatibilityEvidence(C,A,fingerprint,deps)).outcome,'incompatible');
+ assert.deepEqual(calls,[[A,C]]);
+ assert.equal(records.get(key).checkerFingerprint,fingerprint);
+ await resolveCompatibilityEvidence(A,C,'3'.repeat(32),deps);
+ assert.deepEqual(calls,[[A,C],[A,C]]);
+});
+test('indeterminate or mismatched comparison cannot be cached as completed evidence',async()=>{
+ const fingerprint='1'.repeat(32);
+ const deps={read:()=>undefined,published:async()=>undefined,write(){throw Error('unexpected write');}};
+ await assert.rejects(resolveCompatibilityEvidence(A,B,fingerprint,{...deps,check:()=>({previous:A,candidate:B,outcome:'indeterminate'})}),/indeterminate/);
+ await assert.rejects(resolveCompatibilityEvidence(A,B,fingerprint,{...deps,check:()=>({previous:A,candidate:C,outcome:'compatible'})}),/does not match/);
+});
+
+test('server-assigned Shared Draft bindings survive compatible revisions and are never inherited by incompatible groups',()=>{
+ let r=registry(),writes=0;
+ const cloud='11000000-0000-0000-0000-000000000001',other='11000000-0000-0000-0000-000000000002';
+ const binding=revision=>sharedDraftBinding(groupFor(r,revision),()=>r,value=>{r=value;writes++;});
+ const first=binding(A);assert.equal(first.get(),undefined);first.bind(cloud);
+ assert.equal(binding(B).get(),cloud);assert.equal(binding(C).get(),undefined);
+ assert.throws(()=>binding(C).bind(cloud),/already bound/);
+ assert.throws(()=>first.bind(other),/already has/);
+ first.bind(cloud);assert.equal(writes,1);
+ binding(C).bind(other);assert.equal(binding(D).get(),other);
+ const F='f'.repeat(40);
+ r=registerCompatibility(r,report(D,F,false));assert.equal(binding(F).get(),undefined);
+ assert.equal(binding(A).get(),cloud);assert.equal(binding(D).get(),other);
+ assert.throws(()=>binding(F).bind(F),/server-assigned/);
+ assert.equal(writes,2);
+});
+test('failed Shared Draft binding checkpoint leaves the previous registry unchanged',()=>{
+ const r=registry(),binding=sharedDraftBinding(A,()=>r,()=>{throw Error('disk full');});
+ assert.throws(()=>binding.bind('11000000-0000-0000-0000-000000000001'),/disk full/);
+ assert.equal(binding.get(),undefined);
 });

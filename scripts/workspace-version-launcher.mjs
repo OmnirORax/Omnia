@@ -2,10 +2,11 @@
 import { execFileSync, spawnSync, fork } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { createServer as createTCPServer } from 'node:net';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync, openSync, fsyncSync, closeSync, copyFileSync } from 'node:fs';
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { localDraftPlugin } from './local-draft-transport.mjs';
 
 export const MARKER='omnium.dev.compatibility.1';
 const SHA=/^[a-f0-9]{40}$/;
@@ -41,10 +42,35 @@ export function groupFor(registry,revision){
  return id(registry.commits[revision]);
 }
 function knownGroup(registry,group){id(group);assert(own(registry.groups,group),'Unknown workspace group.');return group;}
+// Shared Draft is one authorization scope. Bind only server-assigned IDs,
+// never derive them from the locally chosen root commit or inherit a binding.
+export function sharedDraftBinding(group,read,write){
+ const binding=registry=>{
+  const value=registry.groups[knownGroup(registry,group)].sharedDraftGroup;
+  if(value!==undefined)assert(typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value),'Invalid Shared Draft group binding.');
+  return value;
+ };
+ return {
+  get:()=>binding(read()),
+  bind(cloudGroup){
+   assert(typeof cloudGroup==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(cloudGroup),'Expected a server-assigned Shared Draft group ID.');
+   const registry=read(),current=binding(registry);
+   if(current===cloudGroup)return;
+   assert(current===undefined,'Local workspace group already has a Shared Draft binding.');
+   assert(!Object.values(registry.groups).some(item=>item.sharedDraftGroup===cloudGroup),'Shared Draft group is already bound to another local workspace group.');
+   const next=clone(registry);next.groups[group].sharedDraftGroup=cloudGroup;write(next);
+  },
+ };
+}
+// Account identity belongs to the browser origin, never a workspace group.
+// Include the SDK's derived keys (for example the PKCE verifier).
+function isWorkspaceStorageKey(key){
+ return key!==MARKER&&!key.startsWith('omnia.backend.auth.');
+}
 export function checkSnapshot(value){
  assert(value&&typeof value==='object'&&!Array.isArray(value),'Invalid workspace snapshot.');
  for(const [key,item] of Object.entries(value)){
-  assert(key!==MARKER&&typeof item==='string','Invalid workspace storage entry.');
+  assert(isWorkspaceStorageKey(key)&&typeof item==='string','Invalid workspace storage entry.');
  }
  return value;
 }
@@ -71,7 +97,7 @@ export function prepareTransition(registry,target,request,archives){
 export function storageSnapshot(storage){
  const entries=[];
  for(let i=0;i<storage.length;i++){
-  const key=storage.key(i);if(key===null||key===MARKER)continue;
+  const key=storage.key(i);if(key===null||!isWorkspaceStorageKey(key))continue;
   const value=storage.getItem(key);if(value!==null)entries.push([key,value]);
  }
  return Object.fromEntries(entries);
@@ -141,10 +167,68 @@ export function classifyRevision(registry,revision,previous,compare,checkpoint){
  return next;
 }
 const TOOL_FILES=['scripts/workspace-compatibility.mjs','scripts/workspace-compatibility/fixtures.mjs','scripts/workspace-compatibility/round-trip.mjs','tests/fixtures/workspace-appearance.mjs'];
+// The report is reusable only for the exact revision pair and checker inputs.
+export function compatibilityFingerprint(root){
+ const hash=createHash('sha256');
+ for(const path of TOOL_FILES)hash.update(path+'\0').update(readFileSync(join(root,path),'utf8').replace(/\r\n/g,'\n')).update('\0');
+ return hash.digest('hex').slice(0,32);
+}
+export function compatibilityStatusContext(previous,fingerprint){
+ id(previous);assert(/^[a-f0-9]{32}$/.test(fingerprint),'Invalid compatibility checker fingerprint.');
+ return 'workspace-compat/v1/'+fingerprint+'/'+previous;
+}
+export function compatibilityStatusDescription(outcome){
+ assert(outcome==='compatible'||outcome==='incompatible','Cannot publish an incomplete comparison.');
+ return outcome==='compatible'?'Workspace compatible':'Workspace incompatible (separate group)';
+}
+export function githubRepository(remote){
+ const match=/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(remote);
+ return match?match[1]+'/'+match[2]:undefined;
+}
+export async function publishedCompatibility(repository,previous,candidate,fingerprint,fetcher=fetch){
+ if(!repository||!(/^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+$/.test(repository)))return;
+ const context=compatibilityStatusContext(previous,fingerprint);id(candidate);
+ try{
+  const response=await fetcher('https://api.github.com/repos/'+repository+'/commits/'+candidate+'/statuses?per_page=100',{headers:{accept:'application/vnd.github+json'},signal:AbortSignal.timeout(2500)});
+  if(!response.ok)return;
+  const statuses=await response.json();if(!Array.isArray(statuses))return;
+  const status=statuses.find(item=>item?.context===context);
+  if(status?.state!=='success'||status.creator?.login!=='github-actions[bot]')return;
+  const outcome=['compatible','incompatible'].find(value=>status.description===compatibilityStatusDescription(value));
+  if(outcome)return {previous,candidate,outcome,source:'github-actions',checkerFingerprint:fingerprint};
+ }catch{/* Offline, rate-limited, or missing evidence: use the existing checker. */}
+}
+// Compatibility compares both directions. Reuse an exact pair in either order,
+// never infer compatibility from a chain of reports or group membership.
+export function compatibilityEvidenceKey(previous,candidate){
+ return [id(previous),id(candidate)].sort().join('-');
+}
+function orientEvidence(report,previous,candidate,fingerprint){
+ if(!report||report.checkerFingerprint!==fingerprint||!['compatible','incompatible'].includes(report.outcome))return;
+ if(report.previous===previous&&report.candidate===candidate)return report;
+ if(report.previous===candidate&&report.candidate===previous)return {...report,previous,candidate};
+}
+export async function resolveCompatibilityEvidence(previous,candidate,fingerprint,{read,published,check,write}){
+ const key=compatibilityEvidenceKey(previous,candidate);
+ compatibilityStatusContext(previous,fingerprint);
+ const cached=orientEvidence(read(key),previous,candidate,fingerprint);
+ if(cached)return cached;
+ const remote=orientEvidence(await published(previous,candidate),previous,candidate,fingerprint);
+ if(remote){write(key,remote);return remote;}
+ const report=check(previous,candidate);
+ assert(report.previous===previous&&report.candidate===candidate,'Compatibility result does not match the requested revisions.');
+ const completed=orientEvidence({...report,checkerFingerprint:fingerprint},previous,candidate,fingerprint);
+ assert(completed,'Compatibility is indeterminate; no workspace group was assigned.');
+ write(key,completed);return completed;
+}
 function installTools(root,dir){
  mkdirSync(dir,{recursive:true});
  const destination=join(dir,'launcher.mjs');
  if(resolve(fileURLToPath(import.meta.url))!==resolve(destination))copyFileSync(fileURLToPath(import.meta.url),destination);
+ for(const name of ['local-draft-transport.mjs','local-draft-actions.ts','classified-draft-relay.mjs','classified-draft.ts']){
+  const source=fileURLToPath(new URL(name,import.meta.url)),target=join(dir,name);
+  if(resolve(source)!==resolve(target))copyFileSync(source,target);
+ }
  for(const path of TOOL_FILES){
   const source=join(root,path),target=join(dir,'tooling',path);
   assert(existsSync(source),'Install from the integrated compatibility-tooling revision: missing '+path);
@@ -162,8 +246,11 @@ function checkerReport(root,dir,previous,current){
  let report;try{report=JSON.parse(run.stdout);}catch{throw Error('Compatibility checker did not produce JSON. '+(run.stderr??''));}
  assert(report.previous===previous&&report.candidate===current,'Compatibility checker returned the wrong revisions.');
  assert(({compatible:0,incompatible:1,indeterminate:2})[report.outcome]===run.status,'Compatibility checker returned an inconsistent exit status.');
- const reports=join(dir,'reports');mkdirSync(reports,{recursive:true});atomicJSON(join(reports,current+'.json'),report);
- if(report.outcome==='indeterminate')throw Error('Compatibility is indeterminate; no workspace group was assigned. '+JSON.stringify(report.reasons));
+ if(report.outcome==='indeterminate'){
+  const reports=join(dir,'reports');mkdirSync(reports,{recursive:true});
+  atomicJSON(join(reports,compatibilityEvidenceKey(previous,current)+'.indeterminate.json'),report);
+  throw Error('Compatibility is indeterminate; no workspace group was assigned. '+JSON.stringify(report.reasons));
+ }
  console.log(report.outcome==='compatible'?'Reusing existing workspace group.':'Creating a separate compatibility group.');
  return report;
 }
@@ -203,7 +290,7 @@ function browserModule(group,token,revision){
  return [
   'const MARKER='+JSON.stringify(MARKER)+';',
   'const assert='+assert.toString()+';',
-  checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),
+  isWorkspaceStorageKey.toString(),checkSnapshot.toString(),storageSnapshot.toString(),activateGroup.toString(),protectSharedAssets.toString(),revisionAddress.toString(),
   'const target='+JSON.stringify(group)+',token='+JSON.stringify(token)+';',
   "function fail(error){document.body.replaceChildren();const pre=document.createElement('pre');pre.textContent='Historical workspace not opened: '+String(error);pre.style.whiteSpace='pre-wrap';document.body.append(pre);}",
   "addEventListener('pageshow',event=>{if(event.persisted)location.reload();});",
@@ -350,8 +437,21 @@ async function main(){
  // Older installations have no lastRevision. Their registered checkout is
  // sufficient for the first launch; never guess a group from unrelated history.
  const previous=registered.lastRevision??(own(registered.commits,revision)?revision:commit(root,'HEAD'));
+ let evidence;
+ if(!own(registered.commits,revision)&&previous&&own(registered.commits,previous)){
+  const fingerprint=compatibilityFingerprint(join(dir,'tooling')),reports=join(dir,'reports');
+  let repository;try{repository=githubRepository(git(root,'remote','get-url','origin'));}catch{/* No remote; compare locally. */}
+  evidence=await resolveCompatibilityEvidence(previous,revision,fingerprint,{
+   read:key=>{try{return JSON.parse(readFileSync(join(reports,key+'.json'),'utf8'));}catch{return undefined;}},
+   published:(from,to)=>publishedCompatibility(repository,from,to,fingerprint),
+   check:(from,to)=>checkerReport(root,dir,from,to),
+   write:(key,report)=>{mkdirSync(reports,{recursive:true});atomicJSON(join(reports,key+'.json'),report);},
+  });
+  if(evidence.source==='github-actions')console.log('Using precomputed compatibility: '+evidence.outcome);
+ }
  const registry=classifyRevision(registered,revision,previous,
-  (from,to)=>checkerReport(root,dir,from,to),value=>atomicJSON(registryPath,value));
+  ()=>{assert(evidence,'No compatibility evidence for the requested revisions.');return evidence;},
+  value=>atomicJSON(registryPath,value));
  const group=groupFor(registry,revision);
  git(root,'switch','--detach',revision);
  const require=createRequire(join(root,'package.json'));
@@ -366,7 +466,7 @@ async function main(){
     await new Promise((ok,fail)=>process.send({type:'switch',revision:target},error=>error?fail(error):ok()));
     await server.close();process.exit(0);
    }catch(error){console.error(error);process.exit(1);}
-  }})]
+  }}),localDraftPlugin({historical:true,revision,binding:sharedDraftBinding(group,()=>loadRegistry(dir),value=>atomicJSON(registryPath,value))})]
  });
  await server.listen();
  try{
@@ -374,7 +474,7 @@ async function main(){
  }catch(error){await server.close();throw error;}
  console.log('Historical revision '+revision.slice(0,7)+' | workspace group '+group.slice(0,7)+' | '+ORIGIN);
  console.log('Switch in the same browser tab using '+ORIGIN+'/?rev=COMMIT');
- console.log('Cloud access is disabled; scene originals are retained.');
+ console.log('Shared Draft uses Cloudflare Access for manual Push and Pull. Scene originals are retained.');
  process.send({type:'ready',revision});
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(error.message);process.exitCode=1;});
