@@ -11,6 +11,8 @@ import {localDraftTransport} from './local-draft-transport.mjs';
 import {losslessDraftWorld} from './classified-draft-relay.mjs';
 import {sharedDraftBinding} from './workspace-version-launcher.mjs';
 import {createStore} from '../src/core/store.ts';
+import {createHostedDraftClient,draftMarkers} from '../src/cloud/hostedDraft.ts';
+import {createDraftSync} from '../src/cloud/sync.ts';
 import {onRequest as hostedDraft} from '../functions/api/draft.ts';
 import {draftServer} from '../src/cloud/server.ts';
 import {emptyWorld} from '../src/core/model.ts';
@@ -257,6 +259,7 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
   const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,new TextEncoder().encode(claims));
   const assertion=claims+'.'+Buffer.from(signature).toString('base64url');
   const originalFetch=globalThis.fetch;
+  const originalStorage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   const initialRevision='a'.repeat(40),compatible='b'.repeat(40),incompatible='c'.repeat(40),unknown='d'.repeat(40);
   let registry={groups:{[initialRevision]:{},[incompatible]:{},[unknown]:{}}};
   const getBinding=revision=>sharedDraftBinding(revision===compatible?initialRevision:revision,()=>registry,value=>{registry=value;});
@@ -297,8 +300,18 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
   const signIn=(request,intent)=>request(draft+'/sign-in',{method:'POST',headers:{'x-omnium-draft-intent':intent}});
   const push=(request,revision,world)=>request(draft,{method:'PUT',body:JSON.stringify({version:1,revision,world}),
    headers:{'content-type':'application/json'}});
+  const memory=()=>{
+   const data=new Map();
+   return {getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+  };
+  const build=source=>({generation:2,source,sourceDirty:false});
   try{
-   globalThis.fetch=async(url,init)=>{
+   globalThis.fetch=async(url,init={})=>{
+    if(url.startsWith('/api/draft')){
+     return hostedDraft({request:new Request('https://omnium.nexus'+url,{
+      ...init,headers:{...init.headers,origin:'https://omnium.nexus','cf-access-jwt-assertion':assertion},
+     })});
+    }
     const target=new URL(url);
     if(url==='https://omnium.nexus/')return new Response(null,{status:302,headers:{location:issuer+'/cdn-cgi/access/login/omnium?kid='+audience}});
     if(url===issuer+'/cdn-cgi/access/certs')return Response.json({keys:[jwk]});
@@ -344,9 +357,60 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
    assert.equal((await push(request,1,local)).status,502);
    assert.equal((await signIn(request,'local')).status,204);
    assert.equal((await(await request(draft)).json()).revision,2);
-   assert.deepEqual(await(await push(request,2,local)).json(),{revision:2});
+   assert.deepEqual(await(await push(request,2,local)).json(),{revision:2,groupId:firstGroup});
    assert.equal((await push(request,1,starter)).status,409);
    assert.deepEqual(Buffer.from(await(await request(imagePath)).arrayBuffer()),next);
+
+   // A hosted production load keeps the published world. The preview then
+   // automatically opens the same group and saves an edit through its normal timer.
+   const productionStorage=memory(),productionHost=createHostedDraftClient(productionStorage,undefined,build(initialRevision));
+   const published=structuredClone(starter);
+   let productionPhase;
+   const production=createDraftSync({read:()=>published,hasLocal:true,autoLoad:false,
+    load:choice=>productionHost.load(choice),replace:async()=>assert.fail('Production replaced its starting world.'),
+    save:()=>assert.fail('Production saved during startup.'),marker:()=>null,remember:()=>{},status:phase=>{productionPhase=phase;},
+   });
+   try{await production.load();assert.equal(productionPhase,'Published');}
+   finally{production.dispose();}
+   assert.equal(productionHost.group(),firstGroup);
+
+   const previewStorage=memory(),previewHost=createHostedDraftClient(previewStorage,undefined,build(initialRevision));
+   Object.defineProperty(globalThis,'localStorage',{configurable:true,value:previewStorage});
+   const markers=draftMarkers(previewStorage,previewHost.group);
+   let previewWorld=structuredClone(starter);
+   let finishAutosave,failAutosave;
+   const autosaved=new Promise((resolve,reject)=>{finishAutosave=resolve;failAutosave=reject;});
+   let editing=false;
+   const preview=createDraftSync({read:()=>previewWorld,hasLocal:false,autoLoad:true,
+    load:choice=>previewHost.load(choice),replace:async world=>{markers.beforeReplace();previewWorld=world;},
+    save:(world,revision)=>previewHost.save(world,revision),
+    marker:markers.current,remember:markers.remember,status(phase,error){
+     if(editing&&phase==='Saved')finishAutosave();
+     if(editing&&(phase==='Conflict'||phase==='Failed'))failAutosave(Error(error));
+    },
+   });
+   try{
+    await preview.load();
+    assert.deepEqual(previewWorld,local);
+    assert.equal(previewHost.group(),firstGroup);
+    assert.equal(markers.current().revision,2);
+    assert.deepEqual(Buffer.from(await(await fetch(imagePath)).arrayBuffer()),next);
+    previewWorld=structuredClone(previewWorld);
+    previewWorld.scene.vfx.pulseAmount=.42;
+    editing=true;
+    preview.changed();
+    const timer=setTimeout(()=>failAutosave(Error('Hosted autosave timed out.')),10000);
+    try{await autosaved;}finally{clearTimeout(timer);}
+    assert.equal(markers.current().revision,3);
+   }finally{preview.dispose();}
+
+   request=await launch(compatible);
+   assert.equal((await signIn(request,'remote')).status,204);
+   const afterHosted=await(await request(draft)).json();
+   assert.equal(afterHosted.revision,3);
+   assert.equal(afterHosted.groupId,firstGroup);
+   assert.deepEqual(afterHosted.world,previewWorld);
+   await assert.rejects(createHostedDraftClient(memory(),undefined,build(incompatible)).load(),/no compatible Shared Draft/i);
 
    request=await launch(incompatible);
    assert.equal((await signIn(request,'remote')).status,204);
@@ -359,8 +423,12 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
    assert.equal(getBinding(incompatible).get(),undefined);
    assert.equal((await signIn(request,'local')).status,204);
    assert.equal((await(await request(draft)).json()).revision,1);
-   assert.deepEqual(await(await push(request,1,local)).json(),{revision:1});
+   assert.equal((await(await push(request,1,local)).json()).revision,1);
    assert.notEqual(getBinding(incompatible).get(),firstGroup);
+   const separateHost=createHostedDraftClient(previewStorage,undefined,build(incompatible));
+   assert.deepEqual((await separateHost.load()).world,local);
+   assert.equal(separateHost.group(),getBinding(incompatible).get());
+   assert.equal(draftMarkers(previewStorage,separateHost.group).current(),null);
 
    request=await launch(unknown);
    assert.equal((await signIn(request,'local')).status,204);
@@ -369,13 +437,14 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
    assert.equal(getBinding(unknown).get(),undefined);
    const snapshots=await ok('read_workspace_groups',{p_workspace:null,p_actor:null});
    assert.equal(snapshots.length,3);
-   assert.equal(snapshots.find(row=>row.groupId===firstGroup).revision,2);
+   assert.equal(snapshots.find(row=>row.groupId===firstGroup).revision,3);
    assert.equal((await rpc('create_shared_draft_group',{p_request:crypto.randomUUID(),p_commit:unknown,
     p_world:starter,p_catalog:[]})).status,409);
    assert.equal(scalar(legacyQuery),legacyBefore);
-   console.log('Classified localhost adoption, compatible switches, incompatible isolation, unknown evidence, shared images and interrupted replies passed.');
+   console.log('Localhost → hosted autosave → localhost, production startup, incompatible isolation, group markers and unclassified recovery passed.');
   }finally{
    globalThis.fetch=originalFetch;
+   if(originalStorage)Object.defineProperty(globalThis,'localStorage',originalStorage);else delete globalThis.localStorage;
    await close();
   }
  }finally{
