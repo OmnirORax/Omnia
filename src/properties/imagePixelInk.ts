@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {nearestPaletteTrait,paletteColorTraits,paletteHueFamily,paletteFamily,paletteRGB,PALETTE_FAMILIES,PALETTE_DARK_THRESHOLD,PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
-import {activeCustomMotifColor,type TextPalette} from './textPalette.ts';
+import {activeCustomMotifColor,type PaletteSettings,type TextPalette} from './textPalette.ts';
 import type {InkLeaf} from '../scene/autoColorChannels.ts';
 
 const HUES=360,TONES=256,WIDTH=HUES+TONES;
@@ -128,7 +128,7 @@ export const imagePixelInkGLSL=`
 
 /** Each shared filter owns only a tiny palette lookup. The sampled wallpaper
  * and its spatial field remain shared across every linked component. */
-export function hasInkFilterBinding(palette:TextPalette|undefined,leaf:InkLeaf){
+export function hasInkFilterBinding(palette:PaletteSettings|undefined,leaf:InkLeaf){
  return !!palette?.inkFilters?.components[leaf]?.shared;
 }
 export function inkFilterLookupKey(palette:TextPalette|undefined,leaf:InkLeaf){

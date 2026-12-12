@@ -149,3 +149,20 @@ test('linked filters derive independent small color lookup palettes from one sou
  assert.deepEqual(paintConsumerInputs(palette,['icon'],[]),paintConsumerInputs(changed,['icon'],[]));
  assert.equal(validTextPalette({...palette,inkFilterPalettes:{[a.id]:{colors:['red'],pixelSources:['#ffffff'],weights:[1]}}}),false);
 });
+
+import {acquireInkFilterLookup,hasInkFilterBinding,inkFilterLookupKey} from '../src/properties/imagePixelInk.ts';
+test('each linked filter resolves to a shared cached 616x2 lookup rather than a wallpaper-sized field',()=>{
+ const first=createInkFilter(undefined,'One'),second=createInkFilter(first.profiles,'Two');
+ let profiles=editSharedInkFilterColors(first.profiles,first.id,{ranks:[1]});
+ profiles=editSharedInkFilterColors(profiles,second.id,{ranks:[2]});
+ profiles=linkInkFilter(profiles,['text'],first.id);profiles=linkInkFilter(profiles,['background'],second.id);
+ const map={colors:['#34abef'],pixelSources:['#efab34'],weights:[1]};
+ const palette={version:2,mode:'text',colors:['#ffffff'],inkFilters:profiles,inkFilterPalettes:{[first.id]:map,[second.id]:map}};
+ assert.equal(hasInkFilterBinding(palette,'text'),true);
+ assert.equal(inkFilterLookupKey(palette,'text'),JSON.stringify(map));
+ const one=acquireInkFilterLookup(palette,'text'),two=acquireInkFilterLookup(palette,'text');
+ assert.ok(one);assert.equal(one.texture,two.texture);
+ assert.equal(one.texture.image.width,616);assert.equal(one.texture.image.height,2);
+ one.release();two.release();
+ assert.equal(hasInkFilterBinding(palette,'icon'),false);
+});

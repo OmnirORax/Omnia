@@ -16,6 +16,7 @@ import {createDocumentColorFields} from '../scene/documentWallpaper.ts';
 import {createMipmapTextGlow,mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
+import type {TextPalette} from '../properties/textPalette.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
 import {acquireInkFilterLookup,hasInkFilterBinding,inkFilterLookupKey,type ImagePixelInk} from '../properties/imagePixelInk.ts';
 import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
@@ -448,7 +449,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    const edgeLimit=Math.min(MAX_SURFACE_EDGE,renderer.capabilities.maxTextureSize);
    const ratio=Math.min(deviceRatio,Math.sqrt(maskLimit/rasterArea),edgeLimit/Math.max(maskLayout.width,maskLayout.height));
    const outputRatio=Math.min(deviceRatio,Math.sqrt(maskLimit/(sizeX*sizeY)),edgeLimit/Math.max(sizeX,sizeY));
-   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,layerX,layerY,frameWidth,frameHeight,ratio,outputRatio]);
+   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,layerX,layerY,frameWidth,frameHeight,ratio,outputRatio,textFilterBound,inkFilterLookupKey(palette,'text'),hasInkFilterBinding(palette,'textContour'),inkFilterLookupKey(palette,'textContour')]);
    if(visible&&lastKey===drawKey&&!paintChanged&&!colorFields?.rebuilt){if(marksDirty)publishMarks();return;}
    if(maskRatio!==ratio){
     drawn=surface.rasterize(maskLayout,ratio);

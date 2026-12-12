@@ -1,4 +1,5 @@
 import {sameValue} from '../core/equality.ts';
+import type {InkLeaf} from '../scene/autoColorChannels.ts';
 import {motifMapped,effectiveMotifGlow,effectivePaintTuning,effectiveInkFilterPalette,paintConsumerInputs} from '../scene/imageV2Settings.ts';
 import {acquireInkFilterLookup,hasInkFilterBinding,inkFilterLookupKey,type ImagePixelInk} from '../properties/imagePixelInk.ts';
 import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast.ts';
