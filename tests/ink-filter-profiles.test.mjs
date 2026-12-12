@@ -51,7 +51,7 @@ test('filter state rejects missing references and unsupported/out-of-range DOFs'
 import {emptyWorld} from '../src/core/model.ts';
 import {writePaint} from '../src/core/appearance.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
-import {imageV2Palette,effectivePaintTuning,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,effectivePaintTuning,effectiveInkFilterPalette,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
 import {acEditMaterialWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
 import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {validTextPalette} from '../src/properties/textPalette.ts';
@@ -129,8 +129,7 @@ test('color swatch selection is owned by each shared filter and validates rank i
 
 import {extractScenePalette} from '../src/scene/palette.ts';
 import {inkFilterColorPalettes} from '../src/scene/colorCombo.ts';
-import {validTextPalette} from '../src/properties/textPalette.ts';
-import {effectiveInkFilterPalette,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
+
 test('linked filters derive independent small color lookup palettes from one source analysis',()=>{
  const pixels=new Uint8ClampedArray(16*4);
  for(let i=0;i<16;i++)pixels.set(i<8?[240,40,30,255]:[20,180,70,255],i*4);
