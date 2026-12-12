@@ -225,7 +225,7 @@ function installTools(root,dir){
  mkdirSync(dir,{recursive:true});
  const destination=join(dir,'launcher.mjs');
  if(resolve(fileURLToPath(import.meta.url))!==resolve(destination))copyFileSync(fileURLToPath(import.meta.url),destination);
- for(const name of ['local-draft-transport.mjs','local-draft-actions.ts','classified-draft-relay.mjs']){
+ for(const name of ['local-draft-transport.mjs','local-draft-actions.ts','classified-draft-relay.mjs','classified-draft.ts']){
   const source=fileURLToPath(new URL(name,import.meta.url)),target=join(dir,name);
   if(resolve(source)!==resolve(target))copyFileSync(source,target);
  }
