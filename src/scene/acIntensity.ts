@@ -26,7 +26,7 @@ export function acEditableGlowKeys(world:World,origin?:Origin){
  * in response to a local editing selection. */
 export function acEditableMaterialKeys(world:World,origin?:Origin){
  return unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).filter((k):k is InkLeafKey=>{
-  const leaf=paintKeyParts(k)[1];return leaf==='text'||leaf==='textContour'||leaf==='icon'||leaf==='background'||leaf==='button'||leaf==='border'||leaf==='buttonBorder'||leaf==='checkbox';
+  const leaf=paintKeyParts(k)[1];return leaf==='text'||leaf==='textContour'||leaf==='icon'||leaf==='background'||leaf==='button'||leaf==='border'||leaf==='buttonBorder'||leaf==='checkbox'||leaf==='nodes'||leaf==='binders';
  });
 }
 export function acReadMaterial(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],source:PaintSource='ordinary'){

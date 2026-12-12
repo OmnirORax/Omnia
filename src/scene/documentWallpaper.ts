@@ -46,7 +46,7 @@ function syncTextCenter(){
  const active=[...frames.values(),...fieldFrames.values()];
  visibleTextCenter.setEnabled(active.some(frame=>frame.centered),active.some(frame=>!!frame.copies?.carrier));
 }
-function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boolean){
+function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boolean,rawSource=false){
  const cache=field&&!worldField?fieldFrames:frames;
  const uiEmission={...DEFAULT_UI_EMISSION,...palette.uiEmission,enabled:true};
  const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs,cropInk=motifs?.inkPalette,layered=centered||!!cropInk;
@@ -62,10 +62,10 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
  // Channel routing, backdrop effects and propagation do not invalidate source texels.
  const sourceKey=(worldField?'world-field|':'')+JSON.stringify([mapped,pattern,ink?.key,baseInk?.key,scale,centered,layered,debug,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
- const key=JSON.stringify([sourceKey,uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),acBlackOnly(uiEmission)]);
+ const key=rawSource?'raw:'+sourceKey:JSON.stringify([sourceKey,uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),acBlackOnly(uiEmission)]);
  let frame=cache.get(key);
  if(frame){ink?.release();baseInk?.release();}
- else{frame={uiEmission,field,key,sourceKey,mapped,pattern,scale,centered,layered,extent,pitch,fit,ink,baseInk,debug,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
+ else{frame={uiEmission,field,key,sourceKey,rawSource,mapped,pattern,scale,centered,layered,extent,pitch,fit,ink,baseInk,debug,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
  frame.uses++;
  const owned=frame,notify=()=>{if(owned.centered)syncTextCenter();for(const listener of listeners)listener();};
  if(owned.uses===1)notify();
@@ -85,8 +85,8 @@ export function screenSpatialPalette(palette?:TextPalette){
  const {centerImagePixels,repeatMotifs,pixelMotifs,motifFit,motifCrop,motifCopies,motifExtent,motifGrouping,motifTuning,scale,...base}=palette;
  return base;
 }
-export function acquireTextWallpaper(palette:TextPalette,worldField=false){
- return retainWallpaperFrame(palette,!palette.debugPattern,worldField);
+export function acquireTextWallpaper(palette:TextPalette,worldField=false,rawSource=false){
+ return retainWallpaperFrame(palette,!palette.debugPattern,worldField,rawSource);
 }
 function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:string,glow?:string){
  displayBitmaps(host,url,base,glow);
