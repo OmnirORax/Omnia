@@ -113,7 +113,7 @@ test('selected carriers save and recall in the existing workspace preset list, l
 });
 
 import {createLibraryInkPreset,resolvedInkSettings,deleteLibraryInkPreset} from '../src/scene/presetInkLibrary.ts';
-import {acAssignInkFilterWorld,acEditSharedInkFilterWorld,acEditMaterialWorld} from '../src/scene/acIntensity.ts';
+import {acAssignInkFilterWorld,acEditSharedInkFilterWorld,acEditMaterialWorld,acEditGlowWorld} from '../src/scene/acIntensity.ts';
 import {paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
 import {addStructure} from '../src/core/model.ts';
 test('one scene preset couples across origins and remains the only authored definition',()=>{
@@ -186,4 +186,29 @@ test('sparse reusable configs replace only overlapping supported DOFs and preser
  assert.throws(()=>deleteLibraryInkPreset(saved,first.id),/Uncouple/);
  const broken=structuredClone(saved);broken.appearance.imageColors.default.imageV2.inkFilters.components.text.links.contourWidth=first.id;
  assert.throws(()=>checkedWorld(broken),/Invalid image colour rule/);
+});
+
+test('emitter intensity, spread and distribution use the same library and local offsets as ink',()=>{
+ let world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['text','glyphGlow','borderGlow']);
+ configureImageColorRule(world,undefined,{glowProfiles:{glyphGlow:{...DEFAULT_AC_GLOW,stops:2,spread:30,distribution:0},borderGlow:{...DEFAULT_AC_GLOW,spread:12}}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const shared=createLibraryInkPreset(world,{saturation:1.5,stops:4,spread:40});world=shared.world;
+ const dist=createLibraryInkPreset(world,{distribution:.5});world=dist.world;
+ world=acAssignInkFilterWorld(world,undefined,keys,shared.id);
+ world=acAssignInkFilterWorld(world,undefined,keys,dist.id);
+ const read=(w,leaf)=>glowLeafProfile(resolvedInkSettings(w,w.appearance.imageColors.default.imageV2),'ordinary',leaf);
+ assert.equal(read(world,'glyphGlow').stops,4);assert.equal(read(world,'borderGlow').spread,40);
+ assert.equal(read(world,'glyphGlow').distribution,.5);
+ assert.equal(captureInkResponse(resolvedInkSettings(world,world.appearance.imageColors.default.imageV2),'ordinary','text').saturation,1.5);
+ assert.deepEqual(world.appearance.imageColors.default.imageV2.inkFilters.components.text.links,{saturation:shared.id});
+ world=acEditGlowWorld(world,undefined,['ordinary:glyphGlow'],{spread:50});
+ world=acEditSharedInkFilterWorld(world,undefined,shared.id,{spread:60});
+ assert.equal(read(world,'glyphGlow').spread,70);assert.equal(read(world,'borderGlow').spread,60);
+ const saved=checkedWorld(JSON.parse(JSON.stringify(world)));
+ assert.equal(read(saved,'glyphGlow').spread,70);
+ const snapshot=captureAutoColorPreset(saved,undefined,'image','Glow',['glyphGlow']);
+ applyAutoColorPreset(saved,undefined,'image',snapshot);
+ assert.equal(read(saved,'glyphGlow').spread,70);
+ assert.equal(saved.appearance.imageColors.default.imageV2.inkFilters.components.glyphGlow,undefined);
+ assert.equal(read(saved,'borderGlow').spread,60);
 });

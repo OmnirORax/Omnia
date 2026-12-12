@@ -4,7 +4,7 @@ import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type Pai
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
 import {sameValue} from '../core/equality.ts';
-import {resolveInkFilter,resolveInkFilterTuning,editLocalInkFilter,captureInkConfig,supportsInkTuning,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
+import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
 export type ImageV2Settings=Pick<PaletteSettings,'inkFilters'|'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'autoMotifCount'|'autoMotifMode'|'autoMotifPercent'|'excludeNeutralMotifs'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'motifRanks'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
@@ -44,8 +44,31 @@ export function editGlowProfiles(settings:PaletteSettings|undefined,targets:Glow
  return {glow:next,motifGlow};
 }
 /** Source-specific profiles are a legacy read fallback. New edits own the carrier. */
-export function glowLeafProfile(settings:PaletteSettings|undefined,source:PaintSource,leaf:GlowLeaf):ACGlowSettings{
+function storedGlowLeafProfile(settings:PaletteSettings|undefined,source:PaintSource,leaf:GlowLeaf):ACGlowSettings{
  return settings?.glowProfiles?.[leaf]??settings?.glowProfiles?.[glowLeafKey(source,leaf)]??(source==='motif'?motifGlowProfile(settings):resolveACGlow(settings?.uiEmission?.glow));
+}
+export function glowLeafProfile(settings:PaletteSettings|undefined,source:PaintSource,leaf:GlowLeaf):ACGlowSettings{
+ const base=storedGlowLeafProfile(settings,source,leaf),tuning=resolveGlowFilterTuning(settings?.inkFilters,leaf);
+ return tuning?{...base,...tuning}:base;
+}
+/** Reuse the same local offset model for coupled numeric emitter DOFs.
+ * Other glow controls stay with their existing carrier profile. */
+export function editGlowResponses(settings:PaletteSettings|undefined,keys:readonly GlowLeafKey[],edit:GlowEdit){
+ let filters=settings?.inkFilters,profiles=settings?.glowProfiles;
+ for(const leaf of new Set(keys.map(key=>key.split(':')[1] as GlowLeaf))){
+  const source=motifMapped(settings,leaf)?'motif':'ordinary',base=glowLeafProfile(settings,source,leaf);
+  const patch=typeof edit==='function'?edit(base):edit;
+  if(filters?.components[leaf]){
+   const numeric=glowTuningEdit(patch);
+   if(Object.keys(numeric).length)filters=editLocalInkFilter(filters,[leaf],numeric);
+   const other=Object.fromEntries(Object.entries(patch).filter(([key])=>!Object.hasOwn(numeric,key)));
+   if(Object.keys(other).length){
+    const raw=storedGlowLeafProfile({...settings,glowProfiles:profiles},source,leaf);
+    profiles={...profiles,[leaf]:resolveACGlow({...raw,...other})};
+   }
+  }else profiles=editGlowLeaves({...settings,glowProfiles:profiles},[glowLeafKey(source,leaf)],patch);
+ }
+ return {profiles,filters};
 }
 export function editGlowLeaves(settings:PaletteSettings|undefined,keys:readonly GlowLeafKey[],edit:GlowEdit):GlowLeafProfiles{
  const next={...settings?.glowProfiles},shared:ACGlowSettings[]=[];

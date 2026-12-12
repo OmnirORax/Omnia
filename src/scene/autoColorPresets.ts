@@ -11,7 +11,7 @@ import {captureInkConfig,type InkFilterProfiles} from './inkFilterProfiles.ts';
 import {isInkLeaf,type PaintLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
-import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialKeys} from './acIntensity.ts';
+import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialKeys,acEditableGlowKeys} from './acIntensity.ts';
 import {AUTO_COLOR_PRESET_MODES,mergeAutoColorPresets,validAutoColorPresets,validPreset,type AutoColorPresetCollection,type AutoColorPreset,type AutoColorPresetMode} from './autoColorPresetData.ts';
 export type {AutoColorPreset,AutoColorPresetMode} from './autoColorPresetData.ts';
 
@@ -66,7 +66,7 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
  if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
  const key=autoColorKey(origin);
  if(preset.id){
-  const keys=acEditableMaterialKeys(world,origin);if(!keys.length)throw Error('Unlock ink carriers to couple this reusable preset.');
+  const keys=[...acEditableMaterialKeys(world,origin),...acEditableGlowKeys(world,origin)];if(!keys.length)throw Error('Unlock carriers to couple this reusable preset.');
   acApplyAppearance(world,acAssignInkFilterWorld(world,origin,keys,preset.id),origin);return;
  }
  if(preset.partial){
@@ -75,7 +75,8 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
   // changes only the included carriers, not other links or source rules.
   if(!world.appearance?.imageColors?.[key]?.imageV2)configureImageColorRule(world,origin,{},false,true);
   const previous=world.appearance!.imageColors![key].imageV2!,saved=structuredClone(preset.settings);
-  const inkFilters=saved.inkFilters?{shared:previous.inkFilters?.shared??{},components:{...previous.inkFilters?.components,...saved.inkFilters.components}}:undefined;
+  const inkFilters=saved.inkFilters||previous.inkFilters&&saved.glowProfiles?{shared:previous.inkFilters?.shared??{},components:{...previous.inkFilters?.components,...saved.inkFilters?.components}}:undefined;
+  if(inkFilters&&saved.glowProfiles)for(const leaf of Object.keys(saved.glowProfiles))delete inkFilters.components[leaf as PaintLeaf];
   const glowProfiles=saved.glowProfiles?{...previous.glowProfiles,...saved.glowProfiles}:undefined;
   acApplyAppearance(world,acGlowWorld(world,origin,previous.uiEmission??DEFAULT_UI_EMISSION,glowProfiles,undefined,inkFilters),origin);
   return;

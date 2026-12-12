@@ -68,10 +68,10 @@ workspaceFixtures.push({id:'canonical-carrier-response',edit:world=>{
 import {createLibraryInkPreset,resolvedInkSettings} from '../../src/scene/presetInkLibrary.ts';
 import {acAssignInkFilterWorld,acApplyAppearance} from '../../src/scene/acIntensity.ts';
 workspaceFixtures.push({id:'scene-shared-config-reference',edit:world=>{
- const keys=paintHierarchyKeys('ordinary',['text','textContour']);
+ const keys=paintHierarchyKeys('ordinary',['text','textContour','glyphGlow','borderGlow']);
  configureImageColorRule(world,undefined,{},true);
  setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
- const created=createLibraryInkPreset(world,{saturation:0,brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.max});
+ const created=createLibraryInkPreset(world,{saturation:0,brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.max,stops:22,spread:180,distribution:1,highlight:1,uniform:32});
  acApplyAppearance(world,created.world);
  acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,created.id));
  const second=createLibraryInkPreset(world,{brightness:0,fillGain:2,edgeExcludeBW:true});
