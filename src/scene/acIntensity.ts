@@ -1,9 +1,9 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {sameValue} from '../core/equality.ts';
-import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {autoColorKey,paintKeyParts,unlockedPaintKeys,paintLeafLocked,paintLeafActive} from './autoColors.ts';
 import {isGlowLeaf,type InkLeafKey,type InkLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
-import {editGlowLeaves,glowLeafProfile,paintLeafTuning,paintLeafMaterial,editInkMaterials,type GlowEdit} from './imageV2Settings.ts';
+import {editGlowLeaves,glowLeafProfile,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkMaterials,type GlowEdit} from './imageV2Settings.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {paintPreview} from '../core/appearance.ts';
 import type {GlowLeafProfiles,PaintTunings} from '../properties/textPalette.ts';
@@ -39,6 +39,26 @@ export function acEditMaterialWorld(world:World,origin:Origin|undefined,keys:rea
  const unlocked=new Set(acEditableMaterialKeys(world,origin)),selected=keys.filter(k=>unlocked.has(k));
  if(!previous||!selected.length)return world;
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),undefined,editInkMaterials(previous,selected,delta));
+}
+/** The legacy text shape is global; independent contour ink keeps its own
+ * source-specific width. Freeze inherited widths before changing the legacy
+ * default so even inactive/locked contours retain their previous geometry. */
+export function acEditContourWidthWorld(world:World,origin:Origin|undefined,width:number){
+ const rule=world.appearance?.imageColors?.[autoColorKey(origin)],previous=rule?.imageV2;
+ if(!previous||!Number.isFinite(width)||width<AC_EDGE_THICKNESS.min||width>AC_EDGE_THICKNESS.max)return world;
+ const keys=unlockedPaintKeys(rule),legacy=keys.some(k=>paintKeyParts(k)[1]==='text');
+ const selected=keys.filter((k):k is InkLeafKey=>paintKeyParts(k)[1]==='textContour');
+ if(!legacy&&!selected.length)return world;
+ const emission=resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION);
+ let tuning=previous.paintTuning;
+ if(legacy&&acEdgeThickness(emission)!==width){
+  for(const source of ['ordinary','motif'] as const){
+   const key=`${source}:textContour` as const;
+   if(tuning?.[key]?.contourWidth===undefined)tuning=editPaintTuning({...previous,paintTuning:tuning},[key],{contourWidth:paintLeafContourWidth(previous,source)});
+  }
+ }
+ if(selected.length)tuning=editPaintTuning({...previous,paintTuning:tuning},selected,{contourWidth:width});
+ return acGlowWorld(world,origin,legacy?{...emission,...acTextThicknessDelta(emission,width)}:emission,undefined,tuning);
 }
 export function acReadGlow(world:World,origin:Origin|undefined,keys:readonly GlowLeafKey[],source:PaintSource='ordinary'){
  const settings=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;

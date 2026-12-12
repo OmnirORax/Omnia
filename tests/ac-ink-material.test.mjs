@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness} from '../src/properties/uiEmission.ts';
 import {acInkMaterial,validACInkMaterial} from '../src/properties/acSourceInk.ts';
-import {paintLeafMaterial,editInkMaterials,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {paintLeafMaterial,paintLeafContourWidth,editInkMaterials,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
-import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld} from '../src/scene/acIntensity.ts';
+import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld} from '../src/scene/acIntensity.ts';
 import {validPaletteSettings} from '../src/properties/textPalette.ts';
 
 test('material edits capture selected source and leaf only; unrelated sliders preserve the snapshot',()=>{
@@ -48,4 +48,21 @@ test('right-click isolation routes the same material edit to only unlocked leave
  const next=acEditMaterialWorld(after,undefined,acEditableMaterialKeys(after),{saturation:.9});
  assert.equal(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'ordinary','textContour').saturation,.2);
  assert.equal(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'motif','textContour').saturation,.9);
+});
+
+test('contour thickness follows editing locks without changing legacy shape or the other source',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['textContour']);
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,edgeThickness:1}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const next=acEditContourWidthWorld(world,undefined,AC_EDGE_THICKNESS.max),settings=next.appearance.imageColors.default.imageV2;
+ assert.equal(acEdgeThickness(settings.uiEmission),1);
+ assert.equal(paintLeafContourWidth(settings,'ordinary'),AC_EDGE_THICKNESS.max);
+ assert.equal(paintLeafContourWidth(settings,'motif'),1);
+ togglePaintHierarchyEditing(next,undefined,paintHierarchyKeys('ordinary',['text']));
+ const legacy=acEditContourWidthWorld(next,undefined,AC_EDGE_THICKNESS.min).appearance.imageColors.default.imageV2;
+ assert.equal(acEdgeThickness(legacy.uiEmission),AC_EDGE_THICKNESS.min);
+ assert.equal(paintLeafContourWidth(legacy,'ordinary'),AC_EDGE_THICKNESS.max);
+ assert.equal(paintLeafContourWidth(legacy,'motif'),1);
+ assert.ok(validImageV2Settings(legacy));
+ assert.equal(validPaletteSettings({paintTuning:{'ordinary:text':{brightness:1,transparency:0,contourWidth:1}}}),false);
 });

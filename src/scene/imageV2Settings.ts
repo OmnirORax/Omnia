@@ -1,5 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
@@ -71,6 +71,12 @@ export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:Ink
 /** Resolve a full snapshot on first edit, so later shared-default changes cannot leak into it. */
 export function paintLeafMaterial(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):ACInkMaterial{
  return paintLeafTuning(settings,source,leaf).material??acInkMaterial(settings?.uiEmission);
+}
+export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource){
+ return paintLeafTuning(settings,source,'textContour').contourWidth??acEdgeThickness(settings?.uiEmission);
+}
+export function effectiveContourWidth(settings:PaletteSettings|undefined){
+ return paintLeafContourWidth(settings,motifMapped(settings,'textContour')?'motif':'ordinary');
 }
 export function effectiveInkMaterial(settings:PaletteSettings|undefined,leaf:InkLeaf){
  return paintLeafMaterial(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf);

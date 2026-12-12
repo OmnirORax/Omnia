@@ -86,7 +86,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
   acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
   acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acContourMaterial:{value:new THREE.Vector4(1,0,1,0)},acContourBlackOnly:{value:false},acContourPale:{value:0},acContourOffsets:{value:new THREE.Vector2()},acContourExcludeBW:{value:false},
-  acTextContour:{value:false},acTextContourInk:{value:null as THREE.Texture|null},acTextContourTuning:{value:new THREE.Vector2(1,1)},
+  acTextContour:{value:false},acContourWidth:{value:1},acSeparateContour:{value:false},acContourCore:{value:core},acTextContourInk:{value:null as THREE.Texture|null},acTextContourTuning:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
@@ -95,8 +95,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec4 surface,maskBounds;
   uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,manualFillColor;
-  uniform bool acTextContour,acRawSource,acFillBlackOnly,acFillIndependent,acContourBlackOnly,acContourExcludeBW;
-  uniform sampler2D acTextContourInk;uniform vec2 acTextContourTuning,acContourOffsets;
+  uniform bool acTextContour,acSeparateContour,acRawSource,acFillBlackOnly,acFillIndependent,acContourBlackOnly,acContourExcludeBW;
+  uniform sampler2D acTextContourInk,acContourCore;uniform vec2 acTextContourTuning,acContourOffsets;
   uniform vec4 acFillMaterial,acContourMaterial;uniform float acContourPale;
   uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
   uniform int acMode,acTextEffect,acEdgeContrast;
@@ -295,7 +295,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     // Exclude the full original glyph footprint, even with hollow text or sharp ink off.
     float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);
     if(textEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
-    float edge=acTextContour?min(fillCoverage,clamp(outlineCoverage,0.0,1.0)):0.0;
+    float edgeCoverage=outlineCoverage;
+    if(acTextContour&&acSeparateContour&&fillCoverage>0.0){float interior=exactCoverage?texelFetch(acContourCore,texel,0).r:texture(acContourCore,geometry).r;edgeCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;}
+    float edge=acTextContour?min(fillCoverage,clamp(edgeCoverage,0.0,1.0)):0.0;
     if(textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){
      vec3 ink=clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0);
      if(coreAdjust)ink=adjustCoreColor(ink,fill.rgb,preserveBW,acCoreOffsets);

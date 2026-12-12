@@ -111,6 +111,13 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
      if(drawContour().some((v,i)=>v!==recolored[i]))throw Error('Legacy B/W restriction leaked into independent contour');
     }
     u.acNeutralEdges.value=false;u.acNeutralBlackOnly.value=false;
+    // A second radius may share the same glyph geometry but select a different
+    // inward coverage. The legacy core still belongs to the old shape effect.
+    u.acSeparateContour.value=true;u.acContourCore.value=mask;
+    if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Independent zero-width contour changed fill');
+    u.acContourCore.value=inset;
+    if(drawContour().some((v,i)=>v!==recolored[i]))throw Error('Separate contour coverage lost ink');
+    u.acSeparateContour.value=false;
     configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:0,transparency:0}}},true,contourFields);
     const dark=drawContour();
     if(dark[0]||dark[1]||dark[2]||dark[3]!==glyphs[3]||dark.slice(4).some((v,i)=>v!==glyphs[i+4]))throw Error('Contour brightness: '+dark);
