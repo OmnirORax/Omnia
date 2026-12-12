@@ -177,7 +177,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const keys=()=>paintHierarchyKeys(source,leaves);
    const allActive=(k:PaintLeafKey[])=>k.length>0&&k.every(v=>paintLeafActive(rule(),...paintKeyParts(v)));
    b.title=label+' · Click: toggle in selected coloring rule · Right-click: select editing target · Shift+right-click: toggle additional targets';
-   b.onclick=e=>{
+   b.onclick=()=>{
     cancelEdits();
     const k=keys();if(k.length)attempt(()=>host.change(world=>setPaintHierarchyActive(world,origin,k,!allActive(k))));sync();
    };
@@ -194,8 +194,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
     b.setAttribute('aria-pressed',state(a)==='all'?'true':state(a)==='some'?'mixed':'false');
     b.setAttribute('aria-label',label+', '+state(a)+' active, '+state(l)+' editable');b.disabled=!!draft||!k.length;
     const world=host.read(),currentRule=world.appearance?.imageColors?.[key],paint=origin?locate(world,origin)?.textAppearance:world.appearance?.text;
-    const enabled=(s:PaintSource)=>keys(s).some(k=>paintLeafActive(currentRule,...paintKeyParts(k)));
-    const effective=enabled(source)?source:undefined;
+    const effective=keys().some(k=>paintLeafActive(currentRule,...paintKeyParts(k)))?source:undefined;
     const ink=paintSelectorInk(paint?.palette,effective);
     if(b.style.getPropertyValue('--ac-preview-ink')!==ink)b.style.setProperty('--ac-preview-ink',ink);
     b.dataset.effectiveSource=effective??'none';
