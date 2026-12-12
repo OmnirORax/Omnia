@@ -1,3 +1,4 @@
+import {acSourceTuning} from '../properties/acSourceInk.ts';
 import {motifMapped,windowBackgroundInk,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
@@ -5,7 +6,7 @@ import {acquireSpatialRenderer} from './spatialRenderer.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {createSpatialGeometryBatch,resolveBoxRadii,insetBoxCoverage,boxBorderInsets,compatibleBoxInset,rasterBoxCoverage,boxCoverageKey,boxCoverageBounds,containedBoxEmitter,type BoxCoverage,type GeometryPaint} from '../text/spatialGeometryBatch.ts';
 import {activeUiEmission,acActiveSpread,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNearTextRadius} from '../properties/uiEmission.ts';
-import {createGlyphPaintSurface,configureACSurface} from '../text/documentGpuGlow.ts';
+import {createGlyphPaintSurface,configureACSurface,configureGlyphMaterials} from '../text/documentGpuGlow.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
@@ -61,7 +62,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  let layout:ReturnType<typeof packWindowPaint>,layoutKey='';
  let presentationMs=0,frames=0,visits=0,copies=0,acRasters=0,acDraws=0;
  const metrics={get draws(){return batch.metrics.draws+acDraws;},get bakes(){return batch.metrics.bakes+acRasters;},get acRasters(){return acRasters;},get measurements(){return measurements;},get paintUpdates(){return paintUpdates;},get presentationMs(){return presentationMs;},get frames(){return frames;},get visits(){return visits;},get copies(){return copies;}};
- const colors=createDocumentColorFields(renderer,fieldHost,()=>{fieldDirty=true;schedule();},true);
+ const colors=createDocumentColorFields(renderer,fieldHost,()=>{fieldDirty=true;schedule();},true,true);
  function schedule(){
   if(!frame&&!closed&&!failed&&(pending.size||fieldDirty&&entries.size))frame=requestAnimationFrame(render);
  }
@@ -295,6 +296,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   u.manualFill.value=false;u.fixedGlow.value=false;
   u.hasGlow.value=autoGlow&&(acActiveSpread(ac)>0||!ac.sharp);
   configureACSurface(u,emission,ac,config.tuning);
+  configureGlyphMaterials(u,palette,channel);
   surface.render(ratio,ac,field.baseRevision,acEdgeThickness(emission),acContrastThickness(emission));
   layer.renderKey=renderKey;acDraws++;copies++;
  }
@@ -374,9 +376,10 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const offset=[tile.x+pad-r.left,tile.y+pad-r.top] as const;
     const tileClip=[r.left-pad,r.top-pad,r.left-pad+tile.width,r.top-pad+tile.height] as const;
     for(const local of selections.get(entry)!){
-     paints.push({...local,ink:local.ink??(motifMapped(palette,local.channel)?[0,0,0,-2]:local.channel==='background'?backgroundInk:undefined),x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
+     paints.push({...local,materialSlot:local.channel==='background'?0:1,ink:local.ink??(motifMapped(palette,local.channel)?[0,0,0,-2]:local.channel==='background'?backgroundInk:undefined),x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
+   batch.setMaterials(acSourceTuning(activeUiEmission(palette)),[effectivePaintTuning(palette,'background').material,effectivePaintTuning(palette,'button').material]);
    batch.setField(field?.base[0],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
    if(!batch.setGeometry(paints,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';

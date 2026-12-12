@@ -60,3 +60,39 @@ export const acSourceInkGLSL=`
   return displayColour(uiSetPeak(ink,clamp(uiPeak(ink)*tuning.x+tuning.y,0.0,1.0)));
  }
 `;
+
+/** Solid surfaces have no spatial color variation, so evaluate the material
+ * once on the CPU rather than on every covered pixel. */
+export function acMaterialDisplayRGB(raw:readonly number[],material:ACInkMaterial,brightness=1){
+ const source=acSourceInkRGB(raw,material);
+ const shaded=source.map(v=>Math.max(0,Math.min(1,(v+(1-v)*material.paleAmount)*brightness)));
+ return acAdjustInkRGB(shaded,source,raw,material);
+}
+/** Requires acEdgeContrastGLSL, uiEmissionMathGLSL and acSourceInkGLSL. */
+export const acMaterialInkGLSL=`
+ vec3 acOffsetInk(vec3 ink,vec3 source,vec2 offsets,bool preserveBW){
+  if(preserveBW)return vec3(clamp(uiPeak(ink)-offsets.x,0.0,1.0));
+  vec3 hsv=edgeHSV(ink);
+  if(hsv.y==0.0&&offsets.x!=0.0)hsv.x=edgeHSV(source).x;
+  hsv.yz=offsetEdgeSV(hsv.yz,offsets.x);
+  hsv.x=fract(hsv.x+offsets.y);
+  return edgeRGB(hsv);
+ }
+ vec3 acMaterialInk(vec3 raw,vec4 tuning,vec4 material,float brightness){
+  // flags: bit 0 = black only; bit 1 = exclude B/W from modifications.
+  int flags=int(material.w);
+  bool blackOnly=(flags&1)!=0;
+  vec3 source=acSourceInk(raw,tuning,blackOnly);
+  vec3 ink=clamp(mix(source,vec3(1.0),material.x)*brightness,0.0,1.0);
+  if(any(notEqual(material.yz,vec2(0.0)))){
+   bool neutral=uiNeutralEffect(raw,tuning.w>0.0?tuning.w:.09,blackOnly);
+   if(!((flags&2)!=0&&neutral))ink=acOffsetInk(ink,source,material.yz,neutral&&tuning.w>0.0);
+  }
+  return ink;
+ }
+`;
+/** Shared uniform layout for material consumers. */
+export function acMaterialUniforms(material:ACSourceTuning,ink?:ACInkMaterial){
+ return {source:[material.fillGain,material.fillOffset,material.saturation,material.bwCutoff] as const,
+  ink:[ink?.paleAmount??0,ink?.edgeSaturationGap??0,ink?.edgeHueGap??0,+material.neutralBlackOnly+2*+(!!ink?.edgeExcludeBW)] as const};
+}

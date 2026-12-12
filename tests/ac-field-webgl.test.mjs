@@ -23,6 +23,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {acKernel} from './src/scene/uiEmissionPropagationMath.mjs';
    import {acGpuTilePlan,acGpuRoundoffFloor} from './src/scene/uiEmissionGpuMath.mjs';
    import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
+   import {createSpatialGeometryBatch} from './src/text/spatialGeometryBatch.ts';
    import {createACPreview} from './src/text/uiEmissionPreview.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
@@ -144,6 +145,23 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     edgeInk.image.data.set([0,0,128,255,0,0,128,255]);edgeInk.needsUpdate=true;
     const lifted=renderMaterial({fillOffset:.2}),liftExpected=acSourceInkRGB([0,0,128/255],{...materialBase,fillOffset:.2});
     if(liftExpected.some((v,i)=>Math.abs(lifted[i]-v*255)>1)||lifted.slice(3).some((v,i)=>v!==baselineMaterial[i+3]))throw Error('Independent black lift: '+lifted);
+    // Two profiles use one instanced draw, one source and the same mask atlas.
+    const boxBatch=createSpatialGeometryBatch(renderer),boxTarget=new T.WebGLRenderTarget(16,8,{depthBuffer:false});
+    const boxShape={width:8,height:8,radii:[0,0,0,0],border:0};
+    const boxItems=[{shape:boxShape,x:0,y:0,alpha:1,brightness:1,materialSlot:0},{shape:boxShape,x:8,y:0,alpha:1,brightness:1,materialSlot:1}];
+    const blue=new T.DataTexture(new Uint8Array([0,0,255,255]),1,1);blue.needsUpdate=true;
+    boxBatch.setField(blue,blue,16,8);
+    const boxRead=profile=>{
+     boxBatch.setMaterials(acSourceTuning(DEFAULT_UI_EMISSION),[profile,undefined]);
+     if(!boxBatch.setGeometry(boxItems))throw Error('Box packing failed');
+     renderer.setRenderTarget(boxTarget);boxBatch.render(16,8);
+     const pixels=new Uint8Array(64);renderer.readRenderTargetPixels(boxTarget,0,4,16,1,pixels);
+     return [[...pixels.slice(16,20)],[...pixels.slice(48,52)]];
+    };
+    const boxBefore=boxRead(undefined),bakes=boxBatch.metrics.bakes;
+    const boxAfter=boxRead({...materialBase,saturation:0});
+    if(boxBefore.some(p=>p.join(',')!=='0,0,255,255')||boxAfter[0].join(',')!=='255,255,255,255'||boxAfter[1].join(',')!=='0,0,255,255'||boxBatch.metrics.bakes!==bakes)throw Error('Independent box material or cached coverage: '+JSON.stringify([boxBefore,boxAfter]));
+    boxBatch.dispose();boxTarget.dispose();blue.dispose();
     u.acRawSource.value=false;u.acPaintOpacity.value=1;configureTextContour(u,contourSettings,false,contourFields);
     u.core.value=mask;inset.dispose();edgeInk.dispose();
     // Verify actual pre-propagation emitter alpha, including uniform light.

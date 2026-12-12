@@ -2,7 +2,7 @@ import {sameValue} from '../core/equality.ts';
 import {createRootPaintRevision} from './spatialPresentationStyle.ts';
 import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
 import {activeUiEmission,activeACGlow,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled} from '../properties/uiEmission.ts';
-import {acSourceInkRGB,acSourceTuning,acAdjustInkRGB} from '../properties/acSourceInk.ts';
+import {acSourceInkRGB,acSourceTuning,acAdjustInkRGB,acMaterialDisplayRGB} from '../properties/acSourceInk.ts';
 import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
 import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning,windowBackgroundInk} from '../scene/imageV2Settings.ts';
@@ -112,7 +112,7 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
    document.documentElement.toggleAttribute('data-spatial-auto-'+channel,automatic);
    const p=nativeACTextPaint(text,rule,palette,'text',{channel,source}),ranked=channel==='background'?windowBackgroundInk(palette):undefined;
    const tuning=effectivePaintTuning(palette,channel,automatic);
-   const color=ranked?paletteHex(ranked.slice(0,3).map(v=>255*v*tuning.brightness)):p.color;
+   const color=ranked?paletteHex((tuning.material?acMaterialDisplayRGB(ranked.slice(0,3),tuning.material,tuning.brightness):ranked.slice(0,3).map(v=>v*tuning.brightness)).map(v=>255*v)):p.color;
    root.setProperty('--omnium-native-spatial-'+channel+'-ink',automatic?paintColor({color,opacity:1-tuning.transparency}):'');
   }
   const iconTuning=effectivePaintTuning(palette,'icon',ruleAuto(rule,'icon'));
@@ -123,7 +123,7 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   const dominant=palette?.dominantColor;
   const border=textBorderStyle({...nativeText,color:ruleAuto(rule,'border')?(dominant??nativeText.color):appearance?.text?.color,glowColor:ruleAutoGlow(rule,'borderGlow')?(dominant??nativeText.glowColor):appearance?.text?.glowColor});const borderTuning=effectivePaintTuning(palette,'border',ruleAuto(rule,'border'));
   const borderColor=ruleAuto(rule,'border')&&motifMapped(palette,'border')?palette?.colors[0]??border.borderColor:border.borderColor;
-  const tunedBorder=borderTuning.brightness===1?borderColor:paletteHex(paletteRGB(borderColor).map(c=>Math.min(255,c*borderTuning.brightness)));
+  const tunedBorder=borderTuning.material?paletteHex(acMaterialDisplayRGB(paletteRGB(borderColor).map(v=>v/255),borderTuning.material,borderTuning.brightness).map(v=>v*255)):borderTuning.brightness===1?borderColor:paletteHex(paletteRGB(borderColor).map(c=>Math.min(255,c*borderTuning.brightness)));
   root.setProperty('--visual-text-border-base-color',borderColor);
   root.setProperty('--visual-text-border-color',borderTuning.transparency===0?tunedBorder:paintColor({color:tunedBorder,opacity:1-borderTuning.transparency}));root.setProperty('--visual-text-border-shadow',border.boxShadow);
   const buttonBorderAuto=ruleAuto(rule,'buttonBorder'),buttonBorderGlow=ruleAutoGlow(rule,'buttonBorderGlow');
