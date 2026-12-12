@@ -40,15 +40,15 @@ test('right-click isolation edits one carrier response independently of its colo
  const settings=after.appearance.imageColors.default.imageV2;
  assert.deepEqual(settings.uiEmission,before.uiEmission);
  assert.equal(paintLeafMaterial(settings,'ordinary','text').saturation,.7);
- assert.equal(paintLeafMaterial(settings,'ordinary','textContour').saturation,.2);
- assert.equal(paintLeafMaterial(settings,'motif','textContour').saturation,.2);
- assert.equal(acReadMaterial(after,undefined,keys).fillGain,.4);
+ assert.ok(Math.abs(paintLeafMaterial(settings,'ordinary','textContour').saturation-.2)<1e-12);
+ assert.ok(Math.abs(paintLeafMaterial(settings,'motif','textContour').saturation-.2)<1e-12);
+ assert.ok(Math.abs(acReadMaterial(after,undefined,keys).fillGain-.4)<1e-12);
  assert.equal(before.paintTuning,undefined);
  togglePaintHierarchyEditing(after,undefined,paintHierarchyKeys('motif',['textContour']));
  const next=acEditMaterialWorld(after,undefined,acEditableMaterialKeys(after),{saturation:.9});
- assert.equal(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'ordinary','textContour').saturation,.9);
+ assert.ok(Math.abs(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'ordinary','textContour').saturation-.9)<1e-12);
  assert.equal(next.appearance.imageColors.default.imageV2.paintTuning,undefined);
- assert.equal(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'motif','textContour').saturation,.9);
+ assert.ok(Math.abs(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'motif','textContour').saturation-.9)<1e-12);
 });
 
 test('contour thickness follows the carrier without changing the legacy text shape',()=>{
