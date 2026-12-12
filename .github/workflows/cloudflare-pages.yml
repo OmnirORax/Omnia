@@ -29,6 +29,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Check bidirectional workspace compatibility
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          node scripts/workspace-compatibility.mjs "$BASE_SHA" "$HEAD_SHA"
       - run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
