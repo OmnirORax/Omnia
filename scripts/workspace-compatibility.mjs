@@ -90,7 +90,7 @@ try{
  const after=snapshot(temp,'candidate',result.candidate,dependencies);
  console.error('Loading historical validators and fixtures.');
  console.error('Loading previous revision fixtures.');
- const older=await loadRevision(before,result.previous);
+ const older=await loadRevision(before,result.previous,{allowDuplicateFixtureIds:true});
  console.error(`Loaded ${older.fixtures.length} previous fixtures.`);
  console.error('Loading candidate revision fixtures.');
  const newer=await loadRevision(after,result.candidate);
