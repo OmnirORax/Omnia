@@ -53,16 +53,16 @@ export function resolveACInkDelta(base:ACInkMaterial,delta:ACInkDelta={}):ACInkM
  return result;
 }
 /** An absolute-value control writes only the difference for the edited DOF. */
-export function editACInkDelta(base:ACInkMaterial,previous:ACInkDelta,edit:Partial<ACInkMaterial>):ACInkDelta{
+export function editACInkDelta(base:ACInkMaterial,previous:ACInkDelta,edit:Partial<ACInkMaterial>,retainDefaults=false):ACInkDelta{
  const next={...previous};
  for(const key of numericKeys){
   const value=edit[key];if(value===undefined)continue;
   const [min,max]=AC_INK_NUMERIC_RANGES[key];if(!Number.isFinite(value)||value<min||value>max)continue;
-  const difference=value-base[key];if(difference===0)delete next[key];else next[key]=difference;
+  const difference=value-base[key];if(difference===0&&!retainDefaults)delete next[key];else next[key]=difference;
  }
  for(const key of booleanKeys){
   const value=edit[key];if(value===undefined)continue;
-  if(value===base[key])delete next[key];else next[key]=value;
+  if(value===base[key]&&!retainDefaults)delete next[key];else next[key]=value;
  }
  return next;
 }

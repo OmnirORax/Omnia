@@ -40,3 +40,11 @@ workspaceFixtures.push(...[0,1].map(bound=>({id:'shared-ink-response-'+bound,edi
  writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
  recoverAutoColorPresets(world,{image:[captureAutoColorPreset(world,undefined,'image','Response '+bound)]});
 }})));
+
+workspaceFixtures.push({id:'captured-carrier-filter',edit:world=>{
+ const {id,profiles}=createInkFilter(undefined,'Saved text',{saturation:1,edgeExcludeBW:false,brightness:.6,transparency:0});
+ const inkFilters=linkInkFilter(profiles,['text','background'],id);
+ configureImageColorRule(world,undefined,{inkFilters},true);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
+ recoverAutoColorPresets(world,{image:[captureAutoColorPreset(world,undefined,'image','Captured carrier')]});
+}});

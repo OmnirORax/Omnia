@@ -51,8 +51,8 @@ test('filter state rejects missing references and unsupported/out-of-range DOFs'
 import {emptyWorld} from '../src/core/model.ts';
 import {writePaint} from '../src/core/appearance.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
-import {imageV2Palette,effectivePaintTuning,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
-import {acEditMaterialWorld,acEditInkTuningWorld,acEditContourWidthWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
+import {imageV2Palette,effectivePaintTuning,captureInkResponse,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
+import {acEditMaterialWorld,acEditContourWidthWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS} from '../src/properties/uiEmission.ts';
 import {validTextPalette} from '../src/properties/textPalette.ts';
 import {captureAutoColorPreset,applyAutoColorPreset} from '../src/scene/autoColorPresets.ts';
@@ -141,7 +141,7 @@ test('existing world transactions edit linked scalar DOFs and preserve unrelated
  const paintTuning={'motif:text':{brightness:.4,transparency:.2}};
  configureImageColorRule(world,undefined,{inkFilters,paintTuning},true);
  setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
- const next=acEditInkTuningWorld(world,undefined,keys,{brightness:.3,transparency:.4});
+ const next=acEditMaterialWorld(world,undefined,keys,{brightness:.3,transparency:.4});
  const shaped=acEditContourWidthWorld(next,undefined,AC_EDGE_THICKNESS.max);
  const settings=shaped.appearance.imageColors.default.imageV2;
  assert.ok(Math.abs(effectivePaintTuning(settings,'textContour').brightness-.3)<1e-12);
@@ -150,4 +150,30 @@ test('existing world transactions edit linked scalar DOFs and preserve unrelated
  assert.deepEqual(settings.paintTuning,paintTuning);
  assert.ok(validImageV2Settings(settings));
  assert.ok(acEditedPaintVisible(next,shaped,undefined,keys));
+});
+
+test('a named config captures an existing carrier or an explicit DOF subset without changing its live state',()=>{
+ const settings={uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7},paintTuning:{'ordinary:text':{brightness:.6,transparency:.2}}};
+ const config=captureInkResponse(settings,'ordinary','text');
+ assert.equal(config.saturation,.7);assert.equal(config.brightness,.6);assert.equal(config.transparency,.2);assert.equal(config.contourWidth,undefined);
+ const {id,profiles}=createInkFilter(undefined,'Saved text',config);
+ const linked=linkInkFilter(profiles,['background'],id);
+ const saved={...settings,inkFilters:linked};
+ assert.equal(paintLeafMaterial(saved,'ordinary','background').saturation,.7);
+ assert.deepEqual(resolveInkFilterTuning(linked,'background'),{brightness:.6,transparency:.2});
+ assert.equal(paintLeafMaterial(settings,'ordinary','text').saturation,.7);
+ assert.equal(settings.inkFilters,undefined);
+ const partial=captureInkResponse(settings,'ordinary','text',['saturation','contourWidth']);
+ assert.deepEqual(partial,{saturation:.7});
+ const preset=createInkFilter(undefined,'Default saturation',{saturation:1,edgeExcludeBW:false});
+ assert.deepEqual(preset.profiles.shared[preset.id].delta,{saturation:0,edgeExcludeBW:false});
+ assert.ok(validInkFilterProfiles(preset.profiles));
+});
+test('one response edit handles mixed material and scalar DOFs in a single transaction',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['text']);
+ configureImageColorRule(world,undefined,{uiEmission:DEFAULT_UI_EMISSION},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const next=acEditMaterialWorld(world,undefined,keys,{saturation:.4,brightness:.6,contourWidth:AC_EDGE_THICKNESS.max});
+ const tuning=effectivePaintTuning(next.appearance.imageColors.default.imageV2,'text');
+ assert.equal(tuning.material.saturation,.4);assert.equal(tuning.brightness,.6);assert.equal(tuning.contourWidth,undefined);
 });

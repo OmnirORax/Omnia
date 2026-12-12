@@ -35,7 +35,7 @@ export function sharedInkFilterTuning(profiles:InkFilterProfiles|undefined,id:st
  return sharedTuning(profiles?.shared[id]?.delta,key);
 }
 function editFilterDelta(base:ACInkMaterial,previous:InkFilterDelta,edit:InkFilterEdit,scalarBase:(key:InkTuningKey)=>number,leaf?:InkLeaf):InkFilterDelta{
- const next:InkFilterDelta=editACInkDelta(base,previous,edit);
+ const next:InkFilterDelta=editACInkDelta(base,previous,edit,leaf===undefined);
  for(const key of tuningKeys){
   const v=edit[key],{min,max}=INK_TUNING_DOFS[key];
   if(v===undefined||leaf&&!supportsInkTuning(leaf,key)||!Number.isFinite(v)||v<min||v>max)continue;
@@ -83,11 +83,11 @@ export function resolveInkFilterTuning(profiles:InkFilterProfiles|undefined,leaf
   result[key]=tuningValue(key,sharedTuning(shared,key),local?.[key]??0);
  return result;
 }
-export function createInkFilter(profiles:InkFilterProfiles|undefined,name?:string){
+export function createInkFilter(profiles:InkFilterProfiles|undefined,name?:string,config:InkFilterEdit={}){
  const before:InkFilterProfiles=profiles??{shared:{},components:{}};
  let n=1;while(Object.hasOwn(before.shared,'f'+n))n++;
  const id='f'+n;
- return {id,profiles:{...before,shared:{...before.shared,[id]:{name:validName(name)?name.trim():'Filter '+n,delta:{}}}}};
+ return {id,profiles:{...before,shared:{...before.shared,[id]:{name:validName(name)?name.trim():'Filter '+n,delta:editFilterDelta(acInkMaterial(),{},config,key=>INK_TUNING_DOFS[key].initial)}}}};
 }
 export function editSharedInkFilter(profiles:InkFilterProfiles,id:string,edit:InkFilterEdit={},name?:string):InkFilterProfiles{
  const before=profiles.shared[id];if(!before)return profiles;
