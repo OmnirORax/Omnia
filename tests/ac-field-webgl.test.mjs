@@ -71,6 +71,10 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
       if(expected.some((v,c)=>Math.abs(result[pixel*4+c]-v*255)>2))throw Error('Cached and local source response differ: '+result+' vs '+expected);
      }
     }
+    const bitmapMaterial={...acInkMaterial(DEFAULT_UI_EMISSION),saturation:0,paleAmount:.2};
+    field.render(target,settings,frame,undefined,2,bounds,undefined,false,false,{material:bitmapMaterial,brightness:.5});
+    const bitmapInk=read(0);
+    if(bitmapInk.some((v,i)=>Math.abs(v-(i%4===3?255:128))>1))throw Error('Native bitmap material: '+bitmapInk);
     settings.fillGain=1;settings.fillOffset=0;settings.saturation=1;delete settings.bwCutoff;render(frame);
     // Real color-field regression: near-white retains chroma only in black-only mode.
     const detectionSource=new T.DataTexture(new Uint8Array([255,220,220,255,30,0,0,255]),2,1);detectionSource.colorSpace=T.SRGBColorSpace;detectionSource.needsUpdate=true;

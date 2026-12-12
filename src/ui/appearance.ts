@@ -116,7 +116,7 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
    root.setProperty('--omnium-native-spatial-'+channel+'-ink',automatic?paintColor({color,opacity:1-tuning.transparency}):'');
   }
   const iconTuning=effectivePaintTuning(palette,'icon',ruleAuto(rule,'icon'));
-  root.setProperty('--omnium-native-spatial-icon-brightness',String(iconTuning.brightness));
+  root.setProperty('--omnium-native-spatial-icon-brightness',String(iconTuning.material?1:iconTuning.brightness));
   root.setProperty('--omnium-native-spatial-icon-opacity',String(1-iconTuning.transparency));
   const checkboxAuto=paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox');
   root.setProperty('--visual-checkbox-auto-ink',checkboxAuto?paintColor({color:checkbox.color,opacity:checkbox.opacity??1}):'');

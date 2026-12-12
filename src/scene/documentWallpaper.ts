@@ -1,3 +1,4 @@
+import {acSourceTuning,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,acBWThreshold,acBlackOnly,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {createUiEmissionField,colorFieldTextures} from './uiEmissionField.ts';
 import type {MotifSourceFrame} from './motifSourceField.ts';
@@ -7,10 +8,10 @@ import * as THREE from 'three';
 import type {WallpaperSampleUniforms} from './wallpaperSample.ts';
 import {visibleTextCenter,type ScreenTextBounds} from '../text/visibleTextCenter.ts';
 import {createTextWork} from '../text/textWork.ts';
-import {motifMapped} from './imageV2Settings.ts';
+import {motifMapped,effectivePaintTuning} from './imageV2Settings.ts';
 import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from './autoColorChannels.ts';
 
-type Frame=MotifSourceFrame&{uiEmission:UiEmissionSettings;key:string;sourceKey:string;rawSource?:boolean;field:boolean;fieldTarget?:THREE.WebGLRenderTarget;
+type Frame=MotifSourceFrame&{uiEmission:UiEmissionSettings;key:string;sourceKey:string;rawSource?:boolean;bitmap?:{material:ACInkMaterial;brightness:number};field:boolean;fieldTarget?:THREE.WebGLRenderTarget;
  fieldKey?:string;emissionRevision?:number;revision?:number;bounds?:ScreenTextBounds;carrierMask?:Uint8Array;fitAspect?:number;
  texture:{value:THREE.Texture|null};uses:number;url?:string;mappedUrl?:string;};
 type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void;gpuOnly:boolean;spatialGlow:boolean;mapped:boolean};
@@ -46,7 +47,7 @@ function syncTextCenter(){
  const active=[...frames.values(),...fieldFrames.values()];
  visibleTextCenter.setEnabled(active.some(frame=>frame.centered),active.some(frame=>!!frame.copies?.carrier));
 }
-function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boolean,rawSource=false){
+function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boolean,rawSource=false,bitmap?:Frame['bitmap']){
  const cache=field&&!worldField?fieldFrames:frames;
  const uiEmission={...DEFAULT_UI_EMISSION,...palette.uiEmission,enabled:true};
  const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs,cropInk=motifs?.inkPalette,layered=centered||!!cropInk;
@@ -62,10 +63,10 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
  // Channel routing, backdrop effects and propagation do not invalidate source texels.
  const sourceKey=(worldField?'world-field|':'')+JSON.stringify([mapped,pattern,ink?.key,baseInk?.key,scale,centered,layered,debug,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
- const key=rawSource?'raw:'+sourceKey:JSON.stringify([sourceKey,uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),acBlackOnly(uiEmission)]);
+ const key=rawSource?'raw:'+sourceKey:bitmap?JSON.stringify([sourceKey,bitmap]):JSON.stringify([sourceKey,uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),acBlackOnly(uiEmission)]);
  let frame=cache.get(key);
  if(frame){ink?.release();baseInk?.release();}
- else{frame={uiEmission,field,key,sourceKey,rawSource,mapped,pattern,scale,centered,layered,extent,pitch,fit,ink,baseInk,debug,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
+ else{frame={uiEmission,field,key,sourceKey,rawSource,bitmap,mapped,pattern,scale,centered,layered,extent,pitch,fit,ink,baseInk,debug,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
  frame.uses++;
  const owned=frame,notify=()=>{if(owned.centered)syncTextCenter();for(const listener of listeners)listener();};
  if(owned.uses===1)notify();
@@ -111,7 +112,14 @@ export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette,prese
  const spatial=source!=='document',spatialGlow=source==='spatial-glow';
  const gpuOnly=!!palette&&!palette.debugPattern&&!spatial;
  const mapped=!!palette&&(channel?motifMapped(palette,channel):!!palette.debugPattern&&!!palette.motifMapping&&(palette.motifChannels??AUTO_COLOR_CHANNELS).length>0);
- const previous=consumers.get(host),next=palette&&acquireTextWallpaper(palette,spatial);
+ const tuning=source==='spatial-fill'&&channel==='icon'?effectivePaintTuning(palette,'icon'):undefined;
+ const bitmap=tuning?.material?{material:tuning.material,brightness:tuning.brightness}:undefined;
+ const profile=acSourceTuning({...DEFAULT_UI_EMISSION,...palette?.uiEmission});
+ // Native bitmap consumers can share the world's raw publication when no
+ // material transformation is needed. A distinct bitmap is only requested
+ // when its actual output pixels differ from the raw source.
+ const raw=spatial&&!bitmap&&profile.fillGain===1&&profile.fillOffset===0&&profile.saturation===1&&profile.bwCutoff===0;
+ const previous=consumers.get(host),next=palette&&retainWallpaperFrame(palette,!palette.debugPattern,spatial,raw,bitmap);
  if(!!previous?.gpuOnly===gpuOnly&&!!previous?.spatialGlow===spatialGlow&&!!previous?.mapped===mapped&&previous?.ink.key===next?.key){
   next?.release();
   if(previous){previous.present=present;if(present)syncDocumentFrame(host,previous,false);}
@@ -155,7 +163,7 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
    emissionField??=createUiEmissionField(renderer,uniforms);
    frame.fieldTarget??=colorFieldTextures(w,h);
    frame.fieldTarget.setSize(w,h);
-   emissionField.render(frame.fieldTarget,frame.uiEmission,frame,sourceImage,aspect,bounds,carrierMask,geometryChanged,frame.rawSource);
+   emissionField.render(frame.fieldTarget,frame.uiEmission,frame,sourceImage,aspect,bounds,carrierMask,geometryChanged,frame.rawSource,frame.bitmap);
    frame.revision=sourceRevision;frame.fieldKey=frame.key;frame.emissionRevision=(frame.emissionRevision??0)+1;
    frame.carrierMask=carrierMask;frame.fitAspect=fit;frame.bounds=bounds;
   }
