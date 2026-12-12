@@ -7,7 +7,7 @@ import {editGlowLeaves,glowLeafProfile,paintLeafTuning,paintLeafMaterial,paintLe
 import {locate,type World,type Origin} from '../core/model.ts';
 import {paintPreview} from '../core/appearance.ts';
 import type {GlowLeafProfiles,PaintTunings} from '../properties/textPalette.ts';
-import type {InkFilterProfiles} from './inkFilterProfiles.ts';
+import {editSharedInkFilter,linkInkFilter,unlinkInkFilter,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
 export const intensityModes=['proportional','uniform'] as const;
 export type IntensityMode=typeof intensityModes[number];
@@ -93,6 +93,28 @@ export function acGlowWorld(world:World,origin:Origin|undefined,settings:UiEmiss
   candidate.appearance={...candidate.appearance,imageColors:{...appearance?.imageColors,[key]:{...rule,imageV2:{...rule.imageV2,...patch}}}};
   return candidate;
  }
+/** Shared edits and links use the same world/derived-palette transaction as
+ * existing sliders. No renderer resources are owned by the UI. */
+export function acSetInkFiltersWorld(world:World,origin:Origin|undefined,filters:InkFilterProfiles):World{
+ const previous=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
+ if(!previous||sameValue(previous.inkFilters,filters))return world;
+ return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),undefined,undefined,filters);
+}
+export function acEditSharedInkFilterWorld(world:World,origin:Origin|undefined,id:string,edit:Partial<ACInkMaterial>={},name?:string):World{
+ const profiles=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2?.inkFilters;
+ return profiles?acSetInkFiltersWorld(world,origin,editSharedInkFilter(profiles,id,edit,name)):world;
+}
+/** Only explicitly unlocked ink leaves may be assigned. The two legacy
+ * routing keys do not create two component bindings. */
+export function acAssignInkFilterWorld(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],input:string|undefined|null):World{
+ const unlocked=new Set(acEditableMaterialKeys(world,origin));
+ const leaves=keys.filter(k=>unlocked.has(k)).map(k=>paintKeyParts(k)[1] as InkLeaf);
+ if(!leaves.length)return world;
+ const previous=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2?.inkFilters;
+ if(input===null&&!previous)return world;
+ const profiles=previous??{shared:{},components:{}};
+ return acSetInkFiltersWorld(world,origin,input===null?unlinkInkFilter(profiles,leaves):linkInkFilter(profiles,leaves,input));
+}
 export function acApplyAppearance(world:World,next:World,origin?:Origin){
  world.appearance=next.appearance;if(origin)world.nodes=next.nodes;
 }

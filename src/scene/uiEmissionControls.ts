@@ -1,5 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {intensityDomain,acEditableGlowKeys,acEditableNeutralGlowKeys,acEditNeutralWorld,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
+import {intensityDomain,acEditableGlowKeys,acEditableNeutralGlowKeys,acEditNeutralWorld,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acSetInkFiltersWorld,acEditSharedInkFilterWorld,acAssignInkFilterWorld} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
@@ -7,7 +7,8 @@ import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutr
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,paintLeafTuning,paintLeafContourWidth,editPaintTuning,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
-import {sceneSlider} from './sceneSlider.ts';
+import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
+import {createInkFilter,sharedInkFilterMaterial} from './inkFilterProfiles.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
@@ -24,6 +25,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const sceneSettings=()=>resolveUiEmissionBackground(rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION);
  let draft:UiEmissionSettings|undefined;
  let source:PaintSource='ordinary';
+ let sharedEdit='';
+ const filters=()=>rule()?.imageV2?.inkFilters;
+ const sharedId=()=>sharedEdit&&filters()?.shared[sharedEdit]?sharedEdit:'';
  const current=()=>draft??sceneSettings();
  const active=()=>!!rule()?.enabled&&!!rule()?.imageV2;
  const editable=()=>!!draft||(section==='text'?active():selectedGlowKeys().length>0);
@@ -48,7 +52,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const syncBalls=()=>{if(!balls)return;const settings={...current(),...material(),glow:glow(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_AC_GLOW,...settings.glow}});};
  const syncs:(()=>void)[]=[];
  const sync=()=>{for(const update of syncs)update();syncBalls();};
- const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft,box);
+ const makeSlider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft,box),numericRows:SceneNumericRow[]=[];
+ const slider:typeof makeSlider=(...args)=>{const row=makeSlider(...args);numericRows.push(row);return row;};
+ const cancelEdits=()=>{for(const row of numericRows)row.cancelValueEdit();};
  function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean){
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';row.append(label,input);body.append(row);
@@ -71,16 +77,18 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    preview:n=>preview(n===undefined?undefined:{[key]:n/100}),bitmap,previewInterval,
   });
   if(key==='paleAmount')balls?.add(row,label,()=>[{[key]:0},{[key]:max/100}]);
-  syncs.push(()=>{row.querySelector('input')!.disabled=!draft&&!active();});
+  syncs.push(()=>{row.querySelector('input')!.disabled=!draft&&(!active()||!!sharedId());});
   return row;
  }
  const preferred=<T extends PaintLeafKey>(keys:T[])=>keys.find(k=>paintKeyParts(k)[0]===source)??keys[0];
- const selectedInkKeys=()=>unlockedPaintKeys(rule()).filter((k):k is InkLeafKey=>isInkLeaf(paintKeyParts(k)[1]));
- const selectedGlowKeys=()=>acEditableGlowKeys(host.read(),origin);
- const neutralGlowKeys=()=>acEditableNeutralGlowKeys(host.read(),origin);
- const selectedMaterialKeys=()=>acEditableMaterialKeys(host.read(),origin);
- const material=()=>draft?acInkMaterial(draft):acReadMaterial(host.read(),origin,selectedMaterialKeys(),source);
- const materialEditable=()=>!!draft||selectedMaterialKeys().length>0;
+ const selectedInkKeys=()=>sharedId()?[]:unlockedPaintKeys(rule()).filter((k):k is InkLeafKey=>isInkLeaf(paintKeyParts(k)[1]));
+ const selectedGlowKeys=()=>sharedId()?[]:acEditableGlowKeys(host.read(),origin);
+ const neutralGlowKeys=()=>sharedId()?[]:acEditableNeutralGlowKeys(host.read(),origin);
+ const selectedMaterialKeys=()=>sharedId()?[]:acEditableMaterialKeys(host.read(),origin);
+ const material=()=>draft?acInkMaterial(draft):sharedInkFilterMaterial(filters(),sharedId())??acReadMaterial(host.read(),origin,selectedMaterialKeys(),source);
+ const materialEditable=()=>!!draft||!!sharedId()||selectedMaterialKeys().length>0;
+ const sharedConsumers=()=>{const id=sharedId();return id?paintHierarchyKeys(undefined,PAINT_LEAVES.filter(leaf=>isInkLeaf(leaf)&&filters()?.components[leaf]?.shared===id)):[];};
+ const materialWorld=(world:World,delta:Partial<ACInkMaterial>)=>sharedId()?acEditSharedInkFilterWorld(world,origin,sharedId(),delta):acEditMaterialWorld(world,origin,selectedMaterialKeys(),delta);
  const neutralEditable=()=>materialEditable()||neutralGlowKeys().length>0;
  const glowNeutral=()=>acGlowNeutralFilter(current(),draft?glow():preferred(neutralGlowKeys())?profile(preferred(neutralGlowKeys())!):undefined);
  const neutralCutoff=()=>materialEditable()?material().bwCutoff:glowNeutral().cutoff;
@@ -109,13 +117,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  function updateMaterial(delta:Partial<ACInkMaterial>){
   if(draft){update(delta);return;}
-  if(!selectedMaterialKeys().length)return;
-  host.change(world=>applyAppearance(world,acEditMaterialWorld(world,origin,selectedMaterialKeys(),delta)));
+  if(!materialEditable())return;
+  host.change(world=>applyAppearance(world,materialWorld(world,delta)));
  }
  function previewMaterial(delta?:Partial<ACInkMaterial>){
   if(draft){preview(delta);return;}
   ballDelta=delta;syncBalls();
-  const world=host.read(),keys=selectedMaterialKeys(),next=delta?acEditMaterialWorld(world,origin,keys,delta):world;
+  const world=host.read(),keys=sharedId()?sharedConsumers():selectedMaterialKeys(),next=delta?materialWorld(world,delta):world;
   previewEditedPaint(world,next,keys);
  }
  function editNeutral(delta:Partial<ACGlowNeutralFilter>,previewing=false){
@@ -123,6 +131,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const next={...glowNeutral(),...delta};
    const patch={bwCutoff:next.cutoff,neutralBlackOnly:next.blackOnly,neutralNoGlow:next.exclude,glow:{...glow(),neutralFilter:next}};
    if(previewing)preview(patch);else update(patch);return;
+  }
+  if(sharedId()){
+   const patch:Partial<ACInkMaterial>={};
+   if(delta.cutoff!==undefined)patch.bwCutoff=delta.cutoff;
+   if(delta.blackOnly!==undefined)patch.neutralBlackOnly=delta.blackOnly;
+   if(Object.keys(patch).length){if(previewing)previewMaterial(patch);else updateMaterial(patch);}
+   return;
   }
   if(previewing){
    const world=host.read(),next=acEditNeutralWorld(world,origin,delta);
@@ -133,7 +148,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const row=slider(label,min,max,()=>Math.round(material()[property]*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
-  row.title='Independent ink material: applies only to unlocked ink targets, not glow propagation.';
+  row.title='Ink material: edit the selected shared filter or unlocked component values.';
   syncs.push(()=>{row.querySelector('input')!.disabled=!materialEditable();});
   return row;
  }
@@ -163,10 +178,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const allActive=(k:PaintLeafKey[])=>k.length>0&&k.every(v=>paintLeafActive(rule(),...paintKeyParts(v)));
    b.title=label+(root?' · Click: switch source or toggle all if already selected':' · Click: toggle in selected source')+' · Right-click: select editing target · Shift+right-click: toggle additional targets';
    b.onclick=e=>{
+    cancelEdits();
     if(root){const switching=source!==root;source=root;if(switching||e.shiftKey){sync();return;}}
     const k=keys();if(k.length)attempt(()=>host.change(world=>setPaintHierarchyActive(world,origin,k,!allActive(k))));sync();
    };
    const edit=(additive=false)=>{
+    cancelEdits();sharedEdit='';
     if(root)source=root;
     const k=keys();if(!draft&&k.length)attempt(()=>host.change(world=>togglePaintHierarchyEditing(world,origin,k,additive)));sync();
    };
@@ -202,6 +219,52 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   button(world,'Node and Omnic',['nodes','nodeGlow'],'').classList.add('ac-paint-circle');
   button(world,'Binder',['binders','binderGlow'],'').classList.add('ac-paint-binder');
   if(!origin){button(targets,'Mouse trail',['trailGlow'],'∿');button(targets,'Ripple color',['ripple'],'◎');}
+ }
+ /** Compact source ownership controls; every filter uses the existing DOFs. */
+ function filterSelector(){
+  const editRow=document.createElement('label'),edit=document.createElement('select'),add=document.createElement('button'),name=document.createElement('input');
+  edit.setAttribute('aria-label','Edit ink filter');add.type='button';add.textContent='+';add.setAttribute('aria-label','Create shared filter');
+  name.type='text';name.maxLength=100;name.placeholder='Filter name';name.setAttribute('aria-label','Shared filter name');
+  editRow.append('Edit',dropdown(edit),add,name);body.append(editRow);
+  const inputRow=document.createElement('label'),input=document.createElement('select');
+  input.setAttribute('aria-label','Input for unlocked ink components');inputRow.append('Input',dropdown(input));body.append(inputRow);
+  let optionKey='',shownName='';
+  edit.onchange=()=>{cancelEdits();sharedEdit=edit.value;sync();};
+  add.onclick=()=>attempt(()=>{
+   cancelEdits();let id='';
+   host.change(world=>{
+    const created=createInkFilter(world.appearance?.imageColors?.[key]?.imageV2?.inkFilters);
+    id=created.id;applyAppearance(world,acSetInkFiltersWorld(world,origin,created.profiles));
+   });
+   sharedEdit=id;sync();name.focus();name.select();
+  });
+  name.onchange=()=>attempt(()=>{
+   const id=sharedId();if(!id)return;
+   cancelEdits();host.change(world=>applyAppearance(world,acEditSharedInkFilterWorld(world,origin,id,{},name.value)));sync();
+  });
+  input.onchange=()=>attempt(()=>{
+   const id=input.value;if(!id)return;
+   cancelEdits();
+   host.change(world=>applyAppearance(world,acAssignInkFilterWorld(world,origin,selectedMaterialKeys(),id==='legacy'?null:id==='original'?undefined:id)));sync();
+  });
+  syncs.push(()=>{
+   const profiles=filters(),entries=Object.entries(profiles?.shared??{}),signature=JSON.stringify(entries.map(([id,f])=>[id,f.name]));
+   if(signature!==optionKey||!edit.options.length){
+    optionKey=signature;
+    edit.replaceChildren(new Option('Local components',''),...entries.map(([id,f])=>new Option(f.name,id)));
+    const mixed=new Option('Mixed / no target','');mixed.disabled=true;
+    input.replaceChildren(mixed,new Option('Original','original'),new Option('Legacy (previous settings)','legacy'),...entries.map(([id,f])=>new Option(f.name,id)));
+   }
+   const id=sharedId();setDropdownValue(edit,id);
+   const nextName=id?profiles?.shared[id]?.name??'':'';
+   if(shownName!==nextName||document.activeElement!==name)name.value=nextName;
+   shownName=nextName;name.hidden=!id;name.disabled=!!draft;
+   edit.disabled=add.disabled=!!draft||!active();
+   const keys=selectedMaterialKeys();
+   const values=keys.map(k=>{const binding=profiles?.components[paintKeyParts(k)[1] as InkLeaf];return binding?binding.shared??'original':'legacy';});
+   setDropdownValue(input,values.length&&values.every(v=>v===values[0])?values[0]:'');
+   input.disabled=!!draft||!active()||!keys.length;
+  });
  }
  const previewGlow=(delta?:GlowEdit)=>{
   ballDelta=delta?{glow:{...glow(),...deltaFor(delta)}}:undefined;syncBalls();
@@ -254,7 +317,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  subscriptions.push(host.subscribe(sync));sync();return;
  }
  if(!balls)return;
- targetSelector();
+ targetSelector();filterSelector();
  const paleRow=materialSlider('paleAmount','Pale %',0,99);
  balls.add(paleRow,'Pale %',()=>[{paleAmount:0},{paleAmount:.99}]);
  const backgroundRow=numeric('backgroundBrightness','Background brightness %',100,false);

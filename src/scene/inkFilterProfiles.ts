@@ -16,9 +16,12 @@ export function validInkFilterProfiles(value:unknown):value is InkFilterProfiles
  Object.entries(value.components).every(([leaf,b])=>PAINT_LEAVES.some(l=>l===leaf&&isInkLeaf(l))&&record(b)&&Object.keys(b).every(k=>k==='shared'||k==='local')&&
   (b.shared===undefined||typeof b.shared==='string'&&Object.hasOwn(shared,b.shared))&&(b.local===undefined||validACInkDelta(b.local)));
 }
+export function sharedInkFilterMaterial(profiles:InkFilterProfiles|undefined,id:string):ACInkMaterial|undefined{
+ const filter=profiles?.shared[id];return filter?resolveACInkDelta(acInkMaterial(),filter.delta):undefined;
+}
 export function inkFilterBase(profiles:InkFilterProfiles,leaf:InkLeaf):ACInkMaterial{
  const id=profiles.components[leaf]?.shared;
- return resolveACInkDelta(acInkMaterial(),id?profiles.shared[id]?.delta:undefined);
+ return (id?sharedInkFilterMaterial(profiles,id):undefined)??acInkMaterial();
 }
 /** Undefined means legacy/unassigned. An empty binding explicitly uses the
  * original source with no modification. */
@@ -54,5 +57,12 @@ export function editLocalInkFilter(profiles:InkFilterProfiles,leaves:readonly In
   const local=editACInkDelta(inkFilterBase(profiles,leaf),binding.local??{},edit);
   components[leaf]={...(binding.shared?{shared:binding.shared}:{}),...(Object.keys(local).length?{local}:{})};
  }
+ return {...profiles,components};
+}
+
+/** Return to the still-retained legacy settings during the migration. */
+export function unlinkInkFilter(profiles:InkFilterProfiles,leaves:readonly InkLeaf[]):InkFilterProfiles{
+ const components={...profiles.components};
+ for(const leaf of new Set(leaves))delete components[leaf];
  return {...profiles,components};
 }

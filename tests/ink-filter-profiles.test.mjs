@@ -52,7 +52,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {writePaint} from '../src/core/appearance.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
 import {imageV2Palette,effectivePaintTuning,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
-import {acEditMaterialWorld,acEditedPaintVisible,acGlowWorld} from '../src/scene/acIntensity.ts';
+import {acEditMaterialWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
 import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {validTextPalette} from '../src/properties/textPalette.ts';
 import {captureAutoColorPreset,applyAutoColorPreset} from '../src/scene/autoColorPresets.ts';
@@ -88,4 +88,26 @@ test('linked material is resolved for both routes; old snapshots remain unchange
  assert.ok(validPreset(preset,'image'));
  const restored=emptyWorld();applyAutoColorPreset(restored,undefined,'image',preset);
  assert.deepEqual(restored.appearance.imageColors.default.imageV2.inkFilters,preset.settings.inkFilters);
+});
+
+test('shared editing, assignment and returning to legacy use the world transaction and locks',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['text']);
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const {id,profiles}=createInkFilter(undefined,'Shared');
+ const created=acSetInkFiltersWorld(world,undefined,profiles);
+ const linked=acAssignInkFilterWorld(created,undefined,['ordinary:text','ordinary:background'],id);
+ const rule=linked.appearance.imageColors.default.imageV2;
+ assert.deepEqual(rule.inkFilters.components,{text:{shared:id}});
+ const changed=acEditSharedInkFilterWorld(linked,undefined,id,{saturation:1.5},'Eye candy');
+ assert.equal(paintLeafMaterial(changed.appearance.imageColors.default.imageV2,'ordinary','text').saturation,1.5);
+ assert.equal(paintLeafMaterial(changed.appearance.imageColors.default.imageV2,'ordinary','background').saturation,.7);
+ assert.equal(changed.appearance.imageColors.default.imageV2.inkFilters.shared[id].name,'Eye candy');
+ assert.equal(acEditedPaintVisible(linked,changed,undefined,keys),true);
+ assert.equal(paintLeafMaterial(linked.appearance.imageColors.default.imageV2,'ordinary','text').saturation,1);
+ const original=acAssignInkFilterWorld(changed,undefined,keys,undefined);
+ assert.equal(paintLeafMaterial(original.appearance.imageColors.default.imageV2,'ordinary','text').saturation,1);
+ const legacy=acAssignInkFilterWorld(original,undefined,keys,null);
+ assert.equal(paintLeafMaterial(legacy.appearance.imageColors.default.imageV2,'ordinary','text').saturation,.7);
+ assert.deepEqual(legacy.appearance.imageColors.default.imageV2.inkFilters.components,{});
 });
