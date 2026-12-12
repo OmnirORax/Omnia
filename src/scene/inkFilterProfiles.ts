@@ -1,28 +1,18 @@
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta,type ACInkMaterial,type ACInkDelta} from '../properties/acSourceInk.ts';
 import {PAINT_LEAVES,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
-import {PALETTE_FAMILIES} from './palette.ts';
 
 /** One shared input, optional named preset, then local component parameters.
  * No AC/M distinction or renderer resource ownership in this model. */
-export type InkFilterColorSelection={ranks:readonly number[];inverseOccupation?:boolean;excludeNeutralMotifs?:boolean;customColor?:string};
 export type InkFilterProfiles={
- shared:Record<string,{name:string;delta:ACInkDelta;colors?:InkFilterColorSelection}>;
+ shared:Record<string,{name:string;delta:ACInkDelta}>;
  components:Partial<Record<InkLeaf,{shared?:string;local?:ACInkDelta}>>;
 };
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const validName=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=100;
-export function validInkFilterColorSelection(value:unknown):value is InkFilterColorSelection{
- if(!record(value)||!Array.isArray(value.ranks)||!value.ranks.length||value.ranks.length>PALETTE_FAMILIES.length||
-  new Set(value.ranks).size!==value.ranks.length||!value.ranks.every(n=>Number.isInteger(n)&&n>=1&&n<=PALETTE_FAMILIES.length))return false;
- return Object.keys(value).every(key=>['ranks','inverseOccupation','excludeNeutralMotifs','customColor'].includes(key))&&
-  (value.inverseOccupation===undefined||typeof value.inverseOccupation==='boolean')&&
-  (value.excludeNeutralMotifs===undefined||typeof value.excludeNeutralMotifs==='boolean')&&
-  (value.customColor===undefined||typeof value.customColor==='string'&&/^#[0-9a-f]{6}$/i.test(value.customColor));
-}
 export function validInkFilterProfiles(value:unknown):value is InkFilterProfiles{
  if(!record(value)||Object.keys(value).length!==2||!record(value.shared)||!record(value.components))return false;
  const shared=value.shared;
- return Object.entries(shared).every(([id,f])=>/^f[1-9][0-9]*$/.test(id)&&record(f)&&Object.keys(f).every(k=>k==='name'||k==='delta'||k==='colors')&&validName(f.name)&&validACInkDelta(f.delta)&&(f.colors===undefined||validInkFilterColorSelection(f.colors)))&&
+ return Object.entries(shared).every(([id,f])=>/^f[1-9][0-9]*$/.test(id)&&record(f)&&Object.keys(f).length===2&&validName(f.name)&&validACInkDelta(f.delta))&&
  Object.entries(value.components).every(([leaf,b])=>PAINT_LEAVES.some(l=>l===leaf&&isInkLeaf(l))&&record(b)&&Object.keys(b).every(k=>k==='shared'||k==='local')&&
   (b.shared===undefined||typeof b.shared==='string'&&Object.hasOwn(shared,b.shared))&&(b.local===undefined||validACInkDelta(b.local)));
 }
@@ -47,13 +37,7 @@ export function createInkFilter(profiles:InkFilterProfiles|undefined,name?:strin
 }
 export function editSharedInkFilter(profiles:InkFilterProfiles,id:string,edit:Partial<ACInkMaterial>={},name?:string):InkFilterProfiles{
  const before=profiles.shared[id];if(!before)return profiles;
- return {...profiles,shared:{...profiles.shared,[id]:{...before,name:validName(name)?name.trim():before.name,delta:editACInkDelta(acInkMaterial(),before.delta,edit)}}};
-}
-export function editSharedInkFilterColors(profiles:InkFilterProfiles,id:string,colors?:InkFilterColorSelection):InkFilterProfiles{
- const before=profiles.shared[id];if(!before)return profiles;
- if(colors!==undefined&&!validInkFilterColorSelection(colors))throw Error('Invalid shared color selection.');
- const next={...before};if(colors)next.colors={...colors,ranks:[...colors.ranks]};else delete next.colors;
- return {...profiles,shared:{...profiles.shared,[id]:next}};
+ return {...profiles,shared:{...profiles.shared,[id]:{name:validName(name)?name.trim():before.name,delta:editACInkDelta(acInkMaterial(),before.delta,edit)}}};
 }
 /** A link changes only upstream ownership; previously authored local offsets
  * survive relinking. A first link has no local modifications. */

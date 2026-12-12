@@ -16,9 +16,7 @@ import {createDocumentColorFields} from '../scene/documentWallpaper.ts';
 import {createMipmapTextGlow,mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
-import type {TextPalette} from '../properties/textPalette.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
-import {acquireInkFilterLookup,hasInkFilterBinding,inkFilterLookupKey,type ImagePixelInk} from '../properties/imagePixelInk.ts';
 import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
 import {textSlices} from './textSlices.ts';
 import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
@@ -209,9 +207,8 @@ export function configureACSurface(u:ReturnType<typeof createDocumentColorCompos
 function setSourceMaterial(vector:THREE.Vector4,tuning:ACSourceTuning){vector.set(tuning.fillGain,tuning.fillOffset,tuning.saturation,tuning.bwCutoff);}
 /** Glyph consumers sample raw AC/M colors; emission still inherits its legacy source response.
  * Source tuning does not alter shape or require a separately transformed texture. */
-export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],leaf:InkLeaf,automatic=true,lookup?:THREE.Texture){
- const tuning=effectiveInkMaterial(palette,leaf),emission=activeUiEmission(palette),bound=hasInkFilterBinding(palette,leaf);
- u.acFillLookup.value=lookup??u.baseContour.value;u.acFillLookupEnabled.value=automatic&&bound&&!!lookup;u.imagePixelAbsoluteSaturation.value=1;
+export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],leaf:InkLeaf,automatic=true){
+ const tuning=effectiveInkMaterial(palette,leaf),emission=activeUiEmission(palette);
  u.acRawSource.value=true;
  setSourceMaterial(u.acEmissionMaterial.value,acSourceTuning(emission));
  setSourceMaterial(u.acFillMaterial.value,tuning);
@@ -224,13 +221,11 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
  }
 }
 /** Contour ink selects an already published source field, never an emission profile. */
-export function configureTextContour(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],active:boolean,base:readonly THREE.Texture[],lookup?:THREE.Texture){
+export function configureTextContour(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],active:boolean,base:readonly THREE.Texture[]){
  const tuning=effectivePaintTuning(palette,'textContour');
- const bound=hasInkFilterBinding(palette,'textContour');
  u.acTextContour.value=active&&tuning.transparency<1;
  u.acContourWidth.value=effectiveContourWidth(palette);
- u.acTextContourInk.value=base[bound?1:motifMapped(palette,'textContour')?2:0];
- u.acContourLookup.value=lookup??base[1];u.acContourLookupEnabled.value=bound&&!!lookup;u.imagePixelAbsoluteSaturation.value=1;
+ u.acTextContourInk.value=base[motifMapped(palette,'textContour')?2:0];
  u.acTextContourTuning.value.set(tuning.brightness,1-tuning.transparency);
  const material=effectiveInkMaterial(palette,'textContour');
  setSourceMaterial(u.acContourMaterial.value,material);
@@ -369,14 +364,6 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
  let renderedWidth=0,renderedHeight=0;
  let lastPaint:ReturnType<typeof documentGpuGlowPaint>,lastKey='';
  let fields:ReturnType<typeof createDocumentColorFields>|undefined;
- let textLookup:ImagePixelInk|undefined,contourLookup:ImagePixelInk|undefined,textLookupKey='',contourLookupKey='';
- function syncLookup(palette:TextPalette|undefined,leaf:'text'|'textContour'){
-  const key=inkFilterLookupKey(palette,leaf);
-  if(leaf==='text'&&key!==textLookupKey){const next=acquireInkFilterLookup(palette,leaf);textLookup?.release();textLookup=next;textLookupKey=key;}
-  if(leaf==='textContour'&&key!==contourLookupKey){const next=acquireInkFilterLookup(palette,leaf);contourLookup?.release();contourLookup=next;contourLookupKey=key;}
-  return leaf==='text'?textLookup?.texture:contourLookup?.texture;
- }
- function releaseLookups(){textLookup?.release();contourLookup?.release();textLookup=contourLookup=undefined;textLookupKey=contourLookupKey='';}
  const fixedColor=new THREE.Color();
  const key={};
  function suspend(){
@@ -420,7 +407,6 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
  function render(position?:Position){
   if(closed||failed||!position){suspend();return;}
   const paint=documentGpuGlowPaint(frameHost),palette=paint?.palette??paint?.fieldPalette;
-  if(!palette)releaseLookups();
   if(!paint||!palette){suspend();return;}
   const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'textGlow',!paint.fixedGlow),pad=AC_PAD;
   if(!ac){suspend();return;}
@@ -436,8 +422,6 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    composite.documentBoldStroke.value=true;
    fields??=createDocumentColorFields(renderer,frameHost,requestPosition,false,true);
    const spread=acActiveSpread(ac),sourceGlow=paint.fixedGlow?paint.glow??0:1;
-   const textInkLookup=syncLookup(palette,'text'),contourInkLookup=syncLookup(palette,'textContour');
-   const textFilterBound=hasInkFilterBinding(palette,'text');
    const colorFields=fields?.update();
    if(!colorFields){suspend();return;}
    const [frameWidth,frameHeight]=[colorFields.width,colorFields.height];
@@ -449,7 +433,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    const edgeLimit=Math.min(MAX_SURFACE_EDGE,renderer.capabilities.maxTextureSize);
    const ratio=Math.min(deviceRatio,Math.sqrt(maskLimit/rasterArea),edgeLimit/Math.max(maskLayout.width,maskLayout.height));
    const outputRatio=Math.min(deviceRatio,Math.sqrt(maskLimit/(sizeX*sizeY)),edgeLimit/Math.max(sizeX,sizeY));
-   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,layerX,layerY,frameWidth,frameHeight,ratio,outputRatio,textFilterBound,inkFilterLookupKey(palette,'text'),hasInkFilterBinding(palette,'textContour'),inkFilterLookupKey(palette,'textContour')]);
+   const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,layerX,layerY,frameWidth,frameHeight,ratio,outputRatio]);
    if(visible&&lastKey===drawKey&&!paintChanged&&!colorFields?.rebuilt){if(marksDirty)publishMarks();return;}
    if(maskRatio!==ratio){
     drawn=surface.rasterize(maskLayout,ratio);
@@ -490,12 +474,11 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    }
    {
     const {base}=colorFields;
-    composite.baseFill.value=base[textFilterBound?1:motifMapped(palette,'text')?2:0];
+    composite.baseFill.value=base[motifMapped(palette,'text')?2:0];
     composite.baseContour.value=base[1];
     composite.emissionFill.value=base[motifMapped(palette,'textGlow')?2:0];
-    if(paintChanged)configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));
-    configureGlyphMaterials(composite,palette,'text',!paint.fieldPalette,textInkLookup);
-    configureTextContour(composite,palette,!!paint.textContour,base,contourInkLookup);
+    if(paintChanged){configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));configureGlyphMaterials(composite,palette,'text',!paint.fieldPalette);}
+    configureTextContour(composite,palette,!!paint.textContour,base);
     composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);
    }
    surface.render(ratio,ac,colorFields.baseRevision,acEdgeThickness(emission),acContrastThickness(emission));
@@ -531,7 +514,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   dispose(){
    closed=true;observer.disconnect();resizeObserver.disconnect();stopCenter();suspend();
    for(const element of painted)element.removeAttribute('data-gpu-glow-glyph');
-   fields?.dispose();surface?.dispose();releaseLookups();overlay.remove();
+   fields?.dispose();surface?.dispose();overlay.remove();
   },
  };
 }

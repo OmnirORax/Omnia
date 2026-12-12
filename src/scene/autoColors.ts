@@ -7,7 +7,7 @@ import {writePaint} from '../core/appearance.ts';
 import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
 import {selectedMotifRanks} from './motifMembership.ts';
-import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,inkFilterColorPalettes,type ImageColorCombo} from './colorCombo.ts';
+import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
 import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel,PAINT_SOURCES,paintSourceLeaves,paintLeafKey,type PaintLeaf,type PaintSource,type PaintLeafKey,type GlowLeaf} from './autoColorChannels.ts';
 export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<'ac'|'motifs',AutoColorChannel[]>>;imageV2?:ImageV2Settings;acChannels?:readonly PaintLeaf[];paintLocks?:readonly PaintLeafKey[]};
 export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
@@ -189,8 +189,7 @@ export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)
     if(ranks.length)settings={...settings,motifRanks:ranks,autoMotifColor:settings.autoMotifColor??false};
     const combo=matchedImageColors(sampled,settings,image??undefined);
     const origin=key==='default'?undefined:JSON.parse(key) as Origin;if(origin&&!locate(current,origin))return;
-    const filterPalettes=inkFilterColorPalettes(sampled.source,settings.inkFilters);
-    const palette={...comboPalette(combo,settings),...(filterPalettes?{inkFilterPalettes:filterPalettes}:{})},textTarget=origin?'nodeText' as const:'text' as const;
+    const palette=comboPalette(combo,settings),textTarget=origin?'nodeText' as const:'text' as const;
     if(!ranks.length&&JSON.stringify(origin?locate(current,origin)?.textAppearance?.palette:current.appearance?.text?.palette)===JSON.stringify(palette))return;
     host.change(next=>{if(ranks.length)configureImageColorRule(next,origin,{motifRanks:ranks,autoMotifColor:settings.autoMotifColor},true,true);writePaint(next,textTarget,origin?[origin]:[],{palette},'automatic');});
    }catch(error){if(image&&!cache.get(image)?.resolved)cache.delete(image);if(!closed&&wanted.get(key)===stamp){wanted.delete(key);host.error(error);}}});

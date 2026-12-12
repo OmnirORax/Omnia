@@ -7,7 +7,7 @@ import {editGlowLeaves,glowLeafProfile,paintLeafTuning,paintLeafMaterial,paintLe
 import {locate,type World,type Origin} from '../core/model.ts';
 import {paintPreview} from '../core/appearance.ts';
 import type {GlowLeafProfiles,PaintTunings} from '../properties/textPalette.ts';
-import {editSharedInkFilter,editSharedInkFilterColors,linkInkFilter,unlinkInkFilter,type InkFilterProfiles,type InkFilterColorSelection} from './inkFilterProfiles.ts';
+import {editSharedInkFilter,linkInkFilter,unlinkInkFilter,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
 export const intensityModes=['proportional','uniform'] as const;
 export type IntensityMode=typeof intensityModes[number];
@@ -103,10 +103,6 @@ export function acSetInkFiltersWorld(world:World,origin:Origin|undefined,filters
 export function acEditSharedInkFilterWorld(world:World,origin:Origin|undefined,id:string,edit:Partial<ACInkMaterial>={},name?:string):World{
  const profiles=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2?.inkFilters;
  return profiles?acSetInkFiltersWorld(world,origin,editSharedInkFilter(profiles,id,edit,name)):world;
-}
-export function acEditSharedInkFilterColorsWorld(world:World,origin:Origin|undefined,id:string,colors?:InkFilterColorSelection):World{
- const profiles=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2?.inkFilters;
- return profiles?acSetInkFiltersWorld(world,origin,editSharedInkFilterColors(profiles,id,colors)):world;
 }
 /** Only explicitly unlocked ink leaves may be assigned. The two legacy
  * routing keys do not create two component bindings. */
