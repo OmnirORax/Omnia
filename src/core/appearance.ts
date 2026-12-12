@@ -1,5 +1,5 @@
 import {effectivePaintTuning} from '../scene/imageV2Settings.ts';
-import {ruleAutoGlow} from '../scene/autoColors.ts';
+import {ruleAutoGlow,textContourActive} from '../scene/autoColors.ts';
 import {NODE_VISUAL_DEFAULTS,validateNodePaint,type NodePaint} from '../properties/nodeVisuals.ts';
 import {brightHex} from '../composer/runtime/appearance/resolve.ts';
 import { locate, type Origin, type World, type Structure } from './model.ts';
@@ -107,7 +107,7 @@ export function worldTextPaint(world:World):ResolvedPaint{
  const fieldPalette=rule?.enabled&&rule.imageV2&&rule.manual.includes('text')?paint.palette:undefined;
  const inactiveFieldPalette=rule?.imageV2&&!rule.enabled?paint.palette:undefined;
  if(rule?.imageV2&&(!rule.enabled||rule.manual.includes('text')))delete paint.palette;
- return {...paint,...(fieldPalette?{fieldPalette}:{}),...(rule?.enabled&&!ruleAutoGlow(rule,'glyphGlow')?{fixedGlow:true}:{}),
+ return {...paint,...(textContourActive(rule)?{textContour:true}:{}),...(fieldPalette?{fieldPalette}:{}),...(rule?.enabled&&!ruleAutoGlow(rule,'glyphGlow')?{fixedGlow:true}:{}),
    ...(inactiveFieldPalette?{inactiveFieldPalette}:{}),
   ...(rule?.imageV2&&(paint.palette||fieldPalette)?{fieldGlowTechnique:rule.imageV2?.glowTechnique}:{}),};
 }
@@ -130,7 +130,7 @@ function resolvedNodeTextPaint(world:World,actual?:Structure,lookup:(origin:Orig
  if(color){if(fixedGlow&&!paint.glowColor)paint.glowColor=paint.color;paint.color=color;}
  const fieldPalette=fieldRule?.enabled&&manualText?paint.palette:undefined;
  if(manualText)delete paint.palette;
- return {...resolvedTextPaint(paint),...(fieldPalette?{fieldPalette}:{}),...(fixedGlow?{fixedGlow}:{}),
+ return {...resolvedTextPaint(paint),...(textContourActive(fieldRule)?{textContour:true}:{}),...(fieldPalette?{fieldPalette}:{}),...(fixedGlow?{fixedGlow}:{}),
   ...(inactiveFieldPalette?{inactiveFieldPalette}:{}),
   ...(fieldRule?.imageV2&&(paint.palette||fieldPalette)?{fieldGlowTechnique:fieldRule.imageV2?.glowTechnique}:{}),};
 }

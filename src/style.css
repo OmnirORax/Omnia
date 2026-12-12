@@ -231,6 +231,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  .ac-paint-node[data-source-selected="true"]::before{content:"";position:absolute;inset:-.12em;border:2px solid #e8eef5;border-radius:.2em;pointer-events:none}
  .ac-paint-world{display:inline-flex;align-items:center;position:relative}
  .ac-paint-contour>.ac-paint-face,.ac-paint-background>.ac-paint-face{box-sizing:border-box;width:1em;height:1em;border-radius:.06em}
+ .ac-paint-text-contour>.ac-paint-face{font-weight:700;-webkit-text-fill-color:transparent;-webkit-text-stroke:.7px currentColor}
  .ac-paint-contour>.ac-paint-face{border:1px solid currentColor!important}
  .ac-paint-background>.ac-paint-face{background:currentColor!important}
  .ac-paint-button>.ac-paint-face,.ac-paint-button-contour>.ac-paint-face{box-sizing:border-box;width:1.2em;height:.72em;min-height:0;border-radius:.2em}

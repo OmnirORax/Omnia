@@ -3,13 +3,13 @@ export type AutoColorChannel=typeof AUTO_COLOR_CHANNELS[number];
 
 /** Motif source routing can be more specific than the AC participation switches. */
 export const MOTIF_GLOW_CHANNELS=['glyphGlow','borderGlow','nodeGlow','binderGlow','buttonBorderGlow','trailGlow'] as const;
-export const MOTIF_COLOR_CHANNELS=[...AUTO_COLOR_CHANNELS,'checkbox','ripple',...MOTIF_GLOW_CHANNELS] as const;
+export const MOTIF_COLOR_CHANNELS=[...AUTO_COLOR_CHANNELS,'textContour','checkbox','ripple',...MOTIF_GLOW_CHANNELS] as const;
 export type MotifColorChannel=typeof MOTIF_COLOR_CHANNELS[number];
-export function expandedMotifChannels(channels:readonly MotifColorChannel[] = MOTIF_COLOR_CHANNELS):MotifColorChannel[]{
+export function expandedMotifChannels(channels:readonly MotifColorChannel[] = MOTIF_COLOR_CHANNELS.filter(c=>c!=='textContour')):MotifColorChannel[]{
  return [...new Set(channels.flatMap(c=>c==='textGlow'?[...MOTIF_GLOW_CHANNELS]:[c]))];
 }
 export function motifChannelSelected(channels:readonly MotifColorChannel[]|undefined,channel:MotifColorChannel){
- if(!channels)return channel!=='ripple';
+ if(!channels)return channel!=='ripple'&&channel!=='textContour';
  if(channel==='textGlow')return channels.includes('textGlow')||channels.includes('glyphGlow');
  return channels.includes(channel)||(MOTIF_GLOW_CHANNELS.some(c=>c===channel)&&channels.includes('textGlow'));
 }
@@ -17,7 +17,7 @@ export function motifChannelSelected(channels:readonly MotifColorChannel[]|undef
 // Motifs select the source of automatic paint, not a second paint layer.
 // Glow routes share one existing AC participation gate.
 export function motifAutoChannel(channel:MotifColorChannel):AutoColorChannel|undefined{
- if(channel==='checkbox'||channel==='ripple')return undefined;
+ if(channel==='checkbox'||channel==='ripple'||channel==='textContour')return undefined;
  return MOTIF_GLOW_CHANNELS.some(c=>c===channel)?'textGlow':channel as AutoColorChannel;
 }
 export const AUTO_COLOR_LABELS:Record<AutoColorChannel,string>={

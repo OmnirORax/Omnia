@@ -1,5 +1,5 @@
 import {sameValue} from '../core/equality.ts';
-import {ruleAuto,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
+import {ruleAuto,ruleAutoGlow,textContourActive,type AutoColorRule} from '../scene/autoColors.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {createSpatialUiGlyphs} from './spatialUiGlyphs.ts';
 import {screenSpatialPalette} from '../scene/documentWallpaper.ts';
@@ -41,7 +41,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
    element.style.setProperty('--omnium-native-spatial-x',`${-left}px`);
    element.style.setProperty('--omnium-native-spatial-y',`${-top}px`);
   }
-  glyphs.render(paint,autoText(),autoGlow(),autoIcon());
+  glyphs.render(paint,autoText(),autoGlow(),autoIcon(),textContourActive(currentRule));
  }
  function schedule(){
   if(!placementFrame)placementFrame=requestAnimationFrame(align);
@@ -127,7 +127,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
   return {status:'unsupported',reason:textReason.get(element)??(glow&&!glyphs.glowApplied(element)?'The native shadow has no compatible resolved text glow profile.':
    (element instanceof HTMLElement?glyphs.reason(element):undefined)??'Glyph coverage or color field is unavailable.')};
  };
- const glyphInputs=()=>[enabled(),autoIcon(),autoText(),autoGlow(),paint.glow,paint.glowSpread,paint.fieldGlowTechnique,
+ const glyphInputs=()=>[enabled(),autoIcon(),autoText(),autoGlow(),textContourActive(currentRule),paint.glow,paint.glowSpread,paint.fieldGlowTechnique,
   autoText()?undefined:paint.color,autoGlow()?undefined:paint.glowColor];
  return {report,get metrics(){return glyphs.metrics;},
   update(rule:AutoColorRule|undefined,value:TextPalette|undefined,appearance:ResolvedPaint){

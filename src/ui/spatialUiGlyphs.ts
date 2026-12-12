@@ -4,7 +4,7 @@ import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {configureACSurface,createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
+import {configureACSurface,configureTextContour,createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
 import {textSlices} from '../text/textSlices.ts';
 import {emboldenStrokeEm,emboldenStrokeOpacity} from '../properties/embolden.ts';
 import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
@@ -220,12 +220,12 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    pane.mask=mask;pane.ratio=undefined;
   }
  }
- function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean,autoIcon=false){
+ function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean,autoIcon=false,autoContour=false){
   if(failed||!panes.size||!pending.size&&(!fields||!fieldDirty))return;
   frames++;
   const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'textGlow',autoGlow),pad=acPadding;
   const sourceGlow=autoGlow?1:paint.glow??0;
-  if(!ac||!autoText&&!autoIcon&&(!autoGlow||!sourceGlow)){
+  if(!ac||!autoText&&!autoIcon&&!autoContour&&(!autoGlow||!sourceGlow)){
    for(const pane of pending)if(pane.active.length)show(pane,[]);
    pending.clear();fieldDirty=false;
    return;
@@ -233,7 +233,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=acActiveSpread(ac);
   const width=acEdgeThickness(emission);
   const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,ac?emission.paleAmount:0,acBWThreshold(emission),acNeutralEdges(emission),!!ac&&!!emission.neutralBlackOnly,!!ac&&!!emission.neutralNoGlow,!!ac&&!!emission.edgeExcludeBW,ac?emission.textEffect:undefined,ac?emission.edgeContrast:undefined,ac?acEdgeContrastStrength(emission):0,ac?coreColorGaps(emission):undefined,ac?acContrastThickness(emission):0,ac?acNearTextRadius(emission):0];
-  const fieldSpread=0,textActive=autoText||autoGlow&&!!sourceGlow;
+  const fieldSpread=0,textActive=autoText||autoContour||autoGlow&&!!sourceGlow;
   try{
    if(fields&&(fieldDirty||spreadKey!==fieldSpread))updateField(fieldSpread);
    // A first surface initializes the field for the remaining queued groups.
@@ -302,7 +302,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     const svgOnly=!mask.runs.length&&!!pane.svgRuns?.length;
     const mapped=motifMapped(palette,svgOnly?'icon':'text'),tuning=effectivePaintTuning(palette,svgOnly?'icon':'text',svgOnly?autoIcon:autoText);
     const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
-     autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,tuning,svgOnly,motifMapped(palette,'textGlow')]);
+     autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,tuning,svgOnly,motifMapped(palette,'textGlow'),autoContour,motifMapped(palette,'textContour'),effectivePaintTuning(palette,'textContour')]);
     if(key===pane.key&&!output.hidden)continue;
     pane.key=key;
     output.style.left=`${left}px`;output.style.top=`${top}px`;
@@ -324,6 +324,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
     configureACSurface(composite,emission,ac,tuning);
+    configureTextContour(composite,palette,autoContour&&!svgOnly,field.base);
     composite.hasGlow.value=(!svgOnly||autoGlow)&&glow>0&&(spread>0||!ac.sharp);
     surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission));
     copies++;show(pane,pane.drawn);
@@ -352,7 +353,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   },
   update(value:TextPalette|undefined){
    if(palette===value)return;
-   const before=paintConsumerInputs(palette,['text','icon'],['glyphGlow']),next=paintConsumerInputs(value,['text','icon'],['glyphGlow']);
+   const before=paintConsumerInputs(palette,['text','icon','textContour'],['glyphGlow']),next=paintConsumerInputs(value,['text','icon','textContour'],['glyphGlow']);
    if(sameValue(before,next)){palette=value;return;}
    for(const pane of panes.values())pending.add(pane);
    palette=value;

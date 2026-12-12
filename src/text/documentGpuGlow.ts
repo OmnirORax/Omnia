@@ -200,6 +200,14 @@ export function configureACSurface(u:ReturnType<typeof createDocumentColorCompos
  u.acLocalRadius.value=ac?acNearTextRadius(emission):0;
 }
 
+/** Contour ink selects an already published source field, never an emission profile. */
+export function configureTextContour(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],active:boolean,base:readonly THREE.Texture[]){
+ const tuning=effectivePaintTuning(palette,'textContour');
+ u.acTextContour.value=active&&tuning.transparency<1;
+ u.acTextContourInk.value=base[motifMapped(palette,'textContour')?2:0];
+ u.acTextContourTuning.value.set(tuning.brightness,1-tuning.transparency);
+}
+
 export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmissionReady:()=>void=()=>{},existingOutput?:HTMLCanvasElement){
  const output=existingOutput??document.createElement('canvas'),presentation=output.getContext('2d');
  if(!presentation)throw Error('Document paint surface unavailable');
@@ -435,6 +443,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.baseContour.value=base[1];
     composite.emissionFill.value=base[motifMapped(palette,'textGlow')?2:0];
     if(paintChanged)configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));
+    configureTextContour(composite,palette,!!paint.textContour,base);
     composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);
    }
    surface.render(ratio,ac,colorFields.baseRevision,acEdgeThickness(emission),acContrastThickness(emission));

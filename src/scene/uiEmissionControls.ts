@@ -151,6 +151,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   button(sources,'Automatic color',all,'AC','ordinary');
   button(sources,'Motif color',all,'M','motif');
   button(targets,'Text and icons',['text','icon','glyphGlow'],'T');
+  button(targets,'Text contour',['textContour'],'T').classList.add('ac-paint-text-contour');
   button(targets,'Window contours',['border','borderGlow'],'').classList.add('ac-paint-contour');
   button(targets,'Backgrounds',['background'],'').classList.add('ac-paint-background');
   button(targets,'Button contours',['buttonBorder','buttonBorderGlow'],'').classList.add('ac-paint-button-contour');
@@ -404,7 +405,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
  });
  syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!!draft||!active();});
- const edgeRow=slider('Text effect thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>acEdgeThickness(current()),n=>{
+ const edgeRow=slider('Text / contour thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>acEdgeThickness(current()),n=>{
   host.change(world=>{
    const before=current();
    const settings={...before,...acTextThicknessDelta(before,n)};
@@ -416,7 +417,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),...acTextThicknessDelta(current(),n)}));
   else preview(n===undefined?undefined:acTextThicknessDelta(current(),n));
  }});
- syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!!draft||!active()||!s.textEffect||s.textEffect==='off';});
+ syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!!draft||!active()||((!s.textEffect||s.textEffect==='off')&&!paintLeafActive(rule(),'ordinary','textContour')&&!paintLeafActive(rule(),'motif','textContour'));});
  body.append(bwRow);
  checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
  checkbox('No glow on B/W',()=>!!current().neutralNoGlow,on=>updateEdge({neutralNoGlow:on}),()=>!!draft||!active());
