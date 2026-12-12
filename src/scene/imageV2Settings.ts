@@ -4,7 +4,7 @@ import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type Pai
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
 import {sameValue} from '../core/equality.ts';
-import {resolveInkFilter,editLocalInkFilter} from './inkFilterProfiles.ts';
+import {resolveInkFilter,resolveInkFilterTuning,editLocalInkFilter,type InkTuning} from './inkFilterProfiles.ts';
 
 export type ImageV2Settings=Pick<PaletteSettings,'inkFilters'|'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'autoMotifCount'|'autoMotifMode'|'autoMotifPercent'|'excludeNeutralMotifs'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'motifRanks'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
@@ -69,7 +69,7 @@ function storedPaintLeafTuning(settings:PaletteSettings|undefined,source:PaintSo
  * AC/M source route. Unbound components retain their authored snapshots. */
 export function paintLeafTuning(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):PaintTuning{
  const stored=storedPaintLeafTuning(settings,source,leaf),material=resolveInkFilter(settings?.inkFilters,leaf);
- return material?{...stored,material}:stored;
+ return material?{...stored,...resolveInkFilterTuning(settings?.inkFilters,leaf),material}:stored;
 }
 export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:InkLeaf,automatic=true){
  return automatic?paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf):DEFAULT_PAINT_TUNING;
@@ -105,6 +105,17 @@ export function editInkResponses(settings:PaletteSettings|undefined,keys:readonl
   if(inkFilters?.components[leaf])linked.push(leaf);else legacy.push(key);
  }
  return {paintTuning:legacy.length?editInkMaterials(settings,legacy,delta):settings?.paintTuning,
+  inkFilters:inkFilters&&linked.length?editLocalInkFilter(inkFilters,linked,delta):inkFilters};
+}
+/** Scalar response edits share the same ownership as material edits. Legacy
+ * untouched carriers keep their old authored route snapshots. */
+export function editInkTuning(settings:PaletteSettings|undefined,keys:readonly InkLeafKey[],delta:Partial<InkTuning>):Pick<PaletteSettings,'paintTuning'|'inkFilters'>{
+ const inkFilters=settings?.inkFilters,linked:InkLeaf[]=[],legacy:InkLeafKey[]=[];
+ for(const key of new Set(keys)){
+  const leaf=key.split(':')[1] as InkLeaf;
+  if(inkFilters?.components[leaf])linked.push(leaf);else legacy.push(key);
+ }
+ return {paintTuning:legacy.length?editPaintTuning(settings,legacy,delta):settings?.paintTuning,
   inkFilters:inkFilters&&linked.length?editLocalInkFilter(inkFilters,linked,delta):inkFilters};
 }
 export function editPaintTuning(settings:PaletteSettings|undefined,keys:readonly InkLeafKey[],delta:Partial<PaintTuning>):PaintTunings{

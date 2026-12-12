@@ -1,18 +1,18 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {intensityDomain,acEditableGlowKeys,acEditableNeutralGlowKeys,acEditNeutralWorld,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acSetInkFiltersWorld,acEditSharedInkFilterWorld,acAssignInkFilterWorld} from './acIntensity.ts';
+import {intensityDomain,acEditableGlowKeys,acEditableNeutralGlowKeys,acEditNeutralWorld,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditInkTuningWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acSetInkFiltersWorld,acEditSharedInkFilterWorld,acAssignInkFilterWorld} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
-import {imageV2Palette,glowLeafProfile,paintLeafTuning,paintLeafContourWidth,editPaintTuning,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
+import {imageV2Palette,glowLeafProfile,paintLeafTuning,paintLeafContourWidth,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
-import {createInkFilter,sharedInkFilterMaterial} from './inkFilterProfiles.ts';
+import {createInkFilter,sharedInkFilterMaterial,sharedInkFilterTuning,type InkTuning} from './inkFilterProfiles.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
-import type {PaletteSettings,GlowLeafProfiles,PaintTuning,PaintTunings} from '../properties/textPalette.ts';
+import type {PaletteSettings,GlowLeafProfiles,PaintTunings} from '../properties/textPalette.ts';
 import type {Paint} from '../properties/visual.ts';
 
 type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(listener:()=>void)=>()=>void;
@@ -94,26 +94,25 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const neutralCutoff=()=>materialEditable()?material().bwCutoff:glowNeutral().cutoff;
  const neutralBlackOnly=()=>materialEditable()?material().neutralBlackOnly:glowNeutral().blackOnly;
  const textShapeEditable=()=>!draft&&active()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='text');
- const contourShapeEditable=()=>textShapeEditable()||!draft&&active()&&selectedMaterialKeys().some(k=>paintKeyParts(k)[1]==='textContour');
+ const contourShapeEditable=()=>!!sharedId()||textShapeEditable()||!draft&&active()&&selectedMaterialKeys().some(k=>paintKeyParts(k)[1]==='textContour');
  const ink=()=>{const k=preferred(selectedInkKeys());if(!k)return DEFAULT_PAINT_TUNING;const [s,l]=paintKeyParts(k);return paintLeafTuning(rule()?.imageV2,s,l as InkLeaf);};
  const profile=(k:GlowLeafKey)=>{const [source,leaf]=paintKeyParts(k);return glowLeafProfile(rule()?.imageV2,source,leaf as typeof MOTIF_GLOW_CHANNELS[number]);};
  const glow=()=>draft?resolveACGlow(draft.glow):acReadGlow(host.read(),origin,selectedGlowKeys(),source);
  const glowWorld=(world:World,settings:UiEmissionSettings,profiles?:GlowLeafProfiles,tuning?:PaintTunings)=>acGlowWorld(world,origin,settings,profiles,tuning);
  const applyAppearance=(world:World,next:World)=>acApplyAppearance(world,next,origin);
  const editWorld=(world:World,delta:GlowEdit)=>acEditGlowWorld(world,origin,selectedGlowKeys(),delta);
- const tuneWorld=(world:World,delta:Partial<PaintTuning>)=>{
-  const previous=world.appearance?.imageColors?.[key]?.imageV2;
-  return glowWorld(world,resolveUiEmissionBackground(previous?.uiEmission??DEFAULT_UI_EMISSION),undefined,editPaintTuning(previous,selectedInkKeys(),delta));
- };
+ const tuneWorld=(world:World,delta:Partial<InkTuning>)=>sharedId()?acEditSharedInkFilterWorld(world,origin,sharedId(),delta):acEditInkTuningWorld(world,origin,selectedInkKeys(),delta);
+ const tuningKeys=()=>sharedId()?sharedConsumers():selectedInkKeys();
+ const tuningEditable=()=>!draft&&(!!sharedId()||selectedInkKeys().length>0);
  function tuningSlider(property:'brightness'|'transparency',label:string,max:number){
-  const row=slider(label,0,max,()=>Math.round(ink()[property]*100),n=>{
-   if(!draft&&selectedInkKeys().length)host.change(world=>applyAppearance(world,tuneWorld(world,{[property]:n/100})));
+  const row=slider(label,0,max,()=>Math.round((sharedId()?sharedInkFilterTuning(filters(),sharedId(),property):ink()[property])*100),n=>{
+   if(tuningEditable())host.change(world=>applyAppearance(world,tuneWorld(world,{[property]:n/100})));
   },{step:1,format:n=>Math.round(n)+'%',preview:n=>{
    if(draft)return;
    const world=host.read(),next=n===undefined?world:tuneWorld(world,{[property]:n/100});
-   previewEditedPaint(world,next,selectedInkKeys());
+   previewEditedPaint(world,next,tuningKeys());
   }});
-  syncs.push(()=>{row.querySelector('input')!.disabled=!!draft||!selectedInkKeys().length;});return row;
+  syncs.push(()=>{row.querySelector('input')!.disabled=!tuningEditable();});return row;
  }
  function updateMaterial(delta:Partial<ACInkMaterial>){
   if(draft){update(delta);return;}
@@ -515,16 +514,17 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  });
  syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!textShapeEditable();});
  const edgeRow=slider('Text / contour thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>{
+  if(sharedId())return sharedInkFilterTuning(filters(),sharedId(),'contourWidth');
   const selected=preferred(selectedMaterialKeys().filter(k=>paintKeyParts(k)[1]==='textContour'));
   return selected?paintLeafContourWidth(rule()?.imageV2,paintKeyParts(selected)[0]):acEdgeThickness(current());
  },n=>{
-  if(contourShapeEditable())host.change(world=>applyAppearance(world,acEditContourWidthWorld(world,origin,n)));
+  if(contourShapeEditable())host.change(world=>applyAppearance(world,sharedId()?tuneWorld(world,{contourWidth:n}):acEditContourWidthWorld(world,origin,n)));
  },{step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',preview:n=>{
   if(!contourShapeEditable())return;
-  const world=host.read(),next=n===undefined?world:acEditContourWidthWorld(world,origin,n);
+  const world=host.read(),next=n===undefined?world:sharedId()?tuneWorld(world,{contourWidth:n}):acEditContourWidthWorld(world,origin,n);
   if(host.previewAppearance)host.previewAppearance(next);else host.preview(next);
  }});
- syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||(!(s.textEffect&&s.textEffect!=='off')&&!selectedMaterialKeys().some(k=>paintKeyParts(k)[1]==='textContour'));});
+ syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||(!sharedId()&&!(s.textEffect&&s.textEffect!=='off')&&!selectedMaterialKeys().some(k=>paintKeyParts(k)[1]==='textContour'));});
  body.append(bwRow);
  checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!textShapeEditable());
  checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!draft&&!neutralGlowKeys().length);

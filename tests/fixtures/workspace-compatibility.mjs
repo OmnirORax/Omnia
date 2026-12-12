@@ -31,3 +31,12 @@ workspaceFixtures.push(...[0,1].map(bound=>({id:'shared-ink-filters-'+bound,edit
  writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
  recoverAutoColorPresets(world,{image:[captureAutoColorPreset(world,undefined,'image','Shared filter '+bound)]});
 }})));
+
+workspaceFixtures.push(...[0,1].map(bound=>({id:'shared-ink-response-'+bound,edit:world=>{
+ const {id,profiles}=createInkFilter(undefined,'Response');
+ const shared=editSharedInkFilter(profiles,id,{brightness:bound,transparency:1-bound,contourWidth:bound?AC_EDGE_THICKNESS.max:AC_EDGE_THICKNESS.min});
+ const inkFilters=editLocalInkFilter(linkInkFilter(shared,['text','textContour'],id),['textContour'],{brightness:1-bound,transparency:bound,contourWidth:bound?AC_EDGE_THICKNESS.min:AC_EDGE_THICKNESS.max});
+ configureImageColorRule(world,undefined,{inkFilters},true);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
+ recoverAutoColorPresets(world,{image:[captureAutoColorPreset(world,undefined,'image','Response '+bound)]});
+}})));

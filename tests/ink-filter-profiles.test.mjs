@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
-import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,resolveInkFilter,validInkFilterProfiles} from '../src/scene/inkFilterProfiles.ts';
+import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,resolveInkFilter,resolveInkFilterTuning,validInkFilterProfiles,sharedInkFilterTuning} from '../src/scene/inkFilterProfiles.ts';
 
 test('named filters share only authored differences, with local component offsets',()=>{
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
@@ -52,8 +52,8 @@ import {emptyWorld} from '../src/core/model.ts';
 import {writePaint} from '../src/core/appearance.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
 import {imageV2Palette,effectivePaintTuning,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
-import {acEditMaterialWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
-import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {acEditMaterialWorld,acEditInkTuningWorld,acEditContourWidthWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
+import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS} from '../src/properties/uiEmission.ts';
 import {validTextPalette} from '../src/properties/textPalette.ts';
 import {captureAutoColorPreset,applyAutoColorPreset} from '../src/scene/autoColorPresets.ts';
 import {validPreset} from '../src/scene/autoColorPresetData.ts';
@@ -110,4 +110,44 @@ test('shared editing, assignment and returning to legacy use the world transacti
  const legacy=acAssignInkFilterWorld(original,undefined,keys,null);
  assert.equal(paintLeafMaterial(legacy.appearance.imageColors.default.imageV2,'ordinary','text').saturation,.7);
  assert.deepEqual(legacy.appearance.imageColors.default.imageV2.inkFilters.components,{});
+});
+
+test('shared scalar response is independent of input routing, with capability projection and local deltas',()=>{
+ const {id,profiles}=createInkFilter(undefined,'Visual');
+ const linked=linkInkFilter(profiles,['text','textContour'],id);
+ const legacy={paintTuning:{'ordinary:text':{brightness:.6,transparency:.1},'motif:text':{brightness:.2,transparency:.8}},inkFilters:linked};
+ assert.equal(paintLeafMaterial(legacy,'ordinary','text').saturation,1);
+ assert.equal(effectivePaintTuning(legacy,'text').brightness,.6);
+ const shared=editSharedInkFilter(linked,id,{brightness:.8,transparency:.25,contourWidth:AC_EDGE_THICKNESS.max});
+ assert.ok(validInkFilterProfiles(shared));
+ assert.equal(sharedInkFilterTuning(shared,id,'brightness'),.8);
+ assert.deepEqual(resolveInkFilterTuning(shared,'text'),{brightness:.8,transparency:.25});
+ assert.equal(resolveInkFilterTuning(shared,'textContour').contourWidth,AC_EDGE_THICKNESS.max);
+ assert.equal(validInkFilterProfiles({...shared,components:{text:{local:{contourWidth:0}}}}),false);
+ const edited=editLocalInkFilter(shared,['text'],{brightness:.5,contourWidth:AC_EDGE_THICKNESS.min});
+ assert.equal(edited.components.text.local.contourWidth,undefined);
+ const changed=editSharedInkFilter(edited,id,{brightness:1,transparency:0});
+ assert.equal(changed.shared[id].delta.transparency,0);
+ const settings={...legacy,inkFilters:changed};
+ const ordinary=effectivePaintTuning(settings,'text'),pattern=effectivePaintTuning({...settings,motifMapping:true,motifChannels:['text']},'text');
+ assert.deepEqual(ordinary,pattern);assert.ok(Math.abs(ordinary.brightness-.7)<1e-12);assert.equal(ordinary.transparency,0);
+ assert.equal(effectivePaintTuning(settings,'textContour').brightness,1);
+ assert.ok(validImageV2Settings(settings));
+});
+test('existing world transactions edit linked scalar DOFs and preserve unrelated legacy settings',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['textContour']);
+ const {id,profiles}=createInkFilter(undefined,'Shape');
+ const inkFilters=linkInkFilter(editSharedInkFilter(profiles,id,{brightness:.8}),['textContour'],id);
+ const paintTuning={'motif:text':{brightness:.4,transparency:.2}};
+ configureImageColorRule(world,undefined,{inkFilters,paintTuning},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const next=acEditInkTuningWorld(world,undefined,keys,{brightness:.3,transparency:.4});
+ const shaped=acEditContourWidthWorld(next,undefined,AC_EDGE_THICKNESS.max);
+ const settings=shaped.appearance.imageColors.default.imageV2;
+ assert.ok(Math.abs(effectivePaintTuning(settings,'textContour').brightness-.3)<1e-12);
+ assert.equal(effectivePaintTuning(settings,'textContour').transparency,.4);
+ assert.equal(effectivePaintTuning(settings,'textContour').contourWidth,AC_EDGE_THICKNESS.max);
+ assert.deepEqual(settings.paintTuning,paintTuning);
+ assert.ok(validImageV2Settings(settings));
+ assert.ok(acEditedPaintVisible(next,shaped,undefined,keys));
 });

@@ -3,11 +3,11 @@ import {sameValue} from '../core/equality.ts';
 import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,acGlowNeutralFilter,type ACGlowNeutralFilter,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {autoColorKey,paintKeyParts,unlockedPaintKeys,paintLeafLocked,paintLeafActive} from './autoColors.ts';
 import {isGlowLeaf,isInkLeaf,type InkLeafKey,type InkLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
-import {editGlowLeaves,glowLeafProfile,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkResponses,type GlowEdit} from './imageV2Settings.ts';
+import {editGlowLeaves,glowLeafProfile,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkResponses,editInkTuning,type GlowEdit} from './imageV2Settings.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {paintPreview} from '../core/appearance.ts';
 import type {GlowLeafProfiles,PaintTunings} from '../properties/textPalette.ts';
-import {editSharedInkFilter,linkInkFilter,unlinkInkFilter,type InkFilterProfiles} from './inkFilterProfiles.ts';
+import {editSharedInkFilter,linkInkFilter,unlinkInkFilter,type InkFilterProfiles,type InkFilterEdit,type InkTuning} from './inkFilterProfiles.ts';
 
 export const intensityModes=['proportional','uniform'] as const;
 export type IntensityMode=typeof intensityModes[number];
@@ -57,6 +57,13 @@ export function acEditMaterialWorld(world:World,origin:Origin|undefined,keys:rea
  const edits=editInkResponses(previous,selected,delta);
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),undefined,edits.paintTuning,edits.inkFilters);
 }
+export function acEditInkTuningWorld(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],delta:Partial<InkTuning>){
+ const previous=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
+ const unlocked=new Set(acEditableMaterialKeys(world,origin)),selected=keys.filter(k=>unlocked.has(k));
+ if(!previous||!selected.length)return world;
+ const edits=editInkTuning(previous,selected,delta);
+ return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),undefined,edits.paintTuning,edits.inkFilters);
+}
 /** The legacy text shape is global; independent contour ink keeps its own
  * source-specific width. Freeze inherited widths before changing the legacy
  * default so even inactive/locked contours retain their previous geometry. */
@@ -74,8 +81,8 @@ export function acEditContourWidthWorld(world:World,origin:Origin|undefined,widt
    if(tuning?.[key]?.contourWidth===undefined)tuning=editPaintTuning({...previous,paintTuning:tuning},[key],{contourWidth:paintLeafContourWidth(previous,source)});
   }
  }
- if(selected.length)tuning=editPaintTuning({...previous,paintTuning:tuning},selected,{contourWidth:width});
- return acGlowWorld(world,origin,legacy?{...emission,...acTextThicknessDelta(emission,width)}:emission,undefined,tuning);
+ const edits=editInkTuning({...previous,paintTuning:tuning},selected,{contourWidth:width});
+ return acGlowWorld(world,origin,legacy?{...emission,...acTextThicknessDelta(emission,width)}:emission,undefined,edits.paintTuning,edits.inkFilters);
 }
 export function acReadGlow(world:World,origin:Origin|undefined,keys:readonly GlowLeafKey[],source:PaintSource='ordinary'){
  const settings=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
@@ -100,7 +107,7 @@ export function acSetInkFiltersWorld(world:World,origin:Origin|undefined,filters
  if(!previous||sameValue(previous.inkFilters,filters))return world;
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),undefined,undefined,filters);
 }
-export function acEditSharedInkFilterWorld(world:World,origin:Origin|undefined,id:string,edit:Partial<ACInkMaterial>={},name?:string):World{
+export function acEditSharedInkFilterWorld(world:World,origin:Origin|undefined,id:string,edit:InkFilterEdit={},name?:string):World{
  const profiles=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2?.inkFilters;
  return profiles?acSetInkFiltersWorld(world,origin,editSharedInkFilter(profiles,id,edit,name)):world;
 }
