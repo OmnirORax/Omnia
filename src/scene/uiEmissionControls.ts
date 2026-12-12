@@ -1,4 +1,5 @@
-import {intensityDomain,acEditableGlowKeys,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
+import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
+import {intensityDomain,acEditableGlowKeys,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorGaps,coreColorDelta} from '../properties/uiEdgeContrast.ts';
@@ -44,7 +45,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ballDelta=undefined;sync();
  },box):undefined;if(balls)subscriptions.push(()=>balls.dispose());
  let ballDelta:Partial<UiEmissionSettings>|undefined;
- const syncBalls=()=>{if(!balls)return;const settings={...current(),glow:glow(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_AC_GLOW,...settings.glow}});};
+ const syncBalls=()=>{if(!balls)return;const settings={...current(),...material(),glow:glow(),...ballDelta};balls.update({...settings,glow:{...DEFAULT_AC_GLOW,...settings.glow}});};
  const syncs:(()=>void)[]=[];
  const sync=()=>{for(const update of syncs)update();syncBalls();};
  const slider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft,box);
@@ -76,6 +77,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const preferred=<T extends PaintLeafKey>(keys:T[])=>keys.find(k=>paintKeyParts(k)[0]===source)??keys[0];
  const selectedInkKeys=()=>unlockedPaintKeys(rule()).filter((k):k is InkLeafKey=>isInkLeaf(paintKeyParts(k)[1]));
  const selectedGlowKeys=()=>acEditableGlowKeys(host.read(),origin);
+ const selectedMaterialKeys=()=>acEditableMaterialKeys(host.read(),origin);
+ const material=()=>draft?acInkMaterial(draft):acReadMaterial(host.read(),origin,selectedMaterialKeys(),source);
+ const materialEditable=()=>!!draft||selectedMaterialKeys().length>0;
+ const textShapeEditable=()=>!draft&&active()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='text');
+ const contourShapeEditable=()=>textShapeEditable()||!draft&&active()&&selectedMaterialKeys().some(k=>paintKeyParts(k)[1]==='textContour');
  const ink=()=>{const k=preferred(selectedInkKeys());if(!k)return DEFAULT_PAINT_TUNING;const [s,l]=paintKeyParts(k);return paintLeafTuning(rule()?.imageV2,s,l as InkLeaf);};
  const profile=(k:GlowLeafKey)=>{const [source,leaf]=paintKeyParts(k);return glowLeafProfile(rule()?.imageV2,source,leaf as typeof MOTIF_GLOW_CHANNELS[number]);};
  const glow=()=>draft?resolveACGlow(draft.glow):acReadGlow(host.read(),origin,selectedGlowKeys(),source);
@@ -95,6 +101,25 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,selectedInkKeys());
   }});
   syncs.push(()=>{row.querySelector('input')!.disabled=!!draft||!selectedInkKeys().length;});return row;
+ }
+ function updateMaterial(delta:Partial<ACInkMaterial>){
+  if(draft){update(delta);return;}
+  if(!selectedMaterialKeys().length)return;
+  host.change(world=>applyAppearance(world,acEditMaterialWorld(world,origin,selectedMaterialKeys(),delta)));
+ }
+ function previewMaterial(delta?:Partial<ACInkMaterial>){
+  if(draft){preview(delta);return;}
+  ballDelta=delta;syncBalls();
+  const world=host.read(),keys=selectedMaterialKeys(),next=delta?acEditMaterialWorld(world,origin,keys,delta):world;
+  previewEditedPaint(world,next,keys);
+ }
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'>,label:string,min:number,max:number){
+  const row=slider(label,min,max,()=>Math.round(material()[property]*100),n=>updateMaterial({[property]:n/100}),{
+   step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
+  });
+  row.title='Independent ink material: selected text, text contour and glyph icons. Other targets retain their previous material until migrated.';
+  syncs.push(()=>{row.querySelector('input')!.disabled=!materialEditable();});
+  return row;
  }
  const deltaFor=(delta:GlowEdit,g=glow())=>typeof delta==='function'?delta(g):delta;
  const updateGlow=(delta:GlowEdit)=>{
@@ -214,9 +239,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  if(!balls)return;
  targetSelector();
- const paleRow=numeric('paleAmount','Pale %',99,false);
+ const paleRow=materialSlider('paleAmount','Pale %',0,99);
+ balls.add(paleRow,'Pale %',()=>[{paleAmount:0},{paleAmount:.99}]);
  const backgroundRow=numeric('backgroundBrightness','Background brightness %',100,false);
- const saturationRow=numeric('saturation','Saturation %',200,true);
+ const saturationRow=materialSlider('saturation','Saturation %',0,200);
  const brightnessRow=tuningSlider('brightness','Brightness %',100);
  const transparencyRow=tuningSlider('transparency','Transparency %',100);
  const sourceRow=document.createElement('label'),sourceMode=document.createElement('select');
@@ -225,11 +251,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{setDropdownValue(sourceMode,glow().sourceMode??'rgb');sourceMode.disabled=!editable();});
- const bwRow=slider('b/w %',0,100,()=>Math.round(acBWThreshold(current())*100),n=>update({bwCutoff:n/100}),{
-  step:1,format:n=>Math.round(n)+'%',preview:n=>preview(n===undefined?undefined:{bwCutoff:n/100}),bitmap:true,
- });
- bwRow.title='Actual minimum brightness and saturation required to retain color. 0% disables neutralization; 100% neutralizes every color. Contour and glow B/W filters remain independent and use 9% when neutralization is off.';
- syncs.push(()=>{bwRow.querySelector('input')!.disabled=!draft&&!active();});
+ const bwRow=materialSlider('bwCutoff','b/w %',0,100);
+ bwRow.title='Minimum brightness and relative saturation for the selected ink material. 0% disables neutralization. The legacy glow and text-shape classifier is separate.';
  const hueShiftRow=slider('Hue shift %',AC_HUE_SHIFT.min*100,AC_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??AC_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
   step:1,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
  });
@@ -352,8 +375,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const values=profiles.flatMap(g=>{const target=effectiveSpreadTarget(g);return [...(target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
   limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.disabled=!editable()||!values.length;
  });
- const fillIntensityRow=numeric('fillGain','Fill intensity %',200,true,16);
- const fillBlackLiftRow=numeric('fillOffset','Fill black lift %',100,true);
+ const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
+ const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
  const sharpRow=checkbox('Sharp ink',()=>selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!selectedGlowKeys().length);
  const sharpInput=sharpRow.querySelector('input')!;
  syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=values.some(Boolean)&&!values.every(Boolean);});
@@ -398,45 +421,34 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  effectRow.append('Text effect',dropdown(effect));body.append(effectRow);
  effect.onchange=()=>attempt(()=>{
   const choice=AC_TEXT_EFFECTS.find(([id])=>id===effect.value)?.[0];
-  if(!choice||draft)return;
+  if(!choice||!textShapeEditable())return;
   host.change(world=>{
    const settings={...current(),textEffect:choice};
    applyAppearance(world,glowWorld(world,settings));
   });
  });
- syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!!draft||!active();});
+ syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!textShapeEditable();});
  const edgeRow=slider('Text / contour thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>acEdgeThickness(current()),n=>{
+  if(!contourShapeEditable())return;
   host.change(world=>{
    const before=current();
    const settings={...before,...acTextThicknessDelta(before,n)};
    applyAppearance(world,glowWorld(world,settings));
   });
  },{step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',preview:n=>{
-  if(draft||!active())return;
+  if(!contourShapeEditable())return;
   const world=host.read();
   if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),...acTextThicknessDelta(current(),n)}));
   else preview(n===undefined?undefined:acTextThicknessDelta(current(),n));
  }});
- syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!!draft||!active()||((!s.textEffect||s.textEffect==='off')&&!paintLeafActive(rule(),'ordinary','textContour')&&!paintLeafActive(rule(),'motif','textContour'));});
+ syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||((!s.textEffect||s.textEffect==='off')&&!paintLeafActive(rule(),'ordinary','textContour')&&!paintLeafActive(rule(),'motif','textContour'));});
  body.append(bwRow);
- checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
- checkbox('No glow on B/W',()=>!!current().neutralNoGlow,on=>updateEdge({neutralNoGlow:on}),()=>!!draft||!active());
- checkbox('Black only',()=>!!current().neutralBlackOnly,on=>update({neutralBlackOnly:on}),()=>!!draft||!active());
- checkbox('Modification exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active());
- for(const [key,label,max,index] of [
-  ['edgeSaturationGap','Saturation offset %',100,0],
-  ['edgeHueGap','Hue offset %',50,1],
- ] as const){
-  const row=slider(label,-max,max,()=>Math.round(coreColorGaps(current())[index]*100),n=>updateEdge(coreColorDelta(current(),{[key]:n/100})),{
-   step:1,format:n=>(n>0?'+':'')+Math.round(n)+'%',preview:n=>{
-    if(draft||!active())return;
-    const world=host.read();
-    if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),...coreColorDelta(current(),{[key]:n/100})}));
-    else preview(n===undefined?undefined:coreColorDelta(current(),{[key]:n/100}));
-   },
-  });
-  syncs.push(()=>{row.querySelector('input')!.disabled=!!draft||!active();});
- }
+ checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!textShapeEditable());
+ checkbox('No glow on B/W',()=>!!current().neutralNoGlow,on=>updateEdge({neutralNoGlow:on}),()=>!!draft||!selectedGlowKeys().length);
+ checkbox('Black only',()=>material().neutralBlackOnly,on=>updateMaterial({neutralBlackOnly:on}),()=>!materialEditable());
+ checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable());
+ materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
+ materialSlider('edgeHueGap','Hue offset %',-50,50);
  const tail=document.createDocumentFragment();tail.append(...tailRows);
  subscriptions.push(host.subscribe(sync));sync();
  return {header:balls.header,tail};

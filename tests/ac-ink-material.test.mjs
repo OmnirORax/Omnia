@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {acInkMaterial,validACInkMaterial} from '../src/properties/acSourceInk.ts';
 import {paintLeafMaterial,editInkMaterials,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {emptyWorld} from '../src/core/model.ts';
+import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
+import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld} from '../src/scene/acIntensity.ts';
 import {validPaletteSettings} from '../src/properties/textPalette.ts';
 
 test('material edits capture selected source and leaf only; unrelated sliders preserve the snapshot',()=>{
@@ -24,4 +27,25 @@ test('material edits capture selected source and leaf only; unrelated sliders pr
   assert.equal(validACInkMaterial(invalid),false);
   assert.equal(validPaletteSettings({paintTuning:{'ordinary:textContour':{brightness:1,transparency:0,material:invalid}}}),false);
  }
+});
+
+test('right-click isolation routes the same material edit to only unlocked leaves',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['textContour']);
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);
+ togglePaintHierarchyEditing(world,undefined,keys);
+ assert.deepEqual(acEditableMaterialKeys(world),keys);
+ const before=world.appearance.imageColors.default.imageV2;
+ const after=acEditMaterialWorld(world,undefined,['ordinary:text','ordinary:textContour','motif:textContour'],{saturation:.2,fillGain:.4});
+ const settings=after.appearance.imageColors.default.imageV2;
+ assert.deepEqual(settings.uiEmission,before.uiEmission);
+ assert.equal(paintLeafMaterial(settings,'ordinary','text').saturation,.7);
+ assert.equal(paintLeafMaterial(settings,'ordinary','textContour').saturation,.2);
+ assert.equal(paintLeafMaterial(settings,'motif','textContour').saturation,.7);
+ assert.equal(acReadMaterial(after,undefined,keys).fillGain,.4);
+ assert.equal(before.paintTuning,undefined);
+ togglePaintHierarchyEditing(after,undefined,paintHierarchyKeys('motif',['textContour']));
+ const next=acEditMaterialWorld(after,undefined,acEditableMaterialKeys(after),{saturation:.9});
+ assert.equal(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'ordinary','textContour').saturation,.2);
+ assert.equal(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'motif','textContour').saturation,.9);
 });
