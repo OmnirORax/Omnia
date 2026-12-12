@@ -10,7 +10,7 @@ import {createTextWork} from '../text/textWork.ts';
 import {motifMapped} from './imageV2Settings.ts';
 import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from './autoColorChannels.ts';
 
-type Frame=MotifSourceFrame&{uiEmission:UiEmissionSettings;key:string;field:boolean;fieldTarget?:THREE.WebGLRenderTarget;
+type Frame=MotifSourceFrame&{uiEmission:UiEmissionSettings;key:string;sourceKey:string;rawSource?:boolean;field:boolean;fieldTarget?:THREE.WebGLRenderTarget;
  fieldKey?:string;emissionRevision?:number;revision?:number;bounds?:ScreenTextBounds;carrierMask?:Uint8Array;fitAspect?:number;
  texture:{value:THREE.Texture|null};uses:number;url?:string;mappedUrl?:string;};
 type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void;gpuOnly:boolean;spatialGlow:boolean;mapped:boolean};
@@ -61,11 +61,11 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
  const fit=centered&&!!palette.motifFit,stamp=motifs?.inkMask??motifs?.carrierInk;
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
  // Channel routing, backdrop effects and propagation do not invalidate source texels.
- const key=(worldField?'world-field|':'')+JSON.stringify([uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),acBlackOnly(uiEmission),
-  mapped,pattern,ink?.key,baseInk?.key,scale,centered,layered,debug,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const sourceKey=(worldField?'world-field|':'')+JSON.stringify([mapped,pattern,ink?.key,baseInk?.key,scale,centered,layered,debug,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const key=JSON.stringify([sourceKey,uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),acBlackOnly(uiEmission)]);
  let frame=cache.get(key);
  if(frame){ink?.release();baseInk?.release();}
- else{frame={uiEmission,field,key,mapped,pattern,scale,centered,layered,extent,pitch,fit,ink,baseInk,debug,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
+ else{frame={uiEmission,field,key,sourceKey,mapped,pattern,scale,centered,layered,extent,pitch,fit,ink,baseInk,debug,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
  frame.uses++;
  const owned=frame,notify=()=>{if(owned.centered)syncTextCenter();for(const listener of listeners)listener();};
  if(owned.uses===1)notify();
@@ -155,7 +155,7 @@ function createWallpaperFramePainter(renderer:THREE.WebGLRenderer,uniforms:Wallp
    emissionField??=createUiEmissionField(renderer,uniforms);
    frame.fieldTarget??=colorFieldTextures(w,h);
    frame.fieldTarget.setSize(w,h);
-   emissionField.render(frame.fieldTarget,frame.uiEmission,frame,sourceImage,aspect,bounds,carrierMask,geometryChanged);
+   emissionField.render(frame.fieldTarget,frame.uiEmission,frame,sourceImage,aspect,bounds,carrierMask,geometryChanged,frame.rawSource);
    frame.revision=sourceRevision;frame.fieldKey=frame.key;frame.emissionRevision=(frame.emissionRevision??0)+1;
    frame.carrierMask=carrierMask;frame.fitAspect=fit;frame.bounds=bounds;
   }
@@ -175,7 +175,7 @@ function createRendererFields(renderer:THREE.WebGLRenderer,source:ColorFieldSour
  return {source,painter,fields:new Map<string,SharedField>(),users:0,dispose(){painter.dispose();}};
 }
 /** Lease the shared canonical source field; pattern geometry and both colors are resolved in one pass. */
-export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTMLElement,changed:()=>void,screenOnly=false){
+export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTMLElement,changed:()=>void,screenOnly=false,rawSource=false){
  let shared:ReturnType<typeof createRendererFields>|undefined,lease:{key:string;entry:SharedField}|undefined;
  let previousWidth=0,previousHeight=0,seen:Frame|undefined,seenRevision:number|undefined;
  function releaseField(){
@@ -208,12 +208,13 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const target=lease?.entry.frame.fieldTarget;
    const w=preview&&sameSize&&target?target.width:Math.max(1,Math.floor(width*scale));
    const h=preview&&sameSize&&target?target.height:Math.max(1,Math.floor(height*scale));
-   const leaseKey=JSON.stringify([key,w,h]);
+   const contentKey=rawSource?'raw:'+description.sourceKey:key;
+   const leaseKey=JSON.stringify([contentKey,w,h]);
    if(lease?.key!==leaseKey){
     let entry=cache.fields.get(leaseKey);
     if(!entry){
      const old=lease?.entry;
-     const frame:Frame={...description};
+     const frame:Frame={...description,key:contentKey,rawSource};
      // Transfer only an exclusively owned, same-size allocation. The new
      // content key forces a full redraw; carry its revision forward so halo
      // caches cannot mistake the reused texture for its previous contents.

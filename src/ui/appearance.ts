@@ -1,7 +1,8 @@
 import {sameValue} from '../core/equality.ts';
 import {createRootPaintRevision} from './spatialPresentationStyle.ts';
 import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
-import {activeUiEmission,activeACGlow,acBWThreshold,acBlackOnly,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled,uiVisibleColorSource} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeACGlow,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled} from '../properties/uiEmission.ts';
+import {acSourceInkRGB,acSourceTuning} from '../properties/acSourceInk.ts';
 import {acEmissionResponse} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
 import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning,windowBackgroundInk} from '../scene/imageV2Settings.ts';
@@ -34,11 +35,7 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const setPeak=(rgb:readonly number[],target:number)=>peak(rgb)>0?rgb.map(v=>v*target/peak(rgb)):[target,target,target];
  const source=(channel:MotifColorChannel)=>{
   const selected=((preview?preview.source==='motif':motifMapped(palette,channel))?palette.colors[0]:palette.dominantColor)??palette.colors[0];
-  const rgb=uiVisibleColorSource(paletteRGB(selected).map(v=>v/255),true,acBWThreshold(emission),acBlackOnly(emission));
-  const hi=peak(rgb),lo=Math.min(...rgb),amount=emission.saturation;
-  const adjusted=rgb.map(v=>amount<=1?hi+(v-hi)*amount:hi>lo?v+((v-lo)*hi/(hi-lo)-v)*(amount-1):v);
-  const linear=adjusted.map(toLinear);
-  return setPeak(linear,Math.max(0,Math.min(1,peak(linear)*emission.fillGain+emission.fillOffset))).map(toDisplay);
+  return acSourceInkRGB(paletteRGB(selected).map(v=>v/255),acSourceTuning(emission));
  };
  const radiance=(rgb:readonly number[],gain:number,uniform:number,highlight=glow.highlight)=>{
   const linear=rgb.map(toLinear);

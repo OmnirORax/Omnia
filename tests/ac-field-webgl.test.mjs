@@ -17,6 +17,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
    import {acquireImagePixelInk} from './src/properties/imagePixelInk.ts';
    import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
+   import {acSourceInkRGB,acSourceTuning} from './src/properties/acSourceInk.ts';
    import {createACGpuPropagation,supportsACGpu} from './src/text/uiEmissionGpuPropagation.ts';
    import {mipmapGlowVertex} from './src/scene/mipmapTextGlow.ts';
    import {acKernel} from './src/scene/uiEmissionPropagationMath.mjs';
@@ -52,6 +53,24 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const ink=acquireImagePixelInk({version:2,mode:'text',colors:['#0000ff'],pixelSources:['#0000ff']});
     render({...frame,mapped:true,ink});const mappedRaw=read(0),mapped=read(2);
     render(frame);const restored=read(0),restoredGlow=read(2);
+    // The same attachments can publish independent raw sources without changing
+    // backdrop or motif geometry. A material operation must not invalidate them.
+    const mappedFrame={...frame,mapped:true,ink};
+    const rawRender=()=>field.render(target,settings,mappedFrame,undefined,2,bounds,undefined,false,true);
+    rawRender();const untunedOrdinary=read(0),untunedMapped=read(2),untunedBackdrop=read(1);
+    settings.fillGain=.36;settings.fillOffset=.08;settings.saturation=.4;settings.bwCutoff=.17;
+    rawRender();
+    if([read(0),read(1),read(2)].some((v,i)=>v.some((x,j)=>x!==[untunedOrdinary,untunedBackdrop,untunedMapped][i][j])))throw Error('Raw fields changed with material parameters');
+    render(mappedFrame);
+    const tuning=acSourceTuning(settings);
+    for(const [index,original] of [[0,untunedOrdinary],[2,untunedMapped]]){
+     const result=read(index);
+     for(let pixel=0;pixel<2;pixel++){
+      const expected=acSourceInkRGB(original.slice(pixel*4,pixel*4+3).map(v=>v/255),tuning);
+      if(expected.some((v,c)=>Math.abs(result[pixel*4+c]-v*255)>2))throw Error('Cached and local source response differ: '+result+' vs '+expected);
+     }
+    }
+    settings.fillGain=1;settings.fillOffset=0;settings.saturation=1;delete settings.bwCutoff;render(frame);
     // Real color-field regression: near-white retains chroma only in black-only mode.
     const detectionSource=new T.DataTexture(new Uint8Array([255,220,220,255,30,0,0,255]),2,1);detectionSource.colorSpace=T.SRGBColorSpace;detectionSource.needsUpdate=true;
     uniforms.image.value=detectionSource;
