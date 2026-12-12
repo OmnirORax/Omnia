@@ -111,3 +111,44 @@ test('selected carriers save and recall in the existing workspace preset list, l
  assert.ok(validAutoColorPresets({image:[preset]}));
  assert.equal(validAutoColorPresets({image:[{...preset,settings:{...preset.settings,uiEmission:DEFAULT_UI_EMISSION}}]}),false);
 });
+
+import {createLibraryInkPreset,resolvedInkSettings,deleteLibraryInkPreset} from '../src/scene/presetInkLibrary.ts';
+import {acAssignInkFilterWorld,acEditSharedInkFilterWorld,acEditMaterialWorld} from '../src/scene/acIntensity.ts';
+import {paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
+import {addStructure} from '../src/core/model.ts';
+test('one scene preset couples across origins and remains the only authored definition',()=>{
+ let world=emptyWorld();
+ const node=addStructure(world,[2,0,0]),origin=node.origin,keys=paintHierarchyKeys('ordinary',['text']);
+ for(const target of [undefined,origin]){
+  configureImageColorRule(world,target,{},true);setPaintHierarchyActive(world,target,keys,true);togglePaintHierarchyEditing(world,target,keys);
+ }
+ const created=createLibraryInkPreset(world,{saturation:1.5,brightness:.8});
+ world=created.world;const id=created.id;
+ for(const target of [undefined,origin])world=acAssignInkFilterWorld(world,target,keys,id);
+ const read=(w,target)=>resolvedInkSettings(w,w.appearance.imageColors[target?JSON.stringify(target):'default'].imageV2);
+ for(const target of [undefined,origin]){
+  const raw=world.appearance.imageColors[target?JSON.stringify(target):'default'].imageV2.inkFilters;
+  assert.deepEqual(raw.shared,{});assert.equal(raw.components.text.shared,id);
+  assert.equal(captureInkResponse(read(world,target),'ordinary','text').saturation,1.5);
+ }
+ const local=acEditMaterialWorld(world,origin,keys,{saturation:1.2});
+ const changed=acEditSharedInkFilterWorld(local,undefined,id,{saturation:1.7},'Eye candy');
+ assert.equal(changed.scene.autoColorPresets.image[0].name,'Eye candy');
+ assert.equal(captureInkResponse(read(changed,undefined),'ordinary','text').saturation,1.7);
+ assert.ok(Math.abs(captureInkResponse(read(changed,origin),'motif','text').saturation-1.4)<1e-12);
+ const saved=checkedWorld(JSON.parse(JSON.stringify(changed)));
+ assert.equal(saved.scene.autoColorPresets.image[0].id,id);
+ const snapshot=captureAutoColorPreset(saved,origin,'image','Snapshot');
+ assert.ok(Object.keys(snapshot.settings.inkFilters.shared).every(k=>k.startsWith('f')));
+ const detached=emptyWorld();applyAutoColorPreset(detached,undefined,'image',snapshot);
+ assert.ok(Math.abs(captureInkResponse(detached.appearance.imageColors.default.imageV2,'ordinary','text').saturation-1.4)<1e-12);
+ assert.throws(()=>deleteLibraryInkPreset(saved,id),/Uncouple/);
+ assert.throws(()=>checkedWorld({...saved,scene:{...saved.scene,autoColorPresets:{image:[]}}}),/Invalid shared preset reference/);
+});
+test('recovery of two reusable presets with colliding IDs is lossless and idempotent',()=>{
+ const first=createLibraryInkPreset(emptyWorld(),{saturation:.2}).world,second=createLibraryInkPreset(emptyWorld(),{saturation:1.8}).world;
+ recoverAutoColorPresets(first,second.scene.autoColorPresets);recoverAutoColorPresets(first,second.scene.autoColorPresets);
+ assert.equal(first.scene.autoColorPresets.image.length,2);
+ assert.equal(new Set(first.scene.autoColorPresets.image.map(p=>p.id)).size,2);
+ assert.ok(validAutoColorPresets(first.scene.autoColorPresets));
+});

@@ -3,7 +3,7 @@ import {writePaint} from '../../src/core/appearance.ts';
 import {authoredWorkspaceFixtures} from './workspace-appearance.mjs';
 
 import {editHierarchicalPreset} from './workspace-ac-preset.mjs';
-import {configureImageColorRule,setPaintHierarchyActive,paintHierarchyKeys,setPaintHierarchyLocked} from '../../src/scene/autoColors.ts';
+import {configureImageColorRule,setPaintHierarchyActive,paintHierarchyKeys,setPaintHierarchyLocked,togglePaintHierarchyEditing} from '../../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,DEFAULT_AC_GLOW} from '../../src/properties/uiEmission.ts';
 import {acInkMaterial} from '../../src/properties/acSourceInk.ts';
 import {captureAutoColorPreset,recoverAutoColorPresets,applyAutoColorPreset} from '../../src/scene/autoColorPresets.ts';
@@ -63,4 +63,17 @@ workspaceFixtures.push({id:'canonical-carrier-response',edit:world=>{
  const previous=world.appearance.imageColors.default.imageV2;
  configureImageColorRule(world,undefined,{...editInkResponses(previous,['ordinary:text','motif:text'],{saturation:.3}),glowProfiles:editGlowLeaves(previous,['ordinary:glyphGlow','motif:glyphGlow'],{spread:42})},true);
  writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
+}});
+
+import {createLibraryInkPreset,resolvedInkSettings} from '../../src/scene/presetInkLibrary.ts';
+import {acAssignInkFilterWorld,acApplyAppearance} from '../../src/scene/acIntensity.ts';
+workspaceFixtures.push({id:'scene-shared-config-reference',edit:world=>{
+ const keys=paintHierarchyKeys('ordinary',['text','textContour']);
+ configureImageColorRule(world,undefined,{},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const created=createLibraryInkPreset(world,{saturation:0,brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.max});
+ acApplyAppearance(world,created.world);
+ acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,created.id));
+ const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});

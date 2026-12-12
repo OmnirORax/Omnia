@@ -10,7 +10,8 @@ import {defaultScene} from './state.ts';
 import {captureInkConfig,type InkFilterProfiles} from './inkFilterProfiles.ts';
 import {isInkLeaf,type PaintLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
-import {acGlowWorld,acApplyAppearance} from './acIntensity.ts';
+import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
+import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialKeys} from './acIntensity.ts';
 import {AUTO_COLOR_PRESET_MODES,mergeAutoColorPresets,validAutoColorPresets,validPreset,type AutoColorPresetCollection,type AutoColorPreset,type AutoColorPresetMode} from './autoColorPresetData.ts';
 export type {AutoColorPreset,AutoColorPresetMode} from './autoColorPresetData.ts';
 
@@ -29,7 +30,7 @@ function presetSettings(settings:ImageV2Settings,enabled:boolean):ImageV2Setting
 }
 const presetTypography=(paint:Paint)=>{const {font,fontName,fontSize,embolden}=resolvedTextPaint(paint);return {font,fontName,fontSize,embolden};};
 export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,name:string,leaves?:readonly PaintLeaf[]):AutoColorPreset{
- const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=rule?.imageV2??{};
+ const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=resolvedInkSettings(world,rule?.imageV2)??{};
  if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
  if(leaves){
   const components:InkFilterProfiles['components']={},glowProfiles:GlowLeafProfiles={};
@@ -43,7 +44,7 @@ export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:
   return structuredClone({name,partial:true,enabled:false,manual:[],settings,paint:{}});
  }
  const enabled=!!rule?.enabled&&!!rule.imageV2;
- const settings=presetSettings(current,enabled);
+ const settings=presetSettings({...current,...(current.inkFilters?{inkFilters:snapshotInkFilters(world,current.inkFilters)}:{})},enabled);
  return structuredClone({name,enabled,manual:rule?.manual??[],settings,paint:presetTypography(authoredTextPaint(world,origin))});
 }
 
@@ -54,7 +55,7 @@ function presetLeaves(preset:AutoColorPreset):PaintLeaf[]{
 /** The dropdown reports the live authored values, never a separate history state. */
 export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,presets:readonly AutoColorPreset[],preferred=''){
  const current=captureAutoColorPreset(world,origin,mode,'');
- const matches=(preset:AutoColorPreset)=>preset.partial?sameValue(preset.settings,captureAutoColorPreset(world,origin,mode,'',presetLeaves(preset)).settings):preset.enabled===current.enabled&&
+ const matches=(preset:AutoColorPreset)=>preset.id?false:preset.partial?sameValue(preset.settings,captureAutoColorPreset(world,origin,mode,'',presetLeaves(preset)).settings):preset.enabled===current.enabled&&
   sameValue([...preset.manual].sort(),[...current.manual].sort())&&
   sameValue(presetSettings(preset.settings,preset.enabled),current.settings)&&sameValue(presetTypography(preset.paint),current.paint);
  return (presets.find(p=>p.name===preferred&&matches(p))??presets.find(matches))?.name??'';
@@ -64,6 +65,10 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
  if(origin&&!locate(world,origin))throw Error('Auto-color destination no longer exists.');
  if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
  const key=autoColorKey(origin);
+ if(preset.id){
+  const keys=acEditableMaterialKeys(world,origin);if(!keys.length)throw Error('Unlock ink carriers to couple this reusable preset.');
+  acApplyAppearance(world,acAssignInkFilterWorld(world,origin,keys,preset.id),origin);return;
+ }
  if(preset.partial){
   if(!validPreset(preset,mode))throw Error('Invalid selected-carrier configuration.');
   // A capture is independent from its original shared filter. Restoring it
@@ -153,7 +158,7 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
   const next=readPresets(world,mode);
   if(!force&&previous&&previous.appearance===world.appearance&&(!origin||previous.nodes===world.nodes)&&presets===next)return;
   previous=world;
-  if(presets!==next||force){presets=next;select.replaceChildren(new Option('Presets… / Custom',''),...presets.map(p=>new Option(p.name,p.name)));}
+  if(presets!==next||force){presets=next;select.replaceChildren(new Option('Presets… / Custom',''),...presets.filter(p=>!p.id).map(p=>new Option(p.name,p.name)));}
   const choice=matchingAutoColorPreset(world,origin,mode,presets,preferred);
   setDropdownValue(select,choice);
   picker.title=choice||'Presets… / Custom';
@@ -191,12 +196,13 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
   const saved=[...readPresets(world,mode)],preset=captureAutoColorPreset(world,origin,mode,label,leaves);
   if(!validPreset(preset,mode))throw Error('Current auto-color settings are invalid.');
   const index=saved.findIndex(p=>p.name===label);
+  if(index>=0&&saved[index].id)throw Error('Edit the shared preset through Edit filter.');
   if(index>=0)saved[index]=preset;else saved.push(preset);
   host.change(world=>writePresets(world,mode,saved));sync(true,label);
  });
  remove.onclick=()=>attempt(()=>{
   const choice=select.value;if(!choice||!confirm('Delete preset "'+choice+'"?'))return;
-  host.change(world=>writePresets(world,mode,readPresets(world,mode).filter(p=>p.name!==choice)));
+  host.change(world=>{const preset=readPresets(world,mode).find(p=>p.name===choice);if(preset?.id&&inkPresetConsumers(world,preset.id).length)throw Error('Uncouple this preset before deleting it.');writePresets(world,mode,readPresets(world,mode).filter(p=>p.name!==choice));});
   sync(true,'');
  });
  return host.subscribe(()=>sync());

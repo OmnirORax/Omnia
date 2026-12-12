@@ -18,7 +18,7 @@ export function supportsInkTuning(leaf:InkLeaf,key:InkTuningKey){return key!=='c
 function tuningValue(key:InkTuningKey,base:number,delta:number){
  const {min,max}=INK_TUNING_DOFS[key];return Math.max(min,Math.min(max,base+delta));
 }
-function validInkFilterDelta(value:unknown,leaf?:InkLeaf):value is InkFilterDelta{
+export function validInkFilterDelta(value:unknown,leaf?:InkLeaf):value is InkFilterDelta{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const material:Record<string,unknown>={};
  for(const [key,v] of Object.entries(value)){
@@ -53,12 +53,13 @@ export type InkFilterProfiles={
 };
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const validName=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=100;
+export const libraryInkId=(id:unknown):id is string=>typeof id==='string'&&/^g[1-9][0-9]*$/.test(id);
 export function validInkFilterProfiles(value:unknown):value is InkFilterProfiles{
  if(!record(value)||Object.keys(value).length!==2||!record(value.shared)||!record(value.components))return false;
  const shared=value.shared;
- return Object.entries(shared).every(([id,f])=>/^f[1-9][0-9]*$/.test(id)&&record(f)&&Object.keys(f).length===2&&validName(f.name)&&validInkFilterDelta(f.delta))&&
+ return Object.entries(shared).every(([id,f])=>(/^f[1-9][0-9]*$/.test(id)||libraryInkId(id))&&record(f)&&Object.keys(f).length===2&&validName(f.name)&&validInkFilterDelta(f.delta))&&
  Object.entries(value.components).every(([leaf,b])=>PAINT_LEAVES.some(l=>l===leaf&&isInkLeaf(l))&&record(b)&&Object.keys(b).every(k=>k==='shared'||k==='local')&&
-  (b.shared===undefined||typeof b.shared==='string'&&Object.hasOwn(shared,b.shared))&&(b.local===undefined||validInkFilterDelta(b.local,leaf as InkLeaf)));
+  (b.shared===undefined||typeof b.shared==='string'&&(Object.hasOwn(shared,b.shared)||libraryInkId(b.shared)))&&(b.local===undefined||validInkFilterDelta(b.local,leaf as InkLeaf)));
 }
 export function sharedInkFilterMaterial(profiles:InkFilterProfiles|undefined,id:string):ACInkMaterial|undefined{
  const filter=profiles?.shared[id];return filter?resolveACInkDelta(acInkMaterial(),filter.delta):undefined;
@@ -89,15 +90,18 @@ export function resolveInkFilterTuning(profiles:InkFilterProfiles|undefined,leaf
 export function captureInkConfig(leaf:InkLeaf,values:InkFilterEdit):InkFilterDelta{
  return editFilterDelta(acInkMaterial(),{},values,key=>INK_TUNING_DOFS[key].initial,leaf);
 }
+export function editInkConfig(previous:InkFilterDelta,edit:InkFilterEdit):InkFilterDelta{
+ return editFilterDelta(acInkMaterial(),previous,edit,key=>INK_TUNING_DOFS[key].initial);
+}
 export function createInkFilter(profiles:InkFilterProfiles|undefined,name?:string,config:InkFilterEdit={}){
  const before:InkFilterProfiles=profiles??{shared:{},components:{}};
  let n=1;while(Object.hasOwn(before.shared,'f'+n))n++;
  const id='f'+n;
- return {id,profiles:{...before,shared:{...before.shared,[id]:{name:validName(name)?name.trim():'Filter '+n,delta:editFilterDelta(acInkMaterial(),{},config,key=>INK_TUNING_DOFS[key].initial)}}}};
+ return {id,profiles:{...before,shared:{...before.shared,[id]:{name:validName(name)?name.trim():'Filter '+n,delta:editInkConfig({},config)}}}};
 }
 export function editSharedInkFilter(profiles:InkFilterProfiles,id:string,edit:InkFilterEdit={},name?:string):InkFilterProfiles{
  const before=profiles.shared[id];if(!before)return profiles;
- return {...profiles,shared:{...profiles.shared,[id]:{name:validName(name)?name.trim():before.name,delta:editFilterDelta(acInkMaterial(),before.delta,edit,key=>INK_TUNING_DOFS[key].initial)}}};
+ return {...profiles,shared:{...profiles.shared,[id]:{name:validName(name)?name.trim():before.name,delta:editInkConfig(before.delta,edit)}}};
 }
 /** A link changes only upstream ownership; previously authored local offsets
  * survive relinking. A first link has no local modifications. */

@@ -7,7 +7,9 @@ import {editGlowLeaves,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMate
 import {locate,type World,type Origin} from '../core/model.ts';
 import {paintPreview} from '../core/appearance.ts';
 import type {GlowLeafProfiles,PaintTunings} from '../properties/textPalette.ts';
-import {editSharedInkFilter,linkInkFilter,unlinkInkFilter,resolveInkFilterTuning,type InkFilterProfiles,type InkFilterEdit} from './inkFilterProfiles.ts';
+import {editSharedInkFilter,linkInkFilter,unlinkInkFilter,resolveInkFilterTuning,libraryInkId,type InkFilterProfiles,type InkFilterEdit} from './inkFilterProfiles.ts';
+
+import {resolvedInkSettings,resolveLibraryInkFilters,authoredInkFilters,availableInkFilters,editLibraryInkPreset,inkPresetConsumers} from './presetInkLibrary.ts';
 
 export const intensityModes=['proportional','uniform'] as const;
 export type IntensityMode=typeof intensityModes[number];
@@ -33,7 +35,7 @@ export function acEditableNeutralGlowKeys(world:World,origin?:Origin){
 }
 /** One undoable operation across selected ink and emission, not a global edit. */
 export function acEditNeutralWorld(world:World,origin:Origin|undefined,delta:Partial<ACGlowNeutralFilter>){
- const previous=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
+ const previous=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2);
  if(!previous)return world;
  const glow=acEditableNeutralGlowKeys(world,origin),ink=acEditableMaterialKeys(world,origin),material:Partial<ACInkMaterial>={};
  if(delta.cutoff!==undefined)material.bwCutoff=delta.cutoff;
@@ -45,13 +47,13 @@ export function acEditNeutralWorld(world:World,origin:Origin|undefined,delta:Par
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),profiles,edits?.paintTuning,edits?.inkFilters);
 }
 export function acReadMaterial(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],source:PaintSource='ordinary'){
- const settings=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
+ const settings=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2);
  const selected=keys.find(k=>paintKeyParts(k)[0]===source)??keys[0];
  if(!selected)return acInkMaterial(settings?.uiEmission);
  const [,l]=paintKeyParts(selected);return paintLeafMaterial(settings,motifMapped(settings,l)?'motif':'ordinary',l as InkLeaf);
 }
 export function acEditMaterialWorld(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],delta:InkFilterEdit){
- const previous=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
+ const previous=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2);
  const unlocked=new Set(acEditableMaterialKeys(world,origin)),selected=keys.filter(k=>unlocked.has(k));
  if(!previous||!selected.length)return world;
  const edits=editInkResponses(previous,selected,delta);
@@ -61,7 +63,7 @@ export function acEditMaterialWorld(world:World,origin:Origin|undefined,keys:rea
  * source-specific width. Freeze inherited widths before changing the legacy
  * default so even inactive/locked contours retain their previous geometry. */
 export function acEditContourWidthWorld(world:World,origin:Origin|undefined,width:number){
- const rule=world.appearance?.imageColors?.[autoColorKey(origin)],previous=rule?.imageV2;
+ const rule=world.appearance?.imageColors?.[autoColorKey(origin)],previous=resolvedInkSettings(world,rule?.imageV2);
  if(!previous||!Number.isFinite(width)||width<AC_EDGE_THICKNESS.min||width>AC_EDGE_THICKNESS.max)return world;
  const keys=unlockedPaintKeys(rule),legacy=keys.some(k=>paintKeyParts(k)[1]==='text');
  const selected=keys.filter((k):k is InkLeafKey=>paintKeyParts(k)[1]==='textContour');
@@ -78,7 +80,7 @@ export function acEditContourWidthWorld(world:World,origin:Origin|undefined,widt
  return acGlowWorld(world,origin,legacy?{...emission,...acTextThicknessDelta(emission,width)}:emission,undefined,edits.paintTuning,edits.inkFilters);
 }
 export function acReadGlow(world:World,origin:Origin|undefined,keys:readonly GlowLeafKey[],source:PaintSource='ordinary'){
- const settings=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
+ const settings=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2);
  const selected=keys.find(k=>paintKeyParts(k)[0]===source)??keys[0];
  if(!selected)return resolveACGlow(settings?.uiEmission?.glow);
  const [,l]=paintKeyParts(selected);return glowLeafProfile(settings,motifMapped(settings,l)?'motif':'ordinary',l as GlowLeaf);
@@ -87,20 +89,30 @@ export function acGlowWorld(world:World,origin:Origin|undefined,settings:UiEmiss
   const key=autoColorKey(origin),appearance=world.appearance,rule=appearance?.imageColors?.[key];
   if(!rule)return world;
   const uiEmission=resolveUiEmissionBackground(settings),glowProfiles=profiles??rule.imageV2?.glowProfiles,paintTuning=tuning??rule.imageV2?.paintTuning,inkFilters=filters??rule.imageV2?.inkFilters;
-  const patch={uiEmission,...(glowProfiles?{glowProfiles}:{}),...(paintTuning?{paintTuning}:{}),...(inkFilters?{inkFilters}:{})};
+  const patch={uiEmission,...(glowProfiles?{glowProfiles}:{}),...(paintTuning?{paintTuning}:{}),...(inkFilters?{inkFilters:authoredInkFilters(inkFilters)}:{})};
+  const resolved=resolveLibraryInkFilters(world,patch.inkFilters);
   const palette=origin?locate(world,origin)?.textAppearance?.palette:appearance?.text?.palette;
-  const candidate=palette?paintPreview(world,origin?'nodeText':'text',origin?[origin]:[],{palette:{...palette,...patch}},'automatic'):{...world,appearance:{...appearance}};
+  const candidate=palette?paintPreview(world,origin?'nodeText':'text',origin?[origin]:[],{palette:{...palette,...patch,...(resolved?{inkFilters:resolved}:{})}},'automatic'):{...world,appearance:{...appearance}};
   candidate.appearance={...candidate.appearance,imageColors:{...appearance?.imageColors,[key]:{...rule,imageV2:{...rule.imageV2,...patch}}}};
   return candidate;
  }
 /** Shared edits and links use the same world/derived-palette transaction as
  * existing sliders. No renderer resources are owned by the UI. */
 export function acSetInkFiltersWorld(world:World,origin:Origin|undefined,filters:InkFilterProfiles):World{
- const previous=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
- if(!previous||sameValue(previous.inkFilters,filters))return world;
+ const previous=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2);
+ if(!previous||sameValue(previous.inkFilters&&authoredInkFilters(previous.inkFilters),authoredInkFilters(filters)))return world;
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),undefined,undefined,filters);
 }
 export function acEditSharedInkFilterWorld(world:World,origin:Origin|undefined,id:string,edit:InkFilterEdit={},name?:string):World{
+ if(libraryInkId(id)){
+  let next=editLibraryInkPreset(world,id,edit,name);if(next===world)return world;
+  for(const key of inkPresetConsumers(world,id)){
+   const target=key==='default'?undefined:JSON.parse(key) as Origin;if(target&&!locate(next,target))continue;
+   const settings=next.appearance?.imageColors?.[key]?.imageV2;
+   if(settings)next=acGlowWorld(next,target,settings.uiEmission??DEFAULT_UI_EMISSION);
+  }
+  return next;
+ }
  const profiles=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2?.inkFilters;
  return profiles?acSetInkFiltersWorld(world,origin,editSharedInkFilter(profiles,id,edit,name)):world;
 }
@@ -112,11 +124,11 @@ export function acAssignInkFilterWorld(world:World,origin:Origin|undefined,keys:
  if(!leaves.length)return world;
  const previous=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2?.inkFilters;
  if(input===null&&!previous)return world;
- const profiles=previous??{shared:{},components:{}};
+ const profiles=availableInkFilters(world,previous);
  return acSetInkFiltersWorld(world,origin,input===null?unlinkInkFilter(profiles,leaves):linkInkFilter(profiles,leaves,input));
 }
 export function acApplyAppearance(world:World,next:World,origin?:Origin){
- world.appearance=next.appearance;if(origin)world.nodes=next.nodes;
+ world.appearance=next.appearance;if(origin||world.nodes!==next.nodes)world.nodes=next.nodes;if(world.scene!==next.scene)world.scene=next.scene;
 }
 export function acEditGlowWorld(world:World,origin:Origin|undefined,keys:readonly GlowLeafKey[],delta:GlowEdit){
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],previous=rule?.imageV2;
@@ -142,11 +154,12 @@ export function bindACIntensity(world:World,origin:Origin|undefined,mode:Intensi
  * the independent rendering decision. Editing a dormant profile needs no scene preview. */
 export function acEditedPaintVisible(before:World,after:World,origin:Origin|undefined,keys:readonly PaintLeafKey[]){
  const key=autoColorKey(origin),rule=before.appearance?.imageColors?.[key],next=after.appearance?.imageColors?.[key];
+ const beforeSettings=resolvedInkSettings(before,rule?.imageV2),afterSettings=resolvedInkSettings(after,next?.imageV2);
  return keys.some(k=>{
   const [source,leaf]=paintKeyParts(k);
   if(isInkLeaf(leaf)&&(rule?.imageV2?.inkFilters?.components[leaf]||next?.imageV2?.inkFilters?.components[leaf])){
    const active=(['ordinary','motif'] as const).find(s=>paintLeafActive(rule,s,leaf));
-   return !!active&&!sameValue(paintLeafTuning(rule?.imageV2,active,leaf),paintLeafTuning(next?.imageV2,active,leaf));
+   return !!active&&!sameValue(paintLeafTuning(beforeSettings,active,leaf),paintLeafTuning(afterSettings,active,leaf));
   }
   if(isGlowLeaf(leaf)&&(rule?.imageV2?.glowProfiles?.[leaf]||next?.imageV2?.glowProfiles?.[leaf])){
    const active=(['ordinary','motif'] as const).find(s=>paintLeafActive(rule,s,leaf));

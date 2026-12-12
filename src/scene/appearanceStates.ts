@@ -2,6 +2,7 @@ import {DEFAULT_TEXT_FONT} from '../properties/defaultFont.ts';
 import {addStructure,locate,type World,type Origin,type Vec3,type Structure} from '../core/model.ts';
 import {authoredTextPaint,writePaint} from '../core/appearance.ts';
 import {autoColorKey} from './autoColors.ts';
+import {snapshotInkFilters} from './presetInkLibrary.ts';
 import {sameValue} from '../core/equality.ts';
 import {compareStates} from '../composer/runtime/ui/statePatches.ts';
 import {validateAppearanceState,appearanceStateTypography,DEFAULT_STATE_FONT,type AppearanceState} from './appearanceStateData.ts';
@@ -9,7 +10,9 @@ import {validateAppearanceState,appearanceStateTypography,DEFAULT_STATE_FONT,typ
 /** Capture only the appearance owner, not the whole world or its generated palette. */
 export function captureAppearanceState(world:World,origin?:Origin):AppearanceState{
  if(origin&&!locate(world,origin))throw Error('Appearance destination no longer exists.');
- const rule=world.appearance?.imageColors?.[autoColorKey(origin)]??null;
+ const current=world.appearance?.imageColors?.[autoColorKey(origin)]??null;
+ const filters=current?.imageV2?.inkFilters;
+ const rule=current&&filters?{...current,imageV2:{...current.imageV2,inkFilters:snapshotInkFilters(world,filters)}}:current;
  const {font,fontName,fontSize,embolden}=authoredTextPaint(world,origin);
  const state=JSON.parse(JSON.stringify({kind:'ac',version:1,rule,typography:{font:font===DEFAULT_TEXT_FONT?DEFAULT_STATE_FONT:font,fontName,fontSize,embolden}})) as AppearanceState;
  validateAppearanceState(state);

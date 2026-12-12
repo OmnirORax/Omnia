@@ -1,5 +1,6 @@
 import {DEFAULT_UI_EMISSION} from '../properties/uiEmission.ts';
 import {imageV2Palette,type ImageV2Settings,type GlowEditTargets} from './imageV2Settings.ts';
+import {resolvedInkSettings} from './presetInkLibrary.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {createInheritanceReader} from '../core/lattice.ts';
@@ -170,7 +171,7 @@ export function setSelectedPaintRoute(world:World,origin:Origin|undefined,target
   }else if(rule?.imageV2)setAutoColorChannel(world,origin,auto,on);
  }
 }
-const ruleSettings=(rule?:AutoColorRule)=>imageV2Palette(rule?.imageV2);
+const ruleSettings=(world:World,rule?:AutoColorRule)=>imageV2Palette(resolvedInkSettings(world,rule?.imageV2));
 function autoImageReader(world:World){let nodes:Map<string,World['nodes'][number]>|undefined;let inherit:ReturnType<typeof createInheritanceReader>|undefined;return(key:string)=>{if(key==='default')return world.scene?world.scene.image:DEFAULT_BACKGROUND.id;nodes??=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));const node=nodes.get(key);if(!node)return null;const actual=(inherit??=createInheritanceReader(world))(node);return actual.scene!==undefined?actual.scene:world.scene?world.scene.image:DEFAULT_BACKGROUND.id;};}
 export const autoColorImage=(world:World,key:string)=>autoImageReader(world)(key);
 
@@ -179,11 +180,11 @@ export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)
  let closed=false,queue=Promise.resolve();const wanted=new Map<string,string>(),cache=new Map<string,Promise<ImageColorCombo>&{resolved?:ImageColorCombo}>(),listeners=new Set<()=>void>();
  function update(){if(closed)return;const world=host.read(),rules=world.appearance?.imageColors??{},imageFor=autoImageReader(world);
   for(const key of wanted.keys())if(!rules[key]?.enabled||!rules[key]?.imageV2)wanted.delete(key);
-  for(const [key,rule]of Object.entries(rules)){if(!rule.enabled||!rule.imageV2)continue;const image=imageFor(key);if(!image){wanted.delete(key);continue;}const stamp=JSON.stringify([image,ruleSettings(rule)]);if(wanted.get(key)===stamp)continue;wanted.set(key,stamp);
+  for(const [key,rule]of Object.entries(rules)){if(!rule.enabled||!rule.imageV2)continue;const image=imageFor(key);if(!image){wanted.delete(key);continue;}const stamp=JSON.stringify([image,ruleSettings(world,rule)]);if(wanted.get(key)===stamp)continue;wanted.set(key,stamp);
    queue=queue.then(async()=>{if(closed||wanted.get(key)!==stamp)return;try{
     let pending=cache.get(image);if(!pending){pending=host.sample(image).then(imageColorCombo);cache.set(image,pending);if(cache.size>32)cache.delete(cache.keys().next().value!);}const sampled=await pending;const result=pending as Promise<ImageColorCombo>&{resolved?:ImageColorCombo};if(result.resolved!==sampled){result.resolved=sampled;if(!closed)for(const listener of listeners)listener();}
     const current=host.read(),active=current.appearance?.imageColors?.[key];if(closed||wanted.get(key)!==stamp||!active?.enabled||!active.imageV2||autoColorImage(current,key)!==image)return;
-    let settings=ruleSettings(active);
+    let settings=ruleSettings(current,active);
     const legacy=settings.motifMapping&&settings.motifRanks===undefined&&settings.motifOverrides&&Object.keys(settings.motifOverrides).length>0;
     const ranks=legacy?selectedMotifRanks(motifCandidates(sampled.source,{...settings,autoMotifColor:settings.autoMotifColor===true?false:settings.autoMotifColor})):[];
     if(ranks.length)settings={...settings,motifRanks:ranks,autoMotifColor:settings.autoMotifColor??false};
@@ -200,8 +201,9 @@ export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)
   const manual=world.appearance?.imageColors?.[autoColorKey(origin)]?.manual;
   if(closed)return;
   const sample=sampled(world,origin);if(!sample)return;
+  settings=resolvedInkSettings(world,settings)!;
   const combo=matchedImageColors(sample,settings,autoColorImage(world,autoColorKey(origin))??undefined);
   return {...(manual?.includes('text')?{}:{color:combo.text}),...(manual?.includes('textGlow')?{}:{glowColor:combo.textGlow}),palette:comboPalette(combo,settings)};
  }
- return {subscribe(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};},motifs(world:World,origin?:Origin,override?:PaletteSettings){const settings=override??ruleSettings(world.appearance?.imageColors?.[autoColorKey(origin)]),sample=sampled(world,origin);return sample?motifCandidates(sample.source,settings):[];},preview,update,settle:()=>queue,dispose(){closed=true;wanted.clear();cache.clear();listeners.clear();}};
+ return {subscribe(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};},motifs(world:World,origin?:Origin,override?:PaletteSettings){const settings=override??ruleSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]),sample=sampled(world,origin);return sample?motifCandidates(sample.source,settings):[];},preview,update,settle:()=>queue,dispose(){closed=true;wanted.clear();cache.clear();listeners.clear();}};
 }
