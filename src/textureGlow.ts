@@ -36,8 +36,8 @@ export function updateTextureGlowColor(material:T.Material,color:T.ColorRepresen
 export function updateTextureTextPalette(material:T.Material,palette?:TextPalette,fixedGlow=false,manualFill=false,_inactiveFieldPalette?:TextPalette){
  const state=sizes.get(material);if(!state)return;
  const emission=activeUiEmission(palette),glow=effectiveMotifGlow(palette,'textGlow',!fixedGlow);
- const tuning=effectivePaintTuning(palette,'text',!manualFill),material=tuning.material,fallback=acSourceTuning(emission),profile=material??fallback,uniforms=acMaterialUniforms(profile,material);
- const ac=acCoreSettings(emission&&{...emission,glow,paleAmount:material?.paleAmount??emission.paleAmount});
+ const tuning=effectivePaintTuning(palette,'text',!manualFill),inkMaterial=tuning.material,fallback=acSourceTuning(emission),profile=inkMaterial??fallback,uniforms=acMaterialUniforms(profile,inkMaterial);
+ const ac=acCoreSettings(emission&&{...emission,glow,paleAmount:inkMaterial?.paleAmount??emission.paleAmount});
  state.sourceMaterial.value.set(...uniforms.source);state.sourceBlackOnly.value=profile.neutralBlackOnly;
  state.glowMaterial.value.set(...acMaterialUniforms(fallback).source);state.glowBlackOnly.value=fallback.neutralBlackOnly;state.inkMaterial.value.set(...uniforms.ink);
  state.brightness.value=tuning.brightness;
