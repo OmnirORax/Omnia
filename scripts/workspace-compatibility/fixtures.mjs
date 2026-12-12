@@ -11,9 +11,10 @@ export async function loadRevision(root,revision){
  if(!Array.isArray(fixtures)||!fixtures.length)throw Error('Expected at least one workspace fixture.');
  if(typeof createStore!=='function')throw Error('The revision does not export createStore.');
  const ids=new Set();
- for(const {id,edit} of fixtures){
-  if(typeof id!=='string'||!id||typeof edit!=='function'||ids.has(id))
-   throw Error('Expected workspace fixtures with unique nonempty ids and edit functions.');
+ for(const [index,fixture] of fixtures.entries()){
+  const id=fixture?.id,edit=fixture?.edit,duplicate=typeof id==='string'&&ids.has(id);
+  if(typeof id!=='string'||!id||typeof edit!=='function'||duplicate)
+   throw Error(`Invalid workspace fixture at index ${index}: id=${JSON.stringify(id)}, edit=${typeof edit}, duplicate=${duplicate}.`);
   ids.add(id);
  }
  return {createStore,fixtures};
