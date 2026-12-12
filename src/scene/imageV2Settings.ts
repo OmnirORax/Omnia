@@ -3,7 +3,6 @@ import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextur
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
-import {paletteRGB} from './palette.ts';
 import {sameValue} from '../core/equality.ts';
 
 export type ImageV2Settings=Pick<PaletteSettings,'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'autoMotifCount'|'autoMotifMode'|'autoMotifPercent'|'excludeNeutralMotifs'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'motifRanks'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
@@ -110,17 +109,6 @@ export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'t
  if(!ac||!automatic)return ac;
  const leaf=channel==='textGlow'?'glyphGlow':channel,source=motifMapped(settings,channel)?'motif':'ordinary';
  return glowLeafProfile(settings,source,leaf);
-}
-/** Ordinary window backgrounds use a single occupation-ranked color, not local wallpaper pixels.
- * Explicit motif mapping can still select the mapped field for this channel.
- */
-export function windowBackgroundInk(palette?:TextPalette):readonly [number,number,number,number]|undefined{
- if(!palette||motifMapped(palette,'background'))return;
- const dominant=palette.dominantColor??palette.colors.reduce<string|undefined>((best,color,index)=>
-  !best||(palette.weights?.[index]??0)>(palette.weights?.[palette.colors.indexOf(best)]??0)?color:best,undefined);
- if(!dominant)return;
- const [r,g,b]=paletteRGB(dominant);
- return [r/255,g/255,b/255,1];
 }
 export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
  const emission={...DEFAULT_UI_EMISSION,...settings.uiEmission,enabled:true};

@@ -1,5 +1,5 @@
 import {acSourceTuning} from '../properties/acSourceInk.ts';
-import {motifMapped,windowBackgroundInk,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
@@ -43,7 +43,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const fieldHost=document.createElement('span'),batch=createSpatialGeometryBatch(renderer);
  const entries=new Map<Element,Entry>(),pending=new Set<Entry>();
  const placement=createSpatialPlacementIndex();
- let rule:AutoColorRule|undefined,palette:TextPalette|undefined,backgroundInk:ReturnType<typeof windowBackgroundInk>;
+ let rule:AutoColorRule|undefined,palette:TextPalette|undefined;
  let fill={background:false,button:false,border:false,buttonBorder:false};
  let checkboxActive=false;
  const contourConfig=(p:TextPalette|undefined,r:AutoColorRule|undefined,channel:ContourChannel)=>{
@@ -376,7 +376,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const offset=[tile.x+pad-r.left,tile.y+pad-r.top] as const;
     const tileClip=[r.left-pad,r.top-pad,r.left-pad+tile.width,r.top-pad+tile.height] as const;
     for(const local of selections.get(entry)!){
-     paints.push({...local,materialSlot:local.channel==='background'?0:1,ink:local.ink??(motifMapped(palette,local.channel)?[0,0,0,-2]:local.channel==='background'?backgroundInk:undefined),x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
+     paints.push({...local,materialSlot:local.channel==='background'?0:1,ink:local.ink??(motifMapped(palette,local.channel)?[0,0,0,-2]:undefined),x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
    batch.setMaterials(acSourceTuning(activeUiEmission(palette)),[effectivePaintTuning(palette,'background').material,effectivePaintTuning(palette,'button').material]);
@@ -404,19 +404,17 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
   const before=activeUiEmission(palette),emission=activeUiEmission(next);
   const nextContours={border:contourConfig(next,rule,'border'),buttonBorder:contourConfig(next,rule,'buttonBorder')};
-  const nextBackgroundInk=windowBackgroundInk(next);
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border'),buttonBorder:ruleAuto(rule,'buttonBorder')};
   const changed=new Set<LocalBox['channel']>();
   for(const channel of ['background','button','border','buttonBorder'] as const){
    const on=nextFill[channel],was=fill[channel];
    const different=on!==was||on&&(isContour(channel)?
     !sameValue(contours[channel],nextContours[channel])||!sameValue(before,emission):
-    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel)||channel==='background'&&!sameValue(backgroundInk,nextBackgroundInk));
+    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel));
    if(different){routeRevision[channel]++;changed.add(channel);}
   }
   const nextCheckbox=paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox');
   if(nextCheckbox!==checkboxActive||nextCheckbox&&(!sameValue(effectiveMotifGlow(palette,'buttonBorderGlow',true),effectiveMotifGlow(next,'buttonBorderGlow',true))||contours.buttonBorder.mappedGlow!==nextContours.buttonBorder.mappedGlow)){checkboxActive=nextCheckbox;routeRevision.buttonBorder++;changed.add('buttonBorder');}
-  backgroundInk=nextBackgroundInk;
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;
    useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)?palette:undefined);
