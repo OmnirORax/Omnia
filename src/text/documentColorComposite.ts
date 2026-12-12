@@ -1,3 +1,4 @@
+import {acSourceInkGLSL} from '../properties/acSourceInk.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {AC_CONTRAST_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE} from '../properties/uiEdgeContrast.ts';
@@ -83,6 +84,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
+  acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
+  acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acContourMaterial:{value:new THREE.Vector4(1,0,1,0)},acContourBlackOnly:{value:false},acContourPale:{value:0},acContourOffsets:{value:new THREE.Vector2()},acContourExcludeBW:{value:false},
   acTextContour:{value:false},acTextContourInk:{value:null as THREE.Texture|null},acTextContourTuning:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
@@ -92,7 +95,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec4 surface,maskBounds;
   uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,manualFillColor;
-  uniform bool acTextContour;uniform sampler2D acTextContourInk;uniform vec2 acTextContourTuning;
+  uniform bool acTextContour,acRawSource,acFillBlackOnly,acFillIndependent,acContourBlackOnly,acContourExcludeBW;
+  uniform sampler2D acTextContourInk;uniform vec2 acTextContourTuning,acContourOffsets;
+  uniform vec4 acFillMaterial,acContourMaterial;uniform float acContourPale;
   uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
   uniform int acMode,acTextEffect,acEdgeContrast;
   uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges,acNeutralBlackOnly,acEdgeExcludeBW;
@@ -109,6 +114,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   ${spatialCoverageCompositeGLSL}
   ${SCENE_COLOR_SPACE_GLSL}
   ${uiEmissionMathGLSL}
+  ${acSourceInkGLSL}
   ${acEmissionCompositeGLSL}
   ${acHueSourceGLSL}
   ${acEdgeContrastGLSL}
@@ -211,8 +217,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     return auraDelta;
   }
   // Adjust the ink material, not the composited emission or backdrop.
-  vec3 adjustCoreColor(vec3 ink,vec3 fallbackInk,bool preserveBW){
-   vec2 offsets=acCoreOffsets;
+  vec3 adjustCoreColor(vec3 ink,vec3 fallbackInk,bool preserveBW,vec2 offsets){
    if(preserveBW)return vec3(clamp(uiPeak(ink)-offsets.x,0.0,1.0));
    vec3 hsv=edgeHSV(ink);
    if(hsv.y==0.0&&offsets.x!=0.0)hsv.x=edgeHSV(fallbackInk).x;
@@ -221,10 +226,15 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    return edgeRGB(hsv);
   }
 
-  vec3 textContourInk(vec2 backdrop,bool coreAdjust,bool preserveBW){
-   vec3 source=texture(acTextContourInk,backdrop).rgb;
-   vec3 ink=clamp(displayColour(acCoreInk(source,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,acPale))*acTextContourTuning.x,0.0,1.0);
-   return coreAdjust?adjustCoreColor(ink,source,preserveBW):ink;
+  vec3 textContourInk(vec2 backdrop){
+   vec3 raw=texture(acTextContourInk,backdrop).rgb;
+   vec3 source=acRawSource?acSourceInk(raw,acContourMaterial,acContourBlackOnly):raw;
+   vec3 ink=clamp(mix(source,vec3(1.0),acContourPale)*acTextContourTuning.x,0.0,1.0);
+   if(any(notEqual(acContourOffsets,vec2(0.0)))){
+    bool neutral=uiNeutralEffect(raw,acContourMaterial.w>0.0?acContourMaterial.w:.09,acContourBlackOnly);
+    if(!(acContourExcludeBW&&neutral))ink=adjustCoreColor(ink,source,neutral&&acContourMaterial.w>0.0,acContourOffsets);
+   }
+   return ink;
   }
   void main(){
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
@@ -251,7 +261,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec2 screen=panel+surface.xy;
    vec2 backdrop=spatialFieldUV(screen,backdropSize);
    vec4 fill=texture(baseFill,backdrop);
+   vec3 rawFill=fill.rgb;
    if(manualFill)fill=vec4(manualFillColor,1.0);
+   else if(acRawSource&&fillCoverage>0.0)fill.rgb=acSourceInk(rawFill,acFillMaterial,acFillBlackOnly);
    if(documentBoldStroke&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){
     // Keep room for a counter or a gap when the original glyph faces itself.
     vec2 sampleUV=exactCoverage?(vec2(texel)+.5)/vec2(size):geometry;
@@ -269,17 +281,16 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     // Only explicit backdrop effects need destination RGB. The emitted field
     // and its presentation never inherit the destination a second time.
     bool coreAdjust=any(notEqual(acCoreOffsets,vec2(0.0)))&&fillCoverage>0.0&&acPaintOpacity>0.0;
-    bool classifyCore=coreAdjust&&(acEdgeExcludeBW||acVisibleColorOnly>0.0);
-    bool needsBackdrop=!independent||acTextureGlowEnabled||neighborhood>0.0||acNeutralEdges||classifyCore;
+    float fillCutoff=acFillIndependent?acFillMaterial.w:acVisibleColorOnly;
+    bool classifyCore=coreAdjust&&(acEdgeExcludeBW||fillCutoff>0.0);
+    bool needsBackdrop=!independent||acTextureGlowEnabled||neighborhood>0.0||acNeutralEdges||(classifyCore&&!acFillIndependent);
     vec3 originalDisplay=needsBackdrop?texture(baseContour,backdrop).rgb:vec3(0.0);
-    bool classified=(acNeutralEdges||classifyCore)&&uiNeutralEffect(originalDisplay,acNeutralThreshold,acNeutralBlackOnly);
+    bool classified=(acNeutralEdges||(classifyCore&&!acFillIndependent))&&uiNeutralEffect(originalDisplay,acNeutralThreshold,acNeutralBlackOnly);
     bool effectEligible=acNeutralEdges&&classified;
-    bool neutral=effectEligible||(classifyCore&&classified);
-    // Legacy text-shape eligibility is not a contour-ink setting.
-    bool contourCoreAdjust=coreAdjust&&!(acEdgeExcludeBW&&classified);
+    bool neutral=acFillIndependent?(classifyCore&&uiNeutralEffect(rawFill,fillCutoff>0.0?fillCutoff:.09,acFillBlackOnly)):(effectEligible||(classifyCore&&classified));
     int textEffect=(!acNeutralEdges||effectEligible)?acTextEffect:0;
     if(acEdgeExcludeBW&&neutral)coreAdjust=false;
-    bool preserveBW=neutral&&(effectEligible||acVisibleColorOnly>0.0);
+    bool preserveBW=neutral&&((!acFillIndependent&&effectEligible)||fillCutoff>0.0);
     bool sharpInk=acSharp||!acReady;
     // Exclude the full original glyph footprint, even with hollow text or sharp ink off.
     float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);
@@ -287,9 +298,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float edge=acTextContour?min(fillCoverage,clamp(outlineCoverage,0.0,1.0)):0.0;
     if(textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){
      vec3 ink=clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0);
-     if(coreAdjust)ink=adjustCoreColor(ink,fill.rgb,preserveBW);
-     if(edge>0.0)ink=mix(ink,textContourInk(backdrop,contourCoreAdjust,classified&&acVisibleColorOnly>0.0),edge*acTextContourTuning.y);
-     outColor=vec4(ink,1.0)*acPaintOpacity;return;
+     if(coreAdjust)ink=adjustCoreColor(ink,fill.rgb,preserveBW,acCoreOffsets);
+     outColor=vec4(ink,1.0)*acPaintOpacity;
+     // An inward contour partitions the same coverage, with independent opacity.
+     if(edge>0.0)outColor=mix(outColor,vec4(textContourInk(backdrop),1.0),edge*acTextContourTuning.y);
+     return;
     }
     vec3 original=linearColour(originalDisplay);
     vec3 reference=needsBackdrop?uiBackground(original,vec3(uiBackgroundTuning.x,0.0,0.0)):vec3(0.0);
@@ -305,11 +318,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      float outerEffect=max(0.0,edgeShapeNeighbors(geometry,radius,fillCoverage,textEffect).y-fillCoverage);
      if(outerEffect>0.0){effectCoverage=acEdgeStrength*clamp(outerEffect,0.0,1.0);lit=mix(lit,vec3(0.0),effectCoverage);}
     }
-    float a=sharpInk?fillCoverage:edge*acTextContourTuning.y;
+    // Preserve the established fill/halo output. At covered edges blend the
+    // corresponding independently opaque contour result by its share of coverage.
+    vec3 underInk=lit;
+    float a=sharpInk?fillCoverage:0.0;
     if(a>0.0){
      vec3 inkDisplay=clamp(displayColour(acCoreInk(fill.rgb,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0);
-     if(coreAdjust)inkDisplay=adjustCoreColor(inkDisplay,fill.rgb,preserveBW);
-     if(edge>0.0)inkDisplay=mix(inkDisplay,textContourInk(backdrop,contourCoreAdjust,classified&&acVisibleColorOnly>0.0),sharpInk?edge/max(fillCoverage,.00001)*acTextContourTuning.y:1.0);
+     if(coreAdjust)inkDisplay=adjustCoreColor(inkDisplay,fill.rgb,preserveBW,acCoreOffsets);
      vec3 ink=linearColour(inkDisplay);
      if(textEffect>=2)ink=reliefInk(ink,base,geometry,a);
      lit=mix(lit,ink,a);
@@ -327,6 +342,12 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      if(uiPeak(abs(auraDelta))>0.0||neighborhood>0.0)outColor=over(outColor,acOverlay(displayColour(reference),displayColour(base+auraDelta),0.0));
     }else outColor=acOverlay(displayColour(reference),displayColour(lit),a);
     outColor*=acPaintOpacity;
+    if(edge>0.0){
+     vec3 contourLit=mix(underInk,linearColour(textContourInk(backdrop)),fillCoverage);
+     vec4 contourResult=independent?acEmissionLayer(displayColour(contourLit),max(fillCoverage,effectCoverage)):acOverlay(displayColour(reference),displayColour(contourLit),fillCoverage);
+     if(independent&&(uiPeak(abs(auraDelta))>0.0||neighborhood>0.0))contourResult=over(contourResult,acOverlay(displayColour(reference),displayColour(base+auraDelta),0.0));
+     outColor=mix(outColor,contourResult,edge/max(fillCoverage,.00001)*acTextContourTuning.y);
+    }
     return;
    }
    }

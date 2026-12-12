@@ -1,16 +1,18 @@
+import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
+import {acSourceInkGLSL} from '../properties/acSourceInk.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {acHueSourceGLSL,acHueShift,uiVisibleChromaticGLSL,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {acHueSourceGLSL,acHueShift,uiEmissionMathGLSL,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {createACGpuPropagation,supportsACGpu,type ACGpuField} from './uiEmissionGpuPropagation.ts';
 import {createACPreview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 
 export type ACPropagationInput=Pick<ReturnType<typeof createDocumentColorComposite>['uniforms'],
  'mask'|'baseFill'|'emissionFill'|'baseContour'|'filledMask'|'hasFilledMask'|'fixedGlow'|'fixedColor'|'surface'|'maskBounds'|'backdropSize'|
- 'core'|'acTextEffect'|'acNeutralEdges'|'acNeutralBlackOnly'|'acNeutralNoGlow'|'acNeutralThreshold'|'acContourRevision'|'documentBoldStroke'>;
+ 'core'|'acTextEffect'|'acNeutralEdges'|'acNeutralBlackOnly'|'acNeutralNoGlow'|'acNeutralThreshold'|'acContourRevision'|'documentBoldStroke'|'acRawSource'|'acEmissionMaterial'>;
 type Kind='joint'|'coverage'|'color';
 type Result={field:Float32Array;uniformField:Float32Array|null;coverageField:Float32Array|null};
 type Job={w:number;h:number;kind:Kind;ratio:number;settings:ACGlowSettings;sample:()=>Promise<Uint8Array>;gpu?:(reuse?:ACGpuField)=>ACGpuField|undefined};
@@ -87,24 +89,27 @@ function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
  };
 }
 type Cache=ReturnType<typeof createCache>;
-type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;contour:THREE.Texture|null;neutralBackground:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean;hueOnly:boolean;hueShift:number;neutralThreshold:number;blackOnly:boolean;excludeNeutral:boolean;neutralContour:boolean};
+type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;contour:THREE.Texture|null;neutralBackground:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean;hueOnly:boolean;hueShift:number;neutralThreshold:number;blackOnly:boolean;excludeNeutral:boolean;neutralContour:boolean;rawSource:boolean;material:THREE.Vector4};
 const samplers=new WeakMap<THREE.WebGLRenderer,ReturnType<typeof createSampler>>();
 function createSampler(renderer:THREE.WebGLRenderer){
  const target=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
- const uniforms={mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},neutralOnly:{value:false},neutralContour:{value:false},blackOnly:{value:false},excludeNeutral:{value:false},neutralThreshold:{value:.5},neutralBackground:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
+ const uniforms={rawSource:{value:false},sourceMaterial:{value:new THREE.Vector4(1,0,1,0)},mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},neutralOnly:{value:false},neutralContour:{value:false},blackOnly:{value:false},excludeNeutral:{value:false},neutralThreshold:{value:.5},neutralBackground:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
   useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},hueShift:{value:0},kind:{value:0}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
   uniform sampler2D mask,filled,fill,contour,neutralBackground;uniform vec2 origin,extent,fieldSize;
-  uniform bool useFixedColor,documentBold,hasFilled,hueOnly,useContour,neutralOnly,neutralContour,blackOnly,excludeNeutral;uniform vec3 fixedColor;uniform int kind;uniform float hueShift,neutralThreshold;
+  uniform bool rawSource,useFixedColor,documentBold,hasFilled,hueOnly,useContour,neutralOnly,neutralContour,blackOnly,excludeNeutral;uniform vec4 sourceMaterial;uniform vec3 fixedColor;uniform int kind;uniform float hueShift,neutralThreshold;
   in vec2 vUv;out vec4 outColor;
   ${acHueSourceGLSL}
-  ${uiVisibleChromaticGLSL}
+  ${SCENE_COLOR_SPACE_GLSL}
+  ${uiEmissionMathGLSL}
+  ${acSourceInkGLSL}
   ${imagePixelInnerEdgeGLSL}
+  vec3 sourceInk(vec2 uv){vec3 rgb=texture(fill,uv).rgb;return rawSource?acSourceInk(rgb,sourceMaterial,blackOnly):rgb;}
   void main(){
-   if(kind==2){outColor=vec4(acHueSource(texture(fill,vUv).rgb,hueOnly,hueShift),1.0);return;}
+   if(kind==2){outColor=vec4(acHueSource(sourceInk(vUv),hueOnly,hueShift),1.0);return;}
    vec4 m=textureLod(mask,vUv,0.0);
    float nativeCover=m.r,extra=(1.0-nativeCover)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY});
    float a=documentBold?nativeCover+extra*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:nativeCover;
@@ -123,7 +128,7 @@ function createSampler(renderer:THREE.WebGLRenderer){
    if(useContour&&(!neutralContour||neutral))a=clamp(imagePixelInnerEdge(nativeCover,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);
    if(a<=0.0){outColor=vec4(0.0);return;}
    if(kind==1){outColor=vec4(1.0,1.0,1.0,a);return;}
-   outColor=vec4(acHueSource(useFixedColor?fixedColor:texture(fill,uv).rgb,hueOnly,hueShift),a);
+   outColor=vec4(acHueSource(useFixedColor?fixedColor:sourceInk(uv),hueOnly,hueShift),a);
   }`});
  const quad=new FullScreenQuad(material);
  // The old CPU path and the GPU path start with the identical RGBA8 sample.
@@ -133,7 +138,7 @@ function createSampler(renderer:THREE.WebGLRenderer){
   uniforms.mask.value=s.mask;uniforms.filled.value=s.filled;uniforms.fill.value=s.fill;uniforms.contour.value=s.contour;uniforms.useContour.value=!!s.contour;uniforms.neutralOnly.value=!!s.neutralBackground;uniforms.neutralContour.value=s.neutralContour;uniforms.blackOnly.value=s.blackOnly;uniforms.excludeNeutral.value=s.excludeNeutral;uniforms.neutralThreshold.value=s.neutralThreshold;uniforms.neutralBackground.value=s.neutralBackground??s.fill;
   uniforms.origin.value.copy(s.origin);uniforms.extent.value.copy(s.extent);uniforms.fieldSize.value.copy(s.fieldSize);
   uniforms.useFixedColor.value=s.fixed;uniforms.fixedColor.value.copy(s.fixedColor);uniforms.documentBold.value=s.documentBold;
-  uniforms.hasFilled.value=!!s.filled;uniforms.hueOnly.value=s.hueOnly;uniforms.hueShift.value=s.hueShift;uniforms.kind.value=s.kind==='joint'?0:s.kind==='coverage'?1:2;
+  uniforms.rawSource.value=s.rawSource;uniforms.sourceMaterial.value.copy(s.material);uniforms.hasFilled.value=!!s.filled;uniforms.hueOnly.value=s.hueOnly;uniforms.hueShift.value=s.hueShift;uniforms.kind.value=s.kind==='joint'?0:s.kind==='coverage'?1:2;
   const old=renderer.getRenderTarget();
   try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
   return target.texture;
@@ -208,8 +213,8 @@ export function createACGlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const neutralMode=neutralBackground?[u.acNeutralThreshold.value,u.acNeutralBlackOnly.value,excludeNeutral,neutralContour]:null;
   const neutralPosition=neutralBackground?[origin.toArray(),extent.toArray(),fieldSize.toArray()]:null;
   const shape=JSON.stringify([neutralBackground?[neutralBackground.uuid,revision,neutralMode]:null,mask.uuid,mask.version,filled?.uuid,filled?.version,w,h,ratio,u.documentBoldStroke.value,contour?.uuid,contour?u.acContourRevision.value:null]);
-  const source=fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision];
-  const base={mask,filled,contour,neutralBackground,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:s.sourceMode==='hue',hueShift:acHueShift(s),neutralThreshold:u.acNeutralThreshold.value,blackOnly:u.acNeutralBlackOnly.value,excludeNeutral,neutralContour};
+  const source=fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision,u.acRawSource.value?[u.acEmissionMaterial.value.toArray(),u.acNeutralBlackOnly.value]:null];
+  const base={mask,filled,contour,neutralBackground,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:s.sourceMode==='hue',hueShift:acHueShift(s),neutralThreshold:u.acNeutralThreshold.value,blackOnly:u.acNeutralBlackOnly.value,excludeNeutral,neutralContour,rawSource:u.acRawSource.value,material:u.acEmissionMaterial.value.clone()};
   const job=(kind:Kind,width:number,height:number,scale:number,settings:ACGlowSettings=s):Job=>{
    const sample={...base,kind,w:width,h:height};
    return {w:width,h:height,kind,ratio:scale,settings,sample:()=>owned.sample(sample),
