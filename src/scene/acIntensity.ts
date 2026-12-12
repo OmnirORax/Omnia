@@ -1,8 +1,8 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {sameValue} from '../core/equality.ts';
-import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,acGlowNeutralFilter,type ACGlowNeutralFilter,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {autoColorKey,paintKeyParts,unlockedPaintKeys,paintLeafLocked,paintLeafActive} from './autoColors.ts';
-import {isGlowLeaf,type InkLeafKey,type InkLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
+import {isGlowLeaf,isInkLeaf,type InkLeafKey,type InkLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
 import {editGlowLeaves,glowLeafProfile,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkMaterials,type GlowEdit} from './imageV2Settings.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {paintPreview} from '../core/appearance.ts';
@@ -24,9 +24,23 @@ export function acEditableGlowKeys(world:World,origin?:Origin){
 /** Material edits only address consumers that evaluate the saved profile.
  * Never write a global fallback in response to a local editing selection. */
 export function acEditableMaterialKeys(world:World,origin?:Origin){
- return unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).filter((k):k is InkLeafKey=>{
-  const leaf=paintKeyParts(k)[1];return leaf==='text'||leaf==='textContour'||leaf==='icon'||leaf==='background'||leaf==='button'||leaf==='border'||leaf==='buttonBorder'||leaf==='checkbox'||leaf==='nodes'||leaf==='binders'||leaf==='ripple';
- });
+ return unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).filter((k):k is InkLeafKey=>isInkLeaf(paintKeyParts(k)[1]));
+}
+/** Only emitters that consume this filter are editable here. */
+export function acEditableNeutralGlowKeys(world:World,origin?:Origin){
+ return acEditableGlowKeys(world,origin).filter(k=>['glyphGlow','borderGlow','buttonBorderGlow'].includes(paintKeyParts(k)[1]));
+}
+/** One undoable operation across selected ink and emission, not a global edit. */
+export function acEditNeutralWorld(world:World,origin:Origin|undefined,delta:Partial<ACGlowNeutralFilter>){
+ const previous=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
+ if(!previous)return world;
+ const glow=acEditableNeutralGlowKeys(world,origin),ink=acEditableMaterialKeys(world,origin),material:Partial<ACInkMaterial>={};
+ if(delta.cutoff!==undefined)material.bwCutoff=delta.cutoff;
+ if(delta.blackOnly!==undefined)material.neutralBlackOnly=delta.blackOnly;
+ const editInk=ink.length>0&&Object.keys(material).length>0;
+ if(!editInk&&!glow.length)return world;
+ const profiles=glow.length?editGlowLeaves(previous,glow,g=>({neutralFilter:{...acGlowNeutralFilter(previous.uiEmission,g),...delta}})):undefined;
+ return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),profiles,editInk?editInkMaterials(previous,ink,material):undefined);
 }
 export function acReadMaterial(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],source:PaintSource='ordinary'){
  const settings=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;

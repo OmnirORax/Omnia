@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acGlowNeutralFilter,validACGlow} from '../src/properties/uiEmission.ts';
 import {acInkMaterial,validACInkMaterial} from '../src/properties/acSourceInk.ts';
-import {paintLeafMaterial,paintLeafContourWidth,editInkMaterials,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {paintLeafMaterial,paintLeafContourWidth,glowLeafProfile,editInkMaterials,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
-import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld} from '../src/scene/acIntensity.ts';
+import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acEditNeutralWorld} from '../src/scene/acIntensity.ts';
 import {validPaletteSettings} from '../src/properties/textPalette.ts';
 
 test('material edits capture selected source and leaf only; unrelated sliders preserve the snapshot',()=>{
@@ -65,4 +65,20 @@ test('contour thickness follows editing locks without changing legacy shape or t
  assert.equal(paintLeafContourWidth(legacy,'motif'),1);
  assert.ok(validImageV2Settings(legacy));
  assert.equal(validPaletteSettings({paintTuning:{'ordinary:text':{brightness:1,transparency:0,contourWidth:1}}}),false);
+});
+
+test('B/W controls route to unlocked ink and emitter profiles without modifying legacy shape',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['text','glyphGlow']);
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,bwCutoff:.17,neutralEdgesOnly:true}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const next=acEditNeutralWorld(world,undefined,{cutoff:.35,blackOnly:true,exclude:true}),settings=next.appearance.imageColors.default.imageV2;
+ const glyph=glowLeafProfile(settings,'ordinary','glyphGlow');
+ assert.deepEqual(acGlowNeutralFilter(settings.uiEmission,glyph),{cutoff:.35,blackOnly:true,exclude:true});
+ assert.equal(paintLeafMaterial(settings,'ordinary','text').bwCutoff,.35);
+ assert.equal(paintLeafMaterial(settings,'ordinary','textContour').bwCutoff,.17);
+ assert.equal(glowLeafProfile(settings,'ordinary','borderGlow').neutralFilter,undefined);
+ assert.equal(glowLeafProfile(settings,'motif','glyphGlow').neutralFilter,undefined);
+ assert.equal(settings.uiEmission.bwCutoff,.17);assert.equal(settings.uiEmission.neutralEdgesOnly,true);
+ assert.ok(validACGlow(glyph));assert.ok(validImageV2Settings(settings));
+ assert.equal(validACGlow({...glyph,neutralFilter:{cutoff:1.1,blackOnly:true,exclude:true}}),false);
 });

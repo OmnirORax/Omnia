@@ -192,6 +192,15 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
       if(expected.some((v,i)=>bytes[4*i+3]!==v))throw Error('Neutral emitter alpha: '+[blackOnly,noGlow,...bytes]);
      }
     }
+    // The emitter's own B/W profile must not inherit the legacy shape classifier.
+    configureACSurface(nu,{...DEFAULT_UI_EMISSION,bwCutoff:1,neutralEdgesOnly:true,neutralBlackOnly:false,neutralNoGlow:true},DEFAULT_AC_GLOW);
+    for(const blackOnly of [false,true])for(const exclude of [false,true]){
+     const light=probe.update({...DEFAULT_AC_GLOW,uniform:1,neutralFilter:{cutoff:.17,blackOnly,exclude}},1,0,nu);
+     probeMaterial.uniforms.source.value=light.halo;renderer.setRenderTarget(probeTarget);probeQuad.render(renderer);
+     const bytes=new Uint8Array(12);renderer.readRenderTargetPixels(probeTarget,0,0,3,1,bytes);
+     const expected=exclude?[0,blackOnly?255:0,255]:[255,255,255];
+     if(expected.some((v,i)=>bytes[4*i+3]!==v))throw Error('Profile B/W filter: '+bytes);
+    }
     renderer.setRenderTarget(null);probe.dispose();probeTarget.dispose();probeQuad.dispose();probeMaterial.dispose();neutralComposite.material.dispose();neutralSource.dispose();neutralMask.dispose();
     const fieldChecks=[];
     if(${process.env.AC_INDEPENDENT_FIELDS==='1'}){

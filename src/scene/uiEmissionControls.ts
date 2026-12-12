@@ -1,9 +1,9 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {intensityDomain,acEditableGlowKeys,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
+import {intensityDomain,acEditableGlowKeys,acEditableNeutralGlowKeys,acEditNeutralWorld,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing,unlockedPaintKeys} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,paintLeafTuning,paintLeafContourWidth,editPaintTuning,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
@@ -77,9 +77,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const preferred=<T extends PaintLeafKey>(keys:T[])=>keys.find(k=>paintKeyParts(k)[0]===source)??keys[0];
  const selectedInkKeys=()=>unlockedPaintKeys(rule()).filter((k):k is InkLeafKey=>isInkLeaf(paintKeyParts(k)[1]));
  const selectedGlowKeys=()=>acEditableGlowKeys(host.read(),origin);
+ const neutralGlowKeys=()=>acEditableNeutralGlowKeys(host.read(),origin);
  const selectedMaterialKeys=()=>acEditableMaterialKeys(host.read(),origin);
  const material=()=>draft?acInkMaterial(draft):acReadMaterial(host.read(),origin,selectedMaterialKeys(),source);
  const materialEditable=()=>!!draft||selectedMaterialKeys().length>0;
+ const neutralEditable=()=>materialEditable()||neutralGlowKeys().length>0;
+ const glowNeutral=()=>acGlowNeutralFilter(current(),draft?glow():preferred(neutralGlowKeys())?profile(preferred(neutralGlowKeys())!):undefined);
+ const neutralCutoff=()=>materialEditable()?material().bwCutoff:glowNeutral().cutoff;
+ const neutralBlackOnly=()=>materialEditable()?material().neutralBlackOnly:glowNeutral().blackOnly;
  const textShapeEditable=()=>!draft&&active()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='text');
  const contourShapeEditable=()=>textShapeEditable()||!draft&&active()&&selectedMaterialKeys().some(k=>paintKeyParts(k)[1]==='textContour');
  const ink=()=>{const k=preferred(selectedInkKeys());if(!k)return DEFAULT_PAINT_TUNING;const [s,l]=paintKeyParts(k);return paintLeafTuning(rule()?.imageV2,s,l as InkLeaf);};
@@ -112,6 +117,17 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ballDelta=delta;syncBalls();
   const world=host.read(),keys=selectedMaterialKeys(),next=delta?acEditMaterialWorld(world,origin,keys,delta):world;
   previewEditedPaint(world,next,keys);
+ }
+ function editNeutral(delta:Partial<ACGlowNeutralFilter>,previewing=false){
+  if(draft){
+   const next={...glowNeutral(),...delta};
+   const patch={bwCutoff:next.cutoff,neutralBlackOnly:next.blackOnly,neutralNoGlow:next.exclude,glow:{...glow(),neutralFilter:next}};
+   if(previewing)preview(patch);else update(patch);return;
+  }
+  if(previewing){
+   const world=host.read(),next=acEditNeutralWorld(world,origin,delta);
+   previewEditedPaint(world,next,[...selectedMaterialKeys(),...neutralGlowKeys()]);
+  }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
  function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'>,label:string,min:number,max:number){
   const row=slider(label,min,max,()=>Math.round(material()[property]*100),n=>updateMaterial({[property]:n/100}),{
@@ -251,8 +267,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{setDropdownValue(sourceMode,glow().sourceMode??'rgb');sourceMode.disabled=!editable();});
- const bwRow=materialSlider('bwCutoff','b/w %',0,100);
- bwRow.title='Minimum brightness and relative saturation for the selected ink material. 0% disables neutralization. The legacy glow and text-shape classifier is separate.';
+ const bwRow=slider('b/w %',0,100,()=>Math.round(neutralCutoff()*100),n=>editNeutral({cutoff:n/100}),{
+  step:1,format:n=>Math.round(n)+'%',preview:n=>{
+   if(n!==undefined)editNeutral({cutoff:n/100},true);
+   else if(draft)preview();else {const world=host.read();previewEditedPaint(world,world,[]);}
+  },
+ });
+ bwRow.title='Minimum brightness and relative saturation for unlocked ink and supported emission profiles; 0% disables neutralization, using the default cutoff for exclusion.';
+ syncs.push(()=>{bwRow.querySelector('input')!.disabled=!neutralEditable();});
  const hueShiftRow=slider('Hue shift %',AC_HUE_SHIFT.min*100,AC_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??AC_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
   step:1,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
  });
@@ -441,8 +463,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||(!(s.textEffect&&s.textEffect!=='off')&&!selectedMaterialKeys().some(k=>paintKeyParts(k)[1]==='textContour'));});
  body.append(bwRow);
  checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!textShapeEditable());
- checkbox('No glow on B/W',()=>!!current().neutralNoGlow,on=>updateEdge({neutralNoGlow:on}),()=>!!draft||!selectedGlowKeys().length);
- checkbox('Black only',()=>material().neutralBlackOnly,on=>updateMaterial({neutralBlackOnly:on}),()=>!materialEditable());
+ checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!draft&&!neutralGlowKeys().length);
+ checkbox('Black only',neutralBlackOnly,on=>editNeutral({blackOnly:on}),()=>!neutralEditable());
  checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable());
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
  materialSlider('edgeHueGap','Hue offset %',-50,50);
