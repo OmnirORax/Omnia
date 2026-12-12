@@ -36,7 +36,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          set +e
           node scripts/workspace-compatibility.mjs "$BASE_SHA" "$HEAD_SHA"
+          result=$?
+          set -e
+          case "$result" in
+            0) ;;
+            1) echo "::notice title=Workspace compatibility::Revisions are incompatible and must remain in separate workspace groups." ;;
+            2) exit 2 ;;
+            *) exit "$result" ;;
+          esac
       - run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
