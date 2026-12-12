@@ -29,7 +29,7 @@ test('material edits capture selected source and leaf only; unrelated sliders pr
  }
 });
 
-test('right-click isolation routes the same material edit to only unlocked leaves',()=>{
+test('right-click isolation edits one carrier response independently of its coloring rule',()=>{
  const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['textContour']);
  configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7}},true);
  setPaintHierarchyActive(world,undefined,keys,true);
@@ -41,28 +41,29 @@ test('right-click isolation routes the same material edit to only unlocked leave
  assert.deepEqual(settings.uiEmission,before.uiEmission);
  assert.equal(paintLeafMaterial(settings,'ordinary','text').saturation,.7);
  assert.equal(paintLeafMaterial(settings,'ordinary','textContour').saturation,.2);
- assert.equal(paintLeafMaterial(settings,'motif','textContour').saturation,.7);
+ assert.equal(paintLeafMaterial(settings,'motif','textContour').saturation,.2);
  assert.equal(acReadMaterial(after,undefined,keys).fillGain,.4);
  assert.equal(before.paintTuning,undefined);
  togglePaintHierarchyEditing(after,undefined,paintHierarchyKeys('motif',['textContour']));
  const next=acEditMaterialWorld(after,undefined,acEditableMaterialKeys(after),{saturation:.9});
- assert.equal(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'ordinary','textContour').saturation,.2);
+ assert.equal(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'ordinary','textContour').saturation,.9);
+ assert.equal(next.appearance.imageColors.default.imageV2.paintTuning,undefined);
  assert.equal(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'motif','textContour').saturation,.9);
 });
 
-test('contour thickness follows editing locks without changing legacy shape or the other source',()=>{
+test('contour thickness follows the carrier without changing the legacy text shape',()=>{
  const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['textContour']);
  configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,edgeThickness:1}},true);
  setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
  const next=acEditContourWidthWorld(world,undefined,AC_EDGE_THICKNESS.max),settings=next.appearance.imageColors.default.imageV2;
  assert.equal(acEdgeThickness(settings.uiEmission),1);
  assert.equal(paintLeafContourWidth(settings,'ordinary'),AC_EDGE_THICKNESS.max);
- assert.equal(paintLeafContourWidth(settings,'motif'),1);
+ assert.equal(paintLeafContourWidth(settings,'motif'),AC_EDGE_THICKNESS.max);
  togglePaintHierarchyEditing(next,undefined,paintHierarchyKeys('ordinary',['text']));
  const legacy=acEditContourWidthWorld(next,undefined,AC_EDGE_THICKNESS.min).appearance.imageColors.default.imageV2;
  assert.equal(acEdgeThickness(legacy.uiEmission),AC_EDGE_THICKNESS.min);
  assert.equal(paintLeafContourWidth(legacy,'ordinary'),AC_EDGE_THICKNESS.max);
- assert.equal(paintLeafContourWidth(legacy,'motif'),1);
+ assert.equal(paintLeafContourWidth(legacy,'motif'),AC_EDGE_THICKNESS.max);
  assert.ok(validImageV2Settings(legacy));
  assert.equal(validPaletteSettings({paintTuning:{'ordinary:text':{brightness:1,transparency:0,contourWidth:1}}}),false);
 });
@@ -77,8 +78,27 @@ test('B/W controls route to unlocked ink and emitter profiles without modifying 
  assert.equal(paintLeafMaterial(settings,'ordinary','text').bwCutoff,.35);
  assert.equal(paintLeafMaterial(settings,'ordinary','textContour').bwCutoff,.17);
  assert.equal(glowLeafProfile(settings,'ordinary','borderGlow').neutralFilter,undefined);
- assert.equal(glowLeafProfile(settings,'motif','glyphGlow').neutralFilter,undefined);
+ assert.deepEqual(glowLeafProfile(settings,'motif','glyphGlow').neutralFilter,glyph.neutralFilter);
  assert.equal(settings.uiEmission.bwCutoff,.17);assert.equal(settings.uiEmission.neutralEdgesOnly,true);
  assert.ok(validACGlow(glyph));assert.ok(validImageV2Settings(settings));
  assert.equal(validACGlow({...glyph,neutralFilter:{cutoff:1.1,blackOnly:true,exclude:true}}),false);
+});
+
+test('first carrier edit captures active legacy values and does not overwrite historical configs',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['textContour']);
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7},paintTuning:{
+  'ordinary:textContour':{brightness:.6,transparency:.1},
+  'motif:textContour':{brightness:.3,transparency:.2,material:{...acInkMaterial(),saturation:.4}},
+ }},true);
+ setPaintHierarchyActive(world,undefined,paintHierarchyKeys('motif',['textContour']),true);
+ togglePaintHierarchyEditing(world,undefined,keys);
+ const before=world.appearance.imageColors.default.imageV2;
+ assert.equal(acReadMaterial(world,undefined,keys).saturation,.4);
+ const next=acEditMaterialWorld(world,undefined,keys,{fillGain:.5}),after=next.appearance.imageColors.default.imageV2;
+ assert.deepEqual(after.paintTuning,before.paintTuning);
+ assert.equal(paintLeafMaterial(after,'ordinary','textContour').saturation,.4);
+ assert.equal(paintLeafMaterial(after,'motif','textContour').fillGain,.5);
+ assert.equal(after.inkFilters.components.textContour.local.brightness,-.7);
+ assert.deepEqual(Object.keys(after.inkFilters.components),['textContour']);
+ assert.ok(validImageV2Settings(after));
 });

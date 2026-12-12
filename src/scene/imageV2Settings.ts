@@ -4,7 +4,7 @@ import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type Pai
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
 import {sameValue} from '../core/equality.ts';
-import {resolveInkFilter,resolveInkFilterTuning,editLocalInkFilter,INK_TUNING_DOFS,supportsInkTuning,type InkTuning,type InkTuningKey,type InkFilterEdit} from './inkFilterProfiles.ts';
+import {resolveInkFilter,resolveInkFilterTuning,editLocalInkFilter,captureInkConfig,supportsInkTuning,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
 export type ImageV2Settings=Pick<PaletteSettings,'inkFilters'|'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'autoMotifCount'|'autoMotifMode'|'autoMotifPercent'|'excludeNeutralMotifs'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'motifRanks'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
@@ -43,20 +43,18 @@ export function editGlowProfiles(settings:PaletteSettings|undefined,targets:Glow
  const motifGlow=targets.motif?apply(motif):targets.ordinary&&(settings?.motifMapping||settings?.motifGlow)?motif:settings?.motifGlow;
  return {glow:next,motifGlow};
 }
-/** Editing one leaf never mutates its source fallback. */
+/** Source-specific profiles are a legacy read fallback. New edits own the carrier. */
 export function glowLeafProfile(settings:PaletteSettings|undefined,source:PaintSource,leaf:GlowLeaf):ACGlowSettings{
  return settings?.glowProfiles?.[leaf]??settings?.glowProfiles?.[glowLeafKey(source,leaf)]??(source==='motif'?motifGlowProfile(settings):resolveACGlow(settings?.uiEmission?.glow));
 }
 export function editGlowLeaves(settings:PaletteSettings|undefined,keys:readonly GlowLeafKey[],edit:GlowEdit):GlowLeafProfiles{
- const next={...settings?.glowProfiles},shared:ACGlowSettings[]=[],edited=new Set<GlowLeaf|GlowLeafKey>();
- for(const key of new Set(keys)){
-  const [source,leaf]=key.split(':') as [PaintSource,GlowLeaf],base=glowLeafProfile(settings,source,leaf);
-  const owner=settings?.glowProfiles?.[leaf]?leaf:key;
-  if(edited.has(owner))continue;edited.add(owner);
+ const next={...settings?.glowProfiles},shared:ACGlowSettings[]=[];
+ for(const leaf of new Set(keys.map(key=>key.split(':')[1] as GlowLeaf))){
+  const base=glowLeafProfile(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf);
   const updated=resolveACGlow({...base,...(typeof edit==='function'?edit(base):edit)});
   if(sameValue(updated,base))continue;
   const equivalent=shared.find(g=>sameValue(g,updated));
-  next[owner]=equivalent??updated;if(!equivalent)shared.push(updated);
+  next[leaf]=equivalent??updated;if(!equivalent)shared.push(updated);
  }
  return next;
 }
@@ -107,29 +105,24 @@ export function captureInkResponse(settings:PaletteSettings|undefined,source:Pai
  if(!keys)return config;
  return Object.fromEntries(Object.entries(config).filter(([key])=>keys.includes(key as keyof InkFilterEdit))) as InkFilterEdit;
 }
-/** One edit route for every ink DOF. Only the legacy storage adapter splits
- * the flat config into its historical material and scalar representations. */
+/** New edits use one carrier-owned configuration. On the first actual edit,
+ * capture the currently effective legacy values, then edit the same local
+ * delta as every linked carrier. Retain historical route snapshots for reads
+ * and recovery, but never create another material snapshot per source. */
 export function editInkResponses(settings:PaletteSettings|undefined,keys:readonly InkLeafKey[],delta:InkFilterEdit):Pick<PaletteSettings,'paintTuning'|'inkFilters'>{
- const inkFilters=settings?.inkFilters,linked:InkLeaf[]=[],legacy:InkLeafKey[]=[];
- for(const key of new Set(keys)){
-  const leaf=key.split(':')[1] as InkLeaf;
-  if(inkFilters?.components[leaf])linked.push(leaf);else legacy.push(key);
- }
- let paintTuning=settings?.paintTuning;
- if(legacy.length){
-  const material:Partial<ACInkMaterial>={},scalar:Partial<InkTuning>={};
-  for(const [key,value] of Object.entries(delta)){
-   if(Object.hasOwn(INK_TUNING_DOFS,key))Object.assign(scalar,{[key]:value});
-   else Object.assign(material,{[key]:value});
+ let profiles=settings?.inkFilters;
+ for(const leaf of new Set(keys.map(key=>key.split(':')[1] as InkLeaf))){
+  const source=motifMapped(settings,leaf)?'motif':'ordinary';
+  const base=captureInkResponse({...settings,inkFilters:profiles},source,leaf);
+  const projected=Object.fromEntries(Object.entries(delta).filter(([key,value])=>Object.hasOwn(base,key)&&value!==undefined)) as InkFilterEdit;
+  if(!Object.entries(projected).some(([key,value])=>!sameValue(base[key as keyof InkFilterEdit],value)))continue;
+  if(!profiles?.components[leaf]){
+   const before:InkFilterProfiles=profiles??{shared:{},components:{}};
+   profiles={...before,components:{...before.components,[leaf]:{local:captureInkConfig(leaf,base)}}};
   }
-  if(Object.keys(material).length)paintTuning=editInkMaterials(settings,legacy,material);
-  for(const key of legacy){
-   const leaf=key.split(':')[1] as InkLeaf;
-   const projected=Object.fromEntries(Object.entries(scalar).filter(([k])=>supportsInkTuning(leaf,k as InkTuningKey))) as Partial<InkTuning>;
-   if(Object.keys(projected).length)paintTuning=editPaintTuning({...settings,paintTuning},[key],projected);
-  }
+  profiles=editLocalInkFilter(profiles,[leaf],projected);
  }
- return {paintTuning,inkFilters:inkFilters&&linked.length?editLocalInkFilter(inkFilters,linked,delta):inkFilters};
+ return {paintTuning:settings?.paintTuning,inkFilters:profiles};
 }
 export function editPaintTuning(settings:PaletteSettings|undefined,keys:readonly InkLeafKey[],delta:Partial<PaintTuning>):PaintTunings{
  const next={...settings?.paintTuning};

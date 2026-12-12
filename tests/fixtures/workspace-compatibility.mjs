@@ -7,7 +7,7 @@ import {configureImageColorRule,setPaintHierarchyActive,paintHierarchyKeys,setPa
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,DEFAULT_AC_GLOW} from '../../src/properties/uiEmission.ts';
 import {acInkMaterial} from '../../src/properties/acSourceInk.ts';
 import {captureAutoColorPreset,recoverAutoColorPresets,applyAutoColorPreset} from '../../src/scene/autoColorPresets.ts';
-import {imageV2Palette} from '../../src/scene/imageV2Settings.ts';
+import {imageV2Palette,editInkResponses,editGlowLeaves} from '../../src/scene/imageV2Settings.ts';
 import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter} from '../../src/scene/inkFilterProfiles.ts';
 import {defaultScene} from '../../src/scene/state.ts';
 import {normalizeRipples} from '../../src/scene/rippleSettings.ts';
@@ -56,4 +56,11 @@ workspaceFixtures.push({id:'selected-carrier-config-preset',edit:world=>{
  applyAutoColorPreset(world,undefined,'image',preset);
  const settings=world.appearance.imageColors.default.imageV2;
  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
+}});
+
+workspaceFixtures.push({id:'canonical-carrier-response',edit:world=>{
+ configureImageColorRule(world,undefined,{paintTuning:{'ordinary:text':{brightness:.4,transparency:.2}},glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4}}},true);
+ const previous=world.appearance.imageColors.default.imageV2;
+ configureImageColorRule(world,undefined,{...editInkResponses(previous,['ordinary:text','motif:text'],{saturation:.3}),glowProfiles:editGlowLeaves(previous,['ordinary:glyphGlow','motif:glyphGlow'],{spread:42})},true);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});

@@ -3,11 +3,11 @@ import {sameValue} from '../core/equality.ts';
 import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,acGlowNeutralFilter,type ACGlowNeutralFilter,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {autoColorKey,paintKeyParts,unlockedPaintKeys,paintLeafLocked,paintLeafActive} from './autoColors.ts';
 import {isGlowLeaf,isInkLeaf,type InkLeafKey,type InkLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
-import {editGlowLeaves,glowLeafProfile,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkResponses,type GlowEdit} from './imageV2Settings.ts';
+import {editGlowLeaves,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkResponses,type GlowEdit} from './imageV2Settings.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {paintPreview} from '../core/appearance.ts';
 import type {GlowLeafProfiles,PaintTunings} from '../properties/textPalette.ts';
-import {editSharedInkFilter,linkInkFilter,unlinkInkFilter,type InkFilterProfiles,type InkFilterEdit} from './inkFilterProfiles.ts';
+import {editSharedInkFilter,linkInkFilter,unlinkInkFilter,resolveInkFilterTuning,type InkFilterProfiles,type InkFilterEdit} from './inkFilterProfiles.ts';
 
 export const intensityModes=['proportional','uniform'] as const;
 export type IntensityMode=typeof intensityModes[number];
@@ -48,7 +48,7 @@ export function acReadMaterial(world:World,origin:Origin|undefined,keys:readonly
  const settings=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
  const selected=keys.find(k=>paintKeyParts(k)[0]===source)??keys[0];
  if(!selected)return acInkMaterial(settings?.uiEmission);
- const [s,l]=paintKeyParts(selected);return paintLeafMaterial(settings,s,l as InkLeaf);
+ const [,l]=paintKeyParts(selected);return paintLeafMaterial(settings,motifMapped(settings,l)?'motif':'ordinary',l as InkLeaf);
 }
 export function acEditMaterialWorld(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],delta:InkFilterEdit){
  const previous=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
@@ -68,7 +68,7 @@ export function acEditContourWidthWorld(world:World,origin:Origin|undefined,widt
  if(!legacy&&!selected.length)return world;
  const emission=resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION);
  let tuning=previous.paintTuning;
- if(legacy&&acEdgeThickness(emission)!==width){
+ if(legacy&&acEdgeThickness(emission)!==width&&resolveInkFilterTuning(previous.inkFilters,'textContour')?.contourWidth===undefined){
   for(const source of ['ordinary','motif'] as const){
    const key=`${source}:textContour` as const;
    if(tuning?.[key]?.contourWidth===undefined)tuning=editPaintTuning({...previous,paintTuning:tuning},[key],{contourWidth:paintLeafContourWidth(previous,source)});
@@ -81,7 +81,7 @@ export function acReadGlow(world:World,origin:Origin|undefined,keys:readonly Glo
  const settings=world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2;
  const selected=keys.find(k=>paintKeyParts(k)[0]===source)??keys[0];
  if(!selected)return resolveACGlow(settings?.uiEmission?.glow);
- const [s,l]=paintKeyParts(selected);return glowLeafProfile(settings,s,l as GlowLeaf);
+ const [,l]=paintKeyParts(selected);return glowLeafProfile(settings,motifMapped(settings,l)?'motif':'ordinary',l as GlowLeaf);
 }
 export function acGlowWorld(world:World,origin:Origin|undefined,settings:UiEmissionSettings,profiles?:GlowLeafProfiles,tuning?:PaintTunings,filters?:InkFilterProfiles):World{
   const key=autoColorKey(origin),appearance=world.appearance,rule=appearance?.imageColors?.[key];

@@ -196,13 +196,13 @@ test('retained glow overrides apply only to unlocked leaves, including inactive 
  const edited={...settings,glowProfiles:profiles};
  assert.equal(glowLeafProfile(edited,'ordinary','nodeGlow').stops,4);
  assert.equal(glowLeafProfile(edited,'ordinary','borderGlow').stops,DEFAULT_AC_GLOW.stops);
- assert.equal(glowLeafProfile(edited,'motif','nodeGlow').stops,DEFAULT_AC_GLOW.stops);
+ assert.equal(glowLeafProfile(edited,'motif','nodeGlow').stops,4);
  assert.equal(effectiveMotifGlow(imageV2Palette(edited),'nodeGlow').spread,60);
  assert.ok(validImageV2Settings(edited));
  rule(world).imageV2=edited;
  setPaintHierarchyActive(world,undefined,node,false);
  setPaintHierarchyActive(world,undefined,border,true);
- assert.equal(rule(world).imageV2.glowProfiles['ordinary:nodeGlow'].spread,60);
+ assert.equal(rule(world).imageV2.glowProfiles.nodeGlow.spread,60);
  setPaintHierarchyActive(world,undefined,node,true);
  assert.equal(effectiveMotifGlow(imageV2Palette(rule(world).imageV2),'nodeGlow').spread,60);
 });
