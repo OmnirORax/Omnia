@@ -1,3 +1,4 @@
+import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
@@ -66,6 +67,22 @@ export function paintLeafTuning(settings:PaletteSettings|undefined,source:PaintS
 }
 export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:InkLeaf,automatic=true){
  return automatic?paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf):DEFAULT_PAINT_TUNING;
+}
+/** Resolve a full snapshot on first edit, so later shared-default changes cannot leak into it. */
+export function paintLeafMaterial(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):ACInkMaterial{
+ return paintLeafTuning(settings,source,leaf).material??acInkMaterial(settings?.uiEmission);
+}
+export function effectiveInkMaterial(settings:PaletteSettings|undefined,leaf:InkLeaf){
+ return paintLeafMaterial(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf);
+}
+export function editInkMaterials(settings:PaletteSettings|undefined,keys:readonly InkLeafKey[],delta:Partial<ACInkMaterial>):PaintTunings{
+ let next=settings?.paintTuning??{};
+ for(const key of new Set(keys)){
+  const [source,leaf]=key.split(':') as [PaintSource,InkLeaf];
+  const material={...paintLeafMaterial(settings,source,leaf),...delta};
+  next=editPaintTuning({...settings,paintTuning:next},[key],{material});
+ }
+ return next;
 }
 export function editPaintTuning(settings:PaletteSettings|undefined,keys:readonly InkLeafKey[],delta:Partial<PaintTuning>):PaintTunings{
  const next={...settings?.paintTuning};
