@@ -126,3 +126,27 @@ test('color swatch selection is owned by each shared filter and validates rank i
  assert.equal(validInkFilterColorSelection({ranks:[1],unexpected:true}),false);
  assert.equal(validInkFilterProfiles({...sky,shared:{...sky.shared,[first.id]:{...sky.shared[first.id],colors:{ranks:[1,1]}}}}),false);
 });
+
+import {extractScenePalette} from '../src/scene/palette.ts';
+import {inkFilterColorPalettes} from '../src/scene/colorCombo.ts';
+import {validTextPalette} from '../src/properties/textPalette.ts';
+import {effectiveInkFilterPalette,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
+test('linked filters derive independent small color lookup palettes from one source analysis',()=>{
+ const pixels=new Uint8ClampedArray(16*4);
+ for(let i=0;i<16;i++)pixels.set(i<8?[240,40,30,255]:[20,180,70,255],i*4);
+ const source=extractScenePalette(pixels),a=createInkFilter(undefined,'Warm'),b=createInkFilter(a.profiles,'Green');
+ let profiles=editSharedInkFilterColors(a.profiles,a.id,{ranks:[1]});
+ profiles=editSharedInkFilterColors(profiles,b.id,{ranks:[2],customColor:'#3478ef'});
+ profiles=linkInkFilter(profiles,['text'],a.id);profiles=linkInkFilter(profiles,['background'],b.id);
+ const maps=inkFilterColorPalettes(source,profiles);
+ assert.ok(maps);assert.deepEqual(maps[a.id].colors.length,1);assert.deepEqual(maps[b.id].colors,['#3478ef']);
+ assert.notDeepEqual(maps[a.id],maps[b.id]);
+ const palette={version:2,mode:'text',colors:['#ffffff'],inkFilters:profiles,inkFilterPalettes:maps};
+ assert.ok(validTextPalette(palette));
+ assert.equal(effectiveInkFilterPalette(palette,'text'),maps[a.id]);
+ assert.equal(effectiveInkFilterPalette(palette,'background'),maps[b.id]);
+ const changed={...palette,inkFilterPalettes:{...maps,[a.id]:{...maps[a.id],colors:['#000000']}}};
+ assert.notDeepEqual(paintConsumerInputs(palette,['text'],[]),paintConsumerInputs(changed,['text'],[]));
+ assert.deepEqual(paintConsumerInputs(palette,['icon'],[]),paintConsumerInputs(changed,['icon'],[]));
+ assert.equal(validTextPalette({...palette,inkFilterPalettes:{[a.id]:{colors:['red'],pixelSources:['#ffffff'],weights:[1]}}}),false);
+});

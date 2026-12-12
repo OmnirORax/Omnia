@@ -2,7 +2,8 @@ import {extractScenePalette,paletteHex,paletteRGB,paletteFamily,PALETTE_FAMILIES
 import {rankMotifCandidates} from './motifMembership.ts';
 import {buildCenteredPixelMotifs,buildPixelMotifs} from './pixelMotifs.ts';
 import type {PixelMotifs} from '../properties/pixelMotifs.ts';
-import {paletteInk,activeCustomMotifColor,type PaletteSettings} from '../properties/textPalette.ts';
+import {paletteInk,activeCustomMotifColor,type PaletteSettings,type InkFilterColorPalette} from '../properties/textPalette.ts';
+import type {InkFilterProfiles} from './inkFilterProfiles.ts';
 export type ImageColorCombo={text:string;textGlow:string;textPalette:string[];textPixelSources?:string[];textPixelMotifs?:PixelMotifs;textWeights:number[];textStrength:number;source:ScenePalette};
 const vivid=(color:string,amount:number)=>{const rgb=paletteRGB(color),hi=Math.max(...rgb),lo=Math.min(...rgb),span=hi-lo;if(!hi)return '#ffffff';const saturation=Math.min(1,amount);return paletteHex(rgb.map(c=>span?255*(1-saturation+saturation*(c-lo)/span):255));};
 export type MotifCandidate={id:string;color:string;weight:number;attention:number;enabled:boolean;occupation?:number};
@@ -107,6 +108,22 @@ export function matchedImageColors(combo:ImageColorCombo,settings:PaletteSetting
   }
  }
  return {...combo,text:first.text,textGlow:first.textGlow,textPalette:palette.map(c=>c.textGlow),textPixelSources:palette.map(c=>c.source),textPixelMotifs,textWeights:palette.map(c=>c.weight),textStrength:first.strength};
+}
+/** Resolve each linked filter's small source-to-ink lookup from the already
+ * cached wallpaper analysis. No per-filter spatial field is produced. */
+export function inkFilterColorPalettes(source:ScenePalette,profiles?:InkFilterProfiles):Record<string,InkFilterColorPalette>|undefined{
+ if(!profiles)return;
+ const used=new Set(Object.values(profiles.components).flatMap(binding=>binding?.shared?[binding.shared]:[]));
+ const result:Record<string,InkFilterColorPalette>={};
+ for(const id of used){
+  const selection=profiles.shared[id]?.colors;if(!selection)continue;
+  const settings:PaletteSettings={motifMapping:true,autoMotifColor:false,motifRanks:[...selection.ranks],
+   inverseOccupation:selection.inverseOccupation,excludeNeutralMotifs:selection.excludeNeutralMotifs,
+   ...(selection.customColor?{motifCustomColor:selection.customColor}:{}),absolutePixelSaturation:1};
+  const ink=imageTextPalette(source,settings);if(!ink.length)continue;
+  result[id]={colors:ink.map(c=>c.textGlow),pixelSources:ink.map(c=>c.source),weights:ink.map(c=>c.weight),...(selection.inverseOccupation?{inverseOccupation:true}:{})};
+ }
+ return Object.keys(result).length?result:undefined;
 }
 export function imageColorCombo(pixels:SceneSignal):ImageColorCombo{
  const source=extractScenePalette(pixels);if(!source.accents.length&&!source.neutrals.length)throw Error('Image has no visible colours.');
