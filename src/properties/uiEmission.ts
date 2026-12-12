@@ -128,7 +128,7 @@ export const AC_BW_DEFAULT=.09;
 export const acBWThreshold=(settings?:UiEmissionSettings)=>settings?.bwCutoff??(settings?.bwThreshold!==undefined?settings.bwThreshold*PALETTE_CHROMA_THRESHOLD:settings?.visibleColorOnly?AC_BW_DEFAULT:0);
 export const acNeutralThreshold=(settings?:UiEmissionSettings)=>acBWThreshold(settings)||AC_BW_DEFAULT;
 export function acNeutralEdges(settings?:UiEmissionSettings){return !!settings?.neutralEdgesOnly;}
-export function acBlackOnly(settings?:UiEmissionSettings){return acNeutralEdges(settings)&&!!settings?.neutralBlackOnly;}
+export function acBlackOnly(settings?:UiEmissionSettings){return !!settings?.neutralBlackOnly;}
 export type ActiveUiEmission=UiEmissionSettings;
 // Common presentation settings, not a dependency on AC illumination math.
 export function activeUiEmission(p?:{uiEmission?:UiEmissionSettings;version?:number}):ActiveUiEmission|undefined{

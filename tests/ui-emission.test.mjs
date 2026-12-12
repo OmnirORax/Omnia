@@ -649,6 +649,7 @@ test('B/W black-only and no-glow choices are independently preserved in AC setti
   assert.ok(validUiEmission(settings));
   const saved=imageV2Palette({uiEmission:settings}).uiEmission;
   assert.equal(saved.neutralBlackOnly,neutralBlackOnly);assert.equal(saved.neutralNoGlow,neutralNoGlow);assert.equal(saved.neutralEdgesOnly,neutralEdgesOnly);
+  assert.equal(acBlackOnly(saved),neutralBlackOnly);
  }
  for(const key of ['neutralBlackOnly','neutralNoGlow'])assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,[key]:1}),false);
 });
@@ -663,6 +664,6 @@ test('black-only B/W detection preserves bright low-chroma ink while retaining t
  assert.deepEqual(uiVisibleColorSource(dark,true,.17,true),[dark[0],dark[0],dark[0]]);
  assert.deepEqual(uiVisibleColorSource(dark,true,0,true),dark);
  assert.deepEqual(uiVisibleColorSource(nearWhite,true,1,true),nearWhite);
- assert.equal(acBlackOnly({neutralBlackOnly:true}),false);
+ assert.equal(acBlackOnly({neutralBlackOnly:true}),true);
  assert.equal(acBlackOnly({neutralEdgesOnly:true,neutralBlackOnly:true}),true);
 });

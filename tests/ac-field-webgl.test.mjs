@@ -25,7 +25,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
    import {createACPreview} from './src/text/uiEmissionPreview.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
-   import {measureGlyphRun,rasterDocumentGlyphMask} from './src/text/documentGpuGlow.ts';
+   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface} from './src/text/documentGpuGlow.ts';
    import {sceneSlider} from './src/scene/sceneSlider.ts';
    import {field as propertyField} from './src/ui/fields.ts';
    import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
@@ -55,7 +55,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     // Real color-field regression: near-white retains chroma only in black-only mode.
     const detectionSource=new T.DataTexture(new Uint8Array([255,220,220,255,30,0,0,255]),2,1);detectionSource.colorSpace=T.SRGBColorSpace;detectionSource.needsUpdate=true;
     uniforms.image.value=detectionSource;
-    settings.bwCutoff=.17;settings.neutralEdgesOnly=true;settings.neutralBlackOnly=false;
+    settings.bwCutoff=.17;settings.neutralEdgesOnly=false;settings.neutralBlackOnly=false;
     render(frame);const bwInk=read(0);
     settings.neutralBlackOnly=true;render(frame);const blackInk=read(0);
     if(bwInk[0]!==bwInk[1]||bwInk[1]!==bwInk[2]||blackInk[0]-blackInk[1]<20||blackInk[1]!==blackInk[2])throw Error('Black-only bright ink: '+[...bwInk,...blackInk]);
@@ -77,8 +77,9 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const neutralComposite=createDocumentColorComposite(neutralMask,neutralMask,neutralMask),nu=neutralComposite.uniforms;
     nu.baseFill.value=neutralSource;nu.baseContour.value=neutralSource;nu.maskBounds.value.set(0,0,3,1);nu.surface.value.set(0,0,3,1);nu.backdropSize.value.set(3,1);nu.acNeutralThreshold.value=.17;nu.acNeutralEdges.value=true;
     const probe=createACPreview(renderer),probeTarget=new T.WebGLRenderTarget(3,1,{depthBuffer:false}),probeMaterial=new T.RawShaderMaterial({glslVersion:T.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,uniforms:{source:{value:null}},fragmentShader:'precision highp float;uniform sampler2D source;out vec4 outColor;void main(){outColor=texelFetch(source,ivec2(gl_FragCoord.xy),0);}'}),probeQuad=new FullScreenQuad(probeMaterial);
-    for(const blackOnly of [false,true])for(const noGlow of [false,true]){
-     nu.acNeutralBlackOnly.value=blackOnly;nu.acNeutralNoGlow.value=noGlow;
+    for(const contourOnly of [false,true])for(const blackOnly of [false,true])for(const noGlow of [false,true]){
+     configureACSurface(nu,{...DEFAULT_UI_EMISSION,bwCutoff:.17,neutralEdgesOnly:contourOnly,neutralBlackOnly:blackOnly,neutralNoGlow:noGlow},DEFAULT_AC_GLOW);
+     if(nu.acNeutralEdges.value!==contourOnly||nu.acNeutralBlackOnly.value!==blackOnly||nu.acNeutralNoGlow.value!==noGlow)throw Error('Independent B/W controls not configured');
      const light=probe.update({...DEFAULT_AC_GLOW,uniform:1},1,0,nu);
      for(const source of [light.halo,light.uniform]){
       probeMaterial.uniforms.source.value=source;renderer.setRenderTarget(probeTarget);probeQuad.render(renderer);

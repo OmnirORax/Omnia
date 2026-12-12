@@ -227,7 +227,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const bwRow=slider('b/w %',0,100,()=>Math.round(acBWThreshold(current())*100),n=>update({bwCutoff:n/100}),{
   step:1,format:n=>Math.round(n)+'%',preview:n=>preview(n===undefined?undefined:{bwCutoff:n/100}),bitmap:true,
  });
- bwRow.title='Actual minimum brightness and saturation required to retain color. 0% disables neutralization; 100% neutralizes every color. Only on b/w remains independent and uses 9% when neutralization is off.';
+ bwRow.title='Actual minimum brightness and saturation required to retain color. 0% disables neutralization; 100% neutralizes every color. Contour and glow B/W filters remain independent and use 9% when neutralization is off.';
  syncs.push(()=>{bwRow.querySelector('input')!.disabled=!draft&&!active();});
  const hueShiftRow=slider('Hue shift %',AC_HUE_SHIFT.min*100,AC_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??AC_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
   step:1,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
@@ -418,9 +418,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }});
  syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!!draft||!active()||!s.textEffect||s.textEffect==='off';});
  body.append(bwRow);
- checkbox('only on b/w',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
- checkbox('No glow on B/W',()=>!!current().neutralNoGlow,on=>updateEdge({neutralNoGlow:on}),()=>!!draft||!active()||!current().neutralEdgesOnly);
- checkbox('Black only',()=>!!current().neutralBlackOnly,on=>updateEdge({neutralBlackOnly:on}),()=>!!draft||!active()||!current().neutralEdgesOnly);
+ checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!!draft||!active());
+ checkbox('No glow on B/W',()=>!!current().neutralNoGlow,on=>updateEdge({neutralNoGlow:on}),()=>!!draft||!active());
+ checkbox('Black only',()=>!!current().neutralBlackOnly,on=>update({neutralBlackOnly:on}),()=>!!draft||!active());
  checkbox('Modification exclude B/W',()=>!!current().edgeExcludeBW,on=>updateEdge({edgeExcludeBW:on}),()=>!!draft||!active());
  for(const [key,label,max,index] of [
   ['edgeSaturationGap','Saturation offset %',100,0],
