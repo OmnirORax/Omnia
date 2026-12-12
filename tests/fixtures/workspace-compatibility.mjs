@@ -4,7 +4,7 @@ import {authoredWorkspaceFixtures} from './workspace-appearance.mjs';
 
 import {editHierarchicalPreset} from './workspace-ac-preset.mjs';
 import {configureImageColorRule,setPaintHierarchyActive,paintHierarchyKeys,setPaintHierarchyLocked,togglePaintHierarchyEditing} from '../../src/scene/autoColors.ts';
-import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,DEFAULT_AC_GLOW} from '../../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW} from '../../src/properties/uiEmission.ts';
 import {acInkMaterial} from '../../src/properties/acSourceInk.ts';
 import {captureAutoColorPreset,recoverAutoColorPresets,applyAutoColorPreset} from '../../src/scene/autoColorPresets.ts';
 import {imageV2Palette,editInkResponses,editGlowLeaves} from '../../src/scene/imageV2Settings.ts';
@@ -71,10 +71,10 @@ workspaceFixtures.push({id:'scene-shared-config-reference',edit:world=>{
  const keys=paintHierarchyKeys('ordinary',['text','textContour','glyphGlow','borderGlow']);
  configureImageColorRule(world,undefined,{},true);
  setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
- const created=createLibraryInkPreset(world,{saturation:0,brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.max,stops:22,spread:180,distribution:1,highlight:1,uniform:32});
+ const created=createLibraryInkPreset(world,{saturation:0,brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.max,stops:22,spread:180,textureSpread:AC_GLOW_MAX_SPREAD,distribution:1,highlight:1,uniform:32});
  acApplyAppearance(world,created.world);
  acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,created.id));
- const second=createLibraryInkPreset(world,{brightness:0,fillGain:2,edgeExcludeBW:true});
+ const second=createLibraryInkPreset(world,{brightness:0,fillGain:2,edgeExcludeBW:true,textureSpread:0});
  acApplyAppearance(world,second.world);acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,second.id));
  const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
