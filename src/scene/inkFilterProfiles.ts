@@ -83,6 +83,12 @@ export function resolveInkFilterTuning(profiles:InkFilterProfiles|undefined,leaf
   result[key]=tuningValue(key,sharedTuning(shared,key),local?.[key]??0);
  return result;
 }
+/** Capture a complete carrier response in the existing local-config format.
+ * Defaults are implicit for material DOFs and explicit for scalar overrides
+ * that must supersede a historical route value. */
+export function captureInkConfig(leaf:InkLeaf,values:InkFilterEdit):InkFilterDelta{
+ return editFilterDelta(acInkMaterial(),{},values,key=>INK_TUNING_DOFS[key].initial,leaf);
+}
 export function createInkFilter(profiles:InkFilterProfiles|undefined,name?:string,config:InkFilterEdit={}){
  const before:InkFilterProfiles=profiles??{shared:{},components:{}};
  let n=1;while(Object.hasOwn(before.shared,'f'+n))n++;

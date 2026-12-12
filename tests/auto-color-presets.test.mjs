@@ -6,7 +6,7 @@ import {createStore} from '../src/core/store.ts';
 import {applyAutoColorPreset,matchingAutoColorPreset,captureAutoColorPreset,readLegacyAutoColorPresets,recoverAutoColorPresets,encodeAutoColorPresets,importAutoColorPresets} from '../src/scene/autoColorPresets.ts';
 import {validAutoColorPresets} from '../src/scene/autoColorPresetData.ts';
 import {configureImageColorRule} from '../src/scene/autoColors.ts';
-import {glowLeafProfile,paintLeafTuning} from '../src/scene/imageV2Settings.ts';
+import {glowLeafProfile,paintLeafTuning,captureInkResponse} from '../src/scene/imageV2Settings.ts';
 import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {editHierarchicalPreset} from './fixtures/workspace-ac-preset.mjs';
 
@@ -80,4 +80,34 @@ test('named hierarchical presets round-trip distinct glow and paint values and m
  assert.equal(paintLeafTuning(settings,'ordinary','text').transparency,.3);
  assert.equal(matchingAutoColorPreset(world,undefined,'image',[preset]),preset.name);
  assert.equal(world.appearance.text.palette.glowProfiles['ordinary:glyphGlow'].stops,4);
+});
+
+test('selected carriers save and recall in the existing workspace preset list, leaving other carriers untouched',()=>{
+ const world=emptyWorld();
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,saturation:.7},paintTuning:{
+  'ordinary:text':{brightness:.6,transparency:.1},'ordinary:background':{brightness:.4,transparency:.2},'ordinary:border':{brightness:.9,transparency:.3},
+ },glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4},'ordinary:borderGlow':{...DEFAULT_AC_GLOW,stops:8}}},true);
+ const original=world.appearance.imageColors.default.imageV2;
+ const saved=captureAutoColorPreset(world,undefined,'image','Text + background + glow',['text','background','glyphGlow']);
+ assert.equal(saved.partial,true);
+ recoverAutoColorPresets(world,{image:[saved]});
+ const restored=checkedWorld(JSON.parse(JSON.stringify(world)));
+ const preset=restored.scene.autoColorPresets.image[0];
+ configureImageColorRule(restored,undefined,{paintTuning:{'ordinary:text':{brightness:.1,transparency:.8},'ordinary:background':{brightness:.2,transparency:.7},'ordinary:border':{brightness:.3,transparency:.4}},glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:9},'ordinary:borderGlow':{...DEFAULT_AC_GLOW,stops:7}}});
+ const before=restored.appearance.imageColors.default.imageV2;
+ assert.equal(matchingAutoColorPreset(restored,undefined,'image',[preset]),'');
+ applyAutoColorPreset(restored,undefined,'image',preset);
+ const after=restored.appearance.imageColors.default.imageV2;
+ for(const leaf of ['text','background']){
+  assert.deepEqual(captureInkResponse(after,'ordinary',leaf),captureInkResponse(original,'ordinary',leaf));
+  assert.deepEqual(captureInkResponse(after,'motif',leaf),captureInkResponse(original,'ordinary',leaf));
+ }
+ assert.deepEqual(paintLeafTuning(after,'ordinary','border'),paintLeafTuning(before,'ordinary','border'));
+ assert.equal(glowLeafProfile(after,'ordinary','glyphGlow').stops,4);
+ assert.equal(glowLeafProfile(after,'motif','glyphGlow').stops,4);
+ assert.equal(glowLeafProfile(after,'ordinary','borderGlow').stops,7);
+ assert.equal(matchingAutoColorPreset(restored,undefined,'image',[preset]),preset.name);
+ assert.deepEqual(restored.scene.autoColorPresets.image[0],preset);
+ assert.ok(validAutoColorPresets({image:[preset]}));
+ assert.equal(validAutoColorPresets({image:[{...preset,settings:{...preset.settings,uiEmission:DEFAULT_UI_EMISSION}}]}),false);
 });

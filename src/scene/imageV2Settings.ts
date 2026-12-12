@@ -45,16 +45,18 @@ export function editGlowProfiles(settings:PaletteSettings|undefined,targets:Glow
 }
 /** Editing one leaf never mutates its source fallback. */
 export function glowLeafProfile(settings:PaletteSettings|undefined,source:PaintSource,leaf:GlowLeaf):ACGlowSettings{
- return settings?.glowProfiles?.[glowLeafKey(source,leaf)]??(source==='motif'?motifGlowProfile(settings):resolveACGlow(settings?.uiEmission?.glow));
+ return settings?.glowProfiles?.[leaf]??settings?.glowProfiles?.[glowLeafKey(source,leaf)]??(source==='motif'?motifGlowProfile(settings):resolveACGlow(settings?.uiEmission?.glow));
 }
 export function editGlowLeaves(settings:PaletteSettings|undefined,keys:readonly GlowLeafKey[],edit:GlowEdit):GlowLeafProfiles{
- const next={...settings?.glowProfiles},shared:ACGlowSettings[]=[];
+ const next={...settings?.glowProfiles},shared:ACGlowSettings[]=[],edited=new Set<GlowLeaf|GlowLeafKey>();
  for(const key of new Set(keys)){
   const [source,leaf]=key.split(':') as [PaintSource,GlowLeaf],base=glowLeafProfile(settings,source,leaf);
+  const owner=settings?.glowProfiles?.[leaf]?leaf:key;
+  if(edited.has(owner))continue;edited.add(owner);
   const updated=resolveACGlow({...base,...(typeof edit==='function'?edit(base):edit)});
   if(sameValue(updated,base))continue;
   const equivalent=shared.find(g=>sameValue(g,updated));
-  next[key]=equivalent??updated;if(!equivalent)shared.push(updated);
+  next[owner]=equivalent??updated;if(!equivalent)shared.push(updated);
  }
  return next;
 }

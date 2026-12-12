@@ -1,12 +1,16 @@
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {sameValue} from '../core/equality.ts';
-import {autoColorKey,configureImageColorRule} from './autoColors.ts';
-import {imageV2Palette,type ImageV2Settings} from './imageV2Settings.ts';
+import {autoColorKey,configureImageColorRule,unlockedPaintKeys,paintKeyParts} from './autoColors.ts';
+import {imageV2Palette,captureInkResponse,glowLeafProfile,motifMapped,type ImageV2Settings} from './imageV2Settings.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {authoredTextPaint,writePaint} from '../core/appearance.ts';
 import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {defaultScene} from './state.ts';
+import {captureInkConfig,type InkFilterProfiles} from './inkFilterProfiles.ts';
+import {isInkLeaf,type PaintLeaf} from './autoColorChannels.ts';
+import type {GlowLeafProfiles} from '../properties/textPalette.ts';
+import {acGlowWorld,acApplyAppearance} from './acIntensity.ts';
 import {AUTO_COLOR_PRESET_MODES,mergeAutoColorPresets,validAutoColorPresets,validPreset,type AutoColorPresetCollection,type AutoColorPreset,type AutoColorPresetMode} from './autoColorPresetData.ts';
 export type {AutoColorPreset,AutoColorPresetMode} from './autoColorPresetData.ts';
 
@@ -24,18 +28,33 @@ function presetSettings(settings:ImageV2Settings,enabled:boolean):ImageV2Setting
  };
 }
 const presetTypography=(paint:Paint)=>{const {font,fontName,fontSize,embolden}=resolvedTextPaint(paint);return {font,fontName,fontSize,embolden};};
-export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,name:string):AutoColorPreset{
+export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,name:string,leaves?:readonly PaintLeaf[]):AutoColorPreset{
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=rule?.imageV2??{};
  if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
+ if(leaves){
+  const components:InkFilterProfiles['components']={},glowProfiles:GlowLeafProfiles={};
+  if(!leaves.length)throw Error('Unlock at least one carrier to save its configuration.');
+  for(const leaf of new Set(leaves)){
+   const source=motifMapped(current,leaf)?'motif':'ordinary';
+   if(isInkLeaf(leaf))components[leaf]={local:captureInkConfig(leaf,captureInkResponse(current,source,leaf))};
+   else glowProfiles[leaf]=glowLeafProfile(current,source,leaf);
+  }
+  const settings:ImageV2Settings={...(Object.keys(components).length?{inkFilters:{shared:{},components}}:{}),...(Object.keys(glowProfiles).length?{glowProfiles}:{})};
+  return structuredClone({name,partial:true,enabled:false,manual:[],settings,paint:{}});
+ }
  const enabled=!!rule?.enabled&&!!rule.imageV2;
  const settings=presetSettings(current,enabled);
  return structuredClone({name,enabled,manual:rule?.manual??[],settings,paint:presetTypography(authoredTextPaint(world,origin))});
 }
 
+/** The keys in the saved config are the boundary; no duplicate selection list. */
+function presetLeaves(preset:AutoColorPreset):PaintLeaf[]{
+ return [...Object.keys(preset.settings.inkFilters?.components??{}),...Object.keys(preset.settings.glowProfiles??{})] as PaintLeaf[];
+}
 /** The dropdown reports the live authored values, never a separate history state. */
 export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,presets:readonly AutoColorPreset[],preferred=''){
  const current=captureAutoColorPreset(world,origin,mode,'');
- const matches=(preset:AutoColorPreset)=>preset.enabled===current.enabled&&
+ const matches=(preset:AutoColorPreset)=>preset.partial?sameValue(preset.settings,captureAutoColorPreset(world,origin,mode,'',presetLeaves(preset)).settings):preset.enabled===current.enabled&&
   sameValue([...preset.manual].sort(),[...current.manual].sort())&&
   sameValue(presetSettings(preset.settings,preset.enabled),current.settings)&&sameValue(presetTypography(preset.paint),current.paint);
  return (presets.find(p=>p.name===preferred&&matches(p))??presets.find(matches))?.name??'';
@@ -45,6 +64,17 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
  if(origin&&!locate(world,origin))throw Error('Auto-color destination no longer exists.');
  if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
  const key=autoColorKey(origin);
+ if(preset.partial){
+  if(!validPreset(preset,mode))throw Error('Invalid selected-carrier configuration.');
+  // A capture is independent from its original shared filter. Restoring it
+  // changes only the included carriers, not other links or source rules.
+  if(!world.appearance?.imageColors?.[key]?.imageV2)configureImageColorRule(world,origin,{},false,true);
+  const previous=world.appearance!.imageColors![key].imageV2!,saved=structuredClone(preset.settings);
+  const inkFilters=saved.inkFilters?{shared:previous.inkFilters?.shared??{},components:{...previous.inkFilters?.components,...saved.inkFilters.components}}:undefined;
+  const glowProfiles=saved.glowProfiles?{...previous.glowProfiles,...saved.glowProfiles}:undefined;
+  acApplyAppearance(world,acGlowWorld(world,origin,previous.uiEmission??DEFAULT_UI_EMISSION,glowProfiles,undefined,inkFilters),origin);
+  return;
+ }
  configureImageColorRule(world,origin,{uiEmission:structuredClone(preset.settings.uiEmission)},preset.enabled,true);
  const rule=world.appearance!.imageColors![key];
  // Replace the appearance snapshot, including absent overrides. Legacy presets
@@ -109,7 +139,9 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  select.setAttribute('aria-label','Auto-color presets');const picker=dropdown(select);
  name.type='text';name.placeholder='Preset name';name.setAttribute('aria-label','Preset name');
  save.type=remove.type='button';save.textContent='Save';remove.textContent='Delete';remove.title='Delete selected preset';remove.setAttribute('aria-label',remove.title);
- save.title='Save current scene auto-color settings under this name; an existing name updates that preset.';
+ save.title='Save the current configuration under this name; an existing name updates that preset.';
+ const boundary=document.createElement('label'),selected=document.createElement('input');selected.type='checkbox';
+ boundary.append(selected,'Selected only');boundary.title='Save the unlocked carrier configurations only; leave every other carrier unchanged when recalled.';
  recover.type='button';recover.textContent='Recover local presets';
  recover.title='Import presets saved by older builds on this preview origin. Existing workspace presets are preserved.';
  let hasLegacy=false;try{hasLegacy=AUTO_COLOR_PRESET_MODES.some(mode=>localStorage.getItem(storageKey(mode))!==null);}catch{/* No access to old storage. */}
@@ -131,7 +163,7 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  }
  const transfer=document.createElement('div');transfer.className='auto-color-preset-transfer';
  transfer.append(recover,copy,paste);
- row.append(picker,remove,name,save,transfer);body.append(row);sync(true);
+ row.append(picker,remove,name,save,boundary,transfer);body.append(row);sync(true);
  recover.onclick=()=>attempt(()=>{
   const legacy=readLegacyAutoColorPresets(localStorage);
   host.change(world=>recoverAutoColorPresets(world,legacy));
@@ -155,7 +187,8 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  });
  save.onclick=()=>attempt(()=>{
   const label=name.value.trim();if(!label)throw Error('Enter a preset name.');
-  const saved=[...readPresets(host.read(),mode)],preset=captureAutoColorPreset(host.read(),origin,mode,label);
+  const world=host.read(),leaves=selected.checked?[...new Set(unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]))]:undefined;
+  const saved=[...readPresets(world,mode)],preset=captureAutoColorPreset(world,origin,mode,label,leaves);
   if(!validPreset(preset,mode))throw Error('Current auto-color settings are invalid.');
   const index=saved.findIndex(p=>p.name===label);
   if(index>=0)saved[index]=preset;else saved.push(preset);

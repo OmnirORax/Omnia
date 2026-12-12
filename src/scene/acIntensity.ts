@@ -148,6 +148,10 @@ export function acEditedPaintVisible(before:World,after:World,origin:Origin|unde
    const active=(['ordinary','motif'] as const).find(s=>paintLeafActive(rule,s,leaf));
    return !!active&&!sameValue(paintLeafTuning(rule?.imageV2,active,leaf),paintLeafTuning(next?.imageV2,active,leaf));
   }
+  if(isGlowLeaf(leaf)&&(rule?.imageV2?.glowProfiles?.[leaf]||next?.imageV2?.glowProfiles?.[leaf])){
+   const active=(['ordinary','motif'] as const).find(s=>paintLeafActive(rule,s,leaf));
+   return !!active&&!sameValue(glowLeafProfile(rule?.imageV2,active,leaf),glowLeafProfile(next?.imageV2,active,leaf));
+  }
   if(!paintLeafActive(rule,source,leaf))return false;
   const resolve=isGlowLeaf(leaf)?(r:typeof rule)=>glowLeafProfile(r?.imageV2,source,leaf):(r:typeof rule)=>paintLeafTuning(r?.imageV2,source,leaf);
   return !sameValue(resolve(rule),resolve(next));

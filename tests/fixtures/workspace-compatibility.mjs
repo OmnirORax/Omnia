@@ -6,7 +6,7 @@ import {editHierarchicalPreset} from './workspace-ac-preset.mjs';
 import {configureImageColorRule,setPaintHierarchyActive,paintHierarchyKeys,setPaintHierarchyLocked} from '../../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,DEFAULT_AC_GLOW} from '../../src/properties/uiEmission.ts';
 import {acInkMaterial} from '../../src/properties/acSourceInk.ts';
-import {captureAutoColorPreset,recoverAutoColorPresets} from '../../src/scene/autoColorPresets.ts';
+import {captureAutoColorPreset,recoverAutoColorPresets,applyAutoColorPreset} from '../../src/scene/autoColorPresets.ts';
 import {imageV2Palette} from '../../src/scene/imageV2Settings.ts';
 import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter} from '../../src/scene/inkFilterProfiles.ts';
 import {defaultScene} from '../../src/scene/state.ts';
@@ -47,4 +47,13 @@ workspaceFixtures.push({id:'captured-carrier-filter',edit:world=>{
  configureImageColorRule(world,undefined,{inkFilters},true);
  writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
  recoverAutoColorPresets(world,{image:[captureAutoColorPreset(world,undefined,'image','Captured carrier')]});
+}});
+
+workspaceFixtures.push({id:'selected-carrier-config-preset',edit:world=>{
+ configureImageColorRule(world,undefined,{paintTuning:{'ordinary:text':{brightness:.25,transparency:.8},'ordinary:textContour':{brightness:.7,transparency:.2,contourWidth:AC_EDGE_THICKNESS.max}},glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4}}},true);
+ const preset=captureAutoColorPreset(world,undefined,'image','Selected carriers',['text','textContour','glyphGlow']);
+ recoverAutoColorPresets(world,{image:[preset]});
+ applyAutoColorPreset(world,undefined,'image',preset);
+ const settings=world.appearance.imageColors.default.imageV2;
+ writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});
