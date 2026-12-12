@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {nearestPaletteTrait,paletteColorTraits,paletteHueFamily,paletteFamily,paletteRGB,PALETTE_FAMILIES,PALETTE_DARK_THRESHOLD,PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
 import {activeCustomMotifColor,type TextPalette} from './textPalette.ts';
+import type {InkLeaf} from '../scene/autoColorChannels.ts';
 
 const HUES=360,TONES=256,WIDTH=HUES+TONES;
 const MOTIF_REPLACEMENT_ROW=4,MOTIF_FIELD_ROW=6;
@@ -124,3 +125,17 @@ export const imagePixelInkGLSL=`
   return vec4(resolveImagePixel(source.rgb,texelFetch(imagePixelInk,ivec2(family,${MOTIF_REPLACEMENT_ROW}),0),source,imagePixelSlot(source.rgb)<${HUES}),1.0);
  }
 `;
+
+/** Each shared filter owns only a tiny palette lookup. The sampled wallpaper
+ * and its spatial field remain shared across every linked component. */
+export function hasInkFilterBinding(palette:TextPalette|undefined,leaf:InkLeaf){
+ return !!palette?.inkFilters?.components[leaf]?.shared;
+}
+export function inkFilterLookupKey(palette:TextPalette|undefined,leaf:InkLeaf){
+ const id=palette?.inkFilters?.components[leaf]?.shared,value=id?palette?.inkFilterPalettes?.[id]:undefined;
+ return value?JSON.stringify(value):'';
+}
+export function acquireInkFilterLookup(palette:TextPalette|undefined,leaf:InkLeaf):ImagePixelInk|undefined{
+ const id=palette?.inkFilters?.components[leaf]?.shared,value=id?palette?.inkFilterPalettes?.[id]:undefined;
+ return value?acquireImagePixelInk({version:2,mode:'text',...value}):undefined;
+}

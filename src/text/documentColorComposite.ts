@@ -7,6 +7,7 @@ import {acHueSourceGLSL} from '../properties/uiEmission.ts';
 import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
+import {imagePixelInkGLSL} from '../properties/imagePixelInk.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
@@ -83,6 +84,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},acCoreOffsets:{value:new THREE.Vector2()},
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
+  acFillLookup:{value:mask as THREE.Texture|null},acContourLookup:{value:mask as THREE.Texture|null},acFillLookupEnabled:{value:false},acContourLookupEnabled:{value:false},imagePixelInk:{value:mask as THREE.Texture|null},imagePixelAbsoluteSaturation:{value:1},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
   acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
   acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acContourMaterial:{value:new THREE.Vector4(1,0,1,0)},acContourBlackOnly:{value:false},acContourPale:{value:0},acContourOffsets:{value:new THREE.Vector2()},acContourExcludeBW:{value:false},
@@ -103,7 +105,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges,acNeutralBlackOnly,acGlowBlackOnly,acEdgeExcludeBW;
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
   uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acGlowBWCutoff,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
-  uniform sampler2D acHalo,acHaloUniform,acColor,acColorUniform;
+  uniform sampler2D acHalo,acHaloUniform,acColor,acColorUniform,acFillLookup,acContourLookup,imagePixelInk;
+  uniform bool acFillLookupEnabled,acContourLookupEnabled;uniform float imagePixelAbsoluteSaturation;
   uniform vec3 uiBackgroundTuning;
   uniform vec2 acCoreOffsets;
   uniform float acLocalRadius;
@@ -113,6 +116,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   ${imagePixelInnerEdgeGLSL}
   ${spatialCoverageCompositeGLSL}
   ${SCENE_COLOR_SPACE_GLSL}
+  ${imagePixelInkGLSL}
   ${uiEmissionMathGLSL}
   ${acSourceInkGLSL}
   ${acEmissionCompositeGLSL}
@@ -229,6 +233,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
 
   vec3 textContourInk(vec2 backdrop){
    vec3 raw=texture(acTextContourInk,backdrop).rgb;
+   if(acContourLookupEnabled)raw=mapImagePixelFrom(raw,acContourLookup);
    vec3 source=acRawSource?acSourceInk(raw,acContourMaterial,acContourBlackOnly):raw;
    vec3 ink=clamp(mix(source,vec3(1.0),acContourPale)*acTextContourTuning.x,0.0,1.0);
    if(any(notEqual(acContourOffsets,vec2(0.0)))){
@@ -262,6 +267,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec2 screen=panel+surface.xy;
    vec2 backdrop=spatialFieldUV(screen,backdropSize);
    vec4 fill=texture(baseFill,backdrop);
+   if(acFillLookupEnabled)fill.rgb=mapImagePixelFrom(fill.rgb,acFillLookup);
    vec3 rawFill=fill.rgb;
    if(manualFill)fill=vec4(manualFillColor,1.0);
    else if(acRawSource&&fillCoverage>0.0)fill.rgb=acSourceInk(rawFill,acFillMaterial,acFillBlackOnly);

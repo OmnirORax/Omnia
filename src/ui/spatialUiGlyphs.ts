@@ -1,5 +1,6 @@
 import {sameValue} from '../core/equality.ts';
-import {motifMapped,effectiveMotifGlow,effectivePaintTuning,paintConsumerInputs} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning,effectiveInkFilterPalette,paintConsumerInputs} from '../scene/imageV2Settings.ts';
+import {acquireInkFilterLookup,hasInkFilterBinding,inkFilterLookupKey,type ImagePixelInk} from '../properties/imagePixelInk.ts';
 import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast.ts';
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
@@ -68,6 +69,15 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  const fieldHost=document.createElement('span'),ink=new THREE.Color();
  let fields:ReturnType<typeof createDocumentColorFields>|undefined;
  let palette:TextPalette|undefined,failed=false,revision=0;
+ const filterLookups=new Map<InkLeaf,{key:string;ink?:ImagePixelInk}>();
+ const syncFilterLookups=(value:TextPalette|undefined)=>{
+  for(const leaf of ['text','icon','textContour'] as const){
+   const key=inkFilterLookupKey(value,leaf),old=filterLookups.get(leaf);
+   if(old?.key===key)continue;
+   const next=acquireInkFilterLookup(value,leaf);old?.ink?.release();filterLookups.set(leaf,{key,ink:next});
+  }
+ };
+ const releaseFilterLookups=()=>{for(const value of filterLookups.values())value.ink?.release();filterLookups.clear();};
  let field:ReturnType<NonNullable<typeof fields>['update']>;
  let spreadKey=-1,fieldDirty=true;
 
@@ -91,7 +101,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  function fail(){
   failed=true;
   for(const pane of panes.values())remove(pane);
-  fields?.dispose();fields=undefined;
+  fields?.dispose();fields=undefined;releaseFilterLookups();
   useDocumentWallpaper(fieldHost);
  }
  function changed(){fieldDirty=true;if(fields&&panes.size)schedule();}
@@ -246,7 +256,9 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     const includeText=textActive&&!!pane.elements.size;
     // A pane has one fill mapping and glow accumulation pass. Keep incompatible paint native.
     const includeSvg=hasSymbols&&autoIcon&&(!includeText||
-     autoText&&!autoContour&&motifMapped(palette,'text')===motifMapped(palette,'icon')&&sameValue(effectivePaintTuning(palette,'text'),effectivePaintTuning(palette,'icon'))&&(autoGlow||!sourceGlow));
+     autoText&&!autoContour&&motifMapped(palette,'text')===motifMapped(palette,'icon')&&
+     hasInkFilterBinding(palette,'text')===hasInkFilterBinding(palette,'icon')&&sameValue(effectiveInkFilterPalette(palette,'text'),effectiveInkFilterPalette(palette,'icon'))&&
+     sameValue(effectivePaintTuning(palette,'text'),effectivePaintTuning(palette,'icon'))&&(autoGlow||!sourceGlow));
     const svgRouting=includeSvg?includeText?2:1:0;
     if(!includeText&&!includeSvg){
      pane.svgRouting=svgRouting;
@@ -300,9 +312,9 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     if(!pane.drawn.length||right<=left||bottom<=top){show(pane,[]);continue;}
     const screenX=x-scrollX+left,screenY=y-scrollY+top;
     const svgOnly=!mask.runs.length&&!!pane.svgRuns?.length;
-    const mapped=motifMapped(palette,svgOnly?'icon':'text'),tuning=effectivePaintTuning(palette,svgOnly?'icon':'text',svgOnly?autoIcon:autoText);
+    const leaf=svgOnly?'icon':'text',mapped=motifMapped(palette,leaf),bound=hasInkFilterBinding(palette,leaf),tuning=effectivePaintTuning(palette,leaf,svgOnly?autoIcon:autoText);
     const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
-     autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,tuning,svgOnly,motifMapped(palette,'textGlow'),autoContour,motifMapped(palette,'textContour'),effectivePaintTuning(palette,'textContour')]);
+     autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,bound,inkFilterLookupKey(palette,leaf),tuning,svgOnly,motifMapped(palette,'textGlow'),autoContour,motifMapped(palette,'textContour'),hasInkFilterBinding(palette,'textContour'),inkFilterLookupKey(palette,'textContour'),effectivePaintTuning(palette,'textContour')]);
     if(key===pane.key&&!output.hidden)continue;
     pane.key=key;
     output.style.left=`${left}px`;output.style.top=`${top}px`;
@@ -311,7 +323,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     composite.surface.value.set(screenX,screenY,right-left,bottom-top);
     composite.maskBounds.value.set(mask.x-left,mask.y-top,canvas.width/ratio,canvas.height/ratio);
     composite.backdropSize.value.set(field.width,field.height);
-    composite.baseFill.value=field.base[mapped?2:0];composite.baseContour.value=field.base[1];
+    composite.baseFill.value=field.base[bound?1:mapped?2:0];composite.baseContour.value=field.base[1];
     composite.emissionFill.value=field.base[motifMapped(palette,'textGlow')?2:0];
     composite.manualFill.value=!autoText&&!svgOnly;
     composite.fixedGlow.value=!autoGlow;
@@ -324,8 +336,8 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      composite.fixedColor.value.set(ink.r,ink.g,ink.b);
     }
     configureACSurface(composite,emission,ac,tuning);
-    configureGlyphMaterials(composite,palette,svgOnly?'icon':'text',svgOnly?autoIcon:autoText);
-    configureTextContour(composite,palette,autoContour&&!svgOnly,field.base);
+    configureGlyphMaterials(composite,palette,leaf,svgOnly?autoIcon:autoText,filterLookups.get(leaf)?.ink?.texture);
+    configureTextContour(composite,palette,autoContour&&!svgOnly,field.base,filterLookups.get('textContour')?.ink?.texture);
     composite.hasGlow.value=(!svgOnly||autoGlow)&&glow>0&&(spread>0||!ac.sharp);
     surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission));
     copies++;show(pane,pane.drawn);
@@ -354,6 +366,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   },
   update(value:TextPalette|undefined){
    if(palette===value)return;
+   syncFilterLookups(value);
    const before=paintConsumerInputs(palette,['text','icon','textContour'],['glyphGlow']),next=paintConsumerInputs(value,['text','icon','textContour'],['glyphGlow']);
    if(sameValue(before,next)){palette=value;return;}
    for(const pane of panes.values())pending.add(pane);
@@ -369,7 +382,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   },
   clear(){
    for(const pane of panes.values())remove(pane);
-   fields?.dispose();fields=undefined;field=undefined;spreadKey=-1;
+   fields?.dispose();fields=undefined;field=undefined;spreadKey=-1;releaseFilterLookups();
    if(palette){palette=undefined;useDocumentWallpaper(fieldHost);}
   },
  };
