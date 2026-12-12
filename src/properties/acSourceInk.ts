@@ -18,11 +18,53 @@ export function acInkMaterial(settings:UiEmissionSettings=DEFAULT_UI_EMISSION):A
  const [edgeSaturationGap,edgeHueGap]=coreColorGaps(settings);
  return {...acSourceTuning(settings),paleAmount:settings.paleAmount,edgeSaturationGap,edgeHueGap,edgeExcludeBW:!!settings.edgeExcludeBW};
 }
+/** One domain per numeric DOF, for both absolute values and relative offsets. */
+export const AC_INK_NUMERIC_RANGES={
+ fillGain:[0,2],fillOffset:[0,1],saturation:[0,2],bwCutoff:[0,1],paleAmount:[0,.99],edgeSaturationGap:[-1,1],edgeHueGap:[-.5,.5],
+} as const satisfies Record<Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'>,readonly [number,number]>;
+const numericKeys=Object.keys(AC_INK_NUMERIC_RANGES) as (keyof typeof AC_INK_NUMERIC_RANGES)[];
+const booleanKeys=['neutralBlackOnly','edgeExcludeBW'] as const;
 export function validACInkMaterial(value:unknown):value is ACInkMaterial{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as ACInkMaterial;
- const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).length===9&&range(p.fillGain,0,2)&&range(p.fillOffset,0,1)&&range(p.saturation,0,2)&&range(p.bwCutoff,0,1)&&typeof p.neutralBlackOnly==='boolean'&&range(p.paleAmount,0,.99)&&range(p.edgeSaturationGap,-1,1)&&range(p.edgeHueGap,-.5,.5)&&typeof p.edgeExcludeBW==='boolean';
+ return Object.keys(value).length===numericKeys.length+booleanKeys.length&&numericKeys.every(key=>{
+  const [min,max]=AC_INK_NUMERIC_RANGES[key],n=p[key];return Number.isFinite(n)&&n>=min&&n<=max;
+ })&&booleanKeys.every(key=>typeof p[key]==='boolean');
+}
+export type ACInkDelta=Partial<ACInkMaterial>;
+export function validACInkDelta(value:unknown):value is ACInkDelta{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ return Object.entries(value).every(([key,v])=>{
+  if(booleanKeys.some(k=>k===key))return typeof v==='boolean';
+  if(!numericKeys.some(k=>k===key)||typeof v!=='number'||!Number.isFinite(v))return false;
+  const [min,max]=AC_INK_NUMERIC_RANGES[key as keyof typeof AC_INK_NUMERIC_RANGES];
+  return Math.abs(v)<=max-min;
+ });
+}
+/** Resolve parameters, not successive pixel transforms. Clamp only the
+ * resolved value; stored offsets survive clipping and upstream edits. */
+export function resolveACInkDelta(base:ACInkMaterial,delta:ACInkDelta={}):ACInkMaterial{
+ const result={...base};
+ for(const key of numericKeys){
+  const [min,max]=AC_INK_NUMERIC_RANGES[key];
+  result[key]=Math.max(min,Math.min(max,base[key]+(delta[key]??0)));
+ }
+ for(const key of booleanKeys)if(delta[key]!==undefined)result[key]=delta[key];
+ return result;
+}
+/** An absolute-value control writes only the difference for the edited DOF. */
+export function editACInkDelta(base:ACInkMaterial,previous:ACInkDelta,edit:Partial<ACInkMaterial>):ACInkDelta{
+ const next={...previous};
+ for(const key of numericKeys){
+  const value=edit[key];if(value===undefined)continue;
+  const [min,max]=AC_INK_NUMERIC_RANGES[key];if(!Number.isFinite(value)||value<min||value>max)continue;
+  const difference=value-base[key];if(difference===0)delete next[key];else next[key]=difference;
+ }
+ for(const key of booleanKeys){
+  const value=edit[key];if(value===undefined)continue;
+  if(value===base[key])delete next[key];else next[key]=value;
+ }
+ return next;
 }
 export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):number[]{
  const rgb=uiVisibleColorSource(source,true,tuning.bwCutoff,tuning.neutralBlackOnly);
