@@ -1,5 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {intensityDomain,acEditableGlowKeys,acEditableNeutralGlowKeys,acEditNeutralWorld,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acSetInkFiltersWorld,acEditSharedInkFilterWorld,acAssignInkFilterWorld} from './acIntensity.ts';
+import {intensityDomain,acEditableGlowKeys,acEditableNeutralGlowKeys,acEditNeutralWorld,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acSetInkFiltersWorld,acEditSharedInkFilterWorld,acEditSharedInkFilterColorsWorld,acAssignInkFilterWorld} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
@@ -8,7 +8,10 @@ import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,pa
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,paintLeafTuning,paintLeafContourWidth,editPaintTuning,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
-import {createInkFilter,sharedInkFilterMaterial} from './inkFilterProfiles.ts';
+import {createInkFilter,sharedInkFilterMaterial,type InkFilterColorSelection} from './inkFilterProfiles.ts';
+import {motifMembershipDelta,selectedMotifRanks} from './motifMembership.ts';
+import {motifSwatches} from './motifSwatches.ts';
+import type {MotifCandidate} from './colorCombo.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
@@ -16,6 +19,7 @@ import type {PaletteSettings,GlowLeafProfiles,PaintTuning,PaintTunings} from '..
 import type {Paint} from '../properties/visual.ts';
 
 type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(listener:()=>void)=>()=>void;
+ motifs?:(origin?:Origin,settings?:PaletteSettings)=>readonly MotifCandidate[];subscribeMotifs?:(listener:()=>void)=>()=>void;
  preview:(world:World)=>void;previewAppearance?:(world:World)=>void;previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined;
  previewText?:(origin:Origin|undefined,patch?:Paint)=>void;feedback:(text:string)=>void};
 
@@ -228,6 +232,29 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   editRow.append('Edit',dropdown(edit),add,name);body.append(editRow);
   const inputRow=document.createElement('label'),input=document.createElement('select');
   input.setAttribute('aria-label','Input for unlocked ink components');inputRow.append('Input',dropdown(input));body.append(inputRow);
+  const colorSection=document.createElement('section'),colorTitle=document.createElement('strong'),swatches=motifSwatches((candidate,action)=>{
+   const id=sharedId();if(!id)return;
+   const visible=colorCandidates(),delta=motifMembershipDelta(candidate.id,action,visible);if(!delta)return;
+   const ranks=selectedMotifRanks(visible,delta);if(!ranks.length)return;
+   changeColors({...((selectedColors())??{}),ranks});
+  });
+  colorSection.className='ink-filter-colors';colorTitle.textContent='Wallpaper colors';
+  colorSection.title='Choose the wallpaper colors this shared filter maps. Every component linked to this filter inherits the same selection. Right-click a swatch to select only it.';
+  const colorActions=document.createElement('div'),inverseRow=document.createElement('label'),inverse=document.createElement('input'),excludeRow=document.createElement('label'),exclude=document.createElement('input'),customRow=document.createElement('label'),custom=document.createElement('input'),original=document.createElement('button');
+  inverse.type=exclude.type='checkbox';custom.type='color';inverseRow.append(inverse,'Reverse color order');excludeRow.append(exclude,'Exclude B/W');
+  customRow.append('Map selected colors to',custom);original.type='button';original.textContent='Original colors';
+  colorActions.append(inverseRow,excludeRow,customRow,original);colorSection.append(colorTitle,swatches.root,colorActions);body.append(colorSection);
+  const selectedColors=():InkFilterColorSelection|undefined=>filters()?.shared[sharedId()]?.colors;
+  const colorCandidates=()=>{
+   const selection=selectedColors(),base={excludeNeutralMotifs:selection?.excludeNeutralMotifs??false,inverseOccupation:selection?.inverseOccupation??false};
+   if(!host.motifs)return [];
+   const candidates=selection?host.motifs(origin,{...base,motifMapping:true,autoMotifColor:false,motifRanks:[...selection.ranks]}):host.motifs(origin,base);
+   return selection?candidates:candidates.map(candidate=>({...candidate,enabled:false,occupation:undefined}));
+  };
+  const changeColors=(next?:InkFilterColorSelection)=>{
+   const id=sharedId();if(!id)return;
+   cancelEdits();host.change(world=>applyAppearance(world,acEditSharedInkFilterColorsWorld(world,origin,id,next)));
+  };
   let optionKey='',shownName='';
   edit.onchange=()=>{cancelEdits();sharedEdit=edit.value;sync();};
   add.onclick=()=>attempt(()=>{
@@ -247,6 +274,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    cancelEdits();
    host.change(world=>applyAppearance(world,acAssignInkFilterWorld(world,origin,selectedMaterialKeys(),id==='legacy'?null:id==='original'?undefined:id)));sync();
   });
+  inverse.onchange=()=>attempt(()=>{const value=selectedColors();if(value)changeColors({...value,inverseOccupation:inverse.checked});});
+  exclude.onchange=()=>attempt(()=>{const value=selectedColors();if(value)changeColors({...value,excludeNeutralMotifs:exclude.checked});});
+  custom.onchange=()=>attempt(()=>{const value=selectedColors();if(value)changeColors({...value,customColor:custom.value});});
+  original.onclick=()=>attempt(()=>changeColors(undefined));
   syncs.push(()=>{
    const profiles=filters(),entries=Object.entries(profiles?.shared??{}),signature=JSON.stringify(entries.map(([id,f])=>[id,f.name]));
    if(signature!==optionKey||!edit.options.length){
@@ -264,6 +295,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const values=keys.map(k=>{const binding=profiles?.components[paintKeyParts(k)[1] as InkLeaf];return binding?binding.shared??'original':'legacy';});
    setDropdownValue(input,values.length&&values.every(v=>v===values[0])?values[0]:'');
    input.disabled=!!draft||!active()||!keys.length;
+   const selection=id?profiles?.shared[id]?.colors:undefined;
+   colorSection.hidden=!id||!host.motifs;
+   swatches.render(colorCandidates(),!!draft||!id||!host.motifs);
+   inverse.checked=!!selection?.inverseOccupation;inverse.disabled=!!draft||!selection;
+   exclude.checked=!!selection?.excludeNeutralMotifs;exclude.disabled=!!draft||!selection;
+   custom.value=selection?.customColor??'#ffffff';custom.disabled=!!draft||!selection;
+   original.hidden=!selection;original.disabled=!!draft||!id;
   });
  }
  const previewGlow=(delta?:GlowEdit)=>{
@@ -532,6 +570,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  const tail=document.createDocumentFragment();tail.append(...tailRows);
- subscriptions.push(host.subscribe(sync));sync();
+ subscriptions.push(host.subscribe(sync));if(host.subscribeMotifs)subscriptions.push(host.subscribeMotifs(sync));sync();
  return {header:balls.header,tail};
 }

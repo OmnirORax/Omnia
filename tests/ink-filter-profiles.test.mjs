@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
-import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,resolveInkFilter,validInkFilterProfiles} from '../src/scene/inkFilterProfiles.ts';
+import {createInkFilter,editSharedInkFilter,editSharedInkFilterColors,linkInkFilter,editLocalInkFilter,resolveInkFilter,validInkFilterProfiles,validInkFilterColorSelection} from '../src/scene/inkFilterProfiles.ts';
 
 test('named filters share only authored differences, with local component offsets',()=>{
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
@@ -110,4 +110,19 @@ test('shared editing, assignment and returning to legacy use the world transacti
  const legacy=acAssignInkFilterWorld(original,undefined,keys,null);
  assert.equal(paintLeafMaterial(legacy.appearance.imageColors.default.imageV2,'ordinary','text').saturation,.7);
  assert.deepEqual(legacy.appearance.imageColors.default.imageV2.inkFilters.components,{});
+});
+
+test('color swatch selection is owned by each shared filter and validates rank identity',()=>{
+ const first=createInkFilter(undefined,'Leaf'),second=createInkFilter(first.profiles,'Sky');
+ const leaf=editSharedInkFilterColors(second.profiles,first.id,{ranks:[1,3],inverseOccupation:true,excludeNeutralMotifs:true,customColor:'#34abef'});
+ const sky=editSharedInkFilterColors(leaf,second.id,{ranks:[2]});
+ assert.deepEqual(sky.shared[first.id].colors,{ranks:[1,3],inverseOccupation:true,excludeNeutralMotifs:true,customColor:'#34abef'});
+ assert.deepEqual(sky.shared[second.id].colors,{ranks:[2]});
+ assert.ok(validInkFilterProfiles(sky));
+ assert.equal(validInkFilterColorSelection({ranks:[]}),false);
+ assert.equal(validInkFilterColorSelection({ranks:[1,1]}),false);
+ assert.equal(validInkFilterColorSelection({ranks:[12]}),false);
+ assert.equal(validInkFilterColorSelection({ranks:[1],customColor:'red'}),false);
+ assert.equal(validInkFilterColorSelection({ranks:[1],unexpected:true}),false);
+ assert.equal(validInkFilterProfiles({...sky,shared:{...sky.shared,[first.id]:{...sky.shared[first.id],colors:{ranks:[1,1]}}}}),false);
 });

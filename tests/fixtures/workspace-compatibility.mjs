@@ -8,7 +8,7 @@ import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,DEFAULT_AC_GLOW} from '../../src/p
 import {acInkMaterial} from '../../src/properties/acSourceInk.ts';
 import {captureAutoColorPreset,recoverAutoColorPresets} from '../../src/scene/autoColorPresets.ts';
 import {imageV2Palette} from '../../src/scene/imageV2Settings.ts';
-import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter} from '../../src/scene/inkFilterProfiles.ts';
+import {createInkFilter,editSharedInkFilter,editSharedInkFilterColors,linkInkFilter,editLocalInkFilter} from '../../src/scene/inkFilterProfiles.ts';
 import {defaultScene} from '../../src/scene/state.ts';
 import {normalizeRipples} from '../../src/scene/rippleSettings.ts';
 
@@ -24,7 +24,7 @@ export const workspaceFixtures=[...authoredWorkspaceFixtures(addStructure,writeP
 
 workspaceFixtures.push(...[0,1].map(bound=>({id:'shared-ink-filters-'+bound,edit:world=>{
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
- const shared=editSharedInkFilter(profiles,id,{fillGain:bound*2,fillOffset:bound,saturation:bound*2,bwCutoff:bound,neutralBlackOnly:!!bound,paleAmount:bound*.99,edgeSaturationGap:bound?1:-1,edgeHueGap:bound?.5:-.5,edgeExcludeBW:!!bound});
+ const shared=editSharedInkFilterColors(editSharedInkFilter(profiles,id,{fillGain:bound*2,fillOffset:bound,saturation:bound*2,bwCutoff:bound,neutralBlackOnly:!!bound,paleAmount:bound*.99,edgeSaturationGap:bound?1:-1,edgeHueGap:bound?.5:-.5,edgeExcludeBW:!!bound}),id,{ranks:bound?[1,3]:[1],inverseOccupation:!!bound,excludeNeutralMotifs:!!bound,...(bound?{customColor:'#34abef'}:{})});
  const linked=linkInkFilter(linkInkFilter(shared,['text','textContour'],id),['background']);
  const inkFilters=editLocalInkFilter(linked,['textContour'],{fillGain:(1-bound)*2,fillOffset:1-bound,saturation:(1-bound)*2,bwCutoff:1-bound,neutralBlackOnly:!bound,paleAmount:(1-bound)*.99,edgeSaturationGap:bound?-1:1,edgeHueGap:bound?-.5:.5,edgeExcludeBW:!bound});
  configureImageColorRule(world,undefined,{inkFilters},true);
