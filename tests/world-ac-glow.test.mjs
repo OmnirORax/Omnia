@@ -225,3 +225,26 @@ test('world node, binder and label shader source profiles remain separate from l
   assert.equal(n.uniforms.worldSourceMaterial.value.z,.8);assert.equal(b.uniforms.worldSourceMaterial.value.z,1);
  }finally{spatial.update();node.dispose();binder.dispose();label.dispose();}
 });
+
+test('world label fill and contour use independent material uniforms and opacity',()=>{
+ const label=new T.MeshBasicMaterial();packedTextureGlow(label,true);
+ const material={...acInkMaterial(),saturation:.2,edgeHueGap:.3};
+ const p=palette({paintTuning:{
+  'ordinary:text':{brightness:.6,transparency:1,material},
+  'ordinary:textContour':{brightness:.8,transparency:.25,contourWidth:2,material:{...material,saturation:.9}}
+ }});
+ try{
+  assert.equal(updateTextureTextPalette(label,p,false,false,undefined,true),true);
+  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};label.onBeforeCompile(shader,{});
+  const u=shader.uniforms;
+  assert.equal(u.textSourceMaterial.value.z,.2);assert.equal(u.textContourSource.value.z,.9);
+  assert.deepEqual(u.textContourTuning.value.toArray(),[2,.8,.75]);assert.equal(u.textContourFillOpacity.value,0);
+  assert.equal(u.textContourSameSource.value,true);
+  const mapped={...p,motifMapping:true,motifChannels:['textContour'],paintTuning:{...p.paintTuning,'motif:textContour':{brightness:.4,transparency:0,contourWidth:1.5,material}}};
+  updateTextureTextPalette(label,mapped,false,false,undefined,true);
+  assert.deepEqual(u.textContourTuning.value.toArray(),[1.5,.4,1]);assert.equal(u.textContourSameSource.value,false);
+  assert.equal(u.textSourceMaterial.value.z,.2);
+  assert.equal(updateTextureTextPalette(label,mapped,false,false,undefined,false),false);
+  assert.equal(u.textContourTuning.value.z,0);assert.equal(u.textContourFillOpacity.value,1);
+ }finally{label.dispose();}
+});
