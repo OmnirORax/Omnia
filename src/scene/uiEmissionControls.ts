@@ -117,7 +117,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const row=slider(label,min,max,()=>Math.round(material()[property]*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
-  row.title='Independent ink material: selected text, text contour and glyph icons. Other targets retain their previous material until migrated.';
+  row.title='Independent ink material: applies only to unlocked ink targets, not glow propagation.';
   syncs.push(()=>{row.querySelector('input')!.disabled=!materialEditable();});
   return row;
  }

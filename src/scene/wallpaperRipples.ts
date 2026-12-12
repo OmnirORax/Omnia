@@ -1,3 +1,5 @@
+import {acSourceInkGLSL,acMaterialInkGLSL,acMaterialUniforms,acMaterialDisplayRGB} from '../properties/acSourceInk.ts';
+import {acEdgeContrastGLSL} from '../properties/uiEdgeContrast.ts';
 import * as T from 'three';
 import {acTrailProfile} from './uiEmissionPropagationMath.mjs';
 import {paletteRGB} from './palette.ts';
@@ -10,6 +12,11 @@ const CAP=128,MAX_WAVES=5,STRIDE=5,SAMPLES=2*AC_GLOW_MAX_SPREAD+1;
 const SEGMENTS=192;
 export const rippleFragmentDeclarations=`
 #ifdef WALLPAPER_RIPPLE
+ ${acEdgeContrastGLSL}
+ ${acSourceInkGLSL}
+ ${acMaterialInkGLSL}
+ uniform bool rippleMaterialEnabled;
+ uniform vec4 rippleSourceMaterial,rippleMaterial;
  uniform vec2 rippleSize;
  uniform vec4 rippleLook[2];
  uniform vec2 rippleHighlight;
@@ -41,7 +48,8 @@ export const rippleFragmentDeclarations=`
    vec2 emitter=(rippleEventV.xy+direction*clamp(d,max(0.0,rippleEventV.z-halfWidth),rippleEventV.z+halfWidth))/rippleSize;
    sourceInk=sampleStaticWallpaperDisplay(emitter,1.0/rippleSize);
   }
-  vec3 ink=linearColour(sourceInk*rippleInkTuning.x);
+  vec3 displayInk=rippleMaterialEnabled?acMaterialInk(sourceInk,rippleSourceMaterial,rippleMaterial,rippleInkTuning.x):sourceInk*rippleInkTuning.x;
+  vec3 ink=linearColour(displayInk);
   vec4 emission=acEmissionLayer(displayColour(acResponse(ink*weight,rippleHighlight[kind])),0.0);
   emission*=rippleInkTuning.y;
   return linearColour(displayColour(warped)*(1.0-emission.a)+emission.rgb);
@@ -71,6 +79,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  let width=1,height=1,left=0,top=0;
  const events=new Float64Array(CAP*STRIDE),data=new Float32Array(CAP*MAX_WAVES*STRIDE);
  const size=new T.Vector2(1,1),ink=new T.Vector4(),inkTuning=new T.Vector2(1,1);
+ const sourceMaterial=new T.Vector4(1,0,1,0),materialTuning=new T.Vector4(),materialEnabled={value:false};
  let inkKey='';
  let runtime:ReturnType<typeof createRuntime>|undefined;
  const metrics={draws:0,profileBuilds:0,activeWaves:0,activeEvents:0,clicks:0,lastClickX:0,lastClickY:0};
@@ -138,7 +147,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   const instances=new T.InstancedInterleavedBuffer(data,STRIDE,1).setUsage(T.DynamicDrawUsage);
   geometry.setAttribute('rippleEvent',new T.InterleavedBufferAttribute(instances,4,0));geometry.setAttribute('rippleKind',new T.InterleavedBufferAttribute(instances,1,4));geometry.instanceCount=0;
   const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:base.fragmentShader,
-   uniforms:{...base.uniforms,rippleSize:{value:size},rippleLook:{value:look},rippleHighlight:{value:highlight},rippleInk:{value:ink},rippleInkTuning:{value:inkTuning},rippleProfile:{value:profile}},
+   uniforms:{...base.uniforms,rippleSize:{value:size},rippleLook:{value:look},rippleHighlight:{value:highlight},rippleInk:{value:ink},rippleInkTuning:{value:inkTuning},rippleSourceMaterial:{value:sourceMaterial},rippleMaterial:{value:materialTuning},rippleMaterialEnabled:materialEnabled,rippleProfile:{value:profile}},
    defines:{WALLPAPER_RIPPLE:1},depthTest:false,depthWrite:false,toneMapped:false,side:T.DoubleSide,blending:T.NoBlending});
   const mesh=new T.Mesh(geometry,material),scene=new T.Scene(),camera=new T.Camera();mesh.frustumCulled=false;scene.add(mesh);
   function configure(){
@@ -162,8 +171,13 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  return {
   configureInk(value:ReturnType<typeof ripplePaint>){
    const key=JSON.stringify(value);if(key===inkKey)return;inkKey=key;
-   const rgb=value.color?paletteRGB(value.color):[0,0,0];ink.set(rgb[0]/255,rgb[1]/255,rgb[2]/255,value.color?1:0);
-   inkTuning.set(value.brightness,1-value.transparency);if(count)request();
+   const raw=value.color?paletteRGB(value.color).map(v=>v/255):[0,0,0],material=value.material;
+   // Motif ink is uniform: evaluate once on a material edit, not per wave pixel.
+   const baked=!!value.color&&!!material,rgb=baked?acMaterialDisplayRGB(raw,material!,value.brightness):raw;
+   ink.set(rgb[0],rgb[1],rgb[2],value.color?1:0);
+   materialEnabled.value=!!material&&!baked;
+   if(material){const uniforms=acMaterialUniforms(material,material);sourceMaterial.set(...uniforms.source);materialTuning.set(...uniforms.ink);}
+   inkTuning.set(baked?1:value.brightness,1-value.transparency);if(count)request();
   },
   configure(value?:RippleSettings){
    const next=normalizeRipples(value);

@@ -21,12 +21,11 @@ export function intensityDomain(mode:IntensityMode){
 export function acEditableGlowKeys(world:World,origin?:Origin){
  return unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).filter((k):k is GlowLeafKey=>isGlowLeaf(paintKeyParts(k)[1]));
 }
-/** Until all paint consumers use raw sources, expose material edits only for
- * the glyph consumers that actually evaluate them. Never write a global fallback
- * in response to a local editing selection. */
+/** Material edits only address consumers that evaluate the saved profile.
+ * Never write a global fallback in response to a local editing selection. */
 export function acEditableMaterialKeys(world:World,origin?:Origin){
  return unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).filter((k):k is InkLeafKey=>{
-  const leaf=paintKeyParts(k)[1];return leaf==='text'||leaf==='textContour'||leaf==='icon'||leaf==='background'||leaf==='button'||leaf==='border'||leaf==='buttonBorder'||leaf==='checkbox'||leaf==='nodes'||leaf==='binders';
+  const leaf=paintKeyParts(k)[1];return leaf==='text'||leaf==='textContour'||leaf==='icon'||leaf==='background'||leaf==='button'||leaf==='border'||leaf==='buttonBorder'||leaf==='checkbox'||leaf==='nodes'||leaf==='binders'||leaf==='ripple';
  });
 }
 export function acReadMaterial(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],source:PaintSource='ordinary'){
