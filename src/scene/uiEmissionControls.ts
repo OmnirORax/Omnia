@@ -86,7 +86,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const previous=world.appearance?.imageColors?.[key]?.imageV2;
   return glowWorld(world,resolveUiEmissionBackground(previous?.uiEmission??DEFAULT_UI_EMISSION),undefined,editPaintTuning(previous,selectedInkKeys(),delta));
  };
- function tuningSlider(property:keyof PaintTuning,label:string,max:number){
+ function tuningSlider(property:'brightness'|'transparency',label:string,max:number){
   const row=slider(label,0,max,()=>Math.round(ink()[property]*100),n=>{
    if(!draft&&selectedInkKeys().length)host.change(world=>applyAppearance(world,tuneWorld(world,{[property]:n/100})));
   },{step:1,format:n=>Math.round(n)+'%',preview:n=>{
