@@ -64,6 +64,14 @@ workspaceFixtures.push({id:'unnamed-selected-carrier-preset',edit:world=>{
  const preset=captureAutoColorPreset(world,undefined,'image',autoCarrierPresetName(leaves),leaves);
  recoverAutoColorPresets(world,{image:[preset]});
 }});
+
+workspaceFixtures.push({id:'composite-carrier-dof-preset',edit:world=>{
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,saturation:.8}},true);
+ const preset=captureAutoColorPreset(world,undefined,'image','Composite carrier DOFs',{
+  text:['fillGain'],icon:['fillGain'],glyphGlow:['textureSpread'],
+ });
+ recoverAutoColorPresets(world,{image:[preset]});
+}});
  
 workspaceFixtures.push({id:'canonical-carrier-response',edit:world=>{
  configureImageColorRule(world,undefined,{paintTuning:{'ordinary:text':{brightness:.4,transparency:.2}},glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4}}},true);
