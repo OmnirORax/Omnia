@@ -416,7 +416,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   hueShiftSign.setAttribute('aria-pressed',reverseMixed?'mixed':String(!!g.hueShiftReverse));
  });
  const textEmissionRow=checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!numericGlowEditable(),()=>mixedGlow(g=>acTextEmissionEnabled(g),'textEmissionEnabled'));
- const textureGlowRow=checkbox('Texture glow',()=>acTextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!numericGlowEditable()||!supportsSelectedGlowDof('textureGlowEnabled'),()=>mixedGlow(g=>acTextureGlowEnabled(g),'textureGlowEnabled'));
+ const textureGlowRow=checkbox('Texture glow',()=>{const values=selectedGlowDofProfiles('textureGlowEnabled').map(acTextureGlowEnabled);return values.length>0&&values.every(Boolean);},on=>updateGlow({textureGlowEnabled:on}),()=>!numericGlowEditable()||!supportsSelectedGlowDof('textureGlowEnabled'),()=>mixedGlow(g=>acTextureGlowEnabled(g),'textureGlowEnabled'));
  const textureIntensityRow=document.createElement('label'),textureIntensityToggle=document.createElement('input');
  textureIntensityToggle.type='checkbox';textureIntensityRow.append('Couple texture intensity',textureIntensityToggle);body.append(textureIntensityRow);
  textureIntensityRow.title='Allow proportional and uniform glow intensity to affect texture glow.';
