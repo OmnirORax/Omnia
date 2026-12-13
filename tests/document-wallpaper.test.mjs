@@ -2,12 +2,24 @@ import {createWorldSpatialPaint,paintWorldSpatialEmission} from "../src/world/sp
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from '../src/scene/documentWallpaper.ts';
+import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper,screenSpatialPalette} from '../src/scene/documentWallpaper.ts';
 import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
 import {createDocumentColorComposite,createDocumentContour} from '../src/text/documentColorComposite.ts';
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {encodeMotifInk} from '../src/scene/motifMapper.ts';
+
+test('screen-space carriers opt into the shared centered motif field without creating geometry-specific layouts',()=>{
+ const palette={version:2,mode:'text',centerImagePixels:true,motifFit:true,motifExtent:'finite',motifCopies:'adaptive',scale:1.2,
+  pixelMotifs:{image:'source',size:[.2,.2],patches:[{source:[0,0,.2,.2],x:0,y:0,scale:1}]}};
+ const ordinary=screenSpatialPalette(palette);
+ assert.equal(ordinary.centerImagePixels,undefined);
+ assert.equal(ordinary.pixelMotifs,undefined);
+ const selected=screenSpatialPalette(palette,true);
+ assert.strictEqual(selected,palette,'all selected spatial carriers reuse the same source palette');
+ assert.equal(selected.motifFit,true);
+ assert.deepEqual(selected.pixelMotifs,palette.pixelMotifs);
+});
 
 test('GPU glyph contours retain antialiasing and leave the glyph core transparent',()=>{
  const mask=new T.CanvasTexture({width:8,height:8});
