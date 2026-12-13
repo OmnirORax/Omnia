@@ -1,5 +1,5 @@
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta,type ACInkMaterial,type ACInkDelta} from '../properties/acSourceInk.ts';
-import {PAINT_LEAVES,isInkLeaf,isGlowLeaf,type InkLeaf,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
+import {PAINT_LEAVES,isInkLeaf,isGlowLeaf,selectedPaintCarrierGroups,type InkLeaf,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
 import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,DEFAULT_AC_GLOW,acTextureSpread,acCoreMode,acCoreLevel,validACGlow,type ACGlowSettings,type ACGlowNeutralFilter} from '../properties/uiEmission.ts';
 
 /** Use existing material domains; these additional scalar response DOFs
@@ -90,10 +90,22 @@ export type InkFilterDelta=ACInkDelta&Partial<InkTuning&GlowTuning>;
 export type InkDof=keyof InkFilterEdit;
 export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string>>;local?:InkFilterDelta};
 const materialDofs=acInkMaterial();
-function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
+export function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
  return isGlowLeaf(leaf)
   ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&(GLOW_VALUE_DOFS[key as GlowValueKey].supports as readonly GlowLeaf[]).includes(leaf)
   :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
+}
+/** Canonical DOF list for carrier capability filtering and contextual editors. */
+export const INK_DOF_KEYS=[...new Set([
+ ...Object.keys(materialDofs),...Object.keys(INK_TUNING_DOFS),
+ ...Object.keys(GLOW_TUNING_DOFS),...Object.keys(GLOW_VALUE_DOFS),
+])] as InkDof[];
+/** A carrier may contain ink and glow subleaves. A DOF is available when
+ * one subleaf in each selected carrier consumes it, and every selected carrier
+ * supports it. */
+export function supportedInkDofs(leaves:readonly PaintLeaf[]):InkDof[]{
+ const groups=selectedPaintCarrierGroups(leaves);
+ return groups.length?INK_DOF_KEYS.filter(key=>groups.every(group=>group.some(leaf=>supportsInkDof(leaf,key)))):[];
 }
 export function supportsGlowDof(leaf:GlowLeaf,key:GlowTuningKey|GlowValueKey):boolean{return supportsInkDof(leaf,key);}
 function validGlowValue(key:GlowValueKey,value:unknown):boolean{

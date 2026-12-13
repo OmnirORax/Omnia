@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {patternSourceActive,patternSourceTargets} from '../src/scene/autoColors.ts';
-import {PAINT_LEAVES} from '../src/scene/autoColorChannels.ts';
+import {PAINT_LEAVES,selectedPaintCarrierGroups} from '../src/scene/autoColorChannels.ts';
 
 const palette={centerImagePixels:true};
 const activeRule=(patch={})=>({
@@ -34,4 +34,11 @@ test('pattern source stays dormant without a centered source or active AC carrie
  assert.deepEqual([...patternSourceTargets(activeRule(),{centerImagePixels:false})],[]);
  assert.deepEqual([...patternSourceTargets({...activeRule(),enabled:false},palette)],[]);
  assert.deepEqual([...patternSourceTargets({...activeRule(),acChannels:[]},palette)],[]);
+});
+
+
+test('pattern selector counts visible carrier groups, not their internal paint leaves',()=>{
+ assert.equal(selectedPaintCarrierGroups(['text','icon','glyphGlow']).length,1);
+ assert.equal(selectedPaintCarrierGroups(['text','icon','glyphGlow','textContour']).length,2);
+ assert.equal(selectedPaintCarrierGroups(['nodes','nodeGlow','binders','binderGlow']).length,2);
 });

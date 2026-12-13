@@ -1,8 +1,9 @@
 import {AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
+import {PAINT_CARRIERS,PAINT_LEAVES} from '../src/scene/autoColorChannels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
-import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,validInkFilterDelta,sharedInkFilterTuning,captureInkConfig} from '../src/scene/inkFilterProfiles.ts';
+import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,validInkFilterDelta,sharedInkFilterTuning,captureInkConfig,supportsInkDof,supportedInkDofs,INK_DOF_KEYS} from '../src/scene/inkFilterProfiles.ts';
 
 test('named filters share only authored differences, with local component offsets',()=>{
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
@@ -324,4 +325,33 @@ test('first emitter edits project the same selected DOFs independently to each c
  assert.equal(settings.glowProfiles.nodeGlow.textureSpread,88);
  assert.equal(settings.glowProfiles.nodeGlow.textureGlowEnabled,true);
  assert.ok(validImageV2Settings(settings));
+});
+
+
+test('visible carrier catalog partitions every paint leaf exactly once',()=>{
+ const leaves=PAINT_CARRIERS.flatMap(carrier=>carrier.leaves);
+ assert.equal(new Set(leaves).size,leaves.length);
+ assert.deepEqual([...leaves].sort(),[...PAINT_LEAVES].sort());
+});
+
+test('carrier DOF availability is the intersection of selected carrier capabilities',()=>{
+ assert.ok(INK_DOF_KEYS.includes('fillGain'));
+ assert.equal(supportsInkDof('background','fillGain'),true);
+ assert.equal(supportsInkDof('nodeGlow','fillGain'),false);
+ assert.equal(supportsInkDof('glyphGlow','textureSpread'),true);
+ assert.equal(supportsInkDof('nodeGlow','textureSpread'),false);
+ assert.ok(supportedInkDofs(['glyphGlow','nodeGlow']).includes('spread'));
+ assert.ok(!supportedInkDofs(['glyphGlow','nodeGlow']).includes('textureSpread'));
+ assert.ok(supportedInkDofs(['glyphGlow','nodeGlow']).includes('textEmissionEnabled'));
+ assert.ok(supportedInkDofs(['background','button']).includes('fillGain'));
+ assert.ok(!supportedInkDofs(['background','glyphGlow']).includes('fillGain'));
+ assert.ok(supportedInkDofs(['textContour']).includes('contourWidth'));
+ assert.ok(!supportedInkDofs(['text','textContour']).includes('contourWidth'));
+ assert.ok(supportedInkDofs(['text','icon','glyphGlow']).includes('fillGain'));
+ assert.ok(supportedInkDofs(['text','icon','glyphGlow']).includes('textureSpread'));
+ assert.ok(supportedInkDofs(['border','borderGlow']).includes('fillGain'));
+ assert.ok(supportedInkDofs(['border','borderGlow']).includes('spread'));
+ assert.ok(!supportedInkDofs(['border','borderGlow','background']).includes('spread'));
+
+ assert.deepEqual(supportedInkDofs([]),[]);
 });
