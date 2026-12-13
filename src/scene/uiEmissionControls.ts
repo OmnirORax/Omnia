@@ -634,7 +634,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    if(!details.open){unmount();return;}
    if(mounted)return;
    mounted=true;
-   patternSelectorControls(host,content,origin,localSubscriptions,attempt,()=>selectedInkKeys().length);
+   patternSelectorControls(host,content,origin,localSubscriptions,attempt,()=>selectedCarrierKeys().length);
   });
   body.prepend(details);
   subscriptions.push(unmount);
