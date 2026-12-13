@@ -1,4 +1,5 @@
 import {AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
+import {PAINT_CARRIERS,PAINT_LEAVES} from '../src/scene/autoColorChannels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
@@ -326,6 +327,12 @@ test('first emitter edits project the same selected DOFs independently to each c
  assert.ok(validImageV2Settings(settings));
 });
 
+
+test('visible carrier catalog partitions every paint leaf exactly once',()=>{
+ const leaves=PAINT_CARRIERS.flatMap(carrier=>carrier.leaves);
+ assert.equal(new Set(leaves).size,leaves.length);
+ assert.deepEqual([...leaves].sort(),[...PAINT_LEAVES].sort());
+});
 
 test('carrier DOF availability is the intersection of selected carrier capabilities',()=>{
  assert.ok(INK_DOF_KEYS.includes('fillGain'));
