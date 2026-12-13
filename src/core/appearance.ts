@@ -1,5 +1,5 @@
 import {effectivePaintTuning} from '../scene/imageV2Settings.ts';
-import {patternSourceActive,ruleAuto,ruleAutoGlow,textContourActive} from '../scene/autoColors.ts';
+import {patternSourceActive,ruleAutoGlow,textContourActive} from '../scene/autoColors.ts';
 import {NODE_VISUAL_DEFAULTS,validateNodePaint,type NodePaint} from '../properties/nodeVisuals.ts';
 import {brightHex} from '../composer/runtime/appearance/resolve.ts';
 import { locate, type Origin, type World, type Structure } from './model.ts';

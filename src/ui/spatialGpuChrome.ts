@@ -420,7 +420,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const changed=new Set<LocalBox['channel']>();
   for(const channel of ['background','button','border','buttonBorder'] as const){
    const on=nextFill[channel],was=fill[channel];
-   const patternRelevant=nextPatternTargets.has(channel)||patternTargets.has(channel)||nextPatternTargets.has(glowChannel(channel))||patternTargets.has(glowChannel(channel))||
+   const patternRelevant=nextPatternTargets.has(channel)||patternTargets.has(channel)||
+    isContour(channel)&&(nextPatternTargets.has(glowChannel(channel))||patternTargets.has(glowChannel(channel)))||
     channel==='buttonBorder'&&(nextPatternTargets.has('checkbox')||patternTargets.has('checkbox'));
    const different=on!==was||on&&(isContour(channel)?
     !sameValue(contours[channel],nextContours[channel])||!sameValue(before,emission):

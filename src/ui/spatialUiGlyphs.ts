@@ -3,7 +3,7 @@ import {motifMapped,effectiveMotifGlow,effectivePaintTuning,paintConsumerInputs}
 import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast.ts';
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
-import {createDocumentColorFields,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
+import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {configureACSurface,configureGlyphMaterials,configureTextContour,createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
 import {textSlices} from '../text/textSlices.ts';
 import {emboldenStrokeEm,emboldenStrokeOpacity} from '../properties/embolden.ts';
