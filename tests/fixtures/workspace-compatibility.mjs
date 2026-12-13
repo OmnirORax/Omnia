@@ -139,3 +139,16 @@ workspaceFixtures.push({id:'canonical-first-emitter-edit',edit:world=>{
  const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});
+
+workspaceFixtures.push({id:'sparse-emitter-dof-recall',edit:world=>{
+ configureImageColorRule(world,undefined,{glowProfiles:{glyphGlow:{...DEFAULT_AC_GLOW,stops:4,spread:30,textureSpread:12}}},true);
+ const keys=paintHierarchyKeys('ordinary',['glyphGlow']);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{spread:50}));
+ const preset=captureAutoColorPreset(world,undefined,'image','Sparse emitter',{glyphGlow:['spread']});
+ recoverAutoColorPresets(world,{image:[preset]});
+ acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{spread:70,textureSpread:27}));
+ applyAutoColorPreset(world,undefined,'image',preset);
+ const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
+}});

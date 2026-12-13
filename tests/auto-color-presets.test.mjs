@@ -345,3 +345,25 @@ test('a named appearance can capture and restore an absent rule',()=>{
 });
 
 import {saveAppearanceStateNode} from '../src/scene/appearanceStates.ts';
+
+test('sparse emitter recall after canonical first edit restores only selected DOFs',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['glyphGlow','borderGlow']);
+ configureImageColorRule(world,undefined,{glowProfiles:{
+  glyphGlow:{...DEFAULT_AC_GLOW,stops:4,spread:30,textureSpread:12,propagation:'joint'},
+  borderGlow:{...DEFAULT_AC_GLOW,spread:18},
+ }},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const first=acEditGlowWorld(world,undefined,['ordinary:glyphGlow'],{spread:50});
+ const snapshot=captureAutoColorPreset(first,undefined,'image','Emitter spread',{glyphGlow:['spread']});
+ const later=acEditGlowWorld(first,undefined,['ordinary:glyphGlow'],{spread:70,textureSpread:27});
+ const before=resolvedInkSettings(later,later.appearance.imageColors.default.imageV2);
+ const border=captureGlowResponse(before,'ordinary','borderGlow');
+ applyAutoColorPreset(later,undefined,'image',snapshot);
+ const after=resolvedInkSettings(later,later.appearance.imageColors.default.imageV2);
+ const glyph=captureGlowResponse(after,'ordinary','glyphGlow');
+ assert.equal(glyph.spread,50);assert.equal(glyph.textureSpread,27);assert.equal(glyph.stops,4);
+ assert.deepEqual(captureGlowResponse(after,'ordinary','borderGlow'),border);
+ assert.equal(after.glowProfiles.glyphGlow.spread,30);
+ assert.equal(after.glowProfiles.glyphGlow.propagation,'joint');
+ assert.equal(matchingAutoColorPreset(later,undefined,'image',[snapshot]),snapshot.name);
+});
