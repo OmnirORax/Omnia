@@ -1,6 +1,6 @@
 import {createWorldSpatialPaint} from './world/spatialMaterialPaint.ts';
 import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.ts';
-import {ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
+import {paintCarrierLocked,ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
 import {createHierarchyIsolation} from './core/hierarchy.ts';
@@ -315,7 +315,13 @@ export function createWorld(host: HTMLElement, input: Input) {
   function updateSpatialField(candidate:World){
     const rule=candidate.appearance?.imageColors?.default;
     pipeline.setGlowPalette(rule?.enabled?candidate.appearance?.text?.palette:undefined);
-    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined);
+    const selectedPatterns={
+      nodes:ruleAuto(rule,'nodes')&&!paintCarrierLocked(rule,'nodes'),
+      binders:ruleAuto(rule,'binders')&&!paintCarrierLocked(rule,'binders'),
+      nodeGlow:ruleAutoGlow(rule,'nodeGlow')&&!paintCarrierLocked(rule,'nodeGlow'),
+      binderGlow:ruleAutoGlow(rule,'binderGlow')&&!paintCarrierLocked(rule,'binderGlow'),
+    };
+    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined,selectedPatterns);
   }
   function connection(source: Structure, target: Structure, text: string, edge: Edge,readPaint:ReturnType<typeof connectorPaintReader>,textPaint:ReturnType<typeof worldTextPaint>) {
     const aVisual = visuals.get(key(source.origin)), bVisual = visuals.get(key(target.origin));
@@ -367,7 +373,7 @@ export function createWorld(host: HTMLElement, input: Input) {
    const appearance=candidate.appearance,rules=appearance?.imageColors,rule=rules?.default;
    const {palette,...text}=appearance?.text??{};
    return [candidate.nodes,appearance?.nodes,text,paintConsumerInputs(palette,['nodes','binders','text'],['nodeGlow','binderGlow','glyphGlow']),
-    rule?.enabled,ruleAuto(rule,'nodes'),ruleAuto(rule,'binders'),ruleAuto(rule,'text'),ruleAutoGlow(rule,'nodeGlow'),ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'glyphGlow'),rule?.imageV2?.glowTechnique,
+    rule?.enabled,rule?.paintLocks,ruleAuto(rule,'nodes'),ruleAuto(rule,'binders'),ruleAuto(rule,'text'),ruleAutoGlow(rule,'nodeGlow'),ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'glyphGlow'),rule?.imageV2?.glowTechnique,
     Object.entries(rules??{}).filter(([key])=>key!=='default')] as const;
   }
   function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint,mode:'manual'|'automatic'='manual'){

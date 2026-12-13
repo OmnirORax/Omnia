@@ -73,15 +73,17 @@ export function createWorldSpatialPaint(){
  const materials=new WeakMap<Material,{value:number}>();
  const makeCore=():CoreUniforms=>({worldInkMaterial:{value:new Vector4()},worldACBrightness:{value:1},worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}});
  const cores={nodes:makeCore(),binders:makeCore()},sources={nodes:makeSource(),binders:makeSource()},legacy=makeSource();
- const field=()=>({get value(){return frame?.colorTextures?.[0]??empty;}});
+ type PatternTargets={nodes?:boolean;binders?:boolean;nodeGlow?:boolean;binderGlow?:boolean};
+ let patternTargets:PatternTargets={};
+ const field=(channel:'nodes'|'binders')=>({get value(){return frame?.colorTextures?.[patternTargets[channel]?0:1]??empty;}});
  const ready={get value(){return frame?.colorTextures?1:0;}};
- const glow=(channel:'nodeGlow'|'binderGlow')=>({channel,source:legacy,field:{get value(){return frame?.colorTextures?.[0]??empty;}},ready});
+ const glow=(channel:'nodeGlow'|'binderGlow')=>({channel,source:legacy,field:{get value(){return frame?.colorTextures?.[patternTargets[channel]?0:1]??empty;}},ready});
  const glows={nodeGlow:glow('nodeGlow'),binderGlow:glow('binderGlow')};
  return {
-  update(palette?:TextPalette){
-   const source=screenSpatialPalette(palette),next=JSON.stringify(source)??'';
+  update(palette?:TextPalette,selected:PatternTargets={}){
+   const source=screenSpatialPalette(palette,Object.values(selected).some(Boolean)),next=JSON.stringify([source,selected])??'';
    if(next===key)return;
-   key=next;
+   key=next;patternTargets=selected;
    const emission=activeUiEmission(source),fallback=acSourceTuning(emission);
    const legacyUniforms=acMaterialUniforms(fallback);
    legacy.worldSourceMaterial.value.set(...legacyUniforms.source);legacy.worldSourceColor.value.set(...legacyUniforms.color);legacy.worldSourceHasColor.value=legacyUniforms.hasColor;legacy.worldSourceBlackOnly.value=fallback.neutralBlackOnly;
@@ -100,7 +102,7 @@ export function createWorldSpatialPaint(){
    if(current){current.value=automatic?brightness:-1;return;}
    if(!automatic)return;
    const weight={value:brightness};materials.set(material,weight);
-   bindField(material,field(),ready,weight,viewport,sources[channel],false,cores[channel]);
+   bindField(material,field(channel),ready,weight,viewport,sources[channel],false,cores[channel]);
   },
   applyGlow(material:Material,automatic:boolean,channel:'nodeGlow'|'binderGlow'='nodeGlow'){
    if(automatic)emission.set(material,glows[channel]);else emission.delete(material);
