@@ -103,7 +103,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const glow=()=>draft?resolveACGlow(draft.glow):sharedId()?resolveACGlow(sharedGlowTuning(filters(),sharedId())):acReadGlow(host.read(),origin,selectedGlowKeys(),source);
  const glowWorld=(world:World,settings:UiEmissionSettings,profiles?:GlowLeafProfiles,tuning?:PaintTunings)=>acGlowWorld(world,origin,settings,profiles,tuning);
  const applyAppearance=(world:World,next:World)=>acApplyAppearance(world,next,origin);
- const editWorld=(world:World,delta:GlowEdit)=>sharedId()?acEditSharedInkFilterWorld(world,origin,sharedId(),glowTuningEdit(typeof delta==='function'?delta(glow()):delta)):acEditGlowWorld(world,origin,selectedGlowKeys(),delta);
+ const editWorld=(world:World,delta:GlowEdit)=>{if(!sharedId())return acEditGlowWorld(world,origin,selectedGlowKeys(),delta);const base=glow(),patch=typeof delta==='function'?delta(base):delta;return acEditSharedInkFilterWorld(world,origin,sharedId(),glowTuningEdit(patch,base));};
  const tuningKeys=()=>sharedId()?sharedConsumers():selectedInkKeys();
  const tuningEditable=()=>!draft&&(!!sharedId()||selectedInkKeys().length>0);
  function tuningSlider(property:'brightness'|'transparency',label:string,max:number){
@@ -506,7 +506,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const coreIntensityInput=coreIntensityRow.querySelector('input')!;
  coreIntensityInput.title='Independent display-range intensity. Scales both captured source contributions together, without changing the halo.';
  function syncCore(){
-  const g=glow(),mode=acCoreMode(g),disabled=!editable()||!g.sharp;
+  const g=glow(),mode=acCoreMode(g),disabled=!numericGlowEditable()||!g.sharp;
   setDropdownValue(coreMode,mode);coreMode.disabled=disabled;
   coreIntensityRow.style.display=mode==='independent'?'':'none';
   coreIntensityInput.disabled=disabled||mode!=='independent';
