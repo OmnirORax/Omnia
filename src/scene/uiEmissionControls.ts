@@ -281,19 +281,20 @@ const supportsSelectedTextDof=()=>{
    });
    parent.append(b);return b;
   }
+  const carrier=(id:typeof PAINT_CARRIERS[number]['id'])=>PAINT_CARRIERS.find(group=>group.id===id)!;
   const all=origin?PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple'):PAINT_LEAVES;
   button(sources,'AC',all,'AC');
-  button(targets,'Text and icons',['text','icon','glyphGlow'],'T');
-  button(targets,'Text contour',['textContour'],'T').classList.add('ac-paint-text-contour');
-  button(targets,'Window contours',['border','borderGlow'],'').classList.add('ac-paint-contour');
-  button(targets,'Backgrounds',['background'],'').classList.add('ac-paint-background');
-  button(targets,'Button contours',['buttonBorder','buttonBorderGlow'],'').classList.add('ac-paint-button-contour');
-  button(targets,'Button surfaces',['button'],'').classList.add('ac-paint-button');
-   button(targets,'Checkbox fill',['checkbox'],'▣');
+  button(targets,carrier('text').label,carrier('text').leaves,'T');
+  button(targets,carrier('textContour').label,carrier('textContour').leaves,'T').classList.add('ac-paint-text-contour');
+  button(targets,carrier('windowContours').label,carrier('windowContours').leaves,'').classList.add('ac-paint-contour');
+  button(targets,carrier('backgrounds').label,carrier('backgrounds').leaves,'').classList.add('ac-paint-background');
+  button(targets,carrier('buttonContours').label,carrier('buttonContours').leaves,'').classList.add('ac-paint-button-contour');
+  button(targets,carrier('buttonSurfaces').label,carrier('buttonSurfaces').leaves,'').classList.add('ac-paint-button');
+  button(targets,carrier('checkboxFill').label,carrier('checkboxFill').leaves,'▣');
   const world=document.createElement('div');world.className='ac-paint-world';targets.append(world);
-  button(world,'Node and Omnic',['nodes','nodeGlow'],'').classList.add('ac-paint-circle');
-  button(world,'Binder',['binders','binderGlow'],'').classList.add('ac-paint-binder');
-  if(!origin){button(targets,'Mouse trail',['trailGlow'],'∿');button(targets,'Ripple color',['ripple'],'◎');}
+  button(world,carrier('nodes').label,carrier('nodes').leaves,'').classList.add('ac-paint-circle');
+  button(world,carrier('binder').label,carrier('binder').leaves,'').classList.add('ac-paint-binder');
+  if(!origin){button(targets,carrier('mouseTrail').label,carrier('mouseTrail').leaves,'∿');button(targets,carrier('ripple').label,carrier('ripple').leaves,'◎');}
  }
  /** Compact source ownership controls; every filter uses the existing DOFs. */
  function filterSelector(){
