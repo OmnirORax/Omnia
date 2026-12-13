@@ -1,4 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
+import {sameValue} from '../core/equality.ts';
 import {intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
@@ -6,7 +7,7 @@ import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContras
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintCarrierActive,paintCarrierLocked,setPaintCarrierActive,togglePaintCarrierEditing} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
-import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
+import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
@@ -19,6 +20,10 @@ import type {Paint} from '../properties/visual.ts';
 type Host={read:()=>World;change:(edit:(world:World)=>void)=>void;subscribe:(listener:()=>void)=>()=>void;
  preview:(world:World)=>void;previewAppearance?:(world:World)=>void;previewTheme?:(origin:Origin|undefined,settings?:PaletteSettings)=>Paint|undefined;
  previewText?:(origin:Origin|undefined,patch?:Paint)=>void;feedback:(text:string)=>void};
+
+export function selectedValueState<T>(values:readonly T[]){
+ const value=values[0];return {value,mixed:values.length>1&&values.some(next=>!sameValue(next,value))};
+}
 
 /** Global AC controls, ordered by editing frequency. */
 export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,section:'ac'|'text'='ac',origin?:Origin){
@@ -55,11 +60,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const makeSlider=sceneSlider(body,subscriptions,attempt,syncs,()=>{},()=>!draft,box),numericRows:SceneNumericRow[]=[];
  const slider:typeof makeSlider=(...args)=>{const row=makeSlider(...args);numericRows.push(row);return row;};
  const cancelEdits=()=>{for(const row of numericRows)row.cancelValueEdit();};
- function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean){
+ function checkbox(label:string,read:()=>boolean,commit:(value:boolean)=>void,disabled?:()=>boolean,mixed?:()=>boolean){
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';row.append(label,input);body.append(row);
   input.onchange=()=>attempt(()=>commit(input.checked));
-  syncs.push(()=>{input.checked=read();input.disabled=disabled?.()??false;});
+  syncs.push(()=>{const indeterminate=mixed?.()??false;input.checked=indeterminate?false:read();input.indeterminate=indeterminate;input.setAttribute('aria-checked',indeterminate?'mixed':String(input.checked));input.disabled=disabled?.()??false;});
   return row;
  }
  function preview(delta?:Partial<UiEmissionSettings>){
