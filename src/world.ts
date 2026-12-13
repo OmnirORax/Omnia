@@ -315,11 +315,12 @@ export function createWorld(host: HTMLElement, input: Input) {
   function updateSpatialField(candidate:World){
     const rule=candidate.appearance?.imageColors?.default;
     pipeline.setGlowPalette(rule?.enabled?candidate.appearance?.text?.palette:undefined);
+    const patternEnabled=!!candidate.appearance?.text?.palette?.centerImagePixels;
     const selectedPatterns={
-      nodes:ruleAuto(rule,'nodes')&&!paintCarrierLocked(rule,'nodes'),
-      binders:ruleAuto(rule,'binders')&&!paintCarrierLocked(rule,'binders'),
-      nodeGlow:ruleAutoGlow(rule,'nodeGlow')&&!paintCarrierLocked(rule,'nodeGlow'),
-      binderGlow:ruleAutoGlow(rule,'binderGlow')&&!paintCarrierLocked(rule,'binderGlow'),
+      nodes:patternEnabled&&ruleAuto(rule,'nodes')&&!paintCarrierLocked(rule,'nodes'),
+      binders:patternEnabled&&ruleAuto(rule,'binders')&&!paintCarrierLocked(rule,'binders'),
+      nodeGlow:patternEnabled&&ruleAutoGlow(rule,'nodeGlow')&&!paintCarrierLocked(rule,'nodeGlow'),
+      binderGlow:patternEnabled&&ruleAutoGlow(rule,'binderGlow')&&!paintCarrierLocked(rule,'binderGlow'),
     };
     spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined,selectedPatterns);
   }

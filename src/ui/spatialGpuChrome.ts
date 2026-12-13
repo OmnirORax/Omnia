@@ -16,7 +16,7 @@ import type {PaintLeaf} from '../scene/autoColorChannels.ts';
 
 type ContourChannel='border'|'buttonBorder';
 const glowChannel=(channel:ContourChannel)=>channel==='border'?'borderGlow':'buttonBorderGlow';
-const patternSettings=(palette?:TextPalette)=>palette&&({
+const patternSettings=(palette?:TextPalette)=>palette?.centerImagePixels&&({
  centerImagePixels:palette.centerImagePixels,repeatMotifs:palette.repeatMotifs,pixelMotifs:palette.pixelMotifs,
  motifFit:palette.motifFit,motifCrop:palette.motifCrop,motifCopies:palette.motifCopies,motifExtent:palette.motifExtent,
  motifGrouping:palette.motifGrouping,motifTuning:palette.motifTuning,scale:palette.scale,
@@ -410,11 +410,11 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  }
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
-  const nextPatternTargets=new Set<PaintLeaf>([
+  const nextPatternTargets=new Set<PaintLeaf>(value?.centerImagePixels?[
    ...(['background','button','border','buttonBorder'] as const).filter(channel=>ruleAuto(rule,channel)&&!paintCarrierLocked(rule,channel)),
    ...(['borderGlow','buttonBorderGlow'] as const).filter(channel=>ruleAutoGlow(rule,channel)&&!paintCarrierLocked(rule,channel)),
    ...(paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox'))&&!paintCarrierLocked(rule,'checkbox')?['checkbox' as const]:[],
-  ]);
+  ]:[]);
   const nextPattern=nextPatternTargets.size?value:undefined;
   const next=rule?.enabled?screenSpatialPalette(value,!!nextPattern):undefined;
   const patternChanged=!sameValue([patternSettings(nextPattern),[...nextPatternTargets]],[patternSettings(patternPalette),[...patternTargets]]);

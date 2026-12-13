@@ -220,7 +220,7 @@ export function createMouseTrail(){
  return {
   update(rule:AutoColorRule|undefined,palette:TextPalette|undefined,options?:MouseTrailSettings){
    const settings=resolveMouseTrailSettings(options);
-   const selected=ruleAutoGlow(rule,'trailGlow')&&!paintCarrierLocked(rule,'trailGlow');
+   const selected=!!palette?.centerImagePixels&&ruleAutoGlow(rule,'trailGlow')&&!paintCarrierLocked(rule,'trailGlow');
    const next=settings.enabled&&settings.opacity>0&&ruleAutoGlow(rule,'trailGlow')?screenSpatialPalette(palette,selected):undefined;
    const glow=next&&effectiveMotifGlow(next,'trailGlow',true);
    if(!next||!glow){runtime?.dispose();runtime=undefined;failed=false;return;}

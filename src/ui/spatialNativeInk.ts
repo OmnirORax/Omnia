@@ -28,10 +28,10 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
  const autoText=()=>ruleAuto(currentRule,'text'),autoGlow=()=>ruleAutoGlow(currentRule,'glyphGlow');
  const enabled=()=>!!currentRule?.enabled&&!!currentRule.imageV2&&!!palette;
  const readPatternTargets=()=>({
-  text:ruleAuto(currentRule,'text')&&!paintCarrierLocked(currentRule,'text'),
-  icon:ruleAuto(currentRule,'icon')&&!paintCarrierLocked(currentRule,'icon'),
-  textContour:textContourActive(currentRule)&&!paintCarrierLocked(currentRule,'textContour'),
-  glyphGlow:ruleAutoGlow(currentRule,'glyphGlow')&&!paintCarrierLocked(currentRule,'glyphGlow'),
+  text:!!palette?.centerImagePixels&&ruleAuto(currentRule,'text')&&!paintCarrierLocked(currentRule,'text'),
+  icon:!!palette?.centerImagePixels&&ruleAuto(currentRule,'icon')&&!paintCarrierLocked(currentRule,'icon'),
+  textContour:!!palette?.centerImagePixels&&textContourActive(currentRule)&&!paintCarrierLocked(currentRule,'textContour'),
+  glyphGlow:!!palette?.centerImagePixels&&ruleAutoGlow(currentRule,'glyphGlow')&&!paintCarrierLocked(currentRule,'glyphGlow'),
  });
 
  function align(){
