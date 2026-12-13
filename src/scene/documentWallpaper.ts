@@ -233,7 +233,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    cache.painter.render(frame,w,h,image,revision,aspect,bounds,visibleTextCenter.carrierMask);
    const rebuilt=seen!==frame||seenRevision!==frame.emissionRevision;
    seen=frame;seenRevision=frame.emissionRevision;previousWidth=width;previousHeight=height;
-   return {baseRevision:frame.emissionRevision??0,base:frame.fieldTarget!.textures,motif:undefined as THREE.Texture[]|undefined,
+   return {sourceUniforms:uniforms,sourceImage:image,baseRevision:frame.emissionRevision??0,base:frame.fieldTarget!.textures,motif:undefined as THREE.Texture[]|undefined,
     baseGlow:null as THREE.Texture|null,motifGlow:null as THREE.Texture|null,width,height,bounds:undefined as ScreenTextBounds|undefined,rebuilt};
   },
   dispose(){colorFieldListeners.delete(fieldChanged);detach();},

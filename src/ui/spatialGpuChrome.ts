@@ -11,7 +11,7 @@ import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
 import {createSpatialPlacementIndex,createWindowPaintSurface,packWindowPaint} from './spatialPresentation.ts';
-import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
+import {paintCarrierLocked,ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
 
 type ContourChannel='border'|'buttonBorder';
 const glowChannel=(channel:ContourChannel)=>channel==='border'?'borderGlow':'buttonBorderGlow';
@@ -43,7 +43,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  const fieldHost=document.createElement('span'),batch=createSpatialGeometryBatch(renderer);
  const entries=new Map<Element,Entry>(),pending=new Set<Entry>();
  const placement=createSpatialPlacementIndex();
- let rule:AutoColorRule|undefined,palette:TextPalette|undefined;
+ let rule:AutoColorRule|undefined,palette:TextPalette|undefined,patternPalette:TextPalette|undefined;
+ let patternTargets=new Set<'background'|'button'>();
  let fill={background:false,button:false,border:false,buttonBorder:false};
  let checkboxActive=false;
  const contourConfig=(p:TextPalette|undefined,r:AutoColorRule|undefined,channel:ContourChannel)=>{
@@ -376,10 +377,13 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const offset=[tile.x+pad-r.left,tile.y+pad-r.top] as const;
     const tileClip=[r.left-pad,r.top-pad,r.left-pad+tile.width,r.top-pad+tile.height] as const;
     for(const local of selections.get(entry)!){
-     paints.push({...local,materialSlot:local.channel==='background'?0:1,ink:local.ink??(motifMapped(palette,local.channel)?[0,0,0,-2]:undefined),x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
+     const target=local.channel==='background'||local.channel==='button'?local.channel:undefined;
+     const pattern=!!target&&patternPalette?.centerImagePixels===true&&patternTargets.has(target);
+     paints.push({...local,materialSlot:local.channel==='background'?0:1,ink:local.ink??(pattern?undefined:motifMapped(palette,local.channel)?[0,0,0,-2]:undefined),pattern,x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
    batch.setMaterials(acSourceTuning(activeUiEmission(palette)),[effectivePaintTuning(palette,'background').material,effectivePaintTuning(palette,'button').material]);
+   batch.setPattern(patternPalette,field?.sourceUniforms,field?.sourceImage);
    batch.setField(field?.base[0],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
    if(!batch.setGeometry(paints,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';
@@ -402,6 +406,9 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
   const next=rule?.enabled?screenSpatialPalette(value):undefined;
+  const nextPatternTargets=new Set((['background','button'] as const).filter(channel=>ruleAuto(rule,channel)&&!paintCarrierLocked(rule,channel)));
+  const nextPattern=nextPatternTargets.size?value:undefined;
+  const patternChanged=!sameValue([patternSettings(nextPattern),[...nextPatternTargets]],[patternSettings(patternPalette),[...patternTargets]]);
   const before=activeUiEmission(palette),emission=activeUiEmission(next);
   const nextContours={border:contourConfig(next,rule,'border'),buttonBorder:contourConfig(next,rule,'buttonBorder')};
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border'),buttonBorder:ruleAuto(rule,'buttonBorder')};
@@ -410,7 +417,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    const on=nextFill[channel],was=fill[channel];
    const different=on!==was||on&&(isContour(channel)?
     !sameValue(contours[channel],nextContours[channel])||!sameValue(before,emission):
-    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel));
+    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel)||((channel==='background'||channel==='button')&&patternChanged&&(nextPatternTargets.has(channel)||patternTargets.has(channel))));
    if(different){routeRevision[channel]++;changed.add(channel);}
   }
   const nextCheckbox=paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox');
@@ -422,6 +429,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    fieldDirty=true;useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)?palette:undefined);
   }
   if(changed.size)for(const entry of entries.values())if(entry.local.some(box=>changed.has(box.channel)))pending.add(entry);
+  patternPalette=nextPattern;patternTargets=nextPatternTargets;
   fill=nextFill;contours=nextContours;
   schedule();
  }
