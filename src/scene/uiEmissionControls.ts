@@ -483,7 +483,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{
   const profiles=sharedId()?[glow()]:selectedGlowProfiles();
   const values=profiles.flatMap(g=>{const target=effectiveSpreadTarget(g);return [...(target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
-  limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.disabled=!numericGlowEditable()||!values.length;
+  limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.disabled=!numericGlowEditable()||!values.length||!supportsSelectedGlowDof('textAccumulationLimit')&&!supportsSelectedGlowDof('patternAccumulationLimit');
  });
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
  const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
