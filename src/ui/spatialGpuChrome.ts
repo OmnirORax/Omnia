@@ -11,7 +11,7 @@ import type {ResolvedPaint} from '../properties/visual.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {parseSpatialInk as parseInk,type createSpatialPaintDiscovery,type PaintReporter,type PaintChange} from './spatialPaintDiscovery.ts';
 import {createSpatialPlacementIndex,createWindowPaintSurface,packWindowPaint} from './spatialPresentation.ts';
-import {paintCarrierLocked,ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
+import {patternSourceTargets,ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
 import type {PaintLeaf} from '../scene/autoColorChannels.ts';
 
 type ContourChannel='border'|'buttonBorder';
@@ -410,11 +410,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  }
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
-  const nextPatternTargets=new Set<PaintLeaf>(value?.centerImagePixels?[
-   ...(['background','button','border','buttonBorder'] as const).filter(channel=>ruleAuto(rule,channel)&&!paintCarrierLocked(rule,channel)),
-   ...(['borderGlow','buttonBorderGlow'] as const).filter(channel=>ruleAutoGlow(rule,channel)&&!paintCarrierLocked(rule,channel)),
-   ...(paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox'))&&!paintCarrierLocked(rule,'checkbox')?['checkbox' as const]:[],
-  ]:[]);
+  const nextPatternTargets=patternSourceTargets(rule,value,['background','button','border','buttonBorder','borderGlow','buttonBorderGlow','checkbox']);
   const nextPattern=nextPatternTargets.size?value:undefined;
   const next=rule?.enabled?screenSpatialPalette(value,!!nextPattern):undefined;
   const patternChanged=!sameValue([patternSettings(nextPattern),[...nextPatternTargets]],[patternSettings(patternPalette),[...patternTargets]]);
@@ -436,9 +432,9 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   if(nextCheckbox!==checkboxActive||nextCheckbox&&(!sameValue(effectiveMotifGlow(palette,'buttonBorderGlow',true),effectiveMotifGlow(next,'buttonBorderGlow',true))||contours.buttonBorder.mappedGlow!==nextContours.buttonBorder.mappedGlow)){checkboxActive=nextCheckbox;routeRevision.buttonBorder++;changed.add('buttonBorder');}
   if(!sameValue(next,palette)){
    palette=next;fieldDirty=true;
-   useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)?palette:undefined);
+   useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)||nextCheckbox?palette:undefined);
   }else if(!sameValue(nextFill,fill)){
-   fieldDirty=true;useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)?palette:undefined);
+   fieldDirty=true;useDocumentWallpaper(fieldHost,Object.values(nextFill).some(Boolean)||nextCheckbox?palette:undefined);
   }
   if(changed.size)for(const entry of entries.values())if(entry.local.some(box=>changed.has(box.channel)))pending.add(entry);
   patternPalette=nextPattern;patternTargets=nextPatternTargets;

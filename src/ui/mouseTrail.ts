@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {sameValue} from '../core/equality.ts';
-import {paintCarrierLocked,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
+import {patternSourceActive,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
 import {effectiveMotifGlow,motifMapped} from '../scene/imageV2Settings.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {acTrailProfile} from '../scene/uiEmissionPropagationMath.mjs';
@@ -220,7 +220,7 @@ export function createMouseTrail(){
  return {
   update(rule:AutoColorRule|undefined,palette:TextPalette|undefined,options?:MouseTrailSettings){
    const settings=resolveMouseTrailSettings(options);
-   const selected=!!palette?.centerImagePixels&&ruleAutoGlow(rule,'trailGlow')&&!paintCarrierLocked(rule,'trailGlow');
+   const selected=patternSourceActive(rule,palette,'trailGlow');
    const next=settings.enabled&&settings.opacity>0&&ruleAutoGlow(rule,'trailGlow')?screenSpatialPalette(palette,selected):undefined;
    const glow=next&&effectiveMotifGlow(next,'trailGlow',true);
    if(!next||!glow){runtime?.dispose();runtime=undefined;failed=false;return;}

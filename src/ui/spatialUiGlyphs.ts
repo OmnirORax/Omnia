@@ -13,6 +13,7 @@ import {mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
 import {createNativeSvgCoverage} from './nativeSvgCoverage.ts';
 import {createSpatialPlacementIndex,clipsVisibleGlyphs} from './spatialPresentation.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
+import type {PaintLeaf} from '../scene/autoColorChannels.ts';
 import type {ResolvedPaint} from '../properties/visual.ts';
 
 const padding=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
@@ -67,7 +68,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  let measurements=0,rasters=0,frames=0,visits=0,copies=0;
  const fieldHost=document.createElement('span'),ink=new THREE.Color();
  let fields:ReturnType<typeof createDocumentColorFields>|undefined;
- let palette:TextPalette|undefined,patternTargets:Partial<Record<'text'|'icon'|'textContour'|'glyphGlow',boolean>>={},failed=false,revision=0;
+ let palette:TextPalette|undefined,patternTargets:ReadonlySet<PaintLeaf>=new Set(),failed=false,revision=0;
  let field:ReturnType<NonNullable<typeof fields>['update']>;
  let spreadKey=-1,fieldDirty=true;
 
@@ -220,7 +221,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    pane.mask=mask;pane.ratio=undefined;
   }
  }
- function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean,autoIcon=false,autoContour=false,selectedPatterns:typeof patternTargets=patternTargets){
+ function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean,autoIcon=false,autoContour=false,selectedPatterns:ReadonlySet<PaintLeaf>=patternTargets){
   if(failed||!panes.size||!pending.size&&(!fields||!fieldDirty))return;
   frames++;
   const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'textGlow',autoGlow),pad=acPadding;
@@ -246,7 +247,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     const includeText=textActive&&!!pane.elements.size;
     // A pane has one fill mapping and glow accumulation pass. Keep incompatible paint native.
     const includeSvg=hasSymbols&&autoIcon&&(!includeText||
-     autoText&&!autoContour&&!!patternTargets.text===!!patternTargets.icon&&motifMapped(palette,'text')===motifMapped(palette,'icon')&&sameValue(effectivePaintTuning(palette,'text'),effectivePaintTuning(palette,'icon'))&&(autoGlow||!sourceGlow));
+     autoText&&!autoContour&&patternTargets.has('text')===patternTargets.has('icon')&&motifMapped(palette,'text')===motifMapped(palette,'icon')&&sameValue(effectivePaintTuning(palette,'text'),effectivePaintTuning(palette,'icon'))&&(autoGlow||!sourceGlow));
     const svgRouting=includeSvg?includeText?2:1:0;
     if(!includeText&&!includeSvg){
      pane.svgRouting=svgRouting;
@@ -300,7 +301,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     if(!pane.drawn.length||right<=left||bottom<=top){show(pane,[]);continue;}
     const screenX=x-scrollX+left,screenY=y-scrollY+top;
     const svgOnly=!mask.runs.length&&!!pane.svgRuns?.length;
-    const leaf=svgOnly?'icon':'text',mapped=motifMapped(palette,leaf),patternFill=!!selectedPatterns[leaf],patternGlow=!!selectedPatterns.glyphGlow,patternContour=!svgOnly&&!!selectedPatterns.textContour;
+    const leaf=svgOnly?'icon':'text',mapped=motifMapped(palette,leaf),patternFill=selectedPatterns.has(leaf),patternGlow=selectedPatterns.has('glyphGlow'),patternContour=!svgOnly&&selectedPatterns.has('textContour');
     const tuning=effectivePaintTuning(palette,leaf,svgOnly?autoIcon:autoText);
     const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
      autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,tuning,svgOnly,motifMapped(palette,'textGlow'),autoContour,motifMapped(palette,'textContour'),effectivePaintTuning(palette,'textContour'),patternFill,patternGlow,patternContour]);
@@ -353,10 +354,10 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    }
    return reasons.get(element);
   },
-  update(value:TextPalette|undefined,selected:typeof patternTargets={}){
-   const next=screenSpatialPalette(value,Object.values(selected).some(Boolean));
-   if(sameValue([palette&&paintConsumerInputs(palette,['text','icon','textContour'],['glyphGlow']),patternTargets],
-    [next&&paintConsumerInputs(next,['text','icon','textContour'],['glyphGlow']),selected])){palette=next;patternTargets=selected;return;}
+  update(value:TextPalette|undefined,selected:ReadonlySet<PaintLeaf>=new Set()){
+   const next=screenSpatialPalette(value,selected.size>0);
+   if(sameValue([palette&&paintConsumerInputs(palette,['text','icon','textContour'],['glyphGlow']),[...patternTargets]],
+    [next&&paintConsumerInputs(next,['text','icon','textContour'],['glyphGlow']),[...selected]])){palette=next;patternTargets=selected;return;}
    for(const pane of panes.values())pending.add(pane);
    palette=next;patternTargets=selected;
    useDocumentWallpaper(fieldHost,palette);
@@ -371,7 +372,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   clear(){
    for(const pane of panes.values())remove(pane);
    fields?.dispose();fields=undefined;field=undefined;spreadKey=-1;
-   if(palette){palette=undefined;patternTargets={};useDocumentWallpaper(fieldHost);}
+   if(palette){palette=undefined;patternTargets=new Set();useDocumentWallpaper(fieldHost);}
   },
  };
 }
