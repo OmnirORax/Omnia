@@ -28,6 +28,12 @@ const TEXT_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow'] as const sa
 export const GLOW_VALUE_DOFS={
  sourceMode:{kind:'enum',values:['rgb','hue','hueShift'],supports:ALL_GLOW_LEAVES},
  hueShiftReverse:{kind:'boolean',supports:ALL_GLOW_LEAVES},
+ sharp:{kind:'boolean',supports:ALL_GLOW_LEAVES},
+ textEmissionEnabled:{kind:'boolean',supports:ALL_GLOW_LEAVES},
+ textureGlowEnabled:{kind:'boolean',supports:TEXT_GLOW_LEAVES},
+ patternIntensityCoupled:{kind:'boolean',supports:TEXT_GLOW_LEAVES},
+ textAccumulationLimit:{kind:'nullable-number',supports:['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow'] as const},
+ patternAccumulationLimit:{kind:'nullable-number',supports:TEXT_GLOW_LEAVES},
  neutralFilter:{kind:'object',supports:TEXT_GLOW_LEAVES},
 } as const;
 export type GlowValueKey=keyof typeof GLOW_VALUE_DOFS;
@@ -56,10 +62,7 @@ function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
   :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
 }
 function validGlowValue(key:GlowValueKey,value:unknown):boolean{
- if(key==='sourceMode')return value==='rgb'||value==='hue'||value==='hueShift';
- if(key==='hueShiftReverse')return typeof value==='boolean';
- if(key==='neutralFilter')return validACGlow({...DEFAULT_AC_GLOW,neutralFilter:value as ACGlowNeutralFilter});
- return false;
+ return validACGlow({...DEFAULT_AC_GLOW,[key]:value} as ACGlowSettings);
 }
 function copyGlowValue<K extends GlowValueKey>(key:K,value:GlowTuning[K]):GlowTuning[K]{
  return (key==='neutralFilter'&&value?{...(value as ACGlowNeutralFilter)}:value) as GlowTuning[K];
@@ -161,7 +164,7 @@ function resolveScalarFilter(profiles:InkFilterProfiles|undefined,leaf:PaintLeaf
  for(const key of tuningKeys)if(supportsInkDof(leaf,key)&&(shared?.[key]!==undefined||local?.[key]!==undefined))
   result[key]=tuningValue(key,sharedTuning(shared,key),local?.[key]??0);
  for(const key of glowValueKeys)if(supportsInkDof(leaf,key)){
-  const value=local?.[key]??shared?.[key];
+  const value=local&&Object.hasOwn(local,key)?local[key]:shared?.[key];
   if(value!==undefined)result[key]=copyGlowValue(key,value as GlowTuning[typeof key]) as never;
  }
  return result;
