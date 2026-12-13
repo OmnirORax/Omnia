@@ -3,12 +3,27 @@ import {normalizeImageColorRule} from '../src/core/compatibility/imageColors.ts'
 import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,motifAutoChannel} from '../src/scene/autoColorChannels.ts';
-import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel,selectedPaintRouteValues,setSelectedPaintRoute,paintHierarchyKeys,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,ruleAutoGlow} from '../src/scene/autoColors.ts';
+import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel,selectedPaintRouteValues,setSelectedPaintRoute,paintHierarchyKeys,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,setPaintCarrierLocked,unlockedPaintKeys,unlockedPaintCarrierKeys,ruleAutoGlow} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,motifMapped,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile,editGlowLeaves,glowLeafProfile,editPaintTuning,paintLeafTuning,effectivePaintTuning,DEFAULT_PAINT_TUNING} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
 const mapped=world=>AUTO_COLOR_CHANNELS.filter(channel=>motifMappingChannel(rule(world),channel));
 const automatic=world=>AUTO_COLOR_CHANNELS.filter(channel=>ruleAuto(rule(world),channel));
+
+test('carrier lock migration keeps preset-capture projections aligned with the canonical AC carrier',()=>{
+ const world=emptyWorld();configureImageColorRule(world,undefined,{},true);
+ const motifText=paintHierarchyKeys('motif',['text']);
+ setPaintHierarchyActive(world,undefined,motifText,true);
+ setPaintHierarchyLocked(world,undefined,motifText,false,true);
+ assert.deepEqual([...new Set(unlockedPaintKeys(rule(world)).map(key=>key.split(':')[1]))],['text']);
+ const carrierText=paintHierarchyKeys('ordinary',['text']);
+ setPaintCarrierLocked(world,undefined,carrierText,false,true);
+ assert.equal(rule(world).enabled,true);
+ assert.equal(motifMappingEnabled(rule(world)),false);
+ assert.deepEqual(rule(world).acChannels,['text']);
+ assert.deepEqual(unlockedPaintCarrierKeys(rule(world)),carrierText);
+ assert.deepEqual([...new Set(unlockedPaintKeys(rule(world)).map(key=>key.split(':')[1]))],['text']);
+});
 
 test('each motif channel can activate mapping exclusively from off using AC',()=>{
  for(const channel of AUTO_COLOR_CHANNELS){

@@ -35,16 +35,16 @@ export function paintHierarchyKeys(source?:PaintSource,leaves?:readonly PaintLea
  return (source?[source]:PAINT_SOURCES).flatMap(s=>paintSourceLeaves(s).filter(c=>!leaves||leaves.includes(c)).map(c=>paintLeafKey(s,c)));
 }
 export function paintKeyParts(key:PaintLeafKey):[PaintSource,PaintLeaf]{return key.split(':') as [PaintSource,PaintLeaf];}
-export function unlockedPaintKeys(rule?:AutoColorRule){return paintHierarchyKeys().filter(key=>!paintLeafLocked(rule,...paintKeyParts(key)));}
+export function unlockedPaintKeys(rule?:AutoColorRule){return paintHierarchyKeys().filter(key=>{const [source,leaf]=paintKeyParts(key);return rule?.acChannels!==undefined?!paintCarrierLocked(rule,leaf):!paintLeafLocked(rule,source,leaf);});}
 /** The unified AC editor treats both legacy source routes as one carrier. */
 export function paintCarrierActive(rule:AutoColorRule|undefined,leaf:PaintLeaf){return paintLeafActive(rule,'ordinary',leaf)||paintLeafActive(rule,'motif',leaf);}
 export function paintCarrierLocked(rule:AutoColorRule|undefined,leaf:PaintLeaf){
  if(rule?.paintLocks===undefined)return !paintCarrierActive(rule,leaf);
- return rule.paintLocks.includes(paintLeafKey('ordinary',leaf))||motifMappingChannel(rule,leaf)&&rule.paintLocks.includes(paintLeafKey('motif',leaf));
+ const source=motifMappingChannel(rule,leaf)?'motif':'ordinary';return rule.paintLocks.includes(paintLeafKey(source,leaf));
 }
 export function unlockedPaintCarrierKeys(rule?:AutoColorRule){return paintHierarchyKeys('ordinary').filter(key=>!paintCarrierLocked(rule,paintKeyParts(key)[1]));}
-function installHierarchyRule(world:World,origin:Origin|undefined,ordinary:readonly PaintLeaf[],motif:readonly PaintLeaf[],locks:readonly PaintLeafKey[]){
- const key=autoColorKey(origin),enabled=ordinary.length+motif.length>0;
+function installHierarchyRule(world:World,origin:Origin|undefined,ordinary:readonly PaintLeaf[],motif:readonly PaintLeaf[],locks:readonly PaintLeafKey[],enabledOverride?:boolean){
+ const key=autoColorKey(origin),enabled=enabledOverride??(ordinary.length+motif.length>0);
  configureImageColorRule(world,origin,{motifMapping:motif.length>0,motifChannels:motif},enabled,true);
  const rule=world.appearance!.imageColors![key];
  const automatic=new Set([...ordinary,...motif].map(motifAutoChannel));
@@ -94,7 +94,8 @@ export function setPaintCarrierLocked(world:World,origin:Origin|undefined,keys:r
  if(!before?.imageV2)configureImageColorRule(world,origin,{},false,true);
  const rule=world.appearance!.imageColors![key],edit=new Set(keys);
  const locks=paintHierarchyKeys('ordinary').filter(k=>edit.has(k)?locked:exclusive||paintCarrierLocked(before,paintKeyParts(k)[1]));
- world.appearance!.imageColors={...world.appearance!.imageColors,[key]:{...rule,paintLocks:locks}};
+ const active=paintSourceLeaves('ordinary').filter(leaf=>paintCarrierActive(rule,leaf));
+ installHierarchyRule(world,origin,active,[],locks,rule.enabled);
 }
 export function togglePaintCarrierEditing(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],additive=false){
  if(!keys.length)return;
