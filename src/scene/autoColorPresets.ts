@@ -1,7 +1,7 @@
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {sameValue} from '../core/equality.ts';
 import {autoColorKey,configureImageColorRule,unlockedPaintKeys,paintKeyParts} from './autoColors.ts';
-import {imageV2Palette,captureInkResponse,glowLeafProfile,motifMapped,type ImageV2Settings} from './imageV2Settings.ts';
+import {imageV2Palette,captureInkResponse,captureGlowResponse,glowLeafProfile,motifMapped,type ImageV2Settings} from './imageV2Settings.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {authoredTextPaint,writePaint} from '../core/appearance.ts';
 import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
@@ -29,18 +29,23 @@ function presetSettings(settings:ImageV2Settings,enabled:boolean):ImageV2Setting
  };
 }
 const presetTypography=(paint:Paint)=>{const {font,fontName,fontSize,embolden}=resolvedTextPaint(paint);return {font,fontName,fontSize,embolden};};
+/** Selected captures use the same local DOF configuration as reusable filters.
+ * Raw glow snapshots are retained only for matching historical saved presets. */
+function selectedPresetSettings(current:ImageV2Settings,leaves:readonly PaintLeaf[],legacyGlow?:GlowLeafProfiles):ImageV2Settings{
+ const components:InkFilterProfiles['components']={},glowProfiles:GlowLeafProfiles={};
+ for(const leaf of new Set(leaves)){
+  const source=motifMapped(current,leaf)?'motif':'ordinary';
+  if(!isInkLeaf(leaf)&&legacyGlow&&Object.hasOwn(legacyGlow,leaf))glowProfiles[leaf]=glowLeafProfile(current,source,leaf);
+  else components[leaf]={local:captureInkConfig(leaf,isInkLeaf(leaf)?captureInkResponse(current,source,leaf):captureGlowResponse(current,source,leaf))};
+ }
+ return {...(Object.keys(components).length?{inkFilters:{shared:{},components}}:{}),...(Object.keys(glowProfiles).length?{glowProfiles}:{})};
+}
 export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,name:string,leaves?:readonly PaintLeaf[]):AutoColorPreset{
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=resolvedInkSettings(world,rule?.imageV2)??{};
  if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
  if(leaves){
-  const components:InkFilterProfiles['components']={},glowProfiles:GlowLeafProfiles={};
   if(!leaves.length)throw Error('Unlock at least one carrier to save its configuration.');
-  for(const leaf of new Set(leaves)){
-   const source=motifMapped(current,leaf)?'motif':'ordinary';
-   if(isInkLeaf(leaf))components[leaf]={local:captureInkConfig(leaf,captureInkResponse(current,source,leaf))};
-   else glowProfiles[leaf]=glowLeafProfile(current,source,leaf);
-  }
-  const settings:ImageV2Settings={...(Object.keys(components).length?{inkFilters:{shared:{},components}}:{}),...(Object.keys(glowProfiles).length?{glowProfiles}:{})};
+  const settings=selectedPresetSettings(current,leaves);
   return structuredClone({name,partial:true,enabled:false,manual:[],settings,paint:{}});
  }
  const enabled=!!rule?.enabled&&!!rule.imageV2;
@@ -54,11 +59,18 @@ function presetLeaves(preset:AutoColorPreset):PaintLeaf[]{
 }
 /** The dropdown reports the live authored values, never a separate history state. */
 export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,presets:readonly AutoColorPreset[],preferred=''){
- const current=captureAutoColorPreset(world,origin,mode,'');
- const matches=(preset:AutoColorPreset)=>preset.id?false:preset.partial?sameValue(preset.settings,captureAutoColorPreset(world,origin,mode,'',presetLeaves(preset)).settings):preset.enabled===current.enabled&&
-  sameValue([...preset.manual].sort(),[...current.manual].sort())&&
-  sameValue(presetSettings(preset.settings,preset.enabled),current.settings)&&sameValue(presetTypography(preset.paint),current.paint);
- return (presets.find(p=>p.name===preferred&&matches(p))??presets.find(matches))?.name??'';
+ let full:AutoColorPreset|undefined,settings:ImageV2Settings|undefined;
+ const matches=(preset:AutoColorPreset)=>{
+  if(preset.id)return false;
+  if(preset.partial){
+   settings??=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2)??{};
+   return sameValue(preset.settings,selectedPresetSettings(settings,presetLeaves(preset),preset.settings.glowProfiles));
+  }
+  const current=full??=captureAutoColorPreset(world,origin,mode,'');
+  return preset.enabled===current.enabled&&sameValue([...preset.manual].sort(),[...current.manual].sort())&&
+   sameValue(presetSettings(preset.settings,preset.enabled),current.settings)&&sameValue(presetTypography(preset.paint),current.paint);
+ };
+ return (presets.find(p=>p.name===preferred&&matches(p))??presets.find(p=>p.name!==preferred&&matches(p)))?.name??'';
 }
 
 export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,preset:AutoColorPreset){

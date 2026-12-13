@@ -90,6 +90,8 @@ test('selected carriers save and recall in the existing workspace preset list, l
  const original=world.appearance.imageColors.default.imageV2;
  const saved=captureAutoColorPreset(world,undefined,'image','Text + background + glow',['text','background','glyphGlow']);
  assert.equal(saved.partial,true);
+ assert.equal(saved.settings.glowProfiles,undefined);
+ assert.ok(saved.settings.inkFilters.components.glyphGlow.local);
  recoverAutoColorPresets(world,{image:[saved]});
  const restored=checkedWorld(JSON.parse(JSON.stringify(world)));
  const preset=restored.scene.autoColorPresets.image[0];
@@ -209,7 +211,8 @@ test('emitter intensity, spread and distribution use the same library and local 
  const snapshot=captureAutoColorPreset(saved,undefined,'image','Glow',['glyphGlow']);
  applyAutoColorPreset(saved,undefined,'image',snapshot);
  assert.equal(read(saved,'glyphGlow').spread,70);
- assert.equal(saved.appearance.imageColors.default.imageV2.inkFilters.components.glyphGlow,undefined);
+ const recalled=saved.appearance.imageColors.default.imageV2.inkFilters.components.glyphGlow;
+ assert.ok(recalled.local);assert.equal(recalled.links,undefined);assert.equal(recalled.shared,undefined);
  assert.equal(read(saved,'borderGlow').spread,60);
 });
 
@@ -238,4 +241,16 @@ test('coupling only emission spread preserves the previously inherited texture s
  assert.equal(read(world).textureGlowEnabled,true);assert.equal(read(world).textEmissionEnabled,false);
  const restored=checkedWorld(JSON.parse(JSON.stringify(world)));
  assert.deepEqual(read(restored),read(world));
+});
+
+test('historical selected raw glow snapshots still match and recall',()=>{
+ const world=emptyWorld(),profile={...DEFAULT_AC_GLOW,stops:4,spread:31};
+ configureImageColorRule(world,undefined,{glowProfiles:{glyphGlow:profile}},true);
+ const legacy={name:'Historical',partial:true,enabled:false,manual:[],settings:{glowProfiles:{glyphGlow:profile}},paint:{}};
+ assert.ok(validAutoColorPresets({image:[legacy]}));
+ assert.equal(matchingAutoColorPreset(world,undefined,'image',[legacy]),'Historical');
+ configureImageColorRule(world,undefined,{glowProfiles:{glyphGlow:{...profile,stops:9}}});
+ assert.equal(matchingAutoColorPreset(world,undefined,'image',[legacy]),'');
+ applyAutoColorPreset(world,undefined,'image',legacy);
+ assert.equal(matchingAutoColorPreset(world,undefined,'image',[legacy]),'Historical');
 });
