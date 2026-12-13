@@ -1,4 +1,4 @@
-import {AC_GLOW_MAX_SPREAD} from '../src/properties/uiEmission.ts';
+import {AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
