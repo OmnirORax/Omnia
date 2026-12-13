@@ -67,7 +67,7 @@ if(spatialWorldReady>.5 && spatialWorldWeight>=0.0){
 
 /** The graph's existing materials sample the same wallpaper attachment as its labels. */
 export function createWorldSpatialPaint(){
- let frame:ReturnType<typeof acquireTextWallpaper>|undefined,key='',activePalette:TextPalette|undefined;
+ let frame:ReturnType<typeof acquireTextWallpaper>|undefined,key='';
  const materials=new WeakMap<Material,{value:number}>();
  const makeCore=():CoreUniforms=>({worldInkMaterial:{value:new Vector4()},worldACBrightness:{value:1},worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}});
  const cores={nodes:makeCore(),binders:makeCore()},sources={nodes:makeSource(),binders:makeSource()},legacy=makeSource();
@@ -79,7 +79,7 @@ export function createWorldSpatialPaint(){
   update(palette?:TextPalette){
    const source=screenSpatialPalette(palette),next=JSON.stringify(source)??'';
    if(next===key)return;
-   key=next;activePalette=source;
+   key=next;
    const emission=activeUiEmission(source),fallback=acSourceTuning(emission);
    legacy.worldSourceMaterial.value.set(...acMaterialUniforms(fallback).source);legacy.worldSourceBlackOnly.value=fallback.neutralBlackOnly;
    for(const channel of ['nodes','binders'] as const){

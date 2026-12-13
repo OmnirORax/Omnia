@@ -313,7 +313,7 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
     const target=frame.fieldTarget!;
     const stillCurrent=()=>current(frame)&&frame.fieldTarget===target;
     if(hosts.length&&(rebuild||!frame.url)){
-     const bytes=new Uint8Array(w*h*4),readStart=performance.now();
+     const bytes=new Uint8Array(w*h*4);
      try{await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes,undefined,0);}
      catch{if(stillCurrent())frame.fieldKey=undefined;continue;}
      if(!stillCurrent())return;
