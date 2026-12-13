@@ -378,8 +378,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   hueShiftSign.textContent=g.hueShiftReverse?'−':'+';
   hueShiftSign.setAttribute('aria-pressed',String(!!g.hueShiftReverse));
  });
- const textEmissionRow=checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!editable());
- const textureGlowRow=checkbox('Texture glow',()=>acTextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!editable());
+ const textEmissionRow=checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!numericGlowEditable());
+ const textureGlowRow=checkbox('Texture glow',()=>acTextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!numericGlowEditable());
  const textureIntensityRow=document.createElement('label'),textureIntensityToggle=document.createElement('input');
  textureIntensityToggle.type='checkbox';textureIntensityRow.append('Couple texture intensity',textureIntensityToggle);body.append(textureIntensityRow);
  textureIntensityRow.title='Allow proportional and uniform glow intensity to affect texture glow.';
@@ -387,7 +387,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{
   const g=glow();
   textureIntensityRow.style.display=acTextureGlowEnabled(g)?'':'none';
-  textureIntensityToggle.checked=g.patternIntensityCoupled===true;textureIntensityToggle.disabled=!editable();
+  textureIntensityToggle.checked=g.patternIntensityCoupled===true;textureIntensityToggle.disabled=!numericGlowEditable();
  });
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
@@ -480,15 +480,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
  });
  syncs.push(()=>{
-  const profiles=selectedGlowProfiles();
+  const profiles=sharedId()?[glow()]:selectedGlowProfiles();
   const values=profiles.flatMap(g=>{const target=effectiveSpreadTarget(g);return [...(target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
-  limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.disabled=!editable()||!values.length;
+  limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.disabled=!numericGlowEditable()||!values.length;
  });
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
  const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
- const sharpRow=checkbox('Sharp ink',()=>selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!selectedGlowKeys().length);
+ const sharpRow=checkbox('Sharp ink',()=>sharedId()?glow().sharp:selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!numericGlowEditable());
  const sharpInput=sharpRow.querySelector('input')!;
- syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=values.some(Boolean)&&!values.every(Boolean);});
+ syncs.push(()=>{const values=sharedId()?[]:selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=!sharedId()&&values.some(Boolean)&&!values.every(Boolean);});
  const coreRow=document.createElement('label'),coreMode=document.createElement('select');
  for(const [id,label] of [['protectedCurrent','Protected (current)'],['protected','Protected (base)'],['coupled','Coupled to glow'],['independent','Independent']] as const)coreMode.add(new Option(label,id));
  coreRow.append('Core mode',dropdown(coreMode));body.append(coreRow);
