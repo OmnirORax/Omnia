@@ -6,6 +6,7 @@ import {paletteRGB} from './palette.ts';
 import type {ripplePaint} from './ripplePaint.ts';
 import {AC_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
 import {normalizeRipples,type RippleSettings,type RipplePreset} from './rippleSettings.ts';
+import {acquireTextWallpaper} from './documentWallpaper.ts';
 
 const CAP=128,MAX_WAVES=5,STRIDE=5,SAMPLES=2*AC_GLOW_MAX_SPREAD+1;
 // 192 sides keep the chord error below half a CSS pixel even at the maximum authored radius.
@@ -22,6 +23,8 @@ export const rippleFragmentDeclarations=`
  uniform vec2 rippleHighlight;
  uniform vec4 rippleInk;
  uniform vec2 rippleInkTuning;
+ uniform sampler2D ripplePattern;
+ uniform bool ripplePatternEnabled;
  uniform sampler2D rippleProfile;
  varying vec4 rippleEventV;
  varying float rippleKindV;
@@ -46,7 +49,7 @@ export const rippleFragmentDeclarations=`
   vec3 sourceInk=rippleInk.rgb;
   if(rippleInk.a<.5){
    vec2 emitter=(rippleEventV.xy+direction*clamp(d,max(0.0,rippleEventV.z-halfWidth),rippleEventV.z+halfWidth))/rippleSize;
-   sourceInk=sampleStaticWallpaperDisplay(emitter,1.0/rippleSize);
+   sourceInk=ripplePatternEnabled?texture2D(ripplePattern,emitter).rgb:sampleStaticWallpaperDisplay(emitter,1.0/rippleSize);
   }
   vec3 displayInk=rippleMaterialEnabled?acMaterialInk(sourceInk,rippleSourceMaterial,rippleMaterial,rippleInkTuning.x):sourceInk*rippleInkTuning.x;
   vec3 ink=linearColour(displayInk);
@@ -80,7 +83,8 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  const events=new Float64Array(CAP*STRIDE),data=new Float32Array(CAP*MAX_WAVES*STRIDE);
  const size=new T.Vector2(1,1),ink=new T.Vector4(),inkTuning=new T.Vector2(1,1);
  const sourceMaterial=new T.Vector4(1,0,1,0),materialTuning=new T.Vector4(),materialEnabled={value:false};
- let inkKey='';
+ let inkKey='',patternKey='';
+ let patternFrame:ReturnType<typeof acquireTextWallpaper>|undefined;
  let runtime:ReturnType<typeof createRuntime>|undefined;
  const metrics={draws:0,profileBuilds:0,activeWaves:0,activeEvents:0,clicks:0,lastClickX:0,lastClickY:0};
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -147,7 +151,9 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   const instances=new T.InstancedInterleavedBuffer(data,STRIDE,1).setUsage(T.DynamicDrawUsage);
   geometry.setAttribute('rippleEvent',new T.InterleavedBufferAttribute(instances,4,0));geometry.setAttribute('rippleKind',new T.InterleavedBufferAttribute(instances,1,4));geometry.instanceCount=0;
   const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:base.fragmentShader,
-   uniforms:{...base.uniforms,rippleSize:{value:size},rippleLook:{value:look},rippleHighlight:{value:highlight},rippleInk:{value:ink},rippleInkTuning:{value:inkTuning},rippleSourceMaterial:{value:sourceMaterial},rippleMaterial:{value:materialTuning},rippleMaterialEnabled:materialEnabled,rippleProfile:{value:profile}},
+   uniforms:{...base.uniforms,rippleSize:{value:size},rippleLook:{value:look},rippleHighlight:{value:highlight},rippleInk:{value:ink},rippleInkTuning:{value:inkTuning},
+    ripplePattern:{value:patternFrame?.colorTextures?.[0]??base.uniforms.image.value},ripplePatternEnabled:{value:!!patternFrame},
+    rippleSourceMaterial:{value:sourceMaterial},rippleMaterial:{value:materialTuning},rippleMaterialEnabled:materialEnabled,rippleProfile:{value:profile}},
    defines:{WALLPAPER_RIPPLE:1},depthTest:false,depthWrite:false,toneMapped:false,side:T.DoubleSide,blending:T.NoBlending});
   const mesh=new T.Mesh(geometry,material),scene=new T.Scene(),camera=new T.Camera();mesh.frustumCulled=false;scene.add(mesh);
   function configure(){
@@ -166,11 +172,17 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    geometry.instanceCount=n;instances.clearUpdateRanges();instances.addUpdateRange(0,n*STRIDE);instances.needsUpdate=true;
    const auto=renderer.autoClear;renderer.autoClear=false;
    try{renderer.render(scene,camera);metrics.draws++;}finally{renderer.autoClear=auto;}
-  },dispose(){geometry.dispose();material.dispose();profile.dispose();}};
+  },configurePattern(texture:T.Texture|undefined,enabled:boolean){material.uniforms.ripplePattern.value=texture??base.uniforms.image.value;material.uniforms.ripplePatternEnabled.value=enabled;},
+   dispose(){geometry.dispose();material.dispose();profile.dispose();}};
  }
  return {
   configureInk(value:ReturnType<typeof ripplePaint>){
    const key=JSON.stringify(value);if(key===inkKey)return;inkKey=key;
+   const nextPattern=value.patternPalette,nextPatternKey=nextPattern?JSON.stringify(nextPattern):'';
+   if(nextPatternKey!==patternKey){
+    patternFrame?.release();patternFrame=nextPattern?acquireTextWallpaper(nextPattern,true,true):undefined;patternKey=nextPatternKey;
+    runtime?.configurePattern(patternFrame?.colorTextures?.[0],!!patternFrame);
+   }
    const raw=value.color?paletteRGB(value.color).map(v=>v/255):[0,0,0],material=value.material;
    // Motif ink is uniform: evaluate once on a material edit, not per wave pixel.
    const baked=!!value.color&&!!material,rgb=baked?acMaterialDisplayRGB(raw,material!,value.brightness):raw;
@@ -208,6 +220,6 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    if(count)request();
   },
   metrics:()=>({...metrics,clickEnabled:active(settings.click),movementEnabled:active(settings.movement),wallpaperReady:!!base.uniforms.image.value,reducedMotion:reduced.matches}),
-  dispose(){if(closed)return;closed=true;listen(false);reset();runtime?.dispose();runtime=undefined;},
+  dispose(){if(closed)return;closed=true;listen(false);reset();runtime?.dispose();runtime=undefined;patternFrame?.release();patternFrame=undefined;},
  };
 }

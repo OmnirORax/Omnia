@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {sameValue} from '../core/equality.ts';
-import {ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
+import {paintCarrierLocked,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
 import {effectiveMotifGlow,motifMapped} from '../scene/imageV2Settings.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {acTrailProfile} from '../scene/uiEmissionPropagationMath.mjs';
@@ -111,7 +111,7 @@ function createRuntime(){
  const mesh=new THREE.Mesh(geometry,material),scene=new THREE.Scene(),camera=new THREE.Camera();
  mesh.frustumCulled=false;scene.add(mesh);
  const colors=createDocumentColorFields(renderer,host,()=>{fieldDirty=true;if(history.count||pending)schedule();},true);
- let palette:TextPalette|undefined,settings=resolveMouseTrailSettings(),distribution=NaN,mapped=false;
+ let palette:TextPalette|undefined,settings=resolveMouseTrailSettings(),distribution=NaN,mapped=false,patternSource=false;
  let field:ReturnType<ReturnType<typeof createDocumentColorFields>['update']>;
  let pending=false,x=0,y=0,lastX=NaN,lastY=NaN,lastRatio=0;
  const oldViewport=new THREE.Vector4(),oldScissor=new THREE.Vector4(),oldColor=new THREE.Color();
@@ -143,7 +143,7 @@ function createRuntime(){
   try{
    if(fieldDirty){fieldDirty=false;field=colors.update();metrics.fieldUpdates++;}
    if(field){
-    u.field.value=field.base[mapped?2:0];u.fieldSize.value.set(field.width,field.height);
+    u.field.value=field.base[patternSource?0:mapped?2:1];u.fieldSize.value.set(field.width,field.height);
     const b=history.write(endpoints,ages,now,settings.lifetime);
     const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(4_194_304/Math.max(1,innerWidth*innerHeight)),renderer.capabilities.maxTextureSize/Math.max(1,innerWidth,innerHeight));
     const pad=u.radius.value+u.spread.value+1/ratio;
@@ -192,7 +192,7 @@ function createRuntime(){
   update(next:TextPalette,glow:ACGlowSettings,value:MouseTrailSettings){
    if(failed||closed)return;
    settings=value;
-   if(!sameValue(next,palette)){palette=next;mapped=motifMapped(next,'trailGlow');useDocumentWallpaper(host,next);fieldDirty=true;}
+   if(!sameValue(next,palette)){palette=next;mapped=motifMapped(next,'trailGlow');patternSource=!!next.centerImagePixels;useDocumentWallpaper(host,next);fieldDirty=true;}
    if(distribution!==glow.distribution){
     distribution=glow.distribution;profileData.set(acTrailProfile(distribution,PROFILE_SAMPLES));profile.needsUpdate=true;metrics.profileBuilds++;
    }
@@ -220,7 +220,8 @@ export function createMouseTrail(){
  return {
   update(rule:AutoColorRule|undefined,palette:TextPalette|undefined,options?:MouseTrailSettings){
    const settings=resolveMouseTrailSettings(options);
-   const next=settings.enabled&&settings.opacity>0&&ruleAutoGlow(rule,'trailGlow')?screenSpatialPalette(palette):undefined;
+   const selected=ruleAutoGlow(rule,'trailGlow')&&!paintCarrierLocked(rule,'trailGlow');
+   const next=settings.enabled&&settings.opacity>0&&ruleAutoGlow(rule,'trailGlow')?screenSpatialPalette(palette,selected):undefined;
    const glow=next&&effectiveMotifGlow(next,'trailGlow',true);
    if(!next||!glow){runtime?.dispose();runtime=undefined;failed=false;return;}
    if(failed)return;
