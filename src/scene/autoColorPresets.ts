@@ -118,9 +118,9 @@ function autoColorPresetCarrierIds(leaves:readonly PaintLeaf[]):string[]{
  return PAINT_CARRIERS.filter(carrier=>carrier.leaves.some(leaf=>leaves.includes(leaf))).map(carrier=>carrier.id);
 }
 export function autoCarrierPresetName(leaves:readonly PaintLeaf[]):string{
- const ids=autoColorPresetCarrierIds(leaves),indices=ids.map(id=>PAINT_CARRIERS.findIndex(carrier=>carrier.id===id)).filter(index=>index>=0);
- if(!indices.length)throw Error('Unlock at least one carrier to save its configuration.');
- return AUTO_CARRIER_PRESET_PREFIX+indices.join('.');
+ const ids=autoColorPresetCarrierIds(leaves).sort();
+ if(!ids.length)throw Error('Unlock at least one carrier to save its configuration.');
+ return AUTO_CARRIER_PRESET_PREFIX+ids.join('.');
 }
 function isAutoCarrierPresetName(name:string){return name.startsWith(AUTO_CARRIER_PRESET_PREFIX);}
 function isUnnamedCarrierPreset(preset:AutoColorPreset){return !!preset.partial&&isAutoCarrierPresetName(preset.name);}
