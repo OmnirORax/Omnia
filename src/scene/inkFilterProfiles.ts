@@ -24,7 +24,8 @@ export type GlowTuningKey=keyof typeof GLOW_TUNING_DOFS;
 type ScalarDof=keyof typeof scalarDofs;
 const ALL_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow','trailGlow'] as const satisfies readonly GlowLeaf[];
 const TEXT_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow'] as const satisfies readonly GlowLeaf[];
-const CORE_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow','trailGlow'] as const satisfies readonly GlowLeaf[];
+// World node/binder materials already consume the same core-response uniforms.
+const CORE_GLOW_LEAVES=ALL_GLOW_LEAVES;
 export type ACCoreDof=
  |{mode:'protected'}
  |{mode:'protectedCurrent';coreLock:boolean;protected:NonNullable<ACGlowSettings['coreProtected']>}

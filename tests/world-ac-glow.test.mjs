@@ -9,6 +9,7 @@ import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {createWorldACGlow} from '../src/world/acGlow.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
 import {createWorldSpatialPaint} from '../src/world/spatialMaterialPaint.ts';
+import {createInkFilter,coupleInkFilter,editLocalInkFilter} from '../src/scene/inkFilterProfiles.ts';
 import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {acPreviewProfile} from '../src/scene/uiEmissionPreview.mjs';
 import {sigmaToMipmapLod} from '../src/scene/mipmapTextGlow.ts';
@@ -247,4 +248,23 @@ test('world label fill and contour use independent material uniforms and opacity
   assert.equal(updateTextureTextPalette(label,mapped,false,false,undefined,false),false);
   assert.equal(u.textContourTuning.value.z,0);assert.equal(u.textContourFillOpacity.value,1);
  }finally{label.dispose();}
+});
+
+test('world core uniforms consume shared node and binder configurations and isolated local overrides',()=>{
+ const spatial=createWorldSpatialPaint(),node=new T.MeshBasicMaterial(),binder=new T.MeshBasicMaterial();
+ const core={mode:'protectedCurrent',coreLock:false,protected:{gain:.3,uniform:.4,highlight:.5}};
+ const {id,profiles}=createInkFilter(undefined,'World core',{core});
+ const linked=coupleInkFilter(coupleInkFilter(profiles,'nodeGlow',id,{}),'binderGlow',id,{});
+ const p=palette({inkFilters:linked});
+ try{
+  spatial.update(p);spatial.apply(node,true);spatial.apply(binder,true,1,'binders');
+  const shader=m=>{const s={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};m.onBeforeCompile(s,{});return s.uniforms;};
+  const n=shader(node),b=shader(binder);
+  assert.deepEqual(n.worldACTuning.value.toArray().slice(0,3),[.3,.4,.5]);
+  assert.deepEqual(b.worldACTuning.value.toArray().slice(0,3),[.3,.4,.5]);
+  assert.equal(n.worldACLocked.value,false);assert.equal(b.worldACLocked.value,false);
+  spatial.update({...p,inkFilters:editLocalInkFilter(linked,['nodeGlow'],{core:{mode:'protected'}})});
+  assert.equal(n.worldACLocked.value,true);assert.equal(b.worldACLocked.value,false);
+  assert.deepEqual(b.worldACTuning.value.toArray().slice(0,3),[.3,.4,.5]);
+ }finally{spatial.update();node.dispose();binder.dispose();}
 });

@@ -68,7 +68,7 @@ workspaceFixtures.push({id:'canonical-carrier-response',edit:world=>{
 import {createLibraryInkPreset,resolvedInkSettings} from '../../src/scene/presetInkLibrary.ts';
 import {acAssignInkFilterWorld,acApplyAppearance} from '../../src/scene/acIntensity.ts';
 workspaceFixtures.push({id:'scene-shared-config-reference',edit:world=>{
- const keys=paintHierarchyKeys('ordinary',['text','textContour','glyphGlow','borderGlow']);
+ const keys=paintHierarchyKeys('ordinary',['text','textContour','glyphGlow','borderGlow','nodeGlow','binderGlow']);
  configureImageColorRule(world,undefined,{},true);
  setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
  const created=createLibraryInkPreset(world,{saturation:0,brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.max,stops:22,spread:180,textureSpread:AC_GLOW_MAX_SPREAD,distribution:1,highlight:1,uniform:32,sourceMode:'hueShift',hueShift:.5,hueShiftReverse:true,neutralFilter:{cutoff:1,blackOnly:true,exclude:true},core:{mode:'protectedCurrent',coreLock:false,protected:{gain:.3,uniform:.4,highlight:.5}},sharp:false,textEmissionEnabled:false,textureGlowEnabled:true,patternIntensityCoupled:true,textAccumulationLimit:0,patternAccumulationLimit:0});

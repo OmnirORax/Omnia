@@ -243,5 +243,9 @@ test('core response is one structured DOF with mode-specific captured values',()
  const independent=resolveGlowFilterTuning(local,'glyphGlow');
  assert.equal(independent.coreIndependent,true);assert.equal(independent.coreStops,.2);assert.equal(independent.coreUniform,.3);assert.equal(independent.coreLevel,.7);
  assert.ok(validInkFilterProfiles({...shared,components:{trailGlow:{links:{core:id}}}}));
- assert.equal(validInkFilterProfiles({...shared,components:{nodeGlow:{links:{core:id}}}}),false);
+ for(const leaf of ['nodeGlow','binderGlow']){
+  const worldLinked=coupleInkFilter(shared,leaf,id,{core:{mode:'protected'}});
+  assert.ok(validInkFilterProfiles(worldLinked),leaf);
+  assert.deepEqual(resolveGlowFilterTuning(worldLinked,leaf).coreProtected,protectedCurrent.protected);
+ }
 });
