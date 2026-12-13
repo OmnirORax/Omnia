@@ -478,11 +478,11 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    }
    {
     const {base}=colorFields;
-    composite.baseFill.value=base[0];
-    composite.baseContour.value=base[1];
-    composite.emissionFill.value=base[0];
+    composite.baseFill.value=paint.patternSource?base[0]:base[1];
+    composite.baseContour.value=paint.patternContourSource?base[0]:base[1];
+    composite.emissionFill.value=paint.patternGlowSource?base[0]:base[1];
     if(paintChanged){configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));configureGlyphMaterials(composite,palette,'text',!paint.fieldPalette);}
-    configureTextContour(composite,palette,!!paint.textContour,base);
+    configureTextContour(composite,palette,!!paint.textContour,paint.patternContourSource?[base[0],...base.slice(1)]:[base[1],...base.slice(1)]);
     composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);
    }
    surface.render(ratio,ac,colorFields.baseRevision,acEdgeThickness(emission),acContrastThickness(emission));

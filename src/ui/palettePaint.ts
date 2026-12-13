@@ -9,7 +9,7 @@ export function createPalettePaint(host:HTMLElement,inkEnabled=false,frameHost=h
   get gpuPixelGlow(){return gpuPixelGlow;},
   render(paint:ResolvedPaint){
    const p=paint.palette??paint.fieldPalette,pixels=inkEnabled&&!!p;
-   const patternSource=!!paint.patternSource;
+   const patternSource=!!(paint.patternSource||paint.patternContourSource||paint.patternGlowSource);
    const debug=pixels&&patternSource&&!!p?.debugPattern;
    const sourcePalette=p?(patternSource?p:screenSpatialPalette({...p,debugPattern:undefined})):undefined;
    const colorField=pixels&&!debug&&!!sourcePalette;
