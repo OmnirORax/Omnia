@@ -282,7 +282,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
     set('clipRect',i,...(item.clip??[-1e5,-1e5,1e5,1e5]));
     let ink=item.ink??[0,0,0,-1] as const,brightness=item.brightness;
     const profile=item.materialSlot===undefined?undefined:materials[item.materialSlot];
-    if(item.pattern&&!profile?.color)ink=[0,0,0,-3];
+    if(item.pattern)ink=[0,0,0,-3];
     if(ink[3]>0&&profile){const rgb=acMaterialDisplayRGB(ink.slice(0,3),profile,brightness);ink=[rgb[0],rgb[1],rgb[2],ink[3]];brightness=1;}
     set('fillColor',i,...ink);
     set('options',i,item.alpha,brightness,+!!item.ring,item.materialSlot===undefined?0:item.materialSlot+1);
