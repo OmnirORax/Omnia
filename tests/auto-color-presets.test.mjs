@@ -94,7 +94,7 @@ test('selected carriers save and recall in the existing workspace preset list, l
  const world=emptyWorld();
  configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,saturation:.7},paintTuning:{
   'ordinary:text':{brightness:.6,transparency:.1},'ordinary:background':{brightness:.4,transparency:.2},'ordinary:border':{brightness:.9,transparency:.3},
- },glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4},'ordinary:borderGlow':{...DEFAULT_AC_GLOW,stops:8}}},true);
+ },glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4,propagation:'separate'},'ordinary:borderGlow':{...DEFAULT_AC_GLOW,stops:8}}},true);
  const original=world.appearance.imageColors.default.imageV2;
  const saved=captureAutoColorPreset(world,undefined,'image','Text + background + glow',['text','background','glyphGlow']);
  assert.equal(saved.partial,true);
