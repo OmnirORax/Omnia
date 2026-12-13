@@ -7,6 +7,7 @@ import {acCoreSettings,acEmissionCompositeGLSL} from '../text/uiEmissionACCompos
 import {acquireTextWallpaper,screenSpatialPalette} from '../scene/documentWallpaper.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
+import type {PaintLeaf} from '../scene/autoColorChannels.ts';
 
 const empty=new DataTexture(new Uint8Array([0,0,0,0]),1,1);
 empty.needsUpdate=true;
@@ -73,15 +74,14 @@ export function createWorldSpatialPaint(){
  const materials=new WeakMap<Material,{value:number}>();
  const makeCore=():CoreUniforms=>({worldInkMaterial:{value:new Vector4()},worldACBrightness:{value:1},worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}});
  const cores={nodes:makeCore(),binders:makeCore()},sources={nodes:makeSource(),binders:makeSource()},legacy=makeSource();
- type PatternTargets={nodes?:boolean;binders?:boolean;nodeGlow?:boolean;binderGlow?:boolean};
- let patternTargets:PatternTargets={};
- const field=(channel:'nodes'|'binders')=>({get value(){return frame?.colorTextures?.[patternTargets[channel]?0:1]??empty;}});
+ let patternTargets:ReadonlySet<PaintLeaf>=new Set();
+ const field=(channel:'nodes'|'binders')=>({get value(){return frame?.colorTextures?.[patternTargets.has(channel)?0:1]??empty;}});
  const ready={get value(){return frame?.colorTextures?1:0;}};
- const glow=(channel:'nodeGlow'|'binderGlow')=>({channel,source:legacy,field:{get value(){return frame?.colorTextures?.[patternTargets[channel]?0:1]??empty;}},ready});
+ const glow=(channel:'nodeGlow'|'binderGlow')=>({channel,source:legacy,field:{get value(){return frame?.colorTextures?.[patternTargets.has(channel)?0:1]??empty;}},ready});
  const glows={nodeGlow:glow('nodeGlow'),binderGlow:glow('binderGlow')};
  return {
-  update(palette?:TextPalette,selected:PatternTargets={}){
-   const source=screenSpatialPalette(palette,Object.values(selected).some(Boolean)),next=JSON.stringify([source,selected])??'';
+  update(palette?:TextPalette,selected:ReadonlySet<PaintLeaf>=new Set()){
+   const source=screenSpatialPalette(palette,selected.size>0),next=JSON.stringify([source,[...selected]])??'';
    if(next===key)return;
    key=next;patternTargets=selected;
    const emission=activeUiEmission(source),fallback=acSourceTuning(emission);

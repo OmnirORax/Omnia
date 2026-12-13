@@ -1,5 +1,5 @@
 import {effectivePaintTuning} from '../scene/imageV2Settings.ts';
-import {paintCarrierLocked,ruleAuto,ruleAutoGlow,textContourActive} from '../scene/autoColors.ts';
+import {patternSourceActive,ruleAuto,ruleAutoGlow,textContourActive} from '../scene/autoColors.ts';
 import {NODE_VISUAL_DEFAULTS,validateNodePaint,type NodePaint} from '../properties/nodeVisuals.ts';
 import {brightHex} from '../composer/runtime/appearance/resolve.ts';
 import { locate, type Origin, type World, type Structure } from './model.ts';
@@ -105,10 +105,9 @@ export function worldTextPaint(world:World):ResolvedPaint{
  const paint=resolvedTextPaint({...authored,...(color?{color}:{}),
   ...(rule?.enabled&&!ruleAutoGlow(rule,'glyphGlow')&&!authored?.glowColor?{glowColor:resolvedTextPaint(authored).color}:{})});
  const fieldPalette=rule?.enabled&&rule.imageV2&&rule.manual.includes('text')?paint.palette:undefined;
- const patternEnabled=!!(paint.palette??fieldPalette)?.centerImagePixels;
- const patternSource=patternEnabled&&ruleAuto(rule,'text')&&!paintCarrierLocked(rule,'text');
- const patternContourSource=patternEnabled&&textContourActive(rule)&&!paintCarrierLocked(rule,'textContour');
- const patternGlowSource=patternEnabled&&ruleAutoGlow(rule,'glyphGlow')&&!paintCarrierLocked(rule,'glyphGlow');
+ const patternSource=patternSourceActive(rule,paint.palette??fieldPalette,'text');
+ const patternContourSource=patternSourceActive(rule,paint.palette??fieldPalette,'textContour');
+ const patternGlowSource=patternSourceActive(rule,paint.palette??fieldPalette,'glyphGlow');
  const inactiveFieldPalette=rule?.imageV2&&!rule.enabled?paint.palette:undefined;
  if(rule?.imageV2&&(!rule.enabled||rule.manual.includes('text')))delete paint.palette;
  return {...paint,...(patternSource?{patternSource:true}:{}),...(patternContourSource?{patternContourSource:true}:{}),...(patternGlowSource?{patternGlowSource:true}:{}),...(textContourActive(rule)?{textContour:true}:{}),...(fieldPalette?{fieldPalette}:{}),...(rule?.enabled&&!ruleAutoGlow(rule,'glyphGlow')?{fixedGlow:true}:{}),
@@ -134,10 +133,9 @@ function resolvedNodeTextPaint(world:World,actual?:Structure,lookup:(origin:Orig
  if(color){if(fixedGlow&&!paint.glowColor)paint.glowColor=paint.color;paint.color=color;}
  const fieldPalette=fieldRule?.enabled&&manualText?paint.palette:undefined;
  if(manualText)delete paint.palette;
- const patternEnabled=!!(paint.palette??fieldPalette)?.centerImagePixels;
- const patternSource=patternEnabled&&ruleAuto(fieldRule,'text')&&!paintCarrierLocked(fieldRule,'text');
- const patternContourSource=patternEnabled&&textContourActive(fieldRule)&&!paintCarrierLocked(fieldRule,'textContour');
- const patternGlowSource=patternEnabled&&ruleAutoGlow(fieldRule,'glyphGlow')&&!paintCarrierLocked(fieldRule,'glyphGlow');
+ const patternSource=patternSourceActive(fieldRule,paint.palette??fieldPalette,'text');
+ const patternContourSource=patternSourceActive(fieldRule,paint.palette??fieldPalette,'textContour');
+ const patternGlowSource=patternSourceActive(fieldRule,paint.palette??fieldPalette,'glyphGlow');
  return {...resolvedTextPaint(paint),...(patternSource?{patternSource:true}:{}),...(patternContourSource?{patternContourSource:true}:{}),...(patternGlowSource?{patternGlowSource:true}:{}),...(textContourActive(fieldRule)?{textContour:true}:{}),...(fieldPalette?{fieldPalette}:{}),...(fixedGlow?{fixedGlow}:{}),
   ...(inactiveFieldPalette?{inactiveFieldPalette}:{}),
   ...(fieldRule?.imageV2&&(paint.palette||fieldPalette)?{fieldGlowTechnique:fieldRule.imageV2?.glowTechnique}:{}),};
