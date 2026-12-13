@@ -99,27 +99,27 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(signature!==dofSupportSignature){dofSupportSignature=signature;dofSupport=new Set(supportedInkDofs(leaves));}
   return {leaves,supported:dofSupport};
  };
-  const selectedDofGroups=()=>selectedPaintCarrierGroups(selectedDofLeaves());
- const supportsSelectedDof=(key:InkDof)=>{
-  if(draft)return true;
-  const {leaves,supported}=selectedDofSupport();
-  return !!sharedId()&&!leaves.length||leaves.length>0&&supported.has(key);
- };
- const supportsSelectedNeutralDof=(key:'bwCutoff'|'neutralBlackOnly'='bwCutoff')=>{
- if(draft)return true;
- const groups=selectedDofGroups();
- return !!sharedId()&&!groups.length||groups.length>0&&groups.every(group=>group.some(leaf=>isInkLeaf(leaf)?supportsInkDof(leaf,key):supportsInkDof(leaf,'neutralFilter')));
-};
-const supportsSelectedContourDof=()=>{
- if(draft)return true;
- const groups=selectedDofGroups();
- return !!sharedId()&&!groups.length||groups.length>0&&groups.every(group=>group.some(leaf=>sharedId()?supportsInkDof(leaf,'contourWidth'):leaf==='text'||leaf==='textContour'));
-};
-const supportsSelectedTextDof=()=>{
- if(draft)return true;
- const groups=selectedDofGroups();
- return groups.length>0&&groups.every(group=>group.includes('text'));
-};
+  const selectedDofGroups=()=>selectedPaintCarrierGroups(selectedDofSupport().leaves);
+  const supportsSelectedDof=(key:InkDof)=>{
+   if(draft)return true;
+   const {leaves,supported}=selectedDofSupport();
+   return !!sharedId()&&!leaves.length||leaves.length>0&&supported.has(key);
+  };
+  const supportsSelectedNeutralDof=(key:'bwCutoff'|'neutralBlackOnly'='bwCutoff')=>{
+   if(draft)return true;
+   const groups=selectedDofGroups();
+   return !!sharedId()&&!groups.length||groups.length>0&&groups.every(group=>group.some(leaf=>isInkLeaf(leaf)?supportsInkDof(leaf,key):supportsInkDof(leaf,'neutralFilter')));
+  };
+  const supportsSelectedContourDof=()=>{
+   if(draft)return true;
+   const groups=selectedDofGroups();
+   return !!sharedId()&&!groups.length||groups.length>0&&groups.every(group=>group.some(leaf=>sharedId()?supportsInkDof(leaf,'contourWidth'):leaf==='text'||leaf==='textContour'));
+  };
+  const supportsSelectedTextDof=()=>{
+   if(draft)return true;
+   const groups=selectedDofGroups();
+   return groups.length>0&&groups.every(group=>group.includes('text'));
+  };
  const neutralGlowKeys=()=>sharedId()?[]:acEditableNeutralGlowCarrierKeys(host.read(),origin);
  
  const material=()=>draft?acInkMaterial(draft):sharedInkFilterMaterial(filters(),sharedId())??acReadMaterial(host.read(),origin,selectedInkKeys());
