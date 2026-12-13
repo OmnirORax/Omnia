@@ -84,8 +84,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
-  acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
-  acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acContourMaterial:{value:new THREE.Vector4(1,0,1,0)},acContourBlackOnly:{value:false},acContourPale:{value:0},acContourOffsets:{value:new THREE.Vector2()},acContourExcludeBW:{value:false},
+  acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillColor:{value:new THREE.Vector3()},acFillHasColor:{value:false},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
+  acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acContourMaterial:{value:new THREE.Vector4(1,0,1,0)},acContourColor:{value:new THREE.Vector3()},acContourHasColor:{value:false},acContourBlackOnly:{value:false},acContourPale:{value:0},acContourOffsets:{value:new THREE.Vector2()},acContourExcludeBW:{value:false},
   acTextContour:{value:false},acContourWidth:{value:1},acSeparateContour:{value:false},acContourCore:{value:core},acTextContourInk:{value:null as THREE.Texture|null},acTextContourTuning:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
@@ -94,8 +94,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform sampler2D mask,halo,core,filledMask,baseFill,baseContour;
   uniform vec4 surface,maskBounds;
   uniform vec2 backdropSize,padding;
-  uniform vec3 fixedColor,manualFillColor;
-  uniform bool acTextContour,acSeparateContour,acRawSource,acFillBlackOnly,acFillIndependent,acContourBlackOnly,acContourExcludeBW;
+  uniform vec3 fixedColor,manualFillColor,acFillColor,acContourColor;
+  uniform bool acTextContour,acSeparateContour,acRawSource,acFillHasColor,acFillBlackOnly,acFillIndependent,acContourHasColor,acContourBlackOnly,acContourExcludeBW;
   uniform sampler2D acTextContourInk,acContourCore;uniform vec2 acTextContourTuning,acContourOffsets;
   uniform vec4 acFillMaterial,acContourMaterial;uniform float acContourPale;
   uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
@@ -229,6 +229,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
 
   vec3 textContourInk(vec2 backdrop){
    vec3 raw=texture(acTextContourInk,backdrop).rgb;
+   if(acContourHasColor)raw=acContourColor;
    vec3 source=acRawSource?acSourceInk(raw,acContourMaterial,acContourBlackOnly):raw;
    vec3 ink=clamp(mix(source,vec3(1.0),acContourPale)*acTextContourTuning.x,0.0,1.0);
    if(any(notEqual(acContourOffsets,vec2(0.0)))){
@@ -262,7 +263,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec2 screen=panel+surface.xy;
    vec2 backdrop=spatialFieldUV(screen,backdropSize);
    vec4 fill=texture(baseFill,backdrop);
-   vec3 rawFill=fill.rgb;
+   vec3 rawFill=acFillHasColor?acFillColor:fill.rgb;
    if(manualFill)fill=vec4(manualFillColor,1.0);
    else if(acRawSource&&fillCoverage>0.0)fill.rgb=acSourceInk(rawFill,acFillMaterial,acFillBlackOnly);
    if(documentBoldStroke&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){

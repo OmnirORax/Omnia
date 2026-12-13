@@ -125,6 +125,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
   fillField:{value:blank as THREE.Texture},mappedField:{value:blank as THREE.Texture},
   viewport:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2(1,1)},
   sourceTuning:{value:[new THREE.Vector4(1,0,1,0),new THREE.Vector4(1,0,1,0)]},inkTuning:{value:[new THREE.Vector4(),new THREE.Vector4()]},
+  materialColors:{value:[new THREE.Vector3(),new THREE.Vector3()]},materialHasColor:{value:[false,false]},
  };
  const geometry=new THREE.InstancedBufferGeometry();
  const vertices:number[]=[],indices:number[]=[];
@@ -166,7 +167,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
    precision highp float;
    uniform sampler2D mask,inner,fillField,mappedField;
    uniform vec2 fieldSize;
-   uniform vec4 sourceTuning[2],inkTuning[2];
+   uniform vec4 sourceTuning[2],inkTuning[2];uniform vec3 materialColors[2];uniform bool materialHasColor[2];
    in vec2 screen,uv;
    flat in vec4 fillInk,settings,clip;
    out vec4 color;
@@ -188,7 +189,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
     {
      // The field alpha describes emission, while geometry supplies surface coverage.
      vec4 fill=fillInk.a<0.0?vec4((fillInk.a< -1.5?texture(mappedField,fieldUV):texture(fillField,fieldUV)).rgb,1.0):fillInk;
-     if(fillInk.a<0.0&&settings.w>0.0){int slot=int(settings.w)-1;fill.rgb=acMaterialInk(fill.rgb,sourceTuning[slot],inkTuning[slot],settings.y);}
+     if(fillInk.a<0.0&&settings.w>0.0){int slot=int(settings.w)-1;fill.rgb=acMaterialInk(fill.rgb,sourceTuning[slot],inkTuning[slot],materialColors[slot],materialHasColor[slot],settings.y);}
      else fill.rgb=clamp(fill.rgb*settings.y,0.0,1.0);
      color=spatialInk(fill,fillCoverage);
     }
@@ -249,7 +250,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
   metrics,
   setMaterials(legacy:ACSourceTuning,profiles:readonly [ACInkMaterial|undefined,ACInkMaterial|undefined]){
    materials=profiles;
-   for(const slot of [0,1] as const){const p=profiles[slot],v=acMaterialUniforms(p??legacy,p);uniforms.sourceTuning.value[slot].set(...v.source);uniforms.inkTuning.value[slot].set(...v.ink);}
+   for(const slot of [0,1] as const){const p=profiles[slot],v=acMaterialUniforms(p??legacy,p);uniforms.sourceTuning.value[slot].set(...v.source);uniforms.inkTuning.value[slot].set(...v.ink);uniforms.materialColors.value[slot].set(...v.color);uniforms.materialHasColor.value[slot]=v.hasColor;}
   },
   setField(fill:THREE.Texture|undefined,mapped:THREE.Texture|undefined,w:number,h:number){
    uniforms.fillField.value=fill??blank;uniforms.mappedField.value=mapped??blank;uniforms.fieldSize.value.set(w,h);

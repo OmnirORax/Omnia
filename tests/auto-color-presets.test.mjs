@@ -10,6 +10,29 @@ import {glowLeafProfile,paintLeafTuning,captureInkResponse,captureGlowResponse} 
 import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {editHierarchicalPreset} from './fixtures/workspace-ac-preset.mjs';
 
+test('a color-only carrier preset saves color independently and can restore the source',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['background']);
+ configureImageColorRule(world,undefined,{},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const colored=acEditMaterialWorld(world,undefined,keys,{color:'#123456',saturation:1.4});
+ const colorPreset=captureAutoColorPreset(colored,undefined,'image','Window color',{background:['color']});
+ assert.deepEqual(colorPreset.settings.inkFilters.components.background.local,{color:'#123456'});
+ const changed=acEditMaterialWorld(colored,undefined,keys,{color:'#abcdef',saturation:1.6});
+ applyAutoColorPreset(changed,undefined,'image',colorPreset);
+ let settings=resolvedInkSettings(changed,changed.appearance.imageColors.default.imageV2);
+ let response=captureInkResponse(settings,'ordinary','background');
+ assert.equal(response.color,'#123456');assert.equal(response.saturation,1.6);
+ assert.equal(matchingAutoColorPreset(changed,undefined,'image',[colorPreset]),'Window color');
+ const source=acEditMaterialWorld(changed,undefined,keys,{color:null});
+ const sourcePreset=captureAutoColorPreset(source,undefined,'image','Use source',{background:['color']});
+ assert.deepEqual(sourcePreset.settings.inkFilters.components.background.local,{color:null});
+ const tinted=acEditMaterialWorld(source,undefined,keys,{color:'#fedcba'});
+ applyAutoColorPreset(tinted,undefined,'image',sourcePreset);
+ settings=resolvedInkSettings(tinted,tinted.appearance.imageColors.default.imageV2);
+ response=captureInkResponse(settings,'ordinary','background');
+ assert.equal(response.color,null);
+});
+
 test('named auto-color presets survive workspace serialization and replacement',()=>{
  const world=emptyWorld(),preset=captureAutoColorPreset(world,undefined,'image','Neon');
  recoverAutoColorPresets(world,{image:[preset]});

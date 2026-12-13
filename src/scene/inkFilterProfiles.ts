@@ -224,7 +224,10 @@ export function sharedGlowTuning(profiles:InkFilterProfiles|undefined,id:string)
  * Defaults are implicit for material DOFs and explicit for scalar overrides
  * that must supersede a historical route value. */
 export function captureInkConfig(leaf:PaintLeaf,values:InkFilterEdit):InkFilterDelta{
- return editFilterDelta(acInkMaterial(),{},values,key=>scalarDofs[key].initial,leaf);
+ const config=editFilterDelta(acInkMaterial(),{},values,key=>scalarDofs[key].initial,leaf);
+ // Null is an authored choice: restore the original image/backdrop source.
+ if(Object.hasOwn(values,'color'))config.color=values.color??null;
+ return config;
 }
 export function editInkConfig(previous:InkFilterDelta,edit:InkFilterEdit):InkFilterDelta{
  return editFilterDelta(acInkMaterial(),previous,edit,key=>scalarDofs[key].initial);

@@ -1,7 +1,7 @@
 import {acSourceTuning,acSourceInkGLSL,acMaterialInkGLSL,acMaterialUniforms} from '../properties/acSourceInk.ts';
 import {acEdgeContrastGLSL} from '../properties/uiEdgeContrast.ts';
 import {effectiveMotifGlow,effectivePaintTuning} from '../scene/imageV2Settings.ts';
-import {DataTexture,Vector2,Vector4,type Material,type Texture} from 'three';
+import {DataTexture,Vector2,Vector3,Vector4,type Material,type Texture} from 'three';
 import {activeUiEmission,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {acCoreSettings,acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
 import {acquireTextWallpaper,screenSpatialPalette} from '../scene/documentWallpaper.ts';
@@ -15,7 +15,7 @@ export function bindWorldSpatialViewport(width:number,height:number){viewport.va
 
 type TextureUniform={readonly value:Texture};
 type NumberUniform={readonly value:number};
-type SourceUniforms={worldSourceMaterial:{value:Vector4};worldSourceBlackOnly:{value:boolean}};
+type SourceUniforms={worldSourceMaterial:{value:Vector4};worldSourceBlackOnly:{value:boolean};worldSourceColor:{value:Vector3};worldSourceHasColor:{value:boolean}};
 type CoreUniforms={worldInkMaterial:{value:Vector4};worldACBrightness:{value:number};worldACEnabled:{value:boolean};worldACLocked:{value:boolean};worldACCap:{value:boolean};worldACTuning:{value:Vector4}};
 type WorldGlowSource={field:TextureUniform;ready:NumberUniform;source:SourceUniforms;channel:'nodeGlow'|'binderGlow'};
 const emission=new WeakMap<Material,WorldGlowSource>();
@@ -35,12 +35,14 @@ export function paintWorldSpatialEmission(original:Material,mask:Material,intens
   {get value(){return state.source?.ready.value??0;}},
   gain,bloomViewport,{
    worldSourceMaterial:{get value(){return state.source?.source.worldSourceMaterial.value??identitySource;}},
-   worldSourceBlackOnly:{get value(){return state.source?.source.worldSourceBlackOnly.value??false;}}
+   worldSourceBlackOnly:{get value(){return state.source?.source.worldSourceBlackOnly.value??false;}},
+   worldSourceColor:{get value(){return state.source?.source.worldSourceColor.value??identityColor;}},
+   worldSourceHasColor:{get value(){return state.source?.source.worldSourceHasColor.value??false;}}
   },true);
 }
 
-const identitySource=new Vector4(1,0,1,0);
-const makeSource=():SourceUniforms=>({worldSourceMaterial:{value:identitySource.clone()},worldSourceBlackOnly:{value:false}});
+const identitySource=new Vector4(1,0,1,0),identityColor=new Vector3();
+const makeSource=():SourceUniforms=>({worldSourceMaterial:{value:identitySource.clone()},worldSourceBlackOnly:{value:false},worldSourceColor:{value:identityColor.clone()},worldSourceHasColor:{value:false}});
 function bindField(material:Material,field:TextureUniform,ready:NumberUniform,weight:NumberUniform,dimensions:typeof viewport,source:SourceUniforms,isEmission=false,core?:CoreUniforms){
  const before=material.onBeforeCompile,programKey=material.customProgramCacheKey();
  material.onBeforeCompile=(shader,renderer)=>{
@@ -48,17 +50,17 @@ function bindField(material:Material,field:TextureUniform,ready:NumberUniform,we
   Object.assign(shader.uniforms,{spatialWorldField:field,spatialWorldReady:ready,spatialWorldWeight:weight,spatialWorldViewport:dimensions,...source});
   if(core)Object.assign(shader.uniforms,core);
   shader.fragmentShader=SCENE_COLOR_SPACE_GLSL+uiEmissionMathGLSL+acSourceInkGLSL+(core?acEmissionCompositeGLSL+acEdgeContrastGLSL+acMaterialInkGLSL+'uniform bool worldACEnabled,worldACLocked,worldACCap;uniform vec4 worldACTuning,worldInkMaterial;uniform float worldACBrightness;\n':'')+`
-uniform vec4 worldSourceMaterial;
-uniform bool worldSourceBlackOnly;
+uniform vec4 worldSourceMaterial;uniform vec3 worldSourceColor;
+uniform bool worldSourceBlackOnly,worldSourceHasColor;
 uniform sampler2D spatialWorldField;
 uniform float spatialWorldReady, spatialWorldWeight;
 uniform vec2 spatialWorldViewport;
 `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
 if(spatialWorldReady>.5 && spatialWorldWeight>=0.0){
  vec4 fieldSample=texture2D(spatialWorldField,gl_FragCoord.xy/spatialWorldViewport);
- vec3 rawInk=fieldSample.rgb,sourceInk=acSourceInk(rawInk,worldSourceMaterial,worldSourceBlackOnly);
+ vec3 rawInk=fieldSample.rgb,sourceRaw=worldSourceHasColor?worldSourceColor:rawInk,sourceInk=acSourceInk(sourceRaw,worldSourceMaterial,worldSourceBlackOnly);
  diffuseColor.rgb=${isEmission?'linearColour(sourceInk)*fieldSample.a*spatialWorldWeight':'linearColour(sourceInk)*spatialWorldWeight'};
- ${core?'if(worldACEnabled&&(!worldACLocked||worldACTuning.w>0.0))diffuseColor.rgb=acCoreInk(displayColour(diffuseColor.rgb),worldACLocked,worldACTuning.x,worldACTuning.y,worldACCap,worldACTuning.z,worldACTuning.w);if(worldACBrightness!=1.0)diffuseColor.rgb=linearColour(clamp(displayColour(diffuseColor.rgb)*worldACBrightness,0.0,1.0));if(any(notEqual(worldInkMaterial.yz,vec2(0.0)))){bool neutral=uiNeutralEffect(rawInk,worldSourceMaterial.w>0.0?worldSourceMaterial.w:.09,worldSourceBlackOnly);if(!(int(worldInkMaterial.w)>=2&&neutral))diffuseColor.rgb=linearColour(acOffsetInk(displayColour(diffuseColor.rgb),sourceInk,worldInkMaterial.yz,neutral&&worldSourceMaterial.w>0.0));}':''}
+ ${core?'if(worldACEnabled&&(!worldACLocked||worldACTuning.w>0.0))diffuseColor.rgb=acCoreInk(displayColour(diffuseColor.rgb),worldACLocked,worldACTuning.x,worldACTuning.y,worldACCap,worldACTuning.z,worldACTuning.w);if(worldACBrightness!=1.0)diffuseColor.rgb=linearColour(clamp(displayColour(diffuseColor.rgb)*worldACBrightness,0.0,1.0));if(any(notEqual(worldInkMaterial.yz,vec2(0.0)))){bool neutral=uiNeutralEffect(sourceRaw,worldSourceMaterial.w>0.0?worldSourceMaterial.w:.09,worldSourceBlackOnly);if(!(int(worldInkMaterial.w)>=2&&neutral))diffuseColor.rgb=linearColour(acOffsetInk(displayColour(diffuseColor.rgb),sourceInk,worldInkMaterial.yz,neutral&&worldSourceMaterial.w>0.0));}':''}
 }`);
  };
  material.customProgramCacheKey=()=>programKey+(isEmission?'|world-spatial-emission':'|world-spatial-fill');
@@ -81,11 +83,12 @@ export function createWorldSpatialPaint(){
    if(next===key)return;
    key=next;
    const emission=activeUiEmission(source),fallback=acSourceTuning(emission);
-   legacy.worldSourceMaterial.value.set(...acMaterialUniforms(fallback).source);legacy.worldSourceBlackOnly.value=fallback.neutralBlackOnly;
+   const legacyUniforms=acMaterialUniforms(fallback);
+   legacy.worldSourceMaterial.value.set(...legacyUniforms.source);legacy.worldSourceColor.value.set(...legacyUniforms.color);legacy.worldSourceHasColor.value=legacyUniforms.hasColor;legacy.worldSourceBlackOnly.value=fallback.neutralBlackOnly;
    for(const channel of ['nodes','binders'] as const){
     const core=cores[channel],glow=effectiveMotifGlow(source,channel==='nodes'?'nodeGlow':'binderGlow');
     const tuning=effectivePaintTuning(source,channel),material=tuning.material,profile=material??fallback,uniforms=acMaterialUniforms(profile,material);
-    sources[channel].worldSourceMaterial.value.set(...uniforms.source);sources[channel].worldSourceBlackOnly.value=profile.neutralBlackOnly;core.worldInkMaterial.value.set(...uniforms.ink);
+    sources[channel].worldSourceMaterial.value.set(...uniforms.source);sources[channel].worldSourceColor.value.set(...uniforms.color);sources[channel].worldSourceHasColor.value=uniforms.hasColor;sources[channel].worldSourceBlackOnly.value=profile.neutralBlackOnly;core.worldInkMaterial.value.set(...uniforms.ink);
     const settings=acCoreSettings(emission&&{...emission,glow,paleAmount:material?.paleAmount??emission.paleAmount});
     core.worldACBrightness.value=tuning.brightness;
     core.worldACEnabled.value=settings.enabled;core.worldACLocked.value=settings.locked;core.worldACCap.value=settings.cap;core.worldACTuning.value.set(...settings.tuning);

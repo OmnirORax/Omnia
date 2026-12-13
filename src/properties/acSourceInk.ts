@@ -13,29 +13,30 @@ export function acSourceTuning(settings:UiEmissionSettings=DEFAULT_UI_EMISSION):
   bwCutoff:acBWThreshold(settings),neutralBlackOnly:acBlackOnly(settings)};
 }
 /** Full ink response snapshot. It inherits the old global settings until the first material edit. */
-export type ACInkMaterial=ACSourceTuning&{paleAmount:number;edgeSaturationGap:number;edgeHueGap:number;edgeExcludeBW:boolean};
+export type ACInkMaterial=ACSourceTuning&{color?:string|null;paleAmount:number;edgeSaturationGap:number;edgeHueGap:number;edgeExcludeBW:boolean};
 export function acInkMaterial(settings:UiEmissionSettings=DEFAULT_UI_EMISSION):ACInkMaterial{
  const [edgeSaturationGap,edgeHueGap]=coreColorGaps(settings);
- return {...acSourceTuning(settings),paleAmount:settings.paleAmount,edgeSaturationGap,edgeHueGap,edgeExcludeBW:!!settings.edgeExcludeBW};
+ return {...acSourceTuning(settings),color:null,paleAmount:settings.paleAmount,edgeSaturationGap,edgeHueGap,edgeExcludeBW:!!settings.edgeExcludeBW};
 }
 /** One domain per numeric DOF, for both absolute values and relative offsets. */
 export const AC_INK_NUMERIC_RANGES={
  fillGain:[0,2],fillOffset:[0,1],saturation:[0,2],bwCutoff:[0,1],paleAmount:[0,.99],edgeSaturationGap:[-1,1],edgeHueGap:[-.5,.5],
-} as const satisfies Record<Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'>,readonly [number,number]>;
+} as const satisfies Record<Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'color'>,readonly [number,number]>;
 const numericKeys=Object.keys(AC_INK_NUMERIC_RANGES) as (keyof typeof AC_INK_NUMERIC_RANGES)[];
 const booleanKeys=['neutralBlackOnly','edgeExcludeBW'] as const;
 export function validACInkMaterial(value:unknown):value is ACInkMaterial{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
- const p=value as ACInkMaterial;
- return Object.keys(value).length===numericKeys.length+booleanKeys.length&&numericKeys.every(key=>{
+ const p=value as ACInkMaterial,keys=Object.keys(value),allowed=new Set<string>([...numericKeys,...booleanKeys,'color']);
+ return keys.length>=numericKeys.length+booleanKeys.length&&keys.length<=numericKeys.length+booleanKeys.length+1&&keys.every(key=>allowed.has(key))&&numericKeys.every(key=>{
   const [min,max]=AC_INK_NUMERIC_RANGES[key],n=p[key];return Number.isFinite(n)&&n>=min&&n<=max;
- })&&booleanKeys.every(key=>typeof p[key]==='boolean');
+ })&&booleanKeys.every(key=>typeof p[key]==='boolean')&&(p.color===undefined||p.color===null||typeof p.color==='string'&&/^#[0-9a-f]{6}$/i.test(p.color));
 }
 export type ACInkDelta=Partial<ACInkMaterial>;
 export function validACInkDelta(value:unknown):value is ACInkDelta{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  return Object.entries(value).every(([key,v])=>{
   if(booleanKeys.some(k=>k===key))return typeof v==='boolean';
+  if(key==='color')return v===null||typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
   if(!numericKeys.some(k=>k===key)||typeof v!=='number'||!Number.isFinite(v))return false;
   const [min,max]=AC_INK_NUMERIC_RANGES[key as keyof typeof AC_INK_NUMERIC_RANGES];
   return Math.abs(v)<=max-min;
@@ -50,6 +51,7 @@ export function resolveACInkDelta(base:ACInkMaterial,delta:ACInkDelta={}):ACInkM
   result[key]=Math.max(min,Math.min(max,base[key]+(delta[key]??0)));
  }
  for(const key of booleanKeys)if(delta[key]!==undefined)result[key]=delta[key];
+ if(delta.color!==undefined)result.color=delta.color;
  return result;
 }
 /** An absolute-value control writes only the difference for the edited DOF. */
@@ -64,6 +66,7 @@ export function editACInkDelta(base:ACInkMaterial,previous:ACInkDelta,edit:Parti
   const value=edit[key];if(value===undefined)continue;
   if(value===base[key]&&!retainDefaults)delete next[key];else next[key]=value;
  }
+ if(edit.color!==undefined){if(edit.color===base.color&&!retainDefaults)delete next.color;else next.color=edit.color;}
  return next;
 }
 export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):number[]{
@@ -103,12 +106,15 @@ export const acSourceInkGLSL=`
  }
 `;
 
+function hexRGB(color:string):[number,number,number]{
+ return [1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255) as [number,number,number];
+}
 /** Solid surfaces have no spatial color variation, so evaluate the material
  * once on the CPU rather than on every covered pixel. */
 export function acMaterialDisplayRGB(raw:readonly number[],material:ACInkMaterial,brightness=1){
- const source=acSourceInkRGB(raw,material);
+ const input=material.color?hexRGB(material.color):raw,source=acSourceInkRGB(input,material);
  const shaded=source.map(v=>Math.max(0,Math.min(1,(v+(1-v)*material.paleAmount)*brightness)));
- return acAdjustInkRGB(shaded,source,raw,material);
+ return acAdjustInkRGB(shaded,source,input,material);
 }
 /** Requires acEdgeContrastGLSL, uiEmissionMathGLSL and acSourceInkGLSL. */
 export const acMaterialInkGLSL=`
@@ -120,14 +126,15 @@ export const acMaterialInkGLSL=`
   hsv.x=fract(hsv.x+offsets.y);
   return edgeRGB(hsv);
  }
- vec3 acMaterialInk(vec3 raw,vec4 tuning,vec4 material,float brightness){
+ vec3 acMaterialInk(vec3 raw,vec4 tuning,vec4 material,vec3 fixedColor,bool hasFixedColor,float brightness){
   // flags: bit 0 = black only; bit 1 = exclude B/W from modifications.
   int flags=int(material.w);
   bool blackOnly=(flags&1)!=0;
-  vec3 source=acSourceInk(raw,tuning,blackOnly);
+  vec3 sourceRaw=hasFixedColor?fixedColor:raw;
+  vec3 source=acSourceInk(sourceRaw,tuning,blackOnly);
   vec3 ink=clamp(mix(source,vec3(1.0),material.x)*brightness,0.0,1.0);
   if(any(notEqual(material.yz,vec2(0.0)))){
-   bool neutral=uiNeutralEffect(raw,tuning.w>0.0?tuning.w:.09,blackOnly);
+   bool neutral=uiNeutralEffect(sourceRaw,tuning.w>0.0?tuning.w:.09,blackOnly);
    if(!((flags&2)!=0&&neutral))ink=acOffsetInk(ink,source,material.yz,neutral&&tuning.w>0.0);
   }
   return ink;
@@ -136,5 +143,6 @@ export const acMaterialInkGLSL=`
 /** Shared uniform layout for material consumers. */
 export function acMaterialUniforms(material:ACSourceTuning,ink?:ACInkMaterial){
  return {source:[material.fillGain,material.fillOffset,material.saturation,material.bwCutoff] as const,
-  ink:[ink?.paleAmount??0,ink?.edgeSaturationGap??0,ink?.edgeHueGap??0,+material.neutralBlackOnly+2*+(!!ink?.edgeExcludeBW)] as const};
+  ink:[ink?.paleAmount??0,ink?.edgeSaturationGap??0,ink?.edgeHueGap??0,+material.neutralBlackOnly+2*+(!!ink?.edgeExcludeBW)] as const,
+  color:ink?.color?hexRGB(ink.color):[0,0,0] as [number,number,number],hasColor:!!ink?.color};
 }

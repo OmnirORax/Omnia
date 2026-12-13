@@ -23,7 +23,8 @@ test('material edits capture selected source and leaf only; unrelated sliders pr
  assert.deepEqual(faded['ordinary:textContour'].material,paintTuning['ordinary:textContour'].material);
  assert.ok(validImageV2Settings(next));assert.ok(validPaletteSettings(next));
  assert.ok(validACInkMaterial(acInkMaterial()));
- for(const invalid of [{...base,bwCutoff:1.1},{...base,paleAmount:1},{...base,edgeHueGap:.6},{...base,extra:1}]){
+ const {color:_legacyColor,...legacyMaterial}=acInkMaterial();assert.ok(validACInkMaterial(legacyMaterial));
+ for(const invalid of [{...base,bwCutoff:1.1},{...base,paleAmount:1},{...base,edgeHueGap:.6},{...base,color:'#12zz56'},{...base,extra:1}]){
   assert.equal(validACInkMaterial(invalid),false);
   assert.equal(validPaletteSettings({paintTuning:{'ordinary:textContour':{brightness:1,transparency:0,material:invalid}}}),false);
  }
@@ -49,6 +50,18 @@ test('right-click isolation edits one carrier response independently of its colo
  assert.ok(Math.abs(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'ordinary','textContour').saturation-.9)<1e-12);
  assert.equal(next.appearance.imageColors.default.imageV2.paintTuning,undefined);
  assert.ok(Math.abs(paintLeafMaterial(next.appearance.imageColors.default.imageV2,'motif','textContour').saturation-.9)<1e-12);
+});
+
+test('color is an independently editable DOF on the background carrier',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['background']);
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const next=acEditMaterialWorld(world,undefined,keys,{color:'#123456'}),settings=next.appearance.imageColors.default.imageV2;
+ assert.equal(paintLeafMaterial(settings,'ordinary','background').color,'#123456');
+ assert.equal(paintLeafMaterial(settings,'ordinary','background').saturation,.7);
+ assert.equal(paintLeafMaterial(settings,'ordinary','text').color,null);
+ assert.equal(acReadMaterial(next,undefined,keys).color,'#123456');
+ assert.ok(validImageV2Settings(settings));
 });
 
 test('contour thickness follows the carrier without changing the legacy text shape',()=>{

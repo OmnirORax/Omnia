@@ -2,7 +2,7 @@ import {AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.t
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
-import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,validInkFilterDelta,sharedInkFilterTuning} from '../src/scene/inkFilterProfiles.ts';
+import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,validInkFilterDelta,sharedInkFilterTuning,captureInkConfig} from '../src/scene/inkFilterProfiles.ts';
 
 test('named filters share only authored differences, with local component offsets',()=>{
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
@@ -21,6 +21,20 @@ test('named filters share only authored differences, with local component offset
  assert.deepEqual(profiles.shared[id].delta,{});
  assert.ok(validInkFilterProfiles(changed));
 });
+test('color is a first-class carrier DOF with an explicit source-color reset',()=>{
+ const {id,profiles}=createInkFilter(undefined,'Window color',{color:'#123456'});
+ const linked=linkInkFilter(profiles,['background'],id);
+ assert.equal(resolveInkFilter(linked,'background').color,'#123456');
+ const reset=editLocalInkFilter(linked,['background'],{color:null});
+ assert.equal(resolveInkFilter(reset,'background').color,null);
+ assert.equal(resolveInkFilter(linked,'text'),undefined);
+ assert.equal(validInkFilterDelta({color:'#123456'},'background'),true);
+ assert.equal(validInkFilterDelta({color:'not-a-color'},'background'),false);
+ assert.equal(validInkFilterDelta({color:'#123456'},'glyphGlow'),false);
+ assert.deepEqual(captureInkConfig('background',{...acInkMaterial(),color:null}),{color:null});
+ assert.ok(validInkFilterProfiles(reset));
+});
+
 test('local offsets survive clipping, relinking and explicit original input',()=>{
  const {id,profiles}=createInkFilter(undefined);
  let p=editSharedInkFilter(profiles,id,{saturation:1.5});

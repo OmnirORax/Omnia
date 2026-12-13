@@ -1,4 +1,4 @@
-import {acSourceTuning,type ACSourceTuning} from '../properties/acSourceInk.ts';
+import {acSourceTuning,acMaterialUniforms,type ACSourceTuning} from '../properties/acSourceInk.ts';
 import type {InkLeaf} from '../scene/autoColorChannels.ts';
 import {effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
 import {acHueShift} from '../properties/uiEmission.ts';
@@ -212,6 +212,8 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
  u.acRawSource.value=true;
  setSourceMaterial(u.acEmissionMaterial.value,acSourceTuning(emission));
  setSourceMaterial(u.acFillMaterial.value,tuning);
+ const fillMaterial=acMaterialUniforms(tuning,tuning);
+ u.acFillColor.value.set(...fillMaterial.color);u.acFillHasColor.value=automatic&&fillMaterial.hasColor;
  u.acFillBlackOnly.value=tuning.neutralBlackOnly;
  u.acFillIndependent.value=automatic&&!!effectivePaintTuning(palette,leaf).material;
  if(automatic){
@@ -229,6 +231,8 @@ export function configureTextContour(u:ReturnType<typeof createDocumentColorComp
  u.acTextContourTuning.value.set(tuning.brightness,1-tuning.transparency);
  const material=effectiveInkMaterial(palette,'textContour');
  setSourceMaterial(u.acContourMaterial.value,material);
+ const contourMaterial=acMaterialUniforms(material,material);
+ u.acContourColor.value.set(...contourMaterial.color);u.acContourHasColor.value=contourMaterial.hasColor;
  u.acContourBlackOnly.value=material.neutralBlackOnly;u.acContourPale.value=material.paleAmount;
  u.acContourOffsets.value.set(material.edgeSaturationGap,material.edgeHueGap);u.acContourExcludeBW.value=material.edgeExcludeBW;
 }

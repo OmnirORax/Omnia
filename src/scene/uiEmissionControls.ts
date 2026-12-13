@@ -184,7 +184,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,[...selectedInkKeys(),...neutralGlowKeys()]);
   }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
- function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'>,label:string,min:number,max:number){
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'color'>,label:string,min:number,max:number){
   const row=slider(label,min,max,()=>Math.round(material()[property]*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
@@ -379,6 +379,20 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  if(!balls)return;
  targetSelector();filterSelector();
+ const colorRow=document.createElement('label'),colorInput=document.createElement('input'),sourceButton=document.createElement('button');
+ colorInput.type='color';colorInput.setAttribute('aria-label','Carrier color');
+ sourceButton.type='button';sourceButton.textContent='Source';sourceButton.title='Use the image or backdrop colors again.';sourceButton.setAttribute('aria-label','Use image or backdrop color');
+ colorRow.append('Color',colorInput,sourceButton);body.append(colorRow);
+ colorInput.oninput=()=>previewMaterial({color:colorInput.value});
+ colorInput.onchange=()=>attempt(()=>updateMaterial({color:colorInput.value}));
+ sourceButton.onclick=()=>attempt(()=>updateMaterial({color:null}));
+ syncs.push(()=>{
+  const state=selectedValueState(materialValues('color'));
+  if(document.activeElement!==colorInput)colorInput.value=typeof state.value==='string'?state.value:'#ffffff';
+  colorInput.disabled=!!draft||!materialEditable();
+  sourceButton.disabled=!!draft||!materialEditable()||state.value===null&&!state.mixed;
+  colorRow.title=state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
+ });
  const paleRow=materialSlider('paleAmount','Pale %',0,99);
  balls.add(paleRow,'Pale %',()=>[{paleAmount:0},{paleAmount:.99}]);
  const backgroundRow=numeric('backgroundBrightness','Background brightness %',100,false);

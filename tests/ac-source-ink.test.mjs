@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {acSourceInkRGB,acSourceTuning} from '../src/properties/acSourceInk.ts';
+import {acSourceInkRGB,acSourceTuning,acInkMaterial,acMaterialDisplayRGB,acMaterialUniforms} from '../src/properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly} from '../src/properties/uiEmission.ts';
 import {toLinear,toDisplay} from '../src/scene/bloomLabMath.mjs';
 
@@ -18,6 +18,13 @@ test('canonical material source response preserves the previous native formula',
   assert.deepEqual(acSourceInkRGB(rgb,acSourceTuning(settings)),expected);
  }
 });
+test('fixed carrier color replaces sampled image color before material response',()=>{
+ const material={...acInkMaterial(),color:'#ff0000',fillGain:1,fillOffset:0,saturation:1,bwCutoff:0,neutralBlackOnly:false,paleAmount:0,edgeSaturationGap:0,edgeHueGap:0,edgeExcludeBW:false};
+ assert.deepEqual(acMaterialDisplayRGB([0,1,0],material),[1,0,0]);
+ const uniforms=acMaterialUniforms(material,material);
+ assert.equal(uniforms.hasColor,true);assert.deepEqual(uniforms.color,[1,0,0]);
+});
+
 test('independent source profiles cannot mutate their shared input or one another',()=>{
  const source=Object.freeze([.9,.4,.1]),base=acSourceTuning(),before=acSourceInkRGB(source,base);
  const contour={...base,saturation:0,fillGain:.4};

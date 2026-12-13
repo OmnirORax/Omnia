@@ -120,7 +120,8 @@ export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:Ink
 }
 /** Resolve the linked material, or the legacy snapshot/default when unbound. */
 export function paintLeafMaterial(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):ACInkMaterial{
- return paintLeafTuning(settings,source,leaf).material??acInkMaterial(settings?.uiEmission);
+ const material=paintLeafTuning(settings,source,leaf).material;
+ return material?{...material,color:material.color??null}:acInkMaterial(settings?.uiEmission);
 }
 export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource){
  return paintLeafTuning(settings,source,'textContour').contourWidth??acEdgeThickness(settings?.uiEmission);
