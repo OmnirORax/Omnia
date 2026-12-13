@@ -22,7 +22,7 @@ test('World labels use the canonical source field and switch mappings without re
  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});
  assert.ok(!shader.fragmentShader.includes(wallpaperSampleGLSL));
  assert.equal(shader.uniforms.imagePixelFrameReady.value,0);
- assert.ok(shader.uniforms.fieldFill);assert.ok(shader.uniforms.fieldGlow);assert.ok(shader.uniforms.textSourceColor);assert.ok(shader.uniforms.textSourceHasColor);assert.ok(shader.uniforms.textContourColor);assert.ok(shader.uniforms.textContourHasColor);assert.ok(shader.fragmentShader.includes('textSourceHasColor?textSourceColor:rawInk'));assert.ok(shader.fragmentShader.includes('acMaterialInk(contourRaw,textContourSource,textContourMaterial,textContourColor,textContourHasColor,textContourTuning.y)'));
+ assert.ok(shader.uniforms.fieldFill);assert.ok(shader.uniforms.fieldGlow);assert.ok(shader.uniforms.textSourceColor);assert.ok(shader.uniforms.textSourceHasColor);assert.ok(shader.uniforms.textContourColor);assert.ok(shader.uniforms.textContourHasColor);assert.ok(shader.fragmentShader.includes('textSourceHasColor?textSourceColor:rawInk'));assert.ok(shader.fragmentShader.includes('sourceInk=acSourceInk(sourceRaw,textSourceMaterial,textSourceBlackOnly)'));assert.ok(shader.fragmentShader.includes('acMaterialInk(contourRaw,textContourSource,textContourMaterial,textContourColor,textContourHasColor,textContourTuning.y)'));
  updateTextureTextPalette(material,{...palette,motifMapping:true,motifChannels:['text']},true);
  assert.equal(shader.uniforms.textFixedGlow.value,true);
  const fieldKey=material.customProgramCacheKey();

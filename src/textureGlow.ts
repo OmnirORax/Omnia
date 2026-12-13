@@ -127,7 +127,7 @@ export function packedTextureGlow(material:T.MeshBasicMaterial,canonical=false){
     if(imagePixelFrameReady>.5){
      vec2 screenUV=gl_FragCoord.xy/wallpaperViewport;
      vec3 rawInk=texture2D(fieldFill,screenUV).rgb,sourceRaw=textSourceHasColor?textSourceColor:rawInk,sourceInk=sourceRaw;
-     if(!textManualFill){sourceInk=acSourceInk(rawInk,textSourceMaterial,textSourceBlackOnly);ink=linearColour(sourceInk);}
+     if(!textManualFill){sourceInk=acSourceInk(sourceRaw,textSourceMaterial,textSourceBlackOnly);ink=linearColour(sourceInk);}
      if(!textFixedGlow)glow=linearColour(acSourceInk(texture2D(fieldGlow,screenUV).rgb,textGlowMaterial,textGlowBlackOnly));
      if(textACEnabled&&(!textACLocked||(!textManualFill&&textACTuning.w>0.0)))
       ink=acCoreInk(displayColour(ink),textACLocked,textACTuning.x,textACTuning.y,textACCap,textACTuning.z,textManualFill?0.0:textACTuning.w);
