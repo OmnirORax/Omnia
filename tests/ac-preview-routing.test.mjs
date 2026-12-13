@@ -5,12 +5,13 @@ import {paintHierarchyKeys,setPaintHierarchyActive,setPaintHierarchyLocked} from
 import {acEditGlowWorld,acEditedPaintVisible} from '../src/scene/acIntensity.ts';
 import {createDocumentPaintSession} from '../src/text/paintSession.ts';
 import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
+import {glowLeafProfile} from '../src/scene/imageV2Settings.ts';
 test('unlocked inactive profiles retain settings without requesting scene paint',()=>{
  const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['border','borderGlow']);
  setPaintHierarchyActive(world,undefined,paintHierarchyKeys('ordinary',['text','glyphGlow']),true);
  setPaintHierarchyLocked(world,undefined,keys,false);
  const glow=['ordinary:borderGlow'],next=acEditGlowWorld(world,undefined,glow,{spread:42});
- assert.equal(next.appearance.imageColors.default.imageV2.glowProfiles.borderGlow.spread,42);
+ assert.equal(glowLeafProfile(next.appearance.imageColors.default.imageV2,'ordinary','borderGlow').spread,42);
  assert.equal(acEditedPaintVisible(world,next,undefined,glow),false);
  setPaintHierarchyActive(world,undefined,keys,true);
  assert.equal(acEditedPaintVisible(world,acEditGlowWorld(world,undefined,glow,{spread:42}),undefined,glow),true);

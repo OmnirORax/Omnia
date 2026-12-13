@@ -291,3 +291,23 @@ test('a no-op glow edit does not create a canonical carrier binding',()=>{
  assert.equal(next.appearance.imageColors.default.imageV2.inkFilters,undefined);
  assert.equal(glowLeafProfile(next.appearance.imageColors.default.imageV2,'ordinary','glyphGlow').spread,30);
 });
+
+test('first emitter edits project the same selected DOFs independently to each carrier capability',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['glyphGlow','nodeGlow']);
+ configureImageColorRule(world,undefined,{glowProfiles:{
+  glyphGlow:{...DEFAULT_AC_GLOW,spread:30,textureSpread:12,textureGlowEnabled:true},
+  nodeGlow:{...DEFAULT_AC_GLOW,spread:18,textureSpread:88,textureGlowEnabled:true},
+ }},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const next=acEditGlowWorld(world,undefined,keys,{spread:50,textureSpread:27,textureGlowEnabled:false});
+ const settings=next.appearance.imageColors.default.imageV2;
+ const glyph=captureGlowResponse(settings,'ordinary','glyphGlow'),node=captureGlowResponse(settings,'ordinary','nodeGlow');
+ assert.equal(glyph.spread,50);assert.equal(glyph.textureSpread,27);assert.equal(glyph.textureGlowEnabled,false);
+ assert.equal(node.spread,50);assert.equal(node.textureSpread,undefined);assert.equal(node.textureGlowEnabled,undefined);
+ assert.ok(Object.hasOwn(settings.inkFilters.components.glyphGlow.local,'textureSpread'));
+ assert.equal(settings.inkFilters.components.nodeGlow.local.textureSpread,undefined);
+ assert.equal(settings.inkFilters.components.nodeGlow.local.textureGlowEnabled,undefined);
+ assert.equal(settings.glowProfiles.nodeGlow.textureSpread,88);
+ assert.equal(settings.glowProfiles.nodeGlow.textureGlowEnabled,true);
+ assert.ok(validImageV2Settings(settings));
+});

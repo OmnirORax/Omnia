@@ -66,7 +66,7 @@ workspaceFixtures.push({id:'canonical-carrier-response',edit:world=>{
 }});
 
 import {createLibraryInkPreset,resolvedInkSettings} from '../../src/scene/presetInkLibrary.ts';
-import {acAssignInkFilterWorld,acApplyAppearance} from '../../src/scene/acIntensity.ts';
+import {acAssignInkFilterWorld,acApplyAppearance,acEditGlowWorld} from '../../src/scene/acIntensity.ts';
 workspaceFixtures.push({id:'scene-shared-config-reference',edit:world=>{
  const keys=paintHierarchyKeys('ordinary',['text','textContour','glyphGlow','borderGlow','nodeGlow','binderGlow']);
  configureImageColorRule(world,undefined,{},true);
@@ -126,4 +126,16 @@ workspaceFixtures.push({id:'named-whole-appearance',edit:world=>{
  const named=captureNamedAppearancePreset(world,undefined,'Whole appearance');
  recoverAutoColorPresets(world,{image:[absent,named]});
  applyAutoColorPreset(world,undefined,'image',absent);applyAutoColorPreset(world,undefined,'image',named);
+}});
+
+workspaceFixtures.push({id:'canonical-first-emitter-edit',edit:world=>{
+ configureImageColorRule(world,undefined,{glowProfiles:{
+  glyphGlow:{...DEFAULT_AC_GLOW,stops:4,spread:30,textureSpread:12,propagation:'joint'},
+  nodeGlow:{...DEFAULT_AC_GLOW,spread:18,textureSpread:88,textureGlowEnabled:true},
+ }},true);
+ const keys=paintHierarchyKeys('ordinary',['glyphGlow','nodeGlow']);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{spread:50,textureSpread:27,textureGlowEnabled:false}));
+ const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});
