@@ -317,7 +317,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     fieldDirty=false;
     const previous=field;
     field=colors.update(0);
-    fieldChanged=!!field?.rebuilt||field?.base[2]!==previous?.base[2]||field?.width!==previous?.width||field?.height!==previous?.height;
+    fieldChanged=!!field?.rebuilt||field?.base[0]!==previous?.base[0]||field?.base[1]!==previous?.base[1]||field?.base[2]!==previous?.base[2]||field?.width!==previous?.width||field?.height!==previous?.height;
     if(fieldChanged)for(const entry of entries.values())if(entry.active.length||entry.local.some(box=>fill[box.channel]))pending.add(entry);
    }
    const canPaint=!!field;
