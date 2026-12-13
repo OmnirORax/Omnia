@@ -1,6 +1,6 @@
 import {acSourceTuning,type ACSourceTuning} from '../properties/acSourceInk.ts';
 import type {InkLeaf} from '../scene/autoColorChannels.ts';
-import {motifMapped,effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
+import {effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
 import {acHueShift} from '../properties/uiEmission.ts';
 import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
@@ -225,7 +225,7 @@ export function configureTextContour(u:ReturnType<typeof createDocumentColorComp
  const tuning=effectivePaintTuning(palette,'textContour');
  u.acTextContour.value=active&&tuning.transparency<1;
  u.acContourWidth.value=effectiveContourWidth(palette);
- u.acTextContourInk.value=base[motifMapped(palette,'textContour')?2:0];
+ u.acTextContourInk.value=base[0];
  u.acTextContourTuning.value.set(tuning.brightness,1-tuning.transparency);
  const material=effectiveInkMaterial(palette,'textContour');
  setSourceMaterial(u.acContourMaterial.value,material);
@@ -474,9 +474,9 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    }
    {
     const {base}=colorFields;
-    composite.baseFill.value=base[motifMapped(palette,'text')?2:0];
+    composite.baseFill.value=base[0];
     composite.baseContour.value=base[1];
-    composite.emissionFill.value=base[motifMapped(palette,'textGlow')?2:0];
+    composite.emissionFill.value=base[0];
     if(paintChanged){configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));configureGlyphMaterials(composite,palette,'text',!paint.fieldPalette);}
     configureTextContour(composite,palette,!!paint.textContour,base);
     composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);

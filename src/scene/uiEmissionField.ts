@@ -8,11 +8,11 @@ import {createMotifSourceField,motifSourceGLSL,type MotifSourceFrame} from './mo
 import type {ScreenTextBounds} from '../text/visibleTextCenter.ts';
 
 export const colorFieldTextures=(width:number,height:number)=>new THREE.WebGLRenderTarget(width,height,{
- count:3,depthBuffer:false,magFilter:THREE.LinearFilter,minFilter:THREE.LinearFilter,
+ count:2,depthBuffer:false,magFilter:THREE.LinearFilter,minFilter:THREE.LinearFilter,
 });
 
-/** One canonical field pass. Both source routes use the same three attachments.
- * Raw mode leaves material response to the consumer, without an extra target. */
+/** One canonical field pass. AC source and original backdrop share one two-attachment target.
+ * Raw mode leaves carrier-local material response to the consumer. */
 export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:WallpaperSampleUniforms){
  const tuning={value:new THREE.Vector4(1,0,1,0)},blackOnly={value:false},rawSource={value:false},bitmapInk={value:new THREE.Vector4()},bitmapBrightness={value:1},bitmapMaterial={value:false};
  let motif:ReturnType<typeof createMotifSourceField>|undefined;
@@ -31,7 +31,6 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
    in vec2 screenUV;
    layout(location=0) out vec4 fillField;
    layout(location=1) out vec4 backdropField;
-   layout(location=2) out vec4 mappedField;
    vec3 resolveACInk(vec3 source){return rawSource?source:bitmapMaterial?acMaterialInk(source,tuning,bitmapInk,bitmapBrightness):acSourceInk(source,tuning,blackOnly);}
    void main(){
     vec3 original=displayColour(sampleWallpaper(screenUV));
@@ -40,26 +39,23 @@ export function createUiEmissionField(renderer:THREE.WebGLRenderer,source:Wallpa
     MotifSource ink=selectMotifSource(screenUV,original);
     if(motifDebug){
      fillField=vec4(ink.raw,ink.coverage);
-     mappedField=motifMapped?vec4(ink.mapped,ink.coverage):fillField;
     }else{
      fillField=vec4(resolveACInk(ink.raw),1.0);
-     mappedField=motifMapped?vec4(resolveACInk(ink.mapped),1.0):fillField;
     }
     #else
     fillField=vec4(resolveACInk(original),1.0);
-    mappedField=fillField;
     #endif
    }`,
  });
  const quad=new FullScreenQuad(material);
  return {render(target:THREE.WebGLRenderTarget,p:UiEmissionSettings,frame:MotifSourceFrame,sourceImage:string|undefined,aspect:number,bounds:ScreenTextBounds,textCarrier:Uint8Array|undefined,geometryChanged:boolean,raw=false,bitmap?:{material:ACInkMaterial;brightness:number}){
-  const mapped=frame.mapped||frame.pattern||frame.debug;
-  if(mapped!==usesMotifs){
-   usesMotifs=mapped;
-   material.defines=mapped?{MOTIF_SOURCE:1}:{};
+  const usesPattern=frame.pattern||frame.debug;
+  if(usesPattern!==usesMotifs){
+   usesMotifs=usesPattern;
+   material.defines=usesPattern?{MOTIF_SOURCE:1}:{};
    material.needsUpdate=true;
   }
-  if(mapped){
+  if(usesPattern){
    if(!motif){motif=createMotifSourceField();Object.assign(material.uniforms,motif.uniforms);}
    motif.configure(frame,sourceImage,aspect,bounds,textCarrier,geometryChanged);
   }

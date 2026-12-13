@@ -3,18 +3,17 @@ import {DEFAULT_UI_EMISSION,acBWThreshold,acBlackOnly,type UiEmissionSettings} f
 import {createUiEmissionField,colorFieldTextures} from './uiEmissionField.ts';
 import type {MotifSourceFrame} from './motifSourceField.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
-import {acquireImagePixelInk} from '../properties/imagePixelInk.ts';
 import * as THREE from 'three';
 import type {WallpaperSampleUniforms} from './wallpaperSample.ts';
 import {visibleTextCenter,type ScreenTextBounds} from '../text/visibleTextCenter.ts';
 import {createTextWork} from '../text/textWork.ts';
-import {motifMapped,effectivePaintTuning} from './imageV2Settings.ts';
-import {AUTO_COLOR_CHANNELS,type AutoColorChannel} from './autoColorChannels.ts';
+import {effectivePaintTuning} from './imageV2Settings.ts';
+import type {AutoColorChannel} from './autoColorChannels.ts';
 
 type Frame=MotifSourceFrame&{uiEmission:UiEmissionSettings;key:string;sourceKey:string;rawSource?:boolean;bitmap?:{material:ACInkMaterial;brightness:number};field:boolean;fieldTarget?:THREE.WebGLRenderTarget;
  fieldKey?:string;emissionRevision?:number;revision?:number;bounds?:ScreenTextBounds;carrierMask?:Uint8Array;fitAspect?:number;
- texture:{value:THREE.Texture|null};uses:number;url?:string;mappedUrl?:string;};
-type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void;gpuOnly:boolean;spatialGlow:boolean;mapped:boolean};
+ texture:{value:THREE.Texture|null};uses:number;url?:string;};
+type WallpaperConsumer={ink:ReturnType<typeof acquireTextWallpaper>;present?:()=>void;gpuOnly:boolean;spatialGlow:boolean};
 const frames=new Map<string,Frame>(),fieldFrames=new Map<string,Frame>(),consumers=new Map<HTMLElement,WallpaperConsumer>();
 const listeners=new Set<()=>void>();
 const previewListeners=new Set<()=>void>();
@@ -50,23 +49,20 @@ function syncTextCenter(){
 function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boolean,rawSource=false,bitmap?:Frame['bitmap']){
  const cache=field&&!worldField?fieldFrames:frames;
  const uiEmission={...DEFAULT_UI_EMISSION,...palette.uiEmission,enabled:true};
- const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs,cropInk=motifs?.inkPalette,layered=centered||!!cropInk;
- const mapped=!!palette.motifMapping&&(palette.motifChannels??AUTO_COLOR_CHANNELS).length>0;
+ const centered=!!palette.centerImagePixels,motifs=palette.pixelMotifs,cropInk=motifs?.inkPalette;
+ const layered=centered||!!cropInk||!!motifs?.polygon||!!motifs?.mask;
  const debug=!!palette.debugPattern;
  const selectedPattern=centered||!!motifs||!!palette.repeatMotifs;
- const scale=mapped||selectedPattern||debug?palette.scale??1:1;
+ const scale=selectedPattern||debug?palette.scale??1:1;
  const pattern=selectedPattern||scale!==1;
- const ink=mapped||pattern?acquireImagePixelInk({...palette,...cropInk,absolutePixelSaturation:1}):undefined;
- const baseInk=mapped&&cropInk?acquireImagePixelInk({...palette,pixelMotifs:undefined,absolutePixelSaturation:1}):undefined;
  const extent=centered?palette.motifExtent??'finite':'finite',pitch=extent==='finite'?1:(palette.motifTuning?.pitch??100)/100;
  const fit=centered&&!!palette.motifFit,stamp=motifs?.inkMask??motifs?.carrierInk;
  const copies=centered&&stamp?{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:palette.motifGrouping==='carrier'}:undefined;
  // Channel routing, backdrop effects and propagation do not invalidate source texels.
- const sourceKey=(worldField?'world-field|':'')+JSON.stringify([mapped,pattern,ink?.key,baseInk?.key,scale,centered,layered,debug,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
+ const sourceKey=(worldField?'world-field|':'')+JSON.stringify([pattern,scale,centered,layered,debug,motifs?.image,motifs?.size,motifs?.patches,motifs?.polygon,motifs?.mask,extent,pitch,fit,stamp,copies]);
  const key=rawSource?'raw:'+sourceKey:bitmap?JSON.stringify([sourceKey,bitmap]):JSON.stringify([sourceKey,uiEmission.fillGain,uiEmission.fillOffset,uiEmission.saturation,acBWThreshold(uiEmission),acBlackOnly(uiEmission)]);
  let frame=cache.get(key);
- if(frame){ink?.release();baseInk?.release();}
- else{frame={uiEmission,field,key,sourceKey,rawSource,bitmap,mapped,pattern,scale,centered,layered,extent,pitch,fit,ink,baseInk,debug,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
+ if(!frame){frame={uiEmission,field,key,sourceKey,rawSource,bitmap,pattern,scale,centered,layered,extent,pitch,fit,debug,motifs,copies,texture:{value:null},uses:0};cache.set(key,frame);}
  frame.uses++;
  const owned=frame,notify=()=>{if(owned.centered)syncTextCenter();for(const listener of listeners)listener();};
  if(owned.uses===1)notify();
@@ -75,8 +71,8 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
   get baseColorTextures(){return undefined as THREE.Texture[]|undefined;},colorField:field,
   release(){
    if(--owned.uses)return;
-   cache.delete(owned.key);owned.ink?.release();owned.baseInk?.release();owned.fieldTarget?.dispose();
-   if(owned.url)retireBitmap(owned.url);if(owned.mappedUrl)retireBitmap(owned.mappedUrl);
+   cache.delete(owned.key);owned.fieldTarget?.dispose();
+   if(owned.url)retireBitmap(owned.url);
    notify();
   }};
 }
@@ -103,7 +99,7 @@ function setDocumentFrame(host:HTMLElement,url?:string,centered=false,base?:stri
 }
 function syncDocumentFrame(host:HTMLElement,consumer?:WallpaperConsumer,updateBitmap=true){
  if(!consumer||consumer.gpuOnly){setDocumentFrame(host);consumer?.present?.();return;}
- const frame=frames.get(consumer.ink.key),url=consumer.mapped?frame?.mappedUrl:frame?.url;
+ const frame=frames.get(consumer.ink.key),url=frame?.url;
  if(displayedBitmaps.has(host)&&!url)return;
  consumer.present?.();
  if(updateBitmap)setDocumentFrame(host,url,consumer.ink.centered,undefined,consumer.spatialGlow?url:undefined);
@@ -111,7 +107,6 @@ function syncDocumentFrame(host:HTMLElement,consumer?:WallpaperConsumer,updateBi
 export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette,present?:()=>void,source:'document'|'spatial-fill'|'spatial-glow'='document',channel?:AutoColorChannel){
  const spatial=source!=='document',spatialGlow=source==='spatial-glow';
  const gpuOnly=!!palette&&!palette.debugPattern&&!spatial;
- const mapped=!!palette&&(channel?motifMapped(palette,channel):!!palette.debugPattern&&!!palette.motifMapping&&(palette.motifChannels??AUTO_COLOR_CHANNELS).length>0);
  const tuning=source==='spatial-fill'&&channel==='icon'?effectivePaintTuning(palette,'icon'):undefined;
  const bitmap=tuning?.material?{material:tuning.material,brightness:tuning.brightness}:undefined;
  const profile=acSourceTuning({...DEFAULT_UI_EMISSION,...palette?.uiEmission});
@@ -120,12 +115,12 @@ export function useDocumentWallpaper(host:HTMLElement,palette?:TextPalette,prese
  // when its actual output pixels differ from the raw source.
  const raw=spatial&&!bitmap&&profile.fillGain===1&&profile.fillOffset===0&&profile.saturation===1&&profile.bwCutoff===0;
  const previous=consumers.get(host),next=palette&&retainWallpaperFrame(palette,!palette.debugPattern,spatial,raw,bitmap);
- if(!!previous?.gpuOnly===gpuOnly&&!!previous?.spatialGlow===spatialGlow&&!!previous?.mapped===mapped&&previous?.ink.key===next?.key){
+ if(!!previous?.gpuOnly===gpuOnly&&!!previous?.spatialGlow===spatialGlow&&previous?.ink.key===next?.key){
   next?.release();
   if(previous){previous.present=present;if(present)syncDocumentFrame(host,previous,false);}
   return;
  }
- const consumer=next?{ink:next,present,gpuOnly,spatialGlow,mapped}:undefined;
+ const consumer=next?{ink:next,present,gpuOnly,spatialGlow}:undefined;
  if(consumer)consumers.set(host,consumer);else consumers.delete(host);
  previous?.ink.release();
  syncDocumentFrame(host,consumer);
@@ -257,7 +252,6 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
    frame.texture.value=null;
    frame.fieldTarget?.dispose();frame.fieldTarget=undefined;
    if(frame.url)retireBitmap(frame.url);frame.url=undefined;
-   if(frame.mappedUrl)retireBitmap(frame.mappedUrl);frame.mappedUrl=undefined;
   }
   if(!keepDisplayed)document.documentElement.style.removeProperty('--scene-text-frame-size');
  };
@@ -266,12 +260,9 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
  const invalidate=()=>{revision++;pending=true;schedule();};
  const refresh=()=>{sourceRevision++;fieldSource.revision=sourceRevision;notifyColorFields();invalidate();};
  const demand=()=>{
-  const raw=new Set<string>(),mapped=new Set<string>();
-  for(const {ink,gpuOnly,mapped:useMapped} of consumers.values())if(!gpuOnly)(useMapped?mapped:raw).add(ink.key);
-  for(const [key,frame] of frames){
-   if(!raw.has(key)&&frame.url){retireBitmap(frame.url);frame.url=undefined;}
-   if(!mapped.has(key)&&frame.mappedUrl){retireBitmap(frame.mappedUrl);frame.mappedUrl=undefined;}
-  }
+  const requested=new Set<string>();
+  for(const {ink,gpuOnly} of consumers.values())if(!gpuOnly)requested.add(ink.key);
+  for(const [key,frame] of frames)if(!requested.has(key)&&frame.url){retireBitmap(frame.url);frame.url=undefined;}
   if(!frames.size)document.documentElement.style.removeProperty('--scene-text-frame-size');
   invalidate();
  };
@@ -321,37 +312,29 @@ export function createDocumentWallpaper(renderer:THREE.WebGLRenderer,uniforms:Wa
     const hosts=[...consumers].filter(([, {ink,gpuOnly}])=>!gpuOnly&&ink.key===frame.key);
     const target=frame.fieldTarget!;
     const stillCurrent=()=>current(frame)&&frame.fieldTarget===target;
-    const variants=(['url','mappedUrl'] as const).filter(channel=>hosts.some(([,consumer])=>consumer.mapped===(channel==='mappedUrl'))&&(rebuild||!frame[channel]));
-    const publications:{channel:'url'|'mappedUrl';url:string;readMs:number;decodeMs:number}[]=[];
-    for(const channel of variants){
+    if(hosts.length&&(rebuild||!frame.url)){
      const bytes=new Uint8Array(w*h*4),readStart=performance.now();
-     try{await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes,undefined,channel==='mappedUrl'?2:0);}
-     catch{if(stillCurrent())frame.fieldKey=undefined;break;}
+     try{await renderer.readRenderTargetPixelsAsync(target,0,0,w,h,bytes);}
+     catch{if(stillCurrent())frame.fieldKey=undefined;continue;}
      if(!stillCurrent())return;
      const readEnd=performance.now();
      for(let at=0;at<bytes.length;at+=4){const r=bytes[at];bytes[at]=bytes[at+2];bytes[at+2]=r;}
-     const url=URL.createObjectURL(wallpaperBitmap(w,h,bytes,frame.debug));
-     pendingUrls.add(url);
+     const url=URL.createObjectURL(wallpaperBitmap(w,h,bytes,frame.debug));pendingUrls.add(url);
      const image=new Image();image.src=url;
-     try{await image.decode();}catch{frame.fieldKey=undefined;break;}
+     try{await image.decode();}catch{frame.fieldKey=undefined;continue;}
      if(!stillCurrent())return;
-     publications.push({channel,url,readMs:readEnd-readStart,decodeMs:performance.now()-readEnd});
-    }
-    if(publications.length===variants.length&&publications.length){
-     document.documentElement.style.setProperty('--scene-text-frame-size',`${width}px ${height}px`);
-     for(const {channel,url} of publications){
-      const previous=frame[channel];frame[channel]=url;pendingUrls.delete(url);if(previous)retireBitmap(previous);
-     }
+     document.documentElement.style.setProperty('--scene-text-frame-size',width+'px '+height+'px');
+     const previous=frame.url;frame.url=url;pendingUrls.delete(url);if(previous)retireBitmap(previous);
      for(const [host] of hosts){const consumer=consumers.get(host);if(consumer)syncDocumentFrame(host,consumer);}
      if(frame.field){
       performance.clearMeasures('spatial-field-publication');
-      performance.measure('spatial-field-publication',{start,end:performance.now(),detail:{width:w,height:h,channels:publications.map(({channel,readMs,decodeMs})=>({attachment:channel,readMs,decodeMs}))}});
+      performance.measure('spatial-field-publication',{start,end:performance.now(),detail:{width:w,height:h,attachment:0,readMs:readEnd-start,decodeMs:performance.now()-readEnd}});
      }
     }
     frame.texture.value=target.textures[0];
    }
    requestPaint();
-  }catch{/* Keep the resolved motif palette until a static capture is available. */}
+  }catch{/* Keep the last valid source publication. */}
   finally{for(const url of pendingUrls)URL.revokeObjectURL(url);running=false;if(pending)schedule();}
  }
  return {

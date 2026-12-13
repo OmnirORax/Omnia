@@ -1,6 +1,6 @@
 import {acSourceTuning,acSourceInkGLSL,acMaterialInkGLSL,acMaterialUniforms} from '../properties/acSourceInk.ts';
 import {acEdgeContrastGLSL} from '../properties/uiEdgeContrast.ts';
-import {motifMapped,effectiveMotifGlow,effectivePaintTuning} from '../scene/imageV2Settings.ts';
+import {effectiveMotifGlow,effectivePaintTuning} from '../scene/imageV2Settings.ts';
 import {DataTexture,Vector2,Vector4,type Material,type Texture} from 'three';
 import {activeUiEmission,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {acCoreSettings,acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
@@ -71,7 +71,7 @@ export function createWorldSpatialPaint(){
  const materials=new WeakMap<Material,{value:number}>();
  const makeCore=():CoreUniforms=>({worldInkMaterial:{value:new Vector4()},worldACBrightness:{value:1},worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}});
  const cores={nodes:makeCore(),binders:makeCore()},sources={nodes:makeSource(),binders:makeSource()},legacy=makeSource();
- const field=(channel:'nodes'|'binders')=>({get value(){return frame?.colorTextures?.[motifMapped(activePalette,channel)?2:0]??empty;}});
+ const field=(channel:'nodes'|'binders')=>({get value(){return frame?.colorTextures?.[0]??empty;}});
  const ready={get value(){return frame?.colorTextures?1:0;}};
  const glow=(channel:'nodeGlow'|'binderGlow')=>({channel,source:legacy,field:{get value(){return frame?.colorTextures?.[motifMapped(activePalette,channel)?2:0]??empty;}},ready});
  const glows={nodeGlow:glow('nodeGlow'),binderGlow:glow('binderGlow')};
