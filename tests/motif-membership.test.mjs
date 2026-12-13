@@ -28,8 +28,8 @@ test('spatial sampling retains dimensions, bounded storage and the source byte g
 });
 test('membership edits persist as deltas, retain inherited rendering and reuse cached spatial evidence',async()=>{
  const store=createStore({getItem:()=>null,setItem(){}});let samples=0,notifications=0;const errors=[],auto=createAutoColors({read:()=>store.world,change:edit=>store.change(edit),sample:async()=>{samples++;return accentImage();},error:e=>errors.push(e)}),stop=auto.subscribe(()=>notifications++);store.subscribe(auto.update);
- store.change(w=>configureImageV2(w,undefined,{},true));await auto.settle();let candidates=auto.motifs(store.world);assert.equal(candidates[0].occupation,1);assert.equal(notifications,1);
- store.change(w=>setMotifMembership(w,undefined,'h5',true,candidates));await auto.settle();candidates=auto.motifs(store.world);assert.equal(candidates.filter(c=>c.enabled).length,2);assert.equal(samples,1);assert.ok(readPaint(store.world,'text').palette.weights.some(n=>n>.98));
+ store.change(w=>configureImageV2(w,undefined,{},true));await auto.settle();let candidates=auto.motifs(store.world);assert.equal(candidates[0].occupation,1);assert.equal(notifications,1);const initialPalette=readPaint(store.world,'text').palette;
+ store.change(w=>setMotifMembership(w,undefined,'h5',true,candidates));await auto.settle();candidates=auto.motifs(store.world);assert.equal(candidates.filter(c=>c.enabled).length,2);assert.equal(samples,1);assert.deepEqual(readPaint(store.world,'text').palette.colors,initialPalette.colors);assert.deepEqual(readPaint(store.world,'text').palette.weights,initialPalette.weights);
  store.change(w=>configureImageV2(w,undefined,{inverseOccupation:true,scale:2}));await auto.settle();const p=readPaint(store.world,'text').palette;assert.equal(p.inverseOccupation,true);assert.equal(p.scale,2);assert.equal(samples,1);
  const saved=JSON.parse(JSON.stringify(store.world));validateWorld(saved);assert.deepEqual(saved.appearance.imageColors.default.imageV2.motifOverrides,{h5:true});assert.deepEqual(errors,[]);
  store.change(w=>setMotifMembership(w,undefined,'h5',false,auto.motifs(store.world)));await auto.settle();assert.equal(auto.motifs(store.world).find(c=>c.id==='h5').enabled,false);assert.throws(()=>store.change(w=>setMotifMembership(w,undefined,'h0',false,auto.motifs(store.world))),/at least one/);stop();auto.dispose();
@@ -42,8 +42,8 @@ test('automatic mapping selects the highest-attention motif independently of occ
  const settings={motifMapping:true},candidates=motifCandidates(source,settings);
  assert.deepEqual(candidates.filter(c=>c.enabled).map(c=>[c.id,c.occupation]),[['h5',1]]);
  assert.deepEqual(motifCandidates(source).filter(c=>c.enabled).map(c=>c.id),['h5','h3','h0']);
- const combo=matchedImageColors({source},settings);
- assert.deepEqual(combo.textPalette,['#0000ff']);assert.deepEqual(combo.textWeights,[1]);
+ const combo=matchedImageColors({source},settings),ac=matchedImageColors({source},{});
+ assert.deepEqual(combo.textPalette,ac.textPalette);assert.deepEqual(combo.textPixelSources,ac.textPixelSources);
  const overrides={h0:true,h5:false};
  const automatic=motifCandidates(source,{...settings,autoMotifColor:true,motifOverrides:overrides});
  assert.deepEqual(automatic.filter(c=>c.enabled).map(c=>c.id),['h5']);
@@ -93,10 +93,11 @@ test('automatic selection ignores saved manual membership and switching back res
 test('custom color is an independent manual motif source, retained when auto mode is selected',()=>{
  const settings={motifMapping:true,autoMotifColor:false,motifCustomColor:'#416d93',motifOverrides:{h0:true,h3:true}};
  const manual=matchedImageColors({source},settings),automatic=matchedImageColors({source},{...settings,autoMotifColor:true});
- assert.deepEqual(manual.textPalette,['#416d93','#416d93']);
- assert.deepEqual(manual.textPixelSources,['#00ff00','#ff0000']);
- assert.deepEqual(automatic.textPalette,['#0000ff']);
- assert.deepEqual(matchedImageColors({source},{...settings,motifCustomColor:undefined}).textPixelSources,manual.textPixelSources);
+ const ac=matchedImageColors({source},{});
+ assert.deepEqual(manual.textPalette,ac.textPalette);
+ assert.deepEqual(manual.textPixelSources,ac.textPixelSources);
+ assert.deepEqual(automatic.textPalette,ac.textPalette);
+ assert.deepEqual(matchedImageColors({source},{...settings,motifCustomColor:undefined}).textPixelSources,ac.textPixelSources);
  assert.ok(validPaletteSettings(settings));
  assert.equal(validPaletteSettings({...settings,motifCustomColor:'red'}),false);
 });
@@ -142,13 +143,14 @@ test('neutral exclusion filters the shared swatch and rank pool, with a safe mon
  const settings={motifMapping:true,autoMotifColor:true,excludeNeutralMotifs:true};
  assert.deepEqual(motifCandidates(mixed,settings).map(c=>[c.id,c.enabled]),[['h0',true]]);
  assert.deepEqual(motifCandidates(mixed,{...settings,excludeNeutralMotifs:false}).filter(c=>c.enabled).map(c=>c.id),['n0']);
- assert.deepEqual(matchedImageColors({source:mixed},settings).textPalette,['#ff0000']);
+ const acMixed=matchedImageColors({source:mixed},{});
+ assert.deepEqual(matchedImageColors({source:mixed},settings).textPalette,acMixed.textPalette);
  const gray={...mixed,accents:[]};
  assert.deepEqual(motifCandidates(gray,settings),[]);
  const fallback=comboPalette(matchedImageColors({source:gray},settings),settings);
- assert.equal(fallback.motifMapping,false);assert.ok(fallback.colors.length);
+ assert.equal(fallback.motifMapping,true);assert.deepEqual(fallback.colors,matchedImageColors({source:gray},{}).textPalette);
  const custom={...settings,autoMotifColor:false,motifCustomColor:'#ff8800'};
- assert.ok(matchedImageColors({source:gray},custom).textPalette.every(c=>c==='#ff8800'));
+ assert.deepEqual(matchedImageColors({source:gray},custom).textPalette,matchedImageColors({source:gray},{}).textPalette);
  assert.ok(validPaletteSettings(settings));assert.ok(validPaletteSettings({...settings,excludeNeutralMotifs:false}));assert.equal(validPaletteSettings({...settings,excludeNeutralMotifs:'yes'}),false);
 });
 
@@ -168,8 +170,8 @@ test('automatic motif count selects top attention ranks and preserves manual occ
  assert.deepEqual(active(next,settings),['h0','h5']);
  const tied={...source,accents:source.accents.map(c=>({...c,salience:1}))};
  assert.deepEqual(active(tied,settings),['h3','h0'].sort((a,b)=>a.localeCompare(b)));
- const combo=matchedImageColors({source},settings);
- assert.deepEqual(combo.textPalette,['#0000ff','#00ff00']);
+ const combo=matchedImageColors({source},settings),ac=matchedImageColors({source},{});
+ assert.deepEqual(combo.textPalette,ac.textPalette);assert.deepEqual(combo.textPixelSources,ac.textPixelSources);
  assert.ok(Math.abs(combo.textWeights.reduce((a,b)=>a+b,0)-1)<1e-12);
  for(const n of [1,3,11])assert.ok(validPaletteSettings({autoMotifCount:n}));
  for(const n of [0,12,1.5,'3'])assert.equal(validPaletteSettings({autoMotifCount:n}),false);

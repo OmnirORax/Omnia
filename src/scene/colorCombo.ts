@@ -2,7 +2,7 @@ import {extractScenePalette,paletteHex,paletteRGB,paletteFamily,PALETTE_FAMILIES
 import {rankMotifCandidates} from './motifMembership.ts';
 import {buildCenteredPixelMotifs,buildPixelMotifs} from './pixelMotifs.ts';
 import type {PixelMotifs} from '../properties/pixelMotifs.ts';
-import {paletteInk,activeCustomMotifColor,type PaletteSettings} from '../properties/textPalette.ts';
+import {paletteInk,type PaletteSettings} from '../properties/textPalette.ts';
 export type ImageColorCombo={text:string;textGlow:string;textPalette:string[];textPixelSources?:string[];textPixelMotifs?:PixelMotifs;textWeights:number[];textStrength:number;source:ScenePalette};
 const vivid=(color:string,amount:number)=>{const rgb=paletteRGB(color),hi=Math.max(...rgb),lo=Math.min(...rgb),span=hi-lo;if(!hi)return '#ffffff';const saturation=Math.min(1,amount);return paletteHex(rgb.map(c=>span?255*(1-saturation+saturation*(c-lo)/span):255));};
 export type MotifCandidate={id:string;color:string;weight:number;attention:number;enabled:boolean;occupation?:number};
@@ -55,17 +55,16 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
  return candidates;
 }
 type ImageTextPaletteEntry={source:string;textGlow:string;text:string;weight:number;strength:number};
+/** AC always derives its palette from the wallpaper; legacy M selection only feeds crop geometry. */
+function acColorSettings(settings:PaletteSettings={}):PaletteSettings{return {...settings,motifMapping:false,autoMotifColor:undefined,autoMotifCount:undefined,autoMotifMode:undefined,autoMotifPercent:undefined,excludeNeutralMotifs:false,motifCustomColor:undefined,motifChannels:undefined,motifRanks:undefined,motifOverrides:undefined,inverseOccupation:false};}
 export function imageTextPalette(palette:ScenePalette,settings:PaletteSettings={}):ImageTextPaletteEntry[]{
- return paletteFromCandidates(palette,settings,motifCandidates(palette,settings));
+ const ac=acColorSettings(settings);return paletteFromCandidates(palette,ac,motifCandidates(palette,ac));
 }
 /** The color and geometry consumers share one membership calculation. */
 function paletteFromCandidates(palette:ScenePalette,settings:PaletteSettings,candidates:readonly MotifCandidate[]):ImageTextPaletteEntry[]{
- // A grayscale image cannot supply a chromatic motif. Preserve the render
- // palette without exposing any neutral swatches; manual custom ink still works.
- if(settings.excludeNeutralMotifs&&!candidates.length)return imageTextPalette(palette,{...settings,excludeNeutralMotifs:false,motifMapping:!!activeCustomMotifColor(settings),motifRanks:undefined,motifOverrides:undefined,autoMotifColor:activeCustomMotifColor(settings)?false:undefined});
- const selected=candidates.filter(c=>c.enabled);if(!selected.length)throw Error('Keep at least one motif color.');
- const ink=paletteInk(settings),saturation=settings.absolutePixelSaturation??1,custom=activeCustomMotifColor(settings);
- return selected.map(c=>{const rgb=paletteRGB(c.color),neutral=Math.max(...rgb)===Math.min(...rgb),rawGlow=neutral?c.color:vivid(c.color,saturation),textGlow=custom??rawGlow;return {source:c.color,textGlow,text:paletteHex(paletteRGB(textGlow).map(v=>255*(1-ink)+v*ink)),weight:c.occupation!,strength:ink};});
+ const selected=candidates.filter(c=>c.enabled);if(!selected.length)throw Error('Image has no visible colors.');
+ const ink=paletteInk(settings),saturation=settings.absolutePixelSaturation??1;
+ return selected.map(c=>{const rgb=paletteRGB(c.color),neutral=Math.max(...rgb)===Math.min(...rgb),textGlow=neutral?c.color:vivid(c.color,saturation);return {source:c.color,textGlow,text:paletteHex(paletteRGB(textGlow).map(v=>255*(1-ink)+v*ink)),weight:c.occupation!,strength:ink};});
 }
 const motifLayouts=new WeakMap<ScenePalette,Map<string,PixelMotifs|undefined>>();
 function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:string|undefined,settings:PaletteSettings){
@@ -96,8 +95,8 @@ function familyDestinations(source:ScenePalette,members:readonly MotifCandidate[
  }));
 }
 export function matchedImageColors(combo:ImageColorCombo,settings:PaletteSettings={},image?:string){
- const sourceSettings=settings.uiEmission?.enabled?{...settings,absolutePixelSaturation:1}:settings;
- const candidates=motifCandidates(combo.source,sourceSettings),palette=paletteFromCandidates(combo.source,sourceSettings,candidates),first=palette[0];
+ const sourceSettings=settings.uiEmission?.enabled?{...settings,absolutePixelSaturation:1}:settings,acSettings=acColorSettings(sourceSettings);
+ const candidates=motifCandidates(combo.source,acSettings),palette=paletteFromCandidates(combo.source,acSettings,candidates),first=palette[0];
  let textPixelMotifs:PixelMotifs|undefined;
  const repeat=settings.repeatMotifs||settings.centerImagePixels;
  if(repeat){
@@ -107,12 +106,6 @@ export function matchedImageColors(combo:ImageColorCombo,settings:PaletteSetting
   const motifMembers=motifCandidatesForLayout.filter(c=>c.enabled);
   const destinations=familyDestinations(combo.source,motifMembers);
   textPixelMotifs=resolvedPixelMotifs(combo.source,PALETTE_FAMILIES.map(id=>destinations.get(id)??-1),image,settings);
-  if(swatches&&textPixelMotifs){
-   const ink=motifMembers.length?paletteFromCandidates(combo.source,motifSettings,motifCandidatesForLayout):palette.slice(0,1).map(entry=>({...entry,weight:1}));
-   textPixelMotifs={...textPixelMotifs,inkPalette:{
-    colors:ink.map(c=>c.textGlow),pixelSources:ink.map(c=>c.source),weights:ink.map(c=>c.weight),
-   }};
-  }
  }
  return {...combo,text:first.text,textGlow:first.textGlow,textPalette:palette.map(c=>c.textGlow),textPixelSources:palette.map(c=>c.source),textPixelMotifs,textWeights:palette.map(c=>c.weight),textStrength:first.strength};
 }
@@ -123,4 +116,4 @@ export function imageColorCombo(pixels:SceneSignal):ImageColorCombo{
 export function dominantSceneColor(source:ScenePalette){
  return [...source.accents,...source.neutrals].reduce<{color:string;weight:number}|undefined>((best,color)=>!best||color.weight>best.weight?color:best,undefined)?.color;
 }
-export const comboPalette=(combo:ImageColorCombo,settings?:PaletteSettings)=>({...Object.fromEntries(Object.entries(settings??{}).filter(([,value])=>value!==undefined)) as PaletteSettings,...(settings?.excludeNeutralMotifs&&!combo.source.accents.length&&!activeCustomMotifColor(settings)?{motifMapping:false}:{}),version:2 as const,mode:'text' as const,colors:combo.textPalette,pixelSources:combo.textPixelSources,pixelMotifs:combo.textPixelMotifs,weights:combo.textWeights,strength:combo.textStrength,dominantColor:dominantSceneColor(combo.source)});
+export const comboPalette=(combo:ImageColorCombo,settings?:PaletteSettings)=>({...Object.fromEntries(Object.entries(settings??{}).filter(([,value])=>value!==undefined)) as PaletteSettings,version:2 as const,mode:'text' as const,colors:combo.textPalette,pixelSources:combo.textPixelSources,pixelMotifs:combo.textPixelMotifs,weights:combo.textWeights,strength:combo.textStrength,dominantColor:dominantSceneColor(combo.source)});
