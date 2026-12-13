@@ -105,3 +105,14 @@ workspaceFixtures.push({id:'sparse-carrier-dof-snapshot',edit:world=>{
  const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});
+
+import {saveAppearanceStateNode,applyAppearanceState} from '../../src/scene/appearanceStates.ts';
+workspaceFixtures.push({id:'appearance-capture-excludes-editor-state',edit:world=>{
+ configureImageColorRule(world,undefined,{motifMapping:true,motifChannels:['background'],repeatMotifs:true,motifTuning:{pitch:120},debugPattern:true,diagnosticContour:true},true);
+ const keys=paintHierarchyKeys('ordinary',['text','glyphGlow']);
+ setPaintHierarchyLocked(world,undefined,keys,false);
+ const node=saveAppearanceStateNode(world,undefined,[1,0,0]);
+ setPaintHierarchyLocked(world,undefined,keys,true);
+ configureImageColorRule(world,undefined,{repeatMotifs:false,debugPattern:false,diagnosticContour:false},true,true);
+ applyAppearanceState(world,node.appearanceState);
+}});
