@@ -9,6 +9,7 @@ import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,pa
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
+import {patternSelectorControls} from './patternControls.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
@@ -618,6 +619,26 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable(),()=>mixedMaterial('edgeExcludeBW'));
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
  materialSlider('edgeHueGap','Hue offset %',-50,50);
+ if(section==='ac'){
+  const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
+  details.className='ac-pattern-selector';summary.textContent='Pattern selector';content.className='ac-pattern-selector-controls';
+  details.append(summary,content);
+  let mounted=false,localSubscriptions:(()=>void)[]=[];
+  const unmount=()=>{
+   if(!mounted)return;
+   mounted=false;
+   for(const stop of localSubscriptions.splice(0))stop();
+   content.replaceChildren();
+  };
+  details.addEventListener('toggle',()=>{
+   if(!details.open){unmount();return;}
+   if(mounted)return;
+   mounted=true;
+   patternSelectorControls(host,content,origin,localSubscriptions,attempt,()=>selectedInkKeys().length);
+  });
+  body.prepend(details);
+  subscriptions.push(unmount);
+ }
  const tail=document.createDocumentFragment();tail.append(...tailRows);
  subscriptions.push(host.subscribe(sync));sync();
  return {header:balls.header,tail};
