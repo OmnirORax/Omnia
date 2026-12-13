@@ -35,7 +35,7 @@ export function paintHierarchyKeys(source?:PaintSource,leaves?:readonly PaintLea
  return (source?[source]:PAINT_SOURCES).flatMap(s=>paintSourceLeaves(s).filter(c=>!leaves||leaves.includes(c)).map(c=>paintLeafKey(s,c)));
 }
 export function paintKeyParts(key:PaintLeafKey):[PaintSource,PaintLeaf]{return key.split(':') as [PaintSource,PaintLeaf];}
-export function unlockedPaintKeys(rule?:AutoColorRule){return paintHierarchyKeys().filter(key=>{const [source,leaf]=paintKeyParts(key);return rule?.acChannels!==undefined?!paintCarrierLocked(rule,leaf):!paintLeafLocked(rule,source,leaf);});}
+export function unlockedPaintKeys(rule?:AutoColorRule){return paintHierarchyKeys().filter(key=>!paintLeafLocked(rule,...paintKeyParts(key)));}
 /** The unified AC editor treats both legacy source routes as one carrier. */
 export function paintCarrierActive(rule:AutoColorRule|undefined,leaf:PaintLeaf){return paintLeafActive(rule,'ordinary',leaf)||paintLeafActive(rule,'motif',leaf);}
 export function paintCarrierLocked(rule:AutoColorRule|undefined,leaf:PaintLeaf){

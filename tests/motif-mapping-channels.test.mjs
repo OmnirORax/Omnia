@@ -15,14 +15,13 @@ test('carrier lock migration keeps preset-capture projections aligned with the c
  const motifText=paintHierarchyKeys('motif',['text']);
  setPaintHierarchyActive(world,undefined,motifText,true);
  setPaintHierarchyLocked(world,undefined,motifText,false,true);
- assert.deepEqual([...new Set(unlockedPaintKeys(rule(world)).map(key=>key.split(':')[1]))],['text']);
+ assert.deepEqual(unlockedPaintKeys(rule(world)),motifText,'legacy route APIs retain their source-specific projection');
  const carrierText=paintHierarchyKeys('ordinary',['text']);
  setPaintCarrierLocked(world,undefined,carrierText,false,true);
  assert.equal(rule(world).enabled,true);
  assert.equal(motifMappingEnabled(rule(world)),false);
  assert.deepEqual(rule(world).acChannels,['text']);
- assert.deepEqual(unlockedPaintCarrierKeys(rule(world)),carrierText);
- assert.deepEqual([...new Set(unlockedPaintKeys(rule(world)).map(key=>key.split(':')[1]))],['text']);
+ assert.deepEqual(unlockedPaintCarrierKeys(rule(world)),carrierText,'canonical AC exposes one editable key per carrier');
 });
 
 test('each motif channel can activate mapping exclusively from off using AC',()=>{

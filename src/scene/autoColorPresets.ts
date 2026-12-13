@@ -2,7 +2,7 @@ import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {sameValue} from '../core/equality.ts';
 import {captureAppearanceState,applyAppearanceState,appearanceStateConfig,appearanceStateView} from './appearanceStates.ts';
 import type {AppearanceState} from './appearanceStateData.ts';
-import {autoColorKey,configureImageColorRule,unlockedPaintKeys,paintKeyParts} from './autoColors.ts';
+import {autoColorKey,configureImageColorRule,unlockedPaintCarrierKeys,paintKeyParts} from './autoColors.ts';
 import {imageV2Palette,captureInkResponse,captureGlowResponse,glowLeafProfile,motifMapped,type ImageV2Settings} from './imageV2Settings.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {authoredTextPaint,writePaint} from '../core/appearance.ts';
@@ -13,7 +13,7 @@ import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilte
 import {isInkLeaf,PAINT_LEAVES,AUTO_COLOR_LABELS,MOTIF_GLOW_LABELS,type PaintLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
-import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialKeys,acEditableGlowKeys} from './acIntensity.ts';
+import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialCarrierKeys,acEditableGlowCarrierKeys} from './acIntensity.ts';
 import {AUTO_COLOR_PRESET_MODES,mergeAutoColorPresets,validAutoColorPresets,validPreset,type AutoColorPresetCollection,type AutoColorPreset,type AutoColorResponsePreset,type NamedAppearancePreset,type AutoColorPresetMode} from './autoColorPresetData.ts';
 export type {AutoColorPreset,AutoColorPresetMode} from './autoColorPresetData.ts';
 
@@ -111,7 +111,7 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
  if(preset.appearance){applyAppearanceState(world,preset.appearance,origin);return;}
  const key=autoColorKey(origin);
  if(preset.id){
-  const keys=[...acEditableMaterialKeys(world,origin),...acEditableGlowKeys(world,origin)];if(!keys.length)throw Error('Unlock carriers to couple this reusable preset.');
+  const keys=[...acEditableMaterialCarrierKeys(world,origin),...acEditableGlowCarrierKeys(world,origin)];if(!keys.length)throw Error('Unlock carriers to couple this reusable preset.');
   acApplyAppearance(world,acAssignInkFilterWorld(world,origin,keys,preset.id),origin);return;
  }
  if(preset.partial){
@@ -230,7 +230,7 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  const transfer=document.createElement('div');transfer.className='auto-color-preset-transfer';
  transfer.append(recover,copy,paste);
  row.append(picker,remove,name,save,boundaryPicker,dofs,transfer);body.append(row,dofPanel);sync(true);
- const unlocked=(world:World)=>[...new Set(unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]))];
+ const unlocked=(world:World)=>[...new Set(unlockedPaintCarrierKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]))];
  let choices:{leaf:PaintLeaf;key:InkDof;input:HTMLInputElement}[]=[];
  function closeDofs(){
   choices=[];dofPanel.replaceChildren();dofPanel.hidden=true;boundary.disabled=false;

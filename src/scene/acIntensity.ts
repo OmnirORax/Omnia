@@ -1,7 +1,7 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {sameValue} from '../core/equality.ts';
 import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,acGlowNeutralFilter,type ACGlowNeutralFilter,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
-import {autoColorKey,paintKeyParts,unlockedPaintKeys,unlockedPaintCarrierKeys,paintLeafLocked,paintLeafActive} from './autoColors.ts';
+import {autoColorKey,paintKeyParts,unlockedPaintKeys,unlockedPaintCarrierKeys,paintLeafLocked,paintLeafActive,paintCarrierLocked} from './autoColors.ts';
 import {isGlowLeaf,isInkLeaf,type InkLeafKey,type InkLeaf,type PaintLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
 import {editGlowResponses,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkResponses,captureInkResponse,captureGlowResponse,type GlowEdit} from './imageV2Settings.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
@@ -128,7 +128,7 @@ export function acEditSharedInkFilterWorld(world:World,origin:Origin|undefined,i
 /** Only explicitly unlocked ink leaves may be assigned. The two legacy
  * routing keys do not create two component bindings. */
 export function acAssignInkFilterWorld(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],input:string|undefined|null):World{
- const unlocked=new Set<PaintLeafKey>([...acEditableMaterialKeys(world,origin),...acEditableGlowKeys(world,origin)]);
+ const unlocked=new Set<PaintLeafKey>([...acEditableMaterialCarrierKeys(world,origin),...acEditableGlowCarrierKeys(world,origin)]);
  const leaves=keys.filter(k=>unlocked.has(k)).map(k=>paintKeyParts(k)[1] as PaintLeaf);
  if(!leaves.length)return world;
  const settings=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2);
@@ -161,12 +161,12 @@ export function acEditGlowWorld(world:World,origin:Origin|undefined,keys:readonl
 /** Capture the target set and domain once, independent of subsequent pointer hover. */
 export function bindACIntensity(world:World,origin:Origin|undefined,mode:IntensityMode,source:PaintSource='ordinary'){
  if(origin&&!locate(world,origin))throw Error('AC destination is unavailable.');
- const rule=world.appearance?.imageColors?.[autoColorKey(origin)],keys=acEditableGlowKeys(world,origin);
+ const rule=world.appearance?.imageColors?.[autoColorKey(origin)],keys=acEditableGlowCarrierKeys(world,origin);
  if(!rule?.imageV2||!keys.length)throw Error('Unlock an AC glow target first.');
  const domain=intensityDomain(mode),value=Math.round(domain.read(acReadGlow(world,origin,keys,source)));
  const preview=(current:World,n:number)=>{
   const active=current.appearance?.imageColors?.[autoColorKey(origin)];
-  if(!active?.imageV2||keys.some(k=>paintLeafLocked(active,...paintKeyParts(k)))||origin&&!locate(current,origin))throw Error('AC editing targets changed.');
+  if(!active?.imageV2||keys.some(k=>paintCarrierLocked(active,paintKeyParts(k)[1]))||origin&&!locate(current,origin))throw Error('AC editing targets changed.');
   if(!Number.isInteger(n)||n<domain.min||n>domain.max)throw Error('Intensity is outside its domain.');
   return acEditGlowWorld(current,origin,keys,domain.delta(n));
  };
