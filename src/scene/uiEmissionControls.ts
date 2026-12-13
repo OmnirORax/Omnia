@@ -134,7 +134,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    if(previewing)preview(patch);else update(patch);return;
   }
   if(sharedId()){
-   const patch:InkFilterEdit={neutralFilter:{...glowNeutral(),...delta}};
+   const baseNeutral=glow().neutralFilter??{...glowNeutral(),cutoff:material().bwCutoff,blackOnly:material().neutralBlackOnly};
+   const patch:InkFilterEdit={neutralFilter:{...baseNeutral,...delta}};
    if(delta.cutoff!==undefined)patch.bwCutoff=delta.cutoff;
    if(delta.blackOnly!==undefined)patch.neutralBlackOnly=delta.blackOnly;
    const world=host.read(),next=materialWorld(world,patch);
