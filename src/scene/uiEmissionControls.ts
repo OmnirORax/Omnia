@@ -5,10 +5,10 @@ import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing} from './autoColors.ts';
-import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
+import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafContourWidth,captureInkResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
-import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,type InkFilterEdit} from './inkFilterProfiles.ts';
+import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
@@ -86,6 +86,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const selectedGlowKeys=()=>sharedId()?[]:acEditableGlowKeys(host.read(),origin);
  const selectedCarrierKeys=():PaintLeafKey[]=>[...selectedInkKeys(),...selectedGlowKeys()];
  const numericGlowEditable=()=>editable()||!!sharedId();
+ const supportsSelectedGlowDof=(key:GlowValueKey|GlowTuningKey)=>!!sharedId()||selectedGlowKeys().some(k=>supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,key));
  const neutralGlowKeys=()=>sharedId()?[]:acEditableNeutralGlowKeys(host.read(),origin);
  
  const material=()=>draft?acInkMaterial(draft):sharedInkFilterMaterial(filters(),sharedId())??acReadMaterial(host.read(),origin,selectedInkKeys(),source);
@@ -379,7 +380,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   hueShiftSign.setAttribute('aria-pressed',String(!!g.hueShiftReverse));
  });
  const textEmissionRow=checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!numericGlowEditable());
- const textureGlowRow=checkbox('Texture glow',()=>acTextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!numericGlowEditable());
+ const textureGlowRow=checkbox('Texture glow',()=>acTextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!numericGlowEditable()||!supportsSelectedGlowDof('textureGlowEnabled'));
  const textureIntensityRow=document.createElement('label'),textureIntensityToggle=document.createElement('input');
  textureIntensityToggle.type='checkbox';textureIntensityRow.append('Couple texture intensity',textureIntensityToggle);body.append(textureIntensityRow);
  textureIntensityRow.title='Allow proportional and uniform glow intensity to affect texture glow.';
@@ -387,7 +388,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{
   const g=glow();
   textureIntensityRow.style.display=acTextureGlowEnabled(g)?'':'none';
-  textureIntensityToggle.checked=g.patternIntensityCoupled===true;textureIntensityToggle.disabled=!numericGlowEditable();
+  textureIntensityToggle.checked=g.patternIntensityCoupled===true;textureIntensityToggle.disabled=!numericGlowEditable()||!supportsSelectedGlowDof('patternIntensityCoupled');
  });
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
@@ -506,7 +507,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const coreIntensityInput=coreIntensityRow.querySelector('input')!;
  coreIntensityInput.title='Independent display-range intensity. Scales both captured source contributions together, without changing the halo.';
  function syncCore(){
-  const g=glow(),mode=acCoreMode(g),disabled=!numericGlowEditable()||!g.sharp;
+  const g=glow(),mode=acCoreMode(g),disabled=!numericGlowEditable()||!g.sharp||!supportsSelectedGlowDof('core');
   setDropdownValue(coreMode,mode);coreMode.disabled=disabled;
   coreIntensityRow.style.display=mode==='independent'?'':'none';
   coreIntensityInput.disabled=disabled||mode!=='independent';
