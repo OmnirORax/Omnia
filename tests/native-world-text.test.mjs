@@ -22,7 +22,7 @@ test('World labels use the canonical source field and switch mappings without re
  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});
  assert.ok(!shader.fragmentShader.includes(wallpaperSampleGLSL));
  assert.equal(shader.uniforms.imagePixelFrameReady.value,0);
- assert.ok(shader.uniforms.fieldFill);assert.ok(shader.uniforms.fieldGlow);
+ assert.ok(shader.uniforms.fieldFill);assert.ok(shader.uniforms.fieldGlow);assert.ok(shader.uniforms.textSourceColor);assert.ok(shader.uniforms.textSourceHasColor);assert.ok(shader.uniforms.textContourColor);assert.ok(shader.uniforms.textContourHasColor);assert.ok(shader.fragmentShader.includes('textSourceHasColor?textSourceColor:rawInk'));assert.ok(shader.fragmentShader.includes('acMaterialInk(contourRaw,textContourSource,textContourMaterial,textContourColor,textContourHasColor,textContourTuning.y)'));
  updateTextureTextPalette(material,{...palette,motifMapping:true,motifChannels:['text']},true);
  assert.equal(shader.uniforms.textFixedGlow.value,true);
  const fieldKey=material.customProgramCacheKey();
@@ -68,7 +68,7 @@ test('world material and native text use shared AC core parameters without chang
   body.onBeforeCompile(b,{});label.onBeforeCompile(l,{});
   assert.deepEqual(b.uniforms.worldACTuning.value.toArray(),acCoreSettings(emission).tuning);
   assert.deepEqual(l.uniforms.textACTuning.value.toArray(),b.uniforms.worldACTuning.value.toArray());
-  assert.equal(b.uniforms.worldACEnabled.value,true);assert.equal(l.uniforms.textACEnabled.value,true);
+  assert.equal(b.uniforms.worldACEnabled.value,true);assert.equal(l.uniforms.textACEnabled.value,true);assert.ok(l.fragmentShader.includes('acMaterialInk(contourRaw,textContourSource,textContourMaterial,textContourColor,textContourHasColor,textContourTuning.y)'));
   const locked={...palette,uiEmission:{...emission,glow:{...emission.glow,coreLock:true}}};
   const versions=[body.version,label.version];spatial.update(locked);updateTextureTextPalette(label,locked);
   assert.deepEqual(b.uniforms.worldACTuning.value.toArray(),[1,0,0,.25]);
