@@ -16,7 +16,7 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
       const text=!editing&&mixed?.()?'Mixed':format(n);
       if(value&&value.value!==text)value.value=text;
       if(input.getAttribute('aria-valuetext')!==text)input.setAttribute('aria-valuetext',text);
-      if(row.dataset.mixed!==String(text==='Mixed'))row.dataset.mixed=String(text==='Mixed');
+
     };
     let active=false,baseline=0,pending=0,lastSent=-Infinity,timer:ReturnType<typeof setTimeout>|undefined,releaseBitmap:(()=>void)|undefined;
     const maximum=()=>typeof max==='number'?max:max();
