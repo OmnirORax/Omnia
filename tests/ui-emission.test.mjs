@@ -2,6 +2,7 @@ import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from 
 import {offsetEdgeSV,offsetEdgeHue,coreColorGaps,coreColorDelta,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {selectedValueState} from '../src/scene/uiEmissionControls.ts';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
@@ -667,4 +668,14 @@ test('black-only B/W detection preserves bright low-chroma ink while retaining t
  assert.deepEqual(uiVisibleColorSource(nearWhite,true,1,true),nearWhite);
  assert.equal(acBlackOnly({neutralBlackOnly:true}),true);
  assert.equal(acBlackOnly({neutralEdgesOnly:true,neutralBlackOnly:true}),true);
+});
+
+
+test('multi-carrier AC readback distinguishes mixed primitive and structured values',()=>{
+ assert.deepEqual(selectedValueState([4,4]),{value:4,mixed:false});
+ assert.deepEqual(selectedValueState([4,7]),{value:4,mixed:true});
+ assert.deepEqual(selectedValueState([false,false]),{value:false,mixed:false});
+ assert.deepEqual(selectedValueState([false,true]),{value:false,mixed:true});
+ assert.deepEqual(selectedValueState([{mode:'independent',level:.5},{mode:'independent',level:.5}]),{value:{mode:'independent',level:.5},mixed:false});
+ assert.deepEqual(selectedValueState([{mode:'independent',level:.5},{mode:'coupled'}]),{value:{mode:'independent',level:.5},mixed:true});
 });
