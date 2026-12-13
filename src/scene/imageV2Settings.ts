@@ -19,6 +19,7 @@ export function motifSourceSettings(settings:ImageV2Settings={}):PaletteSettings
   motifExtent:settings.motifExtent,motifGrouping:settings.motifGrouping,motifTuning:settings.motifTuning,
  };
 }
+/** Legacy workspace source flags are read-only compatibility; AC edits use canonical carrier DOFs. */
 export function motifMapped(settings:PaletteSettings|undefined,channel:MotifColorChannel){
  return !!settings?.motifMapping&&motifChannelSelected(settings.motifChannels,channel);
 }
