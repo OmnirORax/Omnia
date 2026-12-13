@@ -183,7 +183,7 @@ test('texture spread is an independent shared emitter DOF with carrier-specific 
  const {id,profiles}=createInkFilter(undefined,'Texture');
  const shared=editSharedInkFilter(profiles,id,{textureSpread:AC_GLOW_MAX_SPREAD});
  const linked=coupleInkFilter(shared,'glyphGlow',id,{textureSpread:20});
- assert.equal(resolveGlowFilterTuning(linked,'glyphGlow').textureSpread,180);
+ assert.equal(resolveGlowFilterTuning(linked,'glyphGlow').textureSpread,AC_GLOW_MAX_SPREAD);
  const local=editLocalInkFilter(linked,['glyphGlow'],{textureSpread:75});
  assert.equal(resolveGlowFilterTuning(local,'glyphGlow').textureSpread,75);
  for(const leaf of ['glyphGlow','borderGlow','buttonBorderGlow'])
@@ -191,4 +191,22 @@ test('texture spread is an independent shared emitter DOF with carrier-specific 
  for(const leaf of ['nodeGlow','binderGlow','trailGlow'])
   assert.equal(validInkFilterProfiles({...shared,components:{[leaf]:{links:{textureSpread:id}}}}),false,leaf);
  assert.equal(resolveGlowFilterTuning(local,'nodeGlow'),undefined);
+});
+
+test('source and neutral-classification emitter DOFs use explicit typed values',()=>{
+ const {id,profiles}=createInkFilter(undefined,'Source');
+ const neutralFilter={cutoff:1,blackOnly:true,exclude:true};
+ const shared=editSharedInkFilter(profiles,id,{sourceMode:'hueShift',hueShift:.5,hueShiftReverse:true,neutralFilter});
+ assert.ok(validInkFilterProfiles(shared));
+ const linked=coupleInkFilter(shared,'glyphGlow',id,{sourceMode:'rgb',hueShift:.2,hueShiftReverse:false,neutralFilter:{cutoff:.09,blackOnly:false,exclude:false}});
+ const resolved=resolveGlowFilterTuning(linked,'glyphGlow');
+ assert.equal(resolved.sourceMode,'hueShift');assert.equal(resolved.hueShift,.5);assert.equal(resolved.hueShiftReverse,true);assert.deepEqual(resolved.neutralFilter,neutralFilter);
+ const local=editLocalInkFilter(linked,['glyphGlow'],{sourceMode:'hue',hueShiftReverse:false,neutralFilter:{cutoff:0,blackOnly:false,exclude:false}});
+ const overridden=resolveGlowFilterTuning(local,'glyphGlow');
+ assert.equal(overridden.sourceMode,'hue');assert.equal(overridden.hueShiftReverse,false);assert.deepEqual(overridden.neutralFilter,{cutoff:0,blackOnly:false,exclude:false});
+ for(const leaf of ['glyphGlow','borderGlow','buttonBorderGlow'])
+  assert.ok(validInkFilterProfiles({...shared,components:{[leaf]:{links:{neutralFilter:id}}}}),leaf);
+ for(const leaf of ['nodeGlow','binderGlow','trailGlow'])
+  assert.equal(validInkFilterProfiles({...shared,components:{[leaf]:{links:{neutralFilter:id}}}}),false,leaf);
+ assert.equal(validInkFilterProfiles({...shared,shared:{[id]:{...shared.shared[id],delta:{...shared.shared[id].delta,sourceMode:'hsl'}}}}),false);
 });
