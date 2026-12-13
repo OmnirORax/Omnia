@@ -409,8 +409,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  hueShiftSign.onclick=event=>{event.preventDefault();hueShiftRow.cancelValueEdit();attempt(()=>updateGlow({hueShiftReverse:mixedGlow(g=>!!g.hueShiftReverse,'hueShiftReverse')?false:!glow().hueShiftReverse}));};
  hueShiftLabel.append('Hue shift ',hueShiftSign);hueShiftRow.firstChild!.replaceWith(hueShiftLabel);
  syncs.push(()=>{
-  const g=glow(),disabled=!numericGlowEditable()||!acTextEmissionEnabled(g),reverseMixed=mixedGlow(v=>!!v.hueShiftReverse,'hueShiftReverse');
-  hueShiftRow.style.display=g.sourceMode==='hueShift'?'':'none';
+  const g=glow(),usesHueShift=selectedGlowDofProfiles('sourceMode').some(v=>v.sourceMode==='hueShift'),emissionEnabled=selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled),disabled=!numericGlowEditable()||!emissionEnabled,reverseMixed=mixedGlow(v=>!!v.hueShiftReverse,'hueShiftReverse');
+  hueShiftRow.style.display=usesHueShift?'':'none';
   hueShiftInput.disabled=hueShiftSign.disabled=disabled;
   hueShiftSign.textContent=reverseMixed?'±':g.hueShiftReverse?'−':'+';hueShiftSign.title=reverseMixed?'Mixed hue-shift direction':'Reverse hue shift';
   hueShiftSign.setAttribute('aria-pressed',reverseMixed?'mixed':String(!!g.hueShiftReverse));
@@ -423,7 +423,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  textureIntensityToggle.onchange=()=>attempt(()=>updateGlow({patternIntensityCoupled:textureIntensityToggle.checked}));
  syncs.push(()=>{
   const g=glow(),values=selectedGlowDofProfiles('patternIntensityCoupled').map(v=>v.patternIntensityCoupled===true),state=selectedValueState(values);
-  textureIntensityRow.style.display=acTextureGlowEnabled(g)?'':'none';
+  textureIntensityRow.style.display=selectedGlowDofProfiles('textureGlowEnabled').some(acTextureGlowEnabled)?'':'none';
   textureIntensityToggle.checked=state.mixed?false:values.length>0&&values[0];textureIntensityToggle.indeterminate=state.mixed;textureIntensityToggle.setAttribute('aria-checked',state.mixed?'mixed':String(textureIntensityToggle.checked));textureIntensityToggle.disabled=!numericGlowEditable()||!supportsSelectedGlowDof('patternIntensityCoupled');
  });
  const backendRow=document.createElement('label'),backend=document.createElement('select');
@@ -431,7 +431,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  backend.add(new Option('Cached joint emission (refresh at rest)','joint'));
  backendRow.append('Propagation',dropdown(backend));body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
- syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.propagation??'joint'),state=selectedValueState(values);selectReadback(backend,state.value??glow().propagation??'joint',state.mixed);backend.disabled=!!draft||!editable()||!acTextEmissionEnabled(glow());});
+ syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.propagation??'joint'),state=selectedValueState(values);selectReadback(backend,state.value??glow().propagation??'joint',state.mixed);backend.disabled=!!draft||!editable()||!selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled);});
  // A single visible control with two independently stored values.
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;
@@ -475,13 +475,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const text=acTextEmissionEnabled(g),texture=acTextureGlowEnabled(g);
   return texture&&!text?'texture':text&&!texture?'emission':spreadTarget;
  };
- const spreadRead=()=>effectiveSpreadTarget()==='texture'?acTextureSpread(glow()):glow().spread;
  const spreadValues=()=>{
   const targets:(GlowLeafKey|undefined)[]=draft||sharedId()?[undefined]:selectedGlowKeys();
   return targets.flatMap(k=>{const g=k?profile(k):glow(),target=effectiveSpreadTarget(g),textureSupported=!k||supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,'textureSpread');
    return target==='both'?[g.spread,...(textureSupported?[acTextureSpread(g)]:[])]:target==='texture'?(textureSupported?[acTextureSpread(g)]:[]):[g.spread];
   });
  };
+ const spreadRead=()=>spreadValues()[0]??(effectiveSpreadTarget()==='texture'?acTextureSpread(glow()):glow().spread);
+ const spreadSelectionTarget=()=>{const targets=selectedGlowProfiles().map(effectiveSpreadTarget);return targets.length&&targets.every(t=>t===targets[0])?targets[0]:targets.length?'both':effectiveSpreadTarget();};
  const spreadDelta=(n:number):GlowEdit=>g=>{const target=effectiveSpreadTarget(g);return target==='both'?{spread:n,textureSpread:n}:acSpreadDelta(g,target,n);};
  const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
   step:1,mixed:()=>selectedValueState(spreadValues()).mixed,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
@@ -492,13 +493,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const button=document.createElement('button');button.type='button';button.textContent=target==='emission'?'E':'T';
   button.title=target==='emission'?'Edit emission field':'Edit texture field';button.setAttribute('aria-label',button.title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();spreadRow.cancelValueEdit();const selected=effectiveSpreadTarget();spreadTarget=selected==='both'?(target==='emission'?'texture':'emission'):selected===target?target:'both';sync();};
+  button.onclick=event=>{event.preventDefault();spreadRow.cancelValueEdit();const selected=spreadSelectionTarget();spreadTarget=selected==='both'?(target==='emission'?'texture':'emission'):selected===target?target:'both';sync();};
   spreadModes.append(button);return {button,target};
  });
  // Existing ball icons illustrate emission, not a wallpaper texture.
  balls.add(spreadRow,'Glow spread (px)',()=>[{glow:{spread:0}},{glow:{spread:AC_GLOW_MAX_SPREAD}}],spreadModes);
  function syncSpreadTarget(){
-  const g=glow(),text=acTextEmissionEnabled(g),texture=acTextureGlowEnabled(g),target=effectiveSpreadTarget();
+  const text=selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled),texture=selectedGlowDofProfiles('textureGlowEnabled').some(acTextureGlowEnabled),target=spreadSelectionTarget();
   spreadInput.disabled=!numericGlowEditable()||!text&&!texture;
   spreadInput.setAttribute('aria-label',target==='both'?'Emission and texture spread':target==='emission'?'Text emission spread':'Texture glow spread');
   spreadRow.title=spreadInput.getAttribute('aria-label')!;
@@ -549,7 +550,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const coreIntensityInput=coreIntensityRow.querySelector('input')!;
  coreIntensityInput.title='Independent display-range intensity. Scales both captured source contributions together, without changing the halo.';
  function syncCore(){
-  const g=glow(),modes=selectedGlowDofProfiles('core').map(acCoreMode),state=selectedValueState(modes),mode=state.value??acCoreMode(g),allIndependent=modes.length>0&&modes.every(v=>v==='independent'),disabled=!numericGlowEditable()||!g.sharp||!supportsSelectedGlowDof('core');
+  const g=glow(),modes=selectedGlowDofProfiles('core').map(acCoreMode),state=selectedValueState(modes),mode=state.value??acCoreMode(g),allIndependent=modes.length>0&&modes.every(v=>v==='independent'),sharpEnabled=selectedGlowProfiles().some(v=>v.sharp),disabled=!numericGlowEditable()||!sharpEnabled||!supportsSelectedGlowDof('core');
   selectReadback(coreMode,mode,state.mixed);coreMode.disabled=disabled;
   coreIntensityRow.style.display=allIndependent?'':'none';
   coreIntensityInput.disabled=disabled||!allIndependent;
