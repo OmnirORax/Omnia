@@ -192,7 +192,7 @@ function createRuntime(){
   update(next:TextPalette,glow:ACGlowSettings,value:MouseTrailSettings){
    if(failed||closed)return;
    settings=value;
-   if(!sameValue(next,palette)){palette=next;mapped=motifMapped(next,'trailGlow');patternSource=!!next.centerImagePixels;useDocumentWallpaper(host,next);fieldDirty=true;}
+   if(!sameValue(next,palette)){palette=next;mapped=motifMapped(next,'trailGlow');patternSource=!!next?.centerImagePixels;useDocumentWallpaper(host,next);fieldDirty=true;}
    if(distribution!==glow.distribution){
     distribution=glow.distribution;profileData.set(acTrailProfile(distribution,PROFILE_SAMPLES));profile.needsUpdate=true;metrics.profileBuilds++;
    }
