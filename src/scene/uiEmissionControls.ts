@@ -106,6 +106,37 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const ink=()=>{const k=preferred(selectedInkKeys());if(!k)return DEFAULT_PAINT_TUNING;const [,l]=paintKeyParts(k),settings=resolvedInkSettings(host.read(),rule()?.imageV2);return paintLeafTuning(settings,motifMapped(settings,l)?'motif':'ordinary',l as InkLeaf);};
  const profile=(k:GlowLeafKey)=>{const [,leaf]=paintKeyParts(k),settings=resolvedInkSettings(host.read(),rule()?.imageV2);return glowLeafProfile(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf as typeof MOTIF_GLOW_CHANNELS[number]);};
  const glow=()=>draft?resolveACGlow(draft.glow):sharedId()?resolveACGlow(sharedGlowTuning(filters(),sharedId())):acReadGlow(host.read(),origin,selectedGlowKeys());
+ const resolvedSettings=()=>resolvedInkSettings(host.read(),rule()?.imageV2);
+ const materialValues=(property:keyof ACInkMaterial)=>{
+  if(draft||sharedId())return [material()[property]];
+  const settings=resolvedSettings();return selectedInkKeys().map(k=>{const [,leaf]=paintKeyParts(k);return paintLeafMaterial(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf as InkLeaf)[property];});
+ };
+ const tuningValues=(property:'brightness'|'transparency')=>{
+  if(draft)return [ink()[property]];
+  if(sharedId())return [sharedInkFilterTuning(filters(),sharedId(),property)];
+  const settings=resolvedSettings();return selectedInkKeys().map(k=>{const [,leaf]=paintKeyParts(k);return paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf as InkLeaf)[property];});
+ };
+ const mixedMaterial=(property:keyof ACInkMaterial)=>!draft&&!sharedId()&&selectedValueState(materialValues(property)).mixed;
+ const mixedTuning=(property:'brightness'|'transparency')=>!draft&&!sharedId()&&selectedValueState(tuningValues(property)).mixed;
+ const neutralCutoffValues=()=>{
+  if(draft||sharedId())return [neutralCutoff()];
+  const settings=resolvedSettings();return [
+   ...selectedInkKeys().map(k=>{const [,leaf]=paintKeyParts(k);return paintLeafMaterial(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf as InkLeaf).bwCutoff;}),
+   ...neutralGlowKeys().map(k=>acGlowNeutralFilter(current(),profile(k)).cutoff),
+  ];
+ };
+ const neutralBlackValues=()=>{
+  if(draft||sharedId())return [neutralBlackOnly()];
+  const settings=resolvedSettings();return [
+   ...selectedInkKeys().map(k=>{const [,leaf]=paintKeyParts(k);return paintLeafMaterial(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf as InkLeaf).neutralBlackOnly;}),
+   ...neutralGlowKeys().map(k=>acGlowNeutralFilter(current(),profile(k)).blackOnly),
+  ];
+ };
+ const neutralExcludeValues=()=>draft||sharedId()?[glowNeutral().exclude]:neutralGlowKeys().map(k=>acGlowNeutralFilter(current(),profile(k)).exclude);
+ const contourWidthValues=()=>{
+  if(draft||sharedId())return [sharedId()?sharedInkFilterTuning(filters(),sharedId(),'contourWidth'):acEdgeThickness(current())];
+  const settings=resolvedSettings();return selectedInkKeys().flatMap(k=>{const [,leaf]=paintKeyParts(k);return leaf==='textContour'?[paintLeafContourWidth(settings,motifMapped(settings,leaf)?'motif':'ordinary')]:leaf==='text'?[acEdgeThickness(current())]:[];});
+ };
  const glowWorld=(world:World,settings:UiEmissionSettings,profiles?:GlowLeafProfiles,tuning?:PaintTunings)=>acGlowWorld(world,origin,settings,profiles,tuning);
  const applyAppearance=(world:World,next:World)=>acApplyAppearance(world,next,origin);
  const editWorld=(world:World,delta:GlowEdit)=>{if(!sharedId())return acEditGlowWorld(world,origin,selectedGlowKeys(),delta);const base=glow(),patch=typeof delta==='function'?delta(base):delta;return acEditSharedInkFilterWorld(world,origin,sharedId(),glowTuningEdit(patch,base));};
