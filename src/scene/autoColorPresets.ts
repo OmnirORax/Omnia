@@ -8,7 +8,7 @@ import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {defaultScene} from './state.ts';
 import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilterProfiles} from './inkFilterProfiles.ts';
-import {isInkLeaf,PAINT_LEAVES,type PaintLeaf} from './autoColorChannels.ts';
+import {isInkLeaf,PAINT_LEAVES,AUTO_COLOR_LABELS,MOTIF_GLOW_LABELS,type PaintLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialKeys,acEditableGlowKeys} from './acIntensity.ts';
@@ -196,6 +196,7 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  save.type=remove.type='button';save.textContent='Save';remove.textContent='Delete';remove.title='Delete selected preset';remove.setAttribute('aria-label',remove.title);
  save.title='Save the current configuration under this name; an existing name updates that preset.';
  const boundary=document.createElement('label'),selected=document.createElement('input');selected.type='checkbox';
+ const dofs=document.createElement('button'),dofPanel=document.createElement('div');dofs.type='button';dofs.textContent='DOFs…';dofs.setAttribute('aria-expanded','false');dofPanel.hidden=true;
  boundary.append(selected,'Selected only');boundary.title='Save the unlocked carrier configurations only; leave every other carrier unchanged when recalled.';
  recover.type='button';recover.textContent='Recover local presets';
  recover.title='Import presets saved by older builds on this preview origin. Existing workspace presets are preserved.';
@@ -218,7 +219,33 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  }
  const transfer=document.createElement('div');transfer.className='auto-color-preset-transfer';
  transfer.append(recover,copy,paste);
- row.append(picker,remove,name,save,boundary,transfer);body.append(row);sync(true);
+ row.append(picker,remove,name,save,boundary,dofs,transfer);body.append(row,dofPanel);sync(true);
+ const unlocked=(world:World)=>[...new Set(unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]))];
+ let choices:{leaf:PaintLeaf;key:InkDof;input:HTMLInputElement}[]=[];
+ function closeDofs(){
+  choices=[];dofPanel.replaceChildren();dofPanel.hidden=true;selected.disabled=false;
+  dofs.textContent='DOFs…';dofs.setAttribute('aria-expanded','false');
+ }
+ dofs.onclick=()=>attempt(()=>{
+  if(!dofPanel.hidden){closeDofs();return;}
+  const world=host.read(),leaves=unlocked(world);
+  if(!leaves.length)throw Error('Unlock at least one carrier to select its DOFs.');
+  const current=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2)??{};
+  for(const leaf of leaves){
+   const source=motifMapped(current,leaf)?'motif':'ordinary';
+   const config=isInkLeaf(leaf)?captureInkResponse(current,source,leaf):captureGlowResponse(current,source,leaf);
+   const group=document.createElement('fieldset'),legend=document.createElement('legend');
+   legend.textContent=isInkLeaf(leaf)?leaf==='textContour'?'Text contour':leaf==='checkbox'?'Checkboxes':leaf==='ripple'?'Ripples':AUTO_COLOR_LABELS[leaf]:MOTIF_GLOW_LABELS[leaf];
+   group.append(legend);group.style.display='flex';group.style.flexWrap='wrap';group.style.gap='.25rem .65rem';
+   for(const key of Object.keys(config) as InkDof[]){
+    const input=document.createElement('input'),label=document.createElement('label');input.type='checkbox';
+    const title=key==='stops'?'Proportional intensity':key==='uniform'?'Uniform intensity':key==='highlight'?'Khronos':key==='core'?'Core':key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
+    label.append(input,title);group.append(label);choices.push({leaf,key,input});
+   }
+   dofPanel.append(group);
+  }
+  selected.disabled=true;dofPanel.hidden=false;dofs.textContent='Cancel DOFs';dofs.setAttribute('aria-expanded','true');
+ });
  recover.onclick=()=>attempt(()=>{
   const legacy=readLegacyAutoColorPresets(localStorage);
   host.change(world=>recoverAutoColorPresets(world,legacy));
@@ -242,13 +269,19 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  });
  save.onclick=()=>attempt(()=>{
   const label=name.value.trim();if(!label)throw Error('Enter a preset name.');
-  const world=host.read(),leaves=selected.checked?[...new Set(unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]))]:undefined;
+  const world=host.read();
+  let leaves:readonly PaintLeaf[]|PresetDofSelection|undefined=selected.checked?unlocked(world):undefined;
+  if(!dofPanel.hidden){
+   const selection:Partial<Record<PaintLeaf,InkDof[]>>={};
+   for(const {leaf,key,input} of choices)if(input.checked)(selection[leaf]??=[]).push(key);
+   leaves=selection;
+  }
   const saved=[...readPresets(world,mode)],preset=captureAutoColorPreset(world,origin,mode,label,leaves);
   if(!validPreset(preset,mode))throw Error('Current auto-color settings are invalid.');
   const index=saved.findIndex(p=>p.name===label);
   if(index>=0&&saved[index].id)throw Error('Edit the shared preset through Edit filter.');
   if(index>=0)saved[index]=preset;else saved.push(preset);
-  host.change(world=>writePresets(world,mode,saved));sync(true,label);
+  host.change(world=>writePresets(world,mode,saved));closeDofs();sync(true,label);
  });
  remove.onclick=()=>attempt(()=>{
   const choice=select.value;if(!choice||!confirm('Delete preset "'+choice+'"?'))return;
