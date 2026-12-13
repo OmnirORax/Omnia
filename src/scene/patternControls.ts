@@ -62,8 +62,8 @@ export function patternSelectorControls(
  syncs.push(()=>{
   const count=underlinedCount();
   status.textContent=count
-   ?`Applies to ${count} underlined AC carrier${count===1?'':'s'}.`
-   :'No AC carriers are underlined. The pattern will apply when a carrier is underlined.';
+   ?`Ready for ${count} underlined AC carrier${count===1?'':'s'}.`
+   :'No AC carriers are underlined. The pattern is ready when a carrier is underlined.';
  });
  const refresh=()=>syncs.forEach(sync=>sync());
  subscriptions.push(host.subscribe(refresh));refresh();

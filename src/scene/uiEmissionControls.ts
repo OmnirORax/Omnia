@@ -5,7 +5,7 @@ import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
-import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintCarrierActive,paintCarrierLocked,setPaintCarrierActive,togglePaintCarrierEditing} from './autoColors.ts';
+import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintCarrierActive,paintCarrierLocked,unlockedPaintCarrierKeys,setPaintCarrierActive,togglePaintCarrierEditing} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
@@ -91,6 +91,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const selectedInkKeys=()=>sharedId()?[]:acEditableMaterialCarrierKeys(host.read(),origin).filter(availableCarrierKey);
  const selectedGlowKeys=()=>sharedId()?[]:acEditableGlowCarrierKeys(host.read(),origin).filter(availableCarrierKey);
  const selectedCarrierKeys=():PaintLeafKey[]=>[...selectedInkKeys(),...selectedGlowKeys()];
+ const underlinedCarrierCount=()=>selectedPaintCarrierGroups(unlockedPaintCarrierKeys(rule()).map(key=>paintKeyParts(key)[1]).filter(leaf=>availableCarrierLeaves.includes(leaf))).length;
  const sharedConsumers=()=>{const id=sharedId();return id?paintHierarchyKeys('ordinary',availableCarrierLeaves.filter(leaf=>inkBindingIds(filters()?.components[leaf]).includes(id))):[];};
  const numericGlowEditable=()=>editable()||!!sharedId();
  const selectedDofLeaves=()=>[...new Set((sharedId()?sharedConsumers():selectedCarrierKeys()).map(k=>paintKeyParts(k)[1]))];
@@ -668,7 +669,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
     const {patternSelectorControls}=await import('./patternControls.ts');
     if(!details.open)return;
     mounted=true;
-    patternSelectorControls(host,content,origin,localSubscriptions,attempt,()=>selectedPaintCarrierGroups(selectedCarrierKeys().map(key=>paintKeyParts(key)[1])).length);
+    patternSelectorControls(host,content,origin,localSubscriptions,attempt,()=>underlinedCarrierCount());
    }finally{loading=false;}
   });
   body.prepend(details);
