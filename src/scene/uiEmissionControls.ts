@@ -9,7 +9,7 @@ import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,pa
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
-import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit} from './inkFilterProfiles.ts';
+import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type InkDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
@@ -64,7 +64,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const row=document.createElement('label'),input=document.createElement('input');
   input.type='checkbox';row.append(label,input);body.append(row);
   input.onchange=()=>attempt(()=>commit(input.checked));
-  syncs.push(()=>{const indeterminate=mixed?.()??false;input.checked=indeterminate?false:read();input.indeterminate=indeterminate;input.setAttribute('aria-checked',indeterminate?'mixed':String(input.checked));input.disabled=disabled?.()??false;});
+  syncs.push(()=>{const indeterminate=mixed?.()??false;input.checked=indeterminate?false:read();input.indeterminate=indeterminate;input.setAttribute('aria-checked',indeterminate?'mixed':String(input.checked));input.disabled=disabled?.()??false;row.style.opacity=input.disabled?'.42':'';});
   return row;
  }
  function preview(delta?:Partial<UiEmissionSettings>){
@@ -90,7 +90,34 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const selectedGlowKeys=()=>sharedId()?[]:acEditableGlowCarrierKeys(host.read(),origin);
  const selectedCarrierKeys=():PaintLeafKey[]=>[...selectedInkKeys(),...selectedGlowKeys()];
  const numericGlowEditable=()=>editable()||!!sharedId();
- const supportsSelectedGlowDof=(key:GlowValueKey|GlowTuningKey)=>!!sharedId()||selectedGlowKeys().some(k=>supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,key));
+ const selectedDofLeaves=()=>[...new Set((sharedId()?sharedConsumers():selectedCarrierKeys()).map(k=>paintKeyParts(k)[1]))];
+ let dofSupportSignature='',dofSupport=new Set<InkDof>();
+ const selectedDofSupport=()=>{
+  const leaves=selectedDofLeaves(),signature=[...leaves].sort().join('|');
+  if(signature!==dofSupportSignature){dofSupportSignature=signature;dofSupport=new Set(supportedInkDofs(leaves));}
+  return {leaves,supported:dofSupport};
+ };
+ const supportsSelectedDof=(key:InkDof)=>{
+  if(draft)return true;
+  const {leaves,supported}=selectedDofSupport();
+  return !!sharedId()&&!leaves.length||leaves.length>0&&supported.has(key);
+ };
+ const supportsSelectedGlowDof=(key:GlowValueKey|GlowTuningKey)=>supportsSelectedDof(key);
+ const supportsSelectedNeutralDof=(key:'bwCutoff'|'neutralBlackOnly'='bwCutoff')=>{
+  if(draft)return true;
+  const {leaves}=selectedDofSupport();
+  return !!sharedId()&&!leaves.length||leaves.length>0&&leaves.every(leaf=>isInkLeaf(leaf)?supportsInkDof(leaf,key):supportsInkDof(leaf,'neutralFilter'));
+ };
+ const supportsSelectedContourDof=()=>{
+  if(draft)return true;
+  const {leaves}=selectedDofSupport();
+  return !!sharedId()&&!leaves.length||leaves.length>0&&leaves.every(leaf=>leaf==='text'||leaf==='textContour');
+ };
+ const supportsSelectedTextDof=()=>{
+  if(draft)return true;
+  const {leaves}=selectedDofSupport();
+  return leaves.length>0&&leaves.every(leaf=>leaf==='text');
+ };
  const neutralGlowKeys=()=>sharedId()?[]:acEditableNeutralGlowCarrierKeys(host.read(),origin);
  
  const material=()=>draft?acInkMaterial(draft):sharedInkFilterMaterial(filters(),sharedId())??acReadMaterial(host.read(),origin,selectedInkKeys());
@@ -150,7 +177,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const world=host.read(),next=n===undefined?world:materialWorld(world,{[property]:n/100});
    previewEditedPaint(world,next,tuningKeys());
   }});
-  syncs.push(()=>{row.querySelector('input')!.disabled=!tuningEditable();});return row;
+  syncs.push(()=>{const available=supportsSelectedDof(property);row.querySelector('input')!.disabled=!tuningEditable()||!available;row.style.opacity=available?'':'.42';});return row;
  }
  function updateMaterial(delta:Partial<ACInkMaterial>){
   if(draft){update(delta);return;}
@@ -189,7 +216,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
   row.title='Ink material: edit the selected shared filter or unlocked component values.';
-  syncs.push(()=>{row.querySelector('input')!.disabled=!materialEditable();});
+  syncs.push(()=>{const available=supportsSelectedDof(property);row.querySelector('input')!.disabled=!materialEditable()||!available;row.style.opacity=available?'':'.42';});
   return row;
  }
  const deltaFor=(delta:GlowEdit,g=glow())=>typeof delta==='function'?delta(g):delta;
@@ -391,9 +418,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{
   const state=selectedValueState(materialValues('color'));
   if(document.activeElement!==colorInput)colorInput.value=typeof state.value==='string'?state.value:'#ffffff';
-  colorInput.disabled=!!draft||!materialEditable();
+  const colorAvailable=supportsSelectedDof('color');
+  colorInput.disabled=!!draft||!materialEditable()||!colorAvailable;row.style.opacity=colorAvailable?'':'.42';
   sourceButton.textContent=!state.mixed&&state.value===null?'Source ✓':'Source';
-  sourceButton.disabled=!!draft||!materialEditable()||state.value===null&&!state.mixed;
+  sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||state.value===null&&!state.mixed;
   resetButton.disabled=!!draft||!!sharedId()||!selectedCarrierKeys().length;
   colorRow.title=state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
  });
@@ -416,7 +444,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   },
  });
  bwRow.title='Minimum brightness and relative saturation for unlocked ink and supported emission profiles; 0% disables neutralization, using the default cutoff for exclusion.';
- syncs.push(()=>{bwRow.querySelector('input')!.disabled=!neutralEditable();});
+ syncs.push(()=>{const available=supportsSelectedNeutralDof();bwRow.querySelector('input')!.disabled=!neutralEditable()||!available;bwRow.style.opacity=available?'':'.42';});
  const hueShiftRow=slider('Hue shift %',AC_HUE_SHIFT.min*100,AC_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??AC_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
   step:1,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',mixed:()=>mixedGlow(g=>g.hueShift??AC_HUE_SHIFT.initial,'hueShift'),preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
  });
