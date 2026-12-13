@@ -425,6 +425,11 @@ test('text carrier presets capture only text-owned AC settings and restore absen
  assert.equal(resetResult.backgroundBrightness,.35);
  const contourOnly=captureAutoColorPreset(world,undefined,'image','Contour only',['textContour']);
  assert.equal(contourOnly.carrierUiEmission,undefined);
+ const contourChanged=structuredClone(world),contourUi=contourChanged.appearance.imageColors.default.imageV2.uiEmission;
+ contourChanged.appearance.imageColors.default.imageV2.uiEmission={...contourUi,textEffect:'imprint',edgeThickness:2,neutralEdgesOnly:false};
+ applyAutoColorPreset(contourChanged,undefined,'image',contourOnly);
+ const contourRestored=contourChanged.appearance.imageColors.default.imageV2.uiEmission;
+ assert.equal(contourRestored.textEffect,'imprint');assert.equal(contourRestored.edgeThickness,2);assert.equal(contourRestored.neutralEdgesOnly,false);
  const mixed=captureAutoColorPreset(world,undefined,'image','Text + background',['text','background']);
  assert.equal(mixed.carrierUiEmission,undefined);
  const mixedChanged=structuredClone(world),mixedUi=mixedChanged.appearance.imageColors.default.imageV2.uiEmission;
