@@ -90,10 +90,19 @@ export type InkFilterDelta=ACInkDelta&Partial<InkTuning&GlowTuning>;
 export type InkDof=keyof InkFilterEdit;
 export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string>>;local?:InkFilterDelta};
 const materialDofs=acInkMaterial();
-function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
+export function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
  return isGlowLeaf(leaf)
   ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&(GLOW_VALUE_DOFS[key as GlowValueKey].supports as readonly GlowLeaf[]).includes(leaf)
   :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
+}
+/** Canonical DOF list for carrier capability filtering and contextual editors. */
+export const INK_DOF_KEYS=[...new Set([
+ ...Object.keys(materialDofs),...Object.keys(INK_TUNING_DOFS),
+ ...Object.keys(GLOW_TUNING_DOFS),...Object.keys(GLOW_VALUE_DOFS),
+])] as InkDof[];
+/** A multi-carrier selection can use a DOF only when every selected carrier supports it. */
+export function supportedInkDofs(leaves:readonly PaintLeaf[]):InkDof[]{
+ return leaves.length?INK_DOF_KEYS.filter(key=>leaves.every(leaf=>supportsInkDof(leaf,key))):[];
 }
 export function supportsGlowDof(leaf:GlowLeaf,key:GlowTuningKey|GlowValueKey):boolean{return supportsInkDof(leaf,key);}
 function validGlowValue(key:GlowValueKey,value:unknown):boolean{
