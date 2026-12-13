@@ -61,7 +61,7 @@ export function editGlowResponses(settings:PaletteSettings|undefined,keys:readon
    const dofs=glowTuningEdit(patch,base);
    if(Object.keys(dofs).length)filters=editLocalInkFilter(filters,[leaf],dofs);
    const coreKeys=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'];
-   const other=Object.fromEntries(Object.entries(patch).filter(([key])=>!Object.hasOwn(dofs,key)&&!coreKeys.includes(key)));
+   const other=Object.fromEntries(Object.entries(patch).filter(([key])=>!Object.hasOwn(dofs,key)&&!coreKeys.includes(key as typeof coreKeys[number])));
    if(Object.keys(other).length){
     const raw=storedGlowLeafProfile({...settings,glowProfiles:profiles},source,leaf);
     profiles={...profiles,[leaf]:resolveACGlow({...raw,...other})};
