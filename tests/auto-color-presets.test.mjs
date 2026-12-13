@@ -5,6 +5,7 @@ import {checkedWorld} from '../src/core/transfer.ts';
 import {createStore} from '../src/core/store.ts';
 import {applyAutoColorPreset,matchingAutoColorPreset,captureAutoColorPreset,captureNamedAppearancePreset,readLegacyAutoColorPresets,recoverAutoColorPresets,encodeAutoColorPresets,importAutoColorPresets,filterAutoColorPresetsByCarriers,autoColorPresetOptionLabel,autoCarrierPresetName} from '../src/scene/autoColorPresets.ts';
 import {validAutoColorPresets} from '../src/scene/autoColorPresetData.ts';
+import {PAINT_LEAVES,NODE_PAINT_LEAVES} from '../src/scene/autoColorChannels.ts';
 import {configureImageColorRule} from '../src/scene/autoColors.ts';
 import {glowLeafProfile,paintLeafTuning,captureInkResponse,captureGlowResponse} from '../src/scene/imageV2Settings.ts';
 import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
@@ -468,4 +469,13 @@ test('carrier presets filter by every underlined carrier and display their carri
  assert.deepEqual(Object.keys(textFillDof.settings.inkFilters.components).sort(),['icon','text']);
  assert.deepEqual(filterAutoColorPresetsByCarriers([textFillDof],['glyphGlow']).map(p=>p.name),['Text fill DOF']);
 
+});
+
+
+test('node-scoped carrier presets exclude global-only mouse-trail and ripple targets',()=>{
+ const world=emptyWorld();configureImageColorRule(world,undefined,{},true);
+ const text=captureAutoColorPreset(world,undefined,'image','Text only',['text']);
+ const trail=captureAutoColorPreset(world,undefined,'image','Text + trail',['text','trailGlow']);
+ assert.deepEqual(filterAutoColorPresetsByCarriers([text,trail],['text'],NODE_PAINT_LEAVES).map(p=>p.name),['Text only']);
+ assert.deepEqual(filterAutoColorPresetsByCarriers([text,trail],['text'],PAINT_LEAVES).map(p=>p.name),['Text only','Text + trail']);
 });

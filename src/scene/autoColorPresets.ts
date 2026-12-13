@@ -10,7 +10,7 @@ import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {defaultScene} from './state.ts';
 import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilterEdit,type InkFilterProfiles,INK_DOF_KEYS,supportedInkDofs,supportsInkDof} from './inkFilterProfiles.ts';
-import {isInkLeaf,PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
+import {isInkLeaf,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialCarrierKeys,acEditableGlowCarrierKeys} from './acIntensity.ts';
@@ -134,10 +134,13 @@ export function autoCarrierPresetName(leaves:readonly PaintLeaf[]):string{
 }
 function isAutoCarrierPresetName(name:string){return name.startsWith(AUTO_CARRIER_PRESET_PREFIX);}
 function isUnnamedCarrierPreset(preset:AutoColorPreset){return !!preset.partial&&isAutoCarrierPresetName(preset.name);}
-export function filterAutoColorPresetsByCarriers(presets:readonly AutoColorPreset[],selected:readonly PaintLeaf[]):AutoColorPreset[]{
- const required=autoColorPresetCarrierIds(selected);
- if(!required.length)return [...presets];
- return presets.filter(preset=>!preset.partial||required.every(id=>autoColorPresetCarrierIds(autoColorPresetLeaves(preset)).includes(id)));
+export function filterAutoColorPresetsByCarriers(presets:readonly AutoColorPreset[],selected:readonly PaintLeaf[],available:readonly PaintLeaf[]=PAINT_LEAVES):AutoColorPreset[]{
+ const required=autoColorPresetCarrierIds(selected),allowed=new Set(available);
+ return presets.filter(preset=>{
+  if(!preset.partial)return true;
+  const leaves=autoColorPresetLeaves(preset);
+  return leaves.every(leaf=>allowed.has(leaf))&&required.every(id=>autoColorPresetCarrierIds(leaves).includes(id));
+ });
 }
 export function autoColorPresetOptionLabel(preset:AutoColorPreset):string{
  if(!preset.partial)return preset.name;
@@ -288,7 +291,8 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  recover.hidden=!hasLegacy;
  copy.type=paste.type='button';copy.textContent='Copy presets';paste.textContent='Paste presets';
  let presets:AutoColorPreset[]=[],visiblePresets:AutoColorPreset[]=[],shown='',shownInput='',previous:World|undefined,previousCarrierSignature='';
- const unlocked=(world:World)=>[...new Set(unlockedPaintCarrierKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]))];
+ const availableLeaves=origin?NODE_PAINT_LEAVES:PAINT_LEAVES;
+ const unlocked=(world:World)=>[...new Set(unlockedPaintCarrierKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]).filter(leaf=>availableLeaves.includes(leaf)))];
  let choices:{key:InkDof;input:HTMLInputElement;supported:boolean}[]=[],dofSelectionSignature='';
  function closeDofs(){
   choices=[];dofSelectionSignature='';dofPanel.replaceChildren();dofPanel.hidden=true;boundary.disabled=false;
@@ -302,7 +306,7 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
   previous=world;
   if(!dofPanel.hidden&&signature!==dofSelectionSignature)closeDofs();
   if(listChanged){
-   presets=next;visiblePresets=filterAutoColorPresetsByCarriers(presets.filter(p=>!p.id),leaves);
+   presets=next;visiblePresets=filterAutoColorPresetsByCarriers(presets.filter(p=>!p.id),leaves,availableLeaves);
    select.replaceChildren(new Option('Presets… / Custom',''),...visiblePresets.map(p=>new Option(autoColorPresetOptionLabel(p),p.name)));
    previousCarrierSignature=signature;
   }
