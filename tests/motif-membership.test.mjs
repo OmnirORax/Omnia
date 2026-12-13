@@ -83,11 +83,11 @@ test('automatic selection ignores saved manual membership and switching back res
  store.change(w=>configureImageV2(w,undefined,{motifMapping:true,autoMotifColor:false,motifOverrides:manual},true));await auto.settle();
  assert.deepEqual(candidatesFor(store.world).filter(c=>c.enabled).map(c=>c.id),['h5']);
  store.change(w=>configureImageV2(w,undefined,{autoMotifColor:true}));await auto.settle();
- assert.deepEqual(auto.motifs(store.world).filter(c=>c.enabled).map(c=>c.id),['h0']);
+ assert.deepEqual(candidatesFor(store.world).filter(c=>c.enabled).map(c=>c.id),['h0']);
  assert.deepEqual(store.world.appearance.imageColors.default.imageV2.motifOverrides,manual);
  validateWorld(JSON.parse(JSON.stringify(store.world)));
  store.change(w=>configureImageV2(w,undefined,{autoMotifColor:false}));await auto.settle();
- assert.deepEqual(auto.motifs(store.world).filter(c=>c.enabled).map(c=>c.id),['h5']);
+ assert.deepEqual(candidatesFor(store.world).filter(c=>c.enabled).map(c=>c.id),['h5']);
  assert.deepEqual(errors,[]);stop();auto.dispose();
 });
 
