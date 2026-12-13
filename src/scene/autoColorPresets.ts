@@ -10,7 +10,7 @@ import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {defaultScene} from './state.ts';
 import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilterEdit,type InkFilterProfiles,INK_DOF_KEYS,supportedInkDofs} from './inkFilterProfiles.ts';
-import {isInkLeaf,PAINT_LEAVES,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
+import {isInkLeaf,PAINT_LEAVES,PAINT_CARRIERS,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialCarrierKeys,acEditableGlowCarrierKeys} from './acIntensity.ts';
@@ -113,19 +113,6 @@ export function autoColorPresetLeaves(preset:AutoColorPreset):PaintLeaf[]{
  return [...new Set([...Object.keys(preset.settings.inkFilters?.components??{}),...Object.keys(preset.settings.glowProfiles??{})])] as PaintLeaf[];
 }
 const AUTO_CARRIER_PRESET_PREFIX='__carrier__:';
-const PRESET_CARRIER_ICONS:readonly {leaves:readonly PaintLeaf[];icon:string;label:string}[]=[
- {leaves:['text','icon','glyphGlow'],icon:'T',label:'Text and icons'},
- {leaves:['textContour'],icon:'T◌',label:'Text contour'},
- {leaves:['border','borderGlow'],icon:'□',label:'Window contours'},
- {leaves:['background'],icon:'■',label:'Window backgrounds'},
- {leaves:['buttonBorder','buttonBorderGlow'],icon:'▭',label:'Button contours'},
- {leaves:['button'],icon:'▬',label:'Button surfaces'},
- {leaves:['checkbox'],icon:'▣',label:'Checkbox fill'},
- {leaves:['nodes','nodeGlow'],icon:'●',label:'Node and Omnic'},
- {leaves:['binders','binderGlow'],icon:'━',label:'Binder'},
- {leaves:['trailGlow'],icon:'∿',label:'Mouse trail'},
- {leaves:['ripple'],icon:'◎',label:'Ripple color'},
-];
 /** Stable internal key for an unnamed carrier preset; the visible label is its carrier icon set. */
 export function autoCarrierPresetName(leaves:readonly PaintLeaf[]):string{
  const indices=[...new Set(leaves)].map(leaf=>PAINT_LEAVES.indexOf(leaf)).filter(index=>index>=0).sort((a,b)=>a-b);
@@ -142,13 +129,13 @@ export function filterAutoColorPresetsByCarriers(presets:readonly AutoColorPrese
 export function autoColorPresetOptionLabel(preset:AutoColorPreset):string{
  if(!preset.partial)return preset.name;
  const leaves=autoColorPresetLeaves(preset);
- const icons=PRESET_CARRIER_ICONS.filter(group=>group.leaves.some(leaf=>leaves.includes(leaf))).map(group=>group.icon).join(' ');
+ const icons=PAINT_CARRIERS.filter(group=>group.leaves.some(leaf=>leaves.includes(leaf))).map(group=>group.icon).join(' ');
  const name=isUnnamedCarrierPreset(preset)?'':preset.name;
  return [icons,name].filter(Boolean).join(' ')||preset.name;
 }
 function autoColorPresetDescription(preset:AutoColorPreset):string{
  if(!preset.partial)return preset.name;
- const leaves=autoColorPresetLeaves(preset),groups=PRESET_CARRIER_ICONS.filter(group=>group.leaves.some(leaf=>leaves.includes(leaf))).map(group=>group.label);
+ const leaves=autoColorPresetLeaves(preset),groups=PAINT_CARRIERS.filter(group=>group.leaves.some(leaf=>leaves.includes(leaf))).map(group=>group.label);
  return [...groups,isUnnamedCarrierPreset(preset)?'':preset.name].filter(Boolean).join(' · ');
 }
 /** The dropdown reports the live authored values, never a separate history state. */
