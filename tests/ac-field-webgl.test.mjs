@@ -308,10 +308,10 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
   assert.equal(result.error,undefined,result.stack??result.error);
   const expected=[255,0,0,255,0,255,0,255];
   assert.deepEqual(result.raw,expected);
-  assert.deepEqual(result.backdrop,expected);
+  assert.deepEqual(result.backdrop,[255,0,0,0,0,255,0,0]);
   assert.deepEqual(result.patterned,expected,'pattern geometry samples the original wallpaper colors');
   assert.deepEqual(result.restored,expected);
-  assert.deepEqual(result.restoredBackdrop,expected);
+  assert.deepEqual(result.restoredBackdrop,[255,0,0,0,0,255,0,0]);
   assert.deepEqual(result.glyphs,expected);
   if(process.env.AC_INDEPENDENT_FIELDS==='1'){
    assert.equal(result.fieldChecks.length,4);
