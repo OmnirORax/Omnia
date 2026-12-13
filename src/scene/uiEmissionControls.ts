@@ -476,7 +476,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   return texture&&!text?'texture':text&&!texture?'emission':spreadTarget;
  };
  const spreadRead=()=>effectiveSpreadTarget()==='texture'?acTextureSpread(glow()):glow().spread;
- const spreadValues=()=>selectedGlowProfiles().flatMap(g=>{const target=effectiveSpreadTarget(g);return target==='both'?[g.spread,acTextureSpread(g)]:[target==='texture'?acTextureSpread(g):g.spread];});
+ const spreadValues=()=>{
+  const targets:(GlowLeafKey|undefined)[]=draft||sharedId()?[undefined]:selectedGlowKeys();
+  return targets.flatMap(k=>{const g=k?profile(k):glow(),target=effectiveSpreadTarget(g),textureSupported=!k||supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,'textureSpread');
+   return target==='both'?[g.spread,...(textureSupported?[acTextureSpread(g)]:[])]:target==='texture'?(textureSupported?[acTextureSpread(g)]:[]):[g.spread];
+  });
+ };
  const spreadDelta=(n:number):GlowEdit=>g=>{const target=effectiveSpreadTarget(g);return target==='both'?{spread:n,textureSpread:n}:acSpreadDelta(g,target,n);};
  const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
   step:1,mixed:()=>selectedValueState(spreadValues()).mixed,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
@@ -518,15 +523,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
  });
  syncs.push(()=>{
-  const profiles=sharedId()?[glow()]:selectedGlowProfiles();
-  const values=profiles.flatMap(g=>{const target=effectiveSpreadTarget(g);return [...(target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
-  limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.disabled=!numericGlowEditable()||!values.length||!supportsSelectedGlowDof('textAccumulationLimit')&&!supportsSelectedGlowDof('patternAccumulationLimit');
+  const profiles:( {key?:GlowLeafKey;profile:ReturnType<typeof profile>} )[]=draft||sharedId()?[{profile:glow()}]:selectedGlowKeys().map(key=>({key,profile:profile(key)}));
+  const values=profiles.flatMap(({key,g})=>{const leaf=key?paintKeyParts(key)[1] as GlowLeaf:undefined,target=effectiveSpreadTarget(g),textSupported=!leaf||supportsGlowDof(leaf,'textAccumulationLimit'),textureSupported=!leaf||supportsGlowDof(leaf,'patternAccumulationLimit');return [...(textSupported&&target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(textureSupported&&target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
+  limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.setAttribute('aria-checked',limitToggle.indeterminate?'mixed':String(limitToggle.checked));limitToggle.disabled=!numericGlowEditable()||!values.length||!supportsSelectedGlowDof('textAccumulationLimit')&&!supportsSelectedGlowDof('patternAccumulationLimit');
  });
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
  const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
  const sharpRow=checkbox('Sharp ink',()=>sharedId()?glow().sharp:selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!numericGlowEditable());
  const sharpInput=sharpRow.querySelector('input')!;
- syncs.push(()=>{const values=sharedId()?[]:selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=!sharedId()&&values.some(Boolean)&&!values.every(Boolean);});
+ syncs.push(()=>{const values=sharedId()?[]:selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=!sharedId()&&values.some(Boolean)&&!values.every(Boolean);sharpInput.setAttribute('aria-checked',sharpInput.indeterminate?'mixed':String(sharpInput.checked));});
  const coreRow=document.createElement('label'),coreMode=document.createElement('select');
  for(const [id,label] of [['protectedCurrent','Protected (current)'],['protected','Protected (base)'],['coupled','Coupled to glow'],['independent','Independent']] as const)coreMode.add(new Option(label,id));
  coreRow.append('Core mode',dropdown(coreMode));body.append(coreRow);
