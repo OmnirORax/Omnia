@@ -98,8 +98,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const leaves=selectedDofLeaves(),signature=[...leaves].sort().join('|');
   if(signature!==dofSupportSignature){dofSupportSignature=signature;dofSupport=new Set(supportedInkDofs(leaves));}
   return {leaves,supported:dofSupport};
-  const selectedDofGroups=()=>selectedPaintCarrierGroups(selectedDofLeaves());
  };
+  const selectedDofGroups=()=>selectedPaintCarrierGroups(selectedDofLeaves());
  const supportsSelectedDof=(key:InkDof)=>{
   if(draft)return true;
   const {leaves,supported}=selectedDofSupport();
