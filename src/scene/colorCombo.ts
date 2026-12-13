@@ -75,7 +75,10 @@ function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:
  if(!layouts){layouts=new Map();motifLayouts.set(source,layouts);}
  const {pitch,...tuning}=settings.motifTuning??{};
  const options={fit:settings.motifFit,grouping:settings.motifGrouping,copies:settings.motifCopies,tuning};
- const key=JSON.stringify([owners,image,centered||selection?.swatches?selection:selection?.rect,centered,centered?options:undefined]);
+ // Geometry depends on the resolved families, region and layout inputs, not
+ // the saved swatch order or other crop metadata. Crop ink has its own palette.
+ const region=!!(centered||selection?.swatches);
+ const key=JSON.stringify([owners,image,selection?.rect,region?selection?.polygon:undefined,region?selection?.mask:undefined,centered,!centered&&!!selection?.swatches,centered?options:undefined]);
  if(!layouts.has(key)){
   if(layouts.size>=12)layouts.delete(layouts.keys().next().value!);
   const layout=centered

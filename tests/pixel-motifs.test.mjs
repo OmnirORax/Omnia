@@ -248,3 +248,18 @@ test('excluded neutral swatches remain absent from geometry even when the render
  assert.ok(next.textPixelMotifs.owners.every(id=>id===-1));
  assert.equal(comboPalette(next,options).motifMapping,false);
 });
+
+test('layout extraction reuses resolved geometry across crop swatch order and appearance edits',()=>{
+ const combo=imageColorCombo(sample());
+ const config={...settings,centerImagePixels:true,repeatMotifs:false,motifTuning:{limit:0,pitch:90},motifCrop:{image:'scene-a',rect:[0,0,1,1],swatches:['h0','h3']}};
+ const first=matchedImageColors(combo,config,'scene-a').textPixelMotifs;
+ const reordered=matchedImageColors(combo,{...config,paleAmount:.7,motifTuning:{...config.motifTuning,pitch:70},motifCrop:{...config.motifCrop,swatches:['h3','h0']}},'scene-a').textPixelMotifs;
+ assert.equal(reordered.patches,first.patches,'identical resolved geometry should reuse the extracted layout');
+ assert.deepEqual(reordered.owners,first.owners);
+ const changed=matchedImageColors(combo,{...config,motifCrop:{...config.motifCrop,rect:[0,0,.4,.4]}},'scene-a').textPixelMotifs;
+ assert.notEqual(changed.patches,first.patches,'a changed crop must still extract new geometry');
+ const repeated={...config,centerImagePixels:false,repeatMotifs:true};
+ const a=matchedImageColors(combo,repeated,'scene-a').textPixelMotifs;
+ const b=matchedImageColors(combo,{...repeated,motifCrop:{...repeated.motifCrop,swatches:['h3','h0']}},'scene-a').textPixelMotifs;
+ assert.equal(a.patches,b.patches);
+});
