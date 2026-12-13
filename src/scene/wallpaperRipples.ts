@@ -84,8 +84,12 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  const size=new T.Vector2(1,1),ink=new T.Vector4(),inkTuning=new T.Vector2(1,1);
  const sourceMaterial=new T.Vector4(1,0,1,0),materialTuning=new T.Vector4(),materialEnabled={value:false};
  let inkKey='',patternKey='';
- let patternFrame:ReturnType<typeof acquireTextWallpaper>|undefined;
+ let patternFrame:ReturnType<typeof acquireTextWallpaper>|undefined,patternTexture:T.Texture|undefined;
  let runtime:ReturnType<typeof createRuntime>|undefined;
+ const syncPattern=()=>{
+  const next=patternFrame?.colorTextures?.[0];
+  if(next!==patternTexture){patternTexture=next;runtime?.configurePattern(next,!!patternFrame);}
+ };
  const metrics={draws:0,profileBuilds:0,activeWaves:0,activeEvents:0,clicks:0,lastClickX:0,lastClickY:0};
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const preset=(kind:number)=>kind===0?settings.movement:settings.click;
@@ -181,7 +185,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    const nextPattern=value.patternPalette,nextPatternKey=nextPattern?JSON.stringify(nextPattern):'';
    if(nextPatternKey!==patternKey){
     patternFrame?.release();patternFrame=nextPattern?acquireTextWallpaper(nextPattern,true,true):undefined;patternKey=nextPatternKey;
-    runtime?.configurePattern(patternFrame?.colorTextures?.[0],!!patternFrame);
+    syncPattern();
    }
    const raw=value.color?paletteRGB(value.color).map(v=>v/255):[0,0,0],material=value.material;
    // Motif ink is uniform: evaluate once on a material edit, not per wave pixel.
@@ -220,6 +224,6 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    if(count)request();
   },
   metrics:()=>({...metrics,clickEnabled:active(settings.click),movementEnabled:active(settings.movement),wallpaperReady:!!base.uniforms.image.value,reducedMotion:reduced.matches}),
-  dispose(){if(closed)return;closed=true;listen(false);reset();runtime?.dispose();runtime=undefined;patternFrame?.release();patternFrame=undefined;},
+  dispose(){if(closed)return;closed=true;listen(false);reset();runtime?.dispose();runtime=undefined;patternFrame?.release();patternFrame=undefined;patternTexture=undefined;},
  };
 }
