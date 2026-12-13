@@ -203,7 +203,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    listen(enabled);if(!enabled){reset();runtime?.dispose();runtime=undefined;return;}
    runtime?.configure();if(count)request();
   },
-  resize(w:number,h:number){const nw=Math.max(1,w),nh=Math.max(1,h),changed=width!==nw||height!==nh;width=nw;height=nh;size.set(width,height);const rect=renderer.domElement.getBoundingClientRect();left=rect.left;top=rect.top;if(changed)reset();},
+  resize(w:number,h:number){const nw=Math.max(1,w),nh=Math.max(1,h),changed=width!==nw||height!==nh;width=nw;height=nh;size.set(width,height);const rect=renderer.domElement.getBoundingClientRect();left=rect.left;top=rect.top;if(changed)reset();syncPattern();},
   reset,
   render(){
    if(!count||closed||!base.uniforms.image.value)return;
@@ -220,7 +220,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
     }
    }
    count=kept;metrics.activeEvents=count;metrics.activeWaves=n;
-   if(n){runtime??=createRuntime();runtime.draw(n);}
+   if(n){runtime??=createRuntime();syncPattern();runtime.draw(n);}
    if(count)request();
   },
   metrics:()=>({...metrics,clickEnabled:active(settings.click),movementEnabled:active(settings.movement),wallpaperReady:!!base.uniforms.image.value,reducedMotion:reduced.matches}),
