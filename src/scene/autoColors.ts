@@ -7,7 +7,7 @@ import {createInheritanceReader} from '../core/lattice.ts';
 import {writePaint} from '../core/appearance.ts';
 import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
-import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
+import {imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
 import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel,PAINT_SOURCES,paintSourceLeaves,paintLeafKey,type PaintLeaf,type PaintSource,type PaintLeafKey,type GlowLeaf} from './autoColorChannels.ts';
 export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<'ac'|'motifs',AutoColorChannel[]>>;imageV2?:ImageV2Settings;acChannels?:readonly PaintLeaf[];paintLocks?:readonly PaintLeafKey[]};
 export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
@@ -201,12 +201,12 @@ export const autoColorImage=(world:World,key:string)=>autoImageReader(world)(key
 
 /** One serial analysis queue, cached by source image; results are checked again before applying. */
 export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)=>void)=>void;sample:(image:string)=>Promise<SceneSignal>;error:(error:unknown)=>void}){
- let closed=false,queue=Promise.resolve();const wanted=new Map<string,string>(),cache=new Map<string,Promise<ImageColorCombo>&{resolved?:ImageColorCombo}>(),listeners=new Set<()=>void>();
+ let closed=false,queue=Promise.resolve();const wanted=new Map<string,string>(),cache=new Map<string,Promise<ImageColorCombo>&{resolved?:ImageColorCombo}>();
  function update(){if(closed)return;const world=host.read(),rules=world.appearance?.imageColors??{},imageFor=autoImageReader(world);
   for(const key of wanted.keys())if(!rules[key]?.enabled||!rules[key]?.imageV2)wanted.delete(key);
   for(const [key,rule]of Object.entries(rules)){if(!rule.enabled||!rule.imageV2)continue;const image=imageFor(key);if(!image){wanted.delete(key);continue;}const stamp=JSON.stringify([image,ruleSettings(world,rule)]);if(wanted.get(key)===stamp)continue;wanted.set(key,stamp);
    queue=queue.then(async()=>{if(closed||wanted.get(key)!==stamp)return;try{
-    let pending=cache.get(image);if(!pending){pending=host.sample(image).then(imageColorCombo);cache.set(image,pending);if(cache.size>32)cache.delete(cache.keys().next().value!);}const sampled=await pending;const result=pending as Promise<ImageColorCombo>&{resolved?:ImageColorCombo};if(result.resolved!==sampled){result.resolved=sampled;if(!closed)for(const listener of listeners)listener();}
+    let pending=cache.get(image);if(!pending){pending=host.sample(image).then(imageColorCombo);cache.set(image,pending);if(cache.size>32)cache.delete(cache.keys().next().value!);}const sampled=await pending;const result=pending as Promise<ImageColorCombo>&{resolved?:ImageColorCombo};if(result.resolved!==sampled){result.resolved=sampled;}
     const current=host.read(),active=current.appearance?.imageColors?.[key];if(closed||wanted.get(key)!==stamp||!active?.enabled||!active.imageV2||autoColorImage(current,key)!==image)return;
     const settings=ruleSettings(current,active),combo=matchedImageColors(sampled,settings,image??undefined);
     const origin=key==='default'?undefined:JSON.parse(key) as Origin;if(origin&&!locate(current,origin))return;
@@ -225,5 +225,5 @@ export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)
   const combo=matchedImageColors(sample,settings,autoColorImage(world,autoColorKey(origin))??undefined);
   return {...(manual?.includes('text')?{}:{color:combo.text}),...(manual?.includes('textGlow')?{}:{glowColor:combo.textGlow}),palette:comboPalette(combo,settings)};
  }
- return {subscribe(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};},motifs(world:World,origin?:Origin,override?:PaletteSettings){const settings=override??ruleSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]),sample=sampled(world,origin);return sample?motifCandidates(sample.source,settings):[];},preview,update,settle:()=>queue,dispose(){closed=true;wanted.clear();cache.clear();listeners.clear();}};
+ return {preview,update,settle:()=>queue,dispose(){closed=true;wanted.clear();cache.clear();}};
 }

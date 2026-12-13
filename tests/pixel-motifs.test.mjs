@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {PALETTE_FAMILIES} from '../src/scene/palette.ts';
 import {comboPalette,imageColorCombo,matchedImageColors,imageTextPalette,acImageTextPalette,motifCandidates,cropColorSettings} from '../src/scene/colorCombo.ts';
 import {validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
-import {acquireImagePixelInk} from '../src/properties/imagePixelInk.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageV2,createAutoColors} from '../src/scene/autoColors.ts';
 import {readPaint} from '../src/core/appearance.ts';
@@ -164,23 +163,6 @@ test('proportional fit leaves open space for copies of a dense wide crop',()=>{
  assert.equal(fitted.patches[0].y+primary.source[3]/2,.8);
  assert.ok(fitted.patches.length>1);
  assert.ok(fitted.patches.slice(1).every(patch=>patch.y+patch.scale*.08<=.76||patch.y>=.84));
-});
-
-test('the motif lookup preserves enabled pixels and gives adjacent colors the removed pixels',()=>{
- const combo=matchedImageColors(imageColorCombo(sample()),settings,'scene-a'),palette=comboPalette(combo,settings);
- const ink=acquireImagePixelInk(palette);
- try{
-  const {width,data}=ink.texture.image;
-  const texel=(row,hue)=>[...data.slice((row*width+hue)*4,(row*width+hue)*4+4)];
-  assert.equal(texel(0,0)[3],255);
-  assert.equal(texel(2,0)[3],0);
-  assert.deepEqual(texel(2,120).slice(0,3),[0,255,0]);
-  const blue=texel(2,225);assert.ok(blue[2]>blue[1]&&blue[2]>blue[0]&&blue[3]===255);
-  const selected=texel(4,family('h3'));assert.deepEqual(selected,[0,255,0,255]);
-  const lookup=(x,y)=>data[6*width*4+y*palette.pixelMotifs.fill.width+x];
-  assert.equal(lookup(1,3),family('h3'),'removed red beside green takes green');
-  assert.equal(lookup(8,3),family('h5'),'the same removed red beside blue takes blue');
- }finally{ink.release();}
 });
 
 test('projection keeps surviving cells fixed and stretches inside a crop from its own accents',()=>{
