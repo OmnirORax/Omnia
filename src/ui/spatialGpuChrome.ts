@@ -16,6 +16,11 @@ import type {PaintLeaf} from '../scene/autoColorChannels.ts';
 
 type ContourChannel='border'|'buttonBorder';
 const glowChannel=(channel:ContourChannel)=>channel==='border'?'borderGlow':'buttonBorderGlow';
+const patternSettings=(palette?:TextPalette)=>palette&&({
+ centerImagePixels:palette.centerImagePixels,repeatMotifs:palette.repeatMotifs,pixelMotifs:palette.pixelMotifs,
+ motifFit:palette.motifFit,motifCrop:palette.motifCrop,motifCopies:palette.motifCopies,motifExtent:palette.motifExtent,
+ motifGrouping:palette.motifGrouping,motifTuning:palette.motifTuning,scale:palette.scale,
+});
 const isContour=(channel:LocalBox['channel']):channel is ContourChannel=>channel==='border'||channel==='buttonBorder';
 type LocalBox=GeometryPaint&{element:HTMLElement;channel:'background'|'button'|ContourChannel;ancestors?:HTMLElement[];glowOnly?:boolean;sharedEmitter?:boolean};
 type Entry={
@@ -412,7 +417,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   ]);
   const nextPattern=nextPatternTargets.size?value:undefined;
   const next=rule?.enabled?screenSpatialPalette(value,!!nextPattern):undefined;
-  const patternChanged=!sameValue([nextPattern,[...nextPatternTargets]],[patternPalette,[...patternTargets]]);
+  const patternChanged=!sameValue([patternSettings(nextPattern),[...nextPatternTargets]],[patternSettings(patternPalette),[...patternTargets]]);
   const before=activeUiEmission(palette),emission=activeUiEmission(next);
   const nextContours={border:contourConfig(next,rule,'border'),buttonBorder:contourConfig(next,rule,'buttonBorder')};
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border'),buttonBorder:ruleAuto(rule,'buttonBorder')};
