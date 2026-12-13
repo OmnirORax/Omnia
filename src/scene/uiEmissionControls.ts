@@ -390,9 +390,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceRow.append('Glow source',dropdown(sourceMode));body.append(sourceRow);
  sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
- syncs.push(()=>{setDropdownValue(sourceMode,glow().sourceMode??'rgb');sourceMode.disabled=!numericGlowEditable();});
+ syncs.push(()=>{const values=selectedGlowDofProfiles('sourceMode').map(g=>g.sourceMode??'rgb'),state=selectedValueState(values);selectReadback(sourceMode,state.value??glow().sourceMode??'rgb',state.mixed);sourceMode.disabled=!numericGlowEditable();});
  const bwRow=slider('b/w %',0,100,()=>Math.round(neutralCutoff()*100),n=>editNeutral({cutoff:n/100}),{
-  step:1,format:n=>Math.round(n)+'%',preview:n=>{
+  step:1,format:n=>Math.round(n)+'%',mixed:()=>selectedValueState(neutralCutoffValues()).mixed,preview:n=>{
    if(n!==undefined)editNeutral({cutoff:n/100},true);
    else if(draft)preview();else {const world=host.read();previewEditedPaint(world,world,[]);}
   },
@@ -400,31 +400,31 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  bwRow.title='Minimum brightness and relative saturation for unlocked ink and supported emission profiles; 0% disables neutralization, using the default cutoff for exclusion.';
  syncs.push(()=>{bwRow.querySelector('input')!.disabled=!neutralEditable();});
  const hueShiftRow=slider('Hue shift %',AC_HUE_SHIFT.min*100,AC_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??AC_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
-  step:1,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
+  step:1,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',mixed:()=>mixedGlow(g=>g.hueShift??AC_HUE_SHIFT.initial,'hueShift'),preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
  });
  const hueShiftInput=hueShiftRow.querySelector('input')!,hueShiftLabel=document.createElement('span'),hueShiftSign=document.createElement('button');
  hueShiftLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
  hueShiftSign.type='button';hueShiftSign.setAttribute('aria-label','Reverse hue shift');
  hueShiftSign.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid currentColor;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
- hueShiftSign.onclick=event=>{event.preventDefault();hueShiftRow.cancelValueEdit();attempt(()=>updateGlow({hueShiftReverse:!glow().hueShiftReverse}));};
+ hueShiftSign.onclick=event=>{event.preventDefault();hueShiftRow.cancelValueEdit();attempt(()=>updateGlow({hueShiftReverse:mixedGlow(g=>!!g.hueShiftReverse,'hueShiftReverse')?false:!glow().hueShiftReverse}));};
  hueShiftLabel.append('Hue shift ',hueShiftSign);hueShiftRow.firstChild!.replaceWith(hueShiftLabel);
  syncs.push(()=>{
-  const g=glow(),disabled=!numericGlowEditable()||!acTextEmissionEnabled(g);
+  const g=glow(),disabled=!numericGlowEditable()||!acTextEmissionEnabled(g),reverseMixed=mixedGlow(v=>!!v.hueShiftReverse,'hueShiftReverse');
   hueShiftRow.style.display=g.sourceMode==='hueShift'?'':'none';
   hueShiftInput.disabled=hueShiftSign.disabled=disabled;
-  hueShiftSign.textContent=g.hueShiftReverse?'−':'+';
-  hueShiftSign.setAttribute('aria-pressed',String(!!g.hueShiftReverse));
+  hueShiftSign.textContent=reverseMixed?'±':g.hueShiftReverse?'−':'+';hueShiftSign.title=reverseMixed?'Mixed hue-shift direction':'Reverse hue shift';
+  hueShiftSign.setAttribute('aria-pressed',reverseMixed?'mixed':String(!!g.hueShiftReverse));
  });
- const textEmissionRow=checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!numericGlowEditable());
- const textureGlowRow=checkbox('Texture glow',()=>acTextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!numericGlowEditable()||!supportsSelectedGlowDof('textureGlowEnabled'));
+ const textEmissionRow=checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!numericGlowEditable(),()=>mixedGlow(g=>acTextEmissionEnabled(g),'textEmissionEnabled'));
+ const textureGlowRow=checkbox('Texture glow',()=>acTextureGlowEnabled(glow()),on=>updateGlow({textureGlowEnabled:on}),()=>!numericGlowEditable()||!supportsSelectedGlowDof('textureGlowEnabled'),()=>mixedGlow(g=>acTextureGlowEnabled(g),'textureGlowEnabled'));
  const textureIntensityRow=document.createElement('label'),textureIntensityToggle=document.createElement('input');
  textureIntensityToggle.type='checkbox';textureIntensityRow.append('Couple texture intensity',textureIntensityToggle);body.append(textureIntensityRow);
  textureIntensityRow.title='Allow proportional and uniform glow intensity to affect texture glow.';
  textureIntensityToggle.onchange=()=>attempt(()=>updateGlow({patternIntensityCoupled:textureIntensityToggle.checked}));
  syncs.push(()=>{
-  const g=glow();
+  const g=glow(),values=selectedGlowDofProfiles('patternIntensityCoupled').map(v=>v.patternIntensityCoupled===true),state=selectedValueState(values);
   textureIntensityRow.style.display=acTextureGlowEnabled(g)?'':'none';
-  textureIntensityToggle.checked=g.patternIntensityCoupled===true;textureIntensityToggle.disabled=!numericGlowEditable()||!supportsSelectedGlowDof('patternIntensityCoupled');
+  textureIntensityToggle.checked=state.mixed?false:values.length>0&&values[0];textureIntensityToggle.indeterminate=state.mixed;textureIntensityToggle.setAttribute('aria-checked',state.mixed?'mixed':String(textureIntensityToggle.checked));textureIntensityToggle.disabled=!numericGlowEditable()||!supportsSelectedGlowDof('patternIntensityCoupled');
  });
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
