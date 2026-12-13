@@ -50,10 +50,11 @@ test('filter state rejects missing references and unsupported/out-of-range DOFs'
 });
 
 import {emptyWorld} from '../src/core/model.ts';
+import {checkedWorld} from '../src/core/transfer.ts';
 import {writePaint} from '../src/core/appearance.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
-import {imageV2Palette,effectivePaintTuning,captureInkResponse,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
-import {acEditMaterialWorld,acEditContourWidthWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
+import {imageV2Palette,effectivePaintTuning,captureInkResponse,captureGlowResponse,glowLeafProfile,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
+import {acEditMaterialWorld,acEditGlowWorld,acEditContourWidthWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS} from '../src/properties/uiEmission.ts';
 import {validTextPalette} from '../src/properties/textPalette.ts';
 import {captureAutoColorPreset,applyAutoColorPreset} from '../src/scene/autoColorPresets.ts';
@@ -257,4 +258,36 @@ test('typed DOF deltas cannot silently lose explicit values during serialization
  for(const core of [{mode:'independent',stops:0,uniform:0,unknown:1},{mode:'independent',stops:undefined,uniform:0,level:1},{mode:'independent',stops:0,uniform:undefined,level:1},{mode:'independent',stops:0,uniform:0,level:undefined}])
   assert.equal(validInkFilterDelta({core}),false);
  assert.ok(validInkFilterDelta({core:{mode:'independent',stops:0,uniform:0,level:1}}));
+});
+
+test('first glow response edit captures canonical carrier DOFs and retains renderer-only legacy values',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['glyphGlow','borderGlow']);
+ configureImageColorRule(world,undefined,{glowProfiles:{
+  glyphGlow:{...DEFAULT_AC_GLOW,stops:4,spread:30,textureSpread:12,propagation:'joint'},
+  borderGlow:{...DEFAULT_AC_GLOW,spread:18},
+ }},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const next=acEditGlowWorld(world,undefined,['ordinary:glyphGlow'],{spread:50});
+ const settings=next.appearance.imageColors.default.imageV2,local=settings.inkFilters.components.glyphGlow.local;
+ const resolved=captureGlowResponse(settings,'ordinary','glyphGlow');
+ assert.equal(resolved.stops,4);assert.equal(resolved.spread,50);assert.equal(resolved.textureSpread,12);
+ assert.equal(resolved.propagation,undefined);
+ assert.ok(Object.hasOwn(local,'textureSpread'));assert.ok(Object.hasOwn(local,'neutralFilter'));assert.ok(Object.hasOwn(local,'core'));
+ assert.equal(settings.glowProfiles.glyphGlow.spread,30);
+ assert.equal(settings.glowProfiles.glyphGlow.propagation,'joint');
+ assert.equal(glowLeafProfile(settings,'ordinary','glyphGlow').spread,50);
+ assert.equal(glowLeafProfile(settings,'ordinary','glyphGlow').propagation,'joint');
+ assert.equal(glowLeafProfile(settings,'ordinary','borderGlow').spread,18);
+ assert.equal(settings.inkFilters.components.borderGlow,undefined);
+ assert.ok(validImageV2Settings(settings));
+ const restored=checkedWorld(JSON.parse(JSON.stringify(next)));
+ assert.deepEqual(captureGlowResponse(restored.appearance.imageColors.default.imageV2,'ordinary','glyphGlow'),resolved);
+});
+test('a no-op glow edit does not create a canonical carrier binding',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['glyphGlow']);
+ configureImageColorRule(world,undefined,{glowProfiles:{glyphGlow:{...DEFAULT_AC_GLOW,spread:30}}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const next=acEditGlowWorld(world,undefined,['ordinary:glyphGlow'],{spread:30});
+ assert.equal(next.appearance.imageColors.default.imageV2.inkFilters,undefined);
+ assert.equal(glowLeafProfile(next.appearance.imageColors.default.imageV2,'ordinary','glyphGlow').spread,30);
 });

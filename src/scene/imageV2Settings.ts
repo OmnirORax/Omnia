@@ -65,22 +65,27 @@ export function captureGlowResponse(settings:PaletteSettings|undefined,source:Pa
 export function editGlowResponses(settings:PaletteSettings|undefined,keys:readonly GlowLeafKey[],edit:GlowEdit){
  let filters=settings?.inkFilters,profiles=settings?.glowProfiles;
  for(const leaf of new Set(keys.map(key=>key.split(':')[1] as GlowLeaf))){
-  const source=motifMapped(settings,leaf)?'motif':'ordinary',base=glowLeafProfile(settings,source,leaf);
-  const patch=typeof edit==='function'?edit(base):edit;
-  if(filters?.components[leaf]){
-   const dofs=glowTuningEdit(patch,base);
-   const coreKeys=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'];
-   const supportedDofs=Object.fromEntries(Object.entries(dofs).filter(([key])=>supportsGlowDof(leaf,key as GlowValueKey|GlowTuningKey))) as InkFilterEdit;
-   if(Object.keys(supportedDofs).length)filters=editLocalInkFilter(filters,[leaf],supportedDofs);
-   const other=Object.fromEntries(Object.entries(patch).filter(([key])=>!Object.hasOwn(dofs,key)&&!coreKeys.includes(key as typeof coreKeys[number])));
-   if(Object.keys(other).length){
-    const raw=storedGlowLeafProfile({...settings,glowProfiles:profiles},source,leaf);
-    profiles={...profiles,[leaf]:resolveACGlow({...raw,...other})};
-   }
-  }else{
-   const dofs=glowTuningEdit(patch,base),coreKeys=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'];
-   const supportedPatch=Object.fromEntries(Object.entries(patch).filter(([key])=>Object.hasOwn(dofs,key)?supportsGlowDof(leaf,key as GlowValueKey|GlowTuningKey):coreKeys.includes(key as typeof coreKeys[number])?supportsGlowDof(leaf,'core'):true)) as GlowEdit;
-   profiles=editGlowLeaves({...settings,glowProfiles:profiles},[glowLeafKey(source,leaf)],supportedPatch);
+  const source=motifMapped(settings,leaf)?'motif':'ordinary';
+  const currentSettings:PaletteSettings={...settings,...(filters?{inkFilters:filters}:{}),...(profiles?{glowProfiles:profiles}:{})};
+  const base=glowLeafProfile(currentSettings,source,leaf),patch=typeof edit==='function'?edit(base):edit;
+  const dofs=glowTuningEdit(patch,base),coreKeys=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'];
+  const supportedDofs=Object.fromEntries(Object.entries(dofs).filter(([key])=>supportsGlowDof(leaf,key as GlowValueKey|GlowTuningKey))) as InkFilterEdit;
+  const currentConfig=captureGlowResponse(currentSettings,source,leaf);
+  const changedDofs=Object.fromEntries(Object.entries(supportedDofs).filter(([key,value])=>!sameValue(currentConfig[key as keyof InkFilterEdit],value))) as InkFilterEdit;
+  if(Object.keys(changedDofs).length){
+   // First edit captures the effective legacy response into the same local
+   // carrier config used by ink. Later edits touch only the selected DOFs.
+   const before:InkFilterProfiles=filters??{shared:{},components:{}};
+   if(!before.components[leaf])
+    filters={...before,components:{...before.components,[leaf]:{local:captureInkConfig(leaf,currentConfig)}}};
+   else filters=before;
+   filters=editLocalInkFilter(filters,[leaf],changedDofs);
+  }
+  // Non-DOF renderer controls retain their historical carrier-local storage.
+  const other=Object.fromEntries(Object.entries(patch).filter(([key])=>!Object.hasOwn(dofs,key)&&!coreKeys.includes(key as typeof coreKeys[number])));
+  if(Object.keys(other).length){
+   const raw=storedGlowLeafProfile(currentSettings,source,leaf),updated=resolveACGlow({...raw,...other});
+   if(!sameValue(updated,raw))profiles={...profiles,[leaf]:updated};
   }
  }
  return {profiles,filters};
