@@ -7,7 +7,7 @@ import {configureImageColorRule,setPaintHierarchyActive,paintHierarchyKeys,setPa
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW} from '../../src/properties/uiEmission.ts';
 import {acInkMaterial} from '../../src/properties/acSourceInk.ts';
 import {captureAutoColorPreset,recoverAutoColorPresets,applyAutoColorPreset} from '../../src/scene/autoColorPresets.ts';
-import {imageV2Palette,editInkResponses,editGlowLeaves} from '../../src/scene/imageV2Settings.ts';
+import {imageV2Palette,editInkResponses,editGlowLeaves,captureGlowResponse} from '../../src/scene/imageV2Settings.ts';
 import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter} from '../../src/scene/inkFilterProfiles.ts';
 import {defaultScene} from '../../src/scene/state.ts';
 import {normalizeRipples} from '../../src/scene/rippleSettings.ts';
@@ -76,6 +76,19 @@ workspaceFixtures.push({id:'scene-shared-config-reference',edit:world=>{
  acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,created.id));
  const second=createLibraryInkPreset(world,{brightness:0,fillGain:2,edgeExcludeBW:true,textureSpread:0,sourceMode:'rgb',hueShift:0,hueShiftReverse:false,neutralFilter:{cutoff:0,blackOnly:false,exclude:false},core:{mode:'independent',stops:.2,uniform:.3,level:.7},sharp:true,textEmissionEnabled:true,textureGlowEnabled:false,patternIntensityCoupled:false,textAccumulationLimit:null,patternAccumulationLimit:null});
  acApplyAppearance(world,second.world);acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,second.id));
+ const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
+}});
+
+workspaceFixtures.push({id:'capture-effective-emitter-dofs',edit:world=>{
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,bwCutoff:.2,neutralNoGlow:true},glowProfiles:{glyphGlow:{...DEFAULT_AC_GLOW,spread:42,auraMode:'pattern'}}},true);
+ const keys=paintHierarchyKeys('ordinary',['glyphGlow']);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const current=world.appearance.imageColors.default.imageV2;
+ const captured=createLibraryInkPreset(world,captureGlowResponse(current,'ordinary','glyphGlow'));
+ acApplyAppearance(world,captured.world);
+ const sparse=createLibraryInkPreset(world,{spread:85});acApplyAppearance(world,sparse.world);
+ acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,sparse.id));
  const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});

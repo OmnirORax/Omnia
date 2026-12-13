@@ -6,7 +6,7 @@ import {createStore} from '../src/core/store.ts';
 import {applyAutoColorPreset,matchingAutoColorPreset,captureAutoColorPreset,readLegacyAutoColorPresets,recoverAutoColorPresets,encodeAutoColorPresets,importAutoColorPresets} from '../src/scene/autoColorPresets.ts';
 import {validAutoColorPresets} from '../src/scene/autoColorPresetData.ts';
 import {configureImageColorRule} from '../src/scene/autoColors.ts';
-import {glowLeafProfile,paintLeafTuning,captureInkResponse} from '../src/scene/imageV2Settings.ts';
+import {glowLeafProfile,paintLeafTuning,captureInkResponse,captureGlowResponse} from '../src/scene/imageV2Settings.ts';
 import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {editHierarchicalPreset} from './fixtures/workspace-ac-preset.mjs';
 
@@ -211,4 +211,31 @@ test('emitter intensity, spread and distribution use the same library and local 
  assert.equal(read(saved,'glyphGlow').spread,70);
  assert.equal(saved.appearance.imageColors.default.imageV2.inkFilters.components.glyphGlow,undefined);
  assert.equal(read(saved,'borderGlow').spread,60);
+});
+
+test('captured emitter configs contain effective defaults and only supported DOFs',()=>{
+ const world=emptyWorld();
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,bwCutoff:.2,neutralNoGlow:true},glowProfiles:{glyphGlow:{...DEFAULT_AC_GLOW,spread:42,auraMode:'pattern'},nodeGlow:{...DEFAULT_AC_GLOW,spread:19,textureSpread:88}}},true);
+ const settings=world.appearance.imageColors.default.imageV2,g=captureGlowResponse(settings,'ordinary','glyphGlow'),n=captureGlowResponse(settings,'ordinary','nodeGlow');
+ assert.equal(g.textureSpread,42);assert.equal(g.textEmissionEnabled,false);assert.equal(g.textureGlowEnabled,true);
+ assert.equal(g.sourceMode,'rgb');assert.equal(g.hueShiftReverse,false);assert.equal(g.patternIntensityCoupled,false);
+ assert.equal(g.textAccumulationLimit,null);assert.equal(g.patternAccumulationLimit,null);
+ assert.deepEqual(g.neutralFilter,{cutoff:.2,blackOnly:false,exclude:true});
+ assert.equal(n.spread,19);assert.equal(n.textureSpread,undefined);assert.equal(n.neutralFilter,undefined);assert.equal(n.textureGlowEnabled,undefined);
+ assert.deepEqual(captureGlowResponse(settings,'ordinary','glyphGlow',['spread','textureSpread']),{spread:42,textureSpread:42});
+ const created=createLibraryInkPreset(world,n);
+ assert.ok(validAutoColorPresets(created.world.scene.autoColorPresets));
+});
+
+test('coupling only emission spread preserves the previously inherited texture spread',()=>{
+ let world=emptyWorld();
+ configureImageColorRule(world,undefined,{glowProfiles:{glyphGlow:{...DEFAULT_AC_GLOW,spread:42,auraMode:'pattern'}}},true);
+ const keys=paintHierarchyKeys('ordinary',['glyphGlow']);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const created=createLibraryInkPreset(world,{spread:85});world=acAssignInkFilterWorld(created.world,undefined,keys,created.id);
+ const read=w=>captureGlowResponse(resolvedInkSettings(w,w.appearance.imageColors.default.imageV2),'ordinary','glyphGlow');
+ assert.equal(read(world).spread,85);assert.equal(read(world).textureSpread,42);
+ assert.equal(read(world).textureGlowEnabled,true);assert.equal(read(world).textEmissionEnabled,false);
+ const restored=checkedWorld(JSON.parse(JSON.stringify(world)));
+ assert.deepEqual(read(restored),read(world));
 });

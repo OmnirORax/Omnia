@@ -1,5 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
@@ -50,6 +50,16 @@ function storedGlowLeafProfile(settings:PaletteSettings|undefined,source:PaintSo
 export function glowLeafProfile(settings:PaletteSettings|undefined,source:PaintSource,leaf:GlowLeaf):ACGlowSettings{
  const base=storedGlowLeafProfile(settings,source,leaf),tuning=resolveGlowFilterTuning(settings?.inkFilters,leaf);
  return tuning?{...base,...tuning}:base;
+}
+/** Capture effective authored DOFs, including inherited defaults, not raw
+ * optional fields or unsupported carrier settings. Also accepts sparse boundaries. */
+export function captureGlowResponse(settings:PaletteSettings|undefined,source:PaintSource,leaf:GlowLeaf,keys?:readonly (keyof InkFilterEdit)[]):InkFilterEdit{
+ const g=glowLeafProfile(settings,source,leaf);
+ const config=glowTuningEdit({...g,sourceMode:g.sourceMode??'rgb',hueShift:g.hueShift??AC_HUE_SHIFT.initial,hueShiftReverse:!!g.hueShiftReverse,
+  textEmissionEnabled:acTextEmissionEnabled(g),textureGlowEnabled:acTextureGlowEnabled(g),textureSpread:acTextureSpread(g),
+  patternIntensityCoupled:!!g.patternIntensityCoupled,textAccumulationLimit:g.textAccumulationLimit??null,patternAccumulationLimit:g.patternAccumulationLimit??null,
+  neutralFilter:acGlowNeutralFilter(settings?.uiEmission,g)});
+ return Object.fromEntries(Object.entries(config).filter(([key])=>supportsGlowDof(leaf,key as GlowValueKey|GlowTuningKey)&&(!keys||keys.includes(key as keyof InkFilterEdit)))) as InkFilterEdit;
 }
 /** Shared emitter DOFs use one resolver; renderer-only controls stay carrier-local. */
 export function editGlowResponses(settings:PaletteSettings|undefined,keys:readonly GlowLeafKey[],edit:GlowEdit){

@@ -6,7 +6,7 @@ import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContras
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
-import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafContourWidth,captureInkResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
+import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
@@ -249,7 +249,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
     const selected=preferred(keys);
     const leaves=new Set(keys.map(k=>paintKeyParts(k)[1]));
     const leaf=selected?paintKeyParts(selected)[1]:undefined,route=leaf&&motifMapped(settings,leaf)?'motif':'ordinary';
-    const config=!event.shiftKey&&leaf&&leaves.size===1?(isInkLeaf(leaf)?captureInkResponse(settings,route,leaf):glowTuningEdit(glowLeafProfile(settings,route,leaf))):{};
+    const config=!event.shiftKey&&leaf&&leaves.size===1?(isInkLeaf(leaf)?captureInkResponse(settings,route,leaf):captureGlowResponse(settings,route,leaf)):{};
     const created=createLibraryInkPreset(world,config);
     id=created.id;applyAppearance(world,created.world);
    });
