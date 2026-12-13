@@ -1,6 +1,6 @@
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta,type ACInkMaterial,type ACInkDelta} from '../properties/acSourceInk.ts';
 import {PAINT_LEAVES,isInkLeaf,isGlowLeaf,type InkLeaf,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
-import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,DEFAULT_AC_GLOW,acTextureSpread,validACGlow,type ACGlowSettings,type ACGlowNeutralFilter} from '../properties/uiEmission.ts';
+import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,DEFAULT_AC_GLOW,acTextureSpread,acCoreMode,acCoreLevel,validACGlow,type ACGlowSettings,type ACGlowNeutralFilter} from '../properties/uiEmission.ts';
 
 /** Use existing material domains; these additional scalar response DOFs
  * have one owner irrespective of the selected coloring rule. */
@@ -25,6 +25,12 @@ export type GlowTuningKey=keyof typeof GLOW_TUNING_DOFS;
 type ScalarDof=keyof typeof scalarDofs;
 const ALL_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow','trailGlow'] as const satisfies readonly GlowLeaf[];
 const TEXT_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow'] as const satisfies readonly GlowLeaf[];
+const CORE_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow','trailGlow'] as const satisfies readonly GlowLeaf[];
+export type ACCoreDof=
+ |{mode:'protected'}
+ |{mode:'protectedCurrent';coreLock:boolean;protected:NonNullable<ACGlowSettings['coreProtected']>}
+ |{mode:'coupled'}
+ |{mode:'independent';stops:number;uniform:number;level:number};
 export const GLOW_VALUE_DOFS={
  sourceMode:{kind:'enum',values:['rgb','hue','hueShift'],supports:ALL_GLOW_LEAVES},
  hueShiftReverse:{kind:'boolean',supports:ALL_GLOW_LEAVES},
@@ -35,9 +41,11 @@ export const GLOW_VALUE_DOFS={
  textAccumulationLimit:{kind:'nullable-number',supports:['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow'] as const},
  patternAccumulationLimit:{kind:'nullable-number',supports:TEXT_GLOW_LEAVES},
  neutralFilter:{kind:'object',supports:TEXT_GLOW_LEAVES},
+ core:{kind:'structured',supports:CORE_GLOW_LEAVES},
 } as const;
 export type GlowValueKey=keyof typeof GLOW_VALUE_DOFS;
-export type GlowTuning=Pick<ACGlowSettings,GlowTuningKey|GlowValueKey>;
+type DirectGlowValueKey=Exclude<GlowValueKey,'core'>;
+export type GlowTuning=Pick<ACGlowSettings,GlowTuningKey|DirectGlowValueKey>&{core?:ACCoreDof};
 const glowValueKeys=Object.keys(GLOW_VALUE_DOFS) as GlowValueKey[];
 const COMMON_GLOW_TUNING_KEYS=['stops','uniform','spread','distribution','highlight','hueShift'] as const satisfies readonly GlowTuningKey[];
 const TEXT_GLOW_TUNING_KEYS=[...COMMON_GLOW_TUNING_KEYS,'textureSpread'] as const satisfies readonly GlowTuningKey[];
@@ -46,8 +54,34 @@ export const GLOW_TUNING_SUPPORT:Readonly<Record<GlowLeaf,readonly GlowTuningKey
  glyphGlow:TEXT_GLOW_TUNING_KEYS,borderGlow:TEXT_GLOW_TUNING_KEYS,buttonBorderGlow:TEXT_GLOW_TUNING_KEYS,
  nodeGlow:COMMON_GLOW_TUNING_KEYS,binderGlow:COMMON_GLOW_TUNING_KEYS,trailGlow:COMMON_GLOW_TUNING_KEYS,
 };
-export function glowTuningEdit(g:Partial<ACGlowSettings>):Partial<GlowTuning>{
- return Object.fromEntries(Object.entries(g).filter(([key,value])=>(Object.hasOwn(GLOW_TUNING_DOFS,key)||Object.hasOwn(GLOW_VALUE_DOFS,key))&&value!==undefined));
+const CORE_SETTING_KEYS=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'] as const;
+function coreDofFromGlow(glow:ACGlowSettings):ACCoreDof{
+ const mode=acCoreMode(glow);
+ if(mode==='protectedCurrent'&&glow.coreProtected)return {mode,coreLock:glow.coreLock,protected:{...glow.coreProtected}};
+ if(mode==='independent')return {mode,stops:glow.coreStops??0,uniform:glow.coreUniform??0,level:acCoreLevel(glow)};
+ return {mode};
+}
+function applyCoreDof(base:ACGlowSettings,core:ACCoreDof):Partial<ACGlowSettings>{
+ const clear={coreProtected:undefined,coreStops:undefined,coreUniform:undefined,coreLevel:undefined};
+ switch(core.mode){
+  case 'protected':return {...clear,coreLock:true,coreIndependent:false};
+  case 'protectedCurrent':return {...clear,coreLock:core.coreLock,coreIndependent:false,coreProtected:{...core.protected}};
+  case 'coupled':return {...clear,coreLock:false,coreIndependent:false};
+  case 'independent':return {...clear,coreLock:false,coreIndependent:true,coreStops:core.stops,coreUniform:core.uniform,coreLevel:core.level};
+ }
+}
+function validCoreDof(value:unknown):value is ACCoreDof{
+ if(!value||typeof value!=='object'||Array.isArray(value))return false;
+ const core=value as Record<string,unknown>;
+ if(core.mode==='protected'||core.mode==='coupled')return Object.keys(core).length===1;
+ if(core.mode==='protectedCurrent')return Object.keys(core).length===3&&typeof core.coreLock==='boolean'&&validACGlow({...DEFAULT_AC_GLOW,coreLock:core.coreLock,coreIndependent:false,coreProtected:core.protected as NonNullable<ACGlowSettings['coreProtected']>});
+ if(core.mode==='independent')return Object.keys(core).length===4&&validACGlow({...DEFAULT_AC_GLOW,coreLock:false,coreIndependent:true,coreStops:core.stops as number,coreUniform:core.uniform as number,coreLevel:core.level as number});
+ return false;
+}
+export function glowTuningEdit(g:Partial<ACGlowSettings>,base:ACGlowSettings=DEFAULT_AC_GLOW):Partial<GlowTuning>{
+ const result=Object.fromEntries(Object.entries(g).filter(([key,value])=>key!=='core'&&(Object.hasOwn(GLOW_TUNING_DOFS,key)||Object.hasOwn(GLOW_VALUE_DOFS,key))&&value!==undefined)) as Partial<GlowTuning>;
+ if(CORE_SETTING_KEYS.some(key=>Object.hasOwn(g,key)))result.core=coreDofFromGlow({...base,...g});
+ return result;
 }
 export type InkTuningKey=keyof typeof INK_TUNING_DOFS;
 export type InkTuning=Record<InkTuningKey,number>;
@@ -62,10 +96,12 @@ function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
   :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
 }
 function validGlowValue(key:GlowValueKey,value:unknown):boolean{
- return validACGlow({...DEFAULT_AC_GLOW,[key]:value} as ACGlowSettings);
+ return key==='core'?validCoreDof(value):validACGlow({...DEFAULT_AC_GLOW,[key]:value} as ACGlowSettings);
 }
 function copyGlowValue<K extends GlowValueKey>(key:K,value:GlowTuning[K]):GlowTuning[K]{
- return (key==='neutralFilter'&&value?{...(value as ACGlowNeutralFilter)}:value) as GlowTuning[K];
+ if(key==='neutralFilter'&&value)return {...(value as ACGlowNeutralFilter)} as GlowTuning[K];
+ if(key==='core'&&value){const core=value as ACCoreDof;return (core.mode==='protectedCurrent'?{...core,protected:{...core.protected}}:{...core}) as GlowTuning[K];}
+ return value;
 }
 export function inkBindingIds(binding?:InkFilterBinding):string[]{
  return binding?.shared?[binding.shared]:[...new Set(Object.values(binding?.links??{}))];
@@ -172,13 +208,16 @@ function resolveScalarFilter(profiles:InkFilterProfiles|undefined,leaf:PaintLeaf
 export function resolveInkFilterTuning(profiles:InkFilterProfiles|undefined,leaf:InkLeaf):Partial<InkTuning>|undefined{
  return resolveScalarFilter(profiles,leaf);
 }
-export function resolveGlowFilterTuning(profiles:InkFilterProfiles|undefined,leaf:GlowLeaf):Partial<GlowTuning>|undefined{
- return resolveScalarFilter(profiles,leaf);
+export function resolveGlowFilterTuning(profiles:InkFilterProfiles|undefined,leaf:GlowLeaf,base:ACGlowSettings=DEFAULT_AC_GLOW):Partial<ACGlowSettings>|undefined{
+ const resolved=resolveScalarFilter(profiles,leaf);if(!resolved)return;
+ const {core,...settings}=resolved;
+ return {...settings,...(core?applyCoreDof(base,core):{})};
 }
-export function sharedGlowTuning(profiles:InkFilterProfiles|undefined,id:string):GlowTuning{
- const delta=profiles?.shared[id]?.delta;
+export function sharedGlowTuning(profiles:InkFilterProfiles|undefined,id:string):Partial<ACGlowSettings>{
+ const delta=profiles?.shared[id]?.delta,core=delta?.core as ACCoreDof|undefined;
  return {...Object.fromEntries(Object.keys(GLOW_TUNING_DOFS).map(key=>[key,sharedTuning(delta,key as GlowTuningKey)])),
-  ...Object.fromEntries(glowValueKeys.filter(key=>delta?.[key]!==undefined).map(key=>[key,copyGlowValue(key,delta![key] as GlowTuning[typeof key])]))} as GlowTuning;
+  ...Object.fromEntries(glowValueKeys.filter(key=>key!=='core'&&delta?.[key]!==undefined).map(key=>[key,copyGlowValue(key,delta![key] as GlowTuning[typeof key])])),
+  ...(core?applyCoreDof(DEFAULT_AC_GLOW,core):{})};
 }
 /** Capture a complete carrier response in the existing local-config format.
  * Defaults are implicit for material DOFs and explicit for scalar overrides
