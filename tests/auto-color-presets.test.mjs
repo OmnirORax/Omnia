@@ -403,7 +403,7 @@ test('sparse emitter recall after canonical first edit restores only selected DO
 });
 
 
-test('carrier presets filter by every underlined carrier and display their carrier icons',()=>{test('text carrier presets capture only text-owned AC settings and restore absent defaults',()=>{
+test('text carrier presets capture only text-owned AC settings and restore absent defaults',()=>{
  const world=emptyWorld();configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,textEffect:'contour',edgeThickness:1.4,neutralEdgesOnly:true}},true);
  const preset=captureAutoColorPreset(world,undefined,'image','Text shape',['text']);
  assert.deepEqual(preset.carrierUiEmission,{textEffect:'contour',edgeThickness:1.4,neutralEdgesOnly:true});
@@ -430,6 +430,7 @@ test('carrier presets filter by every underlined carrier and display their carri
 });
 
 
+test('carrier presets filter by every underlined carrier and display their carrier icons',()=>{
  const world=emptyWorld();configureImageColorRule(world,undefined,{},true);
  const text=captureAutoColorPreset(world,undefined,'image','Text only',['text']);
  const backgroundAndButton=captureAutoColorPreset(world,undefined,'image','Background + button',['background','button']);
