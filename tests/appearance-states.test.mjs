@@ -35,11 +35,11 @@ test('absent rule is restored as absence and invalid saved payloads are rejected
 
 test('appearance captures, comparison and recall exclude edit locks and diagnostics while retaining authored pattern controls',()=>{
  const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['text','glyphGlow']);
- configureImageColorRule(world,undefined,{motifMapping:true,motifChannels:['background'],repeatMotifs:true,motifTuning:{pitch:120},debugPattern:true,diagnosticContour:true},true);
+ configureImageColorRule(world,undefined,{motifMapping:true,motifChannels:['background'],repeatMotifs:true,motifTuning:{pitch:90},debugPattern:true,diagnosticContour:true},true);
  setPaintHierarchyLocked(world,undefined,keys,false);
  const first=saveAppearanceStateNode(world,undefined,[0,0,0]),state=first.appearanceState;
  assert.equal(state.rule.paintLocks,undefined);assert.equal(state.rule.imageV2.debugPattern,undefined);assert.equal(state.rule.imageV2.diagnosticContour,undefined);
- assert.equal(state.rule.imageV2.repeatMotifs,true);assert.equal(state.rule.imageV2.motifTuning.pitch,120);
+ assert.equal(state.rule.imageV2.repeatMotifs,true);assert.equal(state.rule.imageV2.motifTuning.pitch,90);
  const legacy={...state,rule:{...state.rule,paintLocks:[],imageV2:{...state.rule.imageV2,debugPattern:true,diagnosticContour:true}}};
  assert.ok(compareAppearanceStates([first,{appearanceState:legacy}]).every(row=>row.shared));
  setPaintHierarchyLocked(world,undefined,keys,true);
@@ -50,6 +50,6 @@ test('appearance captures, comparison and recall exclude edit locks and diagnost
  applyAppearanceState(world,legacy);
  const rule=world.appearance.imageColors.default;
  assert.deepEqual(rule.paintLocks,locks);assert.equal(rule.imageV2.debugPattern,false);assert.equal(rule.imageV2.diagnosticContour,false);
- assert.equal(rule.imageV2.repeatMotifs,true);assert.equal(rule.imageV2.motifTuning.pitch,120);
+ assert.equal(rule.imageV2.repeatMotifs,true);assert.equal(rule.imageV2.motifTuning.pitch,90);
  assert.deepEqual(captureAppearanceState(world),state);
 });

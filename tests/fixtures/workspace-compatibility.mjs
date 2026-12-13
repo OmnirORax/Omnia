@@ -108,7 +108,7 @@ workspaceFixtures.push({id:'sparse-carrier-dof-snapshot',edit:world=>{
 
 import {saveAppearanceStateNode,applyAppearanceState} from '../../src/scene/appearanceStates.ts';
 workspaceFixtures.push({id:'appearance-capture-excludes-editor-state',edit:world=>{
- configureImageColorRule(world,undefined,{motifMapping:true,motifChannels:['background'],repeatMotifs:true,motifTuning:{pitch:120},debugPattern:true,diagnosticContour:true},true);
+ configureImageColorRule(world,undefined,{motifMapping:true,motifChannels:['background'],repeatMotifs:true,motifTuning:{pitch:90},debugPattern:true,diagnosticContour:true},true);
  const keys=paintHierarchyKeys('ordinary',['text','glyphGlow']);
  setPaintHierarchyLocked(world,undefined,keys,false);
  const node=saveAppearanceStateNode(world,undefined,[1,0,0]);
