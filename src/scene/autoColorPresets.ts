@@ -10,7 +10,7 @@ import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {defaultScene} from './state.ts';
 import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilterEdit,type InkFilterProfiles,INK_DOF_KEYS,supportedInkDofs,supportsInkDof} from './inkFilterProfiles.ts';
-import {isInkLeaf,PAINT_LEAVES,PAINT_CARRIERS,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
+import {isInkLeaf,PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialCarrierKeys,acEditableGlowCarrierKeys} from './acIntensity.ts';
@@ -56,7 +56,8 @@ const presetTypography=(paint:Paint)=>{const {font,fontName,fontSize,embolden}=r
 /** Selected captures use the same local DOF configuration as reusable filters.
  * Raw glow snapshots are retained only for matching historical saved presets. */
 function selectedCarrierUiEmission(current:ImageV2Settings,leaves:readonly PaintLeaf[]):CarrierUiEmission|undefined{
- if(!leaves.includes('text'))return;
+ const groups=selectedPaintCarrierGroups(leaves);
+ if(!groups.length||!groups.every(group=>group.includes('text')))return;
  const emission=current.uiEmission??DEFAULT_UI_EMISSION;
  return {
   ...(emission.textEffect!==undefined?{textEffect:emission.textEffect}:{}),

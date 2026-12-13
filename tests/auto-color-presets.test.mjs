@@ -425,6 +425,14 @@ test('text carrier presets capture only text-owned AC settings and restore absen
  assert.equal(resetResult.backgroundBrightness,.35);
  const contourOnly=captureAutoColorPreset(world,undefined,'image','Contour only',['textContour']);
  assert.equal(contourOnly.carrierUiEmission,undefined);
+ const mixed=captureAutoColorPreset(world,undefined,'image','Text + background',['text','background']);
+ assert.equal(mixed.carrierUiEmission,undefined);
+ const mixedChanged=structuredClone(world),mixedUi=mixedChanged.appearance.imageColors.default.imageV2.uiEmission;
+ mixedChanged.appearance.imageColors.default.imageV2.uiEmission={...mixedUi,textEffect:'imprint',edgeThickness:2,neutralEdgesOnly:false};
+ applyAutoColorPreset(mixedChanged,undefined,'image',mixed);
+ const mixedRestored=mixedChanged.appearance.imageColors.default.imageV2.uiEmission;
+ assert.equal(mixedRestored.textEffect,'imprint');assert.equal(mixedRestored.edgeThickness,2);assert.equal(mixedRestored.neutralEdgesOnly,false);
+ assert.equal(validAutoColorPresets({image:[{...mixed,carrierUiEmission:{textEffect:'contour'}}]}),false);
  assert.equal(validAutoColorPresets({image:[{...preset,carrierUiEmission:{textEffect:'not-an-effect'}}]}),false);
  assert.equal(validAutoColorPresets({image:[{...preset,carrierUiEmission:{backgroundBrightness:.5}}]}),false);
 });

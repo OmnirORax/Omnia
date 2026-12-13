@@ -1,6 +1,6 @@
 import {sameValue} from '../core/equality.ts';
 import {validateAppearanceState,type AppearanceState} from './appearanceStateData.ts';
-import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,type AutoColorChannel} from './autoColorChannels.ts';
+import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,selectedPaintCarrierGroups,type AutoColorChannel,type PaintLeaf} from './autoColorChannels.ts';
 import {validImageV2Settings,type ImageV2Settings} from './imageV2Settings.ts';
 import {validatePaint,type Paint} from '../properties/visual.ts';
 import {libraryInkId,inkBindingIds,validInkFilterDelta,type InkFilterDelta} from './inkFilterProfiles.ts';
@@ -40,7 +40,9 @@ export function validPreset(value:unknown,mode:AutoColorPresetMode):value is Aut
   if((p.partial!==true&&p.partial!=='dofs')||mode!=='image'||p.enabled||p.manual.length||!p.paint||typeof p.paint!=='object'||Array.isArray(p.paint)||Object.keys(p.paint).length)return false;
   const {inkFilters,glowProfiles}=p.settings;
   if(p.partial==='dofs'&&(glowProfiles||!inkFilters||Object.values(inkFilters.components).some(b=>!b?.local||!Object.keys(b.local).length)))return false;
-  if(p.carrierUiEmission!==undefined&&(p.partial!==true||!inkFilters?.components.text||!validCarrierUiEmission(p.carrierUiEmission)))return false;
+  const carrierLeaves=[...Object.keys(inkFilters?.components??{}),...Object.keys(glowProfiles??{})] as PaintLeaf[];
+  const textCarrierOnly=carrierLeaves.includes('text')&&selectedPaintCarrierGroups(carrierLeaves).every(group=>group.includes('text'));
+  if(p.carrierUiEmission!==undefined&&(p.partial!==true||!textCarrierOnly||!validCarrierUiEmission(p.carrierUiEmission)))return false;
   return Object.keys(p.settings).every(k=>k==='inkFilters'||k==='glowProfiles')&&
    (!inkFilters||!Object.keys(inkFilters.shared).length&&Object.values(inkFilters.components).every(b=>b&&!inkBindingIds(b).length&&b.local!==undefined))&&
    (!glowProfiles||Object.keys(glowProfiles).every(k=>MOTIF_GLOW_CHANNELS.some(c=>c===k)))&&
