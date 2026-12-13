@@ -5,7 +5,7 @@ import {checkedWorld} from '../src/core/transfer.ts';
 import {sameValue} from '../src/core/equality.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,setPaintHierarchyLocked} from '../src/scene/autoColors.ts';
 import {editPaintTuning,editGlowLeaves} from '../src/scene/imageV2Settings.ts';
-import {captureAppearanceState,applyAppearanceState,saveAppearanceStateNode,compareAppearanceStates} from '../src/scene/appearanceStates.ts';
+import {captureAppearanceState,appearanceStateView,applyAppearanceState,saveAppearanceStateNode,compareAppearanceStates} from '../src/scene/appearanceStates.ts';
 import {copyNode} from '../src/core/nodeOperations.ts';
 test('appearance state nodes preserve the entire authored rule and restore without touching unrelated state',()=>{
  const world=emptyWorld(),keys=paintHierarchyKeys('motif',['buttonBorder','buttonBorderGlow']);
@@ -52,4 +52,16 @@ test('appearance captures, comparison and recall exclude edit locks and diagnost
  assert.deepEqual(rule.paintLocks,locks);assert.equal(rule.imageV2.debugPattern,false);assert.equal(rule.imageV2.diagnosticContour,false);
  assert.equal(rule.imageV2.repeatMotifs,true);assert.equal(rule.imageV2.motifTuning.pitch,90);
  assert.deepEqual(captureAppearanceState(world),state);
+});
+
+test('appearance matching shares authored subtrees while actual captures detach them',()=>{
+ const world=emptyWorld();
+ configureImageColorRule(world,undefined,{motifMapping:true,motifChannels:['background'],motifTuning:{pitch:90}},true);
+ const current=world.appearance.imageColors.default.imageV2,view=appearanceStateView(world),saved=captureAppearanceState(world);
+ assert.equal(view.rule.imageV2.motifTuning,current.motifTuning);
+ assert.notEqual(saved.rule.imageV2.motifTuning,current.motifTuning);
+ assert.ok(sameValue(view,saved));
+ configureImageColorRule(world,undefined,{motifTuning:{pitch:80}});
+ assert.equal(saved.rule.imageV2.motifTuning.pitch,90);
+ assert.equal(appearanceStateView(world).rule.imageV2.motifTuning.pitch,80);
 });

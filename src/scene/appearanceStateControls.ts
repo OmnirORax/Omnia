@@ -1,7 +1,7 @@
 import {dropdown,setDropdownValue} from '../ui/dropdown.ts';
 import {locate,type World,type Origin,type Vec3,type Structure} from '../core/model.ts';
 import {sameValue} from '../core/equality.ts';
-import {captureAppearanceState,applyAppearanceState,saveAppearanceStateNode,compareAppearanceStates} from './appearanceStates.ts';
+import {appearanceStateView,appearanceStateConfig,applyAppearanceState,saveAppearanceStateNode,compareAppearanceStates} from './appearanceStates.ts';
 
 type Host={read:()=>World;selected:()=>readonly Origin[];subscribe:(listener:()=>void)=>()=>void;change:(edit:(world:World)=>void)=>void;feedback:(message:string)=>void};
 const id=(n:Structure)=>JSON.stringify(n.origin);
@@ -44,7 +44,7 @@ export function appearanceStateControls(host:Host,body:HTMLElement,origin:Origin
  }
  select.onchange=()=>{chosen=select.value;sync();};
  save.onclick=()=>attempt(()=>{
-  const world=host.read(),capture=captureAppearanceState(world,origin),existing=world.nodes.find(n=>n.appearanceState&&sameValue(n.appearanceState,capture));
+  const world=host.read(),capture=appearanceStateView(world,origin),existing=world.nodes.find(n=>n.appearanceState&&sameValue(appearanceStateConfig(n.appearanceState),capture));
   if(existing){chosen=id(existing);sync();host.feedback('This appearance state is already saved.');return;}
   const anchor=host.selected().map(o=>locate(world,o)).find(Boolean);
   const position:Vec3=anchor?[anchor.position[0]+1,anchor.position[1],anchor.position[2]]:[0,0,0];

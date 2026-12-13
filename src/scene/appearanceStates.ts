@@ -28,14 +28,18 @@ function restoreAppearanceRule(saved:AutoColorRule|null,before?:AutoColorRule):A
 export function appearanceStateConfig(state:AppearanceState):AppearanceState{
  return {...state,rule:appearanceRuleConfig(state.rule)};
 }
-/** Capture only the appearance owner, not the whole world or its generated palette. */
-export function captureAppearanceState(world:World,origin?:Origin):AppearanceState{
+/** Read-only projection for matching; do not clone or serialize large authored assets. */
+export function appearanceStateView(world:World,origin?:Origin):AppearanceState{
  if(origin&&!locate(world,origin))throw Error('Appearance destination no longer exists.');
  const current=appearanceRuleConfig(world.appearance?.imageColors?.[autoColorKey(origin)]);
  const filters=current?.imageV2?.inkFilters;
  const rule=current&&filters?{...current,imageV2:{...current.imageV2,inkFilters:snapshotInkFilters(world,filters)}}:current;
  const {font,fontName,fontSize,embolden}=authoredTextPaint(world,origin);
- const state=JSON.parse(JSON.stringify({kind:'ac',version:1,rule,typography:{font:font===DEFAULT_TEXT_FONT?DEFAULT_STATE_FONT:font,fontName,fontSize,embolden}})) as AppearanceState;
+ return {kind:'ac',version:1,rule,typography:{font:font===DEFAULT_TEXT_FONT?DEFAULT_STATE_FONT:font,fontName,fontSize,embolden}};
+}
+/** Only an actual save owns a detached, validated copy of the projection. */
+export function captureAppearanceState(world:World,origin?:Origin):AppearanceState{
+ const state=JSON.parse(JSON.stringify(appearanceStateView(world,origin))) as AppearanceState;
  validateAppearanceState(state);
  return state;
 }

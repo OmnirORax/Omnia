@@ -1,6 +1,6 @@
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {sameValue} from '../core/equality.ts';
-import {captureAppearanceState,applyAppearanceState,appearanceStateConfig} from './appearanceStates.ts';
+import {captureAppearanceState,applyAppearanceState,appearanceStateConfig,appearanceStateView} from './appearanceStates.ts';
 import type {AppearanceState} from './appearanceStateData.ts';
 import {autoColorKey,configureImageColorRule,unlockedPaintKeys,paintKeyParts} from './autoColors.ts';
 import {imageV2Palette,captureInkResponse,captureGlowResponse,glowLeafProfile,motifMapped,type ImageV2Settings} from './imageV2Settings.ts';
@@ -89,7 +89,7 @@ export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode
  let full:AutoColorResponsePreset|undefined,appearance:AppearanceState|undefined,settings:ImageV2Settings|undefined;
  const matches=(preset:AutoColorPreset)=>{
   if(preset.id)return false;
-  if(preset.appearance)return sameValue(appearance??=captureAppearanceState(world,origin),appearanceStateConfig(preset.appearance));
+  if(preset.appearance)return sameValue(appearance??=appearanceStateView(world,origin),appearanceStateConfig(preset.appearance));
   if(preset.partial){
    settings??=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2)??{};
    if(preset.partial==='dofs'){
