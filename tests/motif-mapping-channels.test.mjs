@@ -12,6 +12,7 @@ const automatic=world=>AUTO_COLOR_CHANNELS.filter(channel=>ruleAuto(rule(world),
 
 test('carrier lock migration keeps preset-capture projections aligned with the canonical AC carrier',()=>{
  const world=emptyWorld();configureImageColorRule(world,undefined,{},true);
+ setPaintHierarchyActive(world,undefined,paintHierarchyKeys(),false);
  const motifText=paintHierarchyKeys('motif',['text']);
  setPaintHierarchyActive(world,undefined,motifText,true);
  setPaintHierarchyLocked(world,undefined,motifText,false,true);
