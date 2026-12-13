@@ -107,10 +107,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const {leaves}=selectedDofSupport();
   return !!sharedId()&&!leaves.length||leaves.length>0&&leaves.every(leaf=>isInkLeaf(leaf)?supportsInkDof(leaf,key):supportsInkDof(leaf,'neutralFilter'));
  };
- const supportsSelectedContourDof=()=>{if(draft)return true;const {leaves}=selectedDofSupport();return !!sharedId()&&!leaves.length||leaves.length>0&&leaves.every(leaf=>sharedId()?supportsInkDof(leaf,'contourWidth'):leaf==='text'||leaf==='textContour');};
+ const supportsSelectedContourDof=()=>{
   if(draft)return true;
   const {leaves}=selectedDofSupport();
-  return !!sharedId()&&!leaves.length||leaves.length>0&&leaves.every(leaf=>leaf==='text'||leaf==='textContour');
+  return !!sharedId()&&!leaves.length||leaves.length>0&&leaves.every(leaf=>sharedId()?supportsInkDof(leaf,'contourWidth'):leaf==='text'||leaf==='textContour');
  };
  const supportsSelectedTextDof=()=>{
   if(draft)return true;
