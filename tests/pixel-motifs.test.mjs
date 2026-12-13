@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PALETTE_FAMILIES} from '../src/scene/palette.ts';
-import {comboPalette,imageColorCombo,matchedImageColors} from '../src/scene/colorCombo.ts';
+import {comboPalette,imageColorCombo,matchedImageColors,imageTextPalette,motifCandidates,cropColorSettings} from '../src/scene/colorCombo.ts';
 import {validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
 import {acquireImagePixelInk} from '../src/properties/imagePixelInk.ts';
 import {emptyWorld} from '../src/core/model.ts';
@@ -219,4 +219,32 @@ test('automatic colors apply and persist the bounded layout through the normal t
   configureImageV2(world,undefined,{repeatMotifs:false});controller.update();await controller.settle();
   assert.equal(readPaint(world,'text').palette.pixelMotifs,undefined);
  }finally{controller.dispose();}
+});
+
+test('pattern layout and palette share the selected family order for both base and crop',()=>{
+ const combo=imageColorCombo(sample());
+ const config={...settings,motifMapping:true,autoMotifColor:false,inverseOccupation:true,motifCrop:{image:'scene-a',rect:[0,0,1,1],swatches:['h0','h3']}};
+ for(const options of [config,{...config,centerImagePixels:true},{...config,motifCrop:undefined}]){
+  const next=matchedImageColors(combo,options,'scene-a');
+  const base=imageTextPalette(combo.source,options);
+  assert.deepEqual(next.textPixelSources,base.map(c=>c.source));
+  assert.deepEqual(next.textWeights,base.map(c=>c.weight));
+  const selected=options.motifCrop?cropColorSettings(options,options.motifCrop.swatches):options;
+  const members=motifCandidates(combo.source,selected).filter(c=>c.enabled);
+  assert.deepEqual(next.textPixelMotifs.owners,PALETTE_FAMILIES.map(id=>members.findIndex(c=>c.id===id)));
+  if(options.motifCrop){
+   const crop=imageTextPalette(combo.source,selected);
+   assert.deepEqual(next.textPixelMotifs.inkPalette.pixelSources,crop.map(c=>c.source));
+   assert.deepEqual(next.textPixelMotifs.inkPalette.weights,crop.map(c=>c.weight));
+  }
+ }
+});
+
+test('excluded neutral swatches remain absent from geometry even when the render palette falls back',()=>{
+ const combo=imageColorCombo({width:2,height:1,pixels:new Uint8ClampedArray([0,0,0,255,255,255,255,255])});
+ const options={excludeNeutralMotifs:true,motifMapping:true,repeatMotifs:true,centerImagePixels:true};
+ const next=matchedImageColors(combo,options,'gray');
+ assert.ok(next.textPalette.length);
+ assert.ok(next.textPixelMotifs.owners.every(id=>id===-1));
+ assert.equal(comboPalette(next,options).motifMapping,false);
 });
