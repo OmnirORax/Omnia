@@ -9,8 +9,8 @@ import {authoredTextPaint,writePaint} from '../core/appearance.ts';
 import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {defaultScene} from './state.ts';
-import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilterEdit,type InkFilterProfiles,INK_DOF_KEYS,supportedInkDofs} from './inkFilterProfiles.ts';
-import {isInkLeaf,PAINT_LEAVES,PAINT_CARRIERS,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
+import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilterEdit,type InkFilterProfiles,INK_DOF_KEYS,supportedInkDofs,supportsInkDof} from './inkFilterProfiles.ts';
+import {isInkLeaf,PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialCarrierKeys,acEditableGlowCarrierKeys} from './acIntensity.ts';
@@ -114,17 +114,20 @@ export function autoColorPresetLeaves(preset:AutoColorPreset):PaintLeaf[]{
 }
 const AUTO_CARRIER_PRESET_PREFIX='__carrier__:';
 /** Stable internal key for an unnamed carrier preset; the visible label is its carrier icon set. */
+function autoColorPresetCarrierIds(leaves:readonly PaintLeaf[]):string[]{
+ return PAINT_CARRIERS.filter(carrier=>carrier.leaves.some(leaf=>leaves.includes(leaf))).map(carrier=>carrier.id);
+}
 export function autoCarrierPresetName(leaves:readonly PaintLeaf[]):string{
- const indices=[...new Set(leaves)].map(leaf=>PAINT_LEAVES.indexOf(leaf)).filter(index=>index>=0).sort((a,b)=>a-b);
+ const ids=autoColorPresetCarrierIds(leaves),indices=ids.map(id=>PAINT_CARRIERS.findIndex(carrier=>carrier.id===id)).filter(index=>index>=0);
  if(!indices.length)throw Error('Unlock at least one carrier to save its configuration.');
  return AUTO_CARRIER_PRESET_PREFIX+indices.join('.');
 }
 function isAutoCarrierPresetName(name:string){return name.startsWith(AUTO_CARRIER_PRESET_PREFIX);}
 function isUnnamedCarrierPreset(preset:AutoColorPreset){return !!preset.partial&&isAutoCarrierPresetName(preset.name);}
 export function filterAutoColorPresetsByCarriers(presets:readonly AutoColorPreset[],selected:readonly PaintLeaf[]):AutoColorPreset[]{
- if(!selected.length)return [...presets];
- const required=new Set(selected);
- return presets.filter(preset=>!preset.partial||[...required].every(leaf=>autoColorPresetLeaves(preset).includes(leaf)));
+ const required=autoColorPresetCarrierIds(selected);
+ if(!required.length)return [...presets];
+ return presets.filter(preset=>!preset.partial||required.every(id=>autoColorPresetCarrierIds(autoColorPresetLeaves(preset)).includes(id)));
 }
 export function autoColorPresetOptionLabel(preset:AutoColorPreset):string{
  if(!preset.partial)return preset.name;
@@ -350,7 +353,7 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
    const selectedDofs=choices.filter(choice=>choice.supported&&choice.input.checked).map(choice=>choice.key);
    if(!selectedDofs.length)throw Error('Select at least one supported DOF.');
    const selection:Partial<Record<PaintLeaf,InkDof[]>>={};
-   for(const leaf of carriers)selection[leaf]=selectedDofs;
+   for(const leaf of carriers){const supported=selectedDofs.filter(key=>supportsInkDof(leaf,key));if(supported.length)selection[leaf]=supported;}
    leaves=selection;
   }else if(boundary.value==='carriers'){
    if(!carriers.length)throw Error('Underline at least one carrier to save its configuration.');

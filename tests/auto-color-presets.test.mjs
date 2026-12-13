@@ -419,4 +419,10 @@ test('carrier presets filter by every underlined carrier and display their carri
  const unnamed=captureAutoColorPreset(world,undefined,'image',autoCarrierPresetName(['button','background']),['button','background']);
  assert.equal(autoColorPresetOptionLabel(unnamed),'■ ▬');
  assert.equal(autoCarrierPresetName(['button','background']),autoCarrierPresetName(['background','button']));
+ assert.equal(autoCarrierPresetName(['text']),autoCarrierPresetName(['glyphGlow']));
+ assert.deepEqual(filterAutoColorPresetsByCarriers([text],['glyphGlow']).map(p=>p.name),['Text only']);
+ const textFillDof=captureAutoColorPreset(world,undefined,'image','Text fill DOF',{text:['fillGain'],icon:['fillGain']});
+ assert.deepEqual(Object.keys(textFillDof.settings.inkFilters.components),['text','icon']);
+ assert.deepEqual(filterAutoColorPresetsByCarriers([textFillDof],['glyphGlow']).map(p=>p.name),['Text fill DOF']);
+
 });
