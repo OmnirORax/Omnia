@@ -143,7 +143,7 @@ function createRuntime(){
   try{
    if(fieldDirty){fieldDirty=false;field=colors.update();metrics.fieldUpdates++;}
    if(field){
-    u.field.value=field.base[patternSource?0:mapped?2:1];u.fieldSize.value.set(field.width,field.height);
+    u.field.value=field.base[patternSource?0:mapped?2:0];u.fieldSize.value.set(field.width,field.height);
     const b=history.write(endpoints,ages,now,settings.lifetime);
     const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(4_194_304/Math.max(1,innerWidth*innerHeight)),renderer.capabilities.maxTextureSize/Math.max(1,innerWidth,innerHeight));
     const pad=u.radius.value+u.spread.value+1/ratio;
