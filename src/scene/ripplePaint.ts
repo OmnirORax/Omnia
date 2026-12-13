@@ -7,6 +7,6 @@ export function ripplePaint(rule?:AutoColorRule,palette?:TextPalette){
  const source=paintLeafActive(rule,'motif','ripple')&&motifMapped(palette,'ripple')?'motif':paintLeafActive(rule,'ordinary','ripple')?'ordinary':undefined;
  const patternSource=!!source&&!paintCarrierLocked(rule,'ripple')&&!!palette?.centerImagePixels;
  const mapped=!patternSource&&source==='motif';
- return {color:mapped?palette?.colors[0]:undefined,patternPalette:patternSource?palette:undefined,
+ return {color:mapped?palette?.colors[0]:undefined,...(patternSource?{patternPalette:palette}:{}),
   ...(source?paintLeafTuning(palette,source,'ripple'):DEFAULT_PAINT_TUNING)};
 }

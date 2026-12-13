@@ -46,6 +46,21 @@ test('ripple motif ink is independent of trail, uses a uniform resolved color an
  validateWorld(JSON.parse(JSON.stringify(world)));
 });
 
+
+test('ripple pattern source follows its underlined carrier and overrides motif color mapping',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('motif',['ripple']);
+ setPaintHierarchyActive(world,undefined,keys,true);
+ const rule=world.appearance.imageColors.default;
+ const palette={version:2,mode:'text',colors:['#34abef'],motifMapping:true,motifChannels:['ripple'],centerImagePixels:true,pixelMotifs:{image:'source',size:[.2,.2],patches:[{source:[0,0,.2,.2],x:0,y:0,scale:1}]}};
+ const selected=ripplePaint(rule,palette);
+ assert.equal(selected.color,undefined,'the selected pattern replaces the motif uniform color');
+ assert.equal(selected.patternPalette,palette);
+ rule.paintLocks=['motif:ripple'];
+ const locked=ripplePaint(rule,palette);
+ assert.equal(locked.patternPalette,undefined,'a locked ripple carrier does not receive the pattern');
+ assert.equal(locked.color,'#34abef','the existing motif source remains unchanged when pattern application is locked');
+});
+
 test('ripple material follows the selected source without changing the ripple geometry or other profiles',()=>{
  const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['ripple']);
  setPaintHierarchyActive(world,undefined,keys,true);
