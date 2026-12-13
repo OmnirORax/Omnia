@@ -51,17 +51,17 @@ export function glowLeafProfile(settings:PaletteSettings|undefined,source:PaintS
  const base=storedGlowLeafProfile(settings,source,leaf),tuning=resolveGlowFilterTuning(settings?.inkFilters,leaf);
  return tuning?{...base,...tuning}:base;
 }
-/** Reuse the same local offset model for coupled numeric emitter DOFs.
- * Other glow controls stay with their existing carrier profile. */
+/** Shared emitter DOFs use one resolver; renderer-only controls stay carrier-local. */
 export function editGlowResponses(settings:PaletteSettings|undefined,keys:readonly GlowLeafKey[],edit:GlowEdit){
  let filters=settings?.inkFilters,profiles=settings?.glowProfiles;
  for(const leaf of new Set(keys.map(key=>key.split(':')[1] as GlowLeaf))){
   const source=motifMapped(settings,leaf)?'motif':'ordinary',base=glowLeafProfile(settings,source,leaf);
   const patch=typeof edit==='function'?edit(base):edit;
   if(filters?.components[leaf]){
-   const numeric=glowTuningEdit(patch);
-   if(Object.keys(numeric).length)filters=editLocalInkFilter(filters,[leaf],numeric);
-   const other=Object.fromEntries(Object.entries(patch).filter(([key])=>!Object.hasOwn(numeric,key)));
+   const dofs=glowTuningEdit(patch,base);
+   if(Object.keys(dofs).length)filters=editLocalInkFilter(filters,[leaf],dofs);
+   const coreKeys=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'];
+   const other=Object.fromEntries(Object.entries(patch).filter(([key])=>!Object.hasOwn(dofs,key)&&!coreKeys.includes(key)));
    if(Object.keys(other).length){
     const raw=storedGlowLeafProfile({...settings,glowProfiles:profiles},source,leaf);
     profiles={...profiles,[leaf]:resolveACGlow({...raw,...other})};
