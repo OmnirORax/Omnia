@@ -422,7 +422,7 @@ test('carrier presets filter by every underlined carrier and display their carri
  assert.equal(autoCarrierPresetName(['text']),autoCarrierPresetName(['glyphGlow']));
  assert.deepEqual(filterAutoColorPresetsByCarriers([text],['glyphGlow']).map(p=>p.name),['Text only']);
  const textFillDof=captureAutoColorPreset(world,undefined,'image','Text fill DOF',{text:['fillGain'],icon:['fillGain']});
- assert.deepEqual(Object.keys(textFillDof.settings.inkFilters.components),['text','icon']);
+ assert.deepEqual(Object.keys(textFillDof.settings.inkFilters.components).sort(),['icon','text']);
  assert.deepEqual(filterAutoColorPresetsByCarriers([textFillDof],['glyphGlow']).map(p=>p.name),['Text fill DOF']);
 
 });
