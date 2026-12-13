@@ -4,7 +4,7 @@ import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type Pai
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
 import {sameValue} from '../core/equality.ts';
-import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
+import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
 export type ImageV2Settings=Pick<PaletteSettings,'inkFilters'|'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'autoMotifCount'|'autoMotifMode'|'autoMotifPercent'|'excludeNeutralMotifs'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'motifRanks'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
@@ -59,14 +59,19 @@ export function editGlowResponses(settings:PaletteSettings|undefined,keys:readon
   const patch=typeof edit==='function'?edit(base):edit;
   if(filters?.components[leaf]){
    const dofs=glowTuningEdit(patch,base);
-   if(Object.keys(dofs).length)filters=editLocalInkFilter(filters,[leaf],dofs);
    const coreKeys=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'];
+   const supportedDofs=Object.fromEntries(Object.entries(dofs).filter(([key])=>supportsGlowDof(leaf,key as GlowValueKey|GlowTuningKey))) as InkFilterEdit;
+   if(Object.keys(supportedDofs).length)filters=editLocalInkFilter(filters,[leaf],supportedDofs);
    const other=Object.fromEntries(Object.entries(patch).filter(([key])=>!Object.hasOwn(dofs,key)&&!coreKeys.includes(key as typeof coreKeys[number])));
    if(Object.keys(other).length){
     const raw=storedGlowLeafProfile({...settings,glowProfiles:profiles},source,leaf);
     profiles={...profiles,[leaf]:resolveACGlow({...raw,...other})};
    }
-  }else profiles=editGlowLeaves({...settings,glowProfiles:profiles},[glowLeafKey(source,leaf)],patch);
+  }else{
+   const dofs=glowTuningEdit(patch,base),coreKeys=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'];
+   const supportedPatch=Object.fromEntries(Object.entries(patch).filter(([key])=>Object.hasOwn(dofs,key)?supportsGlowDof(leaf,key as GlowValueKey|GlowTuningKey):coreKeys.includes(key as typeof coreKeys[number])?supportsGlowDof(leaf,'core'):true)) as GlowEdit;
+   profiles=editGlowLeaves({...settings,glowProfiles:profiles},[glowLeafKey(source,leaf)],supportedPatch);
+  }
  }
  return {profiles,filters};
 }
