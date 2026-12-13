@@ -75,9 +75,9 @@ export function createWorldSpatialPaint(){
  const makeCore=():CoreUniforms=>({worldInkMaterial:{value:new Vector4()},worldACBrightness:{value:1},worldACEnabled:{value:false},worldACLocked:{value:true},worldACCap:{value:false},worldACTuning:{value:new Vector4(1,0,0,0)}});
  const cores={nodes:makeCore(),binders:makeCore()},sources={nodes:makeSource(),binders:makeSource()},legacy=makeSource();
  let patternTargets:ReadonlySet<PaintLeaf>=new Set();
- const field=(channel:'nodes'|'binders')=>({get value(){return frame?.colorTextures?.[patternTargets.has(channel)?0:1]??empty;}});
+ const field=(channel:'nodes'|'binders')=>({get value(){const index=patternTargets.size&&!patternTargets.has(channel)?1:0;return frame?.colorTextures?.[index]??empty;}});
  const ready={get value(){return frame?.colorTextures?1:0;}};
- const glow=(channel:'nodeGlow'|'binderGlow')=>({channel,source:legacy,field:{get value(){return frame?.colorTextures?.[patternTargets.has(channel)?0:1]??empty;}},ready});
+ const glow=(channel:'nodeGlow'|'binderGlow')=>({channel,source:legacy,field:{get value(){const index=patternTargets.size&&!patternTargets.has(channel)?1:0;return frame?.colorTextures?.[index]??empty;}},ready});
  const glows={nodeGlow:glow('nodeGlow'),binderGlow:glow('binderGlow')};
  return {
   update(palette?:TextPalette,selected:ReadonlySet<PaintLeaf>=new Set()){

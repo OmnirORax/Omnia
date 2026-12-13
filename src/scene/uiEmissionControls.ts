@@ -9,7 +9,7 @@ import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,pa
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
-import {patternSelectorControls} from './patternControls.ts';
+
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
@@ -623,18 +623,23 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
   details.className='ac-pattern-selector';summary.textContent='Pattern selector';content.className='ac-pattern-selector-controls';
   details.append(summary,content);
-  let mounted=false,localSubscriptions:(()=>void)[]=[];
+  let mounted=false,loading=false,localSubscriptions:(()=>void)[]=[];
   const unmount=()=>{
    if(!mounted)return;
    mounted=false;
    for(const stop of localSubscriptions.splice(0))stop();
    content.replaceChildren();
   };
-  details.addEventListener('toggle',()=>{
+  details.addEventListener('toggle',async()=>{
    if(!details.open){unmount();return;}
-   if(mounted)return;
-   mounted=true;
-   patternSelectorControls(host,content,origin,localSubscriptions,attempt,()=>selectedCarrierKeys().length);
+   if(mounted||loading)return;
+   loading=true;
+   try{
+    const {patternSelectorControls}=await import('./patternControls.ts');
+    if(!details.open)return;
+    mounted=true;
+    patternSelectorControls(host,content,origin,localSubscriptions,attempt,()=>selectedCarrierKeys().length);
+   }finally{loading=false;}
   });
   body.prepend(details);
   subscriptions.push(unmount);
