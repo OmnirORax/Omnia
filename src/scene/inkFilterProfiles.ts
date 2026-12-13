@@ -57,7 +57,7 @@ export const GLOW_TUNING_SUPPORT:Readonly<Record<GlowLeaf,readonly GlowTuningKey
 const CORE_SETTING_KEYS=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'] as const;
 function coreDofFromGlow(glow:ACGlowSettings):ACCoreDof{
  const mode=acCoreMode(glow);
- if(mode==='protectedCurrent'&&glow.coreProtected)return {mode,coreLock:glow.coreLock,protected:{...glow.coreProtected}};
+ if(mode==='protectedCurrent')return glow.coreProtected?{mode,coreLock:glow.coreLock===true,protected:{...glow.coreProtected}}:{mode:'protected'};
  if(mode==='independent')return {mode,stops:glow.coreStops??0,uniform:glow.coreUniform??0,level:acCoreLevel(glow)};
  return {mode};
 }
