@@ -182,8 +182,8 @@ test('pattern source follows the existing underlined AC text carrier',()=>{
  world.appearance.imageColors.default.manual=['text'];
  paint=worldTextPaint(world);
  assert.equal(paint.patternSource,undefined,'manual text is not an AC pattern carrier');
- assert.equal(paint.patternContourSource,undefined);
- assert.equal(paint.patternGlowSource,undefined);
+ assert.equal(paint.patternContourSource,true,'manual text leaves the independent contour carrier selected');
+ assert.equal(paint.patternGlowSource,true,'manual text leaves the independent glow carrier selected');
  const node=addStructure(world,[0,0,0],1);
  node.textAppearance={palette:{centerImagePixels:true,colors:['#00ffff']}};
  world.appearance.imageColors.default.manual=[];
