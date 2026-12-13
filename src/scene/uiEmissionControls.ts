@@ -1,5 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {intensityDomain,acEditableGlowKeys,acEditableNeutralGlowKeys,acEditNeutralWorld,acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld} from './acIntensity.ts';
+import {intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
@@ -81,12 +81,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   return row;
  }
  const preferred=<T extends PaintLeafKey>(keys:T[])=>keys[0];
- const selectedInkKeys=()=>sharedId()?[]:acEditableMaterialKeys(host.read(),origin);
- const selectedGlowKeys=()=>sharedId()?[]:acEditableGlowKeys(host.read(),origin);
+ const selectedInkKeys=()=>sharedId()?[]:acEditableMaterialCarrierKeys(host.read(),origin);
+ const selectedGlowKeys=()=>sharedId()?[]:acEditableGlowCarrierKeys(host.read(),origin);
  const selectedCarrierKeys=():PaintLeafKey[]=>[...selectedInkKeys(),...selectedGlowKeys()];
  const numericGlowEditable=()=>editable()||!!sharedId();
  const supportsSelectedGlowDof=(key:GlowValueKey|GlowTuningKey)=>!!sharedId()||selectedGlowKeys().some(k=>supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,key));
- const neutralGlowKeys=()=>sharedId()?[]:acEditableNeutralGlowKeys(host.read(),origin);
+ const neutralGlowKeys=()=>sharedId()?[]:acEditableNeutralGlowCarrierKeys(host.read(),origin);
  
  const material=()=>draft?acInkMaterial(draft):sharedInkFilterMaterial(filters(),sharedId())??acReadMaterial(host.read(),origin,selectedInkKeys());
  const materialEditable=()=>!!draft||!!sharedId()||selectedInkKeys().length>0;
