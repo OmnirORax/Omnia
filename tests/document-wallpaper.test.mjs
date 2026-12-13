@@ -37,7 +37,7 @@ test('GPU glyph contours retain antialiasing and leave the glyph core transparen
  }finally{composite.material.dispose();contour.dispose();mask.dispose();}
 });
 
-test('canonical source field shares both raw and mapped attachments and does not bake glow',t=>{
+test('canonical source field shares AC and backdrop attachments without an M mapping target',t=>{
  const previousDocument=globalThis.document;
  globalThis.document={documentElement:{style:{setProperty(){},removeProperty(){}}}};
  t.after(()=>{globalThis.document=previousDocument;});
@@ -50,7 +50,7 @@ test('canonical source field shares both raw and mapped attachments and does not
  try{
   wallpaper.resize(800,600);useDocumentWallpaper(host,palette);
   const first=fields.update();
-  assert.equal(first.base.length,3);assert.equal(draws,1);
+  assert.equal(first.base.length,2);assert.equal(draws,1);
   assert.strictEqual(second.update().base,first.base);
   useDocumentWallpaper(host,{...palette,motifChannels:['textGlow']});
   assert.strictEqual(fields.update().base,first.base);
@@ -69,7 +69,7 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
   setRenderTarget(next){target=next;},
   render(){
    draws++;
-   if(target.textures.length===3)output=target;
+   if(target.textures.length===2)output=target;
   },
   async readRenderTargetPixelsAsync(){assert.fail('World color fields stay in the renderer');},
  };
@@ -119,7 +119,7 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
  }
 });
 
-test('CSS consumers share raw publication and request mapped publication only when needed', {timeout:5000}, async t=>{
+test('CSS consumers share one raw publication regardless of legacy M routing', {timeout:5000}, async t=>{
  const previous={document:globalThis.document,Image:globalThis.Image};
  const host=()=>{
   const values=new Map();
@@ -154,16 +154,16 @@ test('CSS consumers share raw publication and request mapped publication only wh
   useDocumentWallpaper(first,palette,undefined,'spatial-fill');
   useDocumentWallpaper(second,palette,undefined,'spatial-glow','icon');
   await ready;
-  assert.deepEqual(attachments,[0,2]);
-  assert.notEqual(first.style.getPropertyValue(fill),second.style.getPropertyValue(fill));
+  assert.deepEqual(attachments,[0]);
+  assert.equal(first.style.getPropertyValue(fill),second.style.getPropertyValue(fill));
   assert.equal(first.style.getPropertyValue(glow),undefined);
   const glowUrl=JSON.parse(second.style.getPropertyValue(glow).slice(4,-1));
   assert.ok((await fetch(glowUrl)).ok);
 
   useDocumentWallpaper(second,palette,undefined,'spatial-fill');
   assert.equal(second.style.getPropertyValue(glow),undefined);
-  await assert.rejects(fetch(glowUrl));
-  assert.deepEqual(attachments,[0,2],'switching to an already published raw field requires no new readback');
+  assert.ok((await fetch(glowUrl)).ok,'the first consumer still owns the shared source publication');
+  assert.deepEqual(attachments,[0],'switching consumers requires no second mapped-field readback');
   assert.ok(first.style.getPropertyValue(fill));
  }finally{
   useDocumentWallpaper(first);useDocumentWallpaper(second);wallpaper.dispose();

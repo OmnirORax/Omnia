@@ -8,14 +8,13 @@ import {build} from 'esbuild';
 
 const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>p&&existsSync(p));
 
-test('WebGL AC raw and mapped fields emit actual source pixels, including after switching off mapping',{skip:!chrome,timeout:60000},async()=>{
+test('WebGL AC uses one source field and pattern sampling preserves original source colors',{skip:!chrome,timeout:60000},async()=>{
  const folder=mkdtempSync(join(tmpdir(),'omnium-ac-field-'));
  try{
   const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`
    import * as T from 'three';
    import {createWallpaperSampling} from './src/scene/wallpaperSample.ts';
    import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
-   import {acquireImagePixelInk} from './src/properties/imagePixelInk.ts';
    import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
    import {acSourceInkRGB,acSourceTuning,acInkMaterial} from './src/properties/acSourceInk.ts';
    import {createACGpuPropagation,supportsACGpu} from './src/text/uiEmissionGpuPropagation.ts';
@@ -41,7 +40,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     uniforms.pulseTintLow.value.set(1,1,1);uniforms.imageTintEnabled.value=0;
     uniforms.sceneCorrectionEnabled.value=0;
     const field=createUiEmissionField(renderer,uniforms),target=colorFieldTextures(2,1);
-    const frame={mapped:false,pattern:false,debug:false,scale:1,centered:false,layered:false,extent:'finite',pitch:1,fit:false};
+    const frame={pattern:false,debug:false,scale:1,centered:false,layered:false,extent:'finite',pitch:1,fit:false};
     const settings={...DEFAULT_UI_EMISSION,enabled:true};
     const bounds={left:0,top:0,right:1,bottom:1};
     function render(f){field.render(target,settings,f,undefined,2,bounds,undefined,false);}
@@ -50,26 +49,22 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
      renderer.readRenderTargetPixels(target,0,0,2,1,result,undefined,index);
      return [...result];
     }
-    render(frame);const raw=read(0),rawGlow=read(2);
-    const ink=acquireImagePixelInk({version:2,mode:'text',colors:['#0000ff'],pixelSources:['#0000ff']});
-    render({...frame,mapped:true,ink});const mappedRaw=read(0),mapped=read(2);
-    render(frame);const restored=read(0),restoredGlow=read(2);
-    // The same attachments can publish independent raw sources without changing
-    // backdrop or motif geometry. A material operation must not invalidate them.
-    const mappedFrame={...frame,mapped:true,ink};
-    const rawRender=()=>field.render(target,settings,mappedFrame,undefined,2,bounds,undefined,false,true);
-    rawRender();const untunedOrdinary=read(0),untunedMapped=read(2),untunedBackdrop=read(1);
+    render(frame);const raw=read(0),backdrop=read(1);
+    const patternFrame={...frame,pattern:true,motifs:{size:[1,1],patches:[{source:[0,0,1,1],x:0,y:0}]}};
+    render(patternFrame);const patterned=read(0);
+    render(frame);const restored=read(0),restoredBackdrop=read(1);
+    // Pattern geometry samples the same wallpaper source, not a second mapped
+    // color canvas. Raw publication is stable while carrier material changes.
+    const rawRender=()=>field.render(target,settings,patternFrame,undefined,2,bounds,undefined,false,true);
+    rawRender();const untunedSource=read(0),untunedBackdrop=read(1);
     settings.fillGain=.36;settings.fillOffset=.08;settings.saturation=.4;settings.bwCutoff=.17;
     rawRender();
-    if([read(0),read(1),read(2)].some((v,i)=>v.some((x,j)=>x!==[untunedOrdinary,untunedBackdrop,untunedMapped][i][j])))throw Error('Raw fields changed with material parameters');
-    render(mappedFrame);
-    const tuning=acSourceTuning(settings);
-    for(const [index,original] of [[0,untunedOrdinary],[2,untunedMapped]]){
-     const result=read(index);
-     for(let pixel=0;pixel<2;pixel++){
-      const expected=acSourceInkRGB(original.slice(pixel*4,pixel*4+3).map(v=>v/255),tuning);
-      if(expected.some((v,c)=>Math.abs(result[pixel*4+c]-v*255)>2))throw Error('Cached and local source response differ: '+result+' vs '+expected);
-     }
+    if([read(0),read(1)].some((v,i)=>v.some((x,j)=>x!==[untunedSource,untunedBackdrop][i][j])))throw Error('Raw fields changed with material parameters');
+    render(patternFrame);
+    const tuning=acSourceTuning(settings),result=read(0);
+    for(let pixel=0;pixel<2;pixel++){
+     const expected=acSourceInkRGB(untunedSource.slice(pixel*4,pixel*4+3).map(v=>v/255),tuning);
+     if(expected.some((v,c)=>Math.abs(result[pixel*4+c]-v*255)>2))throw Error('Pattern source response differs from the shared AC material: '+result+' vs '+expected);
     }
     const bitmapMaterial={...acInkMaterial(DEFAULT_UI_EMISSION),saturation:0,paleAmount:.2};
     field.render(target,settings,frame,undefined,2,bounds,undefined,false,false,{material:bitmapMaterial,brightness:.5});
@@ -99,7 +94,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     const inset=new T.DataTexture(new Uint8Array([0,0,0,255,255,0,0,255]),2,1);inset.needsUpdate=true;
     const edgeInk=new T.DataTexture(new Uint8Array([0,0,255,255,0,0,255,255]),2,1);edgeInk.needsUpdate=true;
     u.core.value=inset;
-    const contourFields=[target.textures[0],target.textures[1],edgeInk],contourSettings={motifMapping:true,motifChannels:['textContour']};
+    const contourFields=[edgeInk,target.textures[1]],contourSettings={motifMapping:true,motifChannels:['textContour']};
     const drawContour=()=>{renderer.setRenderTarget(output);quad.render(renderer);const bytes=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,bytes);return [...bytes];};
     configureTextContour(u,contourSettings,true,contourFields);
     const recolored=drawContour();
@@ -303,7 +298,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
      clear:parseSpatialInk('color(srgb 0 0 0 / 0)'),opaque:parseSpatialInk('color(srgb 0 0 1)'),
      legacy:parseSpatialInk('rgba(255, 0, 0, 0.25)'),other:parseSpatialInk('color(display-p3 1 0 0)')};
     host.remove();style.remove();
-    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured,colors,dropdownResult,fieldChecks});
+    document.body.textContent=JSON.stringify({raw,backdrop,patterned,restored,restoredBackdrop,glyphs:[...glyphs],measured,colors,dropdownResult,fieldChecks});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
   `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
   const html=join(folder,'test.html');
@@ -313,11 +308,10 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
   assert.equal(result.error,undefined,result.stack??result.error);
   const expected=[255,0,0,255,0,255,0,255];
   assert.deepEqual(result.raw,expected);
-  assert.deepEqual(result.rawGlow,expected);
-  assert.deepEqual(result.mappedRaw,expected,'mapping must never modify the raw attachment');
-  assert.notDeepEqual(result.mapped,expected,'mapping must affect its own attachment');
+  assert.deepEqual(result.backdrop,expected);
+  assert.deepEqual(result.patterned,expected,'pattern geometry samples the original wallpaper colors');
   assert.deepEqual(result.restored,expected);
-  assert.deepEqual(result.restoredGlow,expected);
+  assert.deepEqual(result.restoredBackdrop,expected);
   assert.deepEqual(result.glyphs,expected);
   if(process.env.AC_INDEPENDENT_FIELDS==='1'){
    assert.equal(result.fieldChecks.length,4);
