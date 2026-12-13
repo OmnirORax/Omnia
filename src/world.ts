@@ -373,7 +373,8 @@ export function createWorld(host: HTMLElement, input: Input) {
    const appearance=candidate.appearance,rules=appearance?.imageColors,rule=rules?.default;
    const {palette,...text}=appearance?.text??{};
    return [candidate.nodes,appearance?.nodes,text,paintConsumerInputs(palette,['nodes','binders','text'],['nodeGlow','binderGlow','glyphGlow']),
-    rule?.enabled,rule?.paintLocks,ruleAuto(rule,'nodes'),ruleAuto(rule,'binders'),ruleAuto(rule,'text'),ruleAutoGlow(rule,'nodeGlow'),ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'glyphGlow'),rule?.imageV2?.glowTechnique,
+    rule?.enabled,rule?.paintLocks,rule?.acChannels,rule?.imageV2?.motifMapping,rule?.imageV2?.motifChannels,
+    ruleAuto(rule,'nodes'),ruleAuto(rule,'binders'),ruleAuto(rule,'text'),ruleAutoGlow(rule,'nodeGlow'),ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'glyphGlow'),rule?.imageV2?.glowTechnique,
     Object.entries(rules??{}).filter(([key])=>key!=='default')] as const;
   }
   function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint,mode:'manual'|'automatic'='manual'){
