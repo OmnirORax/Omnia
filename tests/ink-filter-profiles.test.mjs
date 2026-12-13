@@ -340,5 +340,11 @@ test('carrier DOF availability is the intersection of selected carrier capabilit
  assert.ok(!supportedInkDofs(['background','glyphGlow']).includes('fillGain'));
  assert.ok(supportedInkDofs(['textContour']).includes('contourWidth'));
  assert.ok(!supportedInkDofs(['text','textContour']).includes('contourWidth'));
+ assert.ok(supportedInkDofs(['text','icon','glyphGlow']).includes('fillGain'));
+ assert.ok(supportedInkDofs(['text','icon','glyphGlow']).includes('textureSpread'));
+ assert.ok(supportedInkDofs(['border','borderGlow']).includes('fillGain'));
+ assert.ok(supportedInkDofs(['border','borderGlow']).includes('spread'));
+ assert.ok(!supportedInkDofs(['border','borderGlow','background']).includes('spread'));
+
  assert.deepEqual(supportedInkDofs([]),[]);
 });

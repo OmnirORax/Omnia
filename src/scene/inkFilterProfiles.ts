@@ -1,5 +1,5 @@
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta,type ACInkMaterial,type ACInkDelta} from '../properties/acSourceInk.ts';
-import {PAINT_LEAVES,isInkLeaf,isGlowLeaf,type InkLeaf,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
+import {PAINT_LEAVES,isInkLeaf,isGlowLeaf,selectedPaintCarrierGroups,type InkLeaf,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
 import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,DEFAULT_AC_GLOW,acTextureSpread,acCoreMode,acCoreLevel,validACGlow,type ACGlowSettings,type ACGlowNeutralFilter} from '../properties/uiEmission.ts';
 
 /** Use existing material domains; these additional scalar response DOFs
@@ -100,9 +100,12 @@ export const INK_DOF_KEYS=[...new Set([
  ...Object.keys(materialDofs),...Object.keys(INK_TUNING_DOFS),
  ...Object.keys(GLOW_TUNING_DOFS),...Object.keys(GLOW_VALUE_DOFS),
 ])] as InkDof[];
-/** A multi-carrier selection can use a DOF only when every selected carrier supports it. */
+/** A carrier may contain ink and glow subleaves. A DOF is available when
+ * one subleaf in each selected carrier consumes it, and every selected carrier
+ * supports it. */
 export function supportedInkDofs(leaves:readonly PaintLeaf[]):InkDof[]{
- return leaves.length?INK_DOF_KEYS.filter(key=>leaves.every(leaf=>supportsInkDof(leaf,key))):[];
+ const groups=selectedPaintCarrierGroups(leaves);
+ return groups.length?INK_DOF_KEYS.filter(key=>groups.every(group=>group.some(leaf=>supportsInkDof(leaf,key)))):[];
 }
 export function supportsGlowDof(leaf:GlowLeaf,key:GlowTuningKey|GlowValueKey):boolean{return supportsInkDof(leaf,key);}
 function validGlowValue(key:GlowValueKey,value:unknown):boolean{

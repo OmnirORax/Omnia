@@ -35,6 +35,28 @@ export type PaintLeafKey=`${PaintSource}:${PaintLeaf}`;
 export type GlowLeafKey=`${PaintSource}:${GlowLeaf}`;
 export const PAINT_SOURCES=['ordinary','motif'] as const;
 export const PAINT_LEAVES:readonly PaintLeaf[]=MOTIF_COLOR_CHANNELS.filter((c):c is PaintLeaf=>c!=='textGlow');
+/** User-facing carriers group the ink and glow leaves edited by one AC target. */
+export const PAINT_CARRIERS=[
+ {id:'text',label:'Text and icons',icon:'T',leaves:['text','icon','glyphGlow']},
+ {id:'textContour',label:'Text contour',icon:'T◌',leaves:['textContour']},
+ {id:'windowContours',label:'Window contours',icon:'□',leaves:['border','borderGlow']},
+ {id:'backgrounds',label:'Backgrounds',icon:'■',leaves:['background']},
+ {id:'buttonContours',label:'Button contours',icon:'▭',leaves:['buttonBorder','buttonBorderGlow']},
+ {id:'buttonSurfaces',label:'Button surfaces',icon:'▬',leaves:['button']},
+ {id:'checkboxFill',label:'Checkbox fill',icon:'▣',leaves:['checkbox']},
+ {id:'nodes',label:'Node and Omnic',icon:'●',leaves:['nodes','nodeGlow']},
+ {id:'binder',label:'Binder',icon:'━',leaves:['binders','binderGlow']},
+ {id:'mouseTrail',label:'Mouse trail',icon:'∿',leaves:['trailGlow']},
+ {id:'ripple',label:'Ripple color',icon:'◎',leaves:['ripple']},
+] as const satisfies readonly {id:string;label:string;icon:string;leaves:readonly PaintLeaf[]}[];
+/** Return the selected subleaves grouped by their visible AC carrier. */
+export function selectedPaintCarrierGroups(leaves:readonly PaintLeaf[]):PaintLeaf[][]{
+ const selected=new Set(leaves);
+ return PAINT_CARRIERS.flatMap(carrier=>{
+  const group=carrier.leaves.filter(leaf=>selected.has(leaf));
+  return group.length?[group]:[];
+ });
+}
 export function paintSourceLeaves(_source:PaintSource):PaintLeaf[]{
  return [...PAINT_LEAVES];
 }
