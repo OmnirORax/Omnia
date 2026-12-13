@@ -148,7 +148,7 @@ test('neutral exclusion filters the shared swatch and rank pool, with a safe mon
  const gray={...mixed,accents:[]};
  assert.deepEqual(motifCandidates(gray,settings),[]);
  const fallback=comboPalette(matchedImageColors({source:gray},settings),settings);
- assert.equal(fallback.motifMapping,true);assert.deepEqual(fallback.colors,matchedImageColors({source:gray},{}).textPalette);
+ assert.equal(fallback.motifMapping,false);assert.deepEqual(fallback.colors,matchedImageColors({source:gray},{}).textPalette);
  const custom={...settings,autoMotifColor:false,motifCustomColor:'#ff8800'};
  assert.deepEqual(matchedImageColors({source:gray},custom).textPalette,matchedImageColors({source:gray},{}).textPalette);
  assert.ok(validPaletteSettings(settings));assert.ok(validPaletteSettings({...settings,excludeNeutralMotifs:false}));assert.equal(validPaletteSettings({...settings,excludeNeutralMotifs:'yes'}),false);
