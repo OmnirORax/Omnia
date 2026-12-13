@@ -52,7 +52,7 @@ export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string
 const materialDofs=acInkMaterial();
 function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
  return isGlowLeaf(leaf)
-  ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&GLOW_VALUE_DOFS[key as GlowValueKey].supports.includes(leaf)
+  ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&(GLOW_VALUE_DOFS[key as GlowValueKey].supports as readonly GlowLeaf[]).includes(leaf)
   :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
 }
 function validGlowValue(key:GlowValueKey,value:unknown):boolean{
