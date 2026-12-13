@@ -403,7 +403,33 @@ test('sparse emitter recall after canonical first edit restores only selected DO
 });
 
 
-test('carrier presets filter by every underlined carrier and display their carrier icons',()=>{
+test('carrier presets filter by every underlined carrier and display their carrier icons',()=>{test('text carrier presets capture only text-owned AC settings and restore absent defaults',()=>{
+ const world=emptyWorld();configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,textEffect:'contour',edgeThickness:1.4,neutralEdgesOnly:true}},true);
+ const preset=captureAutoColorPreset(world,undefined,'image','Text shape',['text']);
+ assert.deepEqual(preset.carrierUiEmission,{textEffect:'contour',edgeThickness:1.4,neutralEdgesOnly:true});
+ const changed=structuredClone(world),ui=changed.appearance.imageColors.default.imageV2.uiEmission;
+ changed.appearance.imageColors.default.imageV2.uiEmission={...ui,textEffect:'imprint',edgeThickness:2,neutralEdgesOnly:false,backgroundBrightness:.35};
+ applyAutoColorPreset(changed,undefined,'image',preset);
+ const restored=changed.appearance.imageColors.default.imageV2.uiEmission;
+ assert.equal(restored.textEffect,'contour');assert.equal(restored.edgeThickness,1.4);assert.equal(restored.neutralEdgesOnly,true);
+ assert.equal(restored.backgroundBrightness,.35);
+ assert.equal(matchingAutoColorPreset(changed,undefined,'image',[preset]),'Text shape');
+ const defaults=emptyWorld();configureImageColorRule(defaults,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true}},true);
+ const defaultPreset=captureAutoColorPreset(defaults,undefined,'image','Text defaults',['text']);
+ assert.deepEqual(defaultPreset.carrierUiEmission,{});
+ const reset=structuredClone(changed),resetUi=reset.appearance.imageColors.default.imageV2.uiEmission;
+ reset.appearance.imageColors.default.imageV2.uiEmission={...resetUi,textEffect:'emboss',edgeThickness:1.8,neutralEdgesOnly:true};
+ applyAutoColorPreset(reset,undefined,'image',defaultPreset);
+ const resetResult=reset.appearance.imageColors.default.imageV2.uiEmission;
+ assert.equal(resetResult.textEffect,undefined);assert.equal(resetResult.edgeThickness,undefined);assert.equal(resetResult.neutralEdgesOnly,undefined);
+ assert.equal(resetResult.backgroundBrightness,.35);
+ const contourOnly=captureAutoColorPreset(world,undefined,'image','Contour only',['textContour']);
+ assert.equal(contourOnly.carrierUiEmission,undefined);
+ assert.equal(validAutoColorPresets({image:[{...preset,carrierUiEmission:{textEffect:'not-an-effect'}}]}),false);
+ assert.equal(validAutoColorPresets({image:[{...preset,carrierUiEmission:{backgroundBrightness:.5}}]}),false);
+});
+
+
  const world=emptyWorld();configureImageColorRule(world,undefined,{},true);
  const text=captureAutoColorPreset(world,undefined,'image','Text only',['text']);
  const backgroundAndButton=captureAutoColorPreset(world,undefined,'image','Background + button',['background','button']);

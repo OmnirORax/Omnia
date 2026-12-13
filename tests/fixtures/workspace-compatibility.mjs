@@ -72,6 +72,12 @@ workspaceFixtures.push({id:'composite-carrier-dof-preset',edit:world=>{
  });
  recoverAutoColorPresets(world,{image:[preset]});
 }});
+
+workspaceFixtures.push({id:'text-carrier-shape-preset',edit:world=>{
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,textEffect:'contour',edgeThickness:AC_EDGE_THICKNESS.max,neutralEdgesOnly:true}},true);
+ const preset=captureAutoColorPreset(world,undefined,'image','Text shape',['text']);
+ recoverAutoColorPresets(world,{image:[preset]});
+}});
  
 workspaceFixtures.push({id:'canonical-carrier-response',edit:world=>{
  configureImageColorRule(world,undefined,{paintTuning:{'ordinary:text':{brightness:.4,transparency:.2}},glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4}}},true);

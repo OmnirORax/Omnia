@@ -14,7 +14,7 @@ import {isInkLeaf,PAINT_LEAVES,PAINT_CARRIERS,type PaintLeaf,type GlowLeaf} from
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialCarrierKeys,acEditableGlowCarrierKeys} from './acIntensity.ts';
-import {AUTO_COLOR_PRESET_MODES,mergeAutoColorPresets,validAutoColorPresets,validPreset,type AutoColorPresetCollection,type AutoColorPreset,type AutoColorResponsePreset,type NamedAppearancePreset,type AutoColorPresetMode} from './autoColorPresetData.ts';
+import {AUTO_COLOR_PRESET_MODES,mergeAutoColorPresets,validAutoColorPresets,validPreset,type AutoColorPresetCollection,type AutoColorPreset,type AutoColorResponsePreset,type NamedAppearancePreset,type CarrierUiEmission,type AutoColorPresetMode} from './autoColorPresetData.ts';
 export type {AutoColorPreset,AutoColorPresetMode} from './autoColorPresetData.ts';
 
 const storageKey=(mode:AutoColorPresetMode)=>'omnia.autoColorPresets.'+mode;
@@ -55,6 +55,15 @@ function presetSettings(world:World,settings:ImageV2Settings,enabled:boolean):Im
 const presetTypography=(paint:Paint)=>{const {font,fontName,fontSize,embolden}=resolvedTextPaint(paint);return {font,fontName,fontSize,embolden};};
 /** Selected captures use the same local DOF configuration as reusable filters.
  * Raw glow snapshots are retained only for matching historical saved presets. */
+function selectedCarrierUiEmission(current:ImageV2Settings,leaves:readonly PaintLeaf[]):CarrierUiEmission|undefined{
+ if(!leaves.includes('text'))return;
+ const emission=current.uiEmission??DEFAULT_UI_EMISSION;
+ return {
+  ...(emission.textEffect!==undefined?{textEffect:emission.textEffect}:{}),
+  ...(emission.edgeThickness!==undefined?{edgeThickness:emission.edgeThickness}:{}),
+  ...(emission.neutralEdgesOnly!==undefined?{neutralEdgesOnly:emission.neutralEdgesOnly}:{})
+ };
+}
 function selectedPresetSettings(current:ImageV2Settings,leaves:readonly PaintLeaf[],saved?:ImageV2Settings):ImageV2Settings{
  const components:InkFilterProfiles['components']={},glowProfiles:GlowLeafProfiles={};
  for(const leaf of new Set(leaves)){
@@ -95,8 +104,8 @@ export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:
    return structuredClone({name,partial:'dofs',enabled:false,manual:[],settings,paint:{}});
   }
   if(!leaves.length)throw Error('Unlock at least one carrier to save its configuration.');
-  const settings=selectedPresetSettings(current,leaves);
-  return structuredClone({name,partial:true,enabled:false,manual:[],settings,paint:{}});
+  const settings=selectedPresetSettings(current,leaves),carrierUiEmission=selectedCarrierUiEmission(current,leaves);
+  return structuredClone({name,partial:true,enabled:false,manual:[],settings,paint:{},...(carrierUiEmission?{carrierUiEmission}:{})});
  }
  const enabled=!!rule?.enabled&&!!rule.imageV2;
  const settings=presetSettings(world,current,enabled);
@@ -153,7 +162,8 @@ export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode
     const selection=Object.fromEntries(Object.entries(preset.settings.inkFilters!.components).map(([leaf,b])=>[leaf,Object.keys(b!.local!)])) as PresetDofSelection;
     return sameValue(preset.settings,sparsePresetSettings(settings,selection));
    }
-   return sameValue(preset.settings,selectedPresetSettings(settings,autoColorPresetLeaves(preset),preset.settings));
+   const leaves=autoColorPresetLeaves(preset),carrierUiEmission=preset.carrierUiEmission===undefined?undefined:selectedCarrierUiEmission(settings,leaves);
+   return sameValue(preset.settings,selectedPresetSettings(settings,leaves,preset.settings))&&sameValue(preset.carrierUiEmission,carrierUiEmission);
   }
   const current=full??=captureAutoColorPreset(world,origin,mode,'');
   return preset.enabled===current.enabled&&sameValue([...preset.manual].sort(),[...current.manual].sort())&&
@@ -192,7 +202,12 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
   const inkFilters=saved.inkFilters||previous.inkFilters&&saved.glowProfiles?{shared:previous.inkFilters?.shared??{},components:{...previous.inkFilters?.components,...saved.inkFilters?.components}}:undefined;
   if(inkFilters&&saved.glowProfiles)for(const leaf of Object.keys(saved.glowProfiles))if(!saved.inkFilters?.components[leaf as PaintLeaf])delete inkFilters.components[leaf as PaintLeaf];
   const glowProfiles=saved.glowProfiles?{...previous.glowProfiles,...saved.glowProfiles}:undefined;
-  acApplyAppearance(world,acGlowWorld(world,origin,previous.uiEmission??DEFAULT_UI_EMISSION,glowProfiles,undefined,inkFilters),origin);
+  let uiEmission=previous.uiEmission??DEFAULT_UI_EMISSION;
+  if(preset.carrierUiEmission!==undefined){
+   const retained={...uiEmission};delete retained.textEffect;delete retained.edgeThickness;delete retained.neutralEdgesOnly;
+   uiEmission={...retained,...preset.carrierUiEmission};
+  }
+  acApplyAppearance(world,acGlowWorld(world,origin,uiEmission,glowProfiles,undefined,inkFilters),origin);
   return;
  }
  configureImageColorRule(world,origin,{uiEmission:structuredClone(preset.settings.uiEmission)},preset.enabled,true);
