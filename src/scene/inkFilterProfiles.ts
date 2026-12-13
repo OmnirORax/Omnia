@@ -9,8 +9,7 @@ export const INK_TUNING_DOFS={
  transparency:{min:0,max:1,initial:0},
  contourWidth:AC_EDGE_THICKNESS,
 } as const;
-/** Numeric emitter controls use the same scalar offset resolver and domains.
- * Optional effect controls still use the existing glow profile. */
+/** Numeric emitter DOFs use scalar offsets; typed emitter DOFs below use explicit values. */
 export const GLOW_TUNING_DOFS={
  stops:{...AC_GLOW_STOPS,initial:DEFAULT_AC_GLOW.stops},
  uniform:{...AC_GLOW_UNIFORM,initial:DEFAULT_AC_GLOW.uniform},
