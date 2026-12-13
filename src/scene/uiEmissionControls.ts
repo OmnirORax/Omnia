@@ -89,6 +89,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const selectedInkKeys=()=>sharedId()?[]:acEditableMaterialCarrierKeys(host.read(),origin);
  const selectedGlowKeys=()=>sharedId()?[]:acEditableGlowCarrierKeys(host.read(),origin);
  const selectedCarrierKeys=():PaintLeafKey[]=>[...selectedInkKeys(),...selectedGlowKeys()];
+ const sharedConsumers=()=>{const id=sharedId();return id?paintHierarchyKeys('ordinary',PAINT_LEAVES.filter(leaf=>inkBindingIds(filters()?.components[leaf]).includes(id))):[];};
  const numericGlowEditable=()=>editable()||!!sharedId();
  const selectedDofLeaves=()=>[...new Set((sharedId()?sharedConsumers():selectedCarrierKeys()).map(k=>paintKeyParts(k)[1]))];
  let dofSupportSignature='',dofSupport=new Set<InkDof>();
@@ -121,7 +122,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  
  const material=()=>draft?acInkMaterial(draft):sharedInkFilterMaterial(filters(),sharedId())??acReadMaterial(host.read(),origin,selectedInkKeys());
  const materialEditable=()=>!!draft||!!sharedId()||selectedInkKeys().length>0;
- const sharedConsumers=()=>{const id=sharedId();return id?paintHierarchyKeys('ordinary',PAINT_LEAVES.filter(leaf=>inkBindingIds(filters()?.components[leaf]).includes(id))):[];};
  const materialWorld=(world:World,delta:InkFilterEdit)=>sharedId()?acEditSharedInkFilterWorld(world,origin,sharedId(),delta):acEditMaterialWorld(world,origin,selectedInkKeys(),delta);
  const neutralEditable=()=>materialEditable()||neutralGlowKeys().length>0;
  const glowNeutral=()=>acGlowNeutralFilter(current(),draft||sharedId()?glow():preferred(neutralGlowKeys())?profile(preferred(neutralGlowKeys())!):undefined);
