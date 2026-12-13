@@ -61,7 +61,7 @@ function coreDofFromGlow(glow:ACGlowSettings):ACCoreDof{
  if(mode==='independent')return {mode,stops:glow.coreStops??0,uniform:glow.coreUniform??0,level:acCoreLevel(glow)};
  return {mode};
 }
-function applyCoreDof(base:ACGlowSettings,core:ACCoreDof):Partial<ACGlowSettings>{
+function applyCoreDof(core:ACCoreDof):Partial<ACGlowSettings>{
  const clear={coreProtected:undefined,coreStops:undefined,coreUniform:undefined,coreLevel:undefined};
  switch(core.mode){
   case 'protected':return {...clear,coreLock:true,coreIndependent:false};
@@ -208,16 +208,16 @@ function resolveScalarFilter(profiles:InkFilterProfiles|undefined,leaf:PaintLeaf
 export function resolveInkFilterTuning(profiles:InkFilterProfiles|undefined,leaf:InkLeaf):Partial<InkTuning>|undefined{
  return resolveScalarFilter(profiles,leaf);
 }
-export function resolveGlowFilterTuning(profiles:InkFilterProfiles|undefined,leaf:GlowLeaf,base:ACGlowSettings=DEFAULT_AC_GLOW):Partial<ACGlowSettings>|undefined{
+export function resolveGlowFilterTuning(profiles:InkFilterProfiles|undefined,leaf:GlowLeaf):Partial<ACGlowSettings>|undefined{
  const resolved=resolveScalarFilter(profiles,leaf);if(!resolved)return;
  const {core,...settings}=resolved;
- return {...settings,...(core?applyCoreDof(base,core):{})};
+ return {...settings,...(core?applyCoreDof(core):{})};
 }
 export function sharedGlowTuning(profiles:InkFilterProfiles|undefined,id:string):Partial<ACGlowSettings>{
  const delta=profiles?.shared[id]?.delta,core=delta?.core as ACCoreDof|undefined;
  return {...Object.fromEntries(Object.keys(GLOW_TUNING_DOFS).map(key=>[key,sharedTuning(delta,key as GlowTuningKey)])),
   ...Object.fromEntries(glowValueKeys.filter(key=>key!=='core'&&delta?.[key]!==undefined).map(key=>[key,copyGlowValue(key,delta![key] as GlowTuning[typeof key])])),
-  ...(core?applyCoreDof(DEFAULT_AC_GLOW,core):{})};
+  ...(core?applyCoreDof(core):{})};
 }
 /** Capture a complete carrier response in the existing local-config format.
  * Defaults are implicit for material DOFs and explicit for scalar overrides
