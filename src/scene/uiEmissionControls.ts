@@ -422,7 +422,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  textureIntensityRow.title='Allow proportional and uniform glow intensity to affect texture glow.';
  textureIntensityToggle.onchange=()=>attempt(()=>updateGlow({patternIntensityCoupled:textureIntensityToggle.checked}));
  syncs.push(()=>{
-  const g=glow(),values=selectedGlowDofProfiles('patternIntensityCoupled').map(v=>v.patternIntensityCoupled===true),state=selectedValueState(values);
+  const values=selectedGlowDofProfiles('patternIntensityCoupled').map(v=>v.patternIntensityCoupled===true),state=selectedValueState(values);
   textureIntensityRow.style.display=selectedGlowDofProfiles('textureGlowEnabled').some(acTextureGlowEnabled)?'':'none';
   textureIntensityToggle.checked=state.mixed?false:values.length>0&&values[0];textureIntensityToggle.indeterminate=state.mixed;textureIntensityToggle.setAttribute('aria-checked',state.mixed?'mixed':String(textureIntensityToggle.checked));textureIntensityToggle.disabled=!numericGlowEditable()||!supportsSelectedGlowDof('patternIntensityCoupled');
  });
