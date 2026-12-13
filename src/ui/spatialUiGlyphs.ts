@@ -246,7 +246,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     const includeText=textActive&&!!pane.elements.size;
     // A pane has one fill mapping and glow accumulation pass. Keep incompatible paint native.
     const includeSvg=hasSymbols&&autoIcon&&(!includeText||
-     autoText&&!autoContour&&motifMapped(palette,'text')===motifMapped(palette,'icon')&&sameValue(effectivePaintTuning(palette,'text'),effectivePaintTuning(palette,'icon'))&&(autoGlow||!sourceGlow));
+     autoText&&!autoContour&&!!patternTargets.text===!!patternTargets.icon&&motifMapped(palette,'text')===motifMapped(palette,'icon')&&sameValue(effectivePaintTuning(palette,'text'),effectivePaintTuning(palette,'icon'))&&(autoGlow||!sourceGlow));
     const svgRouting=includeSvg?includeText?2:1:0;
     if(!includeText&&!includeSvg){
      pane.svgRouting=svgRouting;
