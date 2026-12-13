@@ -383,8 +383,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     }
    }
    batch.setMaterials(acSourceTuning(activeUiEmission(palette)),[effectivePaintTuning(palette,'background').material,effectivePaintTuning(palette,'button').material]);
-   batch.setPattern(patternPalette,field?.sourceUniforms,field?.sourceImage);
-   batch.setField(field?.base[0],field?.base[2],field?.width??innerWidth,field?.height??innerHeight);
+   batch.setField(field?.base[1],field?.base[2],field?.base[0],field?.width??innerWidth,field?.height??innerHeight);
    if(!batch.setGeometry(paints,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';
     for(const entry of active){presentPaint(entry,[]);entry.outputKey=entry.surfaceKey=undefined;}
@@ -405,10 +404,10 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  }
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
-  const next=rule?.enabled?screenSpatialPalette(value):undefined;
   const nextPatternTargets=new Set((['background','button'] as const).filter(channel=>ruleAuto(rule,channel)&&!paintCarrierLocked(rule,channel)));
   const nextPattern=nextPatternTargets.size?value:undefined;
-  const patternChanged=!sameValue([patternSettings(nextPattern),[...nextPatternTargets]],[patternSettings(patternPalette),[...patternTargets]]);
+  const next=rule?.enabled?screenSpatialPalette(value,!!nextPattern):undefined;
+  const patternChanged=!sameValue([nextPattern,[...nextPatternTargets]],[patternPalette,[...patternTargets]]);
   const before=activeUiEmission(palette),emission=activeUiEmission(next);
   const nextContours={border:contourConfig(next,rule,'border'),buttonBorder:contourConfig(next,rule,'buttonBorder')};
   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border'),buttonBorder:ruleAuto(rule,'buttonBorder')};

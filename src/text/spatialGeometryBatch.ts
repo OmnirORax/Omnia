@@ -1,12 +1,6 @@
 import {acSourceInkGLSL,acMaterialInkGLSL,acMaterialUniforms,acMaterialDisplayRGB,type ACInkMaterial,type ACSourceTuning} from '../properties/acSourceInk.ts';
 import {uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-import {wallpaperSampleGLSL,type WallpaperSampleUniforms} from '../scene/wallpaperSample.ts';
-import {createMotifSourceField,motifSourceGLSL,type MotifSourceFrame} from '../scene/motifSourceField.ts';
-import {layoutMotifField} from '../scene/motifMapper.ts';
-import type {PixelMotifs} from '../properties/pixelMotifs.ts';
-import type {TextPalette} from '../properties/textPalette.ts';
-import {sameValue} from '../core/equality.ts';
 import {acEdgeContrastGLSL} from '../properties/uiEdgeContrast.ts';
 import * as THREE from 'three';
 import {packWindowPaint} from '../ui/spatialPresentation.ts';
@@ -128,7 +122,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
  const blank=new THREE.DataTexture(new Uint8Array([0,0,0,0]),1,1);blank.needsUpdate=true;
  const uniforms={
   mask:{value:blank as THREE.Texture},inner:{value:blank as THREE.Texture},
-  fillField:{value:blank as THREE.Texture},mappedField:{value:blank as THREE.Texture},
+  fillField:{value:blank as THREE.Texture},mappedField:{value:blank as THREE.Texture},patternField:{value:blank as THREE.Texture},
   viewport:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2(1,1)},
   sourceTuning:{value:[new THREE.Vector4(1,0,1,0),new THREE.Vector4(1,0,1,0)]},inkTuning:{value:[new THREE.Vector4(),new THREE.Vector4()]},
   materialColors:{value:[new THREE.Vector3(),new THREE.Vector3()]},materialHasColor:{value:[false,false]},
@@ -150,9 +144,6 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
    in vec4 box,region,fillColor,options,clipRect;
    uniform vec2 viewport;
    out vec2 screen,uv;
-   #ifdef PATTERN_SOURCE
-   out vec2 patternUV;
-   #endif
    flat out vec4 fillInk,settings,clip;
    void main(){
     vec2 point=position.xy;
@@ -168,30 +159,20 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
     point=mix(strip.xy,strip.zw,point);
     screen=box.xy+point*box.zw;
     uv=region.xy+point*region.zw;
-    #ifdef PATTERN_SOURCE
-    patternUV=(point*box.zw-floor((box.zw-placement.zw)*.5))/max(placement.zw,vec2(.0001));
-    #endif
     fillInk=fillColor;settings=options;clip=clipRect;
     vec2 outputPoint=screen+placement.xy;
     gl_Position=vec4(outputPoint.x/viewport.x*2.0-1.0,1.0-outputPoint.y/viewport.y*2.0,0.0,1.0);
    }`,
   fragmentShader:`
    precision highp float;
-   uniform sampler2D mask,inner,fillField,mappedField;
+   uniform sampler2D mask,inner,fillField,mappedField,patternField;
    uniform vec2 fieldSize;
    uniform vec4 sourceTuning[2],inkTuning[2];uniform vec3 materialColors[2];uniform bool materialHasColor[2];
    in vec2 screen,uv;
    flat in vec4 fillInk,settings,clip;
    out vec4 color;
    ${spatialCoverageCompositeGLSL}
-   #ifdef PATTERN_SOURCE
-   #define texture2D texture
-   ${wallpaperSampleGLSL}
-   ${motifSourceGLSL}
-   in vec2 patternUV;
-   #else
    ${SCENE_COLOR_SPACE_GLSL}
-   #endif
    ${uiEmissionMathGLSL}
    ${acEdgeContrastGLSL}
    ${acSourceInkGLSL}
@@ -207,15 +188,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
     vec2 fieldUV=spatialFieldUV(screen,fieldSize);
     {
      // The field alpha describes emission, while geometry supplies surface coverage.
-     vec4 fill=fillInk.a<0.0?vec4((fillInk.a== -2.0?texture(mappedField,fieldUV):texture(fillField,fieldUV)).rgb,1.0):fillInk;
-     #ifdef PATTERN_SOURCE
-     if(fillInk.a<=-3.0){
-      int row=int(-fillInk.a-3.0)*2;
-      vec3 header=texelFetch(motifPatches,ivec2(0,row),0).xyz;
-      MotifSource selected=sampleMotifLayout(vec2(patternUV.x,1.0-patternUV.y),header.xy,int(header.z),row,1);
-      if(selected.coverage>0.0)fill.rgb=selected.raw;
-     }
-     #endif
+     vec4 fill=fillInk.a<0.0?vec4((fillInk.a<=-3.0?texture(patternField,fieldUV):fillInk.a== -2.0?texture(mappedField,fieldUV):texture(fillField,fieldUV)).rgb,1.0):fillInk;
      if(fillInk.a<0.0&&settings.w>0.0){int slot=int(settings.w)-1;fill.rgb=acMaterialInk(fill.rgb,sourceTuning[slot],inkTuning[slot],materialColors[slot],materialHasColor[slot],settings.y);}
      else fill.rgb=clamp(fill.rgb*settings.y,0.0,1.0);
      color=spatialInk(fill,fillCoverage);
@@ -232,15 +205,6 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
  const boundSlots:PaintBounds[]=[];
  const metrics={draws:0,get bakes(){return bakes;}};
  let materials:readonly (ACInkMaterial|undefined)[]=[];
- let motif:ReturnType<typeof createMotifSourceField>|undefined,pattern:MotifSourceFrame|undefined,patternSource:WallpaperSampleUniforms|undefined,patternAspect=1;
- const layouts=new Map<number,PixelMotifs>();let uploaded:PixelMotifs[]=[];
- function fittedLayout(aspect:number){
-  const key=pattern!.fit?Number(Math.max(.0001,aspect/patternAspect).toPrecision(4)):0;
-  let layout=layouts.get(key);if(!layout){
-   layout=layoutMotifField(pattern!.motifs!,{aspect:key||undefined,mode:pattern!.copies?.mode??'adaptive',tuning:pattern!.copies?.tuning??{limit:0},scale:pattern!.scale*pattern!.pitch,extent:pattern!.extent});
-   if(layouts.size>=128)layouts.delete(layouts.keys().next().value!);layouts.set(key,layout);
-  }return layout;
- }
  function attributes(size:number){
   if(size<=capacity)return;
   // Three caches the instance limit and buffer bindings on first draw.
@@ -288,16 +252,8 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
    materials=profiles;
    for(const slot of [0,1] as const){const p=profiles[slot],v=acMaterialUniforms(p??legacy,p);uniforms.sourceTuning.value[slot].set(...v.source);uniforms.inkTuning.value[slot].set(...v.ink);uniforms.materialColors.value[slot].set(...v.color);uniforms.materialHasColor.value[slot]=v.hasColor;}
   },
-  setField(fill:THREE.Texture|undefined,mapped:THREE.Texture|undefined,w:number,h:number){
-   uniforms.fillField.value=fill??blank;uniforms.mappedField.value=mapped??blank;uniforms.fieldSize.value.set(w,h);
-  },
-  setPattern(palette:TextPalette|undefined,source:WallpaperSampleUniforms|undefined,image:string|undefined){
-   const motifs=palette?.pixelMotifs,active=!!(source?.image.value&&motifs?.patches.length&&palette?.centerImagePixels&&(!motifs.image||motifs.image===image));
-   if(active!==!!pattern){material.defines=active?{PATTERN_SOURCE:1}:{};material.needsUpdate=true;}
-   if(!active||!source||!palette||!motifs){pattern=undefined;layouts.clear();uploaded=[];return;}
-   const extent=palette.motifExtent??'finite',next:MotifSourceFrame={pattern:true,debug:false,scale:palette.scale??1,centered:true,layered:true,extent,pitch:extent==='finite'?1:(palette.motifTuning?.pitch??100)/100,fit:!!palette.motifFit,motifs,copies:{mode:palette.motifCopies??'adaptive',tuning:palette.motifTuning??{},carrier:false}};
-   if(source!==patternSource||!motif){motif??=createMotifSourceField();Object.assign(material.uniforms,source,{time:{value:0},bounce:{value:1},light:{value:0},waves:{value:0},feedbackStrength:{value:0}},motif.uniforms);patternSource=source;}
-   if(!sameValue(next,pattern)||patternAspect!==source.imageAspect.value){pattern=next;patternAspect=source.imageAspect.value;layouts.clear();uploaded=[];motif.configure(next,image,1,{left:0,top:0,right:1,bottom:1},undefined,false,true);}
+  setField(fill:THREE.Texture|undefined,mapped:THREE.Texture|undefined,pattern:THREE.Texture|undefined,w:number,h:number){
+   uniforms.fillField.value=fill??blank;uniforms.mappedField.value=mapped??blank;uniforms.patternField.value=pattern??blank;uniforms.fieldSize.value.set(w,h);
   },
   setGeometry(items:readonly GeometryPaint[],allShapes=items.map(i=>i.shape)){
    if(allShapes!==previousShapes||!atlas){
@@ -312,7 +268,6 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
    if(!count||!atlas)return true;
    attributes(count);
    let i=0;
-   const used:PixelMotifs[]=[],rows=new Map<PixelMotifs,number>();
    for(const item of items){
     const fill=item.alpha>0&&item.ink?.[3]!==0;
     if(!fill)continue;
@@ -323,17 +278,16 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
      set('hole',i,...box.hole);
      set('region',i,...box.region);
     }
-    set('placement',i,item.offset?.[0]??0,item.offset?.[1]??0,pattern&&item.pattern?item.shape.width:0,pattern&&item.pattern?item.shape.height:0);
+    set('placement',i,item.offset?.[0]??0,item.offset?.[1]??0,0,0);
     set('clipRect',i,...(item.clip??[-1e5,-1e5,1e5,1e5]));
     let ink=item.ink??[0,0,0,-1] as const,brightness=item.brightness;
     const profile=item.materialSlot===undefined?undefined:materials[item.materialSlot];
-    if(pattern&&item.pattern&&!profile?.color){const layout=fittedLayout(item.shape.width/item.shape.height);let row=rows.get(layout);if(row===undefined){row=used.length;used.push(layout);rows.set(layout,row);}ink=[0,0,0,-3-row];}
+    if(item.pattern&&!profile?.color)ink=[0,0,0,-3];
     if(ink[3]>0&&profile){const rgb=acMaterialDisplayRGB(ink.slice(0,3),profile,brightness);ink=[rgb[0],rgb[1],rgb[2],ink[3]];brightness=1;}
     set('fillColor',i,...ink);
     set('options',i,item.alpha,brightness,+!!item.ring,item.materialSlot===undefined?0:item.materialSlot+1);
     i++;
    }
-   if(used.length&&(used.length!==uploaded.length||used.some((layout,i)=>layout!==uploaded[i]))){motif!.uploadGeometryLayouts(used);uploaded=used;}
    count=i;geometry.instanceCount=count;
    for(const name of changed)geometry.getAttribute(name).needsUpdate=true;
    changed.clear();
@@ -345,7 +299,7 @@ export function createSpatialGeometryBatch(renderer:THREE.WebGLRenderer){
    if(count){renderer.render(scene,camera);metrics.draws++;}
   },
   dispose(){
-   motif?.dispose();geometry.dispose();material.dispose();coverageMask.dispose();innerMask.dispose();blank.dispose();
+   geometry.dispose();material.dispose();coverageMask.dispose();innerMask.dispose();blank.dispose();
   },
  };
 }

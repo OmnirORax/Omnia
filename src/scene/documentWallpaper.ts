@@ -76,9 +76,10 @@ function retainWallpaperFrame(palette:TextPalette,field:boolean,worldField:boole
    notify();
   }};
 }
-/** Screen-space surfaces use the same classification, without text-local pattern fitting. */
-export function screenSpatialPalette(palette?:TextPalette){
+/** Screen-space consumers share the existing centered motif field; only selected carriers request it. */
+export function screenSpatialPalette(palette?:TextPalette,includePattern=false){
  if(!palette||palette.debugPattern)return;
+ if(includePattern)return palette;
  const {centerImagePixels,repeatMotifs,pixelMotifs,motifFit,motifCrop,motifCopies,motifExtent,motifGrouping,motifTuning,scale,...base}=palette;
  return base;
 }
