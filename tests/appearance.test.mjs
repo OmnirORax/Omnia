@@ -161,7 +161,7 @@ test('global Nodes defaults share workspace export and history without rewriting
 
 test('pattern source follows the existing underlined AC text carrier',()=>{
  const world=emptyWorld();
- world.appearance={text:{palette:{centerImagePixels:true,colors:['#00ffff']}},imageColors:{default:{enabled:true,manual:[],imageV2:{},paintLocks:[]}}};
+ world.appearance={text:{palette:{centerImagePixels:true,colors:['#00ffff']}},imageColors:{default:{enabled:true,manual:[],imageV2:{},acChannels:['text','textContour','glyphGlow'],paintLocks:[]}}};
  let paint=worldTextPaint(world);
  assert.equal(paint.patternSource,true);
  assert.equal(paint.patternContourSource,true);
