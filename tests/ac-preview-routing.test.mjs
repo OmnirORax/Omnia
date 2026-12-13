@@ -19,6 +19,8 @@ test('unlocked inactive profiles retain settings without requesting scene paint'
 test('editing a carrier requests rendering whichever coloring rule is active',()=>{
  const world=emptyWorld(),keys=['ordinary:borderGlow'],motif=['motif:borderGlow'];
  setPaintHierarchyActive(world,undefined,keys,true);setPaintHierarchyActive(world,undefined,motif,true);
+ // Activation chooses the rendering owner; editing locks remain independent.
+ setPaintHierarchyLocked(world,undefined,[...keys,...motif],false);
  assert.equal(acEditedPaintVisible(world,acEditGlowWorld(world,undefined,keys,{spread:42}),undefined,keys),true);
  assert.equal(acEditedPaintVisible(world,acEditGlowWorld(world,undefined,motif,{spread:42}),undefined,motif),true);
 });
