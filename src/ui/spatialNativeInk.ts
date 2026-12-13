@@ -1,5 +1,5 @@
 import {sameValue} from '../core/equality.ts';
-import {ruleAuto,ruleAutoGlow,textContourActive,type AutoColorRule} from '../scene/autoColors.ts';
+import {paintCarrierLocked,ruleAuto,ruleAutoGlow,textContourActive,type AutoColorRule} from '../scene/autoColors.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {createSpatialUiGlyphs} from './spatialUiGlyphs.ts';
 import {screenSpatialPalette} from '../scene/documentWallpaper.ts';
@@ -21,12 +21,18 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
  const pending=new Set<HTMLElement>();
  const manualText=new Set<Element>(),manualSymbols=new Set<Element>();
  const symbolReason=new Map<Element,string>(),textReason=new Map<Element,string>();
- let currentRule:AutoColorRule|undefined,palette:TextPalette|undefined,placementFrame=0;
+ let currentRule:AutoColorRule|undefined,palette:TextPalette|undefined,screenPalette:TextPalette|undefined,selectedPatterns:Partial<Record<'text'|'icon'|'textContour'|'glyphGlow',boolean>>={},placementFrame=0;
  let paint:ResolvedPaint={};
  const glyphs=createSpatialUiGlyphs(schedule);
  const autoIcon=()=>ruleAuto(currentRule,'icon');
  const autoText=()=>ruleAuto(currentRule,'text'),autoGlow=()=>ruleAutoGlow(currentRule,'glyphGlow');
  const enabled=()=>!!currentRule?.enabled&&!!currentRule.imageV2&&!!palette;
+ const readPatternTargets=()=>({
+  text:ruleAuto(currentRule,'text')&&!paintCarrierLocked(currentRule,'text'),
+  icon:ruleAuto(currentRule,'icon')&&!paintCarrierLocked(currentRule,'icon'),
+  textContour:textContourActive(currentRule)&&!paintCarrierLocked(currentRule,'textContour'),
+  glyphGlow:ruleAutoGlow(currentRule,'glyphGlow')&&!paintCarrierLocked(currentRule,'glyphGlow'),
+ });
 
  function align(){
   placementFrame=0;
@@ -41,7 +47,7 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
    element.style.setProperty('--omnium-native-spatial-x',`${-left}px`);
    element.style.setProperty('--omnium-native-spatial-y',`${-top}px`);
   }
-  glyphs.render(paint,autoText(),autoGlow(),autoIcon(),textContourActive(currentRule));
+  glyphs.render(paint,autoText(),autoGlow(),autoIcon(),textContourActive(currentRule),selectedPatterns);
  }
  function schedule(){
   if(!placementFrame)placementFrame=requestAnimationFrame(align);
@@ -104,8 +110,8 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
     sizes.unobserve(element);placements.delete(element);
    }else if(icon&&geometry)pending.add(element);
   }
-  source.update(icons.size?palette:undefined);
-  if(touched)glyphs.update(palette);
+  source.update(icons.size?palette:undefined,false,!!selectedPatterns.icon);
+  if(touched)glyphs.update(palette,selectedPatterns);
   if(pending.size)schedule();
  }
  const report:PaintReporter=({element,manualInk},part)=>{
@@ -127,21 +133,23 @@ export function createSpatialNativeInk(discovery:ReturnType<typeof createSpatial
   return {status:'unsupported',reason:textReason.get(element)??(glow&&!glyphs.glowApplied(element)?'The native shadow has no compatible resolved text glow profile.':
    (element instanceof HTMLElement?glyphs.reason(element):undefined)??'Glyph coverage or color field is unavailable.')};
  };
- const glyphInputs=()=>[enabled(),autoIcon(),autoText(),autoGlow(),textContourActive(currentRule),paint.glow,paint.glowSpread,paint.fieldGlowTechnique,
+ const glyphInputs=()=>[enabled(),autoIcon(),autoText(),autoGlow(),textContourActive(currentRule),selectedPatterns,paint.glow,paint.glowSpread,paint.fieldGlowTechnique,
   autoText()?undefined:paint.color,autoGlow()?undefined:paint.glowColor];
  return {report,get metrics(){return glyphs.metrics;},
   update(rule:AutoColorRule|undefined,value:TextPalette|undefined,appearance:ResolvedPaint){
    const before=glyphInputs(),wasEnabled=enabled(),iconsEnabled=ruleAuto(currentRule,'icon'),wasAutoGlow=autoGlow();
    const fontChanged=paint.font!==appearance.font||paint.fontSize!==appearance.fontSize||paint.embolden!==appearance.embolden;
-   currentRule=rule;paint=appearance;
-   const screen=screenSpatialPalette(value),fieldChanged=!sameValue(screen,palette);
-   if(fieldChanged)palette=screen;
+   currentRule=rule;paint=appearance;palette=value;
+   const nextPatterns=readPatternTargets(),nextScreen=screenSpatialPalette(value,Object.values(nextPatterns).some(Boolean));
+   const fieldChanged=!sameValue([nextScreen,nextPatterns],[screenPalette,selectedPatterns]);
+   screenPalette=nextScreen;selectedPatterns=nextPatterns;
    if(wasEnabled!==enabled()||iconsEnabled!==ruleAuto(rule,'icon')||wasAutoGlow!==autoGlow()){
     refresh(Array.from(discovery.elements,entry=>({element:entry.element,entry,geometry:false})));
     if(!enabled())glyphs.clear();
    }
    if(fieldChanged&&enabled()){
-    source.update(icons.size?palette:undefined);glyphs.update(palette);
+    source.update(icons.size?palette:undefined,false,!!selectedPatterns.icon);
+    glyphs.update(palette,selectedPatterns);
    }
    if(fontChanged)glyphs.invalidate();
    else if(!sameValue(before,glyphInputs()))glyphs.invalidatePaint();
