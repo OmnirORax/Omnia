@@ -1,6 +1,6 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {sameValue} from '../core/equality.ts';
-import {intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld} from './acIntensity.ts';
+import {intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
@@ -382,15 +382,19 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const colorRow=document.createElement('label'),colorInput=document.createElement('input'),sourceButton=document.createElement('button');
  colorInput.type='color';colorInput.setAttribute('aria-label','Carrier color');
  sourceButton.type='button';sourceButton.textContent='Source';sourceButton.title='Use the image or backdrop colors again.';sourceButton.setAttribute('aria-label','Use image or backdrop color');
- colorRow.append('Color',colorInput,sourceButton);body.append(colorRow);
+ const resetButton=document.createElement('button');resetButton.type='button';resetButton.textContent='Reset DOFs';resetButton.title='Restore the default response of all underlined carriers, keeping their chosen colors.';
+ resetButton.onclick=()=>attempt(()=>{cancelEdits();host.change(world=>applyAppearance(world,acResetCarrierResponses(world,origin)));sync();});
+ colorRow.append('Color',colorInput,sourceButton,resetButton);body.append(colorRow);
  colorInput.oninput=()=>previewMaterial({color:colorInput.value});
  colorInput.onchange=()=>attempt(()=>updateMaterial({color:colorInput.value}));
- sourceButton.onclick=()=>attempt(()=>updateMaterial({color:null}));
+ sourceButton.onclick=()=>attempt(()=>{cancelEdits();updateMaterial({color:null});sync();});
  syncs.push(()=>{
   const state=selectedValueState(materialValues('color'));
   if(document.activeElement!==colorInput)colorInput.value=typeof state.value==='string'?state.value:'#ffffff';
   colorInput.disabled=!!draft||!materialEditable();
+  sourceButton.textContent=!state.mixed&&state.value===null?'Source ✓':'Source';
   sourceButton.disabled=!!draft||!materialEditable()||state.value===null&&!state.mixed;
+  resetButton.disabled=!!draft||!!sharedId()||!selectedCarrierKeys().length;
   colorRow.title=state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
  });
  const paleRow=materialSlider('paleAmount','Pale %',0,99);

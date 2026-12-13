@@ -1,6 +1,6 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {sameValue} from '../core/equality.ts';
-import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,acGlowNeutralFilter,type ACGlowNeutralFilter,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_HUE_SHIFT,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,acGlowNeutralFilter,type ACGlowNeutralFilter,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {autoColorKey,paintKeyParts,unlockedPaintKeys,unlockedPaintCarrierKeys,paintLeafActive,paintCarrierLocked} from './autoColors.ts';
 import {isGlowLeaf,isInkLeaf,type InkLeafKey,type InkLeaf,type PaintLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
 import {editGlowResponses,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkResponses,captureInkResponse,captureGlowResponse,type GlowEdit} from './imageV2Settings.ts';
@@ -157,6 +157,21 @@ export function acEditGlowWorld(world:World,origin:Origin|undefined,keys:readonl
  if(!selected.length)return world;
  const response=editGlowResponses(previous,selected,delta);
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous?.uiEmission??DEFAULT_UI_EMISSION),response.profiles,undefined,response.filters);
+}
+/** Restore the selected carrier responses, keeping their input color and shared owners.
+ * Global backdrop/geometry settings and all locked carriers are untouched. */
+export function acResetCarrierResponses(world:World,origin?:Origin):World{
+ const {color:_color,...material}=acInkMaterial();
+ const ink=acEditableMaterialCarrierKeys(world,origin),glow=acEditableGlowCarrierKeys(world,origin);
+ let next=acEditMaterialWorld(world,origin,ink,{...material,brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.initial});
+ if(glow.length)next=acEditGlowWorld(next,origin,glow,{
+  ...DEFAULT_AC_GLOW,sourceMode:'rgb',hueShift:AC_HUE_SHIFT.initial,hueShiftReverse:false,
+  coreIndependent:false,coreProtected:undefined,coreStops:undefined,coreUniform:undefined,coreLevel:undefined,
+  textEmissionEnabled:true,textureGlowEnabled:false,textureSpread:DEFAULT_AC_GLOW.spread,
+  patternIntensityCoupled:false,textAccumulationLimit:null,patternAccumulationLimit:null,
+  neutralFilter:acGlowNeutralFilter(DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW),
+ });
+ return next;
 }
 /** Capture the target set and domain once, independent of subsequent pointer hover. */
 export function bindACIntensity(world:World,origin:Origin|undefined,mode:IntensityMode,source:PaintSource='ordinary'){

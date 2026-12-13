@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acGlowNeutralFilter,validACGlow} from '../src/properties/uiEmission.ts';
 import {acInkMaterial,validACInkMaterial} from '../src/properties/acSourceInk.ts';
-import {paintLeafMaterial,paintLeafContourWidth,glowLeafProfile,editInkMaterials,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editInkMaterials,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
-import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acEditNeutralWorld} from '../src/scene/acIntensity.ts';
+import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acEditNeutralWorld,acResetCarrierResponses} from '../src/scene/acIntensity.ts';
 import {validPaletteSettings} from '../src/properties/textPalette.ts';
 
 test('material edits capture selected source and leaf only; unrelated sliders preserve the snapshot',()=>{
@@ -114,4 +114,20 @@ test('first carrier edit captures active legacy values and does not overwrite hi
  assert.equal(after.inkFilters.components.textContour.local.brightness,-.7);
  assert.deepEqual(Object.keys(after.inkFilters.components),['textContour']);
  assert.ok(validImageV2Settings(after));
+});
+
+test('reset selected responses preserves chosen colors, locked carrier values and activation',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['background','textContour']);
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const colored=acEditMaterialWorld(world,undefined,keys,{color:'#234567',brightness:.4,transparency:.5,saturation:1.6,paleAmount:.3});
+ const before=colored.appearance.imageColors.default;
+ const next=acResetCarrierResponses(colored),after=next.appearance.imageColors.default,settings=after.imageV2;
+ for(const leaf of ['background','textContour']){
+  assert.deepEqual(paintLeafMaterial(settings,'ordinary',leaf),{...acInkMaterial(),color:'#234567'});
+  const tuning=paintLeafTuning(settings,'ordinary',leaf);assert.equal(tuning.brightness,1);assert.equal(tuning.transparency,0);
+ }
+ assert.equal(paintLeafMaterial(settings,'ordinary','text').saturation,.7);
+ assert.deepEqual(after.paintLocks,before.paintLocks);assert.deepEqual(after.acChannels,before.acChannels);
+ assert.ok(validImageV2Settings(settings));
 });
