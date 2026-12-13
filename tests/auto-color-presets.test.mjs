@@ -435,11 +435,14 @@ test('carrier presets filter by every underlined carrier and display their carri
  const text=captureAutoColorPreset(world,undefined,'image','Text only',['text']);
  const backgroundAndButton=captureAutoColorPreset(world,undefined,'image','Background + button',['background','button']);
  const textAndBackground=captureAutoColorPreset(world,undefined,'image','Text + background',['text','background']);
+ const textBackgroundAndButton=captureAutoColorPreset(world,undefined,'image','Text + background + button',['text','background','button']);
  const textDofs=captureAutoColorPreset(world,undefined,'image','Text DOFs',{text:['saturation']});
  const response=captureAutoColorPreset(world,undefined,'image','Whole response');
  const appearance=captureNamedAppearancePreset(world,undefined,'Whole appearance');
  const all=[text,backgroundAndButton,textAndBackground,textDofs,response,appearance];
  assert.deepEqual(filterAutoColorPresetsByCarriers(all,['text','background']).map(p=>p.name),['Text + background','Whole response','Whole appearance']);
+ assert.deepEqual(filterAutoColorPresetsByCarriers([textBackgroundAndButton],['text','background']).map(p=>p.name),['Text + background + button']);
+ assert.deepEqual(filterAutoColorPresetsByCarriers([textAndBackground],['text','background','button']),[]);
  assert.deepEqual(filterAutoColorPresetsByCarriers(all,[]),all);
  assert.equal(autoColorPresetOptionLabel(backgroundAndButton),'■ ▬ Background + button');
  assert.equal(autoColorPresetOptionLabel(textAndBackground),'T ■ Text + background');
