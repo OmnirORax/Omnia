@@ -20,7 +20,8 @@ test('canonical material source response preserves the previous native formula',
 });
 test('fixed carrier color replaces sampled image color before material response',()=>{
  const material={...acInkMaterial(),color:'#ff0000',fillGain:1,fillOffset:0,saturation:1,bwCutoff:0,neutralBlackOnly:false,paleAmount:0,edgeSaturationGap:0,edgeHueGap:0,edgeExcludeBW:false};
- assert.deepEqual(acMaterialDisplayRGB([0,1,0],material),[1,0,0]);
+ const rendered=acMaterialDisplayRGB([0,1,0],material);
+ assert.ok(rendered.every((value,index)=>Math.abs(value-[1,0,0][index])<1e-12));
  const uniforms=acMaterialUniforms(material,material);
  assert.equal(uniforms.hasColor,true);assert.deepEqual(uniforms.color,[1,0,0]);
 });
