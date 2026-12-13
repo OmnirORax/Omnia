@@ -431,7 +431,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  backend.add(new Option('Cached joint emission (refresh at rest)','joint'));
  backendRow.append('Propagation',dropdown(backend));body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
- syncs.push(()=>{setDropdownValue(backend,glow().propagation);backend.disabled=!!draft||!editable()||!acTextEmissionEnabled(glow());});
+ syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.propagation??'joint'),state=selectedValueState(values);selectReadback(backend,state.value??glow().propagation??'joint',state.mixed);backend.disabled=!!draft||!editable()||!acTextEmissionEnabled(glow());});
  // A single visible control with two independently stored values.
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;
@@ -442,7 +442,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const intensityRead=()=>Math.round(intensity().read(glow()));
  const intensityDelta=(n:number)=>intensity().delta(n);
  const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
-  step:1,format:n=>intensity().format(n),
+  step:1,format:n=>intensity().format(n),mixed:()=>mixedGlow(g=>intensity().read(g),uniformMode?'uniform':'stops'),
   preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
  });
  const intensityInput=intensityRow.querySelector('input')!;
@@ -476,9 +476,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   return texture&&!text?'texture':text&&!texture?'emission':spreadTarget;
  };
  const spreadRead=()=>effectiveSpreadTarget()==='texture'?acTextureSpread(glow()):glow().spread;
+ const spreadValues=()=>selectedGlowProfiles().flatMap(g=>{const target=effectiveSpreadTarget(g);return target==='both'?[g.spread,acTextureSpread(g)]:[target==='texture'?acTextureSpread(g):g.spread];});
  const spreadDelta=(n:number):GlowEdit=>g=>{const target=effectiveSpreadTarget(g);return target==='both'?{spread:n,textureSpread:n}:acSpreadDelta(g,target,n);};
  const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
-  step:1,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
+  step:1,mixed:()=>selectedValueState(spreadValues()).mixed,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
  });
  const spreadInput=spreadRow.querySelector('input')!,spreadModes=document.createElement('span');
  spreadModes.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
@@ -537,16 +538,16 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // The core slider controls the entire independent radiance, not one of
  // two potentially saturated contributions. Its range is the visible peak.
  const coreIntensityRow=slider('Core intensity %',0,100,()=>acCoreLevel(glow())*100,n=>updateGlow({coreLevel:n/100}),{
-  step:.1,format:n=>Number(n.toFixed(1))+'%',
+  step:.1,format:n=>Number(n.toFixed(1))+'%',mixed:()=>mixedGlow(g=>acCoreLevel(g),'core'),
   preview:n=>previewGlow(n===undefined?undefined:{coreLevel:n/100}),
  });
  const coreIntensityInput=coreIntensityRow.querySelector('input')!;
  coreIntensityInput.title='Independent display-range intensity. Scales both captured source contributions together, without changing the halo.';
  function syncCore(){
-  const g=glow(),mode=acCoreMode(g),disabled=!numericGlowEditable()||!g.sharp||!supportsSelectedGlowDof('core');
-  setDropdownValue(coreMode,mode);coreMode.disabled=disabled;
-  coreIntensityRow.style.display=mode==='independent'?'':'none';
-  coreIntensityInput.disabled=disabled||mode!=='independent';
+  const g=glow(),modes=selectedGlowDofProfiles('core').map(acCoreMode),state=selectedValueState(modes),mode=state.value??acCoreMode(g),allIndependent=modes.length>0&&modes.every(v=>v==='independent'),disabled=!numericGlowEditable()||!g.sharp||!supportsSelectedGlowDof('core');
+  selectReadback(coreMode,mode,state.mixed);coreMode.disabled=disabled;
+  coreIntensityRow.style.display=allIndependent?'':'none';
+  coreIntensityInput.disabled=disabled||!allIndependent;
   coreIntensityInput.setAttribute('aria-label','Core intensity');
  }
  syncs.push(syncCore);
@@ -554,7 +555,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  for(const [key,label,min,max,step] of [['distribution','Intensity distribution',-1,1,.05],
   ['highlight','Khronos',0,1,.01],
  ] as const){
-  const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
+  const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,mixed:()=>mixedGlow(g=>g[key],key),preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
   balls.add(row,label,()=>[{glow:{[key]:min}},{glow:{[key]:max}}]);
   tailRows.push(row);
   syncs.push(()=>{row.querySelector('input')!.disabled=!numericGlowEditable();});
@@ -580,7 +581,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   return selected?paintLeafContourWidth(resolvedInkSettings(host.read(),rule()?.imageV2),motifMapped(rule()?.imageV2,'textContour')?'motif':'ordinary'):acEdgeThickness(current());
  },n=>{
   if(contourShapeEditable())host.change(world=>applyAppearance(world,sharedId()?materialWorld(world,{contourWidth:n}):acEditContourWidthWorld(world,origin,n)));
- },{step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',preview:n=>{
+ },{step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',mixed:()=>selectedValueState(contourWidthValues()).mixed,preview:n=>{
   if(!contourShapeEditable())return;
   const world=host.read(),next=n===undefined?world:sharedId()?materialWorld(world,{contourWidth:n}):acEditContourWidthWorld(world,origin,n);
   if(host.previewAppearance)host.previewAppearance(next);else host.preview(next);
@@ -588,9 +589,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||(!sharedId()&&!(s.textEffect&&s.textEffect!=='off')&&!selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour'));});
  body.append(bwRow);
  checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!textShapeEditable());
- checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable());
- checkbox('Black only',neutralBlackOnly,on=>editNeutral({blackOnly:on}),()=>!neutralEditable());
- checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable());
+ checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable(),()=>selectedValueState(neutralExcludeValues()).mixed);
+ checkbox('Black only',neutralBlackOnly,on=>editNeutral({blackOnly:on}),()=>!neutralEditable(),()=>selectedValueState(neutralBlackValues()).mixed);
+ checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable(),()=>mixedMaterial('edgeExcludeBW'));
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  const tail=document.createDocumentFragment();tail.append(...tailRows);
