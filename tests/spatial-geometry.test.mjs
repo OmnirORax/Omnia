@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds,resolveBoxRadii,insetBoxCoverage,compatibleBoxInset,rasterBoxCoverage,boxCoverageKey,boxCoverageBounds,containedBoxEmitter} from '../src/text/spatialGeometryBatch.ts';
 
 test('spatial coverage shares local shapes and leaves blur padding between distinct tiles',()=>{
@@ -173,23 +172,22 @@ test('checkbox solid emitter fits its existing contour mask without expanding pr
 });
 
 
-test('pattern source is fitted independently to each underlined carrier geometry',t=>{
+test('selected carriers of different geometries sample one shared centered pattern field',t=>{
  const original=globalThis.document;
  globalThis.document={createElement:()=>({width:300,height:150,getContext:()=>({beginPath(){},roundRect(){},fill(){}})})};
  t.after(()=>{globalThis.document=original;});
+ const source=new T.Texture(),mapped=new T.Texture(),pattern=new T.Texture();
  const renderer={clear(){},render(scene){
   const geometry=scene.children[0].geometry,material=scene.children[0].material;
-  const fill=geometry.getAttribute('fillColor'),placement=geometry.getAttribute('placement');
-  assert.equal(fill.getW(0),-3,'the selected source region replaces ordinary ink before AC material filters');
+  const fill=geometry.getAttribute('fillColor');
+  assert.equal(fill.getW(0),-3,'selected carriers use the shared pattern source');
   assert.equal(fill.getW(1),-3);
-  assert.equal(placement.getZ(0),100);assert.equal(placement.getW(0),50);
-  assert.equal(placement.getZ(1),50);assert.equal(placement.getW(1),100);
-  assert.equal(material.uniforms.motifPatches.value.image.height,4,'two distinct geometry aspects get two independent layouts');
+  assert.equal(material.uniforms.patternField.value,pattern,'both geometries sample the same source texture');
+  assert.match(material.fragmentShader,/texture\\(patternField,fieldUV\\)/,'pattern sampling uses the shared screen-space field');
+  assert.doesNotMatch(material.fragmentShader,/sampleMotifLayout|motifPatches|patternUV/,'there is no geometry-specific fitter or layout');
  }};
  const batch=createSpatialGeometryBatch(renderer);t.after(()=>batch.dispose());
- const {uniforms}=createWallpaperSampling();uniforms.image.value=new T.Texture();uniforms.imageAspect.value=1;
- const motifs={image:'source-image',size:[.2,.2],patches:[{source:[0,0,.2,.2],x:0,y:0,scale:1}]};
- batch.setPattern({centerImagePixels:true,motifFit:true,motifExtent:'finite',motifCopies:'adaptive',motifTuning:{limit:0},pixelMotifs:motifs},uniforms,'source-image');
+ batch.setField(source,mapped,pattern,300,200);
  const wide={width:100,height:50,border:1,radii:[6,6,6,6]},tall={width:50,height:100,border:1,radii:[6,6,6,6]};
  assert.ok(batch.setGeometry([
   {shape:wide,x:0,y:0,alpha:1,brightness:1,pattern:true},
