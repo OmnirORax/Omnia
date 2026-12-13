@@ -73,7 +73,7 @@ function validCoreDof(value:unknown):value is ACCoreDof{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const core=value as Record<string,unknown>;
  if(core.mode==='protected'||core.mode==='coupled')return Object.keys(core).length===1;
- if(core.mode==='protectedCurrent')return Object.keys(core).length===3&&typeof core.coreLock==='boolean'&&validACGlow({...DEFAULT_AC_GLOW,coreLock:core.coreLock,coreIndependent:false,coreProtected:core.protected as NonNullable<ACGlowSettings['coreProtected']>});
+ if(core.mode==='protectedCurrent')return Object.keys(core).length===3&&typeof core.coreLock==='boolean'&&!!core.protected&&typeof core.protected==='object'&&validACGlow({...DEFAULT_AC_GLOW,coreLock:core.coreLock,coreIndependent:false,coreProtected:core.protected as NonNullable<ACGlowSettings['coreProtected']>});
  if(core.mode==='independent')return Object.keys(core).length===4&&validACGlow({...DEFAULT_AC_GLOW,coreLock:false,coreIndependent:true,coreStops:core.stops as number,coreUniform:core.uniform as number,coreLevel:core.level as number});
  return false;
 }
