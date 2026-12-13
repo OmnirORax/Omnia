@@ -14,7 +14,7 @@ function rangeProjection(input:HTMLInputElement,row:HTMLElement){
  let last=-1;
  return {element:wrapper,display(value:number,min:number,max:number,mixed=false){
   const fraction=max>min?Math.max(0,Math.min(1,(value-min)/(max-min))):1;
-  wrapper.dataset.mixed=String(mixed);fill.style.opacity=mixed?'0':'1';
+  fill.style.opacity=mixed?'0':'1';
   if(fraction!==last){last=fraction;fill.style.transform=`scaleX(${fraction})`;}
  }};
 }
@@ -24,7 +24,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  let session:Session|undefined,disposed=false,committing=false,retained:{configuration:ConfirmedMathValue;snap?:number;min:number;max:number;maximum:number}|undefined;
  const maximum=()=>typeof options.max==='number'?options.max:options.max();
  const projection=options.range?rangeProjection(button,options.range):undefined;
- const display=(n:number,editing=false)=>{const mixed=!editing&&options.mixed?.()===true,formatted=mixed?'Mixed':options.format?.(n)??String(n);if(button.value!==formatted)button.value=formatted;button.setAttribute('aria-valuetext',formatted);button.toggleAttribute('data-mixed',mixed);projection?.display(n,options.min,maximum(),mixed);};
+ const display=(n:number,editing=false)=>{const mixed=!editing&&options.mixed?.()===true,formatted=mixed?'Mixed':options.format?.(n)??String(n);if(button.value!==formatted)button.value=formatted;button.setAttribute?.('aria-valuetext',formatted);button.toggleAttribute?.('data-mixed',mixed);projection?.display(n,options.min,maximum(),mixed);};
  const commit=(n:number)=>{if(button.disabled)return;committing=true;try{options.commit(n);}finally{committing=false;}};
  const remember=(active:Session)=>{retained={configuration:active.number.currentConfiguration,snap:active.number.grid?.snap,min:active.number.min,max:active.number.max,maximum:active.maximum};};
  const closePanel=(accept=false)=>{delete button.dataset.mathActive;const active=session;if(!active)return;if(accept&&active.panel)confirmWindowWithin(active.panel);active.epoch++;active.unmount?.();active.unmount=undefined;active.panel?.remove();active.panel=undefined;};
