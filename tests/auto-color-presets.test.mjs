@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
 import {checkedWorld} from '../src/core/transfer.ts';
 import {createStore} from '../src/core/store.ts';
-import {applyAutoColorPreset,matchingAutoColorPreset,captureAutoColorPreset,captureNamedAppearancePreset,readLegacyAutoColorPresets,recoverAutoColorPresets,encodeAutoColorPresets,importAutoColorPresets} from '../src/scene/autoColorPresets.ts';
+import {applyAutoColorPreset,matchingAutoColorPreset,captureAutoColorPreset,captureNamedAppearancePreset,readLegacyAutoColorPresets,recoverAutoColorPresets,encodeAutoColorPresets,importAutoColorPresets,filterAutoColorPresetsByCarriers,autoColorPresetOptionLabel,autoCarrierPresetName} from '../src/scene/autoColorPresets.ts';
 import {validAutoColorPresets} from '../src/scene/autoColorPresetData.ts';
 import {configureImageColorRule} from '../src/scene/autoColors.ts';
 import {glowLeafProfile,paintLeafTuning,captureInkResponse,captureGlowResponse} from '../src/scene/imageV2Settings.ts';
@@ -400,4 +400,23 @@ test('sparse emitter recall after canonical first edit restores only selected DO
  assert.equal(after.glowProfiles.glyphGlow.spread,30);
  assert.equal(after.glowProfiles.glyphGlow.propagation,'joint');
  assert.equal(matchingAutoColorPreset(later,undefined,'image',[snapshot]),snapshot.name);
+});
+
+
+test('carrier presets filter by every underlined carrier and display their carrier icons',()=>{
+ const world=emptyWorld();configureImageColorRule(world,undefined,{},true);
+ const text=captureAutoColorPreset(world,undefined,'image','Text only',['text']);
+ const backgroundAndButton=captureAutoColorPreset(world,undefined,'image','Background + button',['background','button']);
+ const textAndBackground=captureAutoColorPreset(world,undefined,'image','Text + background',['text','background']);
+ const textDofs=captureAutoColorPreset(world,undefined,'image','Text DOFs',{text:['saturation']});
+ const response=captureAutoColorPreset(world,undefined,'image','Whole response');
+ const appearance=captureNamedAppearancePreset(world,undefined,'Whole appearance');
+ const all=[text,backgroundAndButton,textAndBackground,textDofs,response,appearance];
+ assert.deepEqual(filterAutoColorPresetsByCarriers(all,['text','background']).map(p=>p.name),['Text + background','Whole response','Whole appearance']);
+ assert.deepEqual(filterAutoColorPresetsByCarriers(all,[]),all);
+ assert.equal(autoColorPresetOptionLabel(backgroundAndButton),'■ ▬ Background + button');
+ assert.equal(autoColorPresetOptionLabel(textAndBackground),'T ■ Text + background');
+ const unnamed=captureAutoColorPreset(world,undefined,'image',autoCarrierPresetName(['button','background']),['button','background']);
+ assert.equal(autoColorPresetOptionLabel(unnamed),'■ ▬');
+ assert.equal(autoCarrierPresetName(['button','background']),autoCarrierPresetName(['background','button']));
 });

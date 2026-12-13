@@ -6,7 +6,7 @@ import {editHierarchicalPreset} from './workspace-ac-preset.mjs';
 import {configureImageColorRule,setPaintHierarchyActive,paintHierarchyKeys,setPaintHierarchyLocked,togglePaintHierarchyEditing} from '../../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW} from '../../src/properties/uiEmission.ts';
 import {acInkMaterial} from '../../src/properties/acSourceInk.ts';
-import {captureAutoColorPreset,captureNamedAppearancePreset,recoverAutoColorPresets,applyAutoColorPreset} from '../../src/scene/autoColorPresets.ts';
+import {captureAutoColorPreset,captureNamedAppearancePreset,recoverAutoColorPresets,applyAutoColorPreset,autoCarrierPresetName} from '../../src/scene/autoColorPresets.ts';
 import {imageV2Palette,editInkResponses,editGlowLeaves,captureGlowResponse} from '../../src/scene/imageV2Settings.ts';
 import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter} from '../../src/scene/inkFilterProfiles.ts';
 import {defaultScene} from '../../src/scene/state.ts';
@@ -58,6 +58,13 @@ workspaceFixtures.push({id:'selected-carrier-config-preset',edit:world=>{
  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});
 
+workspaceFixtures.push({id:'unnamed-selected-carrier-preset',edit:world=>{
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,enabled:true,saturation:.8}},true);
+ const leaves=['background','button'];
+ const preset=captureAutoColorPreset(world,undefined,'image',autoCarrierPresetName(leaves),leaves);
+ recoverAutoColorPresets(world,{image:[preset]});
+}});
+ 
 workspaceFixtures.push({id:'canonical-carrier-response',edit:world=>{
  configureImageColorRule(world,undefined,{paintTuning:{'ordinary:text':{brightness:.4,transparency:.2}},glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4}}},true);
  const previous=world.appearance.imageColors.default.imageV2;

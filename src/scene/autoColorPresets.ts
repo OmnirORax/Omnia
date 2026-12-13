@@ -9,8 +9,8 @@ import {authoredTextPaint,writePaint} from '../core/appearance.ts';
 import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {defaultScene} from './state.ts';
-import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
-import {isInkLeaf,PAINT_LEAVES,AUTO_COLOR_LABELS,MOTIF_GLOW_LABELS,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
+import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilterEdit,type InkFilterProfiles,INK_DOF_KEYS,supportedInkDofs} from './inkFilterProfiles.ts';
+import {isInkLeaf,PAINT_LEAVES,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialCarrierKeys,acEditableGlowCarrierKeys} from './acIntensity.ts';
@@ -108,8 +108,48 @@ export function captureNamedAppearancePreset(world:World,origin:Origin|undefined
 }
 
 /** The keys in the saved config are the boundary; no duplicate selection list. */
-function presetLeaves(preset:AutoColorResponsePreset):PaintLeaf[]{
- return [...Object.keys(preset.settings.inkFilters?.components??{}),...Object.keys(preset.settings.glowProfiles??{})] as PaintLeaf[];
+export function autoColorPresetLeaves(preset:AutoColorPreset):PaintLeaf[]{
+ if(preset.appearance)return [];
+ return [...new Set([...Object.keys(preset.settings.inkFilters?.components??{}),...Object.keys(preset.settings.glowProfiles??{})])] as PaintLeaf[];
+}
+const AUTO_CARRIER_PRESET_PREFIX='__carrier__:';
+const PRESET_CARRIER_ICONS:readonly {leaves:readonly PaintLeaf[];icon:string;label:string}[]=[
+ {leaves:['text','icon','glyphGlow'],icon:'T',label:'Text and icons'},
+ {leaves:['textContour'],icon:'T◌',label:'Text contour'},
+ {leaves:['border','borderGlow'],icon:'□',label:'Window contours'},
+ {leaves:['background'],icon:'■',label:'Window backgrounds'},
+ {leaves:['buttonBorder','buttonBorderGlow'],icon:'▭',label:'Button contours'},
+ {leaves:['button'],icon:'▬',label:'Button surfaces'},
+ {leaves:['checkbox'],icon:'▣',label:'Checkbox fill'},
+ {leaves:['nodes','nodeGlow'],icon:'●',label:'Node and Omnic'},
+ {leaves:['binders','binderGlow'],icon:'━',label:'Binder'},
+ {leaves:['trailGlow'],icon:'∿',label:'Mouse trail'},
+ {leaves:['ripple'],icon:'◎',label:'Ripple color'},
+];
+/** Stable internal key for an unnamed carrier preset; the visible label is its carrier icon set. */
+export function autoCarrierPresetName(leaves:readonly PaintLeaf[]):string{
+ const indices=[...new Set(leaves)].map(leaf=>PAINT_LEAVES.indexOf(leaf)).filter(index=>index>=0).sort((a,b)=>a-b);
+ if(!indices.length)throw Error('Unlock at least one carrier to save its configuration.');
+ return AUTO_CARRIER_PRESET_PREFIX+indices.join('.');
+}
+function isAutoCarrierPresetName(name:string){return name.startsWith(AUTO_CARRIER_PRESET_PREFIX);}
+function isUnnamedCarrierPreset(preset:AutoColorPreset){return !!preset.partial&&isAutoCarrierPresetName(preset.name);}
+export function filterAutoColorPresetsByCarriers(presets:readonly AutoColorPreset[],selected:readonly PaintLeaf[]):AutoColorPreset[]{
+ if(!selected.length)return [...presets];
+ const required=new Set(selected);
+ return presets.filter(preset=>!preset.partial||[...required].every(leaf=>autoColorPresetLeaves(preset).includes(leaf)));
+}
+export function autoColorPresetOptionLabel(preset:AutoColorPreset):string{
+ if(!preset.partial)return preset.name;
+ const leaves=autoColorPresetLeaves(preset);
+ const icons=PRESET_CARRIER_ICONS.filter(group=>group.leaves.some(leaf=>leaves.includes(leaf))).map(group=>group.icon).join(' ');
+ const name=isUnnamedCarrierPreset(preset)?'':preset.name;
+ return [icons,name].filter(Boolean).join(' ')||preset.name;
+}
+function autoColorPresetDescription(preset:AutoColorPreset):string{
+ if(!preset.partial)return preset.name;
+ const leaves=autoColorPresetLeaves(preset),groups=PRESET_CARRIER_ICONS.filter(group=>group.leaves.some(leaf=>leaves.includes(leaf))).map(group=>group.label);
+ return [...groups,isUnnamedCarrierPreset(preset)?'':preset.name].filter(Boolean).join(' · ');
 }
 /** The dropdown reports the live authored values, never a separate history state. */
 export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,presets:readonly AutoColorPreset[],preferred=''){
@@ -123,7 +163,7 @@ export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode
     const selection=Object.fromEntries(Object.entries(preset.settings.inkFilters!.components).map(([leaf,b])=>[leaf,Object.keys(b!.local!)])) as PresetDofSelection;
     return sameValue(preset.settings,sparsePresetSettings(settings,selection));
    }
-   return sameValue(preset.settings,selectedPresetSettings(settings,presetLeaves(preset),preset.settings));
+   return sameValue(preset.settings,selectedPresetSettings(settings,autoColorPresetLeaves(preset),preset.settings));
   }
   const current=full??=captureAutoColorPreset(world,origin,mode,'');
   return preset.enabled===current.enabled&&sameValue([...preset.manual].sort(),[...current.manual].sort())&&
@@ -227,61 +267,72 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  const row=document.createElement('div'),select=document.createElement('select'),name=document.createElement('input'),save=document.createElement('button'),remove=document.createElement('button'),recover=document.createElement('button'),copy=document.createElement('button'),paste=document.createElement('button');
  row.className='preset-row auto-color-preset-row';
  select.setAttribute('aria-label','Auto-color presets');const picker=dropdown(select);
- name.type='text';name.placeholder='Preset name';name.setAttribute('aria-label','Preset name');
+ name.type='text';name.maxLength=100;name.placeholder='Optional name';name.setAttribute('aria-label','Preset name');
  save.type=remove.type='button';save.textContent='Save';remove.textContent='Delete';remove.title='Delete selected preset';remove.setAttribute('aria-label',remove.title);
- save.title='Save the current configuration under this name; an existing name updates that preset.';
+ save.title='Save the underlined carrier combination; its name is optional.';
  const boundary=document.createElement('select');boundary.setAttribute('aria-label','Preset boundary');
- boundary.add(new Option('Response','response'));boundary.add(new Option('Appearance','appearance'));boundary.add(new Option('Selected carriers','carriers'));
+ boundary.add(new Option('Underlined carriers','carriers'));boundary.add(new Option('Response','response'));boundary.add(new Option('Appearance','appearance'));boundary.value='carriers';
  const boundaryPicker=dropdown(boundary);
  const dofs=document.createElement('button'),dofPanel=document.createElement('div');dofs.type='button';dofs.textContent='DOFs…';dofs.setAttribute('aria-expanded','false');dofPanel.hidden=true;
- boundaryPicker.title='Save boundary: response, whole appearance or unlocked carriers.';
+ dofs.title='Choose the DOFs to capture, limited to those supported by every underlined carrier.';
+ boundaryPicker.title='Save boundary: underlined carriers, whole response or whole appearance.';
  recover.type='button';recover.textContent='Recover local presets';
  recover.title='Import presets saved by older builds on this preview origin. Existing workspace presets are preserved.';
  let hasLegacy=false;try{hasLegacy=AUTO_COLOR_PRESET_MODES.some(mode=>localStorage.getItem(storageKey(mode))!==null);}catch{/* No access to old storage. */}
  recover.hidden=!hasLegacy;
  copy.type=paste.type='button';copy.textContent='Copy presets';paste.textContent='Paste presets';
- let presets:AutoColorPreset[]=[],shown='',previous:World|undefined;
+ let presets:AutoColorPreset[]=[],visiblePresets:AutoColorPreset[]=[],shown='',shownInput='',previous:World|undefined,previousCarrierSignature='';
+ const unlocked=(world:World)=>[...new Set(unlockedPaintCarrierKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]))];
+ let choices:{key:InkDof;input:HTMLInputElement;supported:boolean}[]=[],dofSelectionSignature='';
+ function closeDofs(){
+  choices=[];dofSelectionSignature='';dofPanel.replaceChildren();dofPanel.hidden=true;boundary.disabled=false;
+  dofs.textContent='DOFs…';dofs.setAttribute('aria-expanded','false');
+ }
  function sync(force=false,preferred=shown){
-  const world=host.read();
-  const next=readPresets(world,mode);
-  if(!force&&previous&&previous.appearance===world.appearance&&(!origin||previous.nodes===world.nodes)&&presets===next)return;
+  const world=host.read(),next=readPresets(world,mode),leaves=unlocked(world),signature=[...leaves].sort().join('|');
+  const listChanged=force||presets!==next||signature!==previousCarrierSignature;
+  const modelChanged=!previous||previous.appearance!==world.appearance||!!origin&&previous.nodes!==world.nodes;
+  if(!listChanged&&!modelChanged)return;
   previous=world;
-  if(presets!==next||force){presets=next;select.replaceChildren(new Option('Presets… / Custom',''),...presets.filter(p=>!p.id).map(p=>new Option(p.name,p.name)));}
-  const choice=matchingAutoColorPreset(world,origin,mode,presets,preferred);
-  setDropdownValue(select,choice);
-  picker.title=choice||'Presets… / Custom';
+  if(!dofPanel.hidden&&signature!==dofSelectionSignature)closeDofs();
+  if(listChanged){
+   presets=next;visiblePresets=filterAutoColorPresetsByCarriers(presets.filter(p=>!p.id),leaves);
+   select.replaceChildren(new Option('Presets… / Custom',''),...visiblePresets.map(p=>new Option(autoColorPresetOptionLabel(p),p.name)));
+   previousCarrierSignature=signature;
+  }
+  const choice=matchingAutoColorPreset(world,origin,mode,visiblePresets,preferred),selected=visiblePresets.find(p=>p.name===choice);
+  setDropdownValue(select,choice);picker.title=selected?autoColorPresetDescription(selected):'Presets… / Custom';
   // Do not discard an independently typed name on a model notification.
-  if(name.value===shown)name.value=choice;
-  shown=choice;remove.disabled=!choice;
+  if(name.value===shownInput)name.value=selected?(isUnnamedCarrierPreset(selected)?'':selected.name):'';
+  shown=choice;shownInput=name.value;remove.disabled=!choice;dofs.disabled=!leaves.length;
+  name.placeholder=dofPanel.hidden&&boundary.value==='carriers'?'Optional name':'Preset name';
+  save.disabled=!dofPanel.hidden?!choices.some(choice=>choice.supported&&choice.input.checked):boundary.value==='carriers'&&!leaves.length;
+  save.title=dofPanel.hidden&&boundary.value==='carriers'?'Save the underlined carrier combination; its name is optional.':'Save the selected preset boundary under this name.';
  }
  const transfer=document.createElement('div');transfer.className='auto-color-preset-transfer';
  transfer.append(recover,copy,paste);
- row.append(picker,remove,name,save,boundaryPicker,dofs,transfer);body.append(row,dofPanel);sync(true);
- const unlocked=(world:World)=>[...new Set(unlockedPaintCarrierKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]))];
- let choices:{leaf:PaintLeaf;key:InkDof;input:HTMLInputElement}[]=[];
- function closeDofs(){
-  choices=[];dofPanel.replaceChildren();dofPanel.hidden=true;boundary.disabled=false;
-  dofs.textContent='DOFs…';dofs.setAttribute('aria-expanded','false');
- }
+ row.append(picker,remove,name,save,boundaryPicker,dofs,transfer);body.append(row,dofPanel);
+ sync(true);
+ boundary.onchange=()=>{sync(true);name.value='';shownInput='';};
  dofs.onclick=()=>attempt(()=>{
-  if(!dofPanel.hidden){closeDofs();return;}
-  const world=host.read(),leaves=unlocked(world);
-  if(!leaves.length)throw Error('Unlock at least one carrier to select its DOFs.');
-  const current=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2)??{};
-  for(const leaf of leaves){
-   const source=motifMapped(current,leaf)?'motif':'ordinary';
-   const config=isInkLeaf(leaf)?captureInkResponse(current,source,leaf):captureGlowResponse(current,source,leaf);
-   const group=document.createElement('fieldset'),legend=document.createElement('legend');
-   legend.textContent=isInkLeaf(leaf)?leaf==='textContour'?'Text contour':leaf==='checkbox'?'Checkboxes':leaf==='ripple'?'Ripples':AUTO_COLOR_LABELS[leaf]:MOTIF_GLOW_LABELS[leaf];
-   group.append(legend);group.style.display='flex';group.style.flexWrap='wrap';group.style.gap='.25rem .65rem';
-   for(const key of Object.keys(config) as InkDof[]){
-    const input=document.createElement('input'),label=document.createElement('label');input.type='checkbox';
-    const title=key==='stops'?'Proportional intensity':key==='uniform'?'Uniform intensity':key==='highlight'?'Khronos':key==='core'?'Core':key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
-    label.append(input,title);group.append(label);choices.push({leaf,key,input});
-   }
-   dofPanel.append(group);
+  if(!dofPanel.hidden){closeDofs();sync(true);return;}
+  const leaves=unlocked(host.read());
+  if(!leaves.length)throw Error('Underline at least one carrier to select its DOFs.');
+  const available=new Set(supportedInkDofs(leaves)),group=document.createElement('fieldset'),legend=document.createElement('legend');
+  legend.textContent='DOFs supported by every underlined carrier';
+  group.append(legend);group.style.display='flex';group.style.flexWrap='wrap';group.style.gap='.25rem .65rem';
+  choices=[];
+  for(const key of INK_DOF_KEYS){
+   const input=document.createElement('input'),label=document.createElement('label');input.type='checkbox';
+   const supported=available.has(key);
+   const title=key==='stops'?'Proportional intensity':key==='uniform'?'Uniform intensity':key==='highlight'?'Khronos':key==='core'?'Core':key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
+   input.disabled=!supported;label.style.opacity=supported?'':'0.38';
+   label.append(input,title);group.append(label);choices.push({key,input,supported});
+   input.onchange=()=>{save.disabled=!choices.some(choice=>choice.supported&&choice.input.checked);};
   }
+  dofPanel.append(group);dofSelectionSignature=[...leaves].sort().join('|');
   boundary.disabled=true;dofPanel.hidden=false;dofs.textContent='Cancel DOFs';dofs.setAttribute('aria-expanded','true');
+  name.placeholder='Preset name';save.disabled=true;
  });
  recover.onclick=()=>attempt(()=>{
   const legacy=readLegacyAutoColorPresets(localStorage);
@@ -302,27 +353,36 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
   if(!choice){sync(true);return;}
   const preset=readPresets(host.read(),mode).find(p=>p.name===choice);if(!preset)throw Error('Preset no longer exists.');
   try{host.change(world=>applyAutoColorPreset(world,origin,mode,preset));}
-  finally{sync(true,choice);name.value=shown;}
+  finally{sync(true,choice);name.value=isUnnamedCarrierPreset(preset)?'':preset.name;shownInput=name.value;}
  });
  save.onclick=()=>attempt(()=>{
-  const label=name.value.trim();if(!label)throw Error('Enter a preset name.');
-  const world=host.read();
-  let leaves:readonly PaintLeaf[]|PresetDofSelection|undefined=boundary.value==='carriers'?unlocked(world):undefined;
+  const typedName=name.value.trim(),world=host.read(),carriers=unlocked(world);
+  let label=typedName,leaves:readonly PaintLeaf[]|PresetDofSelection|undefined=undefined;
   if(!dofPanel.hidden){
+   if(!typedName)throw Error('Enter a preset name for a DOF preset.');
+   const selectedDofs=choices.filter(choice=>choice.supported&&choice.input.checked).map(choice=>choice.key);
+   if(!selectedDofs.length)throw Error('Select at least one supported DOF.');
    const selection:Partial<Record<PaintLeaf,InkDof[]>>={};
-   for(const {leaf,key,input} of choices)if(input.checked)(selection[leaf]??=[]).push(key);
+   for(const leaf of carriers)selection[leaf]=selectedDofs;
    leaves=selection;
-  }
+  }else if(boundary.value==='carriers'){
+   if(!carriers.length)throw Error('Underline at least one carrier to save its configuration.');
+   leaves=carriers;
+   if(!typedName)label=autoCarrierPresetName(carriers);
+   else if(isAutoCarrierPresetName(typedName))throw Error('That name is reserved for unnamed carrier presets.');
+  }else if(!typedName)throw Error('Enter a preset name.');
   const saved=[...readPresets(world,mode)],preset=dofPanel.hidden&&boundary.value==='appearance'?captureNamedAppearancePreset(world,origin,label):captureAutoColorPreset(world,origin,mode,label,leaves);
   if(!validPreset(preset,mode))throw Error('Current auto-color settings are invalid.');
   const index=saved.findIndex(p=>p.name===label);
   if(index>=0&&saved[index].id)throw Error('Edit the shared preset through Edit filter.');
   if(index>=0)saved[index]=preset;else saved.push(preset);
   host.change(world=>writePresets(world,mode,saved));closeDofs();sync(true,label);
+  name.value=typedName;shownInput=name.value;
  });
  remove.onclick=()=>attempt(()=>{
-  const choice=select.value;if(!choice||!confirm('Delete preset "'+choice+'"?'))return;
-  host.change(world=>{const preset=readPresets(world,mode).find(p=>p.name===choice);if(preset?.id&&inkPresetConsumers(world,preset.id).length)throw Error('Uncouple this preset before deleting it.');writePresets(world,mode,readPresets(world,mode).filter(p=>p.name!==choice));});
+  const choice=select.value,preset=readPresets(host.read(),mode).find(p=>p.name===choice);
+  if(!preset||!choice||!confirm('Delete preset "'+autoColorPresetOptionLabel(preset)+'"?'))return;
+  host.change(world=>{const current=readPresets(world,mode).find(p=>p.name===choice);if(current?.id&&inkPresetConsumers(world,current.id).length)throw Error('Uncouple this preset before deleting it.');writePresets(world,mode,readPresets(world,mode).filter(p=>p.name!==choice));});
   sync(true,'');
  });
  return host.subscribe(()=>sync());
