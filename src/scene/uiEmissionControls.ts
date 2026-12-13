@@ -102,13 +102,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const {leaves,supported}=selectedDofSupport();
   return !!sharedId()&&!leaves.length||leaves.length>0&&supported.has(key);
  };
- const supportsSelectedGlowDof=(key:GlowValueKey|GlowTuningKey)=>supportsSelectedDof(key);
  const supportsSelectedNeutralDof=(key:'bwCutoff'|'neutralBlackOnly'='bwCutoff')=>{
   if(draft)return true;
   const {leaves}=selectedDofSupport();
   return !!sharedId()&&!leaves.length||leaves.length>0&&leaves.every(leaf=>isInkLeaf(leaf)?supportsInkDof(leaf,key):supportsInkDof(leaf,'neutralFilter'));
  };
- const supportsSelectedContourDof=()=>{
+ const supportsSelectedContourDof=()=>{if(draft)return true;const {leaves}=selectedDofSupport();return !!sharedId()&&!leaves.length||leaves.length>0&&leaves.every(leaf=>sharedId()?supportsInkDof(leaf,'contourWidth'):leaf==='text'||leaf==='textContour');};
   if(draft)return true;
   const {leaves}=selectedDofSupport();
   return !!sharedId()&&!leaves.length||leaves.length>0&&leaves.every(leaf=>leaf==='text'||leaf==='textContour');
@@ -128,8 +127,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const glowNeutral=()=>acGlowNeutralFilter(current(),draft||sharedId()?glow():preferred(neutralGlowKeys())?profile(preferred(neutralGlowKeys())!):undefined);
  const neutralCutoff=()=>sharedId()&&glow().neutralFilter?glowNeutral().cutoff:materialEditable()?material().bwCutoff:glowNeutral().cutoff;
  const neutralBlackOnly=()=>sharedId()&&glow().neutralFilter?glowNeutral().blackOnly:materialEditable()?material().neutralBlackOnly:glowNeutral().blackOnly;
- const textShapeEditable=()=>!draft&&active()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='text');
- const contourShapeEditable=()=>!!sharedId()||textShapeEditable()||!draft&&active()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour');
+ const textShapeEditable=()=>!draft&&active()&&!sharedId()&&supportsSelectedTextDof();
+ const contourShapeEditable=()=>!draft&&active()&&(sharedId()?supportsSelectedDof('contourWidth'):supportsSelectedContourDof());
  const ink=()=>{const k=preferred(selectedInkKeys());if(!k)return DEFAULT_PAINT_TUNING;const [,l]=paintKeyParts(k),settings=resolvedInkSettings(host.read(),rule()?.imageV2);return paintLeafTuning(settings,motifMapped(settings,l)?'motif':'ordinary',l as InkLeaf);};
  const profile=(k:GlowLeafKey)=>{const [,leaf]=paintKeyParts(k),settings=resolvedInkSettings(host.read(),rule()?.imageV2);return glowLeafProfile(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf as typeof MOTIF_GLOW_CHANNELS[number]);};
  const glow=()=>draft?resolveACGlow(draft.glow):sharedId()?resolveACGlow(sharedGlowTuning(filters(),sharedId())):acReadGlow(host.read(),origin,selectedGlowKeys());
@@ -552,7 +551,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   spreadRow.title=spreadInput.getAttribute('aria-label')!;
   for(const {button,target:choice} of spreadButtons){
    const selected=target==='both'||target===choice,available=supportsSelectedDof(choice==='texture'?'textureSpread':'spread');button.disabled=!numericGlowEditable()||!available||(choice==='emission'?!text:!texture);button.setAttribute('aria-pressed',String(selected));button.style.opacity=!available?'.42':selected?'1':'.5';
-   button.setAttribute('aria-pressed',String(selected));button.style.opacity=selected?'1':'.5';
    button.style.borderColor=selected?'currentColor':'transparent';button.style.fontWeight=selected?'bold':'normal';
    button.style.background=selected?'color-mix(in srgb, currentColor 15%, transparent)':'transparent';
   }
@@ -627,7 +625,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    applyAppearance(world,glowWorld(world,settings));
   });
  });
- syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!textShapeEditable();});
+ syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!textShapeEditable();effectRow.style.opacity=textShapeEditable()?'':'.42';});
  const edgeRow=slider('Text / contour thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>{
   if(sharedId())return sharedInkFilterTuning(filters(),sharedId(),'contourWidth');
   const selected=preferred(selectedInkKeys().filter(k=>paintKeyParts(k)[1]==='textContour'));
@@ -639,12 +637,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const world=host.read(),next=n===undefined?world:sharedId()?materialWorld(world,{contourWidth:n}):acEditContourWidthWorld(world,origin,n);
   if(host.previewAppearance)host.previewAppearance(next);else host.preview(next);
  }});
- syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||(!sharedId()&&!(s.textEffect&&s.textEffect!=='off')&&!selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour'));});
+ syncs.push(()=>{const s=current(),available=supportsSelectedContourDof();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||!available||(!sharedId()&&!(s.textEffect&&s.textEffect!=='off')&&!selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour'));edgeRow.style.opacity=available?'':'.42';});
  body.append(bwRow);
  checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!textShapeEditable());
- checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable(),()=>selectedValueState(neutralExcludeValues()).mixed);
- checkbox('Black only',neutralBlackOnly,on=>editNeutral({blackOnly:on}),()=>!neutralEditable(),()=>selectedValueState(neutralBlackValues()).mixed);
- checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable(),()=>mixedMaterial('edgeExcludeBW'));
+ checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable()||!supportsSelectedDof('neutralFilter'),()=>selectedValueState(neutralExcludeValues()).mixed);
+ checkbox('Black only',neutralBlackOnly,on=>editNeutral({blackOnly:on}),()=>!neutralEditable()||!supportsSelectedNeutralDof('neutralBlackOnly'),()=>selectedValueState(neutralBlackValues()).mixed);
+ checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable()||!supportsSelectedDof('edgeExcludeBW'),()=>mixedMaterial('edgeExcludeBW'));
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  const tail=document.createDocumentFragment();tail.append(...tailRows);
