@@ -210,3 +210,20 @@ test('source and neutral-classification emitter DOFs use explicit typed values',
   assert.equal(validInkFilterProfiles({...shared,components:{[leaf]:{links:{neutralFilter:id}}}}),false,leaf);
  assert.equal(validInkFilterProfiles({...shared,shared:{[id]:{...shared.shared[id],delta:{...shared.shared[id].delta,sourceMode:'hsl'}}}}),false);
 });
+
+test('emitter behavior flags and nullable accumulation limits remain typed and carrier-aware',()=>{
+ const {id,profiles}=createInkFilter(undefined,'Behavior');
+ const shared=editSharedInkFilter(profiles,id,{sharp:false,textEmissionEnabled:false,textureGlowEnabled:true,patternIntensityCoupled:true,textAccumulationLimit:0,patternAccumulationLimit:0});
+ assert.ok(validInkFilterProfiles(shared));
+ const linked=coupleInkFilter(shared,'glyphGlow',id,{sharp:true,textEmissionEnabled:true,textureGlowEnabled:false,patternIntensityCoupled:false,textAccumulationLimit:null,patternAccumulationLimit:null});
+ const resolved=resolveGlowFilterTuning(linked,'glyphGlow');
+ assert.equal(resolved.sharp,false);assert.equal(resolved.textEmissionEnabled,false);assert.equal(resolved.textureGlowEnabled,true);assert.equal(resolved.patternIntensityCoupled,true);
+ assert.equal(resolved.textAccumulationLimit,0);assert.equal(resolved.patternAccumulationLimit,0);
+ const local=editLocalInkFilter(linked,['glyphGlow'],{sharp:true,textEmissionEnabled:true,textAccumulationLimit:null});
+ const overridden=resolveGlowFilterTuning(local,'glyphGlow');
+ assert.equal(overridden.sharp,true);assert.equal(overridden.textEmissionEnabled,true);assert.equal(overridden.textAccumulationLimit,null);
+ assert.ok(validInkFilterProfiles({...shared,components:{nodeGlow:{links:{textAccumulationLimit:id,textEmissionEnabled:id,sharp:id}}}}));
+ assert.equal(validInkFilterProfiles({...shared,components:{trailGlow:{links:{textAccumulationLimit:id}}}}),false);
+ assert.equal(validInkFilterProfiles({...shared,components:{nodeGlow:{links:{textureGlowEnabled:id}}}}),false);
+ assert.equal(validInkFilterProfiles({...shared,components:{trailGlow:{links:{patternAccumulationLimit:id}}}}),false);
+});
