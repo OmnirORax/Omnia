@@ -183,7 +183,7 @@ test('selected carriers of different geometries sample one shared centered patte
   assert.equal(fill.getW(0),-3,'selected carriers use the shared pattern source');
   assert.equal(fill.getW(1),-3);
   assert.equal(material.uniforms.patternField.value,pattern,'both geometries sample the same source texture');
-  assert.match(material.fragmentShader,/texture\\(patternField,fieldUV\\)/,'pattern sampling uses the shared screen-space field');
+  assert.ok(material.fragmentShader.includes('texture(patternField,fieldUV)'),'pattern sampling uses the shared screen-space field');
   assert.doesNotMatch(material.fragmentShader,/sampleMotifLayout|motifPatches|patternUV/,'there is no geometry-specific fitter or layout');
  }};
  const batch=createSpatialGeometryBatch(renderer);t.after(()=>batch.dispose());

@@ -156,7 +156,7 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     const boxShape={width:8,height:8,radii:[0,0,0,0],border:0};
     const boxItems=[{shape:boxShape,x:0,y:0,alpha:1,brightness:1,materialSlot:0},{shape:boxShape,x:8,y:0,alpha:1,brightness:1,materialSlot:1}];
     const blue=new T.DataTexture(new Uint8Array([0,0,255,255]),1,1);blue.needsUpdate=true;
-    boxBatch.setField(blue,blue,16,8);
+    boxBatch.setField(blue,blue,undefined,16,8);
     const boxRead=profile=>{
      boxBatch.setMaterials(acSourceTuning(DEFAULT_UI_EMISSION),[profile,undefined]);
      if(!boxBatch.setGeometry(boxItems))throw Error('Box packing failed');
