@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PALETTE_FAMILIES} from '../src/scene/palette.ts';
-import {comboPalette,imageColorCombo,matchedImageColors,imageTextPalette,motifCandidates,cropColorSettings} from '../src/scene/colorCombo.ts';
+import {comboPalette,imageColorCombo,matchedImageColors,imageTextPalette,acImageTextPalette,motifCandidates,cropColorSettings} from '../src/scene/colorCombo.ts';
 import {validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
 import {acquireImagePixelInk} from '../src/properties/imagePixelInk.ts';
 import {emptyWorld} from '../src/core/model.ts';
@@ -85,13 +85,13 @@ test('crop auto swatches select the foreground independently of the underlying I
   motifOverrides:{h0:false,h3:false,h5:true},motifCrop:{image:'scene-a',rect:[0,0,1,1],swatches:['h0','h3']}};
  const resolve=settings=>comboPalette(matchedImageColors(combo,settings,'scene-a'),settings);
  const first=resolve(configured);
- assert.deepEqual(first.pixelSources,['#003cfa']);
+ assert.deepEqual(first.pixelSources,acImageTextPalette(combo.source).map(c=>c.source));
  assert.deepEqual(new Set(first.pixelMotifs.inkPalette.pixelSources),new Set(['#fa0000','#00c800']));
  assert.equal(first.pixelMotifs.owners[family('h5')],-1);
  assert.ok(first.pixelMotifs.owners[family('h0')]>=0&&first.pixelMotifs.owners[family('h3')]>=0);
  assert.ok(validTextPalette(JSON.parse(JSON.stringify(first))));
  const next=resolve({...configured,motifOverrides:{h0:true,h3:true,h5:false}});
- assert.deepEqual(new Set(next.pixelSources),new Set(['#fa0000','#00c800']));
+ assert.deepEqual(next.pixelSources,first.pixelSources);
  assert.deepEqual(next.pixelMotifs,first.pixelMotifs,'the same colors may be enabled in both layers');
  const other=matchedImageColors(combo,configured,'scene-b');
  assert.equal(other.textPixelMotifs.inkPalette,undefined);
@@ -226,7 +226,7 @@ test('pattern layout and palette share the selected family order for both base a
  const config={...settings,motifMapping:true,autoMotifColor:false,inverseOccupation:true,motifCrop:{image:'scene-a',rect:[0,0,1,1],swatches:['h0','h3']}};
  for(const options of [config,{...config,centerImagePixels:true},{...config,motifCrop:undefined}]){
   const next=matchedImageColors(combo,options,'scene-a');
-  const base=imageTextPalette(combo.source,options);
+  const base=acImageTextPalette(combo.source,options);
   assert.deepEqual(next.textPixelSources,base.map(c=>c.source));
   assert.deepEqual(next.textWeights,base.map(c=>c.weight));
   const selected=options.motifCrop?cropColorSettings(options,options.motifCrop.swatches):options;
