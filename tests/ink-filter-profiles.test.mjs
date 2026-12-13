@@ -2,7 +2,7 @@ import {AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.t
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
-import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,sharedInkFilterTuning} from '../src/scene/inkFilterProfiles.ts';
+import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,validInkFilterDelta,sharedInkFilterTuning} from '../src/scene/inkFilterProfiles.ts';
 
 test('named filters share only authored differences, with local component offsets',()=>{
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
@@ -248,4 +248,13 @@ test('core response is one structured DOF with mode-specific captured values',()
   assert.ok(validInkFilterProfiles(worldLinked),leaf);
   assert.deepEqual(resolveGlowFilterTuning(worldLinked,leaf).coreProtected,protectedCurrent.protected);
  }
+});
+
+test('typed DOF deltas cannot silently lose explicit values during serialization',()=>{
+ for(const key of ['sourceMode','hueShiftReverse','textEmissionEnabled','textureGlowEnabled','patternIntensityCoupled','textAccumulationLimit','patternAccumulationLimit','neutralFilter'])
+  assert.equal(validInkFilterDelta({[key]:undefined}),false,key);
+ assert.ok(validInkFilterDelta({textAccumulationLimit:null,patternAccumulationLimit:0,textureGlowEnabled:false}));
+ for(const core of [{mode:'independent',stops:0,uniform:0,unknown:1},{mode:'independent',stops:undefined,uniform:0,level:1},{mode:'independent',stops:0,uniform:undefined,level:1},{mode:'independent',stops:0,uniform:0,level:undefined}])
+  assert.equal(validInkFilterDelta({core}),false);
+ assert.ok(validInkFilterDelta({core:{mode:'independent',stops:0,uniform:0,level:1}}));
 });

@@ -75,7 +75,7 @@ function validCoreDof(value:unknown):value is ACCoreDof{
  const core=value as Record<string,unknown>;
  if(core.mode==='protected'||core.mode==='coupled')return Object.keys(core).length===1;
  if(core.mode==='protectedCurrent')return Object.keys(core).length===3&&typeof core.coreLock==='boolean'&&!!core.protected&&typeof core.protected==='object'&&validACGlow({...DEFAULT_AC_GLOW,coreLock:core.coreLock,coreIndependent:false,coreProtected:core.protected as NonNullable<ACGlowSettings['coreProtected']>});
- if(core.mode==='independent')return Object.keys(core).length===4&&validACGlow({...DEFAULT_AC_GLOW,coreLock:false,coreIndependent:true,coreStops:core.stops as number,coreUniform:core.uniform as number,coreLevel:core.level as number});
+ if(core.mode==='independent')return Object.keys(core).length===4&&typeof core.stops==='number'&&typeof core.uniform==='number'&&typeof core.level==='number'&&validACGlow({...DEFAULT_AC_GLOW,coreLock:false,coreIndependent:true,coreStops:core.stops as number,coreUniform:core.uniform as number,coreLevel:core.level as number});
  return false;
 }
 export function glowTuningEdit(g:Partial<ACGlowSettings>,base:ACGlowSettings=DEFAULT_AC_GLOW):Partial<GlowTuning>{
@@ -97,7 +97,7 @@ function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
 }
 export function supportsGlowDof(leaf:GlowLeaf,key:GlowTuningKey|GlowValueKey):boolean{return supportsInkDof(leaf,key);}
 function validGlowValue(key:GlowValueKey,value:unknown):boolean{
- return key==='core'?validCoreDof(value):validACGlow({...DEFAULT_AC_GLOW,[key]:value} as ACGlowSettings);
+ return value!==undefined&&(key==='core'?validCoreDof(value):validACGlow({...DEFAULT_AC_GLOW,[key]:value} as ACGlowSettings));
 }
 function copyGlowValue<K extends GlowValueKey>(key:K,value:GlowTuning[K]):GlowTuning[K]{
  if(key==='neutralFilter'&&value)return {...(value as ACGlowNeutralFilter)} as GlowTuning[K];

@@ -144,7 +144,9 @@ export function acApplyAppearance(world:World,next:World,origin?:Origin){
 export function acEditGlowWorld(world:World,origin:Origin|undefined,keys:readonly GlowLeafKey[],delta:GlowEdit){
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],previous=resolvedInkSettings(world,rule?.imageV2);
  if(!rule||!keys.length)return world;
- const response=editGlowResponses(previous,keys,delta);
+ const unlocked=new Set(acEditableGlowKeys(world,origin)),selected=keys.filter(k=>unlocked.has(k));
+ if(!selected.length)return world;
+ const response=editGlowResponses(previous,selected,delta);
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous?.uiEmission??DEFAULT_UI_EMISSION),response.profiles,undefined,response.filters);
 }
 /** Capture the target set and domain once, independent of subsequent pointer hover. */
