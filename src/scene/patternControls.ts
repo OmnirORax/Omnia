@@ -43,7 +43,7 @@ export function patternSelectorControls(
  enabled.type='checkbox';enabledRow.append('Apply pattern',enabled);body.append(enabledRow);
  enabled.onchange=()=>attempt(()=>write({centerImagePixels:enabled.checked}));
  syncs.push(()=>{enabled.checked=!!read().centerImagePixels;});
- const fit=button('Fit to carrier',()=>write({centerImagePixels:true,motifFit:!read().motifFit}));
+ const fit=button('Fit motifs',()=>write({motifFit:!read().motifFit}));
  syncs.push(()=>fit.setAttribute('aria-pressed',String(!!read().motifFit)));
  function select<K extends 'motifExtent'|'motifCopies'>(name:K,options:readonly (readonly [string,string])[]){
   const el=document.createElement('select');
