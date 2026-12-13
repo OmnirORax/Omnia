@@ -93,9 +93,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const sharedConsumers=()=>{const id=sharedId();return id?paintHierarchyKeys(undefined,PAINT_LEAVES.filter(leaf=>inkBindingIds(filters()?.components[leaf]).includes(id))):[];};
  const materialWorld=(world:World,delta:InkFilterEdit)=>sharedId()?acEditSharedInkFilterWorld(world,origin,sharedId(),delta):acEditMaterialWorld(world,origin,selectedInkKeys(),delta);
  const neutralEditable=()=>materialEditable()||neutralGlowKeys().length>0;
- const glowNeutral=()=>acGlowNeutralFilter(current(),draft?glow():preferred(neutralGlowKeys())?profile(preferred(neutralGlowKeys())!):undefined);
- const neutralCutoff=()=>materialEditable()?material().bwCutoff:glowNeutral().cutoff;
- const neutralBlackOnly=()=>materialEditable()?material().neutralBlackOnly:glowNeutral().blackOnly;
+ const glowNeutral=()=>acGlowNeutralFilter(current(),draft||sharedId()?glow():preferred(neutralGlowKeys())?profile(preferred(neutralGlowKeys())!):undefined);
+ const neutralCutoff=()=>sharedId()&&glow().neutralFilter?glowNeutral().cutoff:materialEditable()?material().bwCutoff:glowNeutral().cutoff;
+ const neutralBlackOnly=()=>sharedId()&&glow().neutralFilter?glowNeutral().blackOnly:materialEditable()?material().neutralBlackOnly:glowNeutral().blackOnly;
  const textShapeEditable=()=>!draft&&active()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='text');
  const contourShapeEditable=()=>!!sharedId()||textShapeEditable()||!draft&&active()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour');
  const ink=()=>{const k=preferred(selectedInkKeys());if(!k)return DEFAULT_PAINT_TUNING;const [,l]=paintKeyParts(k),settings=resolvedInkSettings(host.read(),rule()?.imageV2);return paintLeafTuning(settings,motifMapped(settings,l)?'motif':'ordinary',l as InkLeaf);};
@@ -134,10 +134,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    if(previewing)preview(patch);else update(patch);return;
   }
   if(sharedId()){
-   const patch:Partial<ACInkMaterial>={};
+   const patch:InkFilterEdit={neutralFilter:{...glowNeutral(),...delta}};
    if(delta.cutoff!==undefined)patch.bwCutoff=delta.cutoff;
    if(delta.blackOnly!==undefined)patch.neutralBlackOnly=delta.blackOnly;
-   if(Object.keys(patch).length){if(previewing)previewMaterial(patch);else updateMaterial(patch);}
+   const world=host.read(),next=materialWorld(world,patch);
+   if(previewing)previewEditedPaint(world,next,sharedConsumers());
+   else host.change(world=>applyAppearance(world,materialWorld(world,patch)));
    return;
   }
   if(previewing){
@@ -350,7 +352,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceRow.append('Glow source',dropdown(sourceMode));body.append(sourceRow);
  sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
- syncs.push(()=>{setDropdownValue(sourceMode,glow().sourceMode??'rgb');sourceMode.disabled=!editable();});
+ syncs.push(()=>{setDropdownValue(sourceMode,glow().sourceMode??'rgb');sourceMode.disabled=!numericGlowEditable();});
  const bwRow=slider('b/w %',0,100,()=>Math.round(neutralCutoff()*100),n=>editNeutral({cutoff:n/100}),{
   step:1,format:n=>Math.round(n)+'%',preview:n=>{
    if(n!==undefined)editNeutral({cutoff:n/100},true);
@@ -369,7 +371,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  hueShiftSign.onclick=event=>{event.preventDefault();hueShiftRow.cancelValueEdit();attempt(()=>updateGlow({hueShiftReverse:!glow().hueShiftReverse}));};
  hueShiftLabel.append('Hue shift ',hueShiftSign);hueShiftRow.firstChild!.replaceWith(hueShiftLabel);
  syncs.push(()=>{
-  const g=glow(),disabled=!editable()||!acTextEmissionEnabled(g);
+  const g=glow(),disabled=!numericGlowEditable()||!acTextEmissionEnabled(g);
   hueShiftRow.style.display=g.sourceMode==='hueShift'?'':'none';
   hueShiftInput.disabled=hueShiftSign.disabled=disabled;
   hueShiftSign.textContent=g.hueShiftReverse?'−':'+';
@@ -457,7 +459,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   spreadInput.setAttribute('aria-label',target==='both'?'Emission and texture spread':target==='emission'?'Text emission spread':'Texture glow spread');
   spreadRow.title=spreadInput.getAttribute('aria-label')!;
   for(const {button,target:choice} of spreadButtons){
-   const selected=target==='both'||target===choice;button.disabled=!editable()||(choice==='emission'?!text:!texture);
+   const selected=target==='both'||target===choice;button.disabled=!numericGlowEditable()||(choice==='emission'?!text:!texture);
    button.setAttribute('aria-pressed',String(selected));button.style.opacity=selected?'1':'.5';
    button.style.borderColor=selected?'currentColor':'transparent';button.style.fontWeight=selected?'bold':'normal';
    button.style.background=selected?'color-mix(in srgb, currentColor 15%, transparent)':'transparent';
@@ -548,7 +550,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{const s=current();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||(!sharedId()&&!(s.textEffect&&s.textEffect!=='off')&&!selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour'));});
  body.append(bwRow);
  checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!textShapeEditable());
- checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!draft&&!neutralGlowKeys().length);
+ checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable());
  checkbox('Black only',neutralBlackOnly,on=>editNeutral({blackOnly:on}),()=>!neutralEditable());
  checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable());
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
