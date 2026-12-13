@@ -1,6 +1,5 @@
-import {paintLeafActive,type AutoColorRule} from './autoColors.ts';
+import {paintCarrierLocked,paintLeafActive,type AutoColorRule} from './autoColors.ts';
 import {motifMapped,paintLeafTuning,DEFAULT_PAINT_TUNING} from './imageV2Settings.ts';
-import {paintCarrierLocked,paintLeafActive} from './autoColors.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 
 /** The ripple renderer owns shape and emission; AC/M only supplies its ink. */
