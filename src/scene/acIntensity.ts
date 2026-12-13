@@ -1,7 +1,7 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {sameValue} from '../core/equality.ts';
 import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,acGlowNeutralFilter,type ACGlowNeutralFilter,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
-import {autoColorKey,paintKeyParts,unlockedPaintCarrierKeys,paintLeafActive,paintCarrierLocked} from './autoColors.ts';
+import {autoColorKey,paintKeyParts,unlockedPaintCarrierKeys,paintCarrierLocked,paintLeafActive} from './autoColors.ts';
 import {isGlowLeaf,isInkLeaf,type InkLeafKey,type InkLeaf,type PaintLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
 import {editGlowResponses,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkResponses,captureInkResponse,captureGlowResponse,type GlowEdit} from './imageV2Settings.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
@@ -27,7 +27,7 @@ export function acEditableGlowKeys(world:World,origin?:Origin){
 /** Material edits only address consumers that evaluate the saved profile.
  * Never write a global fallback in response to a local editing selection. */
 export function acEditableMaterialKeys(world:World,origin?:Origin){
- return unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).filter((k):k is InkLeafKey=>isInkLeaf(paintKeyParts(k)[1]));
+ return unlockedPaintCarrierKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).filter((k):k is InkLeafKey=>isInkLeaf(paintKeyParts(k)[1]));
 }
 /** Only emitters that consume this filter are editable here. */
 export function acEditableNeutralGlowKeys(world:World,origin?:Origin){
