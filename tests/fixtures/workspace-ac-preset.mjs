@@ -8,7 +8,7 @@ export function editHierarchicalPreset(world){
  configureImageColorRule(world,undefined,{
   motifCustomColor:'#123456',
   motifGlow:{...DEFAULT_AC_GLOW,stops:5},
-  glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4},'motif:borderGlow':{...DEFAULT_AC_GLOW,stops:7}},
+  glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4,propagation:'separate'},'motif:borderGlow':{...DEFAULT_AC_GLOW,stops:7}},
   paintTuning:{'ordinary:text':{brightness:.6,transparency:.3}},
  },true);
  const rule=world.appearance.imageColors.default;

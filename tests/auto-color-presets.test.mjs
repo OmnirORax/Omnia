@@ -64,7 +64,7 @@ test('legacy presets replace stale per-target intensity and restore shared inher
  assert.deepEqual(world.appearance.imageColors.default.paintLocks,['ordinary:borderGlow']);
 });
 
-test('named hierarchical presets round-trip distinct glow and paint values and match the actual live state',()=>{
+test('full response presets snapshot one effective carrier config instead of legacy ordinary/M duplicates',()=>{
  const world=emptyWorld(),preset=editHierarchicalPreset(world);
  const restored=checkedWorld(JSON.parse(JSON.stringify(world)));
  const saved=restored.scene.autoColorPresets.image[0];
@@ -73,13 +73,21 @@ test('named hierarchical presets round-trip distinct glow and paint values and m
  assert.equal(matchingAutoColorPreset(world,undefined,'image',[preset]),'');
  applyAutoColorPreset(world,undefined,'image',saved);
  const settings=world.appearance.imageColors.default.imageV2;
+ assert.equal(settings.paintTuning,undefined);assert.equal(settings.motifGlow,undefined);
  assert.equal(glowLeafProfile(settings,'ordinary','glyphGlow').stops,4);
- assert.equal(glowLeafProfile(settings,'motif','borderGlow').stops,7);
- assert.equal(glowLeafProfile(settings,'motif','glyphGlow').stops,5);
+ assert.equal(glowLeafProfile(settings,'motif','glyphGlow').stops,4);
+ assert.equal(glowLeafProfile(settings,'ordinary','borderGlow').stops,0);
+ assert.equal(glowLeafProfile(settings,'motif','borderGlow').stops,0);
+ assert.equal(glowLeafProfile(settings,'ordinary','glyphGlow').propagation,'separate');
+ assert.equal(glowLeafProfile(settings,'motif','glyphGlow').propagation,'separate');
  assert.equal(paintLeafTuning(settings,'ordinary','text').brightness,.6);
+ assert.equal(paintLeafTuning(settings,'motif','text').brightness,.6);
  assert.equal(paintLeafTuning(settings,'ordinary','text').transparency,.3);
+ assert.equal(paintLeafTuning(settings,'motif','text').transparency,.3);
+ assert.equal(preset.settings.glowProfiles.glyphGlow.stops,DEFAULT_AC_GLOW.stops,'legacy profile stores renderer state, not the carrier DOF');
+ assert.equal(preset.settings.inkFilters.components.glyphGlow.local.stops,4);
  assert.equal(matchingAutoColorPreset(world,undefined,'image',[preset]),preset.name);
- assert.equal(world.appearance.text.palette.glowProfiles['ordinary:glyphGlow'].stops,4);
+ assert.equal(glowLeafProfile(world.appearance.text.palette,'ordinary','glyphGlow').stops,4);
 });
 
 test('selected carriers save and recall in the existing workspace preset list, leaving other carriers untouched',()=>{
@@ -90,8 +98,9 @@ test('selected carriers save and recall in the existing workspace preset list, l
  const original=world.appearance.imageColors.default.imageV2;
  const saved=captureAutoColorPreset(world,undefined,'image','Text + background + glow',['text','background','glyphGlow']);
  assert.equal(saved.partial,true);
- assert.equal(saved.settings.glowProfiles,undefined);
- assert.ok(saved.settings.inkFilters.components.glyphGlow.local);
+ assert.equal(saved.settings.glowProfiles.glyphGlow.propagation,'separate');
+ assert.equal(saved.settings.glowProfiles.glyphGlow.stops,DEFAULT_AC_GLOW.stops);
+ assert.equal(saved.settings.inkFilters.components.glyphGlow.local.stops,4);
  recoverAutoColorPresets(world,{image:[saved]});
  const restored=checkedWorld(JSON.parse(JSON.stringify(world)));
  const preset=restored.scene.autoColorPresets.image[0];
@@ -107,6 +116,8 @@ test('selected carriers save and recall in the existing workspace preset list, l
  assert.deepEqual(paintLeafTuning(after,'ordinary','border'),paintLeafTuning(before,'ordinary','border'));
  assert.equal(glowLeafProfile(after,'ordinary','glyphGlow').stops,4);
  assert.equal(glowLeafProfile(after,'motif','glyphGlow').stops,4);
+ assert.equal(glowLeafProfile(after,'ordinary','glyphGlow').propagation,'separate');
+ assert.equal(glowLeafProfile(after,'motif','glyphGlow').propagation,'separate');
  assert.equal(glowLeafProfile(after,'ordinary','borderGlow').stops,7);
  assert.equal(matchingAutoColorPreset(restored,undefined,'image',[preset]),preset.name);
  assert.deepEqual(restored.scene.autoColorPresets.image[0],preset);
