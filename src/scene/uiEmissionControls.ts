@@ -421,7 +421,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const state=selectedValueState(materialValues('color'));
   if(document.activeElement!==colorInput)colorInput.value=typeof state.value==='string'?state.value:'#ffffff';
   const colorAvailable=supportsSelectedDof('color');
-  colorInput.disabled=!!draft||!materialEditable()||!colorAvailable;row.style.opacity=colorAvailable?'':'.42';
+  colorInput.disabled=!!draft||!materialEditable()||!colorAvailable;colorRow.style.opacity=colorAvailable?'':'.42';
   sourceButton.textContent=!state.mixed&&state.value===null?'Source ✓':'Source';
   sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||state.value===null&&!state.mixed;
   resetButton.disabled=!!draft||!!sharedId()||!selectedCarrierKeys().length;
