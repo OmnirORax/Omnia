@@ -379,7 +379,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     const tileClip=[r.left-pad,r.top-pad,r.left-pad+tile.width,r.top-pad+tile.height] as const;
     for(const local of selections.get(entry)!){
      const target=local.channel==='background'||local.channel==='button'?local.channel:undefined;
-     const pattern=!!target&&patternPalette?.centerImagePixels===true&&patternTargets.has(target);
+     const pattern=patternPalette?.centerImagePixels===true&&(local.sharedEmitter?patternTargets.has('checkbox'):!!target&&patternTargets.has(target));
      paints.push({...local,materialSlot:local.channel==='background'?0:1,ink:local.ink??(pattern?undefined:motifMapped(palette,local.channel)?[0,0,0,-2]:undefined),pattern,x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
@@ -408,6 +408,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const nextPatternTargets=new Set<PaintLeaf>([
    ...(['background','button','border','buttonBorder'] as const).filter(channel=>ruleAuto(rule,channel)&&!paintCarrierLocked(rule,channel)),
    ...(['borderGlow','buttonBorderGlow'] as const).filter(channel=>ruleAutoGlow(rule,channel)&&!paintCarrierLocked(rule,channel)),
+   ...(paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox'))&&!paintCarrierLocked(rule,'checkbox')?['checkbox' as const]:[],
   ]);
   const nextPattern=nextPatternTargets.size?value:undefined;
   const next=rule?.enabled?screenSpatialPalette(value,!!nextPattern):undefined;
@@ -421,7 +422,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    const different=on!==was||on&&(isContour(channel)?
     !sameValue(contours[channel],nextContours[channel])||!sameValue(before,emission):
     !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel)||
-    patternChanged&&(nextPatternTargets.has(channel)||patternTargets.has(channel)||nextPatternTargets.has(glowChannel(channel))||patternTargets.has(glowChannel(channel))));
+    patternChanged&&(nextPatternTargets.has(channel)||patternTargets.has(channel)||nextPatternTargets.has(glowChannel(channel))||patternTargets.has(glowChannel(channel))||
+     channel==='buttonBorder'&&(nextPatternTargets.has('checkbox')||patternTargets.has('checkbox'))));
    if(different){routeRevision[channel]++;changed.add(channel);}
   }
   const nextCheckbox=paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox');
