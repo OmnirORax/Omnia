@@ -254,3 +254,50 @@ test('historical selected raw glow snapshots still match and recall',()=>{
  applyAutoColorPreset(world,undefined,'image',legacy);
  assert.equal(matchingAutoColorPreset(world,undefined,'image',[legacy]),'Historical');
 });
+
+test('sparse capture retains explicit defaults and recalls only selected DOFs, detaching only their links',()=>{
+ let world=emptyWorld();
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:1},paintTuning:{'ordinary:text':{brightness:.6,transparency:.1}},glowProfiles:{glyphGlow:{...DEFAULT_AC_GLOW,spread:42,textureSpread:17}}},true);
+ const snapshot=captureAutoColorPreset(world,undefined,'image','Sparse',{text:['saturation','brightness'],glyphGlow:['spread','textureGlowEnabled','contourWidth']});
+ assert.equal(snapshot.partial,'dofs');
+ assert.deepEqual(snapshot.settings.inkFilters.components.text.local,{saturation:0,brightness:-.4});
+ assert.deepEqual(Object.keys(snapshot.settings.inkFilters.components.glyphGlow.local).sort(),['spread','textureGlowEnabled']);
+ assert.ok(validAutoColorPresets({image:[snapshot]}));
+ assert.throws(()=>captureAutoColorPreset(world,undefined,'image','Empty',{nodeGlow:['textureSpread']}),/supported DOF/);
+ const keys=paintHierarchyKeys('ordinary',['text','glyphGlow']);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const created=createLibraryInkPreset(world,{saturation:1.5,brightness:.8,transparency:.4,spread:85,textureSpread:75,textureGlowEnabled:true,stops:4});
+ world=acAssignInkFilterWorld(created.world,undefined,keys,created.id);
+ world=acEditMaterialWorld(world,undefined,keys.filter(k=>k.endsWith(':text')),{transparency:.3});
+ const before=structuredClone(world.appearance.imageColors.default.imageV2.inkFilters);
+ recoverAutoColorPresets(world,{image:[snapshot]});
+ world=checkedWorld(JSON.parse(JSON.stringify(world)));
+ applyAutoColorPreset(world,undefined,'image',world.scene.autoColorPresets.image.find(p=>p.name==='Sparse'));
+ const raw=world.appearance.imageColors.default.imageV2.inkFilters,settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
+ assert.deepEqual(raw.components.text.links,{transparency:created.id});
+ assert.deepEqual(raw.components.glyphGlow.links,{textureSpread:created.id,stops:created.id});
+ assert.equal(raw.components.text.local.transparency,before.components.text.local.transparency);
+ const ink=captureInkResponse(settings,'ordinary','text'),glow=captureGlowResponse(settings,'ordinary','glyphGlow');
+ assert.equal(ink.saturation,1);assert.equal(ink.brightness,.6);assert.ok(Math.abs(ink.transparency-.3)<1e-12);
+ assert.equal(glow.spread,42);assert.equal(glow.textureSpread,75);assert.equal(glow.stops,4);assert.equal(glow.textureGlowEnabled,false);
+ assert.equal(matchingAutoColorPreset(world,undefined,'image',[snapshot]),'Sparse');
+ const changed=acEditSharedInkFilterWorld(world,undefined,created.id,{saturation:.2,textureSpread:22});
+ const changedSettings=resolvedInkSettings(changed,changed.appearance.imageColors.default.imageV2);
+ assert.equal(captureInkResponse(changedSettings,'ordinary','text').saturation,1);
+ assert.equal(captureGlowResponse(changedSettings,'ordinary','glyphGlow').textureSpread,22);
+ assert.equal(matchingAutoColorPreset(changed,undefined,'image',[snapshot]),'Sparse');
+ assert.deepEqual(checkedWorld(JSON.parse(JSON.stringify(changed))).scene.autoColorPresets,changed.scene.autoColorPresets);
+});
+
+test('sparse recall onto an unbound carrier preserves legacy material and texture defaults',()=>{
+ const world=emptyWorld();
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:1},glowProfiles:{glyphGlow:{...DEFAULT_AC_GLOW,spread:85}}},true);
+ const snapshot=captureAutoColorPreset(world,undefined,'image','Sparse',{text:['saturation'],glyphGlow:['spread']});
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:.4,fillGain:.6},glowProfiles:{glyphGlow:{...DEFAULT_AC_GLOW,spread:42}}});
+ applyAutoColorPreset(world,undefined,'image',snapshot);
+ const settings=world.appearance.imageColors.default.imageV2;
+ assert.equal(captureInkResponse(settings,'ordinary','text').saturation,1);
+ assert.equal(captureInkResponse(settings,'ordinary','text').fillGain,.6);
+ assert.equal(captureGlowResponse(settings,'ordinary','glyphGlow').spread,85);
+ assert.equal(captureGlowResponse(settings,'ordinary','glyphGlow').textureSpread,42);
+});

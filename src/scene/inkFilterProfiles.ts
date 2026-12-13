@@ -250,13 +250,9 @@ export function linkInkFilter(profiles:InkFilterProfiles,leaves:readonly InkLeaf
  }
  return {...profiles,components};
 }
-/** Coupling selects authored DOFs, not the whole carrier. Uncoupled values
- * keep their existing config; previously inherited local offsets survive
- * replacing the source of the same DOF. */
-export function coupleInkFilter(profiles:InkFilterProfiles,leaf:PaintLeaf,id:string,current:InkFilterEdit):InkFilterProfiles{
- const preset=profiles.shared[id];if(!preset)return profiles;
- const keys=Object.keys(preset.delta).filter(key=>supportsInkDof(leaf,key)) as InkDof[];
- if(!keys.length)return profiles;
+/** Both coupling and sparse recall retain the same unselected owners and
+ * capture effective legacy fallbacks before changing a selected DOF. */
+function editableInkBinding(profiles:InkFilterProfiles,leaf:PaintLeaf,current:InkFilterEdit){
  const binding=profiles.components[leaf],links:NonNullable<InkFilterBinding['links']>={...binding?.links};
  if(binding?.shared)for(const key of Object.keys(profiles.shared[binding.shared]?.delta??{}))
   if(supportsInkDof(leaf,key))links[key]=binding.shared;
@@ -267,11 +263,32 @@ export function coupleInkFilter(profiles:InkFilterProfiles,leaf:PaintLeaf,id:str
   local[key]=current[key]!-scalarDofs[key].initial;
  for(const key of glowValueKeys)if(supportsInkDof(leaf,key)&&!links[key]&&local[key]===undefined&&current[key]!==undefined)
   local[key]=copyGlowValue(key,current[key] as GlowTuning[typeof key]) as never;
+ return {links,local};
+}
+function writeInkBinding(profiles:InkFilterProfiles,leaf:PaintLeaf,links:NonNullable<InkFilterBinding['links']>,local:InkFilterDelta):InkFilterProfiles{
+ return {...profiles,components:{...profiles.components,[leaf]:{...(Object.keys(links).length?{links}:{}),...(Object.keys(local).length?{local}:{})}}};
+}
+/** Coupling selects authored DOFs, not the whole carrier. Previously
+ * inherited local offsets survive replacing the source of the same DOF. */
+export function coupleInkFilter(profiles:InkFilterProfiles,leaf:PaintLeaf,id:string,current:InkFilterEdit):InkFilterProfiles{
+ const preset=profiles.shared[id];if(!preset)return profiles;
+ const keys=Object.keys(preset.delta).filter(key=>supportsInkDof(leaf,key)) as InkDof[];
+ if(!keys.length)return profiles;
+ const {links,local}=editableInkBinding(profiles,leaf,current);
  for(const key of keys){
   if(!links[key])delete local[key];
   links[key]=id;
  }
- return {...profiles,components:{...profiles.components,[leaf]:{links,...(Object.keys(local).length?{local}:{})}}};
+ return writeInkBinding(profiles,leaf,links,local);
+}
+/** Recall is a detached snapshot of exactly the supplied DOFs. Saved deltas
+ * are relative to canonical defaults, not to the destination's shared preset. */
+export function recallInkConfig(profiles:InkFilterProfiles,leaf:PaintLeaf,saved:InkFilterDelta,current:InkFilterEdit):InkFilterProfiles{
+ const keys=Object.keys(saved).filter(key=>supportsInkDof(leaf,key)) as InkDof[];
+ if(!keys.length)return profiles;
+ const {links,local}=editableInkBinding(profiles,leaf,current);
+ for(const key of keys){delete links[key];Object.assign(local,{[key]:saved[key]});}
+ return writeInkBinding(profiles,leaf,links,local);
 }
 export function editLocalInkFilter(profiles:InkFilterProfiles,leaves:readonly PaintLeaf[],edit:InkFilterEdit):InkFilterProfiles{
  const components={...profiles.components};

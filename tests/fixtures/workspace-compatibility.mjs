@@ -92,3 +92,16 @@ workspaceFixtures.push({id:'capture-effective-emitter-dofs',edit:world=>{
  const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});
+
+workspaceFixtures.push({id:'sparse-carrier-dof-snapshot',edit:world=>{
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:1},glowProfiles:{glyphGlow:{...DEFAULT_AC_GLOW,spread:42}}},true);
+ const preset=captureAutoColorPreset(world,undefined,'image','Sparse DOFs',{text:['saturation','brightness'],glyphGlow:['spread','textureGlowEnabled','textAccumulationLimit']});
+ recoverAutoColorPresets(world,{image:[preset]});
+ const keys=paintHierarchyKeys('ordinary',['text','glyphGlow']);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const shared=createLibraryInkPreset(world,{saturation:.2,brightness:.5,transparency:.4,spread:85,textureSpread:75,textureGlowEnabled:true});
+ acApplyAppearance(world,shared.world);acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,shared.id));
+ applyAutoColorPreset(world,undefined,'image',preset);
+ const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
+}});
