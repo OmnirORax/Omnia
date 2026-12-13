@@ -2,7 +2,7 @@ import {AC_GLOW_MAX_SPREAD} from '../src/properties/uiEmission.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
-import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,validInkFilterProfiles,sharedInkFilterTuning} from '../src/scene/inkFilterProfiles.ts';
+import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,sharedInkFilterTuning} from '../src/scene/inkFilterProfiles.ts';
 
 test('named filters share only authored differences, with local component offsets',()=>{
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
@@ -226,4 +226,22 @@ test('emitter behavior flags and nullable accumulation limits remain typed and c
  assert.equal(validInkFilterProfiles({...shared,components:{trailGlow:{links:{textAccumulationLimit:id}}}}),false);
  assert.equal(validInkFilterProfiles({...shared,components:{nodeGlow:{links:{textureGlowEnabled:id}}}}),false);
  assert.equal(validInkFilterProfiles({...shared,components:{trailGlow:{links:{patternAccumulationLimit:id}}}}),false);
+});
+
+test('core response is one structured DOF with mode-specific captured values',()=>{
+ const {id,profiles}=createInkFilter(undefined,'Core');
+ const protectedCurrent={mode:'protectedCurrent',coreLock:false,protected:{gain:.3,uniform:.4,highlight:.5}};
+ const shared=editSharedInkFilter(profiles,id,{core:protectedCurrent});
+ assert.ok(validInkFilterProfiles(shared));
+ const linked=coupleInkFilter(shared,'glyphGlow',id,{core:{mode:'protected'}});
+ const protectedGlow=resolveGlowFilterTuning(linked,'glyphGlow');
+ assert.equal(protectedGlow.coreLock,false);assert.equal(protectedGlow.coreIndependent,false);assert.deepEqual(protectedGlow.coreProtected,protectedCurrent.protected);
+ const base={...DEFAULT_AC_GLOW,coreLock:false,coreIndependent:true,coreStops:.2,coreUniform:.3,coreLevel:.5};
+ const edited=glowTuningEdit({coreLevel:.7},base);
+ assert.deepEqual(edited.core,{mode:'independent',stops:.2,uniform:.3,level:.7});
+ const local=editLocalInkFilter(linked,['glyphGlow'],{core:edited.core});
+ const independent=resolveGlowFilterTuning(local,'glyphGlow');
+ assert.equal(independent.coreIndependent,true);assert.equal(independent.coreStops,.2);assert.equal(independent.coreUniform,.3);assert.equal(independent.coreLevel,.7);
+ assert.ok(validInkFilterProfiles({...shared,components:{trailGlow:{links:{core:id}}}}));
+ assert.equal(validInkFilterProfiles({...shared,components:{nodeGlow:{links:{core:id}}}}),false);
 });
