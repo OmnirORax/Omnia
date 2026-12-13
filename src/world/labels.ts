@@ -140,7 +140,7 @@ export function updateLabelPaint(mesh:ReturnType<typeof textSprite>,paint:Resolv
  const style={...TEXT_DEFAULTS,...paint};
  const nextScale=fontSizeScale(style),oldScale=mesh.userData.labelFontScale??1;if(nextScale!==oldScale){mesh.scale.multiplyScalar(nextScale/oldScale);mesh.userData.labelFontScale=nextScale;}
  const rendered=setTextPaint({setColor:color=>{mesh.material.color.set(color);mesh.userData.textColor=color;},setGlow:(color,strength,spread)=>{const ink=mesh.userData.textColor as string;mesh.userData.setTextStyle(ink,ink,strength,spread);updateTextureGlowColor(mesh.material,color);}},paint);
- const contourActive=updateTextureTextPalette(mesh.material,paint.palette??paint.fieldPalette,paint.fixedGlow,!!paint.fieldPalette,paint.inactiveFieldPalette,!!paint.textContour);
+ const contourActive=updateTextureTextPalette(mesh.material,paint.palette??paint.fieldPalette,paint.fixedGlow,!!paint.fieldPalette,paint.inactiveFieldPalette,!!paint.textContour,paint.patternSource===true);
  mesh.userData.setTextContour?.(contourActive);
  mesh.userData.glowColor=style.glowColor===undefined?undefined:rendered.glowColor;
  mesh.material.opacity=contourActive?1:1-effectivePaintTuning(paint.palette??paint.fieldPalette,'text',!!paint.palette).transparency;

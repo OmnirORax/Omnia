@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyWorld,addStructure,validateWorld,specification,locate } from '../src/core/model.ts';
-import { readPaint,writePaint,resetPaint,connectorPaint } from '../src/core/appearance.ts';
+import { readPaint,writePaint,resetPaint,connectorPaint,worldTextPaint,nodeTextPaint } from '../src/core/appearance.ts';
 import { inherited } from '../src/core/lattice.ts';
 import { childNode,copyNode,detachNode } from '../src/core/nodeOperations.ts';
 import { createStore } from '../src/core/store.ts';
@@ -156,4 +156,20 @@ test('global Nodes defaults share workspace export and history without rewriting
  for(const documentFontSize of [5,73,13.5,NaN])assert.throws(()=>writePaint(world,'text',[],{documentFontSize}),/Invalid/);
  const fields=visualProperties(true),i=fields.findIndex(p=>p.key==='fontSize');
  assert.equal(fields[i+1].key,'documentFontSize');assert.equal(fields[i+1].presentation,fields[i].presentation);
+});
+
+
+test('pattern source follows the existing underlined AC text carrier',()=>{
+ const world=emptyWorld();
+ world.appearance={imageColors:{default:{enabled:true,manual:[],imageV2:{},paintLocks:[]}}};
+ assert.equal(worldTextPaint(world).patternSource,true);
+ world.appearance.imageColors.default.paintLocks=['ordinary:text'];
+ assert.equal(worldTextPaint(world).patternSource,undefined,'locking text removes it from pattern application');
+ world.appearance.imageColors.default.paintLocks=[];
+ world.appearance.imageColors.default.manual=['text'];
+ assert.equal(worldTextPaint(world).patternSource,undefined,'manual text is not an AC pattern carrier');
+ const node=addStructure(world,[0,0,0],1);
+ world.appearance.imageColors.default.manual=[];
+ world.appearance.imageColors[JSON.stringify(node.origin)]={enabled:true,inherit:true,manual:[],imageV2:{},paintLocks:['ordinary:text']};
+ assert.equal(nodeTextPaint(world,node).patternSource,undefined,'a node-local lock overrides inherited pattern routing');
 });

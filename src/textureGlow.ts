@@ -1,7 +1,7 @@
 import {acSourceTuning,acSourceInkGLSL,acMaterialInkGLSL,acMaterialUniforms} from './properties/acSourceInk.ts';
 import {acEdgeContrastGLSL} from './properties/uiEdgeContrast.ts';
 import {motifMapped,effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth} from './scene/imageV2Settings.ts';
-import {acquireTextWallpaper} from './scene/documentWallpaper.ts';
+import {acquireTextWallpaper,screenSpatialPalette} from './scene/documentWallpaper.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
 import {activeUiEmission,uiEmissionMathGLSL,type ACGlowSettings} from './properties/uiEmission.ts';
 import {acCoreSettings,acEmissionCompositeGLSL} from './text/uiEmissionACComposite.ts';
@@ -66,7 +66,7 @@ export function updateTextureGlowSize(material:T.MeshBasicMaterial){
  if(state&&image)state.detail.value=TEXT_STEM_PIXELS/Math.max(1,image.height);
 }
 export function updateTextureGlowColor(material:T.Material,color:T.ColorRepresentation){sizes.get(material)?.color.value.set(color);}
-export function updateTextureTextPalette(material:T.Material,palette?:TextPalette,fixedGlow=false,manualFill=false,_inactiveFieldPalette?:TextPalette,textContour=false){
+export function updateTextureTextPalette(material:T.Material,palette?:TextPalette,fixedGlow=false,manualFill=false,_inactiveFieldPalette?:TextPalette,textContour=false,patternSource=false){
  const state=sizes.get(material);if(!state)return false;
  const emission=activeUiEmission(palette),glow=effectiveMotifGlow(palette,'textGlow',!fixedGlow);
  const tuning=effectivePaintTuning(palette,'text',!manualFill),inkMaterial=tuning.material,fallback=acSourceTuning(emission),profile=inkMaterial??fallback,uniforms=acMaterialUniforms(profile,inkMaterial);
@@ -86,9 +86,10 @@ export function updateTextureTextPalette(material:T.Material,palette?:TextPalett
  state.manualFill.value=manualFill;
  state.textMapped=motifMapped(palette,'text');
  state.glowMapped=motifMapped(palette,'textGlow');
- const key=palette?JSON.stringify(palette):'';if(state.paletteKey===key)return contourActive;
+ const sourcePalette=palette?(patternSource?palette:screenSpatialPalette({...palette,debugPattern:undefined})):undefined;
+ const key=palette?JSON.stringify([palette,patternSource]):'';if(state.paletteKey===key)return contourActive;
  const previous=state.imageFrame;
- state.imageFrame=palette?acquireTextWallpaper(palette,true,true):undefined;
+ state.imageFrame=sourcePalette?acquireTextWallpaper(sourcePalette,true,true):undefined;
  if(!!previous!==!!state.imageFrame||!!previous?.colorField!==!!state.imageFrame?.colorField)material.needsUpdate=true;
  previous?.release();state.paletteKey=key;return contourActive;
 }
