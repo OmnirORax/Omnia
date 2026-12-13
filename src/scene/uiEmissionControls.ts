@@ -436,7 +436,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceRow.append('Glow source',dropdown(sourceMode));body.append(sourceRow);
  sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
- syncs.push(()=>{const values=selectedGlowDofProfiles('sourceMode').map(g=>g.sourceMode??'rgb'),state=selectedValueState(values);selectReadback(sourceMode,state.value??glow().sourceMode??'rgb',state.mixed);sourceMode.disabled=!numericGlowEditable();});
+ syncs.push(()=>{const values=selectedGlowDofProfiles('sourceMode').map(g=>g.sourceMode??'rgb'),state=selectedValueState(values),available=supportsSelectedDof('sourceMode');selectReadback(sourceMode,state.value??glow().sourceMode??'rgb',state.mixed);sourceMode.disabled=!numericGlowEditable()||!available;sourceRow.style.opacity=available?'':'.42';});
  const bwRow=slider('b/w %',0,100,()=>Math.round(neutralCutoff()*100),n=>editNeutral({cutoff:n/100}),{
   step:1,format:n=>Math.round(n)+'%',mixed:()=>selectedValueState(neutralCutoffValues()).mixed,preview:n=>{
    if(n!==undefined)editNeutral({cutoff:n/100},true);
@@ -455,14 +455,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  hueShiftSign.onclick=event=>{event.preventDefault();hueShiftRow.cancelValueEdit();attempt(()=>updateGlow({hueShiftReverse:mixedGlow(g=>!!g.hueShiftReverse,'hueShiftReverse')?false:!glow().hueShiftReverse}));};
  hueShiftLabel.append('Hue shift ',hueShiftSign);hueShiftRow.firstChild!.replaceWith(hueShiftLabel);
  syncs.push(()=>{
-  const g=glow(),usesHueShift=selectedGlowDofProfiles('sourceMode').some(v=>v.sourceMode==='hueShift'),emissionEnabled=selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled),disabled=!numericGlowEditable()||!emissionEnabled,reverseMixed=mixedGlow(v=>!!v.hueShiftReverse,'hueShiftReverse');
-  hueShiftRow.style.display=usesHueShift?'':'none';
+  const g=glow(),usesHueShift=selectedGlowDofProfiles('sourceMode').some(v=>v.sourceMode==='hueShift'),emissionEnabled=selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled),available=supportsSelectedDof('hueShift')&&supportsSelectedDof('hueShiftReverse'),disabled=!numericGlowEditable()||!emissionEnabled||!available,reverseMixed=mixedGlow(v=>!!v.hueShiftReverse,'hueShift');
+  hueShiftRow.style.display=usesHueShift?'':'none';hueShiftRow.style.opacity=available?'':'.42';
   hueShiftInput.disabled=hueShiftSign.disabled=disabled;
   hueShiftSign.textContent=reverseMixed?'±':g.hueShiftReverse?'−':'+';hueShiftSign.title=reverseMixed?'Mixed hue-shift direction':'Reverse hue shift';
   hueShiftSign.setAttribute('aria-pressed',reverseMixed?'mixed':String(!!g.hueShiftReverse));
  });
- const textEmissionRow=checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!numericGlowEditable(),()=>mixedGlow(g=>acTextEmissionEnabled(g),'textEmissionEnabled'));
- const textureGlowRow=checkbox('Texture glow',()=>{const values=selectedGlowDofProfiles('textureGlowEnabled').map(acTextureGlowEnabled);return values.length>0&&values.every(Boolean);},on=>updateGlow({textureGlowEnabled:on}),()=>!numericGlowEditable()||!supportsSelectedGlowDof('textureGlowEnabled'),()=>mixedGlow(g=>acTextureGlowEnabled(g),'textureGlowEnabled'));
+ const textEmissionRow=checkbox('Text emission',()=>acTextEmissionEnabled(glow()),on=>updateGlow({textEmissionEnabled:on}),()=>!numericGlowEditable()||!supportsSelectedDof('textEmissionEnabled'),()=>mixedGlow(g=>acTextEmissionEnabled(g),'textEmissionEnabled'));
+ const textureGlowRow=checkbox('Texture glow',()=>{const values=selectedGlowDofProfiles('textureGlowEnabled').map(acTextureGlowEnabled);return values.length>0&&values.every(Boolean);},on=>updateGlow({textureGlowEnabled:on}),()=>!numericGlowEditable()||!supportsSelectedDof('textureGlowEnabled'),()=>mixedGlow(g=>acTextureGlowEnabled(g),'textureGlowEnabled'));
  const textureIntensityRow=document.createElement('label'),textureIntensityToggle=document.createElement('input');
  textureIntensityToggle.type='checkbox';textureIntensityRow.append('Couple texture intensity',textureIntensityToggle);body.append(textureIntensityRow);
  textureIntensityRow.title='Allow proportional and uniform glow intensity to affect texture glow.';
@@ -470,14 +470,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{
   const values=selectedGlowDofProfiles('patternIntensityCoupled').map(v=>v.patternIntensityCoupled===true),state=selectedValueState(values);
   textureIntensityRow.style.display=selectedGlowDofProfiles('textureGlowEnabled').some(acTextureGlowEnabled)?'':'none';
-  textureIntensityToggle.checked=state.mixed?false:values.length>0&&values[0];textureIntensityToggle.indeterminate=state.mixed;textureIntensityToggle.setAttribute('aria-checked',state.mixed?'mixed':String(textureIntensityToggle.checked));textureIntensityToggle.disabled=!numericGlowEditable()||!supportsSelectedGlowDof('patternIntensityCoupled');
+  textureIntensityToggle.checked=state.mixed?false:values.length>0&&values[0];textureIntensityToggle.indeterminate=state.mixed;textureIntensityToggle.setAttribute('aria-checked',state.mixed?'mixed':String(textureIntensityToggle.checked));const available=supportsSelectedDof('patternIntensityCoupled');textureIntensityToggle.disabled=!numericGlowEditable()||!available;textureIntensityRow.style.opacity=available?'':'.42';
  });
  const backendRow=document.createElement('label'),backend=document.createElement('select');
  backend.add(new Option('Cached separate fields (approximation)','separate'));
  backend.add(new Option('Cached joint emission (refresh at rest)','joint'));
  backendRow.append('Propagation',dropdown(backend));body.append(backendRow);
  backend.onchange=()=>attempt(()=>updateGlow({propagation:backend.value==='separate'?'separate':'joint'}));
- syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.propagation??'joint'),state=selectedValueState(values);selectReadback(backend,state.value??glow().propagation??'joint',state.mixed);backend.disabled=!!draft||!editable()||!selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled);});
+ syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.propagation??'joint'),state=selectedValueState(values),available=supportsSelectedDof('textEmissionEnabled');selectReadback(backend,state.value??glow().propagation??'joint',state.mixed);backend.disabled=!!draft||!editable()||!available||!selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled);backendRow.style.opacity=available?'':'.42';});
  // A single visible control with two independently stored values.
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;
@@ -504,12 +504,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  });
  balls.add(intensityRow,'Intensity',()=>[{glow:intensityDelta(0)},{glow:intensityDelta(intensityMax())}],modeLabel);
  function syncIntensityMode(){
-  intensityInput.disabled=!numericGlowEditable();
+  const available=supportsSelectedDof(uniformMode?'uniform':'stops');intensityInput.disabled=!numericGlowEditable()||!available;intensityRow.style.opacity=available?'':'.42';
   intensityInput.setAttribute('aria-label',uniformMode?'Uniform intensity':'Proportional intensity');
   for(const {button,uniform} of modes){
-   const selected=uniformMode===uniform;
-   button.disabled=!numericGlowEditable();button.setAttribute('aria-pressed',String(selected));
-   button.style.opacity=selected?'1':'.5';
+   const selected=uniformMode===uniform,available=supportsSelectedDof(uniform?'uniform':'stops');
+   button.disabled=!numericGlowEditable()||!available;
+   button.style.opacity=!available?'.42':selected?'1':'.5';
    button.style.borderColor=selected?'currentColor':'transparent';
    button.style.fontWeight=selected?'bold':'normal';
    button.style.background=selected?'color-mix(in srgb, currentColor 15%, transparent)':'transparent';
@@ -529,6 +529,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  };
  const spreadRead=()=>spreadValues()[0]??(effectiveSpreadTarget()==='texture'?acTextureSpread(glow()):glow().spread);
  const spreadSelectionTarget=()=>{const targets=selectedGlowProfiles().map(effectiveSpreadTarget);return targets.length&&targets.every(t=>t===targets[0])?targets[0]:targets.length?'both':effectiveSpreadTarget();};
+  const spreadSupported=()=>{const target=spreadSelectionTarget();return target==='both'?supportsSelectedDof('spread')&&supportsSelectedDof('textureSpread'):supportsSelectedDof(target==='texture'?'textureSpread':'spread');};
  const spreadDelta=(n:number):GlowEdit=>g=>{const target=effectiveSpreadTarget(g);return target==='both'?{spread:n,textureSpread:n}:acSpreadDelta(g,target,n);};
  const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
   step:1,mixed:()=>selectedValueState(spreadValues()).mixed,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
@@ -545,12 +546,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // Existing ball icons illustrate emission, not a wallpaper texture.
  balls.add(spreadRow,'Glow spread (px)',()=>[{glow:{spread:0}},{glow:{spread:AC_GLOW_MAX_SPREAD}}],spreadModes);
  function syncSpreadTarget(){
-  const text=selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled),texture=selectedGlowDofProfiles('textureGlowEnabled').some(acTextureGlowEnabled),target=spreadSelectionTarget();
-  spreadInput.disabled=!numericGlowEditable()||!text&&!texture;
+  const text=selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled),texture=selectedGlowDofProfiles('textureGlowEnabled').some(acTextureGlowEnabled),target=spreadSelectionTarget(),available=spreadSupported();
+  spreadInput.disabled=!numericGlowEditable()||!text&&!texture||!available;spreadRow.style.opacity=available?'':'.42';
   spreadInput.setAttribute('aria-label',target==='both'?'Emission and texture spread':target==='emission'?'Text emission spread':'Texture glow spread');
   spreadRow.title=spreadInput.getAttribute('aria-label')!;
   for(const {button,target:choice} of spreadButtons){
-   const selected=target==='both'||target===choice;button.disabled=!numericGlowEditable()||(choice==='emission'?!text:!texture);
+   const selected=target==='both'||target===choice,available=supportsSelectedDof(choice==='texture'?'textureSpread':'spread');button.disabled=!numericGlowEditable()||!available||(choice==='emission'?!text:!texture);button.setAttribute('aria-pressed',String(selected));button.style.opacity=!available?'.42':selected?'1':'.5';
    button.setAttribute('aria-pressed',String(selected));button.style.opacity=selected?'1':'.5';
    button.style.borderColor=selected?'currentColor':'transparent';button.style.fontWeight=selected?'bold':'normal';
    button.style.background=selected?'color-mix(in srgb, currentColor 15%, transparent)':'transparent';
@@ -572,11 +573,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{
   const profiles:( {key?:GlowLeafKey;profile:ReturnType<typeof profile>} )[]=draft||sharedId()?[{profile:glow()}]:selectedGlowKeys().map(key=>({key,profile:profile(key)}));
   const values=profiles.flatMap(({key,profile:g})=>{const leaf=key?paintKeyParts(key)[1] as GlowLeaf:undefined,target=effectiveSpreadTarget(g),textSupported=!leaf||supportsGlowDof(leaf,'textAccumulationLimit'),textureSupported=!leaf||supportsGlowDof(leaf,'patternAccumulationLimit');return [...(textSupported&&target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(textureSupported&&target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
-  limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.setAttribute('aria-checked',limitToggle.indeterminate?'mixed':String(limitToggle.checked));limitToggle.disabled=!numericGlowEditable()||!values.length||!supportsSelectedGlowDof('textAccumulationLimit')&&!supportsSelectedGlowDof('patternAccumulationLimit');
+  const target=spreadSelectionTarget(),available=target==='both'?supportsSelectedDof('textAccumulationLimit')&&supportsSelectedDof('patternAccumulationLimit'):supportsSelectedDof(target==='texture'?'patternAccumulationLimit':'textAccumulationLimit');limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.setAttribute('aria-checked',limitToggle.indeterminate?'mixed':String(limitToggle.checked));limitToggle.disabled=!numericGlowEditable()||!values.length||!available;limitRow.style.opacity=available?'':'.42';
  });
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
  const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
- const sharpRow=checkbox('Sharp ink',()=>sharedId()?glow().sharp:selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!numericGlowEditable());
+ const sharpRow=checkbox('Sharp ink',()=>sharedId()?glow().sharp:selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!numericGlowEditable()||!supportsSelectedDof('sharp'));
  const sharpInput=sharpRow.querySelector('input')!;
  syncs.push(()=>{const values=sharedId()?[]:selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=!sharedId()&&values.some(Boolean)&&!values.every(Boolean);sharpInput.setAttribute('aria-checked',sharpInput.indeterminate?'mixed':String(sharpInput.checked));});
  const coreRow=document.createElement('label'),coreMode=document.createElement('select');
@@ -596,9 +597,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const coreIntensityInput=coreIntensityRow.querySelector('input')!;
  coreIntensityInput.title='Independent display-range intensity. Scales both captured source contributions together, without changing the halo.';
  function syncCore(){
-  const g=glow(),modes=selectedGlowDofProfiles('core').map(acCoreMode),state=selectedValueState(modes),mode=state.value??acCoreMode(g),allIndependent=modes.length>0&&modes.every(v=>v==='independent'),sharpEnabled=selectedGlowProfiles().some(v=>v.sharp),disabled=!numericGlowEditable()||!sharpEnabled||!supportsSelectedGlowDof('core');
-  selectReadback(coreMode,mode,state.mixed);coreMode.disabled=disabled;
-  coreIntensityRow.style.display=allIndependent?'':'none';
+  const g=glow(),modes=selectedGlowDofProfiles('core').map(acCoreMode),state=selectedValueState(modes),mode=state.value??acCoreMode(g),allIndependent=modes.length>0&&modes.every(v=>v==='independent'),sharpEnabled=selectedGlowProfiles().some(v=>v.sharp),available=supportsSelectedDof('core'),disabled=!numericGlowEditable()||!sharpEnabled||!available;
+  selectReadback(coreMode,mode,state.mixed);coreMode.disabled=disabled;coreRow.style.opacity=available?'':'.42';
+  coreIntensityRow.style.display=allIndependent?'':'none';coreIntensityRow.style.opacity=available?'':'.42';
   coreIntensityInput.disabled=disabled||!allIndependent;
   coreIntensityInput.setAttribute('aria-label','Core intensity');
  }
@@ -610,7 +611,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const row=slider(label,min,max,()=>glow()[key],n=>updateGlow({[key]:n}),{step,mixed:()=>mixedGlow(g=>g[key],key),preview:n=>previewGlow(n===undefined?undefined:{[key]:n})});
   balls.add(row,label,()=>[{glow:{[key]:min}},{glow:{[key]:max}}]);
   tailRows.push(row);
-  syncs.push(()=>{row.querySelector('input')!.disabled=!numericGlowEditable();});
+  syncs.push(()=>{const available=supportsSelectedDof(key);row.querySelector('input')!.disabled=!numericGlowEditable()||!available;row.style.opacity=available?'':'.42';});
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
