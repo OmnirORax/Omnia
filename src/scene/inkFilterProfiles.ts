@@ -1,6 +1,6 @@
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta,type ACInkMaterial,type ACInkDelta} from '../properties/acSourceInk.ts';
 import {PAINT_LEAVES,isInkLeaf,isGlowLeaf,type InkLeaf,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
-import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW,acTextureSpread,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,DEFAULT_AC_GLOW,acTextureSpread,validACGlow,type ACGlowSettings,type ACGlowNeutralFilter} from '../properties/uiEmission.ts';
 
 /** Use existing material domains; these additional scalar response DOFs
  * have one owner irrespective of the selected coloring rule. */
@@ -18,12 +18,22 @@ export const GLOW_TUNING_DOFS={
  textureSpread:{min:0,max:AC_GLOW_MAX_SPREAD,initial:acTextureSpread(DEFAULT_AC_GLOW)},
  distribution:{min:-1,max:1,initial:DEFAULT_AC_GLOW.distribution},
  highlight:{min:0,max:1,initial:DEFAULT_AC_GLOW.highlight},
+ hueShift:{...AC_HUE_SHIFT},
 } as const;
 const scalarDofs={...INK_TUNING_DOFS,...GLOW_TUNING_DOFS};
 export type GlowTuningKey=keyof typeof GLOW_TUNING_DOFS;
 type ScalarDof=keyof typeof scalarDofs;
-export type GlowTuning=Pick<ACGlowSettings,GlowTuningKey>;
-const COMMON_GLOW_TUNING_KEYS=['stops','uniform','spread','distribution','highlight'] as const satisfies readonly GlowTuningKey[];
+const ALL_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow','trailGlow'] as const satisfies readonly GlowLeaf[];
+const TEXT_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow'] as const satisfies readonly GlowLeaf[];
+export const GLOW_VALUE_DOFS={
+ sourceMode:{kind:'enum',values:['rgb','hue','hueShift'],supports:ALL_GLOW_LEAVES},
+ hueShiftReverse:{kind:'boolean',supports:ALL_GLOW_LEAVES},
+ neutralFilter:{kind:'object',supports:TEXT_GLOW_LEAVES},
+} as const;
+export type GlowValueKey=keyof typeof GLOW_VALUE_DOFS;
+export type GlowTuning=Pick<ACGlowSettings,GlowTuningKey|GlowValueKey>;
+const glowValueKeys=Object.keys(GLOW_VALUE_DOFS) as GlowValueKey[];
+const COMMON_GLOW_TUNING_KEYS=['stops','uniform','spread','distribution','highlight','hueShift'] as const satisfies readonly GlowTuningKey[];
 const TEXT_GLOW_TUNING_KEYS=[...COMMON_GLOW_TUNING_KEYS,'textureSpread'] as const satisfies readonly GlowTuningKey[];
 /** Each carrier declares the emitter DOFs its renderer actually consumes. */
 export const GLOW_TUNING_SUPPORT:Readonly<Record<GlowLeaf,readonly GlowTuningKey[]>>={
@@ -31,7 +41,7 @@ export const GLOW_TUNING_SUPPORT:Readonly<Record<GlowLeaf,readonly GlowTuningKey
  nodeGlow:COMMON_GLOW_TUNING_KEYS,binderGlow:COMMON_GLOW_TUNING_KEYS,trailGlow:COMMON_GLOW_TUNING_KEYS,
 };
 export function glowTuningEdit(g:Partial<ACGlowSettings>):Partial<GlowTuning>{
- return Object.fromEntries(Object.entries(g).filter(([key,value])=>Object.hasOwn(GLOW_TUNING_DOFS,key)&&value!==undefined));
+ return Object.fromEntries(Object.entries(g).filter(([key,value])=>(Object.hasOwn(GLOW_TUNING_DOFS,key)||Object.hasOwn(GLOW_VALUE_DOFS,key))&&value!==undefined));
 }
 export type InkTuningKey=keyof typeof INK_TUNING_DOFS;
 export type InkTuning=Record<InkTuningKey,number>;
@@ -41,7 +51,18 @@ export type InkDof=keyof InkFilterEdit;
 export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string>>;local?:InkFilterDelta};
 const materialDofs=acInkMaterial();
 function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
- return isGlowLeaf(leaf)?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey):Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
+ return isGlowLeaf(leaf)
+  ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&GLOW_VALUE_DOFS[key as GlowValueKey].supports.includes(leaf)
+  :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
+}
+function validGlowValue(key:GlowValueKey,value:unknown):boolean{
+ if(key==='sourceMode')return value==='rgb'||value==='hue'||value==='hueShift';
+ if(key==='hueShiftReverse')return typeof value==='boolean';
+ if(key==='neutralFilter')return validACGlow({...DEFAULT_AC_GLOW,neutralFilter:value as ACGlowNeutralFilter});
+ return false;
+}
+function copyGlowValue<K extends GlowValueKey>(key:K,value:GlowTuning[K]):GlowTuning[K]{
+ return (key==='neutralFilter'&&value?{...(value as ACGlowNeutralFilter)}:value) as GlowTuning[K];
 }
 export function inkBindingIds(binding?:InkFilterBinding):string[]{
  return binding?.shared?[binding.shared]:[...new Set(Object.values(binding?.links??{}))];
@@ -61,6 +82,7 @@ export function validInkFilterDelta(value:unknown,leaf?:PaintLeaf):value is InkF
  const material:Record<string,unknown>={};
  for(const [key,v] of Object.entries(value)){
   if(leaf&&!supportsInkDof(leaf,key))return false;
+  if(Object.hasOwn(GLOW_VALUE_DOFS,key)){if(!validGlowValue(key as GlowValueKey,v))return false;continue;}
   if(!Object.hasOwn(scalarDofs,key)){material[key]=v;continue;}
   const k=key as ScalarDof,{min,max}=scalarDofs[k];
   if(typeof v!=='number'||!Number.isFinite(v)||Math.abs(v)>max-min)return false;
@@ -80,6 +102,11 @@ function editFilterDelta(base:ACInkMaterial,previous:InkFilterDelta,edit:InkFilt
   if(v===undefined||leaf&&!supportsInkDof(leaf,key)||!Number.isFinite(v)||v<min||v>max)continue;
   // Explicit zero distinguishes an authored default from an omitted DOF.
   next[key]=v-scalarBase(key);
+ }
+ for(const key of glowValueKeys){
+  const v=edit[key];
+  if(v===undefined||leaf&&!supportsInkDof(leaf,key)||!validGlowValue(key,v))continue;
+  next[key]=copyGlowValue(key,v) as never;
  }
  return next;
 }
@@ -133,6 +160,10 @@ function resolveScalarFilter(profiles:InkFilterProfiles|undefined,leaf:PaintLeaf
  const result:Partial<InkTuning&GlowTuning>={};
  for(const key of tuningKeys)if(supportsInkDof(leaf,key)&&(shared?.[key]!==undefined||local?.[key]!==undefined))
   result[key]=tuningValue(key,sharedTuning(shared,key),local?.[key]??0);
+ for(const key of glowValueKeys)if(supportsInkDof(leaf,key)){
+  const value=local?.[key]??shared?.[key];
+  if(value!==undefined)result[key]=copyGlowValue(key,value as GlowTuning[typeof key]) as never;
+ }
  return result;
 }
 export function resolveInkFilterTuning(profiles:InkFilterProfiles|undefined,leaf:InkLeaf):Partial<InkTuning>|undefined{
@@ -142,7 +173,9 @@ export function resolveGlowFilterTuning(profiles:InkFilterProfiles|undefined,lea
  return resolveScalarFilter(profiles,leaf);
 }
 export function sharedGlowTuning(profiles:InkFilterProfiles|undefined,id:string):GlowTuning{
- return Object.fromEntries(Object.keys(GLOW_TUNING_DOFS).map(key=>[key,sharedTuning(profiles?.shared[id]?.delta,key as GlowTuningKey)])) as GlowTuning;
+ const delta=profiles?.shared[id]?.delta;
+ return {...Object.fromEntries(Object.keys(GLOW_TUNING_DOFS).map(key=>[key,sharedTuning(delta,key as GlowTuningKey)])),
+  ...Object.fromEntries(glowValueKeys.filter(key=>delta?.[key]!==undefined).map(key=>[key,copyGlowValue(key,delta![key] as GlowTuning[typeof key])]))} as GlowTuning;
 }
 /** Capture a complete carrier response in the existing local-config format.
  * Defaults are implicit for material DOFs and explicit for scalar overrides
@@ -189,6 +222,8 @@ export function coupleInkFilter(profiles:InkFilterProfiles,leaf:PaintLeaf,id:str
  // stored in the old carrier response, unless this new preset supplies it.
  for(const key of tuningKeys)if(supportsInkDof(leaf,key)&&!links[key]&&local[key]===undefined&&current[key]!==undefined)
   local[key]=current[key]!-scalarDofs[key].initial;
+ for(const key of glowValueKeys)if(supportsInkDof(leaf,key)&&!links[key]&&local[key]===undefined&&current[key]!==undefined)
+  local[key]=copyGlowValue(key,current[key] as GlowTuning[typeof key]) as never;
  for(const key of keys){
   if(!links[key])delete local[key];
   links[key]=id;
