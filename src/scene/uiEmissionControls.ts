@@ -145,7 +145,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  function tuningSlider(property:'brightness'|'transparency',label:string,max:number){
   const row=slider(label,0,max,()=>Math.round((sharedId()?sharedInkFilterTuning(filters(),sharedId(),property):ink()[property])*100),n=>{
    if(tuningEditable())host.change(world=>applyAppearance(world,materialWorld(world,{[property]:n/100})));
-  },{step:1,format:n=>Math.round(n)+'%',preview:n=>{
+  },{step:1,format:n=>Math.round(n)+'%',mixed:()=>mixedTuning(property),preview:n=>{
    if(draft)return;
    const world=host.read(),next=n===undefined?world:materialWorld(world,{[property]:n/100});
    previewEditedPaint(world,next,tuningKeys());
@@ -186,7 +186,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'>,label:string,min:number,max:number){
   const row=slider(label,min,max,()=>Math.round(material()[property]*100),n=>updateMaterial({[property]:n/100}),{
-   step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
+   step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
   row.title='Ink material: edit the selected shared filter or unlocked component values.';
   syncs.push(()=>{row.querySelector('input')!.disabled=!materialEditable();});
@@ -198,7 +198,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(!numericGlowEditable())return;
   host.change(world=>applyAppearance(world,editWorld(world,delta)));
  };
- const selectedGlowProfiles=()=>draft?[glow()]:selectedGlowKeys().map(profile);
+ const selectedGlowProfiles=()=>draft||sharedId()?[glow()]:selectedGlowKeys().map(profile);
+ const selectedGlowDofProfiles=(dof?:GlowValueKey|GlowTuningKey)=>draft||sharedId()?[glow()]:selectedGlowKeys().filter(k=>!dof||supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,dof)).map(profile);
+ const mixedGlow=<T>(read:(g:ReturnType<typeof profile>)=>T,dof?:GlowValueKey|GlowTuningKey)=>!draft&&!sharedId()&&selectedValueState(selectedGlowDofProfiles(dof).map(read)).mixed;
+ function selectReadback(select:HTMLSelectElement,value:string,mixed:boolean){
+  let option=select.querySelector<HTMLOptionElement>('option[data-mixed-value]');
+  if(mixed){if(!option){option=new Option('Mixed','__mixed__');option.disabled=true;option.dataset.mixedValue='true';select.add(option,0);}select.value='__mixed__';}
+  else{option?.remove();setDropdownValue(select,value);}
+ }
  let scenePreview=false;
  function previewEditedPaint(world:World,next:World,keys:readonly PaintLeafKey[]){
   
