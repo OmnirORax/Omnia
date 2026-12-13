@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
 import {checkedWorld} from '../src/core/transfer.ts';
 import {createStore} from '../src/core/store.ts';
-import {applyAutoColorPreset,matchingAutoColorPreset,captureAutoColorPreset,readLegacyAutoColorPresets,recoverAutoColorPresets,encodeAutoColorPresets,importAutoColorPresets} from '../src/scene/autoColorPresets.ts';
+import {applyAutoColorPreset,matchingAutoColorPreset,captureAutoColorPreset,captureNamedAppearancePreset,readLegacyAutoColorPresets,recoverAutoColorPresets,encodeAutoColorPresets,importAutoColorPresets} from '../src/scene/autoColorPresets.ts';
 import {validAutoColorPresets} from '../src/scene/autoColorPresetData.ts';
 import {configureImageColorRule} from '../src/scene/autoColors.ts';
 import {glowLeafProfile,paintLeafTuning,captureInkResponse,captureGlowResponse} from '../src/scene/imageV2Settings.ts';
@@ -301,3 +301,47 @@ test('sparse recall onto an unbound carrier preserves legacy material and textur
  assert.equal(captureGlowResponse(settings,'ordinary','glyphGlow').spread,85);
  assert.equal(captureGlowResponse(settings,'ordinary','glyphGlow').textureSpread,42);
 });
+
+test('named whole-appearance presets and appearance nodes share the identical portable state payload',()=>{
+ let world=emptyWorld();
+ const keys=paintHierarchyKeys('ordinary',['text','glyphGlow']);
+ configureImageColorRule(world,undefined,{motifMapping:true,motifChannels:['background'],autoMotifColor:true,autoMotifCount:2,repeatMotifs:true,motifTuning:{pitch:90}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const created=createLibraryInkPreset(world,{saturation:1.6,spread:43});world=acAssignInkFilterWorld(created.world,undefined,keys,created.id);
+ const preset=captureNamedAppearancePreset(world,undefined,'Entire appearance');
+ const node=saveAppearanceStateNode(world,undefined,[1,0,0]);
+ assert.deepEqual(preset.appearance,node.appearanceState);
+ assert.deepEqual(Object.keys(preset).sort(),['appearance','name']);
+ assert.ok(validAutoColorPresets({image:[preset]}));
+ assert.equal(validAutoColorPresets({image:[{...preset,settings:{}}]}),false);
+ const malformed=structuredClone(preset);
+ malformed.appearance.rule.imageV2.inkFilters=world.appearance.imageColors.default.imageV2.inkFilters;
+ assert.equal(validAutoColorPresets({image:[malformed]}),false);
+ recoverAutoColorPresets(world,{image:[preset]});
+ world=checkedWorld(JSON.parse(JSON.stringify(world)));
+ const target=emptyWorld();target.scene.prompt='unrelated';
+ configureImageColorRule(target,undefined,{motifMapping:false,debugPattern:true},false,true);
+ setPaintHierarchyActive(target,undefined,keys,true);togglePaintHierarchyEditing(target,undefined,keys);
+ const locks=structuredClone(target.appearance.imageColors.default.paintLocks);
+ importAutoColorPresets(target,'image',encodeAutoColorPresets(world,'image'));
+ const imported=target.scene.autoColorPresets.image.find(p=>p.name===preset.name);
+ applyAutoColorPreset(target,undefined,'image',imported);
+ assert.deepEqual(captureNamedAppearancePreset(target,undefined,preset.name),preset);
+ assert.equal(matchingAutoColorPreset(target,undefined,'image',[imported]),preset.name);
+ assert.deepEqual(target.appearance.imageColors.default.paintLocks,locks);
+ assert.equal(target.appearance.imageColors.default.imageV2.debugPattern,true);
+ assert.equal(target.scene.prompt,'unrelated');
+ assert.equal(captureInkResponse(target.appearance.imageColors.default.imageV2,'ordinary','text').saturation,1.6);
+ assert.equal(captureGlowResponse(target.appearance.imageColors.default.imageV2,'ordinary','glyphGlow').spread,43);
+});
+
+test('a named appearance can capture and restore an absent rule',()=>{
+ const world=emptyWorld(),preset=captureNamedAppearancePreset(world,undefined,'Original');
+ assert.equal(preset.appearance.rule,null);
+ configureImageColorRule(world,undefined,{},true);
+ assert.equal(matchingAutoColorPreset(world,undefined,'image',[preset]),'');
+ applyAutoColorPreset(world,undefined,'image',preset);
+ assert.equal(matchingAutoColorPreset(world,undefined,'image',[preset]),'Original');
+});
+
+import {saveAppearanceStateNode} from '../src/scene/appearanceStates.ts';

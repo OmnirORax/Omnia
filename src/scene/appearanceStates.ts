@@ -25,7 +25,7 @@ function restoreAppearanceRule(saved:AutoColorRule|null,before?:AutoColorRule):A
   if(before.imageV2[key]!==undefined)rule.imageV2[key]=before.imageV2[key];
  return rule;
 }
-function appearanceStateConfig(state:AppearanceState):AppearanceState{
+export function appearanceStateConfig(state:AppearanceState):AppearanceState{
  return {...state,rule:appearanceRuleConfig(state.rule)};
 }
 /** Capture only the appearance owner, not the whole world or its generated palette. */

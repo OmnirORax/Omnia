@@ -63,7 +63,8 @@ export function createLibraryInkPreset(world:World,config:InkFilterEdit={}){
 }
 export function editLibraryInkPreset(world:World,id:string,edit:InkFilterEdit={},name?:string):World{
  const list=entries(world),index=list.findIndex(p=>p.id===id&&p.config);if(index<0)return world;
- const before=list[index],label=name?.trim()||before.name;
+ const before=list[index];if(before.appearance)return world;
+ const label=name?.trim()||before.name;
  if(label.length>100||list.some((p,i)=>i!==index&&p.name===label))throw Error('Preset name is already used or too long.');
  const next=[...list];next[index]={...before,name:label,config:editInkConfig(before.config!,edit)};
  return withEntries(world,next);

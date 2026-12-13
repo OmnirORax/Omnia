@@ -1,5 +1,7 @@
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {sameValue} from '../core/equality.ts';
+import {captureAppearanceState,applyAppearanceState,appearanceStateConfig} from './appearanceStates.ts';
+import type {AppearanceState} from './appearanceStateData.ts';
 import {autoColorKey,configureImageColorRule,unlockedPaintKeys,paintKeyParts} from './autoColors.ts';
 import {imageV2Palette,captureInkResponse,captureGlowResponse,glowLeafProfile,motifMapped,type ImageV2Settings} from './imageV2Settings.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,type UiEmissionSettings} from '../properties/uiEmission.ts';
@@ -12,7 +14,7 @@ import {isInkLeaf,PAINT_LEAVES,AUTO_COLOR_LABELS,MOTIF_GLOW_LABELS,type PaintLea
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialKeys,acEditableGlowKeys} from './acIntensity.ts';
-import {AUTO_COLOR_PRESET_MODES,mergeAutoColorPresets,validAutoColorPresets,validPreset,type AutoColorPresetCollection,type AutoColorPreset,type AutoColorPresetMode} from './autoColorPresetData.ts';
+import {AUTO_COLOR_PRESET_MODES,mergeAutoColorPresets,validAutoColorPresets,validPreset,type AutoColorPresetCollection,type AutoColorPreset,type AutoColorResponsePreset,type NamedAppearancePreset,type AutoColorPresetMode} from './autoColorPresetData.ts';
 export type {AutoColorPreset,AutoColorPresetMode} from './autoColorPresetData.ts';
 
 const storageKey=(mode:AutoColorPresetMode)=>'omnia.autoColorPresets.'+mode;
@@ -56,7 +58,7 @@ function sparsePresetSettings(current:ImageV2Settings,selection:PresetDofSelecti
  return {inkFilters:{shared:{},components}};
 }
 function isCarrierSelection(value:readonly PaintLeaf[]|PresetDofSelection):value is readonly PaintLeaf[]{return Array.isArray(value);}
-export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,name:string,leaves?:readonly PaintLeaf[]|PresetDofSelection):AutoColorPreset{
+export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,name:string,leaves?:readonly PaintLeaf[]|PresetDofSelection):AutoColorResponsePreset{
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],current=resolvedInkSettings(world,rule?.imageV2)??{};
  if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
  if(leaves){
@@ -74,15 +76,20 @@ export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:
  return structuredClone({name,enabled,manual:rule?.manual??[],settings,paint:presetTypography(authoredTextPaint(world,origin))});
 }
 
+export function captureNamedAppearancePreset(world:World,origin:Origin|undefined,name:string):NamedAppearancePreset{
+ return {name,appearance:captureAppearanceState(world,origin)};
+}
+
 /** The keys in the saved config are the boundary; no duplicate selection list. */
-function presetLeaves(preset:AutoColorPreset):PaintLeaf[]{
+function presetLeaves(preset:AutoColorResponsePreset):PaintLeaf[]{
  return [...Object.keys(preset.settings.inkFilters?.components??{}),...Object.keys(preset.settings.glowProfiles??{})] as PaintLeaf[];
 }
 /** The dropdown reports the live authored values, never a separate history state. */
 export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,presets:readonly AutoColorPreset[],preferred=''){
- let full:AutoColorPreset|undefined,settings:ImageV2Settings|undefined;
+ let full:AutoColorResponsePreset|undefined,appearance:AppearanceState|undefined,settings:ImageV2Settings|undefined;
  const matches=(preset:AutoColorPreset)=>{
   if(preset.id)return false;
+  if(preset.appearance)return sameValue(appearance??=captureAppearanceState(world,origin),appearanceStateConfig(preset.appearance));
   if(preset.partial){
    settings??=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2)??{};
    if(preset.partial==='dofs'){
@@ -101,6 +108,7 @@ export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode
 export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:AutoColorPresetMode,preset:AutoColorPreset){
  if(origin&&!locate(world,origin))throw Error('Auto-color destination no longer exists.');
  if(mode!=='image')throw Error('Retired auto-color presets are retained as data only.');
+ if(preset.appearance){applyAppearanceState(world,preset.appearance,origin);return;}
  const key=autoColorKey(origin);
  if(preset.id){
   const keys=[...acEditableMaterialKeys(world,origin),...acEditableGlowKeys(world,origin)];if(!keys.length)throw Error('Unlock carriers to couple this reusable preset.');
@@ -195,9 +203,11 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  name.type='text';name.placeholder='Preset name';name.setAttribute('aria-label','Preset name');
  save.type=remove.type='button';save.textContent='Save';remove.textContent='Delete';remove.title='Delete selected preset';remove.setAttribute('aria-label',remove.title);
  save.title='Save the current configuration under this name; an existing name updates that preset.';
- const boundary=document.createElement('label'),selected=document.createElement('input');selected.type='checkbox';
+ const boundary=document.createElement('select');boundary.setAttribute('aria-label','Preset boundary');
+ boundary.add(new Option('Response','response'));boundary.add(new Option('Appearance','appearance'));boundary.add(new Option('Selected carriers','carriers'));
+ const boundaryPicker=dropdown(boundary);
  const dofs=document.createElement('button'),dofPanel=document.createElement('div');dofs.type='button';dofs.textContent='DOFs…';dofs.setAttribute('aria-expanded','false');dofPanel.hidden=true;
- boundary.append(selected,'Selected only');boundary.title='Save the unlocked carrier configurations only; leave every other carrier unchanged when recalled.';
+ boundaryPicker.title='Save boundary: response, whole appearance or unlocked carriers.';
  recover.type='button';recover.textContent='Recover local presets';
  recover.title='Import presets saved by older builds on this preview origin. Existing workspace presets are preserved.';
  let hasLegacy=false;try{hasLegacy=AUTO_COLOR_PRESET_MODES.some(mode=>localStorage.getItem(storageKey(mode))!==null);}catch{/* No access to old storage. */}
@@ -219,11 +229,11 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  }
  const transfer=document.createElement('div');transfer.className='auto-color-preset-transfer';
  transfer.append(recover,copy,paste);
- row.append(picker,remove,name,save,boundary,dofs,transfer);body.append(row,dofPanel);sync(true);
+ row.append(picker,remove,name,save,boundaryPicker,dofs,transfer);body.append(row,dofPanel);sync(true);
  const unlocked=(world:World)=>[...new Set(unlockedPaintKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]))];
  let choices:{leaf:PaintLeaf;key:InkDof;input:HTMLInputElement}[]=[];
  function closeDofs(){
-  choices=[];dofPanel.replaceChildren();dofPanel.hidden=true;selected.disabled=false;
+  choices=[];dofPanel.replaceChildren();dofPanel.hidden=true;boundary.disabled=false;
   dofs.textContent='DOFs…';dofs.setAttribute('aria-expanded','false');
  }
  dofs.onclick=()=>attempt(()=>{
@@ -244,7 +254,7 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
    }
    dofPanel.append(group);
   }
-  selected.disabled=true;dofPanel.hidden=false;dofs.textContent='Cancel DOFs';dofs.setAttribute('aria-expanded','true');
+  boundary.disabled=true;dofPanel.hidden=false;dofs.textContent='Cancel DOFs';dofs.setAttribute('aria-expanded','true');
  });
  recover.onclick=()=>attempt(()=>{
   const legacy=readLegacyAutoColorPresets(localStorage);
@@ -270,13 +280,13 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  save.onclick=()=>attempt(()=>{
   const label=name.value.trim();if(!label)throw Error('Enter a preset name.');
   const world=host.read();
-  let leaves:readonly PaintLeaf[]|PresetDofSelection|undefined=selected.checked?unlocked(world):undefined;
+  let leaves:readonly PaintLeaf[]|PresetDofSelection|undefined=boundary.value==='carriers'?unlocked(world):undefined;
   if(!dofPanel.hidden){
    const selection:Partial<Record<PaintLeaf,InkDof[]>>={};
    for(const {leaf,key,input} of choices)if(input.checked)(selection[leaf]??=[]).push(key);
    leaves=selection;
   }
-  const saved=[...readPresets(world,mode)],preset=captureAutoColorPreset(world,origin,mode,label,leaves);
+  const saved=[...readPresets(world,mode)],preset=dofPanel.hidden&&boundary.value==='appearance'?captureNamedAppearancePreset(world,origin,label):captureAutoColorPreset(world,origin,mode,label,leaves);
   if(!validPreset(preset,mode))throw Error('Current auto-color settings are invalid.');
   const index=saved.findIndex(p=>p.name===label);
   if(index>=0&&saved[index].id)throw Error('Edit the shared preset through Edit filter.');

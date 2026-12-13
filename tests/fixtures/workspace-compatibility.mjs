@@ -6,7 +6,7 @@ import {editHierarchicalPreset} from './workspace-ac-preset.mjs';
 import {configureImageColorRule,setPaintHierarchyActive,paintHierarchyKeys,setPaintHierarchyLocked,togglePaintHierarchyEditing} from '../../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW} from '../../src/properties/uiEmission.ts';
 import {acInkMaterial} from '../../src/properties/acSourceInk.ts';
-import {captureAutoColorPreset,recoverAutoColorPresets,applyAutoColorPreset} from '../../src/scene/autoColorPresets.ts';
+import {captureAutoColorPreset,captureNamedAppearancePreset,recoverAutoColorPresets,applyAutoColorPreset} from '../../src/scene/autoColorPresets.ts';
 import {imageV2Palette,editInkResponses,editGlowLeaves,captureGlowResponse} from '../../src/scene/imageV2Settings.ts';
 import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter} from '../../src/scene/inkFilterProfiles.ts';
 import {defaultScene} from '../../src/scene/state.ts';
@@ -115,4 +115,15 @@ workspaceFixtures.push({id:'appearance-capture-excludes-editor-state',edit:world
  setPaintHierarchyLocked(world,undefined,keys,true);
  configureImageColorRule(world,undefined,{repeatMotifs:false,debugPattern:false,diagnosticContour:false},true,true);
  applyAppearanceState(world,node.appearanceState);
+}});
+
+workspaceFixtures.push({id:'named-whole-appearance',edit:world=>{
+ const absent=captureNamedAppearancePreset(world,undefined,'Absent');
+ configureImageColorRule(world,undefined,{motifMapping:true,motifChannels:['background'],autoMotifColor:true,autoMotifCount:3,repeatMotifs:true,motifTuning:{pitch:90}},true);
+ const keys=paintHierarchyKeys('ordinary',['text','glyphGlow']);
+ setPaintHierarchyActive(world,undefined,keys,true);setPaintHierarchyLocked(world,undefined,keys,false);
+ const shared=createLibraryInkPreset(world,{saturation:1.6,spread:43});acApplyAppearance(world,shared.world);acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,shared.id));
+ const named=captureNamedAppearancePreset(world,undefined,'Whole appearance');
+ recoverAutoColorPresets(world,{image:[absent,named]});
+ applyAutoColorPreset(world,undefined,'image',absent);applyAutoColorPreset(world,undefined,'image',named);
 }});
