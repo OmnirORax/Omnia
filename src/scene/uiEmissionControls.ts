@@ -5,7 +5,7 @@ import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,togglePaintHierarchyEditing} from './autoColors.ts';
-import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,type PaintSource,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
+import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit} from './inkFilterProfiles.ts';
@@ -25,7 +25,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const key=autoColorKey(origin),rule=()=>host.read().appearance?.imageColors?.[key];
  const sceneSettings=()=>resolveUiEmissionBackground(rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION);
  let draft:UiEmissionSettings|undefined;
- let source:PaintSource='ordinary';
  let sharedEdit='';
  const filters=()=>availableInkFilters(host.read(),rule()?.imageV2?.inkFilters);
  const sharedId=()=>sharedEdit&&filters()?.shared[sharedEdit]?sharedEdit:'';
@@ -81,7 +80,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   syncs.push(()=>{row.querySelector('input')!.disabled=!draft&&(!active()||!!sharedId());});
   return row;
  }
- const preferred=<T extends PaintLeafKey>(keys:T[])=>keys.find(k=>paintKeyParts(k)[0]===source)??keys[0];
+ const preferred=<T extends PaintLeafKey>(keys:T[])=>keys[0];
  const selectedInkKeys=()=>sharedId()?[]:acEditableMaterialKeys(host.read(),origin);
  const selectedGlowKeys=()=>sharedId()?[]:acEditableGlowKeys(host.read(),origin);
  const selectedCarrierKeys=():PaintLeafKey[]=>[...selectedInkKeys(),...selectedGlowKeys()];
@@ -89,7 +88,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const supportsSelectedGlowDof=(key:GlowValueKey|GlowTuningKey)=>!!sharedId()||selectedGlowKeys().some(k=>supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,key));
  const neutralGlowKeys=()=>sharedId()?[]:acEditableNeutralGlowKeys(host.read(),origin);
  
- const material=()=>draft?acInkMaterial(draft):sharedInkFilterMaterial(filters(),sharedId())??acReadMaterial(host.read(),origin,selectedInkKeys(),source);
+ const material=()=>draft?acInkMaterial(draft):sharedInkFilterMaterial(filters(),sharedId())??acReadMaterial(host.read(),origin,selectedInkKeys());
  const materialEditable=()=>!!draft||!!sharedId()||selectedInkKeys().length>0;
  const sharedConsumers=()=>{const id=sharedId();return id?paintHierarchyKeys(undefined,PAINT_LEAVES.filter(leaf=>inkBindingIds(filters()?.components[leaf]).includes(id))):[];};
  const materialWorld=(world:World,delta:InkFilterEdit)=>sharedId()?acEditSharedInkFilterWorld(world,origin,sharedId(),delta):acEditMaterialWorld(world,origin,selectedInkKeys(),delta);
@@ -101,7 +100,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const contourShapeEditable=()=>!!sharedId()||textShapeEditable()||!draft&&active()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour');
  const ink=()=>{const k=preferred(selectedInkKeys());if(!k)return DEFAULT_PAINT_TUNING;const [,l]=paintKeyParts(k),settings=resolvedInkSettings(host.read(),rule()?.imageV2);return paintLeafTuning(settings,motifMapped(settings,l)?'motif':'ordinary',l as InkLeaf);};
  const profile=(k:GlowLeafKey)=>{const [,leaf]=paintKeyParts(k),settings=resolvedInkSettings(host.read(),rule()?.imageV2);return glowLeafProfile(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf as typeof MOTIF_GLOW_CHANNELS[number]);};
- const glow=()=>draft?resolveACGlow(draft.glow):sharedId()?resolveACGlow(sharedGlowTuning(filters(),sharedId())):acReadGlow(host.read(),origin,selectedGlowKeys(),source);
+ const glow=()=>draft?resolveACGlow(draft.glow):sharedId()?resolveACGlow(sharedGlowTuning(filters(),sharedId())):acReadGlow(host.read(),origin,selectedGlowKeys());
  const glowWorld=(world:World,settings:UiEmissionSettings,profiles?:GlowLeafProfiles,tuning?:PaintTunings)=>acGlowWorld(world,origin,settings,profiles,tuning);
  const applyAppearance=(world:World,next:World)=>acApplyAppearance(world,next,origin);
  const editWorld=(world:World,delta:GlowEdit)=>{if(!sharedId())return acEditGlowWorld(world,origin,selectedGlowKeys(),delta);const base=glow(),patch=typeof delta==='function'?delta(base):delta;return acEditSharedInkFilterWorld(world,origin,sharedId(),glowTuningEdit(patch,base));};
@@ -184,7 +183,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   function button(parent:HTMLElement,label:string,leaves:readonly PaintLeaf[],face:string){
    const b=document.createElement('button');b.type='button';b.className='ac-paint-node';
    const visual=document.createElement('span');visual.className='ac-paint-face';visual.textContent=face;b.append(visual);
-   const keys=()=>paintHierarchyKeys(source,leaves);
+   const keys=()=>paintHierarchyKeys('ordinary',leaves);
    const allActive=(k:PaintLeafKey[])=>k.length>0&&k.every(v=>paintLeafActive(rule(),...paintKeyParts(v)));
    b.title=label+' · Click: toggle in selected coloring rule · Right-click: select editing target · Shift+right-click: toggle additional targets';
    b.onclick=()=>{
@@ -204,7 +203,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
     b.setAttribute('aria-pressed',state(a)==='all'?'true':state(a)==='some'?'mixed':'false');
     b.setAttribute('aria-label',label+', '+state(a)+' active, '+state(l)+' editable');b.disabled=!!draft||!k.length;
     const world=host.read(),currentRule=world.appearance?.imageColors?.[key],paint=origin?locate(world,origin)?.textAppearance:world.appearance?.text;
-    const effective=keys().some(k=>paintLeafActive(currentRule,...paintKeyParts(k)))?source:undefined;
+    const effective=keys().some(k=>paintLeafActive(currentRule,...paintKeyParts(k)))?'ordinary':undefined;
     const ink=paintSelectorInk(paint?.palette,effective);
     if(b.style.getPropertyValue('--ac-preview-ink')!==ink)b.style.setProperty('--ac-preview-ink',ink);
     b.dataset.effectiveSource=effective??'none';
@@ -212,12 +211,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    parent.append(b);return b;
   }
   const all=origin?PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple'):PAINT_LEAVES;
-  const ruleRow=document.createElement('label'),ruleMode=document.createElement('select');
-  ruleMode.setAttribute('aria-label','AC coloring rule');
-  ruleMode.replaceChildren(new Option('Backdrop sampling','ordinary'),new Option('Pattern mapping','motif'));
-  ruleRow.append('Rule',dropdown(ruleMode));sources.append(ruleRow);
-  ruleMode.value=source;
-  ruleMode.onchange=()=>{cancelEdits();sharedEdit='';source=ruleMode.value as PaintSource;sync();};
   button(sources,'AC',all,'AC');
   button(targets,'Text and icons',['text','icon','glyphGlow'],'T');
   button(targets,'Text contour',['textContour'],'T').classList.add('ac-paint-text-contour');
