@@ -424,11 +424,12 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const changed=new Set<LocalBox['channel']>();
   for(const channel of ['background','button','border','buttonBorder'] as const){
    const on=nextFill[channel],was=fill[channel];
+   const patternRelevant=nextPatternTargets.has(channel)||patternTargets.has(channel)||nextPatternTargets.has(glowChannel(channel))||patternTargets.has(glowChannel(channel))||
+    channel==='buttonBorder'&&(nextPatternTargets.has('checkbox')||patternTargets.has('checkbox'));
    const different=on!==was||on&&(isContour(channel)?
     !sameValue(contours[channel],nextContours[channel])||!sameValue(before,emission):
-    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel)||
-    patternChanged&&(nextPatternTargets.has(channel)||patternTargets.has(channel)||nextPatternTargets.has(glowChannel(channel))||patternTargets.has(glowChannel(channel))||
-     channel==='buttonBorder'&&(nextPatternTargets.has('checkbox')||patternTargets.has('checkbox'))));
+    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel))||
+    patternChanged&&patternRelevant;
    if(different){routeRevision[channel]++;changed.add(channel);}
   }
   const nextCheckbox=paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox');
