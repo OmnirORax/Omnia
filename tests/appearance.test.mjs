@@ -161,7 +161,7 @@ test('global Nodes defaults share workspace export and history without rewriting
 
 test('pattern source follows the existing underlined AC text carrier',()=>{
  const world=emptyWorld();
- world.appearance={imageColors:{default:{enabled:true,manual:[],imageV2:{},paintLocks:[]}}};
+ world.appearance={text:{palette:{centerImagePixels:true}},imageColors:{default:{enabled:true,manual:[],imageV2:{},paintLocks:[]}}};
  let paint=worldTextPaint(world);
  assert.equal(paint.patternSource,true);
  assert.equal(paint.patternContourSource,true);
@@ -185,6 +185,7 @@ test('pattern source follows the existing underlined AC text carrier',()=>{
  assert.equal(paint.patternContourSource,undefined);
  assert.equal(paint.patternGlowSource,undefined);
  const node=addStructure(world,[0,0,0],1);
+ node.textAppearance={palette:{centerImagePixels:true}};
  world.appearance.imageColors.default.manual=[];
  world.appearance.imageColors[JSON.stringify(node.origin)]={enabled:true,inherit:true,manual:[],imageV2:{},paintLocks:['ordinary:text']};
  assert.equal(nodeTextPaint(world,node).patternSource,undefined,'a node-local lock overrides inherited pattern routing');
