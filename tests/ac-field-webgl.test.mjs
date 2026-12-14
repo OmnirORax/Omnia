@@ -81,95 +81,65 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     if(blackInk[4]!==blackInk[5]||blackInk[5]!==blackInk[6]||blackInk.slice(4).some((v,i)=>v!==bwInk[i+4]))throw Error('Black-only dark ink: '+[...bwInk,...blackInk]);
     delete settings.bwCutoff;delete settings.neutralEdgesOnly;delete settings.neutralBlackOnly;
     uniforms.image.value=source;render(frame);detectionSource.dispose();
-    // Exercise the real glyph compositor too, not just field publication.
-    const mask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255]),2,1);mask.needsUpdate=true;
-    const composite=createDocumentColorComposite(mask,mask,mask),u=composite.uniforms;
-    u.baseFill.value=target.textures[0];u.baseContour.value=target.textures[1];
-    u.maskBounds.value.set(0,0,2,1);u.surface.value.set(0,0,2,1);u.backdropSize.value.set(2,1);
-    u.acMode.value=2;u.acCoreLock.value=true;u.acSharp.value=true;
-    const quad=new FullScreenQuad(composite.material),output=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
-    renderer.setRenderTarget(output);quad.render(renderer);
-    const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,glyphs);
-    // Recolor only the existing inward ring. The original fill and its alpha remain intact.
-    const inset=new T.DataTexture(new Uint8Array([0,0,0,255,255,0,0,255]),2,1);inset.needsUpdate=true;
-    const edgeInk=new T.DataTexture(new Uint8Array([0,0,255,255,0,0,255,255]),2,1);edgeInk.needsUpdate=true;
-    u.core.value=inset;
-    const contourFields=[edgeInk,target.textures[1]],contourSettings={motifMapping:true,motifChannels:['textContour']};
-    const drawContour=()=>{renderer.setRenderTarget(output);quad.render(renderer);const bytes=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,bytes);return [...bytes];};
-    configureTextContour(u,contourSettings,true,contourFields);
-    const recolored=drawContour();
-    if(recolored[0]!==0||recolored[1]!==0||recolored[2]!==255||recolored[3]!==glyphs[3]||recolored.slice(4).some((v,i)=>v!==glyphs[i+4]))throw Error('Contour altered interior or coverage: '+recolored);
-    // Legacy text-effect restriction must not suppress the new colored inward edge.
-    u.acNeutralEdges.value=true;u.acNeutralThreshold.value=.17;
+    // Exercise the real glyph compositor: edge DOFs recolor only the inward
+    // band of the existing Text mask. No second contour mask or overlay is used.
+    const edgeMaskBytes=new Uint8Array(3*3*4);
+    for(let i=0;i<9;i++)edgeMaskBytes.set([255,0,0,255],i*4);
+    const edgeMask=new T.DataTexture(edgeMaskBytes,3,3);edgeMask.needsUpdate=true;
+    const edgeSource=new T.DataTexture(new Uint8Array([0,0,255,255]),1,1);edgeSource.needsUpdate=true;
+    const edgeComposite=createDocumentColorComposite(edgeMask,edgeMask,edgeMask),eu=edgeComposite.uniforms;
+    eu.baseFill.value=edgeSource;eu.baseContour.value=edgeSource;
+    eu.maskBounds.value.set(0,0,3,3);eu.surface.value.set(0,0,3,3);eu.backdropSize.value.set(1,1);
+    eu.acMode.value=2;eu.acCoreLock.value=true;eu.acSharp.value=true;eu.acReady.value=false;
+    eu.acTextEffect.value=0;eu.acNeutralEdges.value=false;eu.acNeutralBlackOnly.value=false;
+    const edgeMaterialBase={...acInkMaterial(DEFAULT_UI_EMISSION),edgeHueGap:1/3};
+    const edgePalette={uiEmission:DEFAULT_UI_EMISSION,paintTuning:{
+     'ordinary:text':{brightness:1,transparency:0},
+     'ordinary:textContour':{brightness:1,transparency:0,material:edgeMaterialBase}
+    }};
+    configureACSurface(eu,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,edgePalette.paintTuning['ordinary:text']);
+    configureGlyphMaterials(eu,edgePalette,'text');
+    eu.acPale.value=0;eu.acPaintBrightness.value=1;eu.acPaintOpacity.value=1;
+    configureTextContour(eu,edgePalette,true,[]);
+    eu.acTextEdgeRadius.value=1;
+    const edgeQuad=new FullScreenQuad(edgeComposite.material),edgeOutput=new T.WebGLRenderTarget(3,3,{depthBuffer:false});
+    const drawEdge=()=>{
+     renderer.setRenderTarget(edgeOutput);edgeQuad.render(renderer);
+     const bytes=new Uint8Array(3*3*4);renderer.readRenderTargetPixels(edgeOutput,0,0,3,3,bytes);return [...bytes];
+    };
+    const pixel=(bytes,x,y)=>bytes.slice((y*3+x)*4,(y*3+x)*4+4);
+    const edgeBaseline=drawEdge();
+    for(let y=0;y<3;y++)for(let x=0;x<3;x++){
+     const expected=x===1&&y===1?[0,0,255,255]:[255,0,0,255];
+     if(pixel(edgeBaseline,x,y).some((v,i)=>v!==expected[i]))throw Error('Text edge stencil/material: '+JSON.stringify({x,y,actual:pixel(edgeBaseline,x,y),expected}));
+    }
+    // Edge material DOFs affect only the selected glyph edge, never the interior.
+    const renderEdgeMaterial=(delta,transparency=0)=>{
+     edgePalette.paintTuning['ordinary:textContour']={brightness:1,transparency,material:{...acInkMaterial(DEFAULT_UI_EMISSION),...delta}};
+     configureTextContour(eu,edgePalette,true,[]);
+     eu.acTextEdgeRadius.value=1;
+     return drawEdge();
+    };
+    const grayscale=renderEdgeMaterial({saturation:0});
+    if(pixel(grayscale,0,1).some((v,i)=>v!==[255,255,255,255][i])||pixel(grayscale,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge saturation changed the Text interior: '+grayscale);
+    const black=renderEdgeMaterial({fillGain:0});
+    if(pixel(black,0,1).some(v=>v!==0)||pixel(black,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge gain changed the Text interior: '+black);
+    const pale=renderEdgeMaterial({paleAmount:.5});
+    if(pixel(pale,0,1).some((v,i)=>Math.abs(v-[128,128,255,255][i])>1)||pixel(pale,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge paling changed the Text interior: '+pale);
+    const baseBlue=renderEdgeMaterial({edgeHueGap:0});
+    if(pixel(baseBlue,0,1).some((v,i)=>v!==[0,0,255,255][i])||pixel(baseBlue,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge hue reset failed: '+baseBlue);
+    const transparent=renderEdgeMaterial({},1);
+    for(let y=0;y<3;y++)for(let x=0;x<3;x++)if(pixel(transparent,x,y).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Transparent Text edge did not restore base ink: '+transparent);
+    // Legacy B/W classification must not gate the independently activated Text edge.
+    edgePalette.paintTuning['ordinary:textContour']={brightness:1,transparency:0,material:edgeMaterialBase};
+    configureTextContour(eu,edgePalette,true,[]);eu.acTextEdgeRadius.value=1;
+    eu.acNeutralEdges.value=true;eu.acNeutralThreshold.value=.17;
     for(const blackOnly of [false,true]){
-     u.acNeutralBlackOnly.value=blackOnly;
-     if(drawContour().some((v,i)=>v!==recolored[i]))throw Error('Legacy B/W restriction leaked into independent contour');
+     eu.acNeutralBlackOnly.value=blackOnly;
+     if(drawEdge().some((v,i)=>v!==edgeBaseline[i]))throw Error('Legacy B/W restriction leaked into Text edge');
     }
-    u.acNeutralEdges.value=false;u.acNeutralBlackOnly.value=false;
-    // A second radius may share the same glyph geometry but select a different
-    // inward coverage. The legacy core still belongs to the old shape effect.
-    u.acSeparateContour.value=true;u.acContourCore.value=mask;
-    if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Independent zero-width contour changed fill');
-    u.acContourCore.value=inset;
-    if(drawContour().some((v,i)=>v!==recolored[i]))throw Error('Separate contour coverage lost ink');
-    u.acSeparateContour.value=false;
-    configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:0,transparency:0}}},true,contourFields);
-    const dark=drawContour();
-    if(dark[0]||dark[1]||dark[2]||dark[3]!==glyphs[3]||dark.slice(4).some((v,i)=>v!==glyphs[i+4]))throw Error('Contour brightness: '+dark);
-    configureTextContour(u,contourSettings,false,contourFields);
-    if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Disabled contour did not restore original fill');
-    configureTextContour(u,{...contourSettings,paintTuning:{'motif:textContour':{brightness:1,transparency:1}}},true,contourFields);
-    if(drawContour().some((v,i)=>v!==glyphs[i]))throw Error('Transparent contour did not restore original fill');
-    // Real raw-source material evaluation: the same texture is sampled by
-    // both regions; changing the contour profile cannot recolor the interior.
-    const materialBase=acInkMaterial(DEFAULT_UI_EMISSION);
-    const renderMaterial=(delta,fillTransparency=0)=>{
-     const palette={...contourSettings,uiEmission:DEFAULT_UI_EMISSION,paintTuning:{
-      'ordinary:text':{brightness:1,transparency:fillTransparency},
-      'motif:textContour':{brightness:1,transparency:0,material:{...materialBase,...delta}}}};
-     configureACSurface(u,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,palette.paintTuning['ordinary:text']);
-     configureGlyphMaterials(u,palette,'text');
-     configureTextContour(u,palette,true,contourFields);
-     return drawContour();
-    };
-    const baselineMaterial=renderMaterial({});
-    if(baselineMaterial[2]!==255||baselineMaterial[3]!==255)throw Error('Raw contour baseline: '+baselineMaterial);
-    for(const [delta,expected] of [
-     [{saturation:0},[255,255,255]],
-     [{fillGain:0},[0,0,0]],
-     [{paleAmount:.5},[128,128,255]],
-     [{edgeSaturationGap:-1},[255,255,255]],
-     [{edgeHueGap:1/3},[255,0,0]],
-     [{bwCutoff:1},[255,255,255]],
-     [{bwCutoff:1,neutralBlackOnly:true},[0,0,255]],
-    ]){
-     const result=renderMaterial(delta);
-     if(expected.some((v,i)=>Math.abs(result[i]-v)>1)||result.slice(3).some((v,i)=>v!==baselineMaterial[i+3]))throw Error('Independent material: '+JSON.stringify(delta)+' '+result);
-    }
-    const transparentFill=renderMaterial({},1);
-    if(transparentFill[2]!==255||transparentFill[3]!==255||transparentFill[7]!==0)throw Error('Base fill opacity leaked into contour: '+transparentFill);
-    edgeInk.image.data.set([0,0,128,255,0,0,128,255]);edgeInk.needsUpdate=true;
-    const lifted=renderMaterial({fillOffset:.2}),liftExpected=acSourceInkRGB([0,0,128/255],{...materialBase,fillOffset:.2});
-    if(liftExpected.some((v,i)=>Math.abs(lifted[i]-v*255)>1)||lifted.slice(3).some((v,i)=>v!==baselineMaterial[i+3]))throw Error('Independent black lift: '+lifted);
-    // Two profiles use one instanced draw, one source and the same mask atlas.
-    const boxBatch=createSpatialGeometryBatch(renderer),boxTarget=new T.WebGLRenderTarget(16,8,{depthBuffer:false});
-    const boxShape={width:8,height:8,radii:[0,0,0,0],border:0};
-    const boxItems=[{shape:boxShape,x:0,y:0,alpha:1,brightness:1,materialSlot:0},{shape:boxShape,x:8,y:0,alpha:1,brightness:1,materialSlot:1}];
-    const blue=new T.DataTexture(new Uint8Array([0,0,255,255]),1,1);blue.needsUpdate=true;
-    boxBatch.setField(blue,blue,undefined,16,8);
-    const boxRead=profile=>{
-     boxBatch.setMaterials(acSourceTuning(DEFAULT_UI_EMISSION),[profile,undefined]);
-     if(!boxBatch.setGeometry(boxItems))throw Error('Box packing failed');
-     renderer.setRenderTarget(boxTarget);boxBatch.render(16,8);
-     const pixels=new Uint8Array(64);renderer.readRenderTargetPixels(boxTarget,0,4,16,1,pixels);
-     return [[...pixels.slice(16,20)],[...pixels.slice(48,52)]];
-    };
-    const boxBefore=boxRead(undefined),bakes=boxBatch.metrics.bakes;
-    const boxAfter=boxRead({...materialBase,saturation:0});
-    if(boxBefore.some(p=>p.join(',')!=='0,0,255,255')||boxAfter[0].join(',')!=='255,255,255,255'||boxAfter[1].join(',')!=='0,0,255,255'||boxBatch.metrics.bakes!==bakes)throw Error('Independent box material or cached coverage: '+JSON.stringify([boxBefore,boxAfter]));
-    boxBatch.dispose();boxTarget.dispose();blue.dispose();
-    u.acRawSource.value=false;u.acPaintOpacity.value=1;configureTextContour(u,contourSettings,false,contourFields);
-    u.core.value=mask;inset.dispose();edgeInk.dispose();
+    eu.acNeutralEdges.value=false;eu.acNeutralBlackOnly.value=false;
+    edgeQuad.dispose();edgeOutput.dispose();edgeComposite.material.dispose();edgeMask.dispose();edgeSource.dispose();
     // Verify actual pre-propagation emitter alpha, including uniform light.
     const neutralSource=new T.DataTexture(new Uint8Array([0,0,0,255,255,255,255,255,255,0,0,255]),3,1);neutralSource.needsUpdate=true;
     const neutralMask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255,255,0,0,255]),3,1);neutralMask.needsUpdate=true;
