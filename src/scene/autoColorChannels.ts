@@ -40,7 +40,7 @@ export const NODE_PAINT_LEAVES:readonly PaintLeaf[]=PAINT_LEAVES.filter(leaf=>le
 /** User-facing carriers group the ink and glow leaves edited by one AC target. */
 export const PAINT_CARRIERS=[
  {id:'text',label:'Text and icons',icon:'T',leaves:['text','icon','glyphGlow']},
- {id:'textContour',label:'Text contour',icon:'T◌',leaves:['textContour']},
+ {id:'textContour',label:'Text edge',icon:'T◌',leaves:['textContour']},
  {id:'windowContours',label:'Window contours',icon:'□',leaves:['border','borderGlow']},
  {id:'backgrounds',label:'Backgrounds',icon:'■',leaves:['background']},
  {id:'buttonContours',label:'Button contours',icon:'▭',leaves:['buttonBorder','buttonBorderGlow']},

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {rasterDocumentGlyphMask} from '../src/text/documentGpuGlow.ts';
 import {createDocumentContour,documentContourBoldWeight} from '../src/text/documentColorComposite.ts';
 
@@ -39,4 +40,16 @@ test('both contour passes use the same radius and restore renderer state',()=>{
   assert.deepEqual(calls.map(c=>[c.axis,c.radius]),[[[1/50,0],1.4],[[0,1/25],1.4]]);
   assert.equal(renderer.target,original);
  }finally{contour.dispose();}
+});
+
+test('Text edge modifies the existing glyph ink through a shader stencil, without a second contour',async()=>{
+ const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)/);
+ assert.match(shader,/textEdgeInk\(textEdgeSource\)/);
+ assert.match(shader,/inkDisplay=mix\(inkDisplay,edgeDisplay,textEdgeCoverage\*acTextEdgeTuning\.y\)/);
+ assert.doesNotMatch(shader,/textContourInk|acSeparateContour|acContourCore/);
+ assert.doesNotMatch(gpu,/alternateContour|acSeparateContour|acContourCore/);
+ assert.match(gpu,/if\(legacy&&/);
+ assert.doesNotMatch(gpu,/legacy\|\|ink/);
 });

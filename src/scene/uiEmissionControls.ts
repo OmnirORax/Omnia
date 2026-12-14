@@ -631,7 +631,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
  });
  syncs.push(()=>{setDropdownValue(effect,current().textEffect??'off');effect.disabled=!textShapeEditable();effectRow.style.opacity=textShapeEditable()?'':'.42';});
- const edgeRow=slider('Text / contour thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>{
+ const edgeRow=slider('Edge thickness ×',AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,()=>{
   if(sharedId())return sharedInkFilterTuning(filters(),sharedId(),'contourWidth');
   const selected=preferred(selectedInkKeys().filter(k=>paintKeyParts(k)[1]==='textContour'));
   return selected?paintLeafContourWidth(resolvedInkSettings(host.read(),rule()?.imageV2),motifMapped(rule()?.imageV2,'textContour')?'motif':'ordinary'):acEdgeThickness(current());
