@@ -288,17 +288,21 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
   },
   render(pixelRatio:number,ac:ACGlowSettings,fieldRevision:number,contourWidth:number,contrastWidth=contourWidth){
     if(ac){composite.uniforms.acEdgeRadius.value=contourWidth*pixelRatio;composite.uniforms.acContrastRadius.value=contrastWidth*pixelRatio;}
-    const u=composite.uniforms,legacy=!!ac&&u.acTextEffect.value===1;
-    if(legacy&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
-     contourMask.bake(mask,contourWidth,pixelRatio);
+    const u=composite.uniforms,legacy=!!ac&&u.acTextEffect.value===1,edge=!!ac&&u.acTextEdge.value;
+    const edgeWidth=u.acTextEdgeWidth.value;
+    // The existing erosion mask serves both effects whenever only one is active
+    // or their widths match. A shader stencil is the no-allocation fallback.
+    const useEdgeStencil=legacy&&edge&&Math.abs(edgeWidth-contourWidth)>0.0001;
+    const maskWidth=legacy?contourWidth:edge?edgeWidth:contourWidth;
+    if((legacy||edge)&&!useEdgeStencil&&(bakedContourVersion!==mask.version||bakedContourWidth!==maskWidth||bakedContourRatio!==pixelRatio)){
+     contourMask.bake(mask,maskWidth,pixelRatio);
      u.acContourRevision.value++;
      bakedContourVersion=mask.version;
-     bakedContourWidth=contourWidth;
+     bakedContourWidth=maskWidth;
      bakedContourRatio=pixelRatio;
     }
-    // A fixed eight-sample shader stencil selects the inward edge band.
-    // It reuses the glyph mask and adds no contour texture or render pass.
-    u.acTextEdgeRadius.value=u.acTextEdge.value?u.acTextEdgeWidth.value*pixelRatio:0;
+    u.acTextEdgeStencil.value=useEdgeStencil;
+    u.acTextEdgeRadius.value=useEdgeStencil?edgeWidth*pixelRatio:0;
     if(ac&&u.uiBackgroundTuning.value.z===2&&u.acLocalRadius.value>0){
      localMask??=createNearTextMask(renderer);
      const hollow=u.acTextEffect.value===1&&!u.acNeutralEdges.value;

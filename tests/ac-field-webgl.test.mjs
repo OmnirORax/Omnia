@@ -97,7 +97,11 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     for(let i=0;i<9;i++)edgeMaskBytes.set([255,0,0,255],i*4);
     const edgeMask=new T.DataTexture(edgeMaskBytes,3,3);edgeMask.needsUpdate=true;
     const edgeSource=new T.DataTexture(new Uint8Array([0,0,255,255]),1,1);edgeSource.needsUpdate=true;
-    const edgeComposite=createDocumentColorComposite(edgeMask,edgeMask,edgeMask),eu=edgeComposite.uniforms;
+    const edgeCoreBytes=new Uint8Array(3*3*4);
+    for(let i=0;i<9;i++)edgeCoreBytes.set([0,0,0,255],i*4);
+    edgeCoreBytes.set([255,0,0,255],(1*3+1)*4);
+    const edgeCore=new T.DataTexture(edgeCoreBytes,3,3);edgeCore.needsUpdate=true;
+    const edgeComposite=createDocumentColorComposite(edgeMask,edgeMask,edgeCore),eu=edgeComposite.uniforms;
     eu.baseFill.value=edgeSource;eu.baseContour.value=edgeSource;
     eu.maskBounds.value.set(0,0,3,3);eu.surface.value.set(0,0,3,3);eu.backdropSize.value.set(1,1);
     eu.acMode.value=2;eu.acCoreLock.value=true;eu.acSharp.value=true;eu.acReady.value=false;
@@ -111,7 +115,7 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     configureGlyphMaterials(eu,edgePalette,'text');
     eu.acPale.value=0;eu.acPaintBrightness.value=1;eu.acPaintOpacity.value=1;
     configureTextEdge(eu,edgePalette,true,[]);
-    eu.acTextEdgeRadius.value=1;
+    eu.acTextEdgeStencil.value=false;eu.acTextEdgeRadius.value=0;
     const edgeQuad=new FullScreenQuad(edgeComposite.material),edgeOutput=new T.WebGLRenderTarget(3,3,{depthBuffer:false});
     const drawEdge=()=>{
      renderer.setRenderTarget(edgeOutput);edgeQuad.render(renderer);
@@ -123,14 +127,16 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
      const expected=x===1&&y===1?[0,0,255,255]:[255,0,0,255];
      if(pixel(edgeBaseline,x,y).some((v,i)=>v!==expected[i]))throw Error('Text edge stencil/material: '+JSON.stringify({x,y,actual:pixel(edgeBaseline,x,y),expected}));
     }
+    eu.core.value=edgeMask;eu.acTextEdgeStencil.value=true;eu.acTextEdgeRadius.value=1;
+    if(drawEdge().some((v,i)=>v!==edgeBaseline[i]))throw Error('Stencil fallback did not match the cached erosion mask');
     eu.acTextEdgeRadius.value=2;
     if(pixel(drawEdge(),1,1).some((v,i)=>v!==[255,0,0,255][i]))throw Error('Increasing edge thickness did not include the glyph interior');
-    eu.acTextEdgeRadius.value=1;
+    eu.core.value=edgeCore;eu.acTextEdgeStencil.value=false;eu.acTextEdgeRadius.value=0;
     // Edge material DOFs affect only the selected glyph edge, never the interior.
     const renderEdgeMaterial=(delta,transparency=0)=>{
      edgePalette.paintTuning['ordinary:textContour']={brightness:1,transparency,material:{...acInkMaterial(DEFAULT_UI_EMISSION),...delta}};
      configureTextEdge(eu,edgePalette,true,[]);
-     eu.acTextEdgeRadius.value=1;
+     eu.acTextEdgeStencil.value=false;eu.acTextEdgeRadius.value=0;
      return drawEdge();
     };
     const grayscale=renderEdgeMaterial({saturation:0});
@@ -145,14 +151,14 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     for(let y=0;y<3;y++)for(let x=0;x<3;x++)if(pixel(transparent,x,y).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Transparent Text edge did not restore base ink: '+transparent);
     // Legacy B/W classification must not gate the independently activated Text edge.
     edgePalette.paintTuning['ordinary:textContour']={brightness:1,transparency:0,material:edgeMaterialBase};
-    configureTextEdge(eu,edgePalette,true,[]);eu.acTextEdgeRadius.value=1;
+    configureTextEdge(eu,edgePalette,true,[]);eu.acTextEdgeStencil.value=false;eu.acTextEdgeRadius.value=0;
     eu.acNeutralEdges.value=true;eu.acNeutralThreshold.value=.17;
     for(const blackOnly of [false,true]){
      eu.acNeutralBlackOnly.value=blackOnly;
      if(drawEdge().some((v,i)=>v!==edgeBaseline[i]))throw Error('Legacy B/W restriction leaked into Text edge');
     }
     eu.acNeutralEdges.value=false;eu.acNeutralBlackOnly.value=false;
-    edgeQuad.dispose();edgeOutput.dispose();edgeComposite.material.dispose();edgeMask.dispose();edgeSource.dispose();
+    edgeQuad.dispose();edgeOutput.dispose();edgeComposite.material.dispose();edgeMask.dispose();edgeCore.dispose();edgeSource.dispose();
     // Verify actual pre-propagation emitter alpha, including uniform light.
     const neutralSource=new T.DataTexture(new Uint8Array([0,0,0,255,255,255,255,255,255,0,0,255]),3,1);neutralSource.needsUpdate=true;
     const neutralMask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255,255,0,0,255]),3,1);neutralMask.needsUpdate=true;
