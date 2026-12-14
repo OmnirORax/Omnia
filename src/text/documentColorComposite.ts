@@ -281,6 +281,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    return adjustCoreColor(ink,fallbackInk,neutral&&acTextEdgeMaterial.w>0.0,offsets);
   }
   vec4 offsetTextEdgePixel(vec4 layer,vec3 reference,vec3 fallbackInk){
+   if(all(equal(acTextEdgeOffsets,vec2(0.0)))||acTextEdgeTuning.y<=0.0)return layer;
+   bool neutral=uiNeutralEffect(fallbackInk,acTextEdgeMaterial.w>0.0?acTextEdgeMaterial.w:.09,acTextEdgeBlackOnly);
+   if((acTextEdgeExcludeBW||acEdgeExcludeBW)&&neutral)return layer;
    vec3 visible=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
    vec3 target=offsetTextEdgeColor(visible,fallbackInk);
    vec4 corrected=acOverlay(reference,target,layer.a);
