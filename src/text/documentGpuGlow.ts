@@ -17,7 +17,7 @@ import {createMipmapTextGlow,mipmapGlowPadding} from '../scene/mipmapTextGlow.ts
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
-import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight,documentContourGeometry} from './documentColorComposite.ts';
+import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
 import {documentFontScale} from '../properties/visual.ts';
 import {textSlices} from './textSlices.ts';
 import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
