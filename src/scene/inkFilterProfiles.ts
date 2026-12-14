@@ -85,19 +85,24 @@ export function glowTuningEdit(g:Partial<ACGlowSettings>,base:ACGlowSettings=DEF
 }
 export type InkTuningKey=keyof typeof INK_TUNING_DOFS;
 export type InkTuning=Record<InkTuningKey,number>;
-export type InkFilterEdit=Partial<ACInkMaterial&InkTuning&GlowTuning>;
-export type InkFilterDelta=ACInkDelta&Partial<InkTuning&GlowTuning>;
+export const INK_VALUE_DOFS={
+ contourMethod:{kind:'enum',values:['eight-direction','scaled-boundary'],initial:'eight-direction',supports:['textContour'] as const},
+} as const;
+export type InkValueKey=keyof typeof INK_VALUE_DOFS;
+export type InkValue={ [K in InkValueKey]: typeof INK_VALUE_DOFS[K]['values'][number] };
+export type InkFilterEdit=Partial<ACInkMaterial&InkTuning&InkValue&GlowTuning>;
+export type InkFilterDelta=ACInkDelta&Partial<InkTuning&InkValue&GlowTuning>;
 export type InkDof=keyof InkFilterEdit;
 export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string>>;local?:InkFilterDelta};
 const materialDofs=acInkMaterial();
 export function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
  return isGlowLeaf(leaf)
   ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&(GLOW_VALUE_DOFS[key as GlowValueKey].supports as readonly GlowLeaf[]).includes(leaf)
-  :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
+  :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey)||Object.hasOwn(INK_VALUE_DOFS,key)&&supportsInkValue(leaf,key as InkValueKey);
 }
 /** Canonical DOF list for carrier capability filtering and contextual editors. */
 export const INK_DOF_KEYS=[...new Set([
- ...Object.keys(materialDofs),...Object.keys(INK_TUNING_DOFS),
+ ...Object.keys(materialDofs),...Object.keys(INK_TUNING_DOFS),...Object.keys(INK_VALUE_DOFS),
  ...Object.keys(GLOW_TUNING_DOFS),...Object.keys(GLOW_VALUE_DOFS),
 ])] as InkDof[];
 /** A carrier may contain ink and glow subleaves. A DOF is available when
@@ -125,7 +130,10 @@ export function remapInkBinding(binding:InkFilterBinding,remap:ReadonlyMap<strin
  return binding;
 }
 const tuningKeys=Object.keys(scalarDofs) as ScalarDof[];
+const inkValueKeys=Object.keys(INK_VALUE_DOFS) as InkValueKey[];
 export function supportsInkTuning(leaf:InkLeaf,key:InkTuningKey){return key!=='contourWidth'||leaf==='textContour';}
+export function supportsInkValue(leaf:PaintLeaf,key:InkValueKey){return (INK_VALUE_DOFS[key].supports as readonly PaintLeaf[]).includes(leaf);}
+function validInkValue(key:InkValueKey,value:unknown){return (INK_VALUE_DOFS[key].values as readonly unknown[]).includes(value);}
 function tuningValue(key:ScalarDof,base:number,delta:number){
  const {min,max}=scalarDofs[key];return Math.max(min,Math.min(max,base+delta));
 }
@@ -134,6 +142,7 @@ export function validInkFilterDelta(value:unknown,leaf?:PaintLeaf):value is InkF
  const material:Record<string,unknown>={};
  for(const [key,v] of Object.entries(value)){
   if(leaf&&!supportsInkDof(leaf,key))return false;
+  if(Object.hasOwn(INK_VALUE_DOFS,key)){if(!validInkValue(key as InkValueKey,v))return false;continue;}
   if(Object.hasOwn(GLOW_VALUE_DOFS,key)){if(!validGlowValue(key as GlowValueKey,v))return false;continue;}
   if(!Object.hasOwn(scalarDofs,key)){material[key]=v;continue;}
   const k=key as ScalarDof,{min,max}=scalarDofs[k];
@@ -154,6 +163,11 @@ function editFilterDelta(base:ACInkMaterial,previous:InkFilterDelta,edit:InkFilt
   if(v===undefined||leaf&&!supportsInkDof(leaf,key)||!Number.isFinite(v)||v<min||v>max)continue;
   // Explicit zero distinguishes an authored default from an omitted DOF.
   next[key]=v-scalarBase(key);
+ }
+ for(const key of inkValueKeys){
+  const v=edit[key];
+  if(v===undefined||leaf&&!supportsInkDof(leaf,key)||!validInkValue(key,v))continue;
+  next[key]=v as never;
  }
  for(const key of glowValueKeys){
   const v=edit[key];
@@ -206,19 +220,23 @@ export function resolveInkFilter(profiles:InkFilterProfiles|undefined,leaf:InkLe
 }
 /** A missing scalar DOF retains the legacy response until explicitly authored.
  * Projection never writes a contour-width value into a non-contour carrier. */
-function resolveScalarFilter(profiles:InkFilterProfiles|undefined,leaf:PaintLeaf):Partial<InkTuning&GlowTuning>|undefined{
+function resolveScalarFilter(profiles:InkFilterProfiles|undefined,leaf:PaintLeaf):Partial<InkTuning&InkValue&GlowTuning>|undefined{
  const binding=profiles?.components[leaf];if(!binding||!profiles)return;
  const shared=inheritedInkDelta(profiles,leaf),local=binding.local;
- const result:Partial<InkTuning&GlowTuning>={};
+ const result:Partial<InkTuning&InkValue&GlowTuning>={};
  for(const key of tuningKeys)if(supportsInkDof(leaf,key)&&(shared?.[key]!==undefined||local?.[key]!==undefined))
   result[key]=tuningValue(key,sharedTuning(shared,key),local?.[key]??0);
+ for(const key of inkValueKeys)if(supportsInkDof(leaf,key)){
+  const value=local&&Object.hasOwn(local,key)?local[key]:shared?.[key];
+  if(value!==undefined)result[key]=value as never;
+ }
  for(const key of glowValueKeys)if(supportsInkDof(leaf,key)){
   const value=local&&Object.hasOwn(local,key)?local[key]:shared?.[key];
   if(value!==undefined)result[key]=copyGlowValue(key,value as GlowTuning[typeof key]) as never;
  }
  return result;
 }
-export function resolveInkFilterTuning(profiles:InkFilterProfiles|undefined,leaf:InkLeaf):Partial<InkTuning>|undefined{
+export function resolveInkFilterTuning(profiles:InkFilterProfiles|undefined,leaf:InkLeaf):Partial<InkTuning&InkValue>|undefined{
  return resolveScalarFilter(profiles,leaf);
 }
 export function resolveGlowFilterTuning(profiles:InkFilterProfiles|undefined,leaf:GlowLeaf):Partial<ACGlowSettings>|undefined{
@@ -276,6 +294,8 @@ function editableInkBinding(profiles:InkFilterProfiles,leaf:PaintLeaf,current:In
  // stored in the old carrier response, unless this new preset supplies it.
  for(const key of tuningKeys)if(supportsInkDof(leaf,key)&&!links[key]&&local[key]===undefined&&current[key]!==undefined)
   local[key]=current[key]!-scalarDofs[key].initial;
+ for(const key of inkValueKeys)if(supportsInkDof(leaf,key)&&!links[key]&&local[key]===undefined&&current[key]!==undefined)
+  local[key]=current[key] as never;
  for(const key of glowValueKeys)if(supportsInkDof(leaf,key)&&!links[key]&&local[key]===undefined&&current[key]!==undefined)
   local[key]=copyGlowValue(key,current[key] as GlowTuning[typeof key]) as never;
  return {links,local};

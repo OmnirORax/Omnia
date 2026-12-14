@@ -4,7 +4,7 @@ import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type Pai
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
 import {sameValue} from '../core/equality.ts';
-import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
+import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,supportsInkValue,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkValue,type InkTuning,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
 export type ImageV2Settings=Pick<PaletteSettings,'inkFilters'|'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'autoMotifCount'|'autoMotifMode'|'autoMotifPercent'|'excludeNeutralMotifs'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'motifRanks'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
@@ -111,11 +111,11 @@ function storedPaintLeafTuning(settings:PaletteSettings|undefined,source:PaintSo
 }
 /** Bound components have one material response regardless of their legacy
  * AC/M source route. Unbound components retain their authored snapshots. */
-export function paintLeafTuning(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):PaintTuning{
+export function paintLeafTuning(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):PaintTuning&Partial<InkTuning&InkValue>{
  const stored=storedPaintLeafTuning(settings,source,leaf),material=resolveInkFilter(settings?.inkFilters,leaf);
  return material?{...stored,...resolveInkFilterTuning(settings?.inkFilters,leaf),material}:stored;
 }
-export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:InkLeaf,automatic=true){
+export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:InkLeaf,automatic=true):PaintTuning&Partial<InkTuning&InkValue>{
  return automatic?paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf):DEFAULT_PAINT_TUNING;
 }
 /** Resolve the linked material, or the legacy snapshot/default when unbound. */
@@ -147,6 +147,7 @@ export function captureInkResponse(settings:PaletteSettings|undefined,source:Pai
  const tuning=paintLeafTuning(settings,source,leaf),material=paintLeafMaterial(settings,source,leaf);
  const config:InkFilterEdit={...material,brightness:tuning.brightness,transparency:tuning.transparency};
  if(supportsInkTuning(leaf,'contourWidth'))config.contourWidth=paintLeafContourWidth(settings,source);
+ if(supportsInkValue(leaf,'contourMethod'))config.contourMethod=tuning.contourMethod??'eight-direction';
  if(!keys)return config;
  return Object.fromEntries(Object.entries(config).filter(([key])=>keys.includes(key as keyof InkFilterEdit))) as InkFilterEdit;
 }

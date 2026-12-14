@@ -228,6 +228,7 @@ export function configureTextEdge(u:ReturnType<typeof createDocumentColorComposi
  const tuning=effectivePaintTuning(palette,'textContour');
  u.acTextEdge.value=active&&tuning.transparency<1;
  u.acTextEdgeWidth.value=effectiveContourWidth(palette);
+ u.acTextEdgeMethod.value=tuning.contourMethod==='scaled-boundary'?1:0;
  u.acTextEdgeTuning.value.set(tuning.brightness,1-tuning.transparency);
  const material=effectiveInkMaterial(palette,'textContour');
  setSourceMaterial(u.acTextEdgeMaterial.value,material);

@@ -90,7 +90,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
   acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillColor:{value:new THREE.Vector3()},acFillHasColor:{value:false},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
   acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeColor:{value:new THREE.Vector3()},acTextEdgeHasColor:{value:false},acTextEdgeBlackOnly:{value:false},acTextEdgePale:{value:0},acTextEdgeOffsets:{value:new THREE.Vector2()},acTextEdgeExcludeBW:{value:false},
-  acTextEdge:{value:false},acTextEdgeWidth:{value:1},acTextEdgeRadius:{value:0},acTextEdgeTuning:{value:new THREE.Vector2(1,1)},
+  acTextEdge:{value:false},acTextEdgeWidth:{value:1},acTextEdgeRadius:{value:0},acTextEdgeMethod:{value:0},acTextEdgeTuning:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
@@ -103,7 +103,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec2 acTextEdgeTuning,acTextEdgeOffsets;
   uniform vec4 acFillMaterial,acTextEdgeMaterial;uniform float acTextEdgePale,acTextEdgeRadius;
   uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
-  uniform int acMode,acTextEffect,acEdgeContrast;
+  uniform int acMode,acTextEffect,acEdgeContrast,acTextEdgeMethod;
   uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges,acNeutralBlackOnly,acGlowBlackOnly,acEdgeExcludeBW;
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
   uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acGlowBWCutoff,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
@@ -304,9 +304,21 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float textShapeCoverage=fillCoverage;
     float textEdgeCoverage=0.0;
     if(acTextEdge&&textShapeCoverage>0.0){
-     vec2 edgeRadius=vec2(acTextEdgeRadius)/vec2(size);
-     float interior=edgeShapeNeighbors(geometry,edgeRadius,textShapeCoverage,0).x;
-     textEdgeCoverage=clamp(textShapeCoverage-interior,0.0,1.0);
+     if(acTextEdgeMethod==1){
+      // A one-texel boundary on a reduced grid: each selected boundary texel
+      // expands to a scale-by-scale pixel cell when mapped back to the glyph.
+      float scale=max(acTextEdgeRadius,0.01);
+      vec2 scaledSize=max(vec2(1.0),vec2(size)/scale);
+      vec2 cellCenter=(floor(geometry*scaledSize)+.5)/scaledSize;
+      cellCenter=clamp(cellCenter,.5/vec2(size),1.0-.5/vec2(size));
+      float center=edgeShape(cellCenter,0);
+      float interior=edgeShapeNeighbors(cellCenter,1.0/scaledSize,center,0).x;
+      textEdgeCoverage=min(textShapeCoverage,clamp(center-interior,0.0,1.0));
+     }else{
+      vec2 edgeRadius=vec2(acTextEdgeRadius)/vec2(size);
+      float interior=edgeShapeNeighbors(geometry,edgeRadius,textShapeCoverage,0).x;
+      textEdgeCoverage=clamp(textShapeCoverage-interior,0.0,1.0);
+     }
     }
     if(textEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
     if(textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){

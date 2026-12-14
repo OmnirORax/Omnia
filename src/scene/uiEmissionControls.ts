@@ -284,19 +284,36 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    parent.append(b);return b;
   }
   const carrier=(id:typeof PAINT_CARRIERS[number]['id'])=>PAINT_CARRIERS.find(group=>group.id===id)!;
+  const component=(parent:HTMLElement,group:typeof PAINT_CARRIERS[number])=>{
+   const children=PAINT_CARRIERS.filter(child=>child.parent===group.id);
+   if(!group.parent&&!children.length){
+    const b=button(parent,group.label,group.leaves,group.icon==='T◌'?'T':group.icon);
+    if(group.id==='windowContours')b.classList.add('ac-paint-contour');
+    if(group.id==='backgrounds')b.classList.add('ac-paint-background');
+    if(group.id==='buttonContours')b.classList.add('ac-paint-button-contour');
+    if(group.id==='buttonSurfaces')b.classList.add('ac-paint-button');
+    if(group.id==='nodes')b.classList.add('ac-paint-circle');
+    if(group.id==='binder')b.classList.add('ac-paint-binder');
+    return b;
+   }
+   const node=document.createElement('div');node.className=group.parent?'ac-paint-part':'ac-paint-component';
+   const b=button(node,group.label,group.leaves,group.id==='textContour'?'T':group.icon);
+   if(group.id==='textContour')b.classList.add('ac-paint-text-contour');
+   if(group.parent){b.classList.add('ac-paint-part-node');b.dataset.partOf=group.parent;}
+   if(children.length){const parts=document.createElement('div');parts.className='ac-paint-parts';for(const child of children)component(parts,child);node.append(parts);}
+   parent.append(node);return b;
+  };
   const all=availableCarrierLeaves;
   button(sources,'AC',all,'AC');
-  button(targets,carrier('text').label,carrier('text').leaves,'T');
-  button(targets,carrier('textContour').label,carrier('textContour').leaves,'T').classList.add('ac-paint-text-contour');
-  button(targets,carrier('windowContours').label,carrier('windowContours').leaves,'').classList.add('ac-paint-contour');
-  button(targets,carrier('backgrounds').label,carrier('backgrounds').leaves,'').classList.add('ac-paint-background');
-  button(targets,carrier('buttonContours').label,carrier('buttonContours').leaves,'').classList.add('ac-paint-button-contour');
-  button(targets,carrier('buttonSurfaces').label,carrier('buttonSurfaces').leaves,'').classList.add('ac-paint-button');
+  component(targets,carrier('text'));
+  component(targets,carrier('windowContours'));
+  component(targets,carrier('backgrounds'));
+  component(targets,carrier('buttonContours'));
+  component(targets,carrier('buttonSurfaces'));
   button(targets,carrier('checkboxFill').label,carrier('checkboxFill').leaves,'▣');
   const world=document.createElement('div');world.className='ac-paint-world';targets.append(world);
-  button(world,carrier('nodes').label,carrier('nodes').leaves,'').classList.add('ac-paint-circle');
-  button(world,carrier('binder').label,carrier('binder').leaves,'').classList.add('ac-paint-binder');
-  if(!origin){button(targets,carrier('mouseTrail').label,carrier('mouseTrail').leaves,'∿');button(targets,carrier('ripple').label,carrier('ripple').leaves,'◎');}
+  component(world,carrier('nodes'));component(world,carrier('binder'));
+  if(!origin){component(targets,carrier('mouseTrail'));component(targets,carrier('ripple'));}
  }
  /** Compact source ownership controls; every filter uses the existing DOFs. */
  function filterSelector(){
@@ -643,6 +660,19 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(host.previewAppearance)host.previewAppearance(next);else host.preview(next);
  }});
  syncs.push(()=>{const s=current(),available=supportsSelectedContourDof();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||!available||(!sharedId()&&!(s.textEffect&&s.textEffect!=='off')&&!selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour'));edgeRow.style.opacity=available?'':'.42';});
+ const edgeMethodState=()=>{
+  if(sharedId())return selectedValueState([filters()?.shared[sharedId()]?.delta.contourMethod??'eight-direction']);
+  const settings=resolvedSettings();
+  return selectedValueState(selectedInkKeys().flatMap(k=>{
+   const [,leaf]=paintKeyParts(k);
+   return leaf==='textContour'?[paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf).contourMethod??'eight-direction']:[];
+  }));
+ };
+ const edgeMethodEditable=()=>!draft&&(!!sharedId()||materialEditable()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour')&&supportsSelectedDof('contourMethod'));
+ const edgeMethodRow=checkbox('Scale 1px boundary',()=>edgeMethodState().value==='scaled-boundary',on=>{
+  if(edgeMethodEditable())host.change(world=>applyAppearance(world,materialWorld(world,{contourMethod:on?'scaled-boundary':'eight-direction'})));
+ },()=>!edgeMethodEditable(),()=>edgeMethodState().mixed);
+ edgeMethodRow.title='Use a one-pixel boundary on a font-scaled grid, then enlarge those boundary pixels. Disable to use continuous eight-direction sampling.';
  body.append(bwRow);
  checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!textShapeEditable());
  checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable()||!supportsSelectedDof('neutralFilter'),()=>selectedValueState(neutralExcludeValues()).mixed);
