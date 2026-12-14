@@ -35,6 +35,12 @@ test('supports alignment, escaped pipes and pipes inside inline code',()=>{
  assert.match(html,/<code[^>]*>c\|d<\/code>/);
 });
 
+test('supports single-column tables and pads short rows',()=>{
+ assert.match(render('| only |\\n| --- |\\n| value |'),/<td[^>]*>value<\\/td>/);
+ const html=render('| a | b |\\n| --- | --- |\\n| x |');
+ assert.match(html,/<tr><td[^>]*>x<\\/td><td[^>]*><\\/td><\\/tr>/);
+});
+
 test('keeps glyph references inside rendered table cells',()=>{
  const value=normalizeText(['| Name | State |\n| --- | --- |\n| ',{glyph:'glyph-1',word:'Omnic'},' | active |']);
  const html=markdownHTML(value,part=>'<span data-node-glyph="'+part.glyph+'">'+(part.word??'')+'</span>');
