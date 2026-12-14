@@ -8,7 +8,7 @@ import {acHueSourceGLSL} from '../properties/uiEmission.ts';
 import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
+import {documentBoldScale,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
@@ -18,9 +18,10 @@ const DOCUMENT_CONTOUR_WIDTH=.7;
 const MAX_BOLD_CONTOUR_WIDTH=.82;
 const DOCUMENT_TEXT_EDGE_WIDTH_EM=.054;
 const MAX_BOLD_TEXT_EDGE_WIDTH_EM=.063;
+const MAX_TEXT_EDGE_FONT_SIZE=FONT_SIZE.max*documentBoldScale(10,true);
 const MAX_CONTOUR_STEPS=Math.ceil(2*Math.max(
  AC_CONTRAST_THICKNESS.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH,
- FONT_SIZE.max*(AC_EDGE_THICKNESS.max*DOCUMENT_TEXT_EDGE_WIDTH_EM+MAX_BOLD_TEXT_EDGE_WIDTH_EM)
+ MAX_TEXT_EDGE_FONT_SIZE*(AC_EDGE_THICKNESS.max*DOCUMENT_TEXT_EDGE_WIDTH_EM+MAX_BOLD_TEXT_EDGE_WIDTH_EM)
 ));
 export function documentContourGeometry(width:number,fontSize?:number){
  return fontSize!==undefined&&fontSize>0
