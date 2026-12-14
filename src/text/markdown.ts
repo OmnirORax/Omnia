@@ -8,8 +8,8 @@ type MarkdownTable = {header:MarkdownCell[];align:('left'|'center'|'right'|undef
 function splitTableRow(line:string,offset:number){
  let start=0;
  while(start<line.length&&/[ \t]/.test(line[start]))start++;
- if(line[start]==='|')start++;
- const cells:MarkdownCell[]=[];let cellStart=start,hasPipe=false,lastPipe=-1,codeTicks=0;
+ const leadingPipe=line[start]==='|';if(leadingPipe)start++;
+ const cells:MarkdownCell[]=[];let cellStart=start,hasPipe=leadingPipe,lastPipe=-1,codeTicks=0;
  const push=(from:number,to:number)=>{
   while(from<to&&/[ \t]/.test(line[from]))from++;
   while(to>from&&/[ \t]/.test(line[to-1]))to--;
