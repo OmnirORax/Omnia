@@ -1,9 +1,57 @@
 import type {NodeText,TextPart} from './model.ts';
 const escape=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 const wrap=(tag:string,open:string,close:string,body:string,extra='')=>`<${tag} data-node-md-open="${escape(open)}" data-node-md-close="${escape(close)}"${extra}>${body}</${tag}>`;
-/** Source remains ordinary mixed-document text. Glyph positions are tokens, never
+
+
+type MarkdownCell = {from:number;to:number};
+type MarkdownTable = {header:MarkdownCell[];align:('left'|'center'|'right'|undefined)[];rows:MarkdownCell[][];end:number};
+function splitTableRow(line:string,offset:number){
+ let start=0;
+ while(start<line.length&&/[ \t]/.test(line[start]))start++;
+ if(line[start]==='|')start++;
+ const cells:MarkdownCell[]=[];let cellStart=start,hasPipe=false,lastPipe=-1,codeTicks=0;
+ const push=(from:number,to:number)=>{
+  while(from<to&&/[ \t]/.test(line[from]))from++;
+  while(to>from&&/[ \t]/.test(line[to-1]))to--;
+  cells.push({from:offset+from,to:offset+to});
+ };
+ for(let i=start;i<line.length;){
+  if(line[i]==='\\'){i+=Math.min(2,line.length-i);continue;}
+  if(line.charCodeAt(i)===96){
+   let end=i+1;while(line.charCodeAt(end)===96)end++;
+   const count=end-i;
+   if(!codeTicks)codeTicks=count;else if(codeTicks===count)codeTicks=0;
+   i=end;continue;
+  }
+  if(line[i]==='|'&&!codeTicks){push(cellStart,i);cellStart=i+1;lastPipe=i;hasPipe=true;}
+  i++;
+ }
+ const trailingPipe=lastPipe>=0&&line.slice(lastPipe+1).trim()==='';
+ if(!trailingPipe)push(cellStart,line.length);
+ return {cells,hasPipe};
+}
+function parseTable(lines:string[],offsets:number[],source:string,index:number):MarkdownTable|undefined{
+ if(index+1>=lines.length)return;
+ const header=splitTableRow(lines[index],offsets[index]),separator=splitTableRow(lines[index+1],offsets[index+1]);
+ if(!header.hasPipe||!header.cells.length||header.cells.length!==separator.cells.length)return;
+ const align=separator.cells.map(cell=>{
+  const match=/^(:)?-+(:)?$/.exec(source.slice(cell.from,cell.to));
+  return !match?undefined:match[1]&&match[2]?'center':match[2]?'right':match[1]?'left':undefined;
+ });
+ if(separator.cells.some(cell=>!/^:?-+:?$/.test(source.slice(cell.from,cell.to))))return;
+ const rows:MarkdownCell[][]=[];let end=index+2;
+ for(;end<lines.length;end++){
+  const line=lines[end];if(!line.trim())break;
+  const parsed=splitTableRow(line,offsets[end]);
+  if(!parsed.hasPipe&&header.cells.length>1)break;
+  const cells=parsed.cells.slice(0,header.cells.length);
+  while(cells.length<header.cells.length){const at=offsets[end]+line.length;cells.push({from:at,to:at});}
+  rows.push(cells);
+ }
+ return {header:header.cells,align,rows,end};
+}/** Source remains ordinary mixed-document text. Glyph positions are tokens, never
  * interpolated into Markdown syntax or parsed as arbitrary HTML. */
-export function markdownHTML(value:NodeText,glyph:(part:Exclude<TextPart,string>)=>string):string{
+export function markdownHTML(value:NodeText,glyph:(part:Exclude<TextPart,string>)=>string,baseOffset=0):string{
  let source='';const objects=new Map<number,Exclude<TextPart,string>>();
  for(const part of value.content){if(typeof part==='string')source+=part;else{objects.set(source.length,part);source+='\ufffc';}}
  const literal=(start:number,end:number)=>{let html='',plain=start;for(let i=start;i<end;i++)if(objects.has(i)){html+=escape(source.slice(plain,i))+glyph(objects.get(i)!);plain=i+1;}return html+escape(source.slice(plain,end));};
@@ -44,7 +92,15 @@ export function markdownHTML(value:NodeText,glyph:(part:Exclude<TextPart,string>
   return {html:out+`</${tag}>`,end:i};
  };
  for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
-  const line=lines[lineIndex];if(list(line)){const rendered=renderList(lineIndex);html+=rendered.html;lineIndex=rendered.end-1;offset=offsets[lineIndex]+lines[lineIndex].length;if(offset<source.length){html+='\n';offset++;}continue;}
+  const line=lines[lineIndex],table=parseTable(lines,offsets,source,lineIndex);
+  if(table){
+   const cell=(tag:string,value:MarkdownCell,alignment:'left'|'center'|'right'|undefined)=>'<'+tag+' data-node-md-from="'+(baseOffset+value.from)+'" data-node-md-to="'+(baseOffset+value.to)+'"'+(alignment?' style="text-align:'+alignment+'"':'')+'>'+inline(value.from,value.to)+'</'+tag+'>';
+   html+='<table class="node-md-table"><thead><tr>'+table.header.map((value,i)=>cell('th',value,table.align[i])).join('')+'</tr></thead>';
+   if(table.rows.length)html+='<tbody>'+table.rows.map(row=>'<tr>'+row.map((value,i)=>cell('td',value,table.align[i])).join('')+'</tr>').join('')+'</tbody>';
+   html+='</table>';lineIndex=table.end-1;offset=offsets[lineIndex]+lines[lineIndex].length;
+   if(offset<source.length){html+='\n';offset++;}continue;
+  }
+  if(list(line)){const rendered=renderList(lineIndex);html+=rendered.html;lineIndex=rendered.end-1;offset=offsets[lineIndex]+lines[lineIndex].length;if(offset<source.length){html+='\n';offset++;}continue;}
   const fence=/^(`{3,}|~{3,})[^`]*$/.exec(line);
   if(fence&&remaining>0){let closing=lineIndex+1;while(closing<lines.length&&remaining>0&&!new RegExp(`^${fence[1][0]}{${fence[1].length},}\\s*$`).test(lines[closing])){remaining-=lines[closing].length+1;closing++;}
    if(closing<lines.length&&remaining>0){const bodyStart=offset+line.length+1,bodyEnd=bodyStart+lines.slice(lineIndex+1,closing).join('\n').length;html+=wrap('span',line+'\n',(closing>lineIndex+1?'\n':'')+lines[closing],literal(bodyStart,bodyEnd),' class="node-md-codeblock"');offset+=lines.slice(lineIndex,closing+1).join('\n').length;lineIndex=closing;if(offset<source.length){html+='\n';offset++;}continue;}
