@@ -21,11 +21,12 @@ function matchSnippet(pattern:RegExp,text:NodeText){
  return `${start?'…':''}${snippet}${end<document.length?'…':''}`;
 }
 
-export function searchNodeDocuments(world:World,value:string){
+export function searchNodeDocuments(world:World,value:string,scope?:ReadonlySet<string>){
  const pattern=documentSearchPattern(value),matches:{origin:Origin;label:string;snippet:string}[]=[];
  if(!pattern)return {matches,truncated:false};
  const resolve=createInheritanceReader(world),snippets=new Map<NodeText,string|null>();
  for(const node of world.nodes){
+  if(scope&&!scope.has(JSON.stringify(node.origin)??''))continue;
   if(!node.text&&!node.variantOf)continue;
   const {label,text}=resolve(node);
   if(!text)continue;

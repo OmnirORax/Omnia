@@ -4,6 +4,7 @@ import {EditorState} from '@codemirror/state';
 import {addStructure,emptyWorld} from '../src/core/model.ts';
 import {documentSearchPattern,firstDocumentMatch,searchNodeDocuments} from '../src/text/worldSearch.ts';
 import {toSource} from '../src/text/source.ts';
+import {searchNodeNames} from '../src/ui/search.ts';
 
 function addDocument(world,label,content){
  const node=addStructure(world,[world.nodes.length*2,0,0],world.nodes.length+1);
@@ -21,6 +22,9 @@ test('world search finds document text across hidden nodes and variant overrides
  const other=addDocument(world,'Other',['A second [NEEDLE] here.']);
  const origins=()=>searchNodeDocuments(world,' [needle] ').matches.map(match=>match.origin);
  assert.deepEqual(origins(),[owner.origin,variant.origin,other.origin]);
+ const scope=new Set([JSON.stringify(variant.origin),JSON.stringify(other.origin)]);
+ assert.deepEqual(searchNodeDocuments(world,'needle',scope).matches.map(match=>match.origin),[variant.origin,other.origin]);
+ assert.deepEqual(searchNodeDocuments(world,'needle',new Set()).matches,[]);
  variant.overrides.push('text');
  assert.deepEqual(origins(),[owner.origin,other.origin]);
  assert.deepEqual(searchNodeDocuments(world,'  ').matches,[]);
@@ -46,4 +50,12 @@ test('a broad search bounds the number of rows and reports overflow',()=>{
  const hits=searchNodeDocuments(world,'common');
  assert.equal(hits.matches.length,50);
  assert.equal(hits.truncated,true);
+});
+
+test('node-name search remains global by default and honors a captured selection scope',()=>{
+ const world=emptyWorld(),selected=addDocument(world,'Needle selected',[]),other=addDocument(world,'Needle elsewhere',[]);
+ const key=origin=>JSON.stringify(origin);
+ assert.deepEqual([...searchNodeNames(world.nodes,'needle')],[key(selected.origin),key(other.origin)]);
+ assert.deepEqual([...searchNodeNames(world.nodes,'needle',new Set([key(selected.origin)]))],[key(selected.origin)]);
+ assert.deepEqual([...searchNodeNames(world.nodes,'needle',new Set())],[]);
 });

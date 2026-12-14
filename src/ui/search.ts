@@ -6,3 +6,14 @@ export function searchMatches(text:string,query:string){
 }
 export type SearchMetadata={label:string;keywords?:string;definition?:{key:string;label:string;unit?:string;options?:readonly{id:string;label:string}[]}};
 export function searchIndex(item:SearchMetadata){return searchText([item.label,item.keywords,item.definition?.key,item.definition?.label,item.definition?.unit,...(item.definition?.options??[]).flatMap(option=>[option.id,option.label])].filter(Boolean).join(' '));}
+
+/** Match node labels, optionally limited to a captured set of selected origins. */
+export function searchNodeNames(nodes:readonly {origin:unknown;label:string}[],query:string,scope?:ReadonlySet<string>){
+ const needle=query.trim().toLocaleLowerCase(),matches=new Set<string>();
+ if(!needle)return matches;
+ for(const node of nodes){
+  const id=JSON.stringify(node.origin);
+  if(id&&(!scope||scope.has(id))&&node.label.toLocaleLowerCase().includes(needle))matches.add(id);
+ }
+ return matches;
+}
