@@ -46,9 +46,9 @@ export function documentTablePresentation(read:()=>World){
   let world:World|undefined;
   let nodes=new Map<string,Structure>(),assets=new Map<string,import('../graph/assets.ts').VisualAsset>();
   let cache=new Map<number,{from:number;to:number;html?:string}>();
-  const getWorld=()=>{
+  const getWorld=():World=>{
     if(world===undefined){world=read();nodes=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));assets=new Map((world.assets??[]).map(asset=>[asset.id,asset]));}
-    return world;
+    return world!;
   };
   const editing=(state:import('@codemirror/state').EditorState,from:number,to:number)=>state.selection.ranges.some(range=>range.empty?range.head>from&&range.head<to:range.from<to&&range.to>from);
   const render=(state:import('@codemirror/state').EditorState,from:number,to:number)=>{
