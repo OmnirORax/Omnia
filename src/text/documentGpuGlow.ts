@@ -294,7 +294,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     // or their widths match. A shader stencil is the no-allocation fallback.
     const useEdgeStencil=legacy&&edge&&Math.abs(edgeWidth-contourWidth)>0.0001;
     const maskWidth=legacy?contourWidth:edge?edgeWidth:contourWidth;
-    if((legacy||edge)&&!useEdgeStencil&&(bakedContourVersion!==mask.version||bakedContourWidth!==maskWidth||bakedContourRatio!==pixelRatio)){
+    if((legacy||edge)&&(bakedContourVersion!==mask.version||bakedContourWidth!==maskWidth||bakedContourRatio!==pixelRatio)){
      contourMask.bake(mask,maskWidth,pixelRatio);
      u.acContourRevision.value++;
      bakedContourVersion=mask.version;

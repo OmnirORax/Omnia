@@ -54,5 +54,5 @@ test('Text edge reuses the existing erosion mask, with stencil fallback for mism
  assert.doesNotMatch(gpu,/alternateContour|acSeparateContour|acContourCore/);
  assert.match(gpu,/const useEdgeStencil=legacy&&edge&&Math\.abs\(edgeWidth-contourWidth\)>0\.0001/);
  assert.match(gpu,/const maskWidth=legacy\?contourWidth:edge\?edgeWidth:contourWidth/);
- assert.match(gpu,/if\(\(legacy\|\|edge\)&&!useEdgeStencil/);
+ assert.match(gpu,/if\(\(legacy\|\|edge\)&&\(/);
 });
