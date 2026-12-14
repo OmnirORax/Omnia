@@ -28,6 +28,11 @@ export function paintLeafActive(rule:AutoColorRule|undefined,source:PaintSource,
  return source==='motif'?motif:!motif&&(rule.acChannels?.includes(leaf)??(leaf==='checkbox'?ruleAuto(rule,'text'):!!gate));
 }
 export function textContourActive(rule?:AutoColorRule){return paintLeafActive(rule,'ordinary','textContour')||paintLeafActive(rule,'motif','textContour');}
+/** The edge target is a spatial variant of Text, not an independent glyph carrier. */
+export function textEdgeActive(rule?:AutoColorRule){
+ const text=paintLeafActive(rule,'ordinary','text')||paintLeafActive(rule,'motif','text');
+ return text&&textContourActive(rule);
+}
 export function paintLeafLocked(rule:AutoColorRule|undefined,source:PaintSource,leaf:PaintLeaf){
  return rule?.paintLocks?.includes(paintLeafKey(source,leaf))??!paintLeafActive(rule,source,leaf);
 }
@@ -44,7 +49,8 @@ export function paintCarrierLocked(rule:AutoColorRule|undefined,leaf:PaintLeaf){
 }
 /** One centered source field is shared by every active, unlocked AC carrier. */
 export function patternSourceActive(rule:AutoColorRule|undefined,palette:Pick<PaletteSettings,'centerImagePixels'>|undefined,leaf:PaintLeaf){
- return !!palette?.centerImagePixels&&paintCarrierActive(rule,leaf)&&!paintCarrierLocked(rule,leaf);
+ // Text edge consumes the Text source; it is not an independent pattern source.
+ return leaf!=='textContour'&&!!palette?.centerImagePixels&&paintCarrierActive(rule,leaf)&&!paintCarrierLocked(rule,leaf);
 }
 export function patternSourceTargets(rule:AutoColorRule|undefined,palette:Pick<PaletteSettings,'centerImagePixels'>|undefined,leaves:readonly PaintLeaf[]=PAINT_LEAVES){
  return new Set(leaves.filter(leaf=>patternSourceActive(rule,palette,leaf)));

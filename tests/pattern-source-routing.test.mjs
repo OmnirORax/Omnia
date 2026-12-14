@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {patternSourceActive,patternSourceTargets} from '../src/scene/autoColors.ts';
+import {patternSourceActive,patternSourceTargets,textEdgeActive} from '../src/scene/autoColors.ts';
 import {PAINT_LEAVES,selectedPaintCarrierGroups} from '../src/scene/autoColorChannels.ts';
 
 const palette={centerImagePixels:true};
@@ -8,14 +8,15 @@ const activeRule=(patch={})=>({
  enabled:true,manual:[],imageV2:{},acChannels:[...PAINT_LEAVES],paintLocks:[],...patch,
 });
 
-test('one shared pattern source targets every active, unlocked AC carrier',()=>{
+test('one shared pattern source targets every active, unlocked source-bearing AC leaf',()=>{
  const rule=activeRule();
- assert.deepEqual([...patternSourceTargets(rule,palette)],[...PAINT_LEAVES]);
+ assert.deepEqual([...patternSourceTargets(rule,palette)],PAINT_LEAVES.filter(leaf=>leaf!=='textContour'));
 });
 
-test('pattern source is geometry-independent and includes every carrier in the catalog',()=>{
+test('pattern source is geometry-independent and excludes the Text-edge subregion',()=>{
  const rule=activeRule();
- for(const leaf of PAINT_LEAVES)assert.equal(patternSourceActive(rule,palette,leaf),true,leaf);
+ for(const leaf of PAINT_LEAVES)assert.equal(patternSourceActive(rule,palette,leaf),leaf!=='textContour',leaf);
+ assert.equal(patternSourceTargets(rule,palette).has('textContour'),false);
  assert.ok(patternSourceTargets(rule,palette).has('ripple'));
  assert.ok(patternSourceTargets(rule,palette).has('trailGlow'));
  assert.ok(patternSourceTargets(rule,palette).has('checkbox'));
@@ -41,4 +42,13 @@ test('pattern selector counts visible carrier groups, not their internal paint l
  assert.equal(selectedPaintCarrierGroups(['text','icon','glyphGlow']).length,1);
  assert.equal(selectedPaintCarrierGroups(['text','icon','glyphGlow','textContour']).length,2);
  assert.equal(selectedPaintCarrierGroups(['nodes','nodeGlow','binders','binderGlow']).length,2);
+});
+
+test('Text edge is a scoped Text variant, not a separate activation without Text',()=>{
+ const rule=activeRule();
+ assert.equal(textEdgeActive(rule),true);
+ const withoutText=activeRule({acChannels:PAINT_LEAVES.filter(leaf=>leaf!=='text')});
+ assert.equal(textEdgeActive(withoutText),false);
+ const lockedText=activeRule({paintLocks:['ordinary:text']});
+ assert.equal(textEdgeActive(lockedText),true);
 });
