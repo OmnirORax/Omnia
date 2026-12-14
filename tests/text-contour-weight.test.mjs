@@ -130,6 +130,19 @@ test('retired Text Edge methods remain readable as inert legacy settings',()=>{
  assert.equal(Object.hasOwn(resolved??{},'contourMethod'),false);
 });
 
+test('document Text emission inherits Text color and brightness without a second field or mask',async()=>{
+ const source=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const propagation=await readFile(new URL('../src/text/uiEmissionPropagation.ts',import.meta.url),'utf8');
+ assert.match(source,/const textGlowCoupled=!paint\.textIndependent&&!paint\.fieldPalette&&!paint\.fixedGlow/);
+ assert.match(source,/acMaterialDisplayRGB\(\[0,0,0\],textMaterial,1\)/);
+ assert.match(source,/emissionFill\.value=textGlowCoupled\?composite\.baseFill\.value/);
+ assert.match(propagation,/const mask=u\.mask\.value,coupled=u\.acTextGlowCoupled\.value&&text/);
+ assert.match(propagation,/fixed=u\.fixedGlow\.value\|\|\(coupled&&u\.acTextGlowFixedColor\.value\)/);
+ assert.match(shader,/if\(fixedGlow\|\|acTextGlowFixedColor\)/);
+ assert.match(shader,/if\(acTextGlowCoupled\)light\*=acPaintBrightness/);
+});
+
 test('Text Edge can modify existing composited pixels as an alternative to painting a contour',async()=>{
  const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');

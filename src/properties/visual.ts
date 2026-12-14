@@ -21,7 +21,7 @@ export const FONT_OPTIONS = [
   { id:'electric',label:'Rubik Glitch',family:"'Rubik Glitch', system-ui, sans-serif" },
 ] as const;
 export type Paint = { color?: string; brightness?:number; brightnessEnabled?:boolean; opacity?:number; glowColor?:string; translucency?: number; glow?: number; glowSpread?:number; font?: string; fontName?:string; fontSize?:number; documentFontSize?:number; palette?:TextPalette; embolden?: number };
-export type ResolvedPaint = Paint & { fixedGlow?: boolean; textContour?:boolean; patternSource?:boolean; patternContourSource?:boolean; patternGlowSource?:boolean; fieldPalette?:TextPalette; inactiveFieldPalette?:TextPalette; fieldGlowTechnique?:FieldGlowTechnique };
+export type ResolvedPaint = Paint & { fixedGlow?: boolean; textIndependent?:boolean; textContour?:boolean; patternSource?:boolean; patternContourSource?:boolean; patternGlowSource?:boolean; fieldPalette?:TextPalette; inactiveFieldPalette?:TextPalette; fieldGlowTechnique?:FieldGlowTechnique };
 export type PaintField=Exclude<keyof Paint,'palette'>;
 export type Appearance = { imageColors?:Record<string,import('../scene/autoColors.ts').AutoColorRule>; text?: Paint; background?: Paint; nodes?: NodePaint };
 export const color = property({key:'color',label:'Color',kind:'color'});
@@ -80,5 +80,5 @@ export function renderedTextPaint(paint:ResolvedPaint={},pale=true){
  const resolved=resolvedTextPaint(paint),field=paint.palette??paint.fieldPalette;
  if(field?.version!==2||field.debugPattern)return resolved;
  return {...resolved,color:(pale?automaticTextColor(paint.palette):(motifMapped(paint.palette,'text')?paint.palette?.colors[0]:paint.palette?.dominantColor)??paint.palette?.colors[0])??resolved.color,
-  glowColor:(!paint.fixedGlow?((motifMapped(field,'textGlow')?field.colors[0]:field.dominantColor)??field.colors[0]):undefined)??resolved.glowColor};
+  glowColor:(!paint.fixedGlow?((motifMapped(field,paint.textIndependent?'textGlow':'text')?field.colors[0]:field.dominantColor)??field.colors[0]):undefined)??resolved.glowColor};
 }

@@ -48,17 +48,20 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const autoFill=preview?true:fillChannel==='checkbox'?paintLeafActive(rule,'ordinary','checkbox')||paintLeafActive(rule,'motif','checkbox'):ruleAuto(rule,'text');
  const previewChannel=preview?.channel as PaintLeaf|undefined;
  const tuning=preview&&previewChannel&&isInkLeaf(previewChannel)?paintLeafTuning(palette,preview.source,previewChannel):effectivePaintTuning(palette,fillChannel,autoFill);
+ const textIndependent=!!rule.manual.includes('text');
+ const coupledTextGlow=fillChannel==='text'&&!textIndependent&&(!preview||preview.channel==='text'||preview.channel==='textGlow');
+ let shaded:number[]|undefined;
  if(autoFill){
   const coreGlow=preview?previewGlow:fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAutoGlow(rule,'glyphGlow'))??glow:glow;
-  const material=tuning.material,raw=material?.color?paletteRGB(material.color).map(v=>v/255):rawSource(preview?.channel??fillChannel);
+  const material=tuning.material,raw=material?.color?paletteRGB(material.color).map(v=>v/255):rawSource(coupledTextGlow?fillChannel:preview?.channel??fillChannel);
   const fill=acSourceInkRGB(raw,material??acSourceTuning(emission)),core=acCoreRadiance(coreGlow);
   const ink=coreGlow.coreLock||preview?.channel==='textContour'?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
-  const shaded=ink.map(v=>Math.min(1,(v+(1-v)*(material?.paleAmount??emission.paleAmount))*tuning.brightness));
+  shaded=ink.map(v=>Math.min(1,(v+(1-v)*(material?.paleAmount??emission.paleAmount))*tuning.brightness));
   color=hex(material?acAdjustInkRGB(shaded,fill,raw,material):shaded);
  }
  if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  const mappedGlow=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
- const rgb=source(preview?.channel??'textGlow');
+ const rgb=coupledTextGlow&&shaded?shaded:source(preview?.channel??'textGlow');
  const hue=mappedGlow.sourceMode==='hue'?acHueRGB(rgb):acRotateHueRGB(rgb,acHueShift(mappedGlow));
  const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
  const alpha=acTextEmissionEnabled(mappedGlow)?peak(light):0;

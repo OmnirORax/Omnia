@@ -1,4 +1,4 @@
-import {acSourceTuning,acMaterialUniforms,type ACSourceTuning} from '../properties/acSourceInk.ts';
+import {acSourceTuning,acMaterialUniforms,acMaterialDisplayRGB,type ACSourceTuning} from '../properties/acSourceInk.ts';
 import type {InkLeaf} from '../scene/autoColorChannels.ts';
 import {effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
 import {acHueShift} from '../properties/uiEmission.ts';
@@ -452,12 +452,16 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    output.left=`${offsetX-pad}px`;output.top=`${offsetY-pad}px`;
    output.width=`${outputWidth}px`;output.height=`${outputHeight}px`;
    const coordinates=composite;
+   const textGlowCoupled=!paint.textIndependent&&!paint.fieldPalette&&!paint.fixedGlow;
    coordinates.surface.value.set(screenX+offsetX,screenY+offsetY,outputWidth-2*pad,outputHeight-2*pad);
    coordinates.padding.value.set(pad,pad);
    coordinates.maskBounds.value.set(maskLayout.x-x-offsetX,maskLayout.y-y-offsetY,canvas.width/maskRatio,canvas.height/maskRatio);
    composite.exactCoverage.value=pixelAligned&&Math.abs(maskRatio-outputRatio)<.00001;
    coordinates.backdropSize.value.set(frameWidth,frameHeight);
    if(paintChanged){
+    coordinates.acTextGlowCoupled.value=textGlowCoupled;
+    const textMaterial=effectiveInkMaterial(palette,'text'),fixedTextGlowColor=textGlowCoupled&&!!textMaterial.color;
+    coordinates.acTextGlowFixedColor.value=fixedTextGlowColor;
     coordinates.manualFill.value=!!paint.fieldPalette;
     if(paint.fieldPalette&&paint.color){
      fixedColor.setStyle(paint.color,THREE.LinearSRGBColorSpace);
@@ -467,13 +471,15 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     if(coordinates.fixedGlow.value){
      fixedColor.setStyle(paint.glowColor!,THREE.LinearSRGBColorSpace);
      coordinates.fixedColor.value.set(fixedColor.r,fixedColor.g,fixedColor.b);
+    }else if(fixedTextGlowColor){
+     coordinates.fixedColor.value.set(...acMaterialDisplayRGB([0,0,0],textMaterial,1));
     }
    }
    {
     const {base}=colorFields;
     composite.baseFill.value=paint.patternSource?base[0]:base[1];
     composite.baseContour.value=paint.patternContourSource?base[0]:base[1];
-    composite.emissionFill.value=paint.patternGlowSource?base[0]:base[1];
+    composite.emissionFill.value=textGlowCoupled?composite.baseFill.value:paint.patternGlowSource?base[0]:base[1];
     if(paintChanged){configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));configureGlyphMaterials(composite,palette,'text',!paint.fieldPalette);}
     configureTextEdge(composite,palette,!!paint.textContour,'document');
     composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);
