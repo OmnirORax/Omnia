@@ -124,7 +124,7 @@ test('Text Edge can modify existing composited pixels as an alternative to paint
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  const ui=await readFile(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
  assert.match(shader,/uniform int acMode,acTextEffect,acEdgeContrast,acTextEdgeMethod,acTextEdgeApplication/);
- assert.match(shader,/vec3 offsetTextEdgeColor\(vec3 ink,vec3 fallbackInk\)/);
+ assert.match(shader,/offsetTextEdgePixel\(outColor,vec3\(0\.0\),textEdgeSource\)/);
  assert.match(shader,/vec4 offsetTextEdgePixel\(vec4 layer,vec3 reference,vec3 fallbackInk\)/);
  assert.match(shader,/vec2 offsets=acTextEdgeOffsets\*acTextEdgeTuning\.y/);
  assert.match(shader,/if\(textEdgeCoverage>0\.0&&acTextEdgeApplication==0\)/);
