@@ -697,6 +697,19 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(edgeMethodEditable())host.change(world=>applyAppearance(world,materialWorld(world,{contourMethod:on?'scaled-boundary':'eight-direction'})));
  },()=>!edgeMethodEditable(),()=>edgeMethodState().mixed);
  edgeMethodRow.title='Expand the original one-pixel inner boundary with a font-scaled square footprint, clipped to the original glyph. Disable to use continuous eight-direction sampling.';
+ const edgeApplicationState=()=>{
+  if(sharedId())return selectedValueState([filters()?.shared[sharedId()]?.delta.contourApplication??'paint']);
+  const settings=resolvedSettings();
+  return selectedValueState(selectedInkKeys().flatMap(k=>{
+   const [,leaf]=paintKeyParts(k);
+   return leaf==='textContour'?[paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf).contourApplication??'paint']:[];
+  }));
+ };
+ const edgeApplicationEditable=()=>!draft&&(!!sharedId()||materialEditable()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour')&&supportsSelectedDof('contourApplication'));
+ const edgeApplicationRow=checkbox('Modify existing pixels',()=>edgeApplicationState().value==='offset',on=>{
+  if(edgeApplicationEditable())host.change(world=>applyAppearance(world,materialWorld(world,{contourApplication:on?'offset':'paint'})));
+ },()=>!edgeApplicationEditable(),()=>edgeApplicationState().mixed);
+ edgeApplicationRow.title='Use the historical same-pixel saturation/hue offset on the selected Text Edge boundary instead of painting a separate contour. Zero offsets leave the original pixels unchanged.';
  body.append(bwRow);
  checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!textShapeEditable());
  checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable()||!supportsSelectedDof('neutralFilter'),()=>selectedValueState(neutralExcludeValues()).mixed);
