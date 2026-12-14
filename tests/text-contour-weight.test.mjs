@@ -6,6 +6,7 @@ import {createDocumentContour,documentContourBoldWeight,documentContourGeometry}
 import {createDocumentPaintSession} from '../src/text/paintSession.ts';
 import {documentFontScale,fontSizeScale} from '../src/properties/visual.ts';
 import {acInkMaterial} from '../src/properties/acSourceInk.ts';
+import {INK_VALUE_DOFS} from '../src/scene/inkFilterProfiles.ts';
 
 test('glyph masks keep the native fill and additional bold in separate channels',()=>{
  const draws=[],filledDraws=[];
@@ -105,18 +106,36 @@ test('glyph runs expose their measured CSS font size',()=>{
 });
 
 
-test('Text Edge exposes both selection methods over the same glyph coverage without a second mask',async()=>{
+test('Text Edge preserves both fast selection methods and exposes historical erosion as an opt-in',async()=>{
  const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  const ui=await readFile(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
  assert.match(shader,/if\(acTextEdgeMethod==1\)/);
+ assert.match(shader,/if\(acTextEdgeMethod==2\)/);
  assert.match(shader,/float edgeShapeBlockInterior\(vec2 uv,vec2 r,float center,int textEffect\)/);
  assert.match(shader,/edgeShapeBlockInterior\(geometry,edgeRadius,textShapeCoverage,0\)/);
- assert.doesNotMatch(shader,/scaledSize|cellCenter/);
  assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)\.x/);
- assert.match(gpu,/u\.acTextEdgeMethod\.value=tuning\.contourMethod==='scaled-boundary'\?1:0/);
+ assert.doesNotMatch(shader,/scaledSize|cellCenter/);
+ assert.match(gpu,/u\.acTextEdgeMethod\.value=tuning\.contourMethod==='scaled-boundary'\?1:tuning\.contourMethod==='historical-erosion'\?2:0/);
  assert.match(gpu,/u\.acTextEdgeRadius\.value=edge\?edgeWidth\*textFontScale\*pixelRatio:0/);
- assert.match(ui,/checkbox\('Scale 1px boundary'/);
+ assert.match(ui,/Boundary selection/);
+ assert.match(ui,/Historical erosion \(slower\)/);
+});
+
+test('Historical Text Edge reproduces the old separable erosion without another mask',async()=>{
+ const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const ui=await readFile(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
+ assert.deepEqual(INK_VALUE_DOFS.contourMethod.values,['eight-direction','scaled-boundary','historical-erosion']);
+ assert.match(shader,/float textEdgeHorizontalErosion\(vec2 uv,vec2 texelSize\)/);
+ assert.match(shader,/float textEdgeErodedInterior\(vec2 uv,vec2 texelSize\)/);
+ assert.ok(shader.includes('MAX_TEXT_EDGE_EROSION_STEPS'));
+ assert.match(shader,/MAX_TEXT_EDGE_EROSION_STEPS=Math\.ceil/);
+ assert.match(shader,/acTextEdgeRadius\*.+acTextEdgeBoldWidth/);
+ assert.match(shader,/textEdgeErodedInterior\(geometry,1\.0\/vec2\(size\)\)/);
+ assert.match(shader,/imagePixelInnerEdge\(nativeCover,interior\)\+extraBold/);
+ assert.match(gpu,/u\.acTextEdgeBoldWidth\.value=edge\?documentContourGeometry\(0\)\.boldWidth\*pixelRatio:0/);
+ assert.match(ui,/Historical erosion reproduces the old two-pass mask selection/);
 });
 
 test('Text Edge can modify existing composited pixels as an alternative to painting a contour',async()=>{

@@ -175,7 +175,7 @@ workspaceFixtures.push({id:'sparse-emitter-dof-recall',edit:world=>{
 }});
 
 
-workspaceFixtures.push(...['eight-direction','scaled-boundary'].map(contourMethod=>({
+workspaceFixtures.push(...['eight-direction','scaled-boundary','historical-erosion'].map(contourMethod=>({
  id:'text-edge-selection-'+contourMethod,
  edit:world=>{
   const {id,profiles}=createInkFilter(undefined,'Text edge '+contourMethod,{

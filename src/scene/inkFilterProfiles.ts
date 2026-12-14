@@ -98,7 +98,7 @@ export function glowTuningEdit(g:Partial<ACGlowSettings>,base:ACGlowSettings=DEF
 export type InkTuningKey=keyof typeof INK_TUNING_DOFS;
 export type InkTuning=Record<InkTuningKey,number>;
 export const INK_VALUE_DOFS={
- contourMethod:{kind:'enum',values:['eight-direction','scaled-boundary'],initial:'eight-direction',supports:['textContour'] as const},
+ contourMethod:{kind:'enum',values:['eight-direction','scaled-boundary','historical-erosion'],initial:'eight-direction',supports:['textContour'] as const},
  contourApplication:{kind:'enum',values:['paint','offset'],initial:'paint',supports:['textContour'] as const},
 } as const;
 export type InkValueKey=keyof typeof INK_VALUE_DOFS;
