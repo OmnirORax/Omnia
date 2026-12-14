@@ -26,7 +26,7 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
    import {createACPreview} from './src/text/uiEmissionPreview.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
-   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface,configureGlyphMaterials,configureTextContour} from './src/text/documentGpuGlow.ts';
+   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface,configureGlyphMaterials,configureTextEdge} from './src/text/documentGpuGlow.ts';
    import {sceneSlider} from './src/scene/sceneSlider.ts';
    import {field as propertyField} from './src/ui/fields.ts';
    import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
@@ -110,7 +110,7 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     configureACSurface(eu,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,edgePalette.paintTuning['ordinary:text']);
     configureGlyphMaterials(eu,edgePalette,'text');
     eu.acPale.value=0;eu.acPaintBrightness.value=1;eu.acPaintOpacity.value=1;
-    configureTextContour(eu,edgePalette,true,[]);
+    configureTextEdge(eu,edgePalette,true,[]);
     eu.acTextEdgeRadius.value=1;
     const edgeQuad=new FullScreenQuad(edgeComposite.material),edgeOutput=new T.WebGLRenderTarget(3,3,{depthBuffer:false});
     const drawEdge=()=>{
@@ -123,10 +123,13 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
      const expected=x===1&&y===1?[0,0,255,255]:[255,0,0,255];
      if(pixel(edgeBaseline,x,y).some((v,i)=>v!==expected[i]))throw Error('Text edge stencil/material: '+JSON.stringify({x,y,actual:pixel(edgeBaseline,x,y),expected}));
     }
+    eu.acTextEdgeRadius.value=2;
+    if(pixel(drawEdge(),1,1).some((v,i)=>v!==[255,0,0,255][i]))throw Error('Increasing edge thickness did not include the glyph interior');
+    eu.acTextEdgeRadius.value=1;
     // Edge material DOFs affect only the selected glyph edge, never the interior.
     const renderEdgeMaterial=(delta,transparency=0)=>{
      edgePalette.paintTuning['ordinary:textContour']={brightness:1,transparency,material:{...acInkMaterial(DEFAULT_UI_EMISSION),...delta}};
-     configureTextContour(eu,edgePalette,true,[]);
+     configureTextEdge(eu,edgePalette,true,[]);
      eu.acTextEdgeRadius.value=1;
      return drawEdge();
     };
@@ -142,7 +145,7 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     for(let y=0;y<3;y++)for(let x=0;x<3;x++)if(pixel(transparent,x,y).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Transparent Text edge did not restore base ink: '+transparent);
     // Legacy B/W classification must not gate the independently activated Text edge.
     edgePalette.paintTuning['ordinary:textContour']={brightness:1,transparency:0,material:edgeMaterialBase};
-    configureTextContour(eu,edgePalette,true,[]);eu.acTextEdgeRadius.value=1;
+    configureTextEdge(eu,edgePalette,true,[]);eu.acTextEdgeRadius.value=1;
     eu.acNeutralEdges.value=true;eu.acNeutralThreshold.value=.17;
     for(const blackOnly of [false,true]){
      eu.acNeutralBlackOnly.value=blackOnly;

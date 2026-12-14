@@ -223,7 +223,7 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
  }
 }
 /** Configure the edge-scoped Text material variant; geometry remains the base Text glyph. */
-export function configureTextContour(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],active:boolean,_base:readonly THREE.Texture[]){
+export function configureTextEdge(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],active:boolean){
  const tuning=effectivePaintTuning(palette,'textContour');
  u.acTextEdge.value=active&&tuning.transparency<1;
  u.acTextEdgeWidth.value=effectiveContourWidth(palette);
@@ -473,7 +473,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.baseContour.value=paint.patternContourSource?base[0]:base[1];
     composite.emissionFill.value=paint.patternGlowSource?base[0]:base[1];
     if(paintChanged){configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));configureGlyphMaterials(composite,palette,'text',!paint.fieldPalette);}
-    configureTextContour(composite,palette,!!paint.textContour,paint.patternContourSource?[base[0],...base.slice(1)]:[base[1],...base.slice(1)]);
+    configureTextEdge(composite,palette,!!paint.textContour);
     composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);
    }
    surface.render(ratio,ac,colorFields.baseRevision,acEdgeThickness(emission),acContrastThickness(emission));
