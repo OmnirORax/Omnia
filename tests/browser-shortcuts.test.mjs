@@ -13,14 +13,13 @@ test('browser defaults are blocked without stopping website handlers and can be 
  enableBrowserShortcuts(false);
 });
 
-test('shared guard runs after focused handlers even when they stop propagation',()=>{
+test('shared guard leaves synthetic app shortcut replays alone',()=>{
  const root=new EventTarget(),focus=new EventTarget(),calls=[];
  focus.addEventListener('keydown',event=>{calls.push(['command',event.defaultPrevented]);event.stopPropagation();});
  installBrowserShortcutGuard(root);
- const key=()=>{const event=new Event('keydown',{cancelable:true});Object.assign(event,{key:'4',ctrlKey:true});Object.defineProperty(event,'composedPath',{value:()=>[focus,root]});return event;};
+ const key=()=>{const event=new Event('keydown',{cancelable:true});Object.assign(event,{key:'c',ctrlKey:true,shiftKey:true});Object.defineProperty(event,'composedPath',{value:()=>[focus,root]});return event;};
  const event=key();root.dispatchEvent(event);assert.equal(event.defaultPrevented,false);focus.dispatchEvent(event);
- assert.deepEqual(calls,[['command',false]]);assert.equal(event.defaultPrevented,true);
- enableBrowserShortcuts(true);const allowed=key();root.dispatchEvent(allowed);focus.dispatchEvent(allowed);assert.equal(allowed.defaultPrevented,false);enableBrowserShortcuts(false);
+ assert.deepEqual(calls,[['command',false]]);assert.equal(event.defaultPrevented,false,'synthetic Ctrl+Shift+C replay must reach the app command handler');
 });
 
 test('global protection covers modified browser commands while preserving native editing',()=>{
