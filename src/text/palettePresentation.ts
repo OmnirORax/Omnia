@@ -1,3 +1,4 @@
+import {documentEmojiPattern as emojiPattern} from './paintRuns.ts';
 import {createDocumentPixelPainter} from './imagePixelPresentation.ts';
 import {createDocumentGpuGlow} from './documentGpuGlow.ts';
 import {observeDocumentTextCenter} from './documentTextCenter.ts';
@@ -9,7 +10,6 @@ export const setDocumentInkTypography=StateEffect.define<string>();
 export const setDocumentPalette=StateEffect.define<TextPalette|undefined>();
 export const showDocumentPalette=StateEffect.define<boolean>();
 export const useDocumentGpuGlow=StateEffect.define<'field'|undefined>();
-import {documentEmojiPattern as emojiPattern} from './paintRuns.ts';
 const gradientMark=Decoration.mark({class:'cm-image-palette'}),emojiMark=Decoration.mark({class:'cm-native-emoji'});
 export const documentPalette=ViewPlugin.fromClass(class{
  enabled=false;palette:TextPalette|undefined;pixels=createDocumentPixelPainter();queued=false;closed=false;typography='';decorations:DecorationSet=Decoration.none;
