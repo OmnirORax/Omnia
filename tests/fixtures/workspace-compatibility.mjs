@@ -194,3 +194,17 @@ workspaceFixtures.push(...['eight-direction','scaled-boundary'].map(contourMetho
   applyAutoColorPreset(world,undefined,'image',preset);
  }
 })));
+
+workspaceFixtures.push(...['paint','offset'].map(contourApplication=>({
+ id:'text-edge-application-'+contourApplication,
+ edit:world=>{
+  const {id,profiles}=createInkFilter(undefined,'Text edge application '+contourApplication,{contourApplication});
+  const inkFilters=linkInkFilter(profiles,['textContour'],id);
+  configureImageColorRule(world,undefined,{inkFilters},true);
+  const settings=world.appearance.imageColors.default.imageV2;
+  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
+  const preset=captureAutoColorPreset(world,undefined,'image','Text edge application '+contourApplication,['textContour']);
+  recoverAutoColorPresets(world,{image:[preset]});
+  applyAutoColorPreset(world,undefined,'image',preset);
+ }
+})));
