@@ -273,19 +273,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   }
 
   // Historical same-pixel contour: offset the visible ink itself, never paint a second layer.
-  vec3 offsetTextEdgeColor(vec3 ink,vec3 fallbackInk){
-   vec2 offsets=acTextEdgeOffsets*acTextEdgeTuning.y;
-   if(all(equal(offsets,vec2(0.0))))return ink;
-   bool neutral=uiNeutralEffect(fallbackInk,acTextEdgeMaterial.w>0.0?acTextEdgeMaterial.w:.09,acTextEdgeBlackOnly);
-   if((acTextEdgeExcludeBW||acEdgeExcludeBW)&&neutral)return ink;
-   return adjustCoreColor(ink,fallbackInk,neutral&&acTextEdgeMaterial.w>0.0,offsets);
-  }
   vec4 offsetTextEdgePixel(vec4 layer,vec3 reference,vec3 fallbackInk){
-   if(all(equal(acTextEdgeOffsets,vec2(0.0)))||acTextEdgeTuning.y<=0.0)return layer;
+   vec2 offsets=acTextEdgeOffsets*acTextEdgeTuning.y;
+   if(all(equal(offsets,vec2(0.0))))return layer;
    bool neutral=uiNeutralEffect(fallbackInk,acTextEdgeMaterial.w>0.0?acTextEdgeMaterial.w:.09,acTextEdgeBlackOnly);
    if((acTextEdgeExcludeBW||acEdgeExcludeBW)&&neutral)return layer;
    vec3 visible=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
-   vec3 target=offsetTextEdgeColor(visible,fallbackInk);
+   vec3 target=adjustCoreColor(visible,fallbackInk,neutral&&acTextEdgeMaterial.w>0.0,offsets);
    vec4 corrected=acOverlay(reference,target,layer.a);
    float alpha=min(corrected.a,acPaintOpacity);
    return vec4(clamp(target-reference*(1.0-alpha),0.0,alpha),alpha);
@@ -372,11 +366,12 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      vec3 ink=clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0);
      if(coreAdjust)ink=adjustCoreColor(ink,fill.rgb,preserveBW,acCoreOffsets);
      if(coreAdjust&&!preserveBW)ink=textBoundarySaturation(ink,fillCoverage,geometry,1.0/vec2(size),acCoreOffsets.x);
-     if(textEdgeCoverage>0.0){
-      if(acTextEdgeApplication==0)ink=mix(ink,textEdgeInk(textEdgeSource),textEdgeCoverage*acTextEdgeTuning.y);
-      else ink=mix(ink,offsetTextEdgeColor(ink,textEdgeSource),clamp(textEdgeCoverage,0.0,1.0));
-     }
+     if(textEdgeCoverage>0.0&&acTextEdgeApplication==0)ink=mix(ink,textEdgeInk(textEdgeSource),textEdgeCoverage*acTextEdgeTuning.y);
      outColor=vec4(ink,1.0)*acPaintOpacity;
+     if(textEdgeCoverage>0.0&&acTextEdgeApplication==1){
+      vec4 corrected=offsetTextEdgePixel(outColor,vec3(0.0),textEdgeSource);
+      outColor=mix(outColor,corrected,clamp(textEdgeCoverage,0.0,1.0));
+     }
      return;
     }
     vec3 original=linearColour(originalDisplay);
