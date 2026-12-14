@@ -49,7 +49,8 @@ function parseTable(lines:string[],offsets:number[],source:string,index:number):
   rows.push(cells);
  }
  return {header:header.cells,align,rows,end};
-}/** Source remains ordinary mixed-document text. Glyph positions are tokens, never
+}
+/** Source remains ordinary mixed-document text. Glyph positions are tokens, never
  * interpolated into Markdown syntax or parsed as arbitrary HTML. */
 export function markdownHTML(value:NodeText,glyph:(part:Exclude<TextPart,string>)=>string,baseOffset=0):string{
  let source='';const objects=new Map<number,Exclude<TextPart,string>>();
@@ -62,7 +63,7 @@ export function markdownHTML(value:NodeText,glyph:(part:Exclude<TextPart,string>
   for(let i=start;i<end;){
    if(remaining--<=0)return html+literal(plain,end);
    if(objects.has(i)){i++;continue;}
-   if(source[i]==='\\'&&i+1<end&&/[\\`*_~]/.test(source[i+1])){html+=literal(plain,i)+wrap('span','\\','',literal(i+1,i+2));i+=2;plain=i;continue;}
+   if(source[i]==='\\'&&i+1<end&&/[\\`*_~|]/.test(source[i+1])){html+=literal(plain,i)+wrap('span','\\','',literal(i+1,i+2));i+=2;plain=i;continue;}
    const marker=source.startsWith('***',i)?'***':source.startsWith('___',i)?'___':source.startsWith('**',i)?'**':source.startsWith('__',i)?'__':source.startsWith('~~',i)?'~~':source[i]==='*'?'*':source[i]==='_'?'_':source[i]==='`'?/^`+/.exec(source.slice(i,end))![0]:undefined;
    if(!marker||source[i+marker.length]?.match(/\s/)){i++;continue;}
    if(marker==='_'&&/[\p{L}\p{N}]/u.test(source[i-1]??'')){i++;continue;}
