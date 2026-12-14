@@ -153,6 +153,7 @@ export function captureInkResponse(settings:PaletteSettings|undefined,source:Pai
    config[CONTOUR_WIDTH_DOFS[target]]=paintLeafContourWidth(settings,source,target);
  }
  if(supportsInkValue(leaf,'contourMethod'))config.contourMethod=tuning.contourMethod??'eight-direction';
+ if(supportsInkValue(leaf,'contourApplication'))config.contourApplication=tuning.contourApplication??'paint';
  if(!keys)return config;
  return Object.fromEntries(Object.entries(config).filter(([key])=>keys.includes(key as keyof InkFilterEdit))) as InkFilterEdit;
 }
