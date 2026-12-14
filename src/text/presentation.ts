@@ -85,7 +85,7 @@ export function documentTablePresentation(read:()=>World){
       ranges.push(Decoration.replace({widget:new TableWidget(entry.from,entry.html),block:true}).range(entry.from,entry.to));
     return Decoration.set(ranges,true);
   };
-  return StateField.define<DecorationSet>({
+  const field=StateField.define<DecorationSet>({
     create(state){
       scan(state);renderMissing(state);return decorations(state);
     },
@@ -110,7 +110,8 @@ export function documentTablePresentation(read:()=>World){
       if(refresh||tr.docChanged||tr.selectionSet){renderMissing(tr.state);return decorations(tr.state);}
       return value;
     }
-  }).provide(field=>EditorView.decorations.from(field));
+  });
+  return [field,EditorView.decorations.from(field)];
 }
 
 export function documentPresentation(read: () => World) {
