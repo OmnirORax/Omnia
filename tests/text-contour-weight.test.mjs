@@ -45,12 +45,12 @@ test('both contour passes use the same radius and restore renderer state',()=>{
  }finally{contour.dispose();}
 });
 
-test('Text edge reuses the existing erosion mask, with stencil fallback for mismatched widths',async()=>{
+test('Text Edge uses the base glyph mask and a proportional shader radius, without a second contour mask',async()=>{
  const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const ui=await readFile(new URL('../src/ui/spatialUiGlyphs.ts',import.meta.url),'utf8');
  assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)/);
  assert.doesNotMatch(shader,/acTextEdgeStencil/);
- assert.match(shader,/imagePixelInnerEdge\(textShapeCoverage,edgeInterior\)/);
  assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)/);
  assert.match(shader,/textEdgeInk\(textEdgeSource\)/);
  assert.match(shader,/inkDisplay=mix\(inkDisplay,edgeDisplay,textEdgeCoverage\*acTextEdgeTuning\.y\)/);
@@ -59,8 +59,9 @@ test('Text edge reuses the existing erosion mask, with stencil fallback for mism
  assert.match(gpu,/u\.acTextEdgeRadius\.value=edge\?edgeWidth\*textFontScale\*pixelRatio:0/);
  assert.match(gpu,/contourMask\.bake\(mask,contourWidth,pixelRatio\)/);
  assert.match(gpu,/documentFontScale\(parseFloat\(getComputedStyle\(frameHost\)\.fontSize\)\)/);
- assert.match(gpu,/fontSizeScale\(paint\)/);
- assert.match(gpu,/if\(\(legacy\|\|edge\)&&\(/);
+ assert.match(ui,/fontSizeScale\(paint\)/);
+ assert.match(gpu,/if\(legacy&&\(/);
+ assert.doesNotMatch(gpu,/if\(\(legacy\|\|edge\)&&\(/);
 });
 
 
@@ -86,7 +87,8 @@ test('font-size resolvers expose the actual scale used by Text Edge',()=>{
  assert.equal(fontSizeScale({fontSize:6}),.5);
  assert.equal(fontSizeScale({fontSize:12}),1);
  assert.equal(fontSizeScale({fontSize:24}),2);
- assert.equal(documentFontScale(10)/documentFontScale(20),.5);
+ assert.equal(fontSizeScale({fontSize:20})/fontSizeScale({fontSize:10}),2);
+ assert.equal(documentFontScale(20)/documentFontScale(10),2);
  assert.equal(documentFontScale(13),1);
  assert.equal(documentFontScale(26),2);
  const legacy=documentContourGeometry(1);
