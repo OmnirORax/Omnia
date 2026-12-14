@@ -329,7 +329,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     configureGlyphMaterials(composite,palette,svgOnly?'icon':'text',svgOnly?autoIcon:autoText);
     configureTextEdge(composite,palette,autoContour&&!svgOnly);
     composite.hasGlow.value=(!svgOnly||autoGlow)&&glow>0&&(spread>0||!ac.sharp);
-    surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission));
+    surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission),mask.runs[0]?.fontSize??0);
     copies++;show(pane,pane.drawn);
    }
   }catch{fail();}

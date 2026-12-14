@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {rasterDocumentGlyphMask} from '../src/text/documentGpuGlow.ts';
-import {createDocumentContour,documentContourBoldWeight} from '../src/text/documentColorComposite.ts';
+import {rasterDocumentGlyphMask,measureGlyphRun} from '../src/text/documentGpuGlow.ts';
+import {createDocumentContour,documentContourBoldWeight,documentContourGeometry} from '../src/text/documentColorComposite.ts';
 import {createDocumentPaintSession} from '../src/text/paintSession.ts';
 import {acInkMaterial} from '../src/properties/acSourceInk.ts';
 
@@ -13,7 +13,7 @@ test('glyph masks keep the native fill and additional bold in separate channels'
   strokeText(text){log.push({text,stroke:this.lineWidth,alpha:this.globalAlpha,color:this.strokeStyle});}});
  const ctx=painter(draws),filled=painter(filledDraws);
  const canvas={getContext:()=>ctx},filledCanvas={getContext:()=>filled};
- const normal={element:{},first:true,stroke:0,contourStroke:.64,strokeOpacity:0,contourBoldWeight:documentContourBoldWeight(400,0),text:'plain',font:'400 16px serif',x:0,y:0,width:20,height:16,direction:'ltr',kerning:'auto',letterSpacing:'0px',wordSpacing:'0px'};
+ const normal={element:{},first:true,stroke:0,contourStroke:.64,strokeOpacity:0,contourBoldWeight:documentContourBoldWeight(400,0),fontSize:16,text:'plain',font:'400 16px serif',x:0,y:0,width:20,height:16,direction:'ltr',kerning:'auto',letterSpacing:'0px',wordSpacing:'0px'};
  const bold={...normal,first:false,contourBoldWeight:documentContourBoldWeight(700,0),text:'bold',font:'700 16px serif',x:20};
  const stronger={...bold,stroke:1.44,strokeOpacity:.4,contourBoldWeight:documentContourBoldWeight(700,.4),text:'stronger',x:40};
  const layout={x:0,y:0,width:100,height:20,runs:[normal,bold,stronger]};
@@ -54,8 +54,10 @@ test('Text edge reuses the existing erosion mask, with stencil fallback for mism
  assert.match(shader,/inkDisplay=mix\(inkDisplay,edgeDisplay,textEdgeCoverage\*acTextEdgeTuning\.y\)/);
  assert.doesNotMatch(shader,/textContourInk|acSeparateContour|acContourCore/);
  assert.doesNotMatch(gpu,/alternateContour|acSeparateContour|acContourCore/);
- assert.match(gpu,/const useEdgeStencil=legacy&&edge&&Math\.abs\(edgeWidth-contourWidth\)>0\.0001/);
+ assert.match(gpu,/const edgeGeometry=documentContourGeometry\(edgeWidth,textFontSize\)/);
+ assert.match(gpu,/const useEdgeStencil=legacy&&edge&&Math\.abs\(edgeGeometry\.radius-legacyGeometry\.radius\)>0\.01/);
  assert.match(gpu,/const maskWidth=legacy\?contourWidth:edge\?edgeWidth:contourWidth/);
+ assert.match(gpu,/contourMask\.bake\(mask,maskWidth,pixelRatio,maskFontSize\)/);
  assert.match(gpu,/if\(\(legacy\|\|edge\)&&\(/);
 });
 
@@ -76,4 +78,22 @@ test('document paint session invalidates when Text edge DOFs or thickness change
 test('base Text Modification exclude B/W also gates Text Edge modifications',async()=>{
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  assert.match(shader,/if\(!\(\(acTextEdgeExcludeBW\|\|acEdgeExcludeBW\)&&neutral\)\)ink=adjustCoreColor/);
+});
+
+test('Text Edge radius and bold compensation scale with actual font size',()=>{
+ const small=documentContourGeometry(1,8),large=documentContourGeometry(1,32),double=documentContourGeometry(2,8);
+ assert.equal(large.radius/small.radius,4);
+ assert.equal(large.boldWidth/small.boldWidth,4);
+ assert.equal(double.radius/small.radius,2);
+ const legacy=documentContourGeometry(1);
+ assert.equal(legacy.radius,.7);
+ assert.equal(legacy.boldWidth,.82);
+});
+
+test('glyph runs expose their measured CSS font size',()=>{
+ const style={textTransform:'none',fontVariantCaps:'normal',fontFeatureSettings:'normal',fontVariationSettings:'normal',
+  webkitTextStrokeWidth:'0px',getPropertyValue:()=>'',fontWeight:'400',fontSize:'24px',fontStyle:'normal',fontFamily:'serif',
+  direction:'ltr',fontKerning:'auto',letterSpacing:'normal',wordSpacing:'normal'};
+ const glyph=measureGlyphRun({},'sample',{left:0,top:0,width:24,height:24},style,0,0,true);
+ assert.equal(glyph.fontSize,24);
 });

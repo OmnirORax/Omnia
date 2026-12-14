@@ -1,6 +1,7 @@
 import {acSourceInkGLSL} from '../properties/acSourceInk.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-import {AC_CONTRAST_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
+import {AC_CONTRAST_THICKNESS,AC_EDGE_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
+import {FONT_SIZE} from '../properties/visual.ts';
 import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE} from '../properties/uiEdgeContrast.ts';
 import {AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acHueSourceGLSL} from '../properties/uiEmission.ts';
@@ -15,6 +16,17 @@ import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 const common={glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false};
 const DOCUMENT_CONTOUR_WIDTH=.7;
 const MAX_BOLD_CONTOUR_WIDTH=.82;
+const DOCUMENT_TEXT_EDGE_WIDTH_EM=.054;
+const MAX_BOLD_TEXT_EDGE_WIDTH_EM=.063;
+const MAX_CONTOUR_STEPS=Math.ceil(2*Math.max(
+ AC_CONTRAST_THICKNESS.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH,
+ FONT_SIZE.max*(AC_EDGE_THICKNESS.max*DOCUMENT_TEXT_EDGE_WIDTH_EM+MAX_BOLD_TEXT_EDGE_WIDTH_EM)
+));
+export function documentContourGeometry(width:number,fontSize?:number){
+ return fontSize!==undefined&&fontSize>0
+  ?{radius:width*fontSize*DOCUMENT_TEXT_EDGE_WIDTH_EM,boldWidth:fontSize*MAX_BOLD_TEXT_EDGE_WIDTH_EM}
+  :{radius:width*DOCUMENT_CONTOUR_WIDTH,boldWidth:MAX_BOLD_CONTOUR_WIDTH};
+}
 export function documentContourBoldWeight(fontWeight:number,strokeOpacity:number){
  return (
   .32*Math.min(1,Math.max(0,(fontWeight-400)/300))+
@@ -36,7 +48,7 @@ void main(){
  if(coverage<=0.0){outColor=vec4(0.0);return;}
  vec2 nativeInk=textureLod(nativeGlyphs,vUv,0.0).rg;
  float localRadius=radius+boldWidth*clamp(nativeInk.g/max(nativeInk.r,.00001),0.0,1.0);
- for(int i=1;i<=${Math.ceil(2*(AC_CONTRAST_THICKNESS.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH))};i++){
+ for(int i=1;i<=${MAX_CONTOUR_STEPS};i++){
   float amount=clamp(localRadius-float(i)+1.0,0.0,1.0);
   if(amount<=0.0)break;
   vec2 step=axis*float(i);
@@ -54,13 +66,13 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
  const uniforms={glyphs:{value:null as THREE.Texture|null},nativeGlyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},boldWidth:{value:0}};
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:contourFragment});
  const quad=new FullScreenQuad(material);
- return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1){
-  const {width,height}=mask.image;
+ return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1,fontSize?:number){
+  const {width,height}=mask.image,geometry=documentContourGeometry(widthCss,fontSize);
   const previous=renderer.getRenderTarget();
   try{
    uniforms.nativeGlyphs.value=mask;
-   uniforms.radius.value=widthCss*pixelRatio*DOCUMENT_CONTOUR_WIDTH;
-   uniforms.boldWidth.value=pixelRatio*MAX_BOLD_CONTOUR_WIDTH;
+   uniforms.radius.value=geometry.radius*pixelRatio;
+   uniforms.boldWidth.value=geometry.boldWidth*pixelRatio;
    for(let index=0;index<2;index++){
     targets[index].setSize(width,height);
     uniforms.glyphs.value=index===0?mask:targets[0].texture;
