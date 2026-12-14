@@ -2,9 +2,11 @@ import {StateEffect} from '@codemirror/state';
 import {createGlyphPresentation} from '../omnic/presentation.ts';
 export const refreshDocumentGlyphs=StateEffect.define<void>();
 const formattingMarker=/^(EmphasisMark|StrikethroughMark|HeaderMark|CodeMark)$/;
+const escapeHTML=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
-import { glyphField,glyphIndexAt } from './source.ts';
+import { fromSource,glyphField,glyphIndexAt,sliceSource } from './source.ts';
+import { markdownHTML } from './markdown.ts';
 import type { TextPart } from './model.ts';
 import type { World,Structure } from '../core/model.ts';
 
@@ -20,6 +22,24 @@ class GlyphWidget extends WidgetType {
     return span;
   }
 }
+class TableWidget extends WidgetType {
+  readonly from:number;readonly html:string;
+  constructor(from:number,html:string){super();this.from=from;this.html=html;}
+  eq(other:TableWidget){return this.from===other.from&&this.html===other.html;}
+  toDOM(view:EditorView){
+    const wrapper=document.createElement('div');wrapper.className='document-table-preview';wrapper.setAttribute('aria-label','Markdown table');wrapper.innerHTML=this.html;
+    wrapper.addEventListener('mousedown',event=>{
+      if(event.button!==0)return;
+      const cell=event.target instanceof Element?event.target.closest<HTMLElement>('[data-node-md-from]'):null;
+      const position=Number(cell?.dataset.nodeMdFrom);
+      if(!Number.isFinite(position))return;
+      event.preventDefault();event.stopPropagation();
+      view.dispatch({selection:{anchor:position},scrollIntoView:true});view.focus();
+    });
+    return wrapper;
+  }
+  ignoreEvent(_event:Event){return true;}
+}
 export function documentPresentation(read: () => World) {
   return ViewPlugin.fromClass(class {
     decorations: DecorationSet;
@@ -29,29 +49,46 @@ export function documentPresentation(read: () => World) {
       if (update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
     }
     build(view: EditorView) {
-      const world=read();if(world!==this.world){this.world=undefined;this.nodes.clear();this.assets.clear();}
+      const world=read();
+      if(world!==this.world){this.world=world;this.nodes=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));this.assets=new Map((world.assets??[]).map(asset=>[asset.id,asset]));}
       let glyphs:ReturnType<typeof createGlyphPresentation>|undefined;
       const allGlyphs=view.state.field(glyphField),tree=syntaxTree(view.state),selectedLines=view.state.selection.ranges.map(r=>({from:view.state.doc.lineAt(r.from).from,to:view.state.doc.lineAt(r.to).to}));
-      const ranges: import('@codemirror/state').Range<Decoration>[] = [];
+      const ranges: import('@codemirror/state').Range<Decoration>[] = [],renderedTables:{from:number;to:number}[]=[];
       for (const visible of view.visibleRanges) {
-        tree.iterate({ from: visible.from, to: visible.to, enter: node => {
-          if(!formattingMarker.test(node.name)||node.to<=node.from)return;
+        tree.iterate({from:visible.from,to:visible.to,enter:node=>{
+          if(node.name!=='Table'||node.to<=node.from||renderedTables.some(table=>table.from===node.from&&table.to===node.to))return;
+          const editing=view.state.selection.ranges.some(range=>range.empty?range.head>node.from&&range.head<node.to:range.from<node.to&&range.to>node.from);
+          if(editing)return false;
+          const value=fromSource(sliceSource(view.state,node.from,node.to));
+          const html=markdownHTML(value,part=>{
+            const node=this.nodes.get(part.glyph);glyphs??=createGlyphPresentation(world);
+            const asset=(node&&glyphs(node)?.asset)??(node?.visual?.assetId?this.assets.get(node.visual.assetId):undefined);
+            const label=node?.label||'Glyph',body=asset?.kind==='image'?'<img src="'+escapeHTML(asset.dataUrl)+'" alt="'+escapeHTML(label)+'">':escapeHTML(node?.visual?.character||node?.label||'•');
+            const word=part.word===null?' data-node-detached="true"':part.word!==undefined?' data-node-word="'+escapeHTML(part.word)+'"':'';
+            return '<span class="document-glyph" data-node-glyph="'+escapeHTML(part.glyph)+'"'+word+' aria-label="'+escapeHTML(label)+'">'+body+'</span>';
+          },node.from);
+          ranges.push(Decoration.replace({widget:new TableWidget(node.from,html),block:true}).range(node.from,node.to));
+          renderedTables.push({from:node.from,to:node.to});
+          return false;
+        }});
+        tree.iterate({from:visible.from,to:visible.to,enter:node=>{
+          if(!formattingMarker.test(node.name)||node.to<=node.from||renderedTables.some(table=>node.from>=table.from&&node.to<=table.to))return;
           const active=selectedLines.some(r=>r.from<=node.to&&r.to>=node.from);
-          if (!active) {
+          if(!active){
             let to=node.to;
-            // The separator belongs to an opening heading marker, not its visible text.
             if(node.name==='HeaderMark'&&node.from===view.state.doc.lineAt(node.from).from){
               const line=view.state.doc.lineAt(node.from);
               to+=/^[ \t]*/.exec(view.state.sliceDoc(to,line.to))![0].length;
             }
             ranges.push(Decoration.replace({}).range(node.from,to));
           }
-        } });
+        }});
         for(let i=glyphIndexAt(allGlyphs,visible.from);i<allGlyphs.length&&allGlyphs[i].at<visible.to;i++){
-          if(this.world!==world){this.world=world;this.nodes=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));this.assets=new Map((world.assets??[]).map(asset=>[asset.id,asset]));}
+          const glyph=allGlyphs[i];
+          if(renderedTables.some(table=>glyph.at>=table.from&&glyph.at<table.to))continue;
           glyphs??=createGlyphPresentation(world);
-          const glyph=allGlyphs[i],node=this.nodes.get(glyph.part.glyph),asset=(node&&glyphs(node)?.asset)??(node?.visual?.assetId?this.assets.get(node.visual.assetId):undefined);
-          ranges.push(Decoration.replace({ widget: new GlyphWidget(glyph.part,node,asset,glyphs) }).range(glyph.at,glyph.at+1));
+          const node=this.nodes.get(glyph.part.glyph),asset=(node&&glyphs(node)?.asset)??(node?.visual?.assetId?this.assets.get(node.visual.assetId):undefined);
+          ranges.push(Decoration.replace({widget:new GlyphWidget(glyph.part,node,asset,glyphs)}).range(glyph.at,glyph.at+1));
         }
       }
       return Decoration.set(ranges, true);
