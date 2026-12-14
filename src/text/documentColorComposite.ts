@@ -283,17 +283,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    return edgeRGB(hsv);
   }
 
-  // Independent influencer: recolor only glyph pixels on the one-pixel boundary.
-  // Zero offset is a no-op; the glyph itself is recolored, not covered by an overlay.
-  vec3 textBoundarySaturation(vec3 ink,float coverage,vec2 uv,vec2 texelSize,float offset){
-   if(offset==0.0||coverage<=0.0)return ink;
-   float boundary=clamp(coverage-edgeShapeNeighbors(uv,texelSize,coverage,0).x,0.0,1.0);
-   if(boundary==0.0)return ink;
-   vec3 hsv=edgeHSV(ink);
-   hsv.yz=offsetEdgeSV(hsv.yz,offset);
-   return mix(ink,edgeRGB(hsv),boundary);
-  }
-
   vec3 textEdgeInk(vec3 raw){
    if(acTextEdgeHasColor)raw=acTextEdgeColor;
    vec3 source=acRawSource?acSourceInk(raw,acTextEdgeMaterial,acTextEdgeBlackOnly):raw;
@@ -403,7 +392,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     if(textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){
      vec3 ink=clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0);
      if(coreAdjust)ink=adjustCoreColor(ink,fill.rgb,preserveBW,acCoreOffsets);
-     if(coreAdjust&&!preserveBW)ink=textBoundarySaturation(ink,fillCoverage,geometry,1.0/vec2(size),acCoreOffsets.x);
      if(textEdgeCoverage>0.0&&acTextEdgeApplication==0)ink=mix(ink,textEdgeInk(textEdgeSource),textEdgeCoverage*acTextEdgeTuning.y);
      outColor=vec4(ink,1.0)*acPaintOpacity;
      if(textEdgeCoverage>0.0&&acTextEdgeApplication==1){
@@ -432,7 +420,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     if(a>0.0){
      vec3 inkDisplay=clamp(displayColour(acCoreInk(fill.rgb,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0);
      if(coreAdjust)inkDisplay=adjustCoreColor(inkDisplay,fill.rgb,preserveBW,acCoreOffsets);
-     if(coreAdjust&&!preserveBW)inkDisplay=textBoundarySaturation(inkDisplay,fillCoverage,geometry,1.0/vec2(size),acCoreOffsets.x);
      if(textEdgeCoverage>0.0&&acTextEdgeApplication==0){
       vec3 edgeDisplay=displayColour(acCoreInk(textEdgeInk(textEdgeSource),acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,0.0));
       inkDisplay=mix(inkDisplay,edgeDisplay,textEdgeCoverage*acTextEdgeTuning.y);
