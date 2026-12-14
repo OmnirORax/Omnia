@@ -46,11 +46,15 @@ export function documentTablePresentation(read:()=>World){
   let world:World|undefined;
   let nodes=new Map<string,Structure>(),assets=new Map<string,import('../graph/assets.ts').VisualAsset>();
   let cache=new Map<number,{from:number;to:number;html?:string}>();
+  const getWorld=()=>{
+    if(world===undefined){world=read();nodes=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));assets=new Map((world.assets??[]).map(asset=>[asset.id,asset]));}
+    return world;
+  };
   const editing=(state:import('@codemirror/state').EditorState,from:number,to:number)=>state.selection.ranges.some(range=>range.empty?range.head>from&&range.head<to:range.from<to&&range.to>from);
   const render=(state:import('@codemirror/state').EditorState,from:number,to:number)=>{
     const value=fromSource(sliceSource(state,from,to));let glyphs:ReturnType<typeof createGlyphPresentation>|undefined;
     return markdownHTML(value,part=>{
-      const node=nodes.get(part.glyph);glyphs??=createGlyphPresentation(world!);
+      const currentWorld=getWorld(),node=nodes.get(part.glyph);glyphs??=createGlyphPresentation(currentWorld);
       const asset=(node&&glyphs(node)?.asset)??(node?.visual?.assetId?assets.get(node.visual.assetId):undefined);
       const label=node?.label||'Glyph',body=asset?.kind==='image'?'<img src="'+escapeHTML(asset.dataUrl)+'" alt="'+escapeHTML(label)+'">':escapeHTML(node?.visual?.character||node?.label||'•');
       const word=part.word===null?' data-node-detached="true"':part.word!==undefined?' data-node-word="'+escapeHTML(part.word)+'"':'';
@@ -87,10 +91,9 @@ export function documentTablePresentation(read:()=>World){
       scan(state);renderMissing(state);return decorations(state);
     },
     update(value,tr){
-      const currentWorld=read(),refresh=tr.effects.some(effect=>effect.is(refreshDocumentGlyphs)),worldChanged=currentWorld!==world||refresh;
-      if(worldChanged){
-        world=currentWorld;nodes=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));assets=new Map((world.assets??[]).map(asset=>[asset.id,asset]));
-        cache.clear();scan(tr.state);
+      const refresh=tr.effects.some(effect=>effect.is(refreshDocumentGlyphs));
+      if(refresh){
+        world=undefined;nodes.clear();assets.clear();cache.clear();scan(tr.state);
       }else if(tr.docChanged){
         const next=new Map<number,{from:number;to:number;html?:string}>();
         for(const entry of cache.values()){
@@ -105,7 +108,7 @@ export function documentTablePresentation(read:()=>World){
           scan(tr.state,scanFrom,Math.min(doc.length,end.to+2));
         });
       }
-      if(worldChanged||tr.docChanged||tr.selectionSet){renderMissing(tr.state);return decorations(tr.state);}
+      if(refresh||tr.docChanged||tr.selectionSet){renderMissing(tr.state);return decorations(tr.state);}
       return value;
     }
   }).provide(field=>EditorView.decorations.from(field));
