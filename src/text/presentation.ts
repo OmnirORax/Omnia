@@ -90,7 +90,7 @@ export function documentTablePresentation(read:()=>World){
       scan(state);renderMissing(state);return decorations(state);
     },
     update(value,tr){
-      const refresh=tr.effects.some(effect=>effect.is(refreshDocumentGlyphs));
+      const refresh=tr.effects.some(effect=>effect.is(refreshDocumentGlyphs)),syntaxChanged=syntaxTree(tr.startState)!==syntaxTree(tr.state);
       if(refresh){
         world=undefined;nodes.clear();assets.clear();cache.clear();scan(tr.state);
       }else if(tr.docChanged){
@@ -106,8 +106,8 @@ export function documentTablePresentation(read:()=>World){
           const scanFrom=start.number>1?doc.line(start.number-1).from:start.from;
           scan(tr.state,scanFrom,Math.min(doc.length,end.to+2));
         });
-      }
-      if(refresh||tr.docChanged||tr.selectionSet){renderMissing(tr.state);return decorations(tr.state);}
+      }else if(syntaxChanged)scan(tr.state);
+      if(refresh||tr.docChanged||tr.selectionSet||syntaxChanged){renderMissing(tr.state);return decorations(tr.state);}
       return value;
     }
   });
