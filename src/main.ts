@@ -677,13 +677,12 @@ function openNodeSearch(scope?:NodeSearchScope){
  const selected=selection.committed.filter(isNode);
  nodeSearchOriginKeys=selected.length?new Set(selected.map(key)):undefined;
  if(nodeSearchView?.root.isConnected){
-  if(scope&&scope!==nodeSearchScope)nodeSearchView.setScope(scope);
-  else{refresh();nodeSearchView.searchDocuments();}
+  nodeSearchView.setScope(scope??nodeSearchScope);
   search.focus();search.select();return;
  }
  createNodeSearch(scope);
 }
-function clearNodeSearch(){search.value='';nodeSearchOriginKeys=undefined;nodeSearchView?.searchDocuments();refresh();}
+function clearNodeSearch(){search.value='';nodeSearchOriginKeys=undefined;if(nodeSearchView?.root.isConnected)nodeSearchView.setScope(nodeSearchScope);else refresh();}
 window.addEventListener('keydown',event=>{
  if(capturingShortcut()||event.isComposing||event.defaultPrevented||!matchesShortcut(event,worldBinding('Ctrl+S')))return;
  event.preventDefault();event.stopImmediatePropagation();if(!event.repeat)runWorldAction(worldShortcutId('Ctrl+S'));
