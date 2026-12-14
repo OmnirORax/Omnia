@@ -31,7 +31,7 @@ class TableWidget extends WidgetType {
     wrapper.addEventListener('mousedown',event=>{
       if(event.button!==0)return;
       const cell=event.target instanceof Element?event.target.closest<HTMLElement>('[data-node-md-from]'):null;
-      const position=Number(cell?.dataset.nodeMdFrom);
+      const position=this.from+Number(cell?.dataset.nodeMdFrom);
       if(!Number.isFinite(position))return;
       event.preventDefault();event.stopPropagation();
       view.dispatch({selection:{anchor:position},scrollIntoView:true});view.focus();
@@ -79,7 +79,7 @@ export function documentPresentation(read: () => World) {
               const label=node?.label||'Glyph',body=asset?.kind==='image'?'<img src="'+escapeHTML(asset.dataUrl)+'" alt="'+escapeHTML(label)+'">':escapeHTML(node?.visual?.character||node?.label||'•');
               const word=part.word===null?' data-node-detached="true"':part.word!==undefined?' data-node-word="'+escapeHTML(part.word)+'"':'';
               return '<span class="document-glyph" data-node-glyph="'+escapeHTML(part.glyph)+'"'+word+' aria-label="'+escapeHTML(label)+'">'+body+'</span>';
-            },node.from);
+            });
             if(this.tableCache.size>=8)this.tableCache.delete(this.tableCache.keys().next().value!);
             this.tableCache.set(node.from,{from:node.from,to:node.to,html});
           }
