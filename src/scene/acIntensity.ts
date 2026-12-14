@@ -85,7 +85,7 @@ export function acEditContourWidthWorld(world:World,origin:Origin|undefined,widt
    if(tuning?.[key]?.contourWidth===undefined)tuning=editPaintTuning({...previous,paintTuning:tuning},[key],{contourWidth:paintLeafContourWidth(previous,source)});
   }
  }
- const edits=editInkResponses({...previous,paintTuning:tuning},selected,{contourWidth:width});
+ const edits=editInkResponses({...previous,paintTuning:tuning},selected,{contourWidth:width,worldContourWidth:width,uiContourWidth:width,documentContourWidth:width});
  return acGlowWorld(world,origin,legacy?{...emission,...acTextThicknessDelta(emission,width)}:emission,undefined,edits.paintTuning,edits.inkFilters);
 }
 export function acReadGlow(world:World,origin:Origin|undefined,keys:readonly GlowLeafKey[],source:PaintSource='ordinary'){

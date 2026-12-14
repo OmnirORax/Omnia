@@ -71,7 +71,11 @@ test('contour thickness follows the carrier without changing the legacy text sha
  const next=acEditContourWidthWorld(world,undefined,AC_EDGE_THICKNESS.max),settings=next.appearance.imageColors.default.imageV2;
  assert.equal(acEdgeThickness(settings.uiEmission),1);
  assert.equal(paintLeafContourWidth(settings,'ordinary'),AC_EDGE_THICKNESS.max);
+ assert.equal(paintLeafContourWidth(settings,'ordinary','ui'),AC_EDGE_THICKNESS.max);
+ assert.equal(paintLeafContourWidth(settings,'ordinary','document'),AC_EDGE_THICKNESS.max);
  assert.equal(paintLeafContourWidth(settings,'motif'),AC_EDGE_THICKNESS.max);
+ assert.equal(paintLeafContourWidth(settings,'motif','ui'),AC_EDGE_THICKNESS.max);
+ assert.equal(paintLeafContourWidth(settings,'motif','document'),AC_EDGE_THICKNESS.max);
  togglePaintHierarchyEditing(next,undefined,paintHierarchyKeys('ordinary',['text']));
  const legacy=acEditContourWidthWorld(next,undefined,AC_EDGE_THICKNESS.min).appearance.imageColors.default.imageV2;
  assert.equal(acEdgeThickness(legacy.uiEmission),AC_EDGE_THICKNESS.min);

@@ -189,7 +189,7 @@ test('text edge thickness is independent for world, UI and document, with legacy
  assert.equal(captured.documentContourWidth,AC_EDGE_THICKNESS.initial);
  assert.equal(supportsInkDof('textContour','worldContourWidth'),true);
  assert.equal(supportsInkDof('text','worldContourWidth'),false);
- assert.equal(validInkFilterDelta({worldContourWidth:AC_EDGE_THICKNESS.max},'textContour'),true);
+ assert.equal(validInkFilterDelta(captureInkConfig('textContour',{worldContourWidth:AC_EDGE_THICKNESS.max}),'textContour'),true);
  assert.equal(validInkFilterDelta({worldContourWidth:AC_EDGE_THICKNESS.max},'text'),false);
  assert.ok(validInkFilterProfiles(local));
  const partial=captureInkResponse(settings,'ordinary','textContour',['worldContourWidth','uiContourWidth','documentContourWidth']);
