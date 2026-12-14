@@ -17,7 +17,7 @@ import {createMipmapTextGlow,mipmapGlowPadding} from '../scene/mipmapTextGlow.ts
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
-import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
+import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight,documentContourGeometry} from './documentColorComposite.ts';
 import {documentFontScale} from '../properties/visual.ts';
 import {textSlices} from './textSlices.ts';
 import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
@@ -301,9 +301,11 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      bakedContourWidth=contourWidth;
      bakedContourRatio=pixelRatio;
     }
-    // Text Edge samples the original glyph mask directly. Slider and font changes
-    // only update this radius uniform; no mask bake or extra render pass.
-    u.acTextEdgeRadius.value=edge?edgeWidth*textFontScale*pixelRatio:0;
+    // TEMPORARY VISUAL TEST: use the historical erosion radius and bold compensation
+    // directly in the shader, without baking or allocating another contour mask.
+    const edgeGeometry=documentContourGeometry(edgeWidth*textFontScale);
+    u.acTextEdgeRadius.value=edge?edgeGeometry.radius*pixelRatio:0;
+    u.acTextEdgeBoldWidth.value=edge?edgeGeometry.boldWidth*pixelRatio:0;
     if(ac&&u.uiBackgroundTuning.value.z===2&&u.acLocalRadius.value>0){
      localMask??=createNearTextMask(renderer);
      const hollow=u.acTextEffect.value===1&&!u.acNeutralEdges.value;
