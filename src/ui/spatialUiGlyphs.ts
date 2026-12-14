@@ -327,7 +327,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     }
     configureACSurface(composite,emission,ac,tuning);
     configureGlyphMaterials(composite,palette,svgOnly?'icon':'text',svgOnly?autoIcon:autoText);
-    configureTextEdge(composite,palette,autoContour&&!svgOnly);
+    configureTextEdge(composite,palette,autoContour&&!svgOnly,'ui');
     composite.hasGlow.value=(!svgOnly||autoGlow)&&glow>0&&(spread>0||!ac.sharp);
     surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission),fontSizeScale(paint));
     copies++;show(pane,pane.drawn);

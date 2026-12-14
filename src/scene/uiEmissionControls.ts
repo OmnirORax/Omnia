@@ -9,7 +9,7 @@ import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,pa
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
-import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
+import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedInkFilterContourWidth,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,CONTOUR_WIDTH_DOFS,type ContourWidthTarget,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
 import {createEmissionBallPreviews} from './uiEmissionBallPreviews.ts';
@@ -167,6 +167,17 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(draft||sharedId())return [sharedId()?sharedInkFilterTuning(filters(),sharedId(),'contourWidth'):acEdgeThickness(current())];
   const settings=resolvedSettings();return selectedInkKeys().flatMap(k=>{const [,leaf]=paintKeyParts(k);return leaf==='textContour'?[paintLeafContourWidth(settings,motifMapped(settings,leaf)?'motif':'ordinary')]:leaf==='text'?[acEdgeThickness(current())]:[];});
  };
+ const contourCarrierSelected=()=>sharedId()
+  ?sharedConsumers().some(k=>paintKeyParts(k)[1]==='textContour')
+  :selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour');
+ const contourTargetValues=(target:ContourWidthTarget)=>{
+  const key=CONTOUR_WIDTH_DOFS[target];
+  if(draft)return [acEdgeThickness(current())];
+  if(sharedId())return [sharedInkFilterContourWidth(filters(),sharedId(),key)];
+  const settings=resolvedSettings();
+  return selectedInkKeys().flatMap(k=>{const [source,leaf]=paintKeyParts(k);return leaf==='textContour'?[paintLeafContourWidth(settings,source,target)]:[];});
+ };
+ const contourTargetEditable=()=>!draft&&active()&&contourCarrierSelected()&&(!!sharedId()||materialEditable());
  const glowWorld=(world:World,settings:UiEmissionSettings,profiles?:GlowLeafProfiles,tuning?:PaintTunings)=>acGlowWorld(world,origin,settings,profiles,tuning);
  const applyAppearance=(world:World,next:World)=>acApplyAppearance(world,next,origin);
  const editWorld=(world:World,delta:GlowEdit)=>{if(!sharedId())return acEditGlowWorld(world,origin,selectedGlowKeys(),delta);const base=glow(),patch=typeof delta==='function'?delta(base):delta;return acEditSharedInkFilterWorld(world,origin,sharedId(),glowTuningEdit(patch,base));};
@@ -659,7 +670,20 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const world=host.read(),next=n===undefined?world:sharedId()?materialWorld(world,{contourWidth:n}):acEditContourWidthWorld(world,origin,n);
   if(host.previewAppearance)host.previewAppearance(next);else host.preview(next);
  }});
- syncs.push(()=>{const s=current(),available=supportsSelectedContourDof();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||!available||(!sharedId()&&!(s.textEffect&&s.textEffect!=='off')&&!selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour'));edgeRow.style.opacity=available?'':'.42';});
+ syncs.push(()=>{const s=current(),available=supportsSelectedContourDof();edgeRow.querySelector('input')!.disabled=!contourShapeEditable()||!available||(!sharedId()&&!(s.textEffect&&s.textEffect!=='off')&&!selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour'));edgeRow.style.opacity=available?'':'.42';edgeRow.style.display=contourCarrierSelected()?'none':'';});
+ for(const target of ['world','ui','document'] as const){
+  const key=CONTOUR_WIDTH_DOFS[target],label=target==='world'?'World (node)':target==='ui'?'UI':'Doc text';
+  const row=slider(`${label} edge thickness ×`,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max,
+   ()=>contourTargetValues(target)[0]??AC_EDGE_THICKNESS.initial,
+   n=>{if(contourTargetEditable()){const delta:InkFilterEdit={[key]:n};host.change(world=>applyAppearance(world,materialWorld(world,delta)));}},
+   {step:AC_EDGE_THICKNESS.step,format:n=>Number(n.toFixed(2))+'×',mixed:()=>selectedValueState(contourTargetValues(target)).mixed,preview:n=>{
+    if(!contourTargetEditable())return;
+    const world=host.read(),delta:InkFilterEdit={[key]:n??contourTargetValues(target)[0]??AC_EDGE_THICKNESS.initial};
+    const next=n===undefined?world:materialWorld(world,delta);
+    if(host.previewAppearance)host.previewAppearance(next);else host.preview(next);
+   }});
+  syncs.push(()=>{const available=contourTargetEditable();row.style.display=contourCarrierSelected()?'':'none';row.querySelector('input')!.disabled=!available;row.style.opacity=available?'':'.42';});
+ }
  const edgeMethodState=()=>{
   if(sharedId())return selectedValueState([filters()?.shared[sharedId()]?.delta.contourMethod??'eight-direction']);
   const settings=resolvedSettings();

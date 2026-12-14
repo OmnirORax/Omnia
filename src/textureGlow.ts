@@ -77,7 +77,7 @@ export function updateTextureTextPalette(material:T.Material,palette?:TextPalett
  const contour=effectivePaintTuning(palette,'textContour'),contourProfile=effectiveInkMaterial(palette,'textContour');
  const contourUniforms=acMaterialUniforms(contourProfile,contourProfile),contourActive=!!palette&&textContour&&contour.transparency<1;
  state.contourSource.value.set(...contourUniforms.source);state.contourMaterial.value.set(...contourUniforms.ink);state.contourColor.value.set(...contourUniforms.color);state.contourHasColor.value=contourUniforms.hasColor;
- state.contourTuning.value.set(effectiveContourWidth(palette),contour.brightness,contourActive?1-contour.transparency:0);
+ state.contourTuning.value.set(effectiveContourWidth(palette,'world'),contour.brightness,contourActive?1-contour.transparency:0);
  state.contourFillOpacity.value=contourActive?1-tuning.transparency:1;
  state.contourMapped=motifMapped(palette,'textContour');
  state.acEnabled.value=ac.enabled;state.acLocked.value=ac.locked;state.acCap.value=ac.cap;state.acTuning.value.set(...ac.tuning);

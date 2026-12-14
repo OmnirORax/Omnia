@@ -3,7 +3,7 @@ import {PAINT_CARRIERS,PAINT_LEAVES} from '../src/scene/autoColorChannels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
-import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,validInkFilterDelta,sharedInkFilterTuning,captureInkConfig,supportsInkDof,supportedInkDofs,INK_DOF_KEYS} from '../src/scene/inkFilterProfiles.ts';
+import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,validInkFilterDelta,sharedInkFilterTuning,sharedInkFilterContourWidth,CONTOUR_WIDTH_DOFS,captureInkConfig,supportsInkDof,supportedInkDofs,INK_DOF_KEYS} from '../src/scene/inkFilterProfiles.ts';
 
 test('named filters share only authored differences, with local component offsets',()=>{
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
@@ -68,7 +68,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {checkedWorld} from '../src/core/transfer.ts';
 import {writePaint} from '../src/core/appearance.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
-import {imageV2Palette,effectivePaintTuning,captureInkResponse,captureGlowResponse,glowLeafProfile,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,effectivePaintTuning,captureInkResponse,captureGlowResponse,glowLeafProfile,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
 import {acEditMaterialWorld,acEditGlowWorld,acEditContourWidthWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS} from '../src/properties/uiEmission.ts';
 import {validTextPalette} from '../src/properties/textPalette.ts';
@@ -167,6 +167,33 @@ test('existing world transactions edit linked scalar DOFs and preserve unrelated
  assert.deepEqual(settings.paintTuning,paintTuning);
  assert.ok(validImageV2Settings(settings));
  assert.ok(acEditedPaintVisible(next,shaped,undefined,keys));
+});
+
+test('text edge thickness is independent for world, UI and document, with legacy width fallback',()=>{
+ const {id,profiles}=createInkFilter(undefined,'Shared text edge',{contourWidth:AC_EDGE_THICKNESS.max});
+ const linked=linkInkFilter(profiles,['textContour'],id);
+ const legacy={inkFilters:linked};
+ for(const target of ['world','ui','document'])assert.equal(paintLeafContourWidth(legacy,'ordinary',target),AC_EDGE_THICKNESS.max);
+ assert.equal(sharedInkFilterContourWidth(linked,id,CONTOUR_WIDTH_DOFS.world),AC_EDGE_THICKNESS.max);
+ const shared=editSharedInkFilter(linked,id,{uiContourWidth:AC_EDGE_THICKNESS.min});
+ assert.equal(sharedInkFilterContourWidth(shared,id,CONTOUR_WIDTH_DOFS.ui),AC_EDGE_THICKNESS.min);
+ assert.equal(sharedInkFilterContourWidth(shared,id,CONTOUR_WIDTH_DOFS.world),AC_EDGE_THICKNESS.max);
+ const local=editLocalInkFilter(shared,['textContour'],{documentContourWidth:AC_EDGE_THICKNESS.initial});
+ const settings={inkFilters:local};
+ assert.equal(paintLeafContourWidth(settings,'ordinary','world'),AC_EDGE_THICKNESS.max);
+ assert.equal(paintLeafContourWidth(settings,'ordinary','ui'),AC_EDGE_THICKNESS.min);
+ assert.equal(paintLeafContourWidth(settings,'ordinary','document'),AC_EDGE_THICKNESS.initial);
+ const captured=captureInkResponse(settings,'ordinary','textContour');
+ assert.equal(captured.worldContourWidth,AC_EDGE_THICKNESS.max);
+ assert.equal(captured.uiContourWidth,AC_EDGE_THICKNESS.min);
+ assert.equal(captured.documentContourWidth,AC_EDGE_THICKNESS.initial);
+ assert.equal(supportsInkDof('textContour','worldContourWidth'),true);
+ assert.equal(supportsInkDof('text','worldContourWidth'),false);
+ assert.equal(validInkFilterDelta({worldContourWidth:AC_EDGE_THICKNESS.max},'textContour'),true);
+ assert.equal(validInkFilterDelta({worldContourWidth:AC_EDGE_THICKNESS.max},'text'),false);
+ assert.ok(validInkFilterProfiles(local));
+ const partial=captureInkResponse(settings,'ordinary','textContour',['worldContourWidth','uiContourWidth','documentContourWidth']);
+ assert.deepEqual(partial,{worldContourWidth:AC_EDGE_THICKNESS.max,uiContourWidth:AC_EDGE_THICKNESS.min,documentContourWidth:AC_EDGE_THICKNESS.initial});
 });
 
 test('a named config captures an existing carrier or an explicit DOF subset without changing its live state',()=>{

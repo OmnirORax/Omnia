@@ -4,7 +4,7 @@ import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type Pai
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
 import {sameValue} from '../core/equality.ts';
-import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,supportsInkValue,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkValue,type InkTuning,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
+import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,supportsInkValue,supportsGlowDof,CONTOUR_WIDTH_DOFS,type ContourWidthTarget,type GlowValueKey,type GlowTuningKey,type InkValue,type InkTuning,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
 export type ImageV2Settings=Pick<PaletteSettings,'inkFilters'|'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'autoMotifCount'|'autoMotifMode'|'autoMotifPercent'|'excludeNeutralMotifs'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'motifRanks'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
@@ -123,11 +123,12 @@ export function paintLeafMaterial(settings:PaletteSettings|undefined,source:Pain
  const material=paintLeafTuning(settings,source,leaf).material;
  return material?{...material,color:material.color??null}:acInkMaterial(settings?.uiEmission);
 }
-export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource){
- return paintLeafTuning(settings,source,'textContour').contourWidth??acEdgeThickness(settings?.uiEmission);
+export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource,target:ContourWidthTarget='world'){
+ const tuning=paintLeafTuning(settings,source,'textContour');
+ return tuning[CONTOUR_WIDTH_DOFS[target]]??tuning.contourWidth??acEdgeThickness(settings?.uiEmission);
 }
-export function effectiveContourWidth(settings:PaletteSettings|undefined){
- return paintLeafContourWidth(settings,motifMapped(settings,'textContour')?'motif':'ordinary');
+export function effectiveContourWidth(settings:PaletteSettings|undefined,target:ContourWidthTarget='world'){
+ return paintLeafContourWidth(settings,motifMapped(settings,'textContour')?'motif':'ordinary',target);
 }
 export function effectiveInkMaterial(settings:PaletteSettings|undefined,leaf:InkLeaf){
  return paintLeafMaterial(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf);
@@ -146,7 +147,11 @@ export function editInkMaterials(settings:PaletteSettings|undefined,keys:readonl
 export function captureInkResponse(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf,keys?:readonly (keyof InkFilterEdit)[]):InkFilterEdit{
  const tuning=paintLeafTuning(settings,source,leaf),material=paintLeafMaterial(settings,source,leaf);
  const config:InkFilterEdit={...material,brightness:tuning.brightness,transparency:tuning.transparency};
- if(supportsInkTuning(leaf,'contourWidth'))config.contourWidth=paintLeafContourWidth(settings,source);
+ if(supportsInkTuning(leaf,'contourWidth')){
+  config.contourWidth=tuning.contourWidth??acEdgeThickness(settings?.uiEmission);
+  for(const target of ['world','ui','document'] as const)
+   config[CONTOUR_WIDTH_DOFS[target]]=paintLeafContourWidth(settings,source,target);
+ }
  if(supportsInkValue(leaf,'contourMethod'))config.contourMethod=tuning.contourMethod??'eight-direction';
  if(!keys)return config;
  return Object.fromEntries(Object.entries(config).filter(([key])=>keys.includes(key as keyof InkFilterEdit))) as InkFilterEdit;

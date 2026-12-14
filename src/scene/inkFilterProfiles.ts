@@ -2,12 +2,24 @@ import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta,type ACIn
 import {PAINT_LEAVES,isInkLeaf,isGlowLeaf,selectedPaintCarrierGroups,type InkLeaf,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
 import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,DEFAULT_AC_GLOW,acTextureSpread,acCoreMode,acCoreLevel,validACGlow,type ACGlowSettings,type ACGlowNeutralFilter} from '../properties/uiEmission.ts';
 
+/** Renderer-specific widths split the former shared text-edge DOF. */
+export const CONTOUR_WIDTH_DOFS={
+ world:'worldContourWidth',
+ ui:'uiContourWidth',
+ document:'documentContourWidth',
+} as const;
+export type ContourWidthTarget=keyof typeof CONTOUR_WIDTH_DOFS;
+export type ContourWidthDof=typeof CONTOUR_WIDTH_DOFS[ContourWidthTarget];
+
 /** Use existing material domains; these additional scalar response DOFs
  * have one owner irrespective of the selected coloring rule. */
 export const INK_TUNING_DOFS={
  brightness:{min:0,max:1,initial:1},
  transparency:{min:0,max:1,initial:0},
  contourWidth:AC_EDGE_THICKNESS,
+ worldContourWidth:AC_EDGE_THICKNESS,
+ uiContourWidth:AC_EDGE_THICKNESS,
+ documentContourWidth:AC_EDGE_THICKNESS,
 } as const;
 /** Numeric emitter DOFs use scalar offsets; typed emitter DOFs below use explicit values. */
 export const GLOW_TUNING_DOFS={
@@ -131,7 +143,10 @@ export function remapInkBinding(binding:InkFilterBinding,remap:ReadonlyMap<strin
 }
 const tuningKeys=Object.keys(scalarDofs) as ScalarDof[];
 const inkValueKeys=Object.keys(INK_VALUE_DOFS) as InkValueKey[];
-export function supportsInkTuning(leaf:InkLeaf,key:InkTuningKey){return key!=='contourWidth'||leaf==='textContour';}
+export function supportsInkTuning(leaf:InkLeaf,key:InkTuningKey){
+ const contourWidthKey=key==='contourWidth'||(Object.values(CONTOUR_WIDTH_DOFS) as readonly string[]).includes(key);
+ return !contourWidthKey||leaf==='textContour';
+}
 export function supportsInkValue(leaf:PaintLeaf,key:InkValueKey){return (INK_VALUE_DOFS[key].supports as readonly PaintLeaf[]).includes(leaf);}
 function validInkValue(key:InkValueKey,value:unknown){return (INK_VALUE_DOFS[key].values as readonly unknown[]).includes(value);}
 function tuningValue(key:ScalarDof,base:number,delta:number){
@@ -155,6 +170,12 @@ function sharedTuning(delta:InkFilterDelta|undefined,key:ScalarDof){
 }
 export function sharedInkFilterTuning(profiles:InkFilterProfiles|undefined,id:string,key:InkTuningKey){
  return sharedTuning(profiles?.shared[id]?.delta,key);
+}
+/** New renderer widths inherit an older shared contourWidth until individually authored. */
+export function sharedInkFilterContourWidth(profiles:InkFilterProfiles|undefined,id:string,key:ContourWidthDof){
+ const delta=profiles?.shared[id]?.delta;
+ if(delta?.[key]!==undefined)return sharedTuning(delta,key);
+ return delta?.contourWidth!==undefined?sharedTuning(delta,'contourWidth'):INK_TUNING_DOFS[key].initial;
 }
 function editFilterDelta(base:ACInkMaterial,previous:InkFilterDelta,edit:InkFilterEdit,scalarBase:(key:ScalarDof)=>number,leaf?:PaintLeaf):InkFilterDelta{
  const next:InkFilterDelta=leaf&&isGlowLeaf(leaf)?{...previous}:editACInkDelta(base,previous,edit,leaf===undefined);

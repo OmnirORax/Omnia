@@ -179,7 +179,11 @@ workspaceFixtures.push(...['eight-direction','scaled-boundary'].map(contourMetho
  id:'text-edge-selection-'+contourMethod,
  edit:world=>{
   const {id,profiles}=createInkFilter(undefined,'Text edge '+contourMethod,{
-   contourWidth:AC_EDGE_THICKNESS.max,contourMethod,
+   contourWidth:AC_EDGE_THICKNESS.max,
+   worldContourWidth:AC_EDGE_THICKNESS.min,
+   uiContourWidth:AC_EDGE_THICKNESS.max,
+   documentContourWidth:AC_EDGE_THICKNESS.initial,
+   contourMethod,
   });
   const inkFilters=linkInkFilter(profiles,['textContour'],id);
   configureImageColorRule(world,undefined,{inkFilters},true);
