@@ -233,7 +233,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec3 ink=clamp(mix(source,vec3(1.0),acTextEdgePale)*acTextEdgeTuning.x,0.0,1.0);
    if(any(notEqual(acTextEdgeOffsets,vec2(0.0)))){
     bool neutral=uiNeutralEffect(raw,acTextEdgeMaterial.w>0.0?acTextEdgeMaterial.w:.09,acTextEdgeBlackOnly);
-    if(!(acTextEdgeExcludeBW&&neutral))ink=adjustCoreColor(ink,source,neutral&&acTextEdgeMaterial.w>0.0,acTextEdgeOffsets);
+    if(!((acTextEdgeExcludeBW||acEdgeExcludeBW)&&neutral))ink=adjustCoreColor(ink,source,neutral&&acTextEdgeMaterial.w>0.0,acTextEdgeOffsets);
    }
    return ink;
   }

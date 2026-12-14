@@ -71,3 +71,9 @@ test('document paint session invalidates when Text edge DOFs or thickness change
  assert.equal(session.render({...paint,palette:changed}),true);
  assert.equal(applied.length,2);
 });
+
+
+test('base Text Modification exclude B/W also gates Text Edge modifications',async()=>{
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ assert.match(shader,/if\(!\(\(acTextEdgeExcludeBW\|\|acEdgeExcludeBW\)&&neutral\)\)ink=adjustCoreColor/);
+});
