@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {rasterDocumentGlyphMask} from '../src/text/documentGpuGlow.ts';
 import {createDocumentContour,documentContourBoldWeight} from '../src/text/documentColorComposite.ts';
+import {createDocumentPaintSession} from '../src/text/paintSession.ts';
+import {acInkMaterial} from '../src/properties/acSourceInk.ts';
 
 test('glyph masks keep the native fill and additional bold in separate channels',()=>{
  const draws=[],filledDraws=[];
@@ -55,4 +57,17 @@ test('Text edge reuses the existing erosion mask, with stencil fallback for mism
  assert.match(gpu,/const useEdgeStencil=legacy&&edge&&Math\.abs\(edgeWidth-contourWidth\)>0\.0001/);
  assert.match(gpu,/const maskWidth=legacy\?contourWidth:edge\?edgeWidth:contourWidth/);
  assert.match(gpu,/if\(\(legacy\|\|edge\)&&\(/);
+});
+
+
+test('document paint session invalidates when Text edge DOFs or thickness change',()=>{
+ const material={...acInkMaterial(),saturation:.5};
+ const contour={brightness:1,transparency:0,contourWidth:2,material};
+ const palette={version:2,mode:'text',colors:['#ffffff'],paintTuning:{'ordinary:textContour':contour}};
+ const applied=[],session=createDocumentPaintSession(paint=>applied.push(paint));
+ const paint={palette,textContour:true};
+ assert.equal(session.render(paint),true);
+ const changed={...palette,paintTuning:{...palette.paintTuning,'ordinary:textContour':{...contour,contourWidth:3,material:{...material,saturation:.8}}}};
+ assert.equal(session.render({...paint,palette:changed}),true);
+ assert.equal(applied.length,2);
 });
