@@ -1,4 +1,5 @@
 import type {NodeText,TextPart} from './model.ts';
+import {documentPaintRuns} from './paintRuns.ts';
 const escape=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 const wrap=(tag:string,open:string,close:string,body:string,extra='')=>`<${tag} data-node-md-open="${escape(open)}" data-node-md-close="${escape(close)}"${extra}>${body}</${tag}>`;
 
@@ -55,7 +56,8 @@ function parseTable(lines:string[],offsets:number[],source:string,index:number):
 export function markdownHTML(value:NodeText,glyph:(part:Exclude<TextPart,string>)=>string,baseOffset=0):string{
  let source='';const objects=new Map<number,Exclude<TextPart,string>>();
  for(const part of value.content){if(typeof part==='string')source+=part;else{objects.set(source.length,part);source+='\ufffc';}}
- const literal=(start:number,end:number)=>{let html='',plain=start;for(let i=start;i<end;i++)if(objects.has(i)){html+=escape(source.slice(plain,i))+glyph(objects.get(i)!);plain=i+1;}return html+escape(source.slice(plain,end));};
+ const paintText=(text:string)=>{let html='';documentPaintRuns(text,(part,emoji)=>{html+='<span class="'+(emoji?'cm-native-emoji':'cm-image-palette')+'">'+escape(part)+'</span>';});return html;};
+ const literal=(start:number,end:number)=>{let html='',plain=start;for(let i=start;i<end;i++)if(objects.has(i)){html+=paintText(source.slice(plain,i))+glyph(objects.get(i)!);plain=i+1;}return html+paintText(source.slice(plain,end));};
  let remaining=source.length*32+1024;
  const find=(marker:string,start:number,end:number)=>{if(remaining<=0)return -1;const at=source.indexOf(marker,start);remaining-=Math.max(0,Math.min(at<0?end:at,end)-start)+marker.length;return at>=0&&at<end?at:-1;};
  const inline=(start:number,end:number,depth=0):string=>{

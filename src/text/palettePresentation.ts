@@ -9,7 +9,7 @@ export const setDocumentInkTypography=StateEffect.define<string>();
 export const setDocumentPalette=StateEffect.define<TextPalette|undefined>();
 export const showDocumentPalette=StateEffect.define<boolean>();
 export const useDocumentGpuGlow=StateEffect.define<'field'|undefined>();
-const emojiPattern=(()=>{try{return new RegExp('\\p{RGI_Emoji}','gv');}catch{return /(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?(?:[\u{E0020}-\u{E007E}]+\u{E007F})?(?:\u200D\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?)*)/gu;}})();
+import {documentEmojiPattern as emojiPattern} from './paintRuns.ts';
 const gradientMark=Decoration.mark({class:'cm-image-palette'}),emojiMark=Decoration.mark({class:'cm-native-emoji'});
 export const documentPalette=ViewPlugin.fromClass(class{
  enabled=false;palette:TextPalette|undefined;pixels=createDocumentPixelPainter();queued=false;closed=false;typography='';decorations:DecorationSet=Decoration.none;

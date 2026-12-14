@@ -24,8 +24,8 @@ test('GFM parser recognizes pasted Markdown tables and their complete block',()=
 test('renders a pasted Markdown table as a semantic HTML table',()=>{
  const html=render(sample);
  assert.match(html,/<table class="node-md-table">/);
- assert.match(html,/<thead><tr><th[^>]*>sadf<\/th><th[^>]*>ssdf<\/th><\/tr><\/thead>/);
- assert.match(html,/<tbody><tr><td[^>]*>sxdf<\/td><td[^>]*>x<\/td><\/tr><\/tbody>/);
+ assert.match(html,/<thead><tr><th[^>]*><span class="cm-image-palette">sadf<\/span><\/th><th[^>]*><span class="cm-image-palette">ssdf<\/span><\/th><\/tr><\/thead>/);
+ assert.match(html,/<tbody><tr><td[^>]*><span class="cm-image-palette">sxdf<\/span><\/td><td[^>]*><span class="cm-image-palette">x<\/span><\/td><\/tr><\/tbody>/);
  assert.equal((html.match(/<th\b/g)??[]).length,2);
  assert.equal((html.match(/<td\b/g)??[]).length,2);
 });
@@ -36,14 +36,22 @@ test('supports alignment, escaped pipes and pipes inside inline code',()=>{
  assert.match(html,/style="text-align:left"/);
  assert.match(html,/style="text-align:center"/);
  assert.match(html,/style="text-align:right"/);
- assert.match(html,/a<span[^>]*>\|<\/span>b/);
- assert.match(html,/<code[^>]*>c\|d<\/code>/);
+ assert.match(html,/class="cm-image-palette">a<\/span>/);
+ assert.match(html,/class="cm-image-palette">\|<\/span>/);
+ assert.match(html,/<code[^>]*><span class="cm-image-palette">c\|d<\/span><\/code>/);
 });
 
 test('supports single-column tables and pads short rows',()=>{
- assert.match(render('| only |\n| --- |\n| value |'),/<td[^>]*>value<\/td>/);
+ assert.match(render('| only |\n| --- |\n| value |'),/<td[^>]*><span class="cm-image-palette">value<\/span><\/td>/);
  const html=render('| a | b |\n| --- | --- |\n| x |');
  assert.match(html,/<tr><td[^>]*>x<\/td><td[^>]*><\/td><\/tr>/);
+});
+
+test('table text participates in the shared document paint runs',()=>{
+ const html=render('| plain | **bold** | emoji |\n| --- | --- | --- |\n| word | **strong** | 🚀 |');
+ assert.match(html,/<span class="cm-image-palette">plain<\/span>/);
+ assert.match(html,/<strong[^>]*><span class="cm-image-palette">bold<\/span><\/strong>/);
+ assert.match(html,/<span class="cm-native-emoji">🚀<\/span>/);
 });
 
 test('keeps glyph references inside rendered table cells',()=>{
