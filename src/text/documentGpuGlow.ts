@@ -228,7 +228,6 @@ export function configureTextEdge(u:ReturnType<typeof createDocumentColorComposi
  const tuning=effectivePaintTuning(palette,'textContour');
  u.acTextEdge.value=active&&tuning.transparency<1;
  u.acTextEdgeWidth.value=effectiveContourWidth(palette,target);
- u.acTextEdgeMethod.value=tuning.contourMethod==='scaled-boundary'?1:tuning.contourMethod==='historical-erosion'?2:0;
  u.acTextEdgeApplication.value=tuning.contourApplication==='offset'?1:0;
  u.acTextEdgeTuning.value.set(tuning.brightness,1-tuning.transparency);
  const material=effectiveInkMaterial(palette,'textContour');
@@ -301,10 +300,8 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      bakedContourWidth=contourWidth;
      bakedContourRatio=pixelRatio;
     }
-    // The historical selector reuses the original glyph texture; only uniforms change.
     u.acTextEdgeRadius.value=edge?edgeWidth*textFontScale*pixelRatio:0;
-    u.acTextEdgeBoldWidth.value=edge?documentContourGeometry(0).boldWidth*pixelRatio:0;
-    if(ac&&u.uiBackgroundTuning.value.z===2&&u.acLocalRadius.value>0){
+       if(ac&&u.uiBackgroundTuning.value.z===2&&u.acLocalRadius.value>0){
      localMask??=createNearTextMask(renderer);
      const hollow=u.acTextEffect.value===1&&!u.acNeutralEdges.value;
      const filled=u.hasFilledMask.value?u.filledMask.value:null;

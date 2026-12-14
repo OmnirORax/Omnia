@@ -684,30 +684,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    }});
   syncs.push(()=>{const available=contourTargetEditable();row.style.display=contourCarrierSelected()?'':'none';row.querySelector('input')!.disabled=!available;row.style.opacity=available?'':'.42';});
  }
- const edgeMethodState=()=>{
-  if(sharedId())return selectedValueState([filters()?.shared[sharedId()]?.delta.contourMethod??'eight-direction']);
-  const settings=resolvedSettings();
-  return selectedValueState(selectedInkKeys().flatMap(k=>{
-   const [,leaf]=paintKeyParts(k);
-   return leaf==='textContour'?[paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf).contourMethod??'eight-direction']:[];
-  }));
- };
- const edgeMethodEditable=()=>!draft&&(!!sharedId()||materialEditable()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]==='textContour')&&supportsSelectedDof('contourMethod'));
- const edgeMethodRow=document.createElement('label'),edgeMethod=document.createElement('select');
- for(const [id,label] of [['eight-direction','Eight-direction sampling'],['scaled-boundary','Scaled 1px boundary'],['historical-erosion','Historical erosion (slower)']] as const)edgeMethod.add(new Option(label,id));
- edgeMethodRow.append('Boundary selection',dropdown(edgeMethod));body.append(edgeMethodRow);
- edgeMethod.title='Historical erosion reproduces the old two-pass mask selection directly from the glyph texture. It adds no mask or render pass, but performs more fragment texture reads, especially at larger text sizes and thicknesses.';
- edgeMethod.onchange=()=>attempt(()=>{
-  if(!edgeMethodEditable())return;
-  const value=edgeMethod.value;
-  if(value==='eight-direction'||value==='scaled-boundary'||value==='historical-erosion')
-   host.change(world=>applyAppearance(world,materialWorld(world,{contourMethod:value})));
- });
- syncs.push(()=>{
-  const state=edgeMethodState(),available=edgeMethodEditable();
-  selectReadback(edgeMethod,state.value??'eight-direction',state.mixed);
-  edgeMethod.disabled=!available;edgeMethodRow.style.opacity=available?'':'.42';
- });
  const edgeApplicationState=()=>{
   if(sharedId())return selectedValueState([filters()?.shared[sharedId()]?.delta.contourApplication??'paint']);
   const settings=resolvedSettings();

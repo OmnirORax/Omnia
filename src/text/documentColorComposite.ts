@@ -1,7 +1,6 @@
 import {acSourceInkGLSL} from '../properties/acSourceInk.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-import {AC_CONTRAST_THICKNESS,AC_EDGE_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
-import {DOCUMENT_FONT_SIZE} from '../properties/visual.ts';
+import {AC_CONTRAST_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE} from '../properties/uiEdgeContrast.ts';
 import {AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acHueSourceGLSL} from '../properties/uiEmission.ts';
@@ -18,7 +17,6 @@ const DOCUMENT_CONTOUR_WIDTH=.7;
 const MAX_BOLD_CONTOUR_WIDTH=.82;
 const MAX_CONTOUR_STEPS=Math.ceil(2*(AC_CONTRAST_THICKNESS.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH));
 // Text Edge also scales with document font size; the renderer caps pixelRatio at 2.
-const MAX_TEXT_EDGE_EROSION_STEPS=Math.ceil(2*(AC_EDGE_THICKNESS.max*(DOCUMENT_FONT_SIZE.max/DOCUMENT_FONT_SIZE.initial)*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH));
 export function documentContourGeometry(width:number){
  return {radius:width*DOCUMENT_CONTOUR_WIDTH,boldWidth:MAX_BOLD_CONTOUR_WIDTH};
 }
@@ -93,7 +91,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
   acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillColor:{value:new THREE.Vector3()},acFillHasColor:{value:false},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
   acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeColor:{value:new THREE.Vector3()},acTextEdgeHasColor:{value:false},acTextEdgeBlackOnly:{value:false},acTextEdgePale:{value:0},acTextEdgeOffsets:{value:new THREE.Vector2()},acTextEdgeExcludeBW:{value:false},
-  acTextEdge:{value:false},acTextEdgeWidth:{value:1},acTextEdgeRadius:{value:0},acTextEdgeBoldWidth:{value:0},acTextEdgeMethod:{value:0},acTextEdgeApplication:{value:0},acTextEdgeTuning:{value:new THREE.Vector2(1,1)},
+  acTextEdge:{value:false},acTextEdgeWidth:{value:1},acTextEdgeRadius:{value:0},acTextEdgeApplication:{value:0},acTextEdgeTuning:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
@@ -104,9 +102,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec3 fixedColor,manualFillColor,acFillColor,acTextEdgeColor;
   uniform bool acTextEdge,acRawSource,acFillHasColor,acFillBlackOnly,acFillIndependent,acTextEdgeHasColor,acTextEdgeBlackOnly,acTextEdgeExcludeBW;
   uniform vec2 acTextEdgeTuning,acTextEdgeOffsets;
-  uniform vec4 acFillMaterial,acTextEdgeMaterial;uniform float acTextEdgePale,acTextEdgeRadius,acTextEdgeBoldWidth;
+  uniform vec4 acFillMaterial,acTextEdgeMaterial;uniform float acTextEdgePale,acTextEdgeRadius;
   uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
-  uniform int acMode,acTextEffect,acEdgeContrast,acTextEdgeMethod,acTextEdgeApplication;
+  uniform int acMode,acTextEffect,acEdgeContrast,acTextEdgeApplication;
   uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges,acNeutralBlackOnly,acGlowBlackOnly,acEdgeExcludeBW;
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
   uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acGlowBWCutoff,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
@@ -140,36 +138,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec4 m=textureLod(mask,uv,0.0);
    float extra=(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY})*(documentBoldStroke?.5:1.0);
    return clamp(imagePixelInnerEdge(m.r,textureLod(core,uv,0.0).r)+extra,0.0,1.0);
-  }
-  // Opt-in reproduction of the historical two-pass erosion, evaluated directly
-  // from the original glyph texture. No intermediate mask or render pass is created.
-  float textEdgeHorizontalErosion(vec2 uv,vec2 texelSize){
-   vec4 nativeInk=textureLod(mask,uv,0.0);
-   float coverage=nativeInk.r;
-   if(coverage<=0.0)return 0.0;
-   float localRadius=acTextEdgeRadius*${DOCUMENT_CONTOUR_WIDTH}+acTextEdgeBoldWidth*clamp(nativeInk.g/max(nativeInk.r,.00001),0.0,1.0);
-   for(int i=1;i<=${MAX_TEXT_EDGE_EROSION_STEPS};i++){
-    float amount=clamp(localRadius-float(i)+1.0,0.0,1.0);
-    if(amount<=0.0)break;
-    vec2 step=vec2(texelSize.x*float(i),0.0);
-    float neighbor=min(textureLod(mask,uv-step,0.0).r,textureLod(mask,uv+step,0.0).r);
-    coverage=min(coverage,mix(coverage,neighbor,amount));
-   }
-   return coverage;
-  }
-  float textEdgeErodedInterior(vec2 uv,vec2 texelSize){
-   vec4 nativeInk=textureLod(mask,uv,0.0);
-   float localRadius=acTextEdgeRadius*${DOCUMENT_CONTOUR_WIDTH}+acTextEdgeBoldWidth*clamp(nativeInk.g/max(nativeInk.r,.00001),0.0,1.0);
-   float interior=textEdgeHorizontalErosion(uv,texelSize);
-   if(interior<=0.0)return 0.0;
-   for(int i=1;i<=${MAX_TEXT_EDGE_EROSION_STEPS};i++){
-    float amount=clamp(localRadius-float(i)+1.0,0.0,1.0);
-    if(amount<=0.0)break;
-    vec2 step=vec2(0.0,texelSize.y*float(i));
-    float neighbor=min(textEdgeHorizontalErosion(uv-step,texelSize),textEdgeHorizontalErosion(uv+step,texelSize));
-    interior=min(interior,mix(interior,neighbor,amount));
-   }
-   return interior;
   }
   // Eight-point fixed stencil, only evaluated for the selected spatial effect.
   // No extra textures, no scene analysis, no additional render passes.
@@ -372,21 +340,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float textShapeCoverage=fillCoverage;
     float textEdgeCoverage=0.0;
     if(acTextEdge&&textShapeCoverage>0.0){
-     if(acTextEdgeMethod==2){
-      float interior=textEdgeErodedInterior(geometry,1.0/vec2(size));
-      textEdgeCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
-     }else if(acTextEdgeMethod==1){
-      // Expand the native one-pixel inner boundary with a font-scaled square
-      // footprint. Subtracting the eroded interior keeps every selected pixel
-      // inside the original glyph; no coarse grid or extra mask is needed.
-      vec2 edgeRadius=vec2(acTextEdgeRadius)/vec2(size);
-      float interior=edgeShapeBlockInterior(geometry,edgeRadius,textShapeCoverage,0);
-      textEdgeCoverage=min(textShapeCoverage,clamp(textShapeCoverage-interior,0.0,1.0));
-     }else{
-      vec2 edgeRadius=vec2(acTextEdgeRadius)/vec2(size);
-      float interior=edgeShapeNeighbors(geometry,edgeRadius,textShapeCoverage,0).x;
-      textEdgeCoverage=clamp(textShapeCoverage-interior,0.0,1.0);
-     }
+     // The sole Text Edge method expands its one-pixel boundary inward.
+     vec2 edgeRadius=vec2(acTextEdgeRadius)/vec2(size);
+     float interior=edgeShapeBlockInterior(geometry,edgeRadius,textShapeCoverage,0);
+     textEdgeCoverage=min(textShapeCoverage,clamp(textShapeCoverage-interior,0.0,1.0));
     }
     if(textEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
     if(textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){

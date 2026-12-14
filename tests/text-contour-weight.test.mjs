@@ -6,7 +6,7 @@ import {createDocumentContour,documentContourBoldWeight,documentContourGeometry}
 import {createDocumentPaintSession} from '../src/text/paintSession.ts';
 import {documentFontScale,fontSizeScale} from '../src/properties/visual.ts';
 import {acInkMaterial} from '../src/properties/acSourceInk.ts';
-import {INK_VALUE_DOFS} from '../src/scene/inkFilterProfiles.ts';
+import {INK_VALUE_DOFS,validInkFilterDelta,validInkFilterProfiles,resolveInkFilterTuning} from '../src/scene/inkFilterProfiles.ts';
 
 test('glyph masks keep the native fill and additional bold in separate channels',()=>{
  const draws=[],filledDraws=[];
@@ -50,9 +50,9 @@ test('Text Edge uses the base glyph mask and a proportional shader radius, witho
  const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  const ui=await readFile(new URL('../src/ui/spatialUiGlyphs.ts',import.meta.url),'utf8');
- assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)/);
+ assert.match(shader,/edgeShapeBlockInterior\(geometry,edgeRadius,textShapeCoverage,0\)/);
  assert.doesNotMatch(shader,/acTextEdgeStencil/);
- assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)/);
+ assert.match(shader,/edgeShapeBlockInterior\(geometry,edgeRadius,textShapeCoverage,0\)/);
  assert.match(shader,/textEdgeInk\(textEdgeSource\)/);
  assert.match(shader,/inkDisplay=mix\(inkDisplay,edgeDisplay,textEdgeCoverage\*acTextEdgeTuning\.y\)/);
  assert.doesNotMatch(shader,/textContourInk|acSeparateContour|acContourCore/);
@@ -106,43 +106,35 @@ test('glyph runs expose their measured CSS font size',()=>{
 });
 
 
-test('Text Edge preserves both fast selection methods and exposes historical erosion as an opt-in',async()=>{
+test('Text Edge uses only the scaled one-pixel boundary selection',async()=>{
  const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  const ui=await readFile(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
- assert.match(shader,/if\(acTextEdgeMethod==1\)/);
- assert.match(shader,/if\(acTextEdgeMethod==2\)/);
+ assert.match(shader,/if\(acTextEdge&&textShapeCoverage>0\.0\)/);
  assert.match(shader,/float edgeShapeBlockInterior\(vec2 uv,vec2 r,float center,int textEffect\)/);
  assert.match(shader,/edgeShapeBlockInterior\(geometry,edgeRadius,textShapeCoverage,0\)/);
- assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)\.x/);
- assert.doesNotMatch(shader,/scaledSize|cellCenter/);
- assert.match(gpu,/u\.acTextEdgeMethod\.value=tuning\.contourMethod==='scaled-boundary'\?1:tuning\.contourMethod==='historical-erosion'\?2:0/);
- assert.match(gpu,/u\.acTextEdgeRadius\.value=edge\?edgeWidth\*textFontScale\*pixelRatio:0/);
- assert.match(ui,/Boundary selection/);
- assert.match(ui,/Historical erosion \(slower\)/);
+ assert.doesNotMatch(shader,/acTextEdgeMethod|textEdgeHorizontalErosion|textEdgeErodedInterior|MAX_TEXT_EDGE_EROSION_STEPS/);
+ assert.doesNotMatch(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)\.x/);
+ assert.doesNotMatch(gpu,/acTextEdgeMethod|acTextEdgeBoldWidth|contourMethod/);
+ assert.doesNotMatch(ui,/Boundary selection|Eight-direction sampling|Historical erosion|contourMethod/);
+ assert.equal(INK_VALUE_DOFS.contourMethod,undefined);
 });
 
-test('Historical Text Edge reproduces the old separable erosion without another mask',async()=>{
- const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
- const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
- const ui=await readFile(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
- assert.deepEqual(INK_VALUE_DOFS.contourMethod.values,['eight-direction','scaled-boundary','historical-erosion']);
- assert.match(shader,/float textEdgeHorizontalErosion\(vec2 uv,vec2 texelSize\)/);
- assert.match(shader,/float textEdgeErodedInterior\(vec2 uv,vec2 texelSize\)/);
- assert.ok(shader.includes('MAX_TEXT_EDGE_EROSION_STEPS'));
- assert.match(shader,/MAX_TEXT_EDGE_EROSION_STEPS=Math\.ceil/);
- assert.match(shader,/acTextEdgeRadius\*.+acTextEdgeBoldWidth/);
- assert.match(shader,/textEdgeErodedInterior\(geometry,1\.0\/vec2\(size\)\)/);
- assert.match(shader,/imagePixelInnerEdge\(nativeCover,interior\)\+extraBold/);
- assert.match(gpu,/u\.acTextEdgeBoldWidth\.value=edge\?documentContourGeometry\(0\)\.boldWidth\*pixelRatio:0/);
- assert.match(ui,/Historical erosion reproduces the old two-pass mask selection/);
+test('retired Text Edge methods remain readable as inert legacy settings',()=>{
+ const legacy={shared:{f1:{name:'Old edge method',delta:{contourMethod:'historical-erosion'}}},components:{textContour:{shared:'f1'}}};
+ assert.equal(validInkFilterDelta({contourMethod:'eight-direction'}),true);
+ assert.equal(validInkFilterDelta({contourMethod:'historical-erosion'}),true);
+ assert.equal(validInkFilterDelta({contourMethod:'unknown'}),false);
+ assert.equal(validInkFilterProfiles(legacy),true);
+ const resolved=resolveInkFilterTuning(legacy,'textContour');
+ assert.equal(Object.hasOwn(resolved??{},'contourMethod'),false);
 });
 
 test('Text Edge can modify existing composited pixels as an alternative to painting a contour',async()=>{
  const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  const ui=await readFile(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
- assert.match(shader,/uniform int acMode,acTextEffect,acEdgeContrast,acTextEdgeMethod,acTextEdgeApplication/);
+ assert.match(shader,/uniform int acMode,acTextEffect,acEdgeContrast,acTextEdgeApplication/);
  assert.match(shader,/offsetTextEdgePixel\(outColor,vec3\(0\.0\),textEdgeSource\)/);
  assert.match(shader,/vec4 offsetTextEdgePixel\(vec4 layer,vec3 reference,vec3 fallbackInk\)/);
  assert.match(shader,/vec2 offsets=acTextEdgeOffsets\*acTextEdgeTuning\.y/);

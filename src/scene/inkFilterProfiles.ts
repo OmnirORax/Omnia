@@ -97,8 +97,9 @@ export function glowTuningEdit(g:Partial<ACGlowSettings>,base:ACGlowSettings=DEF
 }
 export type InkTuningKey=keyof typeof INK_TUNING_DOFS;
 export type InkTuning=Record<InkTuningKey,number>;
+const LEGACY_CONTOUR_METHOD_VALUES=['eight-direction','scaled-boundary','historical-erosion'] as const;
+const isLegacyContourMethod=(value:unknown)=>LEGACY_CONTOUR_METHOD_VALUES.includes(value as typeof LEGACY_CONTOUR_METHOD_VALUES[number]);
 export const INK_VALUE_DOFS={
- contourMethod:{kind:'enum',values:['eight-direction','scaled-boundary','historical-erosion'],initial:'eight-direction',supports:['textContour'] as const},
  contourApplication:{kind:'enum',values:['paint','offset'],initial:'paint',supports:['textContour'] as const},
 } as const;
 export type InkValueKey=keyof typeof INK_VALUE_DOFS;
@@ -157,6 +158,10 @@ export function validInkFilterDelta(value:unknown,leaf?:PaintLeaf):value is InkF
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const material:Record<string,unknown>={};
  for(const [key,v] of Object.entries(value)){
+  if(key==='contourMethod'){
+   if(leaf&&leaf!=='textContour'||!isLegacyContourMethod(v))return false;
+   continue;
+  }
   if(leaf&&!supportsInkDof(leaf,key))return false;
   if(Object.hasOwn(INK_VALUE_DOFS,key)){if(!validInkValue(key as InkValueKey,v))return false;continue;}
   if(Object.hasOwn(GLOW_VALUE_DOFS,key)){if(!validGlowValue(key as GlowValueKey,v))return false;continue;}
@@ -180,6 +185,7 @@ export function sharedInkFilterContourWidth(profiles:InkFilterProfiles|undefined
 }
 function editFilterDelta(base:ACInkMaterial,previous:InkFilterDelta,edit:InkFilterEdit,scalarBase:(key:ScalarDof)=>number,leaf?:PaintLeaf):InkFilterDelta{
  const next:InkFilterDelta=leaf&&isGlowLeaf(leaf)?{...previous}:editACInkDelta(base,previous,edit,leaf===undefined);
+ delete (next as unknown as Record<string,unknown>).contourMethod;
  for(const key of tuningKeys){
   const v=edit[key],{min,max}=scalarDofs[key];
   if(v===undefined||leaf&&!supportsInkDof(leaf,key)||!Number.isFinite(v)||v<min||v>max)continue;
@@ -214,7 +220,7 @@ export function validInkFilterProfiles(value:unknown):value is InkFilterProfiles
  return Object.entries(shared).every(([id,f])=>(/^f[1-9][0-9]*$/.test(id)||libraryInkId(id))&&record(f)&&Object.keys(f).length===2&&validName(f.name)&&validInkFilterDelta(f.delta))&&
  Object.entries(value.components).every(([leaf,b])=>PAINT_LEAVES.some(l=>l===leaf)&&record(b)&&Object.keys(b).every(k=>k==='shared'||k==='links'||k==='local')&&
   (b.shared===undefined||isInkLeaf(leaf as PaintLeaf)&&b.links===undefined&&validId(b.shared))&&
-  (b.links===undefined||record(b.links)&&Object.keys(b.links).length>0&&Object.entries(b.links).every(([key,id])=>supportsInkDof(leaf as PaintLeaf,key)&&validId(id)))&&
+  (b.links===undefined||record(b.links)&&Object.keys(b.links).length>0&&Object.entries(b.links).every(([key,id])=>(key==='contourMethod'?leaf==='textContour':supportsInkDof(leaf as PaintLeaf,key))&&validId(id)))&&
   (b.local===undefined||validInkFilterDelta(b.local,leaf as PaintLeaf)));
 }
 export function sharedInkFilterMaterial(profiles:InkFilterProfiles|undefined,id:string):ACInkMaterial|undefined{
@@ -225,6 +231,7 @@ function inheritedInkDelta(profiles:InkFilterProfiles,leaf:PaintLeaf):InkFilterD
  if(!binding?.links)return;
  const delta:InkFilterDelta={};
  for(const [key,id] of Object.entries(binding.links)){
+  if(key==='contourMethod')continue;
   const value=profiles.shared[id]?.delta[key as InkDof];
   if(value!==undefined)Object.assign(delta,{[key]:value});
  }
@@ -312,6 +319,7 @@ function editableInkBinding(profiles:InkFilterProfiles,leaf:PaintLeaf,current:In
  if(binding?.shared)for(const key of Object.keys(profiles.shared[binding.shared]?.delta??{}))
   if(supportsInkDof(leaf,key))links[key]=binding.shared;
  const local:InkFilterDelta=binding?{...binding.local}:captureInkConfig(leaf,current);
+ delete (local as unknown as Record<string,unknown>).contourMethod;
  // Preserve a previously inherited legacy scalar that was not explicitly
  // stored in the old carrier response, unless this new preset supplies it.
  for(const key of tuningKeys)if(supportsInkDof(leaf,key)&&!links[key]&&local[key]===undefined&&current[key]!==undefined)
