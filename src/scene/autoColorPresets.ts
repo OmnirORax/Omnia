@@ -10,7 +10,7 @@ import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {defaultScene} from './state.ts';
 import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilterEdit,type InkFilterProfiles,INK_DOF_KEYS,supportedInkDofs,supportsInkDof} from './inkFilterProfiles.ts';
-import {isInkLeaf,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
+import {canonicalPaintLeaf,isInkLeaf,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialCarrierKeys,acEditableGlowCarrierKeys} from './acIntensity.ts';
@@ -28,7 +28,9 @@ function rendererGlowProfile(settings:ImageV2Settings,source:'ordinary'|'motif',
 }
 function presetResponseFilters(world:World,settings:ImageV2Settings):Pick<ImageV2Settings,'inkFilters'|'glowProfiles'>{
  const resolved=snapshotInkFilters(world,settings.inkFilters??{shared:{},components:{}}),components={...resolved.components},glowProfiles:GlowLeafProfiles={};
+ delete components.textContour;
  for(const leaf of PAINT_LEAVES){
+  if(leaf==='textContour')continue;
   const source=motifMapped(settings,leaf)?'motif':'ordinary';
   const values=isInkLeaf(leaf)?captureInkResponse(settings,source,leaf):captureGlowResponse(settings,source,leaf);
   const binding=components[leaf],shared=binding?.shared?resolved.shared[binding.shared]?.delta:undefined;
@@ -55,6 +57,12 @@ function presetSettings(world:World,settings:ImageV2Settings,enabled:boolean):Im
 const presetTypography=(paint:Paint)=>{const {font,fontName,fontSize,embolden}=resolvedTextPaint(paint);return {font,fontName,fontSize,embolden};};
 /** Selected captures use the same local DOF configuration as reusable filters.
  * Raw glow snapshots are retained only for matching historical saved presets. */
+function canonicalPresetLeaves(leaves:readonly PaintLeaf[]):PaintLeaf[]{return [...new Set(leaves.map(canonicalPaintLeaf))];}
+function canonicalPresetSettings(settings:ImageV2Settings):ImageV2Settings{
+ const legacy=settings.inkFilters?.components.textContour;if(!legacy)return settings;
+ const components={...settings.inkFilters!.components};if(!components.text)components.text=legacy;delete components.textContour;
+ return {...settings,inkFilters:{...settings.inkFilters!,components}};
+}
 function selectedCarrierUiEmission(current:ImageV2Settings,leaves:readonly PaintLeaf[]):CarrierUiEmission|undefined{
  const groups=selectedPaintCarrierGroups(leaves);
  if(!groups.length||!groups.every(group=>group.includes('text')))return;
@@ -67,7 +75,7 @@ function selectedCarrierUiEmission(current:ImageV2Settings,leaves:readonly Paint
 }
 function selectedPresetSettings(current:ImageV2Settings,leaves:readonly PaintLeaf[],saved?:ImageV2Settings):ImageV2Settings{
  const components:InkFilterProfiles['components']={},glowProfiles:GlowLeafProfiles={};
- for(const leaf of new Set(leaves)){
+ for(const leaf of canonicalPresetLeaves(leaves)){
   const source=motifMapped(current,leaf)?'motif':'ordinary';
   const legacyOnly=!isInkLeaf(leaf)&&!!saved?.glowProfiles&&Object.hasOwn(saved.glowProfiles,leaf)&&!saved.inkFilters?.components[leaf];
   if(legacyOnly)glowProfiles[leaf]=glowLeafProfile(current,source,leaf);
@@ -81,10 +89,16 @@ function selectedPresetSettings(current:ImageV2Settings,leaves:readonly PaintLea
 }
 /** The map is a transient selection; only the selected delta keys are saved. */
 export type PresetDofSelection=Partial<Record<PaintLeaf,readonly InkDof[]>>;
+function canonicalPresetDofSelection(selection:PresetDofSelection):PresetDofSelection{
+ const result:Partial<Record<PaintLeaf,readonly InkDof[]>>={};
+ for(const [leaf,keys] of Object.entries(selection) as [PaintLeaf,readonly InkDof[]][]){const target=canonicalPaintLeaf(leaf);result[target]=[...new Set([...(result[target]??[]),...keys])];}
+ return result;
+}
 function sparsePresetSettings(current:ImageV2Settings,selection:PresetDofSelection):ImageV2Settings{
- const components:InkFilterProfiles['components']={};
+ const components:InkFilterProfiles['components']={},canonical=canonicalPresetDofSelection(selection);
  for(const leaf of PAINT_LEAVES){
-  const keys=selection[leaf];if(!keys?.length)continue;
+  if(leaf==='textContour')continue;
+  const keys=canonical[leaf];if(!keys?.length)continue;
   const source=motifMapped(current,leaf)?'motif':'ordinary';
   const config=isInkLeaf(leaf)?captureInkResponse(current,source,leaf,keys):captureGlowResponse(current,source,leaf,keys);
   // Unlike historical whole-carrier snapshots, explicit default values must
@@ -104,8 +118,9 @@ export function captureAutoColorPreset(world:World,origin:Origin|undefined,mode:
    if(!Object.keys(settings.inkFilters!.components).length)throw Error('Select at least one supported DOF.');
    return structuredClone({name,partial:'dofs',enabled:false,manual:[],settings,paint:{}});
   }
-  if(!leaves.length)throw Error('Unlock at least one carrier to save its configuration.');
-  const settings=selectedPresetSettings(current,leaves),carrierUiEmission=selectedCarrierUiEmission(current,leaves);
+  const selected=canonicalPresetLeaves(leaves);
+  if(!selected.length)throw Error('Unlock at least one carrier to save its configuration.');
+  const settings=selectedPresetSettings(current,selected),carrierUiEmission=selectedCarrierUiEmission(current,leaves);
   return structuredClone({name,partial:true,enabled:false,manual:[],settings,paint:{},...(carrierUiEmission?{carrierUiEmission}:{})});
  }
  const enabled=!!rule?.enabled&&!!rule.imageV2;
@@ -120,7 +135,7 @@ export function captureNamedAppearancePreset(world:World,origin:Origin|undefined
 /** The keys in the saved config are the boundary; no duplicate selection list. */
 export function autoColorPresetLeaves(preset:AutoColorPreset):PaintLeaf[]{
  if(preset.appearance)return [];
- return [...new Set([...Object.keys(preset.settings.inkFilters?.components??{}),...Object.keys(preset.settings.glowProfiles??{})])] as PaintLeaf[];
+ return canonicalPresetLeaves([...Object.keys(preset.settings.inkFilters?.components??{}),...Object.keys(preset.settings.glowProfiles??{})] as PaintLeaf[]);
 }
 const AUTO_CARRIER_PRESET_PREFIX='__carrier__:';
 /** Stable internal key for an unnamed carrier preset; the visible label is its carrier icon set. */
@@ -162,12 +177,13 @@ export function matchingAutoColorPreset(world:World,origin:Origin|undefined,mode
   if(preset.appearance)return sameValue(appearance??=appearanceStateView(world,origin),appearanceStateConfig(preset.appearance));
   if(preset.partial){
    settings??=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2)??{};
+   const saved=canonicalPresetSettings(preset.settings);
    if(preset.partial==='dofs'){
-    const selection=Object.fromEntries(Object.entries(preset.settings.inkFilters!.components).map(([leaf,b])=>[leaf,Object.keys(b!.local!)])) as PresetDofSelection;
-    return sameValue(preset.settings,sparsePresetSettings(settings,selection));
+    const selection=Object.fromEntries(Object.entries(saved.inkFilters!.components).map(([leaf,b])=>[leaf,Object.keys(b!.local!)])) as PresetDofSelection;
+    return sameValue(saved,sparsePresetSettings(settings,selection));
    }
    const leaves=autoColorPresetLeaves(preset),carrierUiEmission=preset.carrierUiEmission===undefined?undefined:selectedCarrierUiEmission(settings,leaves);
-   return sameValue(preset.settings,selectedPresetSettings(settings,leaves,preset.settings))&&sameValue(preset.carrierUiEmission,carrierUiEmission);
+   return sameValue(saved,selectedPresetSettings(settings,leaves,saved))&&sameValue(preset.carrierUiEmission,carrierUiEmission);
   }
   const current=full??=captureAutoColorPreset(world,origin,mode,'');
   return preset.enabled===current.enabled&&sameValue([...preset.manual].sort(),[...current.manual].sort())&&
@@ -190,7 +206,7 @@ export function applyAutoColorPreset(world:World,origin:Origin|undefined,mode:Au
   // A capture is independent from its original shared filter. Restoring it
   // changes only the included carriers, not other links or source rules.
   if(!world.appearance?.imageColors?.[key]?.imageV2)configureImageColorRule(world,origin,{},false,true);
-  const previous=world.appearance!.imageColors![key].imageV2!,saved=structuredClone(preset.settings);
+  const previous=world.appearance!.imageColors![key].imageV2!,saved=canonicalPresetSettings(structuredClone(preset.settings));
   if(preset.partial==='dofs'){
    const resolved=resolvedInkSettings(world,previous)!;
    let profiles:InkFilterProfiles=resolved.inkFilters??{shared:{},components:{}};
@@ -292,7 +308,10 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  copy.type=paste.type='button';copy.textContent='Copy presets';paste.textContent='Paste presets';
  let presets:AutoColorPreset[]=[],visiblePresets:AutoColorPreset[]=[],shown='',shownInput='',previous:World|undefined,previousCarrierSignature='';
  const availableLeaves=origin?NODE_PAINT_LEAVES:PAINT_LEAVES;
- const unlocked=(world:World)=>[...new Set(unlockedPaintCarrierKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]).filter(leaf=>availableLeaves.includes(leaf)))];
+ const unlocked=(world:World)=>{
+  const raw=unlockedPaintCarrierKeys(world.appearance?.imageColors?.[autoColorKey(origin)]),set=new Set(raw);
+  return [...new Set(raw.map(k=>{const [source,leaf]=paintKeyParts(k);return `${source}:${canonicalPaintLeaf(leaf)}`;}).filter(k=>set.has(k)&&availableLeaves.includes(paintKeyParts(k)[1])).map(k=>paintKeyParts(k)[1]))];
+ };
  let choices:{key:InkDof;input:HTMLInputElement;supported:boolean}[]=[],dofSelectionSignature='';
  function closeDofs(){
   choices=[];dofSelectionSignature='';dofPanel.replaceChildren();dofPanel.hidden=true;boundary.disabled=false;

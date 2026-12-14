@@ -69,7 +69,7 @@ import {checkedWorld} from '../src/core/transfer.ts';
 import {writePaint} from '../src/core/appearance.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
 import {imageV2Palette,effectivePaintTuning,captureInkResponse,captureGlowResponse,glowLeafProfile,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
-import {acEditMaterialWorld,acEditGlowWorld,acEditContourWidthWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
+import {acEditableMaterialCarrierKeys,acEditMaterialWorld,acEditGlowWorld,acEditContourWidthWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS} from '../src/properties/uiEmission.ts';
 import {validTextPalette} from '../src/properties/textPalette.ts';
 import {captureAutoColorPreset,applyAutoColorPreset} from '../src/scene/autoColorPresets.ts';
@@ -140,9 +140,10 @@ test('shared scalar response is independent of input routing, with capability pr
  assert.equal(sharedInkFilterTuning(shared,id,'brightness'),.8);
  assert.deepEqual(resolveInkFilterTuning(shared,'text'),{brightness:.8,transparency:.25});
  assert.equal(resolveInkFilterTuning(shared,'textContour').contourWidth,AC_EDGE_THICKNESS.max);
- assert.equal(validInkFilterProfiles({...shared,components:{text:{local:{contourWidth:0}}}}),false);
+ assert.equal(validInkFilterProfiles({...shared,components:{text:{local:{contourWidth:AC_EDGE_THICKNESS.min}}}}),true);
+ assert.equal(resolveInkFilterTuning(shared,'text').contourWidth,AC_EDGE_THICKNESS.max);
  const edited=editLocalInkFilter(shared,['text'],{brightness:.5,contourWidth:AC_EDGE_THICKNESS.min});
- assert.equal(edited.components.text.local.contourWidth,undefined);
+ assert.equal(resolveInkFilterTuning(edited,'text').contourWidth,AC_EDGE_THICKNESS.min);
  const changed=editSharedInkFilter(edited,id,{brightness:1,transparency:0});
  assert.equal(changed.shared[id].delta.transparency,0);
  const settings={...legacy,inkFilters:changed};
@@ -152,18 +153,18 @@ test('shared scalar response is independent of input routing, with capability pr
  assert.ok(validImageV2Settings(settings));
 });
 test('existing world transactions edit linked scalar DOFs and preserve unrelated legacy settings',()=>{
- const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['textContour']);
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['text']);
  const {id,profiles}=createInkFilter(undefined,'Shape');
- const inkFilters=linkInkFilter(editSharedInkFilter(profiles,id,{brightness:.8}),['textContour'],id);
+ const inkFilters=linkInkFilter(editSharedInkFilter(profiles,id,{brightness:.8}),['text'],id);
  const paintTuning={'motif:text':{brightness:.4,transparency:.2}};
  configureImageColorRule(world,undefined,{inkFilters,paintTuning},true);
  setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
  const next=acEditMaterialWorld(world,undefined,keys,{brightness:.3,transparency:.4});
  const shaped=acEditContourWidthWorld(next,undefined,AC_EDGE_THICKNESS.max);
  const settings=shaped.appearance.imageColors.default.imageV2;
- assert.ok(Math.abs(effectivePaintTuning(settings,'textContour').brightness-.3)<1e-12);
- assert.equal(effectivePaintTuning(settings,'textContour').transparency,.4);
- assert.equal(effectivePaintTuning(settings,'textContour').contourWidth,AC_EDGE_THICKNESS.max);
+ assert.ok(Math.abs(effectivePaintTuning(settings,'text').brightness-.3)<1e-12);
+ assert.equal(effectivePaintTuning(settings,'text').transparency,.4);
+ assert.equal(effectivePaintTuning(settings,'text').contourWidth,AC_EDGE_THICKNESS.max);
  assert.deepEqual(settings.paintTuning,paintTuning);
  assert.ok(validImageV2Settings(settings));
  assert.ok(acEditedPaintVisible(next,shaped,undefined,keys));
@@ -172,7 +173,7 @@ test('existing world transactions edit linked scalar DOFs and preserve unrelated
 test('a named config captures an existing carrier or an explicit DOF subset without changing its live state',()=>{
  const settings={uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7},paintTuning:{'ordinary:text':{brightness:.6,transparency:.2}}};
  const config=captureInkResponse(settings,'ordinary','text');
- assert.equal(config.saturation,.7);assert.equal(config.brightness,.6);assert.equal(config.transparency,.2);assert.equal(config.contourWidth,undefined);
+ assert.equal(config.saturation,.7);assert.equal(config.brightness,.6);assert.equal(config.transparency,.2);assert.equal(config.contourWidth,AC_EDGE_THICKNESS.initial);
  const {id,profiles}=createInkFilter(undefined,'Saved text',config);
  const linked=linkInkFilter(profiles,['background'],id);
  const saved={...settings,inkFilters:linked};
@@ -181,7 +182,7 @@ test('a named config captures an existing carrier or an explicit DOF subset with
  assert.equal(paintLeafMaterial(settings,'ordinary','text').saturation,.7);
  assert.equal(settings.inkFilters,undefined);
  const partial=captureInkResponse(settings,'ordinary','text',['saturation','contourWidth']);
- assert.deepEqual(partial,{saturation:.7});
+ assert.deepEqual(partial,{saturation:.7,contourWidth:AC_EDGE_THICKNESS.initial});
  const preset=createInkFilter(undefined,'Default saturation',{saturation:1,edgeExcludeBW:false});
  assert.deepEqual(preset.profiles.shared[preset.id].delta,{saturation:0,edgeExcludeBW:false});
  assert.ok(validInkFilterProfiles(preset.profiles));
@@ -192,7 +193,7 @@ test('one response edit handles mixed material and scalar DOFs in a single trans
  setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
  const next=acEditMaterialWorld(world,undefined,keys,{saturation:.4,brightness:.6,contourWidth:AC_EDGE_THICKNESS.max});
  const tuning=effectivePaintTuning(next.appearance.imageColors.default.imageV2,'text');
- assert.equal(tuning.material.saturation,.4);assert.equal(tuning.brightness,.6);assert.equal(tuning.contourWidth,undefined);
+ assert.equal(tuning.material.saturation,.4);assert.equal(tuning.brightness,.6);assert.equal(tuning.contourWidth,AC_EDGE_THICKNESS.max);
 });
 
 test('texture spread is an independent shared emitter DOF with carrier-specific support',()=>{
@@ -346,7 +347,8 @@ test('carrier DOF availability is the intersection of selected carrier capabilit
  assert.ok(supportedInkDofs(['background','button']).includes('fillGain'));
  assert.ok(!supportedInkDofs(['background','glyphGlow']).includes('fillGain'));
  assert.ok(supportedInkDofs(['textContour']).includes('contourWidth'));
- assert.ok(!supportedInkDofs(['text','textContour']).includes('contourWidth'));
+ assert.ok(supportedInkDofs(['text']).includes('contourWidth'));
+ assert.ok(supportedInkDofs(['text','textContour']).includes('contourWidth'));
  assert.ok(supportedInkDofs(['text','icon','glyphGlow']).includes('fillGain'));
  assert.ok(supportedInkDofs(['text','icon','glyphGlow']).includes('textureSpread'));
  assert.ok(supportedInkDofs(['border','borderGlow']).includes('fillGain'));
@@ -354,4 +356,17 @@ test('carrier DOF availability is the intersection of selected carrier capabilit
  assert.ok(!supportedInkDofs(['border','borderGlow','background']).includes('spread'));
 
  assert.deepEqual(supportedInkDofs([]),[]);
+});
+
+
+test('hollow T edits the Text profile and Text edge width never changes the B/W contour',()=>{
+ const world=emptyWorld(),textKeys=paintHierarchyKeys('ordinary',['text']),edgeKeys=paintHierarchyKeys('ordinary',['textContour']);
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,edgeThickness:1.7}},true);
+ setPaintHierarchyActive(world,undefined,edgeKeys,true);
+ setPaintHierarchyActive(world,undefined,textKeys,true);
+ togglePaintHierarchyEditing(world,undefined,textKeys);
+ assert.deepEqual(acEditableMaterialCarrierKeys(world),['ordinary:text']);
+ const changed=acEditContourWidthWorld(world,undefined,AC_EDGE_THICKNESS.max),settings=changed.appearance.imageColors.default.imageV2;
+ assert.equal(effectivePaintTuning(settings,'text').contourWidth,AC_EDGE_THICKNESS.max);
+ assert.equal(settings.uiEmission.edgeThickness,1.7);
 });
