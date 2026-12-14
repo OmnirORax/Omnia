@@ -32,7 +32,7 @@ class TableWidget extends WidgetType {
     wrapper.addEventListener('mousedown',event=>{
       if(event.button!==0)return;
       const cell=event.target instanceof Element?event.target.closest<HTMLElement>('[data-node-md-from]'):null;
-      const position=this.from+Number(cell?.dataset.nodeMdFrom??0);
+      const position=this.from+Number(cell?.dataset.nodeMdFrom??1);
       if(!Number.isFinite(position))return;
       event.preventDefault();event.stopPropagation();
       view.dispatch({selection:{anchor:position},scrollIntoView:true});view.focus();
