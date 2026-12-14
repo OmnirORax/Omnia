@@ -110,8 +110,9 @@ test('Text Edge exposes both selection methods over the same glyph coverage with
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
  const ui=await readFile(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
  assert.match(shader,/if\(acTextEdgeMethod==1\)/);
- assert.match(shader,/vec2 scaledSize=max\(vec2\(1\.0\),vec2\(size\)\/scale\)/);
- assert.match(shader,/edgeShapeNeighbors\(cellCenter,1\.0\/scaledSize,center,0\)\.x/);
+ assert.match(shader,/float edgeShapeBlockInterior\(vec2 uv,vec2 r,float center,int textEffect\)/);
+ assert.match(shader,/edgeShapeBlockInterior\(geometry,edgeRadius,textShapeCoverage,0\)/);
+ assert.doesNotMatch(shader,/scaledSize|cellCenter/);
  assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)\.x/);
  assert.match(gpu,/u\.acTextEdgeMethod\.value=tuning\.contourMethod==='scaled-boundary'\?1:0/);
  assert.match(gpu,/u\.acTextEdgeRadius\.value=edge\?edgeWidth\*textFontScale\*pixelRatio:0/);

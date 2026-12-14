@@ -149,6 +149,25 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    }
    return vec2(lo,hi);
   }
+  // Square footprint: the scaled-boundary alternative expands the original
+  // one-pixel inner edge inward, matching the union of enlarged pixel blocks.
+  // Sampling the square's sides and corners avoids a texture-origin grid phase.
+  float edgeShapeBlockInterior(vec2 uv,vec2 r,float center,int textEffect){
+   float interior=center;
+   for(int j=0;j<8;j++){
+    vec2 direction;
+    if(j==0)direction=vec2(1.0,0.0);
+    else if(j==1)direction=vec2(1.0,1.0);
+    else if(j==2)direction=vec2(0.0,1.0);
+    else if(j==3)direction=vec2(-1.0,1.0);
+    else if(j==4)direction=vec2(-1.0,0.0);
+    else if(j==5)direction=vec2(-1.0,-1.0);
+    else if(j==6)direction=vec2(0.0,-1.0);
+    else direction=vec2(1.0,-1.0);
+    interior=min(interior,edgeShape(uv+r*direction,textEffect));
+   }
+   return interior;
+  }
   vec3 reliefInk(vec3 ink,vec3 background,vec2 uv,float coverage){
    vec2 step=acEdgeRadius/vec2(textureSize(mask,0));
    float l=reliefCoverage(uv-vec2(step.x,0.0)),r=reliefCoverage(uv+vec2(step.x,0.0));
@@ -305,15 +324,12 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float textEdgeCoverage=0.0;
     if(acTextEdge&&textShapeCoverage>0.0){
      if(acTextEdgeMethod==1){
-      // A one-texel boundary on a reduced grid: each selected boundary texel
-      // expands to a scale-by-scale pixel cell when mapped back to the glyph.
-      float scale=max(acTextEdgeRadius,0.01);
-      vec2 scaledSize=max(vec2(1.0),vec2(size)/scale);
-      vec2 cellCenter=(floor(geometry*scaledSize)+.5)/scaledSize;
-      cellCenter=clamp(cellCenter,.5/vec2(size),1.0-.5/vec2(size));
-      float center=edgeShape(cellCenter,0);
-      float interior=edgeShapeNeighbors(cellCenter,1.0/scaledSize,center,0).x;
-      textEdgeCoverage=min(textShapeCoverage,clamp(center-interior,0.0,1.0));
+      // Expand the native one-pixel inner boundary with a font-scaled square
+      // footprint. Subtracting the eroded interior keeps every selected pixel
+      // inside the original glyph; no coarse grid or extra mask is needed.
+      vec2 edgeRadius=vec2(acTextEdgeRadius)/vec2(size);
+      float interior=edgeShapeBlockInterior(geometry,edgeRadius,textShapeCoverage,0);
+      textEdgeCoverage=min(textShapeCoverage,clamp(textShapeCoverage-interior,0.0,1.0));
      }else{
       vec2 edgeRadius=vec2(acTextEdgeRadius)/vec2(size);
       float interior=edgeShapeNeighbors(geometry,edgeRadius,textShapeCoverage,0).x;

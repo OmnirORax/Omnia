@@ -672,7 +672,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const edgeMethodRow=checkbox('Scale 1px boundary',()=>edgeMethodState().value==='scaled-boundary',on=>{
   if(edgeMethodEditable())host.change(world=>applyAppearance(world,materialWorld(world,{contourMethod:on?'scaled-boundary':'eight-direction'})));
  },()=>!edgeMethodEditable(),()=>edgeMethodState().mixed);
- edgeMethodRow.title='Use a one-pixel boundary on a font-scaled grid, then enlarge those boundary pixels. Disable to use continuous eight-direction sampling.';
+ edgeMethodRow.title='Expand the original one-pixel inner boundary with a font-scaled square footprint, clipped to the original glyph. Disable to use continuous eight-direction sampling.';
  body.append(bwRow);
  checkbox('Contour only on B/W',()=>!!current().neutralEdgesOnly,on=>updateEdge({neutralEdgesOnly:on}),()=>!textShapeEditable());
  checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable()||!supportsSelectedDof('neutralFilter'),()=>selectedValueState(neutralExcludeValues()).mixed);
