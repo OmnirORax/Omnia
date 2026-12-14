@@ -13,7 +13,7 @@ test('GFM parser recognizes pasted Markdown tables and their complete block',()=
  tree.iterate({enter(node){if(node.name==='Table')table={from:node.from,to:node.to};}});
  assert.ok(table);
  assert.equal(table.from,0);
- assert.ok(table.to>=sample.indexOf('| sxdf'));
+ assert.equal(table.to,sample.length);
 });
 
 test('renders a pasted Markdown table as a semantic HTML table',()=>{
