@@ -18,6 +18,7 @@ import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
 import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight,documentContourGeometry} from './documentColorComposite.ts';
+import {DOCUMENT_FONT_SIZE} from '../properties/visual.ts';
 import {textSlices} from './textSlices.ts';
 import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 
@@ -252,11 +253,11 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  const composite=createDocumentColorComposite(mask,halo.texture,contourMask.texture);
  let localMask:ReturnType<typeof createNearTextMask>|undefined,localMaskKey='';
  let acPropagation:ReturnType<typeof createACGlyphPropagation>|undefined;
- let bakedContourVersion=-1,bakedContourWidth=0,bakedContourRatio=0,bakedContourFontSize=-1;
+ let bakedContourVersion=-1,bakedContourWidth=0,bakedContourRatio=0,bakedContourScale=-1;
  let viewportWidth=0,viewportHeight=0;
  function uploadCoverage(){
   const next=coverage.upload();
-  if(next!==mask){mask=next;composite.uniforms.mask.value=mask;bakedContourVersion=-1;bakedContourFontSize=-1;}
+  if(next!==mask){mask=next;composite.uniforms.mask.value=mask;bakedContourVersion=-1;bakedContourScale=-1;}
  }
  return {renderer,canvas,output,composite:composite.uniforms,
   rasterizeCoverage(draw:(canvas:HTMLCanvasElement)=>void){
@@ -286,24 +287,24 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
    output.width=width;output.height=height;
    viewportWidth=width;viewportHeight=height;
   },
-  render(pixelRatio:number,ac:ACGlowSettings,fieldRevision:number,contourWidth:number,contrastWidth=contourWidth,textFontSize=0){
+  render(pixelRatio:number,ac:ACGlowSettings,fieldRevision:number,contourWidth:number,contrastWidth=contourWidth,textFontScale=1){
     if(ac){composite.uniforms.acEdgeRadius.value=contourWidth*pixelRatio;composite.uniforms.acContrastRadius.value=contrastWidth*pixelRatio;}
     const u=composite.uniforms,legacy=!!ac&&u.acTextEffect.value===1,edge=!!ac&&u.acTextEdge.value;
     const edgeWidth=u.acTextEdgeWidth.value;
-    const legacyGeometry=documentContourGeometry(contourWidth),edgeGeometry=documentContourGeometry(edgeWidth,textFontSize);
-    // Share the B/W mask when its physical radius already matches. Otherwise
-    // the Text Edge uses the existing shader stencil, without another mask.
-    const useEdgeStencil=legacy&&edge&&Math.abs(edgeGeometry.radius-legacyGeometry.radius)>0.01;
+    const legacyGeometry=documentContourGeometry(contourWidth),edgeGeometry=documentContourGeometry(edgeWidth,textFontScale);
+    // Share the B/W mask only when both its radius and bold compensation match.
+    // Otherwise the Text Edge uses the existing shader stencil, without another mask.
+    const useEdgeStencil=legacy&&edge&&(Math.abs(edgeGeometry.radius-legacyGeometry.radius)>0.01||Math.abs(edgeGeometry.boldWidth-legacyGeometry.boldWidth)>0.01);
     const maskWidth=legacy?contourWidth:edge?edgeWidth:contourWidth;
-    const maskFontSize=legacy?undefined:edge&&textFontSize>0?textFontSize:undefined;
-    const bakedFontSize=maskFontSize??0;
-    if((legacy||edge)&&(bakedContourVersion!==mask.version||bakedContourWidth!==maskWidth||bakedContourRatio!==pixelRatio||bakedContourFontSize!==bakedFontSize)){
-     contourMask.bake(mask,maskWidth,pixelRatio,maskFontSize);
+    const maskFontScale=legacy?undefined:edge&&textFontScale>0?textFontScale:undefined;
+    const bakedFontScale=maskFontScale??0;
+    if((legacy||edge)&&(bakedContourVersion!==mask.version||bakedContourWidth!==maskWidth||bakedContourRatio!==pixelRatio||bakedContourScale!==bakedFontScale)){
+     contourMask.bake(mask,maskWidth,pixelRatio,maskFontScale);
      u.acContourRevision.value++;
      bakedContourVersion=mask.version;
      bakedContourWidth=maskWidth;
      bakedContourRatio=pixelRatio;
-     bakedContourFontSize=bakedFontSize;
+     bakedContourScale=bakedFontScale;
     }
     u.acTextEdgeStencil.value=useEdgeStencil;
     u.acTextEdgeRadius.value=useEdgeStencil?edgeGeometry.radius*pixelRatio:0;
@@ -484,7 +485,8 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     configureTextEdge(composite,palette,!!paint.textContour);
     composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);
    }
-   surface.render(ratio,ac,colorFields.baseRevision,acEdgeThickness(emission),acContrastThickness(emission),maskLayout.runs[0]?.fontSize??0);
+   const textScale=parseFloat(getComputedStyle(frameHost).fontSize)/DOCUMENT_FONT_SIZE.initial;
+   surface.render(ratio,ac,colorFields.baseRevision,acEdgeThickness(emission),acContrastThickness(emission),textScale);
    if(marksDirty)publishMarks();
    if(!visible){
     frameHost.setAttribute(activeAttribute,'');

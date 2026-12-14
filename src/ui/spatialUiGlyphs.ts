@@ -14,7 +14,7 @@ import {createNativeSvgCoverage} from './nativeSvgCoverage.ts';
 import {createSpatialPlacementIndex,clipsVisibleGlyphs} from './spatialPresentation.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import type {PaintLeaf} from '../scene/autoColorChannels.ts';
-import type {ResolvedPaint} from '../properties/visual.ts';
+import {fontSizeScale,type ResolvedPaint} from '../properties/visual.ts';
 
 const padding=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
 const acPadding=Math.max(padding,AC_GLOW_MAX_SPREAD+2);
@@ -329,7 +329,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     configureGlyphMaterials(composite,palette,svgOnly?'icon':'text',svgOnly?autoIcon:autoText);
     configureTextEdge(composite,palette,autoContour&&!svgOnly);
     composite.hasGlow.value=(!svgOnly||autoGlow)&&glow>0&&(spread>0||!ac.sharp);
-    surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission),mask.runs[0]?.fontSize??0);
+    surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission),fontSizeScale(paint));
     copies++;show(pane,pane.drawn);
    }
   }catch{fail();}

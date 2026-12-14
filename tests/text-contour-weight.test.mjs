@@ -54,10 +54,12 @@ test('Text edge reuses the existing erosion mask, with stencil fallback for mism
  assert.match(shader,/inkDisplay=mix\(inkDisplay,edgeDisplay,textEdgeCoverage\*acTextEdgeTuning\.y\)/);
  assert.doesNotMatch(shader,/textContourInk|acSeparateContour|acContourCore/);
  assert.doesNotMatch(gpu,/alternateContour|acSeparateContour|acContourCore/);
- assert.match(gpu,/edgeGeometry=documentContourGeometry\(edgeWidth,textFontSize\)/);
- assert.match(gpu,/const useEdgeStencil=legacy&&edge&&Math\.abs\(edgeGeometry\.radius-legacyGeometry\.radius\)>0\.01/);
+ assert.match(gpu,/edgeGeometry=documentContourGeometry\(edgeWidth,textFontScale\)/);
+ assert.match(gpu,/const useEdgeStencil=legacy&&edge&&\(Math\.abs\(edgeGeometry\.radius-legacyGeometry\.radius\)>0\.01\|\|Math\.abs\(edgeGeometry\.boldWidth-legacyGeometry\.boldWidth\)>0\.01\)/);
  assert.match(gpu,/const maskWidth=legacy\?contourWidth:edge\?edgeWidth:contourWidth/);
- assert.match(gpu,/contourMask\.bake\(mask,maskWidth,pixelRatio,maskFontSize\)/);
+ assert.match(gpu,/contourMask\.bake\(mask,maskWidth,pixelRatio,maskFontScale\)/);
+ assert.match(gpu,/getComputedStyle\(frameHost\)\.fontSize/);
+ assert.match(gpu,/fontSizeScale\(paint\)/);
  assert.match(gpu,/if\(\(legacy\|\|edge\)&&\(/);
 });
 
@@ -80,11 +82,13 @@ test('base Text Modification exclude B/W also gates Text Edge modifications',asy
  assert.match(shader,/if\(!\(\(acTextEdgeExcludeBW\|\|acEdgeExcludeBW\)&&neutral\)\)ink=adjustCoreColor/);
 });
 
-test('Text Edge radius and bold compensation scale with actual font size',()=>{
- const small=documentContourGeometry(1,8),large=documentContourGeometry(1,32),double=documentContourGeometry(2,8);
- assert.equal(large.radius/small.radius,4);
- assert.equal(large.boldWidth/small.boldWidth,4);
- assert.equal(double.radius/small.radius,2);
+test('Text Edge uses base-pixel width multiplied by the app font scale',()=>{
+ const half=documentContourGeometry(1,.5),base=documentContourGeometry(1,1),double=documentContourGeometry(1,2),triple=documentContourGeometry(1,3);
+ assert.deepEqual(half,{radius:.5,boldWidth:.41});
+ assert.deepEqual(base,{radius:1,boldWidth:.82});
+ assert.deepEqual(double,{radius:2,boldWidth:1.64});
+ assert.deepEqual(triple,{radius:3,boldWidth:2.46});
+ assert.equal(documentContourGeometry(2,2).radius,4);
  const legacy=documentContourGeometry(1);
  assert.equal(legacy.radius,.7);
  assert.equal(legacy.boldWidth,.82);

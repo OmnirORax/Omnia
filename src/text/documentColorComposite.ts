@@ -8,7 +8,7 @@ import {acHueSourceGLSL} from '../properties/uiEmission.ts';
 import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
 import {spatialCoverageCompositeGLSL} from './spatialCoverageComposite.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {documentBoldScale,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
+import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
@@ -16,16 +16,14 @@ import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 const common={glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false};
 const DOCUMENT_CONTOUR_WIDTH=.7;
 const MAX_BOLD_CONTOUR_WIDTH=.82;
-const DOCUMENT_TEXT_EDGE_WIDTH_EM=.054;
-const MAX_BOLD_TEXT_EDGE_WIDTH_EM=.063;
-const MAX_TEXT_EDGE_FONT_SIZE=FONT_SIZE.max*documentBoldScale(10,true);
+const MAX_TEXT_EDGE_SCALE=FONT_SIZE.max/FONT_SIZE.initial;
 const MAX_CONTOUR_STEPS=Math.ceil(2*Math.max(
  AC_CONTRAST_THICKNESS.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH,
- MAX_TEXT_EDGE_FONT_SIZE*(AC_EDGE_THICKNESS.max*DOCUMENT_TEXT_EDGE_WIDTH_EM+MAX_BOLD_TEXT_EDGE_WIDTH_EM)
+ (AC_EDGE_THICKNESS.max+MAX_BOLD_CONTOUR_WIDTH)*MAX_TEXT_EDGE_SCALE
 ));
-export function documentContourGeometry(width:number,fontSize?:number){
- return fontSize!==undefined&&fontSize>0
-  ?{radius:width*fontSize*DOCUMENT_TEXT_EDGE_WIDTH_EM,boldWidth:fontSize*MAX_BOLD_TEXT_EDGE_WIDTH_EM}
+export function documentContourGeometry(width:number,fontScale?:number){
+ return fontScale!==undefined&&Number.isFinite(fontScale)&&fontScale>0
+  ?{radius:width*fontScale,boldWidth:MAX_BOLD_CONTOUR_WIDTH*fontScale}
   :{radius:width*DOCUMENT_CONTOUR_WIDTH,boldWidth:MAX_BOLD_CONTOUR_WIDTH};
 }
 export function documentContourBoldWeight(fontWeight:number,strokeOpacity:number){
@@ -67,8 +65,8 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
  const uniforms={glyphs:{value:null as THREE.Texture|null},nativeGlyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},boldWidth:{value:0}};
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:contourFragment});
  const quad=new FullScreenQuad(material);
- return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1,fontSize?:number){
-  const {width,height}=mask.image,geometry=documentContourGeometry(widthCss,fontSize);
+ return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1,fontScale?:number){
+  const {width,height}=mask.image,geometry=documentContourGeometry(widthCss,fontScale);
   const previous=renderer.getRenderTarget();
   try{
    uniforms.nativeGlyphs.value=mask;

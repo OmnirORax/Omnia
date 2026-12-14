@@ -84,7 +84,7 @@ export function acCoreModeDelta(glow:ACGlowSettings,mode:ACCoreMode):Partial<ACG
 
 export const AC_TEXT_EFFECTS=[['off','Off'],['contour','Contour'],['emboss','Emboss'],['imprint','Imprint']] as const;
 export type ACTextEffect=typeof AC_TEXT_EFFECTS[number][0];
-export const AC_EDGE_THICKNESS={...PIXEL_CONTOUR_TUNING.width,min:.1} as const;
+export const AC_EDGE_THICKNESS={...PIXEL_CONTOUR_TUNING.width,label:'Contour width px',min:.1} as const;
 export const AC_CONTRAST_THICKNESS={...AC_EDGE_THICKNESS,max:2*AC_EDGE_THICKNESS.max} as const;
 export const acEdgeThickness=(settings?:{edgeThickness?:number})=>settings?.edgeThickness??AC_EDGE_THICKNESS.initial;
 // Legacy presets used a shared width. Capture that width when either control is edited.
