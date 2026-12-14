@@ -31,7 +31,7 @@ test('supports alignment, escaped pipes and pipes inside inline code',()=>{
  assert.match(html,/style="text-align:left"/);
  assert.match(html,/style="text-align:center"/);
  assert.match(html,/style="text-align:right"/);
- assert.match(html,/>a\|b<\/td>/);
+ assert.match(html,/a<span[^>]*>\|<\/span>b/);
  assert.match(html,/<code[^>]*>c\|d<\/code>/);
 });
 
