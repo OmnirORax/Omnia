@@ -384,24 +384,32 @@ test('carrier DOF availability is the intersection of selected carrier capabilit
 });
 
 
-test('Text Edge is a nested Text part with its own persisted selection-method DOF',()=>{
+test('Text Edge is a nested Text part with independent persisted selection and application DOFs',()=>{
  const text=PAINT_CARRIERS.find(carrier=>carrier.id==='text');
  const edge=PAINT_CARRIERS.find(carrier=>carrier.id==='textContour');
  assert.ok(text);assert.ok(edge);
  assert.equal(edge.parent,text.id);
  assert.ok(text.leaves.includes('text'));
  assert.ok(!text.leaves.includes('textContour'));
- assert.equal(supportsInkDof('textContour','contourMethod'),true);
- assert.equal(supportsInkDof('text','contourMethod'),false);
- assert.ok(supportedInkDofs(['textContour']).includes('contourMethod'));
- assert.ok(!supportedInkDofs(['text','textContour']).includes('contourMethod'));
- const {id,profiles}=createInkFilter(undefined,'Scaled boundary',{contourWidth:AC_EDGE_THICKNESS.max,contourMethod:'scaled-boundary'});
+ for(const key of ['contourMethod','contourApplication']){
+  assert.equal(supportsInkDof('textContour',key),true);
+  assert.equal(supportsInkDof('text',key),false);
+  assert.ok(supportedInkDofs(['textContour']).includes(key));
+  assert.ok(!supportedInkDofs(['text','textContour']).includes(key));
+  assert.ok(INK_DOF_KEYS.includes(key));
+ }
+ const config={contourWidth:AC_EDGE_THICKNESS.max,contourMethod:'scaled-boundary',contourApplication:'offset'};
+ const {id,profiles}=createInkFilter(undefined,'Text Edge alternatives',config);
  const linked=linkInkFilter(profiles,['textContour'],id);
- assert.equal(resolveInkFilterTuning(linked,'textContour').contourMethod,'scaled-boundary');
- assert.equal(resolveInkFilterTuning(linked,'text')?.contourMethod,undefined);
+ const tuning=resolveInkFilterTuning(linked,'textContour');
+ assert.equal(tuning.contourMethod,'scaled-boundary');
+ assert.equal(tuning.contourApplication,'offset');
+ assert.equal(resolveInkFilterTuning(linked,'text')?.contourApplication,undefined);
  assert.equal(validInkFilterDelta({contourMethod:'scaled-boundary'},'textContour'),true);
- assert.equal(validInkFilterDelta({contourMethod:'not-a-method'},'textContour'),false);
- assert.equal(validInkFilterDelta({contourMethod:'scaled-boundary'},'text'),false);
- assert.equal(captureInkConfig('textContour',{...acInkMaterial(),contourWidth:AC_EDGE_THICKNESS.max,contourMethod:'scaled-boundary'}).contourMethod,'scaled-boundary');
+ assert.equal(validInkFilterDelta({contourApplication:'paint'},'textContour'),true);
+ assert.equal(validInkFilterDelta({contourApplication:'offset'},'textContour'),true);
+ assert.equal(validInkFilterDelta({contourApplication:'other'},'textContour'),false);
+ assert.equal(validInkFilterDelta({contourApplication:'offset'},'text'),false);
+ assert.equal(captureInkConfig('textContour',{...acInkMaterial(),contourWidth:AC_EDGE_THICKNESS.max,contourMethod:'scaled-boundary',contourApplication:'offset'}).contourApplication,'offset');
  assert.ok(validInkFilterProfiles(linked));
 });
