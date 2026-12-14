@@ -107,7 +107,7 @@ export function documentTablePresentation(read:()=>World){
           scan(tr.state,scanFrom,Math.min(doc.length,end.to+2));
         });
       }else if(syntaxChanged)scan(tr.state);
-      if(refresh||tr.docChanged||tr.selectionSet||syntaxChanged){renderMissing(tr.state);return decorations(tr.state);}
+      if(refresh||tr.docChanged||tr.selection!==tr.startState.selection||syntaxChanged){renderMissing(tr.state);return decorations(tr.state);}
       return value;
     }
   });
