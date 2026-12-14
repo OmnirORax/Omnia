@@ -58,8 +58,8 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
  const uniforms={glyphs:{value:null as THREE.Texture|null},nativeGlyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},boldWidth:{value:0}};
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:contourFragment});
  const quad=new FullScreenQuad(material);
- return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1,fontScale?:number){
-  const {width,height}=mask.image,geometry=documentContourGeometry(widthCss,fontScale);
+ return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1){
+  const {width,height}=mask.image,geometry=documentContourGeometry(widthCss);
   const previous=renderer.getRenderTarget();
   try{
    uniforms.nativeGlyphs.value=mask;
