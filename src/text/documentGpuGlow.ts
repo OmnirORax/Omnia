@@ -17,8 +17,8 @@ import {createMipmapTextGlow,mipmapGlowPadding} from '../scene/mipmapTextGlow.ts
 import {documentGpuGlowPaint} from '../ui/palettePaint.ts';
 import type {PixelLayout} from './imagePixelPresentation.ts';
 import {visibleTextCenter} from './visibleTextCenter.ts';
-import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight,documentContourGeometry} from './documentColorComposite.ts';
-import {DOCUMENT_FONT_SIZE} from '../properties/visual.ts';
+import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
+import {documentFontScale} from '../properties/visual.ts';
 import {textSlices} from './textSlices.ts';
 import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 
@@ -253,11 +253,11 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  const composite=createDocumentColorComposite(mask,halo.texture,contourMask.texture);
  let localMask:ReturnType<typeof createNearTextMask>|undefined,localMaskKey='';
  let acPropagation:ReturnType<typeof createACGlyphPropagation>|undefined;
- let bakedContourVersion=-1,bakedContourWidth=0,bakedContourRatio=0,bakedContourScale=-1;
+ let bakedContourVersion=-1,bakedContourWidth=0,bakedContourRatio=0;
  let viewportWidth=0,viewportHeight=0;
  function uploadCoverage(){
   const next=coverage.upload();
-  if(next!==mask){mask=next;composite.uniforms.mask.value=mask;bakedContourVersion=-1;bakedContourScale=-1;}
+  if(next!==mask){mask=next;composite.uniforms.mask.value=mask;bakedContourVersion=-1;}
  }
  return {renderer,canvas,output,composite:composite.uniforms,
   rasterizeCoverage(draw:(canvas:HTMLCanvasElement)=>void){
@@ -291,23 +291,17 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     if(ac){composite.uniforms.acEdgeRadius.value=contourWidth*pixelRatio;composite.uniforms.acContrastRadius.value=contrastWidth*pixelRatio;}
     const u=composite.uniforms,legacy=!!ac&&u.acTextEffect.value===1,edge=!!ac&&u.acTextEdge.value;
     const edgeWidth=u.acTextEdgeWidth.value;
-    const legacyGeometry=documentContourGeometry(contourWidth),edgeGeometry=documentContourGeometry(edgeWidth,textFontScale);
-    // Share the B/W mask only when both its radius and bold compensation match.
-    // Otherwise the Text Edge uses the existing shader stencil, without another mask.
-    const useEdgeStencil=legacy&&edge&&(Math.abs(edgeGeometry.radius-legacyGeometry.radius)>0.01||Math.abs(edgeGeometry.boldWidth-legacyGeometry.boldWidth)>0.01);
-    const maskWidth=legacy?contourWidth:edge?edgeWidth:contourWidth;
-    const maskFontScale=legacy?undefined:edge&&textFontScale>0?textFontScale:undefined;
-    const bakedFontScale=maskFontScale??0;
-    if((legacy||edge)&&(bakedContourVersion!==mask.version||bakedContourWidth!==maskWidth||bakedContourRatio!==pixelRatio||bakedContourScale!==bakedFontScale)){
-     contourMask.bake(mask,maskWidth,pixelRatio,maskFontScale);
+    // Only the independent B/W contour needs the cached erosion mask.
+    if(legacy&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
+     contourMask.bake(mask,contourWidth,pixelRatio);
      u.acContourRevision.value++;
      bakedContourVersion=mask.version;
-     bakedContourWidth=maskWidth;
+     bakedContourWidth=contourWidth;
      bakedContourRatio=pixelRatio;
-     bakedContourScale=bakedFontScale;
     }
-    u.acTextEdgeStencil.value=useEdgeStencil;
-    u.acTextEdgeRadius.value=useEdgeStencil?edgeGeometry.radius*pixelRatio:0;
+    // Text Edge samples the original glyph mask directly. Slider and font changes
+    // only update this radius uniform; no mask bake or extra render pass.
+    u.acTextEdgeRadius.value=edge?edgeWidth*textFontScale*pixelRatio:0;
     if(ac&&u.uiBackgroundTuning.value.z===2&&u.acLocalRadius.value>0){
      localMask??=createNearTextMask(renderer);
      const hollow=u.acTextEffect.value===1&&!u.acNeutralEdges.value;
@@ -485,7 +479,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     configureTextEdge(composite,palette,!!paint.textContour);
     composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);
    }
-   const textScale=parseFloat(getComputedStyle(frameHost).fontSize)/DOCUMENT_FONT_SIZE.initial;
+   const textScale=documentFontScale(parseFloat(getComputedStyle(frameHost).fontSize));
    surface.render(ratio,ac,colorFields.baseRevision,acEdgeThickness(emission),acContrastThickness(emission),textScale);
    if(marksDirty)publishMarks();
    if(!visible){

@@ -1,7 +1,6 @@
 import {acSourceInkGLSL} from '../properties/acSourceInk.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-import {AC_CONTRAST_THICKNESS,AC_EDGE_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
-import {FONT_SIZE} from '../properties/visual.ts';
+import {AC_CONTRAST_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE} from '../properties/uiEdgeContrast.ts';
 import {AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acHueSourceGLSL} from '../properties/uiEmission.ts';
@@ -16,15 +15,9 @@ import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 const common={glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false};
 const DOCUMENT_CONTOUR_WIDTH=.7;
 const MAX_BOLD_CONTOUR_WIDTH=.82;
-const MAX_TEXT_EDGE_SCALE=FONT_SIZE.max/FONT_SIZE.initial;
-const MAX_CONTOUR_STEPS=Math.ceil(2*Math.max(
- AC_CONTRAST_THICKNESS.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH,
- (AC_EDGE_THICKNESS.max+MAX_BOLD_CONTOUR_WIDTH)*MAX_TEXT_EDGE_SCALE
-));
-export function documentContourGeometry(width:number,fontScale?:number){
- return fontScale!==undefined&&Number.isFinite(fontScale)&&fontScale>0
-  ?{radius:width*fontScale,boldWidth:MAX_BOLD_CONTOUR_WIDTH*fontScale}
-  :{radius:width*DOCUMENT_CONTOUR_WIDTH,boldWidth:MAX_BOLD_CONTOUR_WIDTH};
+const MAX_CONTOUR_STEPS=Math.ceil(2*(AC_CONTRAST_THICKNESS.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH));
+export function documentContourGeometry(width:number){
+ return {radius:width*DOCUMENT_CONTOUR_WIDTH,boldWidth:MAX_BOLD_CONTOUR_WIDTH};
 }
 export function documentContourBoldWeight(fontWeight:number,strokeOpacity:number){
  return (
@@ -97,7 +90,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
   acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillColor:{value:new THREE.Vector3()},acFillHasColor:{value:false},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
   acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeColor:{value:new THREE.Vector3()},acTextEdgeHasColor:{value:false},acTextEdgeBlackOnly:{value:false},acTextEdgePale:{value:0},acTextEdgeOffsets:{value:new THREE.Vector2()},acTextEdgeExcludeBW:{value:false},
-  acTextEdge:{value:false},acTextEdgeStencil:{value:false},acTextEdgeWidth:{value:1},acTextEdgeRadius:{value:0},acTextEdgeTuning:{value:new THREE.Vector2(1,1)},
+  acTextEdge:{value:false},acTextEdgeWidth:{value:1},acTextEdgeRadius:{value:0},acTextEdgeTuning:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
@@ -106,7 +99,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec4 surface,maskBounds;
   uniform vec2 backdropSize,padding;
   uniform vec3 fixedColor,manualFillColor,acFillColor,acTextEdgeColor;
-  uniform bool acTextEdge,acTextEdgeStencil,acRawSource,acFillHasColor,acFillBlackOnly,acFillIndependent,acTextEdgeHasColor,acTextEdgeBlackOnly,acTextEdgeExcludeBW;
+  uniform bool acTextEdge,acRawSource,acFillHasColor,acFillBlackOnly,acFillIndependent,acTextEdgeHasColor,acTextEdgeBlackOnly,acTextEdgeExcludeBW;
   uniform vec2 acTextEdgeTuning,acTextEdgeOffsets;
   uniform vec4 acFillMaterial,acTextEdgeMaterial;uniform float acTextEdgePale,acTextEdgeRadius;
   uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
@@ -311,14 +304,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float textShapeCoverage=fillCoverage;
     float textEdgeCoverage=0.0;
     if(acTextEdge&&textShapeCoverage>0.0){
-     if(acTextEdgeStencil){
-      vec2 edgeRadius=vec2(acTextEdgeRadius)/vec2(size);
-      float interior=edgeShapeNeighbors(geometry,edgeRadius,textShapeCoverage,0).x;
-      textEdgeCoverage=clamp(textShapeCoverage-interior,0.0,1.0);
-     }else{
-      float edgeInterior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
-      textEdgeCoverage=imagePixelInnerEdge(textShapeCoverage,edgeInterior);
-     }
+     vec2 edgeRadius=vec2(acTextEdgeRadius)/vec2(size);
+     float interior=edgeShapeNeighbors(geometry,edgeRadius,textShapeCoverage,0).x;
+     textEdgeCoverage=clamp(textShapeCoverage-interior,0.0,1.0);
     }
     if(textEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
     if(textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){

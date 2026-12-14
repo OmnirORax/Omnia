@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {rasterDocumentGlyphMask,measureGlyphRun} from '../src/text/documentGpuGlow.ts';
 import {createDocumentContour,documentContourBoldWeight,documentContourGeometry} from '../src/text/documentColorComposite.ts';
 import {createDocumentPaintSession} from '../src/text/paintSession.ts';
+import {documentFontScale,fontSizeScale} from '../src/properties/visual.ts';
 import {acInkMaterial} from '../src/properties/acSourceInk.ts';
 
 test('glyph masks keep the native fill and additional bold in separate channels',()=>{
@@ -47,18 +48,17 @@ test('both contour passes use the same radius and restore renderer state',()=>{
 test('Text edge reuses the existing erosion mask, with stencil fallback for mismatched widths',async()=>{
  const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
- assert.match(shader,/acTextEdgeStencil/);
+ assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)/);
+ assert.doesNotMatch(shader,/acTextEdgeStencil/);
  assert.match(shader,/imagePixelInnerEdge\(textShapeCoverage,edgeInterior\)/);
  assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)/);
  assert.match(shader,/textEdgeInk\(textEdgeSource\)/);
  assert.match(shader,/inkDisplay=mix\(inkDisplay,edgeDisplay,textEdgeCoverage\*acTextEdgeTuning\.y\)/);
  assert.doesNotMatch(shader,/textContourInk|acSeparateContour|acContourCore/);
  assert.doesNotMatch(gpu,/alternateContour|acSeparateContour|acContourCore/);
- assert.match(gpu,/edgeGeometry=documentContourGeometry\(edgeWidth,textFontScale\)/);
- assert.match(gpu,/const useEdgeStencil=legacy&&edge&&\(Math\.abs\(edgeGeometry\.radius-legacyGeometry\.radius\)>0\.01\|\|Math\.abs\(edgeGeometry\.boldWidth-legacyGeometry\.boldWidth\)>0\.01\)/);
- assert.match(gpu,/const maskWidth=legacy\?contourWidth:edge\?edgeWidth:contourWidth/);
- assert.match(gpu,/contourMask\.bake\(mask,maskWidth,pixelRatio,maskFontScale\)/);
- assert.match(gpu,/getComputedStyle\(frameHost\)\.fontSize/);
+ assert.match(gpu,/u\.acTextEdgeRadius\.value=edge\?edgeWidth\*textFontScale\*pixelRatio:0/);
+ assert.match(gpu,/contourMask\.bake\(mask,contourWidth,pixelRatio\)/);
+ assert.match(gpu,/documentFontScale\(parseFloat\(getComputedStyle\(frameHost\)\.fontSize\)\)/);
  assert.match(gpu,/fontSizeScale\(paint\)/);
  assert.match(gpu,/if\(\(legacy\|\|edge\)&&\(/);
 });
@@ -82,13 +82,13 @@ test('base Text Modification exclude B/W also gates Text Edge modifications',asy
  assert.match(shader,/if\(!\(\(acTextEdgeExcludeBW\|\|acEdgeExcludeBW\)&&neutral\)\)ink=adjustCoreColor/);
 });
 
-test('Text Edge uses base-pixel width multiplied by the app font scale',()=>{
- const half=documentContourGeometry(1,.5),base=documentContourGeometry(1,1),double=documentContourGeometry(1,2),triple=documentContourGeometry(1,3);
- assert.deepEqual(half,{radius:.5,boldWidth:.41});
- assert.deepEqual(base,{radius:1,boldWidth:.82});
- assert.deepEqual(double,{radius:2,boldWidth:1.64});
- assert.deepEqual(triple,{radius:3,boldWidth:2.46});
- assert.equal(documentContourGeometry(2,2).radius,4);
+test('font-size resolvers expose the actual scale used by Text Edge',()=>{
+ assert.equal(fontSizeScale({fontSize:6}),.5);
+ assert.equal(fontSizeScale({fontSize:12}),1);
+ assert.equal(fontSizeScale({fontSize:24}),2);
+ assert.equal(documentFontScale(10)/documentFontScale(20),.5);
+ assert.equal(documentFontScale(13),1);
+ assert.equal(documentFontScale(26),2);
  const legacy=documentContourGeometry(1);
  assert.equal(legacy.radius,.7);
  assert.equal(legacy.boldWidth,.82);
