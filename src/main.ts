@@ -706,7 +706,7 @@ let documentEpoch = 0;
 function openDocument(requested?:Origin,restore?:ViewSpec,query?:string) {
   const origin = requested??selectedOrigins()[0]; if (!origin) return; renderClose();
   const id = key(origin), existing = documents.get(id);
-  if (existing?.root.isConnected) { close();if(query)existing.revealSearchMatch(query);else existing.root.querySelector<HTMLElement>('.cm-content')?.focus();return; }
+  if (existing?.root.isConnected) { close();if(query)existing.revealSearchMatch(query);return; }
   const pending=openingDocuments.get(id);
   if(pending){if(query)pending.query=query;return;}
   const opening={query};openingDocuments.set(id,opening);const epoch = documentEpoch,actionId=universalHistory.currentActionId;
