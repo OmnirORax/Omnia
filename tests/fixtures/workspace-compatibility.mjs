@@ -173,3 +173,20 @@ workspaceFixtures.push({id:'sparse-emitter-dof-recall',edit:world=>{
  const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
 }});
+
+
+workspaceFixtures.push(...['eight-direction','scaled-boundary'].map(contourMethod=>({
+ id:'text-edge-selection-'+contourMethod,
+ edit:world=>{
+  const {id,profiles}=createInkFilter(undefined,'Text edge '+contourMethod,{
+   contourWidth:AC_EDGE_THICKNESS.max,contourMethod,
+  });
+  const inkFilters=linkInkFilter(profiles,['textContour'],id);
+  configureImageColorRule(world,undefined,{inkFilters},true);
+  const settings=world.appearance.imageColors.default.imageV2;
+  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
+  const preset=captureAutoColorPreset(world,undefined,'image','Text edge '+contourMethod,['textContour']);
+  recoverAutoColorPresets(world,{image:[preset]});
+  applyAutoColorPreset(world,undefined,'image',preset);
+ }
+})));

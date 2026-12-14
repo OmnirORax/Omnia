@@ -355,3 +355,26 @@ test('carrier DOF availability is the intersection of selected carrier capabilit
 
  assert.deepEqual(supportedInkDofs([]),[]);
 });
+
+
+test('Text Edge is a nested Text part with its own persisted selection-method DOF',()=>{
+ const text=PAINT_CARRIERS.find(carrier=>carrier.id==='text');
+ const edge=PAINT_CARRIERS.find(carrier=>carrier.id==='textContour');
+ assert.ok(text);assert.ok(edge);
+ assert.equal(edge.parent,text.id);
+ assert.ok(text.leaves.includes('text'));
+ assert.ok(!text.leaves.includes('textContour'));
+ assert.equal(supportsInkDof('textContour','contourMethod'),true);
+ assert.equal(supportsInkDof('text','contourMethod'),false);
+ assert.ok(supportedInkDofs(['textContour']).includes('contourMethod'));
+ assert.ok(!supportedInkDofs(['text','textContour']).includes('contourMethod'));
+ const {id,profiles}=createInkFilter(undefined,'Scaled boundary',{contourWidth:AC_EDGE_THICKNESS.max,contourMethod:'scaled-boundary'});
+ const linked=linkInkFilter(profiles,['textContour'],id);
+ assert.equal(resolveInkFilterTuning(linked,'textContour').contourMethod,'scaled-boundary');
+ assert.equal(resolveInkFilterTuning(linked,'text')?.contourMethod,undefined);
+ assert.equal(validInkFilterDelta({contourMethod:'scaled-boundary'},'textContour'),true);
+ assert.equal(validInkFilterDelta({contourMethod:'not-a-method'},'textContour'),false);
+ assert.equal(validInkFilterDelta({contourMethod:'scaled-boundary'},'text'),false);
+ assert.equal(captureInkConfig('textContour',{...acInkMaterial(),contourWidth:AC_EDGE_THICKNESS.max,contourMethod:'scaled-boundary'}).contourMethod,'scaled-boundary');
+ assert.ok(validInkFilterProfiles(linked));
+});

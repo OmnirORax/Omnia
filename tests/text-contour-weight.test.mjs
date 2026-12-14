@@ -103,3 +103,17 @@ test('glyph runs expose their measured CSS font size',()=>{
  const glyph=measureGlyphRun({},'sample',{left:0,top:0,width:24,height:24},style,0,0,true);
  assert.equal(glyph.fontSize,24);
 });
+
+
+test('Text Edge exposes both selection methods over the same glyph coverage without a second mask',async()=>{
+ const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const ui=await readFile(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
+ assert.match(shader,/if\(acTextEdgeMethod==1\)/);
+ assert.match(shader,/vec2 scaledSize=max\(vec2\(1\.0\),vec2\(size\)\/scale\)/);
+ assert.match(shader,/edgeShapeNeighbors\(cellCenter,1\.0\/scaledSize,center,0\)\.x/);
+ assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)\.x/);
+ assert.match(gpu,/u\.acTextEdgeMethod\.value=tuning\.contourMethod==='scaled-boundary'\?1:0/);
+ assert.match(gpu,/u\.acTextEdgeRadius\.value=edge\?edgeWidth\*textFontScale\*pixelRatio:0/);
+ assert.match(ui,/checkbox\('Scale 1px boundary'/);
+});
