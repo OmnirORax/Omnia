@@ -30,8 +30,8 @@ export function paintLeafActive(rule:AutoColorRule|undefined,source:PaintSource,
 export function textContourActive(rule?:AutoColorRule){return paintLeafActive(rule,'ordinary','textContour')||paintLeafActive(rule,'motif','textContour');}
 /** The edge target is a spatial variant of Text, not an independent glyph carrier. */
 export function textEdgeActive(rule?:AutoColorRule){
- const text=paintLeafActive(rule,'ordinary','text')||paintLeafActive(rule,'motif','text');
- return text&&textContourActive(rule);
+ return (paintLeafActive(rule,'ordinary','text')&&paintLeafActive(rule,'ordinary','textContour'))||
+  (paintLeafActive(rule,'motif','text')&&paintLeafActive(rule,'motif','textContour'));
 }
 export function paintLeafLocked(rule:AutoColorRule|undefined,source:PaintSource,leaf:PaintLeaf){
  return rule?.paintLocks?.includes(paintLeafKey(source,leaf))??!paintLeafActive(rule,source,leaf);

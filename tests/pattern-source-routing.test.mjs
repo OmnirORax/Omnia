@@ -51,4 +51,6 @@ test('Text edge is a scoped Text variant, not a separate activation without Text
  assert.equal(textEdgeActive(withoutText),false);
  const lockedText=activeRule({paintLocks:['ordinary:text']});
  assert.equal(textEdgeActive(lockedText),true);
+ const crossRoute=activeRule({imageV2:{motifMapping:true,motifChannels:['textContour']}});
+ assert.equal(textEdgeActive(crossRoute),false);
 });
