@@ -127,6 +127,8 @@ test('Text Edge can modify existing composited pixels as an alternative to paint
  assert.match(shader,/offsetTextEdgePixel\(outColor,vec3\(0\.0\),textEdgeSource\)/);
  assert.match(shader,/vec4 offsetTextEdgePixel\(vec4 layer,vec3 reference,vec3 fallbackInk\)/);
  assert.match(shader,/vec2 offsets=acTextEdgeOffsets\*acTextEdgeTuning\.y/);
+ assert.match(shader,/vec3 raw=acTextEdgeHasColor\?acTextEdgeColor:fallbackInk/);
+ assert.match(shader,/vec3 source=acRawSource\?acSourceInk\(raw,acTextEdgeMaterial,acTextEdgeBlackOnly\):raw/);
  assert.match(shader,/if\(textEdgeCoverage>0\.0&&acTextEdgeApplication==0\)/);
  assert.match(shader,/if\(textEdgeCoverage>0\.0&&acTextEdgeApplication==1\)/);
  assert.match(shader,/outColor=mix\(outColor,corrected,clamp\(textEdgeCoverage,0\.0,1\.0\)\)/);
