@@ -118,3 +118,18 @@ test('Text Edge exposes both selection methods over the same glyph coverage with
  assert.match(gpu,/u\.acTextEdgeRadius\.value=edge\?edgeWidth\*textFontScale\*pixelRatio:0/);
  assert.match(ui,/checkbox\('Scale 1px boundary'/);
 });
+
+test('Text Edge can modify existing composited pixels as an alternative to painting a contour',async()=>{
+ const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const ui=await readFile(new URL('../src/scene/uiEmissionControls.ts',import.meta.url),'utf8');
+ assert.match(shader,/uniform int acMode,acTextEffect,acEdgeContrast,acTextEdgeMethod,acTextEdgeApplication/);
+ assert.match(shader,/vec3 offsetTextEdgeColor\(vec3 ink,vec3 fallbackInk\)/);
+ assert.match(shader,/vec4 offsetTextEdgePixel\(vec4 layer,vec3 reference,vec3 fallbackInk\)/);
+ assert.match(shader,/vec2 offsets=acTextEdgeOffsets\*acTextEdgeTuning\.y/);
+ assert.match(shader,/if\(textEdgeCoverage>0\.0&&acTextEdgeApplication==0\)/);
+ assert.match(shader,/if\(textEdgeCoverage>0\.0&&acTextEdgeApplication==1\)/);
+ assert.match(shader,/outColor=mix\(outColor,corrected,clamp\(textEdgeCoverage,0\.0,1\.0\)\)/);
+ assert.match(gpu,/u\.acTextEdgeApplication\.value=tuning\.contourApplication==='offset'\?1:0/);
+ assert.match(ui,/checkbox\('Modify existing pixels'/);
+});
