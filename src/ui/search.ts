@@ -12,8 +12,9 @@ export function searchNodeNames(nodes:readonly {origin:unknown;label:string}[],q
  const needle=query.trim().toLocaleLowerCase(),matches=new Set<string>();
  if(!needle)return matches;
  for(const node of nodes){
+  if(!node.label.toLocaleLowerCase().includes(needle))continue;
   const id=JSON.stringify(node.origin);
-  if(id&&(!scope||scope.has(id))&&node.label.toLocaleLowerCase().includes(needle))matches.add(id);
+  if(id&&(!scope||scope.has(id)))matches.add(id);
  }
  return matches;
 }
