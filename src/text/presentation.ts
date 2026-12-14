@@ -87,7 +87,6 @@ export function documentTablePresentation(read:()=>World){
   };
   return StateField.define<DecorationSet>({
     create(state){
-      world=read();nodes=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));assets=new Map((world.assets??[]).map(asset=>[asset.id,asset]));
       scan(state);renderMissing(state);return decorations(state);
     },
     update(value,tr){
