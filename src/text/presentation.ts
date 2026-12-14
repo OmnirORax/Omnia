@@ -44,13 +44,23 @@ export function documentPresentation(read: () => World) {
   return ViewPlugin.fromClass(class {
     decorations: DecorationSet;
     world:World|undefined;nodes=new Map<string,Structure>();assets=new Map<string,import('../graph/assets.ts').VisualAsset>();
+    tableCache=new Map<number,{from:number;to:number;html:string}>();
     constructor(view: EditorView) { this.decorations = this.build(view); }
     update(update: import('@codemirror/view').ViewUpdate) {
+      if(update.docChanged){
+        const next=new Map<number,{from:number;to:number;html:string}>();
+        for(const entry of this.tableCache.values()){
+          if(update.changes.touchesRange(entry.from,entry.to))continue;
+          const from=update.changes.mapPos(entry.from,1),to=update.changes.mapPos(entry.to,-1);
+          if(to>=from)next.set(from,{...entry,from,to});
+        }
+        this.tableCache=next;
+      }
       if (update.transactions.some(tr=>tr.effects.some(effect=>effect.is(refreshDocumentGlyphs))) || update.docChanged || update.selectionSet || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = this.build(update.view);
     }
     build(view: EditorView) {
       const world=read();
-      if(world!==this.world){this.world=world;this.nodes=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));this.assets=new Map((world.assets??[]).map(asset=>[asset.id,asset]));}
+      if(world!==this.world){this.world=world;this.nodes=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));this.assets=new Map((world.assets??[]).map(asset=>[asset.id,asset]));this.tableCache.clear();}
       let glyphs:ReturnType<typeof createGlyphPresentation>|undefined;
       const allGlyphs=view.state.field(glyphField),tree=syntaxTree(view.state),selectedLines=view.state.selection.ranges.map(r=>({from:view.state.doc.lineAt(r.from).from,to:view.state.doc.lineAt(r.to).to}));
       const ranges: import('@codemirror/state').Range<Decoration>[] = [],renderedTables:{from:number;to:number}[]=[];
@@ -59,14 +69,20 @@ export function documentPresentation(read: () => World) {
           if(node.name!=='Table'||node.to<=node.from||renderedTables.some(table=>table.from===node.from&&table.to===node.to))return;
           const editing=view.state.selection.ranges.some(range=>range.empty?range.head>node.from&&range.head<node.to:range.from<node.to&&range.to>node.from);
           if(editing)return false;
-          const value=fromSource(sliceSource(view.state,node.from,node.to));
-          const html=markdownHTML(value,part=>{
-            const node=this.nodes.get(part.glyph);glyphs??=createGlyphPresentation(world);
-            const asset=(node&&glyphs(node)?.asset)??(node?.visual?.assetId?this.assets.get(node.visual.assetId):undefined);
-            const label=node?.label||'Glyph',body=asset?.kind==='image'?'<img src="'+escapeHTML(asset.dataUrl)+'" alt="'+escapeHTML(label)+'">':escapeHTML(node?.visual?.character||node?.label||'•');
-            const word=part.word===null?' data-node-detached="true"':part.word!==undefined?' data-node-word="'+escapeHTML(part.word)+'"':'';
-            return '<span class="document-glyph" data-node-glyph="'+escapeHTML(part.glyph)+'"'+word+' aria-label="'+escapeHTML(label)+'">'+body+'</span>';
-          },node.from);
+          const cached=this.tableCache.get(node.from);
+          let html=cached?.to===node.to?cached.html:undefined;
+          if(html===undefined){
+            const value=fromSource(sliceSource(view.state,node.from,node.to));
+            html=markdownHTML(value,part=>{
+              const node=this.nodes.get(part.glyph);glyphs??=createGlyphPresentation(world);
+              const asset=(node&&glyphs(node)?.asset)??(node?.visual?.assetId?this.assets.get(node.visual.assetId):undefined);
+              const label=node?.label||'Glyph',body=asset?.kind==='image'?'<img src="'+escapeHTML(asset.dataUrl)+'" alt="'+escapeHTML(label)+'">':escapeHTML(node?.visual?.character||node?.label||'•');
+              const word=part.word===null?' data-node-detached="true"':part.word!==undefined?' data-node-word="'+escapeHTML(part.word)+'"':'';
+              return '<span class="document-glyph" data-node-glyph="'+escapeHTML(part.glyph)+'"'+word+' aria-label="'+escapeHTML(label)+'">'+body+'</span>';
+            },node.from);
+            if(this.tableCache.size>=8)this.tableCache.delete(this.tableCache.keys().next().value!);
+            this.tableCache.set(node.from,{from:node.from,to:node.to,html});
+          }
           ranges.push(Decoration.replace({widget:new TableWidget(node.from,html),block:true}).range(node.from,node.to));
           renderedTables.push({from:node.from,to:node.to});
           return false;
