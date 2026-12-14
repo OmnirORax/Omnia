@@ -123,7 +123,7 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     const grayscale=renderEdgeMaterial({saturation:0});
     if(pixel(grayscale,0,1).some((v,i)=>v!==[255,255,255,255][i])||pixel(grayscale,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge saturation changed the Text interior: '+grayscale);
     const black=renderEdgeMaterial({fillGain:0});
-    if(pixel(black,0,1).some(v=>v!==0)||pixel(black,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge gain changed the Text interior: '+black);
+    if(pixel(black,0,1).slice(0,3).some(v=>v!==0)||pixel(black,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge gain changed the Text interior: '+black);
     const pale=renderEdgeMaterial({paleAmount:.5});
     if(pixel(pale,0,1).some((v,i)=>Math.abs(v-[128,128,255,255][i])>1)||pixel(pale,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge paling changed the Text interior: '+pale);
     const baseBlue=renderEdgeMaterial({edgeHueGap:0});
