@@ -42,14 +42,17 @@ test('both contour passes use the same radius and restore renderer state',()=>{
  }finally{contour.dispose();}
 });
 
-test('Text edge modifies the existing glyph ink through a shader stencil, without a second contour',async()=>{
+test('Text edge reuses the existing erosion mask, with stencil fallback for mismatched widths',async()=>{
  const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ assert.match(shader,/acTextEdgeStencil/);
+ assert.match(shader,/imagePixelInnerEdge\(textShapeCoverage,edgeInterior\)/);
  assert.match(shader,/edgeShapeNeighbors\(geometry,edgeRadius,textShapeCoverage,0\)/);
  assert.match(shader,/textEdgeInk\(textEdgeSource\)/);
  assert.match(shader,/inkDisplay=mix\(inkDisplay,edgeDisplay,textEdgeCoverage\*acTextEdgeTuning\.y\)/);
  assert.doesNotMatch(shader,/textContourInk|acSeparateContour|acContourCore/);
  assert.doesNotMatch(gpu,/alternateContour|acSeparateContour|acContourCore/);
- assert.match(gpu,/if\(legacy&&/);
- assert.doesNotMatch(gpu,/legacy\|\|ink/);
+ assert.match(gpu,/const useEdgeStencil=legacy&&edge&&Math\.abs\(edgeWidth-contourWidth\)>0\.0001/);
+ assert.match(gpu,/const maskWidth=legacy\?contourWidth:edge\?edgeWidth:contourWidth/);
+ assert.match(gpu,/if\(\(legacy\|\|edge\)&&!useEdgeStencil/);
 });
