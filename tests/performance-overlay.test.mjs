@@ -143,10 +143,10 @@ test('pause publishes pending samples and freezes them until resumed or reset', 
 
 test('performance overlay has no panel or graph background', async () => {
   const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
-  const panel = css.match(/#performance-overlay\\s*\\{([^}]+)\\}/)?.[1] ?? '';
-  const graph = css.match(/#performance-overlay canvas\\s*\\{([^}]+)\\}/)?.[1] ?? '';
-  assert.match(panel, /background:\\s*transparent/);
-  assert.match(panel, /border:\\s*0/);
-  assert.match(panel, /padding:\\s*0/);
-  assert.match(graph, /background:\\s*transparent/);
+  const panel = css.match(/#performance-overlay\s*\{([^}]+)\}/)?.[1] ?? '';
+  const graph = css.match(/#performance-overlay canvas\s*\{([^}]+)\}/)?.[1] ?? '';
+  assert.match(panel, /background:\s*transparent/);
+  assert.match(panel, /border:\s*0/);
+  assert.match(panel, /padding:\s*0/);
+  assert.match(graph, /background:\s*transparent/);
 });
