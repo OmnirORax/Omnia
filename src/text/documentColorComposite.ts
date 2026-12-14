@@ -90,7 +90,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
   acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillColor:{value:new THREE.Vector3()},acFillHasColor:{value:false},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
   acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeColor:{value:new THREE.Vector3()},acTextEdgeHasColor:{value:false},acTextEdgeBlackOnly:{value:false},acTextEdgePale:{value:0},acTextEdgeOffsets:{value:new THREE.Vector2()},acTextEdgeExcludeBW:{value:false},
-  acTextEdge:{value:false},acTextEdgeWidth:{value:1},acTextEdgeRadius:{value:0},acTextEdgeMethod:{value:0},acTextEdgeTuning:{value:new THREE.Vector2(1,1)},
+  acTextEdge:{value:false},acTextEdgeWidth:{value:1},acTextEdgeRadius:{value:0},acTextEdgeMethod:{value:0},acTextEdgeApplication:{value:0},acTextEdgeTuning:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
@@ -103,7 +103,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform vec2 acTextEdgeTuning,acTextEdgeOffsets;
   uniform vec4 acFillMaterial,acTextEdgeMaterial;uniform float acTextEdgePale,acTextEdgeRadius;
   uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
-  uniform int acMode,acTextEffect,acEdgeContrast,acTextEdgeMethod;
+  uniform int acMode,acTextEffect,acEdgeContrast,acTextEdgeMethod,acTextEdgeApplication;
   uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges,acNeutralBlackOnly,acGlowBlackOnly,acEdgeExcludeBW;
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
   uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acGlowBWCutoff,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
@@ -271,6 +271,23 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    }
    return ink;
   }
+
+  // Historical same-pixel contour: offset the visible ink itself, never paint a second layer.
+  vec3 offsetTextEdgeColor(vec3 ink,vec3 fallbackInk){
+   vec2 offsets=acTextEdgeOffsets*acTextEdgeTuning.y;
+   if(all(equal(offsets,vec2(0.0))))return ink;
+   bool neutral=uiNeutralEffect(fallbackInk,acTextEdgeMaterial.w>0.0?acTextEdgeMaterial.w:.09,acTextEdgeBlackOnly);
+   if((acTextEdgeExcludeBW||acEdgeExcludeBW)&&neutral)return ink;
+   return adjustCoreColor(ink,fallbackInk,neutral&&acTextEdgeMaterial.w>0.0,offsets);
+  }
+  vec4 offsetTextEdgePixel(vec4 layer,vec3 reference,vec3 fallbackInk){
+   vec3 visible=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
+   vec3 target=offsetTextEdgeColor(visible,fallbackInk);
+   vec4 corrected=acOverlay(reference,target,layer.a);
+   float alpha=min(corrected.a,acPaintOpacity);
+   return vec4(clamp(target-reference*(1.0-alpha),0.0,alpha),alpha);
+  }
+
   void main(){
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
    vec2 glyph=(panel-maskBounds.xy)/maskBounds.zw;
@@ -352,7 +369,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      vec3 ink=clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0);
      if(coreAdjust)ink=adjustCoreColor(ink,fill.rgb,preserveBW,acCoreOffsets);
      if(coreAdjust&&!preserveBW)ink=textBoundarySaturation(ink,fillCoverage,geometry,1.0/vec2(size),acCoreOffsets.x);
-     if(textEdgeCoverage>0.0)ink=mix(ink,textEdgeInk(textEdgeSource),textEdgeCoverage*acTextEdgeTuning.y);
+     if(textEdgeCoverage>0.0){
+      if(acTextEdgeApplication==0)ink=mix(ink,textEdgeInk(textEdgeSource),textEdgeCoverage*acTextEdgeTuning.y);
+      else ink=mix(ink,offsetTextEdgeColor(ink,textEdgeSource),clamp(textEdgeCoverage,0.0,1.0));
+     }
      outColor=vec4(ink,1.0)*acPaintOpacity;
      return;
     }
@@ -377,7 +397,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      vec3 inkDisplay=clamp(displayColour(acCoreInk(fill.rgb,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0);
      if(coreAdjust)inkDisplay=adjustCoreColor(inkDisplay,fill.rgb,preserveBW,acCoreOffsets);
      if(coreAdjust&&!preserveBW)inkDisplay=textBoundarySaturation(inkDisplay,fillCoverage,geometry,1.0/vec2(size),acCoreOffsets.x);
-     if(textEdgeCoverage>0.0){
+     if(textEdgeCoverage>0.0&&acTextEdgeApplication==0){
       vec3 edgeDisplay=displayColour(acCoreInk(textEdgeInk(textEdgeSource),acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,0.0));
       inkDisplay=mix(inkDisplay,edgeDisplay,textEdgeCoverage*acTextEdgeTuning.y);
      }
@@ -398,6 +418,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      if(uiPeak(abs(auraDelta))>0.0||neighborhood>0.0)outColor=over(outColor,acOverlay(displayColour(reference),displayColour(base+auraDelta),0.0));
     }else outColor=acOverlay(displayColour(reference),displayColour(lit),a);
     outColor*=acPaintOpacity;
+    if(textEdgeCoverage>0.0&&acTextEdgeApplication==1){
+     vec4 corrected=offsetTextEdgePixel(outColor,displayColour(reference),textEdgeSource);
+     outColor=mix(outColor,corrected,clamp(textEdgeCoverage,0.0,1.0));
+    }
     return;
    }
    }
