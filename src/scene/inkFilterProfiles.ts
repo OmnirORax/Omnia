@@ -149,7 +149,7 @@ export function supportsInkTuning(leaf:InkLeaf,key:InkTuningKey){
  const contourWidthKey=key==='contourWidth'||(Object.values(CONTOUR_WIDTH_DOFS) as readonly string[]).includes(key);
  return !contourWidthKey||leaf==='textContour';
 }
-export function supportsInkValue(leaf:PaintLeaf,key:InkValueKey){return (INK_VALUE_DOFS[key].supports as readonly PaintLeaf[]).includes(leaf);}
+export function supportsInkValue(leaf:PaintLeaf,key:InkValueKey){const dof=INK_VALUE_DOFS[key];return !!dof&&(dof.supports as readonly PaintLeaf[]).includes(leaf);}
 function validInkValue(key:InkValueKey,value:unknown){return (INK_VALUE_DOFS[key].values as readonly unknown[]).includes(value);}
 function tuningValue(key:ScalarDof,base:number,delta:number){
  const {min,max}=scalarDofs[key];return Math.max(min,Math.min(max,base+delta));

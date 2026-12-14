@@ -3,7 +3,7 @@ import {PAINT_CARRIERS,PAINT_LEAVES} from '../src/scene/autoColorChannels.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
-import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,validInkFilterDelta,sharedInkFilterTuning,sharedInkFilterContourWidth,CONTOUR_WIDTH_DOFS,captureInkConfig,supportsInkDof,supportedInkDofs,INK_DOF_KEYS} from '../src/scene/inkFilterProfiles.ts';
+import {createInkFilter,editSharedInkFilter,linkInkFilter,editLocalInkFilter,coupleInkFilter,resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,validInkFilterProfiles,validInkFilterDelta,sharedInkFilterTuning,sharedInkFilterContourWidth,CONTOUR_WIDTH_DOFS,captureInkConfig,supportsInkDof,supportsInkValue,supportedInkDofs,INK_DOF_KEYS} from '../src/scene/inkFilterProfiles.ts';
 
 test('named filters share only authored differences, with local component offsets',()=>{
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
@@ -392,6 +392,7 @@ test('Text Edge is a nested Text part with an independent persisted application 
  assert.ok(text.leaves.includes('text'));
  assert.ok(!text.leaves.includes('textContour'));
  assert.equal(supportsInkDof('textContour','contourMethod'),false);
+ assert.equal(supportsInkValue('textContour','contourMethod'),false);
  assert.equal(supportsInkDof('text','contourMethod'),false);
  assert.ok(!supportedInkDofs(['textContour']).includes('contourMethod'));
  assert.ok(!supportedInkDofs(['text','textContour']).includes('contourMethod'));
