@@ -7,6 +7,9 @@ import {textStyle,textBorderStyle,updateUIAppearance,nativeACTextPaint} from '..
 import {visualProperties} from '../src/properties/visual.ts';
 import {acInkMaterial} from '../src/properties/acSourceInk.ts';
 import {DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
+import * as THREE from 'three';
+import {emitterNeutralFilter} from '../src/text/uiEmissionFilter.ts';
+import {readFile} from 'node:fs/promises';
 import {TARGETS,sharedUIDecoration} from '../src/composer/runtime/appearance/registry.ts';
 
 test('old text channels and background glow retire on import without changing node body or fill settings',()=>{
@@ -63,6 +66,37 @@ test('native AC Text glow inherits its color and brightness unless Text is indep
  assert.equal(nativeACTextPaint({color:'#abcdef'},rule,zeroPalette).glow,0,'zero Text brightness also suppresses uniform glow');
  const independent=nativeACTextPaint({color:'#abcdef'}, {...rule,manual:['text']},brightPalette);
  assert.notEqual(independent.glowColor,bright.glowColor,'manual Text retains the separate glow source');
+});
+
+test('coupled document Text emission uses the full Text material; independent emission keeps its own source',()=>{
+ const uniforms={
+  acTextGlowCoupled:{value:true},
+  acFillMaterial:{value:new THREE.Vector4(1,.1,.35,.07)},
+  acFillInk:{value:new THREE.Vector4(.2,.3,.25,2)},
+  acEmissionMaterial:{value:new THREE.Vector4(1,0,1,.09)},
+  acNeutralBlackOnly:{value:false},acNeutralThreshold:{value:.09},acNeutralNoGlow:{value:false},
+ };
+ const coupled=emitterNeutralFilter({},uniforms);
+ assert.deepEqual(coupled.material.toArray(),[1,.1,.35,.07]);
+ assert.deepEqual(coupled.inkMaterial.toArray(),[.2,.3,.25,2]);
+ assert.equal(coupled.coupled,true);
+ const filtered=emitterNeutralFilter({neutralFilter:{cutoff:.2,blackOnly:true,exclude:true}},uniforms);
+ assert.equal(filtered.material.w,.2);assert.equal(filtered.blackOnly,true);assert.equal(filtered.exclude,true);
+ uniforms.acTextGlowCoupled.value=false;
+ const independent=emitterNeutralFilter({},uniforms);
+ assert.deepEqual(independent.material.toArray(),[1,0,1,.09]);
+ assert.equal(independent.coupled,false);
+});
+
+test('document Text propagation and preview apply hue and saturation offsets from the coupled material',async()=>{
+ const propagation=await readFile(new URL('../src/text/uiEmissionPropagation.ts',import.meta.url),'utf8');
+ const preview=await readFile(new URL('../src/text/uiEmissionPreview.ts',import.meta.url),'utf8');
+ for(const shader of [propagation,preview]){
+  assert.match(shader,/acMaterialInkGLSL/);
+  assert.match(shader,/filter\\.inkMaterial\\.toArray\\(\\)/);
+ }
+ assert.match(propagation,/textCoupled\\?acMaterialInk\\(rgb,sourceMaterial,inkMaterial/);
+ assert.match(preview,/textCoupled\\?acMaterialInk\\(ink,sourceMaterial,inkMaterial/);
 });
 
 test('native text fallback follows AC fill and glow independently of motif classification',()=>{
