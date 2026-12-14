@@ -1,5 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,AC_EDGE_THICKNESS,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
@@ -124,10 +124,12 @@ export function paintLeafMaterial(settings:PaletteSettings|undefined,source:Pain
  return material?{...material,color:material.color??null}:acInkMaterial(settings?.uiEmission);
 }
 export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource){
- return paintLeafTuning(settings,source,'textContour').contourWidth??acEdgeThickness(settings?.uiEmission);
+ // The old textContour value is a compatibility fallback only. B/W contour
+ // thickness is a separate UiEmission setting and is never inherited here.
+ return paintLeafTuning(settings,source,'text').contourWidth??paintLeafTuning(settings,source,'textContour').contourWidth??AC_EDGE_THICKNESS.initial;
 }
 export function effectiveContourWidth(settings:PaletteSettings|undefined){
- return paintLeafContourWidth(settings,motifMapped(settings,'textContour')?'motif':'ordinary');
+ return paintLeafContourWidth(settings,motifMapped(settings,'text')?'motif':'ordinary');
 }
 export function effectiveInkMaterial(settings:PaletteSettings|undefined,leaf:InkLeaf){
  return paintLeafMaterial(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf);

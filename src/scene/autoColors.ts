@@ -8,7 +8,7 @@ import {writePaint} from '../core/appearance.ts';
 import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
 import {imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
-import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,PAINT_LEAVES,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel,PAINT_SOURCES,paintSourceLeaves,paintLeafKey,type PaintLeaf,type PaintSource,type PaintLeafKey,type GlowLeaf} from './autoColorChannels.ts';
+import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,PAINT_LEAVES,canonicalPaintLeaf,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel,PAINT_SOURCES,paintSourceLeaves,paintLeafKey,type PaintLeaf,type PaintSource,type PaintLeafKey,type GlowLeaf} from './autoColorChannels.ts';
 export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<'ac'|'motifs',AutoColorChannel[]>>;imageV2?:ImageV2Settings;acChannels?:readonly PaintLeaf[];paintLocks?:readonly PaintLeafKey[]};
 export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
  return !!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes(channel)&&(channel!=='buttonBorder'||!rule.acChannels||rule.acChannels.includes(channel)||motifMappingChannel(rule,channel));
@@ -28,6 +28,8 @@ export function paintLeafActive(rule:AutoColorRule|undefined,source:PaintSource,
  return source==='motif'?motif:!motif&&(rule.acChannels?.includes(leaf)??(leaf==='checkbox'?ruleAuto(rule,'text'):!!gate));
 }
 export function textContourActive(rule?:AutoColorRule){return paintLeafActive(rule,'ordinary','textContour')||paintLeafActive(rule,'motif','textContour');}
+/** The edge region only modifies an active Text carrier. */
+export function textEdgeActive(rule?:AutoColorRule){return paintCarrierActive(rule,'text')&&textContourActive(rule);}
 export function paintLeafLocked(rule:AutoColorRule|undefined,source:PaintSource,leaf:PaintLeaf){
  return rule?.paintLocks?.includes(paintLeafKey(source,leaf))??!paintLeafActive(rule,source,leaf);
 }
@@ -44,10 +46,11 @@ export function paintCarrierLocked(rule:AutoColorRule|undefined,leaf:PaintLeaf){
 }
 /** One centered source field is shared by every active, unlocked AC carrier. */
 export function patternSourceActive(rule:AutoColorRule|undefined,palette:Pick<PaletteSettings,'centerImagePixels'>|undefined,leaf:PaintLeaf){
- return !!palette?.centerImagePixels&&paintCarrierActive(rule,leaf)&&!paintCarrierLocked(rule,leaf);
+ const target=canonicalPaintLeaf(leaf);
+ return !!palette?.centerImagePixels&&paintCarrierActive(rule,target)&&!paintCarrierLocked(rule,target);
 }
 export function patternSourceTargets(rule:AutoColorRule|undefined,palette:Pick<PaletteSettings,'centerImagePixels'>|undefined,leaves:readonly PaintLeaf[]=PAINT_LEAVES){
- return new Set(leaves.filter(leaf=>patternSourceActive(rule,palette,leaf)));
+ return new Set(leaves.filter(leaf=>patternSourceActive(rule,palette,leaf)).map(canonicalPaintLeaf));
 }
 export function unlockedPaintCarrierKeys(rule?:AutoColorRule){return paintHierarchyKeys('ordinary').filter(key=>!paintCarrierLocked(rule,paintKeyParts(key)[1]));}
 function installHierarchyRule(world:World,origin:Origin|undefined,ordinary:readonly PaintLeaf[],motif:readonly PaintLeaf[],locks:readonly PaintLeafKey[],enabledOverride?:boolean){

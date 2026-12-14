@@ -30,17 +30,18 @@ export const MOTIF_GLOW_LABELS:Record<typeof MOTIF_GLOW_CHANNELS[number],string>
 
 export type GlowLeaf=typeof MOTIF_GLOW_CHANNELS[number];
 export type PaintLeaf=Exclude<MotifColorChannel,'textGlow'>;
+/** The legacy textContour key now names the edge region of the Text carrier. */
+export function canonicalPaintLeaf(leaf:PaintLeaf):PaintLeaf{return leaf==='textContour'?'text':leaf;}
 export type PaintSource='ordinary'|'motif';
 export type PaintLeafKey=`${PaintSource}:${PaintLeaf}`;
 export type GlowLeafKey=`${PaintSource}:${GlowLeaf}`;
 export const PAINT_SOURCES=['ordinary','motif'] as const;
 export const PAINT_LEAVES:readonly PaintLeaf[]=MOTIF_COLOR_CHANNELS.filter((c):c is PaintLeaf=>c!=='textGlow');
 /** Node-scoped AC omits global-only mouse-trail and ripple carriers. */
-export const NODE_PAINT_LEAVES:readonly PaintLeaf[]=PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple');
+export const NODE_PAINT_LEAVES:readonly PaintLeaf[]=PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple'&&leaf!=='textContour');
 /** User-facing carriers group the ink and glow leaves edited by one AC target. */
 export const PAINT_CARRIERS=[
- {id:'text',label:'Text and icons',icon:'T',leaves:['text','icon','glyphGlow']},
- {id:'textContour',label:'Text contour',icon:'T◌',leaves:['textContour']},
+ {id:'text',label:'Text and icons',icon:'T',leaves:['text','icon','glyphGlow','textContour']},
  {id:'windowContours',label:'Window contours',icon:'□',leaves:['border','borderGlow']},
  {id:'backgrounds',label:'Backgrounds',icon:'■',leaves:['background']},
  {id:'buttonContours',label:'Button contours',icon:'▭',leaves:['buttonBorder','buttonBorderGlow']},

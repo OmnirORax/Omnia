@@ -125,7 +125,7 @@ export function remapInkBinding(binding:InkFilterBinding,remap:ReadonlyMap<strin
  return binding;
 }
 const tuningKeys=Object.keys(scalarDofs) as ScalarDof[];
-export function supportsInkTuning(leaf:InkLeaf,key:InkTuningKey){return key!=='contourWidth'||leaf==='textContour';}
+export function supportsInkTuning(leaf:InkLeaf,key:InkTuningKey){return key!=='contourWidth'||leaf==='text'||leaf==='textContour';}
 function tuningValue(key:ScalarDof,base:number,delta:number){
  const {min,max}=scalarDofs[key];return Math.max(min,Math.min(max,base+delta));
 }
