@@ -83,6 +83,16 @@ test('WebGL AC uses one source field and pattern sampling preserves original sou
     uniforms.image.value=source;render(frame);detectionSource.dispose();
     // Exercise the real glyph compositor: edge DOFs recolor only the inward
     // band of the existing Text mask. No second contour mask or overlay is used.
+    // Preserve the original two-pixel compositor result used by the field checks below.
+    const baselineMask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255]),2,1);baselineMask.needsUpdate=true;
+    const baselineComposite=createDocumentColorComposite(baselineMask,baselineMask,baselineMask),baselineUniforms=baselineComposite.uniforms;
+    baselineUniforms.baseFill.value=target.textures[0];baselineUniforms.baseContour.value=target.textures[1];
+    baselineUniforms.maskBounds.value.set(0,0,2,1);baselineUniforms.surface.value.set(0,0,2,1);baselineUniforms.backdropSize.value.set(2,1);
+    baselineUniforms.acMode.value=2;baselineUniforms.acCoreLock.value=true;baselineUniforms.acSharp.value=true;
+    const baselineQuad=new FullScreenQuad(baselineComposite.material),baselineOutput=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
+    renderer.setRenderTarget(baselineOutput);baselineQuad.render(renderer);
+    const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(baselineOutput,0,0,2,1,glyphs);
+    baselineQuad.dispose();baselineOutput.dispose();baselineComposite.material.dispose();baselineMask.dispose();
     const edgeMaskBytes=new Uint8Array(3*3*4);
     for(let i=0;i<9;i++)edgeMaskBytes.set([255,0,0,255],i*4);
     const edgeMask=new T.DataTexture(edgeMaskBytes,3,3);edgeMask.needsUpdate=true;
