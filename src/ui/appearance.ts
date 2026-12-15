@@ -50,20 +50,22 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const tuning=preview&&previewChannel&&isInkLeaf(previewChannel)?paintLeafTuning(palette,preview.source,previewChannel):effectivePaintTuning(palette,fillChannel,autoFill);
  const textIndependent=!!rule.manual.includes('text');
  const coupledTextGlow=fillChannel==='text'&&!textIndependent&&(!preview||preview.channel==='text'||preview.channel==='textGlow');
- let shaded:number[]|undefined;
+ let glowInk:number[]|undefined;
  if(autoFill){
   const coreGlow=preview?previewGlow:fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAutoGlow(rule,'glyphGlow'))??glow:glow;
   const material=tuning.material,raw=material?.color?paletteRGB(material.color).map(v=>v/255):rawSource(coupledTextGlow?fillChannel:preview?.channel??fillChannel);
   const fill=acSourceInkRGB(raw,material??acSourceTuning(emission)),core=acCoreRadiance(coreGlow);
   const ink=coreGlow.coreLock||preview?.channel==='textContour'?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
-  shaded=ink.map(v=>Math.min(1,(v+(1-v)*(material?.paleAmount??emission.paleAmount))*tuning.brightness));
+  const paleInk=ink.map(v=>Math.min(1,v+(1-v)*(material?.paleAmount??emission.paleAmount)));
+  glowInk=material?acAdjustInkRGB(paleInk,fill,raw,material):paleInk;
+  const shaded=paleInk.map(v=>Math.min(1,v*tuning.brightness));
   color=hex(material?acAdjustInkRGB(shaded,fill,raw,material):shaded);
  }
  if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  const mappedGlow=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
- const rgb=coupledTextGlow&&shaded?shaded:source(preview?.channel??'textGlow');
+ const rgb=coupledTextGlow&&glowInk?glowInk:source(preview?.channel??'textGlow');
  const hue=mappedGlow.sourceMode==='hue'?acHueRGB(rgb):acRotateHueRGB(rgb,acHueShift(mappedGlow));
- const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
+ const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight).map(v=>v*(coupledTextGlow?tuning.brightness:1));
  const alpha=acTextEmissionEnabled(mappedGlow)?peak(light):0;
  return {...base,color,opacity:1-tuning.transparency,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha*(preview?1:1-tuning.transparency),glowSpread:mappedGlow.spread};
 }

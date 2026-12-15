@@ -6,6 +6,7 @@ import {readPaint,writePaint,paintPreview} from '../src/core/appearance.ts';
 import {textStyle,textBorderStyle,updateUIAppearance,nativeACTextPaint} from '../src/ui/appearance.ts';
 import {visualProperties} from '../src/properties/visual.ts';
 import {acInkMaterial} from '../src/properties/acSourceInk.ts';
+import {DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 import {TARGETS,sharedUIDecoration} from '../src/composer/runtime/appearance/registry.ts';
 
 test('old text channels and background glow retire on import without changing node body or fill settings',()=>{
@@ -47,7 +48,7 @@ test('text and UI decoration switch together even when a legacy background has a
 });
 
 test('native AC Text glow inherits its color and brightness unless Text is independent',()=>{
- const settings={enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1};
+ const settings={enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1,glow:{...DEFAULT_AC_GLOW,sourceMode:'rgb',stops:0,uniform:.4}};
  const rule={enabled:true,manual:[],imageV2:{uiEmission:settings}};
  const material={...acInkMaterial(),color:'#ff0000'};
  const brightPalette={version:2,mode:'text',colors:['#00ff00'],dominantColor:'#006600',uiEmission:settings,
@@ -58,6 +59,8 @@ test('native AC Text glow inherits its color and brightness unless Text is indep
  assert.equal(bright.glowColor,bright.color);
  assert.equal(dim.glowColor,bright.glowColor);
  assert.ok(dim.glow<bright.glow,'Text brightness must attenuate its inherited glow');
+ const zeroPalette={...brightPalette,paintTuning:{'ordinary:text':{brightness:0,transparency:0,material}}};
+ assert.equal(nativeACTextPaint({color:'#abcdef'},rule,zeroPalette).glow,0,'zero Text brightness also suppresses uniform glow');
  const independent=nativeACTextPaint({color:'#abcdef'}, {...rule,manual:['text']},brightPalette);
  assert.notEqual(independent.glowColor,bright.glowColor,'manual Text retains the separate glow source');
 });
