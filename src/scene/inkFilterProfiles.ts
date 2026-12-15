@@ -149,7 +149,8 @@ export function sharedInkFilterTuning(profiles:InkFilterProfiles|undefined,id:st
  return sharedTuning(profiles?.shared[id]?.delta,key);
 }
 function editFilterDelta(base:ACInkMaterial,previous:InkFilterDelta,edit:InkFilterEdit,scalarBase:(key:ScalarDof)=>number,leaf?:PaintLeaf):InkFilterDelta{
- const next:InkFilterDelta=leaf&&isGlowLeaf(leaf)?{...previous}:editACInkDelta(base,previous,edit,leaf===undefined);
+ const materialEdit=leaf?Object.fromEntries(Object.entries(edit).filter(([key])=>!Object.hasOwn(materialDofs,key)||supportsInkDof(leaf,key))):edit;
+ const next:InkFilterDelta=leaf&&isGlowLeaf(leaf)?{...previous}:editACInkDelta(base,previous,materialEdit,leaf===undefined);
  for(const key of tuningKeys){
   const v=edit[key],{min,max}=scalarDofs[key];
   if(v===undefined||leaf&&!supportsInkDof(leaf,key)||!Number.isFinite(v)||v<min||v>max)continue;
