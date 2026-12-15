@@ -34,7 +34,6 @@ Read the applicable files before working on these topics, including changes outs
 ## Delivery
 
 - Local previews: give the exact commit via `http://127.0.0.1:5174/?rev=<sha>` in the running launcher tab; missing commits are fetched automatically. Never switch historical previews with raw checkout/dev commands against shared saves.
-- After a code change is committed and pushed, hand it to the user immediately with its commit SHA and local-preview instructions when applicable. Do not wait for GitHub Actions, CI, or hosted preview deployment before handing off. State clearly which checks are still pending; never describe pending checks as passed. Let CI continue asynchronously, and inspect results only when they become available or when a failure needs action. If a hosted preview URL is requested, provide it separately once deployment completes; never delay the commit handoff for it. For tasks specifically verifying CI or deployment behavior, distinguish implementation handoff from final verification and report verification only after the relevant checks finish.
 
 
 - Add or extend synthetic compatibility fixtures only when a change alters the persisted data contract: adds/removes/renames serialized fields, changes a field's shape, meaning, default or normalization, changes load/save/migration behavior, or introduces a new persistence owner or storage slot. Ordinary UI controls, DOFs or options that use an already-covered generic persisted structure and unchanged serializer do not need a new fixture for each value. Reuse existing representative fixtures; add the smallest boundary case only when the changed contract is not already covered. For browser world JSON, extend `workspaceFixtures` in `tests/fixtures/workspace-compatibility.mjs`; for other storage, exercise that data owner's existing load/save functions. Never use private workspace data.
@@ -44,6 +43,6 @@ Use Node 24 and `npm ci` when installing dependencies. For substantive code, def
 
 The user owns interactive/visual acceptance: target and fix suspects, no unsolicited browser suites, no ongoing permission inferred from a one-off check, no browser acceptance inferred from builds. The user owns project documentation; edit it or agent instructions only when requested.
 
-Push completed work once to the active PR's existing branch; update that PR rather than creating another. Open a new PR only when the user explicitly requests one. If none is active and a new PR has not been authorized, prepare the change and ask before opening one. Report actual working scope, verification and private Cloudflare preview status.
+Push completed work once to the active PR's existing branch; update that PR rather than creating another. Open a new PR only when the user explicitly requests one. If none is active and a new PR has not been authorized, prepare the change and ask before opening one. Report actual working scope, verification and private Cloudflare preview status. 
 
 When explicitly instructed to open a new PR, branch from the latest master. Never inherit changes from an unmerged PR unless explicitly instructed to do so.
