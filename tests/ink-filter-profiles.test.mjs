@@ -51,6 +51,21 @@ test('local offsets survive clipping, relinking and explicit original input',()=
  assert.deepEqual(p.components.nodes,{});
  assert.deepEqual(resolveInkFilter(p,'nodes'),acInkMaterial());
 });
+test('conditional saturation separation is a document-text-only material DOF',()=>{
+ const {id,profiles}=createInkFilter(undefined,'Conditional saturation');
+ const shared=editSharedInkFilter(profiles,id,{edgeSaturationGap:.25,edgeSaturationGapConditional:true});
+ const linked=linkInkFilter(shared,['text'],id);
+ assert.equal(supportsInkDof('text','edgeSaturationGapConditional'),true);
+ assert.equal(supportsInkDof('textContour','edgeSaturationGapConditional'),false);
+ assert.equal(supportsInkDof('icon','edgeSaturationGapConditional'),false);
+ assert.equal(supportsInkDof('nodes','edgeSaturationGapConditional'),false);
+ assert.equal(validInkFilterDelta({edgeSaturationGapConditional:true},'text'),true);
+ assert.equal(validInkFilterDelta({edgeSaturationGapConditional:true},'textContour'),false);
+ assert.equal(resolveInkFilter(linked,'text').edgeSaturationGapConditional,true);
+ assert.deepEqual(captureInkConfig('text',{...acInkMaterial(),edgeSaturationGapConditional:true}),{edgeSaturationGapConditional:true});
+ assert.deepEqual(captureInkConfig('textContour',{...acInkMaterial(),edgeSaturationGapConditional:true}),{});
+ assert.ok(!supportedInkDofs(['icon']).includes('edgeSaturationGapConditional'));
+});
 test('filter state rejects missing references and unsupported/out-of-range DOFs',()=>{
  const {id,profiles}=createInkFilter(undefined);
  assert.ok(validInkFilterProfiles(profiles));
