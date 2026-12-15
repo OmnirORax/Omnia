@@ -649,8 +649,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('Black only',neutralBlackOnly,on=>editNeutral({blackOnly:on}),()=>!neutralEditable()||!supportsSelectedNeutralDof('neutralBlackOnly'),()=>selectedValueState(neutralBlackValues()).mixed);
  checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable()||!supportsSelectedDof('edgeExcludeBW'),()=>mixedMaterial('edgeExcludeBW'));
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
- const conditionalSaturation=checkbox('Conditional edge separation',()=>!!material().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'),()=>mixedMaterial('edgeSaturationGapConditional'));
- conditionalSaturation.title='Only boundary pixels are corrected when their saturation is within the absolute slider range of an adjacent outside pixel. The slider sign chooses the preferred direction; saturation limits reverse it when necessary.';
+ const conditionalSaturation=checkbox('Adaptive glow contrast',()=>!!material().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'),()=>mixedMaterial('edgeSaturationGapConditional'));
+ conditionalSaturation.title='Protect text only when its visible RGB is too close to accumulated glow. The absolute slider value sets the minimum separation, its sign chooses the correction direction, and hard limits reverse it when necessary. Glow itself is unchanged.';
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  if(section==='ac'){
   const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');

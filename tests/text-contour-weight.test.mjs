@@ -46,26 +46,13 @@ test('both contour passes use the same radius and restore renderer state',()=>{
 });
 
 
-test('conditional edge saturation compares one adjacent exterior pixel',async()=>{
+test('adaptive contrast consumes accumulated glow in both ink compositor paths',async()=>{
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
- const start=shader.indexOf('  float conditionalEdgeSaturationDelta(');
- const end=shader.indexOf('  // Evaluate the existing glyph coverage',start);
- assert.ok(start>=0&&end>start);
- const body=shader.slice(start,end);
- assert.match(body,/vec2 outward=vec2\(left-right,top-bottom\)/);
- assert.match(body,/round\(outward\/normalLength\)/);
- assert.match(body,/textCoverageAt\(outsideTexel,size\)/);
- assert.equal((body.match(/texture\(baseFill,/g)||[]).length,1);
- assert.doesNotMatch(body,/for\s*\(/);
- assert.match(body,/vec3 inkHSV=edgeHSV\(ink\)/);
- assert.match(body,/saturationCoordinate=inkHSV\.y\+1\.0-inkHSV\.z/);
- assert.match(body,/outsideCoordinate=outsideHSV\.y\+1\.0-outsideHSV\.z/);
- assert.match(body,/acConditionalSaturationDelta\(saturationCoordinate,difference,difference/);
- const startAdjust=shader.indexOf('  vec3 adjustCoreColor(');
- const endAdjust=shader.indexOf('  vec3 textEdgeInk(',startAdjust);
- const adjust=shader.slice(startAdjust,endAdjust);
- assert.match(adjust,/hsv\.yz=offsetEdgeSV\(hsv\.yz,conditional\?conditionalOffset:offsets\.x\)/);
- assert.doesNotMatch(adjust,/hsv\.y=clamp/);
+ assert.match(shader,/protectGlowInk\(ink,fill\.rgb,preserveBW,displayColour\(acResponse\(sampleEmission\(geometry,backdrop\),acHighlight\)\)\)/);
+ assert.match(shader,/protectGlowInk\(inkDisplay,fill\.rgb,preserveBW,displayColour\(accumulatedGlow\)\)/);
+ assert.match(shader,/vec3 accumulatedGlow=lit/);
+ assert.doesNotMatch(shader,/conditionalEdgeSaturationDelta|neighborBackdrop/);
+ assert.match(shader,/hsv\.yz=offsetEdgeSV\(hsv\.yz,ds\)/);
 });
 
 test('Text Edge uses the base glyph mask and a proportional shader radius, without a second contour mask',async()=>{

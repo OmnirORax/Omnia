@@ -26,7 +26,7 @@ workspaceFixtures.push(...[0,1].map(bound=>({id:'shared-ink-filters-'+bound,edit
  const {id,profiles}=createInkFilter(undefined,'Eye candy');
  const shared=editSharedInkFilter(profiles,id,{fillGain:bound*2,fillOffset:bound,saturation:bound*2,bwCutoff:bound,neutralBlackOnly:!!bound,paleAmount:bound*.99,edgeSaturationGap:bound?1:-1,edgeHueGap:bound?.5:-.5,edgeExcludeBW:!!bound});
  const linked=linkInkFilter(linkInkFilter(shared,['text','textContour'],id),['background']);
- const inkFilters=editLocalInkFilter(linked,['textContour'],{fillGain:(1-bound)*2,fillOffset:1-bound,saturation:(1-bound)*2,bwCutoff:1-bound,neutralBlackOnly:!bound,paleAmount:(1-bound)*.99,edgeSaturationGap:bound?-1:1,edgeHueGap:bound?-.5:.5,edgeExcludeBW:!bound});
+ const inkFilters=editLocalInkFilter(editLocalInkFilter(linked,['text'],{edgeSaturationGapConditional:!!bound}),['textContour'],{fillGain:(1-bound)*2,fillOffset:1-bound,saturation:(1-bound)*2,bwCutoff:1-bound,neutralBlackOnly:!bound,paleAmount:(1-bound)*.99,edgeSaturationGap:bound?-1:1,edgeHueGap:bound?-.5:.5,edgeExcludeBW:!bound});
  configureImageColorRule(world,undefined,{inkFilters},true);
  writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#34abef']}},'automatic');
  recoverAutoColorPresets(world,{image:[captureAutoColorPreset(world,undefined,'image','Shared filter '+bound)]});

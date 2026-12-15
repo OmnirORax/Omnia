@@ -78,33 +78,72 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
  const target=Math.max(0,Math.min(1,peak*tuning.fillGain+tuning.fillOffset));
  return (peak>0?linear.map(v=>v*target/peak):[target,target,target]).map(toDisplay);
 }
-/** Choose a correction in the same unbounded S/V coordinate advanced by offsetEdgeSV.
- * q = saturation + (1 - value), so saturation overflow transferred into brightness
- * still advances q exactly like the ordinary saturation-offset slider. */
-export function acConditionalSaturationDelta(coordinate:number,minDifference:number,maxDifference:number,threshold:number,preferPositive:boolean,enteredRange=true){
- const range=Math.abs(threshold);
- if(!enteredRange||range<=0||!Number.isFinite(coordinate)||!Number.isFinite(minDifference)||!Number.isFinite(maxDifference))return 0;
- const epsilon=1/65535;
- const positiveNeed=Math.max(0,range-minDifference+epsilon),negativeNeed=Math.min(0,-range-maxDifference-epsilon);
- const positiveRoom=Math.max(0,2-coordinate),negativeRoom=Math.max(0,coordinate);
- const positiveFits=positiveNeed<=positiveRoom,negativeFits=-negativeNeed<=negativeRoom;
- if(preferPositive){if(positiveFits)return positiveNeed;if(negativeFits)return negativeNeed;}
- else{if(negativeFits)return negativeNeed;if(positiveFits)return positiveNeed;}
- const positiveApplied=Math.min(positiveNeed,positiveRoom),negativeApplied=-Math.min(-negativeNeed,negativeRoom);
- return preferPositive?negativeApplied:positiveApplied;
+/** Minimum signed ordinary S/V offset that separates visible ink from accumulated glow.
+ * RGB distance avoids treating different hues or brightness/saturation cancellations as identical.
+ * The ordinary offset traces two straight RGB segments: saturation, then brightness overflow. */
+export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly number[],offset:number,preserveBW=false){
+ const [h,s,v]=hsv,threshold=Math.abs(offset);
+ if(!threshold||Math.max(...glow)<=0)return 0;
+ const rgb=(d:number)=>{
+  const [sat,value]=preserveBW?[0,Math.max(0,Math.min(1,v-d))]:offsetEdgeSV(s,v,d);
+  return [0,4,2].map(n=>value*(1-sat+sat*Math.max(0,Math.min(1,Math.abs(((6*h+n)%6+6)%6-3)-1))));
+ };
+ const distance=(a:number[])=>Math.max(...a.map((c,i)=>Math.abs(c-glow[i])));
+ const start=rgb(0);
+ if(distance(start)>=threshold)return 0;
+ const gap=Math.min(1,threshold+1/65535);
+ const exit=(a:number[],b:number[])=>Math.min(...a.map((c,i)=>{
+  const d=b[i]-c;
+  return Math.abs(d)<1e-7?2:((d>0?gap:-gap)+glow[i]-c)/d;
+ }));
+ const candidate=(sign:number)=>{
+  const satRoom=preserveBW?0:sign>0?1-s:s;
+  const valueRoom=sign>0?v:1-v;
+  const mid=rgb(sign*satRoom),end=rgb(sign*(satRoom+valueRoom));
+  const first=exit(start,mid);
+  if(first<=1)return sign*satRoom*Math.max(0,first);
+  const second=exit(mid,end);
+  if(second<=1)return sign*(satRoom+valueRoom*Math.max(0,second));
+  return null;
+ };
+ const sign=offset>0?1:-1;
+ const preferred=candidate(sign);if(preferred!==null)return preferred;
+ const opposite=candidate(-sign);if(opposite!==null)return opposite;
+ // An impossible range gets the largest attainable separation.
+ return Math.max(...glow)>=1-Math.min(...glow)?(preserveBW?0:1-s)+v:-((preserveBW?0:s)+1-v);
 }
 export const acConditionalSaturationGLSL=`
- float acConditionalSaturationDelta(float coordinate,float minDifference,float maxDifference,float threshold,bool preferPositive,bool enteredRange){
-  float range=abs(threshold);
-  if(!enteredRange||range<=0.0)return 0.0;
-  float epsilon=1.0/65535.0;
-  float positiveNeed=max(0.0,range-minDifference+epsilon),negativeNeed=min(0.0,-range-maxDifference-epsilon);
-  float positiveRoom=max(0.0,2.0-coordinate),negativeRoom=max(0.0,coordinate);
-  bool positiveFits=positiveNeed<=positiveRoom,negativeFits=-negativeNeed<=negativeRoom;
-  if(preferPositive){if(positiveFits)return positiveNeed;if(negativeFits)return negativeNeed;}
-  else{if(negativeFits)return negativeNeed;if(positiveFits)return positiveNeed;}
-  float positiveApplied=min(positiveNeed,positiveRoom),negativeApplied=-min(-negativeNeed,negativeRoom);
-  return preferPositive?negativeApplied:positiveApplied;
+ vec3 acGlowOffsetRGB(vec3 hsv,float delta,bool preserveBW){
+  hsv.yz=preserveBW?vec2(0.0,clamp(hsv.z-delta,0.0,1.0)):offsetEdgeSV(hsv.yz,delta);
+  return edgeRGB(hsv);
+ }
+ float acGlowExit(vec3 a,vec3 b,vec3 glow,float gap){
+  vec3 d=b-a; bvec3 moving=greaterThan(abs(d),vec3(1e-7));
+  vec3 bound=mix(vec3(-gap),vec3(gap),greaterThan(d,vec3(0.0)));
+  vec3 t=mix(vec3(2.0),(bound+glow-a)/mix(vec3(1.0),d,moving),moving);
+  return min(t.x,min(t.y,t.z));
+ }
+ float acGlowCandidate(vec3 hsv,vec3 start,vec3 glow,float gap,float sign,bool preserveBW){
+  float satRoom=preserveBW?0.0:sign>0.0?1.0-hsv.y:hsv.y;
+  float valueRoom=sign>0.0?hsv.z:1.0-hsv.z;
+  vec3 mid=acGlowOffsetRGB(hsv,sign*satRoom,preserveBW);
+  float t=acGlowExit(start,mid,glow,gap);
+  if(t<=1.0)return sign*satRoom*max(0.0,t);
+  t=acGlowExit(mid,acGlowOffsetRGB(hsv,sign*(satRoom+valueRoom),preserveBW),glow,gap);
+  if(t<=1.0)return sign*(satRoom+valueRoom*max(0.0,t));
+  return 3.0;
+ }
+ float acConditionalSaturationDelta(vec3 hsv,vec3 glow,float offset,bool preserveBW){
+  float threshold=abs(offset);
+  if(threshold<=0.0||uiPeak(glow)<=0.0)return 0.0;
+  vec3 start=acGlowOffsetRGB(hsv,0.0,preserveBW);
+  if(uiPeak(abs(start-glow))>=threshold)return 0.0;
+  float gap=min(1.0,threshold+1.0/65535.0),direction=offset>0.0?1.0:-1.0;
+  float delta=acGlowCandidate(hsv,start,glow,gap,direction,preserveBW);
+  if(delta!=3.0)return delta;
+  delta=acGlowCandidate(hsv,start,glow,gap,-direction,preserveBW);
+  if(delta!=3.0)return delta;
+  return uiPeak(glow)>=1.0-min(glow.r,min(glow.g,glow.b))?(preserveBW?0.0:1.0-hsv.y)+hsv.z:-((preserveBW?0.0:hsv.y)+1.0-hsv.z);
  }
 `;
 /** CPU fallback for native ink; matches the compositor's material-local offsets. */

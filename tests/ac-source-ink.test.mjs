@@ -37,34 +37,28 @@ test('independent source profiles cannot mutate their shared input or one anothe
  assert.deepEqual(source,[.9,.4,.1]);
 });
 
-test('conditional saturation uses the ordinary S/V offset and reverses only at combined hard walls',()=>{
- const epsilon=1/65535;
- const positive=acConditionalSaturationDelta(1,0,0,.25,true);
- assert.ok(Math.abs(positive-(.25+epsilon))<1e-12);
- const positiveSV=offsetEdgeSV(1,1,positive);
- assert.ok(Math.abs(positiveSV[0]-1)<1e-12);
- assert.ok(Math.abs(positiveSV[1]-(1-positive))<1e-12);
- assert.ok(Math.abs((positiveSV[0]+1-positiveSV[1])-(1+positive))<1e-12);
-
- const negative=acConditionalSaturationDelta(1,0,0,.25,false);
- assert.ok(Math.abs(negative-(-.25-epsilon))<1e-12);
- const negativeSV=offsetEdgeSV(1,1,negative);
- assert.ok(Math.abs(negativeSV[0]-(1+negative))<1e-12);
- assert.ok(Math.abs(negativeSV[1]-1)<1e-12);
- assert.ok(Math.abs((negativeSV[0]+1-negativeSV[1])-(1+negative))<1e-12);
-
- const upperWall=acConditionalSaturationDelta(2,0,0,.25,true);
- assert.ok(upperWall<0,"at q=2, positive correction must bounce negative");
- const upperWallSV=offsetEdgeSV(1,0,upperWall);
- assert.ok(Math.abs((upperWallSV[0]+1-upperWallSV[1])-(2+upperWall))<1e-12);
-
- const lowerWall=acConditionalSaturationDelta(0,0,0,.25,false);
- assert.ok(lowerWall>0,"at q=0, negative correction must bounce positive");
- const lowerWallSV=offsetEdgeSV(0,1,lowerWall);
- assert.ok(Math.abs((lowerWallSV[0]+1-lowerWallSV[1])-lowerWall)<1e-12);
-
- assert.equal(acConditionalSaturationDelta(1,0,0,.25,true,false),0);
- assert.equal(acConditionalSaturationDelta(1,0,0,0,true),0);
+test('adaptive glow contrast uses ordinary saturation and brightness overflow only when needed',()=>{
+ const gap=.25, red=[1,0,0], hsv=[0,1,1];
+ const darken=acConditionalSaturationDelta(hsv,red,gap);
+ assert.ok(Math.abs(darken-gap)<.0001);
+ const [s,v]=offsetEdgeSV(1,1,darken);
+ assert.equal(s,1);assert.ok(Math.abs(v-.75)<.0001);
+ const desaturate=acConditionalSaturationDelta(hsv,red,-gap);
+ assert.ok(Math.abs(desaturate+gap)<.0001);
+ assert.ok(Math.abs(offsetEdgeSV(1,1,desaturate)[0]-.75)<.0001);
+ assert.equal(acConditionalSaturationDelta(hsv,[.6,0,0],gap),0);
+ assert.equal(acConditionalSaturationDelta(hsv,[0,1,0],gap),0);
+ assert.equal(acConditionalSaturationDelta(hsv,[0,0,0],gap),0);
+ assert.equal(acConditionalSaturationDelta(hsv,red,0),0);
+ // Accumulation can independently bring a formerly readable color inside the range.
+ const weak=acConditionalSaturationDelta(hsv,[.7,0,0],gap);
+ const strong=acConditionalSaturationDelta(hsv,[.95,0,0],gap);
+ assert.equal(weak,0);assert.ok(strong>.29&&strong<.31);
+ // White cannot be lightened further, so negative preference bounces.
+ assert.ok(acConditionalSaturationDelta([0,0,1],[1,1,1],-gap)>0);
+ // Dark ink cannot be darkened enough: reverse towards greater brightness.
+ assert.ok(acConditionalSaturationDelta([0,1,.05],[.05,0,0],gap)<0);
+ assert.ok(acConditionalSaturationDelta([0,0,.95],[.95,.95,.95],-gap,true)>0);
 });
 
 test('conditional document mode leaves shared CPU material unchanged and decouples its offset from coupled glow',()=>{

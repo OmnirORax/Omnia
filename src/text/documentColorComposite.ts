@@ -123,51 +123,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   ${acHueSourceGLSL}
   ${acEdgeContrastGLSL}
   ${acConditionalSaturationGLSL}
-  float textCoverageAt(ivec2 p,ivec2 size){
-   if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,size)))return 0.0;
-   if(hasFilledMask)return texelFetch(filledMask,p,0).a;
-   vec4 m=texelFetch(mask,p,0);
-   float extra=(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY});
-   return documentBoldStroke?m.r+extra*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:m.r;
-  }
-  float conditionalEdgeSaturationDelta(vec3 ink,ivec2 texel,ivec2 size){
-   float threshold=abs(acCoreOffsets.x);
-   vec3 inkHSV=edgeHSV(ink);
-   float saturationCoordinate=inkHSV.y+1.0-inkHSV.z;
-   if(!acCoreSaturationConditional||threshold<=0.0)return 0.0;
-   // Select one immediately adjacent exterior pixel using the local glyph normal.
-   float left=textCoverageAt(texel+ivec2(-1,0),size);
-   float right=textCoverageAt(texel+ivec2(1,0),size);
-   float top=textCoverageAt(texel+ivec2(0,-1),size);
-   float bottom=textCoverageAt(texel+ivec2(0,1),size);
-   vec2 outward=vec2(left-right,top-bottom);
-   float normalLength=length(outward);
-   ivec2 outsideOffset;
-   if(normalLength>0.0)outsideOffset=ivec2(round(outward/normalLength));
-   else if(left<=right&&left<=top&&left<=bottom)outsideOffset=ivec2(-1,0);
-   else if(right<=top&&right<=bottom)outsideOffset=ivec2(1,0);
-   else if(top<=bottom)outsideOffset=ivec2(0,-1);
-   else outsideOffset=ivec2(0,1);
-   ivec2 outsideTexel=texel+outsideOffset;
-   if(textCoverageAt(outsideTexel,size)>0.0){
-    // Degenerate normals and corners fall back to the least-covered cardinal neighbor.
-    float minCardinal=min(min(left,right),min(top,bottom));
-    if(minCardinal>0.0)return 0.0;
-    if(left==minCardinal)outsideOffset=ivec2(-1,0);
-    else if(right==minCardinal)outsideOffset=ivec2(1,0);
-    else if(top==minCardinal)outsideOffset=ivec2(0,-1);
-    else outsideOffset=ivec2(0,1);
-    outsideTexel=texel+outsideOffset;
-   }
-   vec2 neighborGeometry=(vec2(outsideTexel)+.5)/vec2(size);
-   vec2 neighborPanel=flip(neighborGeometry)*maskBounds.zw+maskBounds.xy;
-   vec2 neighborBackdrop=spatialFieldUV(neighborPanel+surface.xy,backdropSize);
-   vec3 outsideHSV=edgeHSV(texture(baseFill,neighborBackdrop).rgb);
-   float outsideCoordinate=outsideHSV.y+1.0-outsideHSV.z;
-   float difference=saturationCoordinate-outsideCoordinate;
-   bool enteredRange=abs(difference)<=threshold;
-   return acConditionalSaturationDelta(saturationCoordinate,difference,difference,threshold,acCoreOffsets.x>0.0,enteredRange);
-  }
   // Evaluate the existing glyph coverage at adjacent physical pixels.
   // No extra render target, mask bake, or propagation pass.
   float reliefCoverage(vec2 uv){
@@ -269,12 +224,22 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   }
   // Adjust the ink material, not the composited emission or backdrop.
   vec3 adjustCoreColor(vec3 ink,vec3 fallbackInk,bool preserveBW,vec2 offsets,float conditionalOffset,bool conditional){
-   if(preserveBW)return vec3(clamp(uiPeak(ink)-offsets.x,0.0,1.0));
+   float ds=conditional?conditionalOffset:offsets.x;
+   if(preserveBW)return vec3(clamp(uiPeak(ink)-ds,0.0,1.0));
    vec3 hsv=edgeHSV(ink);
-   if(hsv.y==0.0&&offsets.x!=0.0)hsv.x=edgeHSV(fallbackInk).x;
-   hsv.yz=offsetEdgeSV(hsv.yz,conditional?conditionalOffset:offsets.x);
+   if(hsv.y==0.0&&ds!=0.0)hsv.x=edgeHSV(fallbackInk).x;
+   hsv.yz=offsetEdgeSV(hsv.yz,ds);
    hsv.x=fract(hsv.x+offsets.y);
    return edgeRGB(hsv);
+  }
+
+  // Protect ink against the already accumulated, display-mapped glow, not raw wallpaper.
+  vec3 protectGlowInk(vec3 ink,vec3 fallbackInk,bool preserveBW,vec3 glow){
+   if(acCoreOffsets.x==0.0||uiPeak(glow)<=0.0||uiPeak(abs(ink-glow))>=abs(acCoreOffsets.x))return ink;
+   vec3 hsv=edgeHSV(ink);
+   if(hsv.y==0.0)hsv.x=edgeHSV(fallbackInk).x;
+   float delta=acConditionalSaturationDelta(hsv,glow,acCoreOffsets.x,preserveBW);
+   return delta==0.0?ink:adjustCoreColor(ink,fallbackInk,preserveBW,vec2(0.0),delta,true);
   }
 
   vec3 textEdgeInk(vec3 raw){
@@ -357,8 +322,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     if(textEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
     if(textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){
      vec3 ink=clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0);
-     if(coreAdjust)ink=adjustCoreColor(ink,fill.rgb,preserveBW,acCoreOffsets,conditionalEdgeSaturationDelta(ink,texel,size),acCoreSaturationConditional);
+     if(coreAdjust&&(!acCoreSaturationConditional||acCoreOffsets.y!=0.0))ink=adjustCoreColor(ink,fill.rgb,preserveBW,acCoreOffsets,0.0,acCoreSaturationConditional);
      if(textEdgeCoverage>0.0)ink=mix(ink,textEdgeInk(textEdgeSource),textEdgeCoverage*acTextEdgeTuning.y);
+     if(coreAdjust&&acCoreSaturationConditional&&independent&&acCoreOffsets.x!=0.0)
+      ink=protectGlowInk(ink,fill.rgb,preserveBW,displayColour(acResponse(sampleEmission(geometry,backdrop),acHighlight)));
      outColor=vec4(ink,1.0)*acPaintOpacity;
      return;
     }
@@ -367,6 +334,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     vec3 base=local?mix(reference,uiBackground(reference,vec3(uiBackgroundTuning.y,0.0,1.0)),neighborhood):reference;
     vec3 light=sampleEmission(geometry,backdrop);
     vec3 lit=independent?acResponse(light,acHighlight):base;
+    vec3 accumulatedGlow=lit;
     vec3 auraDelta=sampleTextureAura(geometry,original,base,patternExterior);
     if(!strokeEdge&&uiPeak(light)<=0.0&&uiPeak(abs(auraDelta))<=0.0&&fillCoverage<=0.0&&neighborhood<=0.0)return;
     if(!independent)lit+=auraDelta;
@@ -381,11 +349,13 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float a=sharpInk?fillCoverage:0.0;
     if(a>0.0){
      vec3 inkDisplay=clamp(displayColour(acCoreInk(fill.rgb,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0);
-     if(coreAdjust)inkDisplay=adjustCoreColor(inkDisplay,fill.rgb,preserveBW,acCoreOffsets,conditionalEdgeSaturationDelta(inkDisplay,texel,size),acCoreSaturationConditional);
+     if(coreAdjust&&(!acCoreSaturationConditional||acCoreOffsets.y!=0.0))inkDisplay=adjustCoreColor(inkDisplay,fill.rgb,preserveBW,acCoreOffsets,0.0,acCoreSaturationConditional);
      if(textEdgeCoverage>0.0){
       vec3 edgeDisplay=displayColour(acCoreInk(textEdgeInk(textEdgeSource),acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,0.0));
       inkDisplay=mix(inkDisplay,edgeDisplay,textEdgeCoverage*acTextEdgeTuning.y);
      }
+     if(coreAdjust&&acCoreSaturationConditional&&independent&&acCoreOffsets.x!=0.0)
+      inkDisplay=protectGlowInk(inkDisplay,fill.rgb,preserveBW,displayColour(accumulatedGlow));
      vec3 ink=linearColour(inkDisplay);
      if(textEffect>=2)ink=reliefInk(ink,base,geometry,a);
      lit=mix(lit,ink,a);
