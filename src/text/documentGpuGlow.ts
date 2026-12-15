@@ -214,7 +214,7 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
  setSourceMaterial(u.acEmissionMaterial.value,acSourceTuning(emission));
  setSourceMaterial(u.acFillMaterial.value,tuning);
  const fillMaterial=acMaterialUniforms(tuning,tuning);
- u.acFillColor.value.set(...fillMaterial.color);u.acFillHasColor.value=automatic&&fillMaterial.hasColor;
+ u.acFillColor.value.set(...fillMaterial.color);u.acFillInk.value.set(...fillMaterial.ink);u.acFillHasColor.value=automatic&&fillMaterial.hasColor;
  u.acFillBlackOnly.value=tuning.neutralBlackOnly;
  u.acFillIndependent.value=automatic&&!!effectivePaintTuning(palette,leaf).material;
  if(automatic){

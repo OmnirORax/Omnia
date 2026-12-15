@@ -10,7 +10,8 @@ export function emitterNeutralFilter(s:ACGlowSettings,u:ACPropagationInput){
  const cutoff=filter?.cutoff??u.acEmissionMaterial.value.w;
  const threshold=filter?(cutoff||AC_BW_DEFAULT):u.acNeutralThreshold.value;
  const exclude=filter?.exclude??u.acNeutralNoGlow.value;
- const material=u.acEmissionMaterial.value.clone();
+ const coupled=u.acTextGlowCoupled.value;
+ const material=(coupled?u.acFillMaterial.value:u.acEmissionMaterial.value).clone(),inkMaterial=u.acFillInk.value.clone();
  if(filter)material.w=cutoff;
- return {blackOnly,threshold,exclude,source:!!filter,material};
+ return {blackOnly,threshold,exclude,source:!!filter,material,inkMaterial,coupled};
 }
