@@ -122,11 +122,14 @@ test('carrier saturation and saturation offset reach glow only while core is cou
   acNeutralBlackOnly:{value:false},acNeutralThreshold:{value:.09},acNeutralNoGlow:{value:false},
   acEmissionMaterial:{value:{x:1,y:0,z:1.2,w:.1,clone(){return {...this,clone:this.clone};}}},
   acRawSource:{value:true},acFillMaterial:{value:{z:1.6,w:.2}},
-  acCoreOffsets:{value:{x:.25,y:0}},acFillBlackOnly:{value:false},acEdgeExcludeBW:{value:true},
+  acCoreOffsets:{value:{x:.25,y:0}},acCoreSaturationConditional:{value:false},acFillBlackOnly:{value:false},acEdgeExcludeBW:{value:true},
  });
  const coupled=emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false},input());
  assert.equal(coupled.coreCoupled,true);assert.equal(coupled.material.z,1.6);
  assert.equal(coupled.saturationOffset,.25);assert.equal(coupled.saturationCutoff,.2);assert.equal(coupled.excludeSaturationBW,true);
+ const conditional=input();conditional.acCoreSaturationConditional.value=true;
+ const detached=emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false},conditional);
+ assert.equal(detached.coreCoupled,true);assert.equal(detached.material.z,1.6);assert.equal(detached.saturationOffset,0);
  const independent=emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false,coreIndependent:true},input());
  assert.equal(independent.coreCoupled,false);assert.equal(independent.material.z,1.2);
  assert.equal(independent.saturationOffset,0);
