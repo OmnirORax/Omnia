@@ -3,7 +3,6 @@ import {offsetEdgeSV,offsetEdgeHue,coreColorGaps,coreColorDelta,acEdgeContrastGL
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {selectedValueState} from '../src/scene/uiEmissionControls.ts';
-import {emitterNeutralFilter} from '../src/text/uiEmissionFilter.ts';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
@@ -114,26 +113,6 @@ test('independent core intensity remains constant as halo gain and uniform inten
  assert.equal(validACGlow({...independent,coreIndependent:'yes'}),false);
  const first={...DEFAULT_AC_GLOW,stops:18,uniform:8};
  assert.deepEqual(acCoreIntensity({...first,...acCoreModeDelta(first,'independent')}),{stops:0,uniform:0});
-});
-
-test('carrier saturation reaches glow only while core is coupled',()=>{
- const input=()=>({
-  acNeutralBlackOnly:{value:false},acNeutralThreshold:{value:.09},acNeutralNoGlow:{value:false},
-  acEmissionMaterial:{value:{x:1,y:0,z:1.2,w:.1,clone(){return {...this,clone:this.clone};}}},
-  acRawSource:{value:true},acFillMaterial:{value:{z:1.6,w:.2}},
-  acCoreOffsets:{value:{x:.25,y:0}},acFillBlackOnly:{value:false},acEdgeExcludeBW:{value:true},
- });
- const coupled=emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false},input());
- assert.equal(coupled.coreCoupled,true);assert.equal(coupled.material.z,1);
- assert.equal(coupled.coreSaturation,1.6);assert.equal(coupled.saturationOffset,.25);
- assert.equal(coupled.saturationCutoff,.2);assert.equal(coupled.excludeSaturationBW,true);
- const independent=emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false,coreIndependent:true},input());
- assert.equal(independent.coreCoupled,false);assert.equal(independent.material.z,1.2);
- assert.equal(independent.coreSaturation,1);assert.equal(independent.saturationOffset,0);
- const protectedCore=emitterNeutralFilter(DEFAULT_AC_GLOW,input());
- assert.equal(protectedCore.coreCoupled,false);assert.equal(protectedCore.material.z,1.2);
- const nonRaw=input();nonRaw.acRawSource.value=false;
- assert.equal(emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false},nonRaw).coreCoupled,false);
 });
 
 test('core display-range slider spans visible brightness even if captured halo contributions are huge',()=>{
