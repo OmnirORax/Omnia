@@ -474,7 +474,8 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
      fixedColor.setStyle(paint.glowColor!,THREE.LinearSRGBColorSpace);
      coordinates.fixedColor.value.set(fixedColor.r,fixedColor.g,fixedColor.b);
     }else if(fixedTextGlowColor){
-     coordinates.fixedColor.value.set(...acMaterialDisplayRGB([0,0,0],textMaterial,1));
+     const glowColor=acMaterialDisplayRGB([0,0,0],textMaterial,1);
+     coordinates.fixedColor.value.set(glowColor[0],glowColor[1],glowColor[2]);
     }
    }
    {
