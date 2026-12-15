@@ -279,13 +279,15 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec2 range=texelFetch(acRegionRanges,ivec2(gl_FragCoord.xy),0).rg;
    ivec2 maskSize=textureSize(mask,0),boundarySize=textureSize(acRegionBoundaries,0);
    float delta=0.0;
-   int start=int(range.x),count=int(range.y);
+   int start=int(range.x),count=int(range.y),failed=0;
    for(int i=0;i<count;i++){
     vec2 pair=texelFetch(acRegionBoundaries,regionCoord(start+i,boundarySize),0).rg;
     float candidate=regionBoundaryDelta(regionGeometry(int(pair.x),maskSize),regionGeometry(int(pair.y),maskSize));
+    if(candidate!=0.0)failed++;
     if(abs(candidate)>abs(delta))delta=candidate;
    }
-   return encodeRegionDelta(delta);
+   // Isolated low-contrast contacts must not recolor the whole glyph.
+   return encodeRegionDelta(failed*2>=count?delta:0.0);
   }
   vec3 applyRegionContrast(vec3 ink,vec3 fallbackInk,bool preserveBW,vec2 geometry){
    if(!acRegionReady)return ink;
