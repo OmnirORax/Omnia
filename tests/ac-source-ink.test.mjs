@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {acSourceInkRGB,acSourceTuning,acInkMaterial,acMaterialDisplayRGB,acMaterialUniforms,acConditionalSaturationDelta} from '../src/properties/acSourceInk.ts';
+import {acSourceInkRGB,acSourceTuning,acInkMaterial,acMaterialDisplayRGB,acMaterialUniforms,acCoupledGlowRGB,acConditionalSaturationDelta} from '../src/properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly} from '../src/properties/uiEmission.ts';
 import {toLinear,toDisplay} from '../src/scene/bloomLabMath.mjs';
 
@@ -46,8 +46,9 @@ test('conditional saturation correction is local, sign-directed, and reverses at
  assert.ok(Math.abs(acConditionalSaturationDelta(.01,-.99,-.1,.25,true)+.01)<1e-12);
  assert.ok(Math.abs(acConditionalSaturationDelta(.99,-.1,.99,.25,false)-.01)<1e-12);
 });
-test('conditional mode does not fall back to applying the slider as a whole-fill saturation offset',()=>{
+test('conditional document mode leaves shared CPU material and coupled glow behavior unchanged',()=>{
  const raw=[.8,.4,.2],conditional={...acInkMaterial(),saturation:1,fillGain:1,fillOffset:0,bwCutoff:0,neutralBlackOnly:false,paleAmount:0,edgeSaturationGap:.4,edgeHueGap:0,edgeExcludeBW:false,edgeSaturationGapConditional:true};
- const direct={...conditional,edgeSaturationGap:0,edgeSaturationGapConditional:false};
+ const direct={...conditional,edgeSaturationGapConditional:false};
  assert.deepEqual(acMaterialDisplayRGB(raw,conditional),acMaterialDisplayRGB(raw,direct));
+ assert.deepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,direct));
 });
