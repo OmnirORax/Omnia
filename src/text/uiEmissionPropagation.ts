@@ -1,6 +1,6 @@
 import {emitterNeutralFilter} from './uiEmissionFilter.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-import {acSourceInkGLSL,acMaterialInkGLSL} from '../properties/acSourceInk.ts';
+import {acSourceInkGLSL,acMaterialInkGLSL,acConditionalSaturationGLSL} from '../properties/acSourceInk.ts';
 import {acEdgeContrastGLSL} from '../properties/uiEdgeContrast.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
@@ -91,18 +91,18 @@ function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
  };
 }
 type Cache=ReturnType<typeof createCache>;
-type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;contour:THREE.Texture|null;neutralBackground:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean;hueOnly:boolean;hueShift:number;neutralThreshold:number;blackOnly:boolean;excludeNeutral:boolean;neutralContour:boolean;glowBlackOnly:boolean;glowThreshold:number;glowSourceFilter:boolean;rawSource:boolean;material:THREE.Vector4;coreCoupled:boolean;saturationOffset:number;saturationCutoff:number;saturationBlackOnly:boolean;excludeSaturationBW:boolean};
+type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;contour:THREE.Texture|null;neutralBackground:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean;hueOnly:boolean;hueShift:number;neutralThreshold:number;blackOnly:boolean;excludeNeutral:boolean;neutralContour:boolean;glowBlackOnly:boolean;glowThreshold:number;glowSourceFilter:boolean;rawSource:boolean;material:THREE.Vector4;coreCoupled:boolean;saturationOffset:number;saturationConditional:boolean;saturationCutoff:number;saturationBlackOnly:boolean;excludeSaturationBW:boolean};
 const samplers=new WeakMap<THREE.WebGLRenderer,ReturnType<typeof createSampler>>();
 function createSampler(renderer:THREE.WebGLRenderer){
  const target=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
  const uniforms={rawSource:{value:false},sourceMaterial:{value:new THREE.Vector4(1,0,1,0)},mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},neutralOnly:{value:false},neutralContour:{value:false},blackOnly:{value:false},glowBlackOnly:{value:false},glowThreshold:{value:.09},glowSourceFilter:{value:false},excludeNeutral:{value:false},neutralThreshold:{value:.5},neutralBackground:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
-  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},hueShift:{value:0},kind:{value:0},coreCoupled:{value:false},saturationOffset:{value:0},saturationCutoff:{value:0},saturationBlackOnly:{value:false},excludeSaturationBW:{value:false}};
+  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},hueShift:{value:0},kind:{value:0},coreCoupled:{value:false},saturationOffset:{value:0},saturationConditional:{value:false},saturationCutoff:{value:0},saturationBlackOnly:{value:false},excludeSaturationBW:{value:false}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
   uniform sampler2D mask,filled,fill,contour,neutralBackground;uniform vec2 origin,extent,fieldSize;
-  uniform bool rawSource,useFixedColor,documentBold,hasFilled,hueOnly,useContour,neutralOnly,neutralContour,blackOnly,glowBlackOnly,glowSourceFilter,excludeNeutral,coreCoupled,saturationBlackOnly,excludeSaturationBW;uniform vec4 sourceMaterial;uniform float glowThreshold;uniform vec3 fixedColor;uniform int kind;uniform float hueShift,neutralThreshold,saturationOffset,saturationCutoff;
+  uniform bool rawSource,useFixedColor,documentBold,hasFilled,hueOnly,useContour,neutralOnly,neutralContour,blackOnly,glowBlackOnly,glowSourceFilter,excludeNeutral,coreCoupled,saturationConditional,saturationBlackOnly,excludeSaturationBW;uniform vec4 sourceMaterial;uniform float glowThreshold;uniform vec3 fixedColor;uniform int kind;uniform float hueShift,neutralThreshold,saturationOffset,saturationCutoff;
   in vec2 vUv;out vec4 outColor;
   ${acHueSourceGLSL}
   ${SCENE_COLOR_SPACE_GLSL}
@@ -110,17 +110,54 @@ function createSampler(renderer:THREE.WebGLRenderer){
   ${acSourceInkGLSL}
   ${acEdgeContrastGLSL}
   ${acMaterialInkGLSL}
+  ${acConditionalSaturationGLSL}
   ${imagePixelInnerEdgeGLSL}
-  vec3 sourceInk(vec3 rgb){
+  float glyphCoverageAt(vec2 uv){
+   if(any(lessThan(uv,vec2(0.0)))||any(greaterThanEqual(uv,vec2(1.0))))return 0.0;
+   vec4 m=textureLod(mask,uv,0.0);
+   float extra=(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY});
+   float a=documentBold?m.r+extra*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:m.r;
+   return hasFilled?textureLod(filled,uv,0.0).a:a;
+  }
+  vec2 backdropUVAt(vec2 glyphUV){
+   vec2 screen=origin+vec2(glyphUV.x,1.0-glyphUV.y)*extent;
+   vec2 uv=fract(screen/fieldSize);uv.y=1.0-uv.y;return uv;
+  }
+  float conditionalEdgeSaturationDelta(vec3 ink,vec2 glyphUV){
+   float threshold=abs(saturationOffset),saturation=edgeHSV(ink).y;
+   if(!saturationConditional||threshold<=0.0)return 0.0;
+   vec2 step=1.0/vec2(textureSize(mask,0));
+   float minDifference=1e6,maxDifference=-1e6;bool hasOuter=false,enteredRange=false;
+   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+    if(x==0&&y==0)continue;
+    vec2 neighborUV=glyphUV+vec2(float(x),float(y))*step;
+    if(glyphCoverageAt(neighborUV)>0.0)continue;
+    float difference=saturation-edgeHSV(texture(fill,backdropUVAt(neighborUV)).rgb).y;
+    minDifference=min(minDifference,difference);maxDifference=max(maxDifference,difference);
+    hasOuter=true;enteredRange=enteredRange||abs(difference)<=threshold;
+   }
+   return hasOuter?acConditionalSaturationDelta(saturation,minDifference,maxDifference,threshold,saturationOffset>0.0,enteredRange):0.0;
+  }
+  vec3 conditionalInk(vec3 ink,vec3 raw,vec2 glyphUV){
+   bool neutral=uiNeutralEffect(raw,saturationCutoff>0.0?saturationCutoff:.09,saturationBlackOnly);
+   if(excludeSaturationBW&&neutral)return ink;
+   if(neutral&&saturationCutoff>0.0)return acOffsetInk(ink,raw,vec2(saturationOffset,0.0),true);
+   float correction=conditionalEdgeSaturationDelta(ink,glyphUV);
+   vec3 hsv=edgeHSV(ink);
+   if(hsv.y==0.0&&correction!=0.0)hsv.x=edgeHSV(raw).x;
+   hsv.y=clamp(hsv.y+correction,0.0,1.0);
+   return edgeRGB(hsv);
+  }
+  vec3 sourceInk(vec3 rgb,vec2 glyphUV){
    vec3 ink=rawSource?acSourceInk(rgb,sourceMaterial,glowBlackOnly):rgb;
    if(coreCoupled&&rawSource&&saturationOffset!=0.0){
     bool neutral=uiNeutralEffect(rgb,saturationCutoff>0.0?saturationCutoff:.09,saturationBlackOnly);
-    if(!(excludeSaturationBW&&neutral))ink=acOffsetInk(ink,rgb,vec2(saturationOffset,0.0),neutral&&saturationCutoff>0.0);
+    if(!(excludeSaturationBW&&neutral))ink=saturationConditional?conditionalInk(ink,rgb,glyphUV):acOffsetInk(ink,rgb,vec2(saturationOffset,0.0),neutral&&saturationCutoff>0.0);
    }
    return ink;
   }
   void main(){
-   if(kind==2){outColor=vec4(acHueSource(sourceInk(texture(fill,vUv).rgb),hueOnly,hueShift),1.0);return;}
+   if(kind==2){outColor=vec4(acHueSource(sourceInk(texture(fill,vUv).rgb,vUv),hueOnly,hueShift),1.0);return;}
    vec4 m=textureLod(mask,vUv,0.0);
    float nativeCover=m.r,extra=(1.0-nativeCover)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY});
    float a=documentBold?nativeCover+extra*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:nativeCover;
@@ -142,7 +179,8 @@ function createSampler(renderer:THREE.WebGLRenderer){
    if(useContour&&(!neutralContour||neutral))a=clamp(imagePixelInnerEdge(nativeCover,textureLod(contour,vUv,0.0).r)+extra*(documentBold?.5:1.0),0.0,1.0);
    if(a<=0.0){outColor=vec4(0.0);return;}
    if(kind==1){outColor=vec4(1.0,1.0,1.0,a);return;}
-   outColor=vec4(acHueSource(useFixedColor?fixedColor:sourceInk(excludeNeutral&&glowSourceFilter?rawInk:texture(fill,uv).rgb),hueOnly,hueShift),a);
+   vec3 ink=useFixedColor?(coreCoupled&&saturationConditional?conditionalInk(fixedColor,fixedColor,vUv):fixedColor):sourceInk(excludeNeutral&&glowSourceFilter?rawInk:texture(fill,uv).rgb,vUv);
+   outColor=vec4(acHueSource(ink,hueOnly,hueShift),a);
   }`});
  const quad=new FullScreenQuad(material);
  // The old CPU path and the GPU path start with the identical RGBA8 sample.
@@ -153,7 +191,7 @@ function createSampler(renderer:THREE.WebGLRenderer){
   uniforms.origin.value.copy(s.origin);uniforms.extent.value.copy(s.extent);uniforms.fieldSize.value.copy(s.fieldSize);
   uniforms.useFixedColor.value=s.fixed;uniforms.fixedColor.value.copy(s.fixedColor);uniforms.documentBold.value=s.documentBold;
   uniforms.rawSource.value=s.rawSource;uniforms.sourceMaterial.value.copy(s.material);uniforms.hasFilled.value=!!s.filled;uniforms.hueOnly.value=s.hueOnly;uniforms.hueShift.value=s.hueShift;uniforms.kind.value=s.kind==='joint'?0:s.kind==='coverage'?1:2;
-  uniforms.coreCoupled.value=s.coreCoupled;uniforms.saturationOffset.value=s.saturationOffset;uniforms.saturationCutoff.value=s.saturationCutoff;uniforms.saturationBlackOnly.value=s.saturationBlackOnly;uniforms.excludeSaturationBW.value=s.excludeSaturationBW;
+  uniforms.coreCoupled.value=s.coreCoupled;uniforms.saturationOffset.value=s.saturationOffset;uniforms.saturationConditional.value=s.saturationConditional;uniforms.saturationCutoff.value=s.saturationCutoff;uniforms.saturationBlackOnly.value=s.saturationBlackOnly;uniforms.excludeSaturationBW.value=s.excludeSaturationBW;
   const old=renderer.getRenderTarget();
   try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
   return target.texture;
@@ -212,7 +250,8 @@ export function createACGlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
  return {clear,update(s:ACGlowSettings,ratio:number,revision:number,u:ACPropagationInput,allowPreview=true){
   const text=acTextEmissionEnabled(s),texture=acTextureGlowEnabled(s),patternOnly=texture&&!text;
   if(!text&&!texture)return;
-  if(lastMode!==s.propagation){clear();lastMode=s.propagation;}
+  const mode=text&&filter.coreCoupled&&filter.saturationConditional&&filter.saturationOffset!==0?'joint':s.propagation;
+  if(lastMode!==mode){clear();lastMode=mode;}
   if(patternOnly&&!lastPatternOnly){joint.clear();color?.release();color=undefined;}
   lastPatternOnly=patternOnly;
   const mask=u.mask.value,fill=u.emissionFill.value??u.baseFill.value;
@@ -228,9 +267,9 @@ export function createACGlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const neutralMode=neutralContour||excludeNeutral?[neutralContour?u.acNeutralThreshold.value:null,neutralContour?u.acNeutralBlackOnly.value:null,excludeNeutral,filter.source,filter.threshold,filter.blackOnly,excludeNeutral&&filter.source?[fill.uuid,revision]:null]:null;
   const neutralPosition=neutralMode?[origin.toArray(),extent.toArray(),fieldSize.toArray()]:null;
   const shape=JSON.stringify([neutralMode?[neutralBackground?.uuid,revision,neutralMode]:null,mask.uuid,mask.version,filled?.uuid,filled?.version,w,h,ratio,u.documentBoldStroke.value,contour?.uuid,contour?u.acContourRevision.value:null]);
-  const carrierResponse=filter.coreCoupled?[filter.material.z,filter.saturationOffset,filter.saturationCutoff,filter.saturationBlackOnly,filter.excludeSaturationBW]:null;
+  const carrierResponse=filter.coreCoupled?[filter.material.z,filter.saturationOffset,filter.saturationConditional,filter.saturationCutoff,filter.saturationBlackOnly,filter.excludeSaturationBW]:null;
   const source=fixed?['fixed',...u.fixedColor.value.toArray(),carrierResponse]:[fill.uuid,revision,u.acRawSource.value?[filter.material.toArray(),filter.blackOnly,carrierResponse]:null];
-  const base={mask,filled,contour,neutralBackground,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:s.sourceMode==='hue',hueShift:acHueShift(s),neutralThreshold:u.acNeutralThreshold.value,blackOnly:u.acNeutralBlackOnly.value,excludeNeutral,neutralContour,glowBlackOnly:filter.blackOnly,glowThreshold:filter.threshold,glowSourceFilter:filter.source,rawSource:u.acRawSource.value,material:filter.material,coreCoupled:filter.coreCoupled,saturationOffset:filter.saturationOffset,saturationCutoff:filter.saturationCutoff,saturationBlackOnly:filter.saturationBlackOnly,excludeSaturationBW:filter.excludeSaturationBW};
+  const base={mask,filled,contour,neutralBackground,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:s.sourceMode==='hue',hueShift:acHueShift(s),neutralThreshold:u.acNeutralThreshold.value,blackOnly:u.acNeutralBlackOnly.value,excludeNeutral,neutralContour,glowBlackOnly:filter.blackOnly,glowThreshold:filter.threshold,glowSourceFilter:filter.source,rawSource:u.acRawSource.value,material:filter.material,coreCoupled:filter.coreCoupled,saturationOffset:filter.saturationOffset,saturationConditional:filter.saturationConditional,saturationCutoff:filter.saturationCutoff,saturationBlackOnly:filter.saturationBlackOnly,excludeSaturationBW:filter.excludeSaturationBW};
   const job=(kind:Kind,width:number,height:number,scale:number,settings:ACGlowSettings=s):Job=>{
    const sample={...base,kind,w:width,h:height};
    return {w:width,h:height,kind,ratio:scale,settings,sample:()=>owned.sample(sample),
@@ -240,7 +279,7 @@ export function createACGlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const fallback=(coverageOnly=false)=>{if(!allowPreview)return;preview??=createACPreview(renderer);return preview.update(coverageOnly?textureSettings:s,ratio,revision,u,coverageOnly,texture?textureSpread:undefined);};
   // Separate emission and texture share a scalar field only when their
   // kernels match. A second scalar cache exists only for distinct radii.
-  const textCoverage=text&&s.propagation==='separate';
+  const textCoverage=text&&mode==='separate';
   const distinct=textCoverage&&texture&&textureSpread!==s.spread;
   const anchorCache=distinct?(textureCoverage??=createCache(renderer,notify)):coverage;
   const requestCoverage=(cache:Cache,settings:ACGlowSettings)=>{
@@ -253,7 +292,7 @@ export function createACGlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   if(!distinct&&textureCoverage){textureCoverage.dispose();textureCoverage=undefined;}
   const propagated=()=>{
    if(patternOnly)return anchor?{halo:anchor.field,uniform:null,color:null,colorUniform:null,levels:undefined,anchorLevels:undefined}:fallback(true);
-   if(s.propagation==='joint'){
+   if(mode==='joint'){
     const compatible=JSON.stringify([shape,source,neutralPosition,kernelKey(s,ratio),sourceKey(s)]),key=JSON.stringify([shape,source,neutralPosition,fixed?null:origin.toArray(),fixed?null:fieldSize.toArray(),kernelKey(s,ratio),sourceKey(s)]);
     joint.request(key,compatible,job('joint',w,h,ratio),SETTLE_MS,JSON.stringify([source,kernelKey(s,ratio),sourceKey(s),neutralMode]));
     const j=joint.read(compatible);
