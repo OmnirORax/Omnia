@@ -93,10 +93,27 @@ test('document Text propagation and preview apply hue and saturation offsets fro
  const preview=await readFile(new URL('../src/text/uiEmissionPreview.ts',import.meta.url),'utf8');
  for(const shader of [propagation,preview]){
   assert.match(shader,/acMaterialInkGLSL/);
-  assert.match(shader,/filter\\.inkMaterial\\.toArray\\(\\)/);
+  assert.match(shader,/filter\.inkMaterial\.toArray\(\)/);
  }
- assert.match(propagation,/textCoupled\\?acMaterialInk\\(rgb,sourceMaterial,inkMaterial/);
- assert.match(preview,/textCoupled\\?acMaterialInk\\(ink,sourceMaterial,inkMaterial/);
+ assert.match(propagation,/textCoupled\?acMaterialInk\(rgb,sourceMaterial,inkMaterial/);
+ assert.match(preview,/textCoupled\?acMaterialInk\(ink,sourceMaterial,inkMaterial/);
+});
+
+test('native Text glow inherits saturation and hue offsets only while Text is coupled',()=>{
+ const settings={enabled:true,backgroundMode:'global',backgroundBrightness:1,backgroundOffset:0,fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1,glow:{...DEFAULT_AC_GLOW,sourceMode:'rgb',stops:0,uniform:.4}};
+ const rule={enabled:true,manual:[],imageV2:{uiEmission:settings}};
+ const paint={color:'#abcdef'};
+ const paletteFor=material=>({version:2,mode:'text',colors:['#00ff00'],dominantColor:'#006600',uiEmission:settings,paintTuning:{'ordinary:text':{brightness:1,transparency:0,material}}});
+ const material={...acInkMaterial(),color:'#ff0000'};
+ const base=nativeACTextPaint(paint,rule,paletteFor(material));
+ const desaturated=nativeACTextPaint(paint,rule,paletteFor({...material,saturation:0}));
+ const hueShifted=nativeACTextPaint(paint,rule,paletteFor({...material,edgeHueGap:.25}));
+ assert.notEqual(desaturated.glowColor,base.glowColor,'Text saturation must reach inherited glow');
+ assert.notEqual(hueShifted.glowColor,base.glowColor,'Text hue offset must reach inherited glow');
+ const independentRule={...rule,manual:['text']};
+ const independent=nativeACTextPaint(paint,independentRule,paletteFor(material));
+ const independentEdited=nativeACTextPaint(paint,independentRule,paletteFor({...material,saturation:0,edgeHueGap:.25}));
+ assert.equal(independentEdited.glowColor,independent.glowColor,'independent glow must ignore Text material edits');
 });
 
 test('native text fallback follows AC fill and glow independently of motif classification',()=>{
