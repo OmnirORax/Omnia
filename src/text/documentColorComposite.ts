@@ -81,7 +81,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   baseFill:{value:null as THREE.Texture|null},emissionFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
-  exactCoverage:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},
+  exactCoverage:{value:false},fixedGlow:{value:false},acTextGlowCoupled:{value:false},acTextGlowFixedColor:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},
   uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
   acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:false},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},acNeutralBlackOnly:{value:false},acNeutralNoGlow:{value:false},acGlowBWCutoff:{value:-1},acGlowBlackOnly:{value:false},acEdgeExcludeBW:{value:false},
   acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},acCoreOffsets:{value:new THREE.Vector2()},
@@ -102,7 +102,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform bool acTextEdge,acRawSource,acFillHasColor,acFillBlackOnly,acFillIndependent,acTextEdgeHasColor,acTextEdgeBlackOnly,acTextEdgeExcludeBW;
   uniform vec2 acTextEdgeTuning,acTextEdgeOffsets;
   uniform vec4 acFillMaterial,acTextEdgeMaterial;uniform float acTextEdgePale,acTextEdgeRadius;
-  uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
+  uniform bool exactCoverage,fixedGlow,acTextGlowCoupled,acTextGlowFixedColor,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
   uniform int acMode,acTextEffect,acEdgeContrast,acTextEdgeMethod;
   uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges,acNeutralBlackOnly,acGlowBlackOnly,acEdgeExcludeBW;
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
@@ -191,7 +191,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
       weight*=acTextAccumulationScale;
       if(acTextAccumulationLimit>=0.0)weight=min(weight,acTextAccumulationLimit);
       vec3 source;
-      if(fixedGlow)source=acSource(linearColour(acHueSource(fixedColor,acHueOnly,acHueShift)),acGain,acUniformIntensity,acCap);
+      if(fixedGlow||acTextGlowFixedColor)source=acSource(linearColour(acHueSource(fixedColor,acHueOnly,acHueShift)),acGain,acUniformIntensity,acCap);
       else{
        source=texture(acColor,backdrop).rgb;
        if(!acCap){source*=acGain;if(acUniformIntensity>0.0)source+=texture(acColorUniform,backdrop).rgb*acUniformIntensity;}
@@ -199,6 +199,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
       light=weight*source;
      }
     }
+    if(acTextGlowCoupled)light*=acPaintBrightness;
     return light;
   }
   vec3 sampleTextureAura(vec2 geometry,vec3 original,vec3 base,float patternExterior){
