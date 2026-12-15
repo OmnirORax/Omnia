@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {acSourceInkRGB,acSourceTuning,acInkMaterial,acMaterialDisplayRGB,acMaterialUniforms} from '../src/properties/acSourceInk.ts';
+import {acSourceInkRGB,acSourceTuning,acInkMaterial,acMaterialDisplayRGB,acMaterialUniforms,acConditionalSaturationDelta} from '../src/properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly} from '../src/properties/uiEmission.ts';
 import {toLinear,toDisplay} from '../src/scene/bloomLabMath.mjs';
 
@@ -34,4 +34,20 @@ test('independent source profiles cannot mutate their shared input or one anothe
  assert.notDeepEqual(after,before);
  assert.deepEqual(acSourceInkRGB(source,base),before);
  assert.deepEqual(source,[.9,.4,.1]);
+});
+
+test('conditional saturation correction is local, sign-directed, and reverses at saturation walls',()=>{
+ const epsilon=1/65535;
+ assert.ok(Math.abs(acConditionalSaturationDelta(.5,.1,.1,.25,true)-(.15+epsilon))<1e-12);
+ assert.ok(Math.abs(acConditionalSaturationDelta(.5,.1,.1,.25,false)-(-.35-epsilon))<1e-12);
+ assert.equal(acConditionalSaturationDelta(.5,.1,.1,.25,true,false),0);
+ assert.equal(acConditionalSaturationDelta(.5,.1,.1,0,true),0);
+ assert.ok(acConditionalSaturationDelta(.99,.1,.1,.25,true)<0);
+ assert.ok(Math.abs(acConditionalSaturationDelta(.01,-.99,-.1,.25,true)+.01)<1e-12);
+ assert.ok(Math.abs(acConditionalSaturationDelta(.99,-.1,.99,.25,false)-.01)<1e-12);
+});
+test('conditional mode does not fall back to applying the slider as a whole-fill saturation offset',()=>{
+ const raw=[.8,.4,.2],conditional={...acInkMaterial(),saturation:1,fillGain:1,fillOffset:0,bwCutoff:0,neutralBlackOnly:false,paleAmount:0,edgeSaturationGap:.4,edgeHueGap:0,edgeExcludeBW:false,edgeSaturationGapConditional:true};
+ const direct={...conditional,edgeSaturationGap:0,edgeSaturationGapConditional:false};
+ assert.deepEqual(acMaterialDisplayRGB(raw,conditional),acMaterialDisplayRGB(raw,direct));
 });
