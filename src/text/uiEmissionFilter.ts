@@ -14,7 +14,7 @@ export function emitterNeutralFilter(s:ACGlowSettings,u:ACPropagationInput){
  if(coreCoupled)material.z=u.acFillMaterial.value.z;
  if(filter)material.w=cutoff;
  return {blackOnly,threshold,exclude,source:!!filter,material,coreCoupled,
-  saturationOffset:coreCoupled?u.acCoreOffsets.value.x:0,
+  saturationOffset:coreCoupled&&!u.acCoreSaturationConditional.value?u.acCoreOffsets.value.x:0,
   saturationCutoff:coreCoupled?u.acFillMaterial.value.w:0,
   saturationBlackOnly:coreCoupled?u.acFillBlackOnly.value:false,
   excludeSaturationBW:coreCoupled&&u.acEdgeExcludeBW.value};
