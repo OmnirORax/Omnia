@@ -7,7 +7,7 @@ import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../p
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {acPreviewProfile,AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {acHueSourceGLSL,acHueShift,uiEmissionMathGLSL,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {acHueSourceGLSL,acHueShift,uiEmissionMathGLSL,acTextEmissionEnabled,type ACGlowSettings} from '../properties/uiEmission.ts';
 import type {ACPropagationInput} from './uiEmissionPropagation.ts';
 // A reduced-resolution GPU emitter image, not a propagated field. Mipmaps
 // supply the interactive approximation. Position alone never rebakes it.
