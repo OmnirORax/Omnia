@@ -80,13 +80,19 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
 }
 /** Minimum signed ordinary S/V offset that separates visible ink from accumulated glow.
  * RGB distance avoids treating different hues or brightness/saturation cancellations as identical.
- * The ordinary offset traces two straight RGB segments: saturation, then brightness overflow. */
+ * Blend the two-segment saturation path toward direct brightness contrast as visible chroma falls. */
 export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly number[],offset:number,preserveBW=false){
  const [h,s,v]=hsv,threshold=Math.abs(offset);
- if(!threshold||Math.max(...glow)<=0)return 0;
+ if(!threshold)return 0;
  const rgb=(d:number)=>{
   const [sat,value]=preserveBW?[0,Math.max(0,Math.min(1,v-d))]:offsetEdgeSV(s,v,d);
-  return [0,4,2].map(n=>value*(1-sat+sat*Math.max(0,Math.min(1,Math.abs(((6*h+n)%6+6)%6-3)-1))));
+  const ordinary=[0,4,2].map(n=>value*(1-sat+sat*Math.max(0,Math.min(1,Math.abs(((6*h+n)%6+6)%6-3)-1))));
+  if(preserveBW||d===0)return ordinary;
+  const start=[0,4,2].map(n=>v*(1-s+s*Math.max(0,Math.min(1,Math.abs(((6*h+n)%6+6)%6-3)-1))));
+  const room=d>0?1-s+v:s+1-v;
+  const progress=room>0?Math.min(1,Math.abs(d)/room):0;
+  const x=Math.min(1,s*v/.25),weight=x*x*(3-2*x);
+  return ordinary.map((c,i)=>weight*c+(1-weight)*(start[i]+((d>0?0:1)-start[i])*progress));
  };
  const distance=(a:number[])=>Math.max(...a.map((c,i)=>Math.abs(c-glow[i])));
  const start=rgb(0);
@@ -114,8 +120,15 @@ export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly
 }
 export const acConditionalSaturationGLSL=`
  vec3 acGlowOffsetRGB(vec3 hsv,float delta,bool preserveBW){
-  hsv.yz=preserveBW?vec2(0.0,clamp(hsv.z-delta,0.0,1.0)):offsetEdgeSV(hsv.yz,delta);
-  return edgeRGB(hsv);
+  vec3 start=edgeRGB(hsv);
+  vec3 adjusted=hsv;
+  adjusted.yz=preserveBW?vec2(0.0,clamp(hsv.z-delta,0.0,1.0)):offsetEdgeSV(hsv.yz,delta);
+  vec3 ordinary=edgeRGB(adjusted);
+  if(preserveBW||delta==0.0)return ordinary;
+  float room=delta>0.0?1.0-hsv.y+hsv.z:hsv.y+1.0-hsv.z;
+  float progress=room>0.0?min(1.0,abs(delta)/room):0.0;
+  float chromaWeight=smoothstep(0.0,.25,hsv.y*hsv.z);
+  return mix(mix(start,vec3(delta>0.0?0.0:1.0),progress),ordinary,chromaWeight);
  }
  float acGlowExit(vec3 a,vec3 b,vec3 glow,float gap){
   vec3 d=b-a; bvec3 moving=greaterThan(abs(d),vec3(1e-7));
@@ -135,7 +148,7 @@ export const acConditionalSaturationGLSL=`
  }
  float acConditionalSaturationDelta(vec3 hsv,vec3 glow,float offset,bool preserveBW){
   float threshold=abs(offset);
-  if(threshold<=0.0||uiPeak(glow)<=0.0)return 0.0;
+  if(threshold<=0.0)return 0.0;
   vec3 start=acGlowOffsetRGB(hsv,0.0,preserveBW);
   if(uiPeak(abs(start-glow))>=threshold)return 0.0;
   float gap=min(1.0,threshold+1.0/65535.0),direction=offset>0.0?1.0:-1.0;

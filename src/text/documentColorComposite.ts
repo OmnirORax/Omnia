@@ -238,7 +238,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   }
 
   float glowInkDelta(vec3 ink,vec3 fallbackInk,bool preserveBW,vec3 glow){
-   if(acCoreOffsets.x==0.0||uiPeak(glow)<=0.0||uiPeak(abs(ink-glow))>=abs(acCoreOffsets.x))return 0.0;
+   if(acCoreOffsets.x==0.0||uiPeak(abs(ink-glow))>=abs(acCoreOffsets.x))return 0.0;
    vec3 hsv=edgeHSV(ink);
    if(hsv.y==0.0)hsv.x=edgeHSV(fallbackInk).x;
    return acConditionalSaturationDelta(hsv,glow,acCoreOffsets.x,preserveBW);
@@ -299,7 +299,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(region<0)return ink;
    vec2 code=round(texelFetch(acRegionCorrections,regionCoord(region,textureSize(acRegionCorrections,0)),0).rg*255.0);
    float delta=(code.x*256.0+code.y-32767.0)/16383.5;
-   return delta==0.0?ink:adjustCoreColor(ink,fallbackInk,preserveBW,vec2(0.0),delta,true);
+   if(delta==0.0)return ink;
+   vec3 hsv=edgeHSV(ink);
+   if(hsv.y==0.0)hsv.x=edgeHSV(fallbackInk).x;
+   return acGlowOffsetRGB(hsv,delta,preserveBW);
   }
 
   vec3 textEdgeInk(vec3 raw){
