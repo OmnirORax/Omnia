@@ -78,7 +78,7 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
  const target=Math.max(0,Math.min(1,peak*tuning.fillGain+tuning.fillOffset));
  return (peak>0?linear.map(v=>v*target/peak):[target,target,target]).map(toDisplay);
 }
-/** Choose one saturation correction for a single boundary pixel. Every adjacent outside pixel must clear the forbidden interval when feasible. */
+/** Choose one saturation correction for a boundary pixel against its selected adjacent exterior pixel. */
 export function acConditionalSaturationDelta(saturation:number,minDifference:number,maxDifference:number,threshold:number,preferPositive:boolean,enteredRange=true){
  const range=Math.abs(threshold);
  if(!enteredRange||range<=0||!Number.isFinite(saturation)||!Number.isFinite(minDifference)||!Number.isFinite(maxDifference))return 0;

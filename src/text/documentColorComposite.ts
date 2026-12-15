@@ -133,19 +133,36 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   float conditionalEdgeSaturationDelta(vec3 ink,ivec2 texel,ivec2 size){
    float threshold=abs(acCoreOffsets.x),saturation=edgeHSV(ink).y;
    if(!acCoreSaturationConditional||threshold<=0.0)return 0.0;
-   float minDifference=1e6,maxDifference=-1e6;bool hasOuter=false,enteredRange=false;
-   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    if(x==0&&y==0)continue;
-    ivec2 p=texel+ivec2(x,y);
-    if(textCoverageAt(p,size)>0.0)continue;
-    vec2 neighborGeometry=(vec2(p)+.5)/vec2(size);
-    vec2 neighborPanel=flip(neighborGeometry)*maskBounds.zw+maskBounds.xy;
-    vec2 neighborBackdrop=spatialFieldUV(neighborPanel+surface.xy,backdropSize);
-    float difference=saturation-edgeHSV(texture(baseFill,neighborBackdrop).rgb).y;
-    minDifference=min(minDifference,difference);maxDifference=max(maxDifference,difference);
-    hasOuter=true;enteredRange=enteredRange||abs(difference)<=threshold;
+   // Select one immediately adjacent exterior pixel using the local glyph normal.
+   float left=textCoverageAt(texel+ivec2(-1,0),size);
+   float right=textCoverageAt(texel+ivec2(1,0),size);
+   float top=textCoverageAt(texel+ivec2(0,-1),size);
+   float bottom=textCoverageAt(texel+ivec2(0,1),size);
+   vec2 outward=vec2(left-right,top-bottom);
+   float normalLength=length(outward);
+   ivec2 outsideOffset;
+   if(normalLength>0.0)outsideOffset=ivec2(round(outward/normalLength));
+   else if(left<=right&&left<=top&&left<=bottom)outsideOffset=ivec2(-1,0);
+   else if(right<=top&&right<=bottom)outsideOffset=ivec2(1,0);
+   else if(top<=bottom)outsideOffset=ivec2(0,-1);
+   else outsideOffset=ivec2(0,1);
+   ivec2 outsideTexel=texel+outsideOffset;
+   if(textCoverageAt(outsideTexel,size)>0.0){
+    // Degenerate normals and corners fall back to the least-covered cardinal neighbor.
+    float minCardinal=min(min(left,right),min(top,bottom));
+    if(minCardinal>0.0)return 0.0;
+    if(left==minCardinal)outsideOffset=ivec2(-1,0);
+    else if(right==minCardinal)outsideOffset=ivec2(1,0);
+    else if(top==minCardinal)outsideOffset=ivec2(0,-1);
+    else outsideOffset=ivec2(0,1);
+    outsideTexel=texel+outsideOffset;
    }
-   return hasOuter?acConditionalSaturationDelta(saturation,minDifference,maxDifference,threshold,acCoreOffsets.x>0.0,enteredRange):0.0;
+   vec2 neighborGeometry=(vec2(outsideTexel)+.5)/vec2(size);
+   vec2 neighborPanel=flip(neighborGeometry)*maskBounds.zw+maskBounds.xy;
+   vec2 neighborBackdrop=spatialFieldUV(neighborPanel+surface.xy,backdropSize);
+   float difference=saturation-edgeHSV(texture(baseFill,neighborBackdrop).rgb).y;
+   bool enteredRange=abs(difference)<=threshold;
+   return acConditionalSaturationDelta(saturation,difference,difference,threshold,acCoreOffsets.x>0.0,enteredRange);
   }
   // Evaluate the existing glyph coverage at adjacent physical pixels.
   // No extra render target, mask bake, or propagation pass.

@@ -45,6 +45,21 @@ test('both contour passes use the same radius and restore renderer state',()=>{
  }finally{contour.dispose();}
 });
 
+
+test('conditional edge saturation compares one adjacent exterior pixel',async()=>{
+ const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
+ const start=shader.indexOf('  float conditionalEdgeSaturationDelta(');
+ const end=shader.indexOf('  // Evaluate the existing glyph coverage',start);
+ assert.ok(start>=0&&end>start);
+ const body=shader.slice(start,end);
+ assert.match(body,/vec2 outward=vec2\(left-right,top-bottom\)/);
+ assert.match(body,/round\(outward\/normalLength\)/);
+ assert.match(body,/textCoverageAt\(outsideTexel,size\)/);
+ assert.equal((body.match(/texture\(baseFill,/g)||[]).length,1);
+ assert.doesNotMatch(body,/for\s*\(/);
+ assert.match(body,/acConditionalSaturationDelta\(saturation,difference,difference/);
+});
+
 test('Text Edge uses the base glyph mask and a proportional shader radius, without a second contour mask',async()=>{
  const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
