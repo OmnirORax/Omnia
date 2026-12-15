@@ -1,5 +1,4 @@
-import type {ACGlowSettings} from '../properties/uiEmission.ts';
-import {AC_BW_DEFAULT} from '../properties/uiEmission.ts';
+import {AC_BW_DEFAULT,acCoreMode,type ACGlowSettings} from '../properties/uiEmission.ts';
 import type {ACPropagationInput} from './uiEmissionPropagation.ts';
 
 /** Resolve one filter for both exact and interactive emitter sampling.
@@ -10,7 +9,14 @@ export function emitterNeutralFilter(s:ACGlowSettings,u:ACPropagationInput){
  const cutoff=filter?.cutoff??u.acEmissionMaterial.value.w;
  const threshold=filter?(cutoff||AC_BW_DEFAULT):u.acNeutralThreshold.value;
  const exclude=filter?.exclude??u.acNeutralNoGlow.value;
+ const coreCoupled=acCoreMode(s)==='coupled'&&u.acRawSource.value;
  const material=u.acEmissionMaterial.value.clone();
+ if(coreCoupled)material.z=1;
  if(filter)material.w=cutoff;
- return {blackOnly,threshold,exclude,source:!!filter,material};
+ return {blackOnly,threshold,exclude,source:!!filter,material,coreCoupled,
+  coreSaturation:coreCoupled?u.acFillMaterial.value.z:1,
+  saturationOffset:coreCoupled?u.acCoreOffsets.value.x:0,
+  saturationCutoff:coreCoupled?u.acFillMaterial.value.w:0,
+  saturationBlackOnly:coreCoupled?u.acFillBlackOnly.value:false,
+  excludeSaturationBW:coreCoupled&&u.acEdgeExcludeBW.value};
 }
