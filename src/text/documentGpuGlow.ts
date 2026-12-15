@@ -186,7 +186,7 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
 }
 /** Configure AC independently of the shape producer. */
 export function configureACSurface(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],emission?:ActiveUiEmission,ac?:ACGlowSettings,tuning=DEFAULT_PAINT_TUNING){
- u.acRawSource.value=false;u.acFillIndependent.value=false;
+ u.acRawSource.value=false;u.acFillIndependent.value=false;u.acCoreSaturationConditional.value=false;
  u.acPaintBrightness.value=tuning.brightness;u.acPaintOpacity.value=1-tuning.transparency;
  u.acPale.value=ac?emission?.paleAmount??0:0;
  u.acVisibleColorOnly.value=ac?acBWThreshold(emission):0;
@@ -210,6 +210,7 @@ function setSourceMaterial(vector:THREE.Vector4,tuning:ACSourceTuning){vector.se
  * Source tuning does not alter shape or require a separately transformed texture. */
 export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],leaf:InkLeaf,automatic=true){
  const tuning=effectiveInkMaterial(palette,leaf),emission=activeUiEmission(palette);
+ u.acCoreSaturationConditional.value=automatic&&!!tuning.edgeSaturationGapConditional;
  u.acRawSource.value=true;
  setSourceMaterial(u.acEmissionMaterial.value,acSourceTuning(emission));
  setSourceMaterial(u.acFillMaterial.value,tuning);
@@ -220,7 +221,6 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
  if(automatic){
   u.acPale.value=tuning.paleAmount;
   u.acCoreOffsets.value.set(tuning.edgeSaturationGap,tuning.edgeHueGap);
-  u.acCoreSaturationConditional.value=!!tuning.edgeSaturationGapConditional;
   u.acEdgeExcludeBW.value=tuning.edgeExcludeBW;
  }
 }
