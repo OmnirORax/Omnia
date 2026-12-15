@@ -34,6 +34,8 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
   ${acHueSourceGLSL}
   ${uiEmissionMathGLSL}
   ${acSourceInkGLSL}
+  ${acEdgeContrastGLSL}
+  ${acMaterialInkGLSL}
   ${imagePixelInnerEdgeGLSL}
   vec3 sourceInk(vec3 rgb){
    vec3 ink=rawSource?acSourceInk(rgb,sourceMaterial,glowBlackOnly):rgb;

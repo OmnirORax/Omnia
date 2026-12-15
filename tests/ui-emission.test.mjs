@@ -136,6 +136,18 @@ test('carrier saturation and saturation offset reach glow only while core is cou
  assert.equal(emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false},nonRaw).coreCoupled,false);
 });
 
+test('settled and preview glow samplers share coupled saturation-offset source wiring',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const propagation=await readFile(new URL('../src/text/uiEmissionPropagation.ts',import.meta.url),'utf8');
+ const preview=await readFile(new URL('../src/text/uiEmissionPreview.ts',import.meta.url),'utf8');
+ for(const shader of [propagation,preview]){
+  assert.ok(shader.includes('if(coreCoupled&&rawSource&&saturationOffset!=0.0)'));
+  assert.ok(shader.includes('acOffsetInk(ink,rgb,vec2(saturationOffset,0.0)'));
+ }
+ assert.ok(preview.includes('${acEdgeContrastGLSL}'));
+ assert.ok(preview.includes('${acMaterialInkGLSL}'));
+});
+
 test('fixed glow inherits only carrier saturation and saturation offset',()=>{
  const raw=[.18,.37,.71],material={...acInkMaterial(),saturation:1.6,edgeSaturationGap:.2,edgeHueGap:.4,fillGain:1.8,fillOffset:.5,paleAmount:.8,color:'#ff0000'};
  const inherited=acCoupledGlowRGB(raw,material);
