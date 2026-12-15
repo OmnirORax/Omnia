@@ -13,29 +13,30 @@ export function acSourceTuning(settings:UiEmissionSettings=DEFAULT_UI_EMISSION):
   bwCutoff:acBWThreshold(settings),neutralBlackOnly:acBlackOnly(settings)};
 }
 /** Full ink response snapshot. It inherits the old global settings until the first material edit. */
-export type ACInkMaterial=ACSourceTuning&{color?:string|null;paleAmount:number;edgeSaturationGap:number;edgeHueGap:number;edgeExcludeBW:boolean};
+export type ACInkMaterial=ACSourceTuning&{color?:string|null;paleAmount:number;edgeSaturationGap:number;edgeHueGap:number;edgeExcludeBW:boolean;edgeSaturationGapConditional?:boolean};
 export function acInkMaterial(settings:UiEmissionSettings=DEFAULT_UI_EMISSION):ACInkMaterial{
  const [edgeSaturationGap,edgeHueGap]=coreColorGaps(settings);
- return {...acSourceTuning(settings),color:null,paleAmount:settings.paleAmount,edgeSaturationGap,edgeHueGap,edgeExcludeBW:!!settings.edgeExcludeBW};
+ return {...acSourceTuning(settings),color:null,paleAmount:settings.paleAmount,edgeSaturationGap,edgeHueGap,edgeExcludeBW:!!settings.edgeExcludeBW,edgeSaturationGapConditional:false};
 }
 /** One domain per numeric DOF, for both absolute values and relative offsets. */
 export const AC_INK_NUMERIC_RANGES={
  fillGain:[0,2],fillOffset:[0,1],saturation:[0,2],bwCutoff:[0,1],paleAmount:[0,.99],edgeSaturationGap:[-1,1],edgeHueGap:[-.5,.5],
-} as const satisfies Record<Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'color'>,readonly [number,number]>;
+} as const satisfies Record<Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'color'>,readonly [number,number]>;
 const numericKeys=Object.keys(AC_INK_NUMERIC_RANGES) as (keyof typeof AC_INK_NUMERIC_RANGES)[];
 const booleanKeys=['neutralBlackOnly','edgeExcludeBW'] as const;
+const optionalBooleanKeys=['edgeSaturationGapConditional'] as const;
 export function validACInkMaterial(value:unknown):value is ACInkMaterial{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
- const p=value as ACInkMaterial,keys=Object.keys(value),allowed=new Set<string>([...numericKeys,...booleanKeys,'color']);
- return keys.length>=numericKeys.length+booleanKeys.length&&keys.length<=numericKeys.length+booleanKeys.length+1&&keys.every(key=>allowed.has(key))&&numericKeys.every(key=>{
+ const p=value as ACInkMaterial,keys=Object.keys(value),allowed=new Set<string>([...numericKeys,...booleanKeys,...optionalBooleanKeys,'color']);
+ return keys.length>=numericKeys.length+booleanKeys.length&&keys.length<=numericKeys.length+booleanKeys.length+optionalBooleanKeys.length+1&&keys.every(key=>allowed.has(key))&&numericKeys.every(key=>{
   const [min,max]=AC_INK_NUMERIC_RANGES[key],n=p[key];return Number.isFinite(n)&&n>=min&&n<=max;
- })&&booleanKeys.every(key=>typeof p[key]==='boolean')&&(p.color===undefined||p.color===null||typeof p.color==='string'&&/^#[0-9a-f]{6}$/i.test(p.color));
+ })&&booleanKeys.every(key=>typeof p[key]==='boolean')&&optionalBooleanKeys.every(key=>p[key]===undefined||typeof p[key]==='boolean')&&(p.color===undefined||p.color===null||typeof p.color==='string'&&/^#[0-9a-f]{6}$/i.test(p.color));
 }
 export type ACInkDelta=Partial<ACInkMaterial>;
 export function validACInkDelta(value:unknown):value is ACInkDelta{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  return Object.entries(value).every(([key,v])=>{
-  if(booleanKeys.some(k=>k===key))return typeof v==='boolean';
+  if(booleanKeys.some(k=>k===key)||optionalBooleanKeys.some(k=>k===key))return typeof v==='boolean';
   if(key==='color')return v===null||typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
   if(!numericKeys.some(k=>k===key)||typeof v!=='number'||!Number.isFinite(v))return false;
   const [min,max]=AC_INK_NUMERIC_RANGES[key as keyof typeof AC_INK_NUMERIC_RANGES];
@@ -50,7 +51,7 @@ export function resolveACInkDelta(base:ACInkMaterial,delta:ACInkDelta={}):ACInkM
   const [min,max]=AC_INK_NUMERIC_RANGES[key];
   result[key]=Math.max(min,Math.min(max,base[key]+(delta[key]??0)));
  }
- for(const key of booleanKeys)if(delta[key]!==undefined)result[key]=delta[key];
+ for(const key of [...booleanKeys,...optionalBooleanKeys])if(delta[key]!==undefined)result[key]=delta[key];
  if(delta.color!==undefined)result.color=delta.color;
  return result;
 }
@@ -62,7 +63,7 @@ export function editACInkDelta(base:ACInkMaterial,previous:ACInkDelta,edit:Parti
   const [min,max]=AC_INK_NUMERIC_RANGES[key];if(!Number.isFinite(value)||value<min||value>max)continue;
   const difference=value-base[key];if(difference===0&&!retainDefaults)delete next[key];else next[key]=difference;
  }
- for(const key of booleanKeys){
+ for(const key of [...booleanKeys,...optionalBooleanKeys]){
   const value=edit[key];if(value===undefined)continue;
   if(value===base[key]&&!retainDefaults)delete next[key];else next[key]=value;
  }
@@ -77,9 +78,36 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
  const target=Math.max(0,Math.min(1,peak*tuning.fillGain+tuning.fillOffset));
  return (peak>0?linear.map(v=>v*target/peak):[target,target,target]).map(toDisplay);
 }
+/** Choose one saturation correction for a single boundary pixel. Every adjacent outside pixel must clear the forbidden interval when feasible. */
+export function acConditionalSaturationDelta(saturation:number,minDifference:number,maxDifference:number,threshold:number,preferPositive:boolean,enteredRange=true){
+ const range=Math.abs(threshold);
+ if(!enteredRange||range<=0||!Number.isFinite(saturation)||!Number.isFinite(minDifference)||!Number.isFinite(maxDifference))return 0;
+ const epsilon=1/65535;
+ const positiveNeed=Math.max(0,range-minDifference+epsilon),negativeNeed=Math.min(0,-range-maxDifference-epsilon);
+ const positiveRoom=Math.max(0,1-saturation),negativeRoom=Math.max(0,saturation);
+ const positiveFits=positiveNeed<=positiveRoom,negativeFits=-negativeNeed<=negativeRoom;
+ if(preferPositive){if(positiveFits)return positiveNeed;if(negativeFits)return negativeNeed;}
+ else{if(negativeFits)return negativeNeed;if(positiveFits)return positiveNeed;}
+ const positiveApplied=Math.min(positiveNeed,positiveRoom),negativeApplied=-Math.min(-negativeNeed,negativeRoom);
+ return minDifference+positiveApplied-range>=-range-(maxDifference+negativeApplied)?positiveApplied:negativeApplied;
+}
+export const acConditionalSaturationGLSL=`
+ float acConditionalSaturationDelta(float saturation,float minDifference,float maxDifference,float threshold,bool preferPositive,bool enteredRange){
+  float range=abs(threshold);
+  if(!enteredRange||range<=0.0)return 0.0;
+  float epsilon=1.0/65535.0;
+  float positiveNeed=max(0.0,range-minDifference+epsilon),negativeNeed=min(0.0,-range-maxDifference-epsilon);
+  float positiveRoom=max(0.0,1.0-saturation),negativeRoom=max(0.0,saturation);
+  bool positiveFits=positiveNeed<=positiveRoom,negativeFits=-negativeNeed<=negativeRoom;
+  if(preferPositive){if(positiveFits)return positiveNeed;if(negativeFits)return negativeNeed;}
+  else{if(negativeFits)return negativeNeed;if(positiveFits)return positiveNeed;}
+  float positiveApplied=min(positiveNeed,positiveRoom),negativeApplied=-min(-negativeNeed,negativeRoom);
+  return minDifference+positiveApplied-range>=-range-(maxDifference+negativeApplied)?positiveApplied:negativeApplied;
+ }
+`;
 /** CPU fallback for native ink; matches the compositor's material-local offsets. */
 export function acAdjustInkRGB(ink:readonly number[],fallback:readonly number[],raw:readonly number[],material:ACInkMaterial):number[]{
- const ds=material.edgeSaturationGap,dh=material.edgeHueGap;
+ const ds=material.edgeSaturationGapConditional?0:material.edgeSaturationGap,dh=material.edgeHueGap;
  if(ds===0&&dh===0)return ink.slice();
  const peak=Math.max(...raw),threshold=material.bwCutoff||.09;
  const neutral=material.neutralBlackOnly?peak<threshold:!(threshold<1&&peak>=threshold&&peak-Math.min(...raw)>=peak*threshold);
