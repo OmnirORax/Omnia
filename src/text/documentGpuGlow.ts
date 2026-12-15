@@ -1,5 +1,4 @@
 import {acSourceTuning,acMaterialUniforms,acCoupledGlowRGB,type ACSourceTuning} from '../properties/acSourceInk.ts';
-import {toDisplay,toLinear} from '../scene/bloomLabMath.mjs';
 import type {InkLeaf} from '../scene/autoColorChannels.ts';
 import {effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
 import {acHueShift} from '../properties/uiEmission.ts';
@@ -469,9 +468,9 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     if(coordinates.fixedGlow.value){
      fixedColor.setStyle(paint.glowColor!,THREE.LinearSRGBColorSpace);
      if(acCoreMode(ac)==='coupled'&&palette){
-      const raw=[toDisplay(fixedColor.r),toDisplay(fixedColor.g),toDisplay(fixedColor.b)];
+      const raw=[fixedColor.r,fixedColor.g,fixedColor.b];
       const ink=acCoupledGlowRGB(raw,effectiveInkMaterial(palette,'text'));
-      fixedColor.setRGB(toLinear(ink[0]),toLinear(ink[1]),toLinear(ink[2]),THREE.LinearSRGBColorSpace);
+      fixedColor.setRGB(ink[0],ink[1],ink[2],THREE.LinearSRGBColorSpace);
      }
      coordinates.fixedColor.value.set(fixedColor.r,fixedColor.g,fixedColor.b);
     }
