@@ -62,7 +62,7 @@ test('conditional saturation separation is a document-text-only material DOF',()
  assert.equal(validInkFilterDelta({edgeSaturationGapConditional:true},'text'),true);
  assert.equal(validInkFilterDelta({edgeSaturationGapConditional:true},'textContour'),false);
  assert.equal(resolveInkFilter(linked,'text').edgeSaturationGapConditional,true);
- assert.deepEqual(captureInkConfig('text',{...acInkMaterial(),edgeSaturationGapConditional:true}),{edgeSaturationGapConditional:true});
+ assert.deepEqual(captureInkConfig('text',{...acInkMaterial(),edgeSaturationGapConditional:true}),{edgeSaturationGapConditional:true,color:null});
  assert.deepEqual(captureInkConfig('textContour',{...acInkMaterial(),edgeSaturationGapConditional:true}),{});
  assert.ok(!supportedInkDofs(['icon']).includes('edgeSaturationGapConditional'));
 });
