@@ -38,7 +38,8 @@ export const PAINT_LEAVES:readonly PaintLeaf[]=MOTIF_COLOR_CHANNELS.filter((c):c
 /** Node-scoped AC omits global-only mouse-trail and ripple carriers. */
 export const NODE_PAINT_LEAVES:readonly PaintLeaf[]=PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple');
 /** User-facing carriers group the ink and glow leaves edited by one AC target. */
-export const PAINT_CARRIERS=[
+type PaintCarrier={id:string;parent?:string;label:string;icon:string;leaves:readonly PaintLeaf[]};
+export const PAINT_CARRIERS:readonly PaintCarrier[]=[
  {id:'text',label:'Text and icons',icon:'T',leaves:['text','icon','glyphGlow']},
  {id:'textContour',parent:'text',label:'Text edge',icon:'T◌',leaves:['textContour']},
  {id:'windowContours',label:'Window contours',icon:'□',leaves:['border','borderGlow']},
@@ -50,7 +51,7 @@ export const PAINT_CARRIERS=[
  {id:'binder',label:'Binder',icon:'━',leaves:['binders','binderGlow']},
  {id:'mouseTrail',label:'Mouse trail',icon:'∿',leaves:['trailGlow']},
  {id:'ripple',label:'Ripple color',icon:'◎',leaves:['ripple']},
-] as const satisfies readonly {id:string;parent?:string;label:string;icon:string;leaves:readonly PaintLeaf[]}[];
+];
 /** Return the selected subleaves grouped by their visible AC carrier. */
 export function selectedPaintCarrierGroups(leaves:readonly PaintLeaf[]):PaintLeaf[][]{
  const selected=new Set(leaves);

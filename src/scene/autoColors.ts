@@ -232,7 +232,7 @@ export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)
   const sample=sampled(world,origin);if(!sample)return;
   settings=resolvedInkSettings(world,settings)!;
   const combo=matchedImageColors(sample,settings,autoColorImage(world,autoColorKey(origin))??undefined);
-  return {...(manual?.includes('text')?{}:{color:combo.text}),...(manual?.includes('textGlow')?{}:{glowColor:combo.textGlow}),palette:comboPalette(combo,settings)};
+  return {...(manual?.includes('text')?{}:{color:combo.text}),...(manual?.includes('textGlow')?{}:{glowColor:manual?.includes('text')?combo.textGlow:combo.text}),palette:comboPalette(combo,settings)};
  }
  return {preview,update,settle:()=>queue,dispose(){closed=true;wanted.clear();cache.clear();}};
 }

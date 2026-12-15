@@ -12,7 +12,7 @@ import {createACPreview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
 
 export type ACPropagationInput=Pick<ReturnType<typeof createDocumentColorComposite>['uniforms'],
- 'mask'|'baseFill'|'emissionFill'|'baseContour'|'filledMask'|'hasFilledMask'|'fixedGlow'|'fixedColor'|'surface'|'maskBounds'|'backdropSize'|
+ 'mask'|'baseFill'|'emissionFill'|'baseContour'|'filledMask'|'hasFilledMask'|'fixedGlow'|'fixedColor'|'acTextGlowCoupled'|'acTextGlowFixedColor'|'surface'|'maskBounds'|'backdropSize'|
  'core'|'acTextEffect'|'acNeutralEdges'|'acNeutralBlackOnly'|'acNeutralNoGlow'|'acNeutralThreshold'|'acContourRevision'|'documentBoldStroke'|'acRawSource'|'acEmissionMaterial'>;
 type Kind='joint'|'coverage'|'color';
 type Result={field:Float32Array;uniformField:Float32Array|null;coverageField:Float32Array|null};
@@ -204,10 +204,10 @@ export function createACGlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   if(lastMode!==s.propagation){clear();lastMode=s.propagation;}
   if(patternOnly&&!lastPatternOnly){joint.clear();color?.release();color=undefined;}
   lastPatternOnly=patternOnly;
-  const mask=u.mask.value,fill=u.emissionFill.value??u.baseFill.value;
+  const mask=u.mask.value,coupled=u.acTextGlowCoupled.value&&text,fill=(coupled?u.baseFill.value:u.emissionFill.value)??u.baseFill.value;
   if(!fill)return;
   const {width:w,height:h}=mask.image;
-  const fixed=u.fixedGlow.value,filled=u.hasFilledMask.value?u.filledMask.value:null;
+  const fixed=u.fixedGlow.value||(coupled&&u.acTextGlowFixedColor.value),filled=u.hasFilledMask.value?u.filledMask.value:null;
   const origin=new THREE.Vector2(u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y);
   const extent=new THREE.Vector2(u.maskBounds.value.z,u.maskBounds.value.w),fieldSize=u.backdropSize.value.clone();
   const contour=u.acTextEffect.value===1?u.core.value:null;
