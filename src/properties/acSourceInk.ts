@@ -89,7 +89,7 @@ export function acConditionalSaturationDelta(saturation:number,minDifference:num
  if(preferPositive){if(positiveFits)return positiveNeed;if(negativeFits)return negativeNeed;}
  else{if(negativeFits)return negativeNeed;if(positiveFits)return positiveNeed;}
  const positiveApplied=Math.min(positiveNeed,positiveRoom),negativeApplied=-Math.min(-negativeNeed,negativeRoom);
- return minDifference+positiveApplied-range>=-range-(maxDifference+negativeApplied)?positiveApplied:negativeApplied;
+ return preferPositive?negativeApplied:positiveApplied;
 }
 export const acConditionalSaturationGLSL=`
  float acConditionalSaturationDelta(float saturation,float minDifference,float maxDifference,float threshold,bool preferPositive,bool enteredRange){
@@ -102,7 +102,7 @@ export const acConditionalSaturationGLSL=`
   if(preferPositive){if(positiveFits)return positiveNeed;if(negativeFits)return negativeNeed;}
   else{if(negativeFits)return negativeNeed;if(positiveFits)return positiveNeed;}
   float positiveApplied=min(positiveNeed,positiveRoom),negativeApplied=-min(-negativeNeed,negativeRoom);
-  return minDifference+positiveApplied-range>=-range-(maxDifference+negativeApplied)?positiveApplied:negativeApplied;
+  return preferPositive?negativeApplied:positiveApplied;
  }
 `;
 /** CPU fallback for native ink; matches the compositor's material-local offsets. */
