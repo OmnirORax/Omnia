@@ -46,9 +46,11 @@ test('conditional saturation correction is local, sign-directed, and reverses at
  assert.ok(Math.abs(acConditionalSaturationDelta(.01,-.99,-.1,.25,true)+.01)<1e-12);
  assert.ok(Math.abs(acConditionalSaturationDelta(.99,-.1,.99,.25,false)-.01)<1e-12);
 });
-test('conditional document mode leaves shared CPU material and coupled glow behavior unchanged',()=>{
+test('conditional document mode leaves shared CPU material unchanged and decouples its offset from coupled glow',()=>{
  const raw=[.8,.4,.2],conditional={...acInkMaterial(),saturation:1,fillGain:1,fillOffset:0,bwCutoff:0,neutralBlackOnly:false,paleAmount:0,edgeSaturationGap:.4,edgeHueGap:0,edgeExcludeBW:false,edgeSaturationGapConditional:true};
  const direct={...conditional,edgeSaturationGapConditional:false};
+ const glowWithoutConditionalOffset={...conditional,edgeSaturationGap:0,edgeSaturationGapConditional:false};
  assert.deepEqual(acMaterialDisplayRGB(raw,conditional),acMaterialDisplayRGB(raw,direct));
- assert.deepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,direct));
+ assert.deepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,glowWithoutConditionalOffset));
+ assert.notDeepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,direct));
 });
