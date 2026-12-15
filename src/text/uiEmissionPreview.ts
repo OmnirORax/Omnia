@@ -77,13 +77,13 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
  }
  return {
   update(s:ACGlowSettings,ratio:number,revision:number,u:ACPropagationInput,coverageOnly=false,anchorSpread?:number){
-   const mask=u.mask.value,fill=u.emissionFill.value??u.baseFill.value;
+   const text=acTextEmissionEnabled(s),coupled=u.acTextGlowCoupled.value&&text,mask=u.mask.value,fill=(coupled?u.baseFill.value:u.emissionFill.value)??u.baseFill.value;
    if(!fill)return;
    const {width:w,height:h}=mask.image;
    const scale=Math.min(1,1/ratio,Math.sqrt(PREVIEW_PIXELS/(w*h)));
    const width=Math.max(1,Math.floor(w*scale)),height=Math.max(1,Math.floor(h*scale));
    const previewRatio=ratio*width/w;
-   const filled=u.hasFilledMask.value?u.filledMask.value:null,fixed=u.fixedGlow.value;
+   const filled=u.hasFilledMask.value?u.filledMask.value:null,fixed=u.fixedGlow.value||(coupled&&u.acTextGlowFixedColor.value);
    const contour=u.acTextEffect.value===1?u.core.value:null;
    const filter=emitterNeutralFilter(s,u),excludeNeutral=filter.exclude;
    const neutralContour=!!contour&&u.acNeutralEdges.value;
