@@ -220,6 +220,7 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
  if(automatic){
   u.acPale.value=tuning.paleAmount;
   u.acCoreOffsets.value.set(tuning.edgeSaturationGap,tuning.edgeHueGap);
+  u.acCoreSaturationConditional.value=!!tuning.edgeSaturationGapConditional;
   u.acEdgeExcludeBW.value=tuning.edgeExcludeBW;
  }
 }
