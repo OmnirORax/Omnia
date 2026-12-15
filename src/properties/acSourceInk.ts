@@ -107,7 +107,7 @@ export const acConditionalSaturationGLSL=`
 `;
 /** CPU fallback for native ink; matches the compositor's material-local offsets. */
 export function acAdjustInkRGB(ink:readonly number[],fallback:readonly number[],raw:readonly number[],material:ACInkMaterial):number[]{
- const ds=material.edgeSaturationGapConditional?0:material.edgeSaturationGap,dh=material.edgeHueGap;
+ const ds=material.edgeSaturationGap,dh=material.edgeHueGap;
  if(ds===0&&dh===0)return ink.slice();
  const peak=Math.max(...raw),threshold=material.bwCutoff||.09;
  const neutral=material.neutralBlackOnly?peak<threshold:!(threshold<1&&peak>=threshold&&peak-Math.min(...raw)>=peak*threshold);
