@@ -1,4 +1,5 @@
-import {acSourceTuning,acMaterialUniforms,type ACSourceTuning} from '../properties/acSourceInk.ts';
+import {acSourceTuning,acMaterialUniforms,acCoupledGlowRGB,type ACSourceTuning} from '../properties/acSourceInk.ts';
+import {toDisplay,toLinear} from '../scene/bloomLabMath.mjs';
 import type {InkLeaf} from '../scene/autoColorChannels.ts';
 import {effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
 import {acHueShift} from '../properties/uiEmission.ts';
@@ -6,7 +7,7 @@ import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
 import {acEdgeContrastIndex,acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast.ts';
 import {createACGlyphPropagation} from './uiEmissionPropagation.ts';
-import {activeUiEmission,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBlackOnly,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreRadiance,acCoreHighlight,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,resolveUiEmissionBackground,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
+import {activeUiEmission,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBlackOnly,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreMode,acCoreRadiance,acCoreHighlight,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,resolveUiEmissionBackground,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
 import {acquireSpatialRenderer} from '../ui/spatialRenderer.ts';
 import {createSpatialCoverageMask} from './spatialCoverageMask.ts';
 import type {EditorView} from '@codemirror/view';
@@ -467,6 +468,11 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     coordinates.fixedGlow.value=!!paint.fixedGlow&&!!paint.glowColor;
     if(coordinates.fixedGlow.value){
      fixedColor.setStyle(paint.glowColor!,THREE.LinearSRGBColorSpace);
+     if(acCoreMode(ac)==='coupled'&&palette){
+      const raw=[toDisplay(fixedColor.r),toDisplay(fixedColor.g),toDisplay(fixedColor.b)];
+      const ink=acCoupledGlowRGB(raw,effectiveInkMaterial(palette,'text'));
+      fixedColor.setRGB(toLinear(ink[0]),toLinear(ink[1]),toLinear(ink[2]),THREE.LinearSRGBColorSpace);
+     }
      coordinates.fixedColor.value.set(fixedColor.r,fixedColor.g,fixedColor.b);
     }
    }

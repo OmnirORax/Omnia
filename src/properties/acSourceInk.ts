@@ -116,6 +116,11 @@ export function acMaterialDisplayRGB(raw:readonly number[],material:ACInkMateria
  const shaded=source.map(v=>Math.max(0,Math.min(1,(v+(1-v)*material.paleAmount)*brightness)));
  return acAdjustInkRGB(shaded,source,input,material);
 }
+/** Apply only carrier saturation and saturation offset to a fixed glow color. */
+export function acCoupledGlowRGB(raw:readonly number[],material:ACInkMaterial):number[]{
+ const source=acSourceInkRGB(raw,{fillGain:1,fillOffset:0,saturation:material.saturation,bwCutoff:material.bwCutoff,neutralBlackOnly:material.neutralBlackOnly});
+ return acAdjustInkRGB(source,source,raw,{...material,paleAmount:0,edgeHueGap:0,color:null});
+}
 /** Requires acEdgeContrastGLSL, uiEmissionMathGLSL and acSourceInkGLSL. */
 export const acMaterialInkGLSL=`
  vec3 acOffsetInk(vec3 ink,vec3 source,vec2 offsets,bool preserveBW){

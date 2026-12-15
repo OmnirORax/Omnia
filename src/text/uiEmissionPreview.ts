@@ -1,5 +1,6 @@
 import {emitterNeutralFilter} from './uiEmissionFilter.ts';
-import {acSourceInkGLSL} from '../properties/acSourceInk.ts';
+import {acSourceInkGLSL,acMaterialInkGLSL} from '../properties/acSourceInk.ts';
+import {acEdgeContrastGLSL} from '../properties/uiEdgeContrast.ts';
 import * as THREE from 'three';
 import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex,sigmaToMipmapLod} from '../scene/mipmapTextGlow.ts';
@@ -21,19 +22,27 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
   rawSource:{value:false},sourceMaterial:{value:new THREE.Vector4(1,0,1,0)},  mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},neutralOnly:{value:false},neutralContour:{value:false},blackOnly:{value:false},glowBlackOnly:{value:false},glowThreshold:{value:.09},glowSourceFilter:{value:false},excludeNeutral:{value:false},neutralThreshold:{value:.5},neutralBackground:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
   useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},hueShift:{value:0},
-  capped:{value:false},gain:{value:1},uniformIntensity:{value:0},sourceLod:{value:0},coverageOnly:{value:false}};
+  capped:{value:false},gain:{value:1},uniformIntensity:{value:0},sourceLod:{value:0},coverageOnly:{value:false},coreCoupled:{value:false},saturationOffset:{value:0},saturationCutoff:{value:0},saturationBlackOnly:{value:false},excludeSaturationBW:{value:false}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
   uniform sampler2D mask,filled,fill,contour,neutralBackground;uniform vec2 origin,extent,fieldSize;
-  uniform bool rawSource,useFixedColor,documentBold,hasFilled,capped,hueOnly,useContour,coverageOnly,neutralOnly,neutralContour,blackOnly,glowBlackOnly,glowSourceFilter,excludeNeutral;uniform vec4 sourceMaterial;uniform float glowThreshold;
-  uniform vec3 fixedColor;uniform float gain,uniformIntensity,sourceLod,hueShift,neutralThreshold;
+  uniform bool rawSource,useFixedColor,documentBold,hasFilled,capped,hueOnly,useContour,coverageOnly,neutralOnly,neutralContour,blackOnly,glowBlackOnly,glowSourceFilter,excludeNeutral,coreCoupled,saturationBlackOnly,excludeSaturationBW;uniform vec4 sourceMaterial;uniform float glowThreshold;
+  uniform vec3 fixedColor;uniform float gain,uniformIntensity,sourceLod,hueShift,neutralThreshold,saturationOffset,saturationCutoff;
   in vec2 vUv;layout(location=0) out vec4 proportional;layout(location=1) out vec4 unit;
   ${SCENE_COLOR_SPACE_GLSL}
   ${acHueSourceGLSL}
   ${uiEmissionMathGLSL}
   ${acSourceInkGLSL}
   ${imagePixelInnerEdgeGLSL}
+  vec3 sourceInk(vec3 rgb){
+   vec3 ink=rawSource?acSourceInk(rgb,sourceMaterial,glowBlackOnly):rgb;
+   if(coreCoupled&&rawSource&&saturationOffset!=0.0){
+    bool neutral=uiNeutralEffect(rgb,saturationCutoff>0.0?saturationCutoff:.09,saturationBlackOnly);
+    if(!(excludeSaturationBW&&neutral))ink=acOffsetInk(ink,rgb,vec2(saturationOffset,0.0),neutral&&saturationCutoff>0.0);
+   }
+   return ink;
+  }
   void main(){
    vec4 m=textureLod(mask,vUv,sourceLod);
    float a=documentBold?m.r+(1.0-m.r)*min(m.b,${MAX_EMBOLDEN_STROKE_OPACITY})*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:m.r;
@@ -54,7 +63,7 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
    if(a<=0.0){proportional=unit=vec4(0.0);return;}
    if(coverageOnly){proportional=unit=vec4(a);return;}
    vec3 ink=useFixedColor?fixedColor:(excludeNeutral&&glowSourceFilter?rawInk:texture(fill,uv).rgb);
-   if(rawSource&&!useFixedColor)ink=acSourceInk(ink,sourceMaterial,glowBlackOnly);
+   if(rawSource&&!useFixedColor)ink=sourceInk(ink);
    vec3 rgb=linearColour(acHueSource(ink,hueOnly,hueShift));
    float p=max(rgb.r,max(rgb.g,rgb.b));
    vec3 direction=p>0.0?rgb/p:vec3(1.0);
@@ -91,8 +100,9 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
    const neutralMode=neutralContour||excludeNeutral?[neutralContour?u.acNeutralThreshold.value:null,neutralContour?u.acNeutralBlackOnly.value:null,excludeNeutral,filter.source,filter.threshold,filter.blackOnly,excludeNeutral&&filter.source?[fill.uuid,revision]:null]:null;
    // Conditional contour or glow exclusion depends on the wallpaper position.
    const neutralPosition=neutralMode?[u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y,u.maskBounds.value.z,u.maskBounds.value.w,u.backdropSize.value.x,u.backdropSize.value.y]:null;
+   const carrierResponse=filter.coreCoupled?[filter.material.z,filter.saturationOffset,filter.saturationCutoff,filter.saturationBlackOnly,filter.excludeSaturationBW]:null;
    const key=JSON.stringify([neutralMode?[neutralBackground?.uuid,revision,neutralMode]:null,neutralPosition,contour?.uuid,contour?u.acContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
-    coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray()]:[fill.uuid,revision,u.acRawSource.value?[filter.material.toArray(),filter.blackOnly]:null],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb',coverageOnly?null:acHueShift(s)]);
+    coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray(),carrierResponse]:[fill.uuid,revision,u.acRawSource.value?[filter.material.toArray(),filter.blackOnly,carrierResponse]:null],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb',coverageOnly?null:acHueShift(s)]);
    if(key!==previous){
     target.setSize(width,height);
     uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;uniforms.contour.value=contour;uniforms.useContour.value=!!contour;uniforms.neutralOnly.value=!!neutralBackground;uniforms.neutralContour.value=neutralContour;uniforms.blackOnly.value=u.acNeutralBlackOnly.value;uniforms.glowBlackOnly.value=filter.blackOnly;uniforms.glowThreshold.value=filter.threshold;uniforms.glowSourceFilter.value=filter.source;uniforms.excludeNeutral.value=excludeNeutral;uniforms.neutralThreshold.value=u.acNeutralThreshold.value;uniforms.neutralBackground.value=neutralBackground??fill;
@@ -100,6 +110,7 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
     uniforms.extent.value.set(u.maskBounds.value.z,u.maskBounds.value.w);uniforms.fieldSize.value.copy(u.backdropSize.value);
     uniforms.useFixedColor.value=fixed;uniforms.fixedColor.value.copy(u.fixedColor.value);
     uniforms.rawSource.value=u.acRawSource.value;uniforms.sourceMaterial.value.copy(filter.material);uniforms.documentBold.value=u.documentBoldStroke.value;uniforms.hasFilled.value=!!filled;
+    uniforms.coreCoupled.value=filter.coreCoupled;uniforms.saturationOffset.value=filter.saturationOffset;uniforms.saturationCutoff.value=filter.saturationCutoff;uniforms.saturationBlackOnly.value=filter.saturationBlackOnly;uniforms.excludeSaturationBW.value=filter.excludeSaturationBW;
     uniforms.coverageOnly.value=coverageOnly;uniforms.hueOnly.value=s.sourceMode==='hue';uniforms.hueShift.value=acHueShift(s);uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
     const old=renderer.getRenderTarget();
     try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
