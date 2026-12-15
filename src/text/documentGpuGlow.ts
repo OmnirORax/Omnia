@@ -4,6 +4,7 @@ import {effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveCo
 import {acHueShift} from '../properties/uiEmission.ts';
 import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
+import {createGlyphRegionContrast} from './glyphRegionContrast.ts';
 import {acEdgeContrastIndex,acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast.ts';
 import {createACGlyphPropagation} from './uiEmissionPropagation.ts';
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acTextEffectIndex,acEdgeThickness,acContrastThickness,acNeutralEdges,acBlackOnly,acBWThreshold,acNeutralThreshold,acNearTextRadius,acCoreMode,acCoreRadiance,acCoreHighlight,acTextEmissionEnabled,acTextureGlowEnabled,acActiveSpread,resolveUiEmissionBackground,type ACGlowSettings,type ActiveUiEmission} from '../properties/uiEmission.ts';
@@ -254,9 +255,11 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  const composite=createDocumentColorComposite(mask,halo.texture,contourMask.texture);
  let localMask:ReturnType<typeof createNearTextMask>|undefined,localMaskKey='';
  let acPropagation:ReturnType<typeof createACGlyphPropagation>|undefined;
+ let regionContrast:ReturnType<typeof createGlyphRegionContrast>|undefined;
  let bakedContourVersion=-1,bakedContourWidth=0,bakedContourRatio=0;
  let viewportWidth=0,viewportHeight=0;
  function uploadCoverage(){
+  regionContrast?.dispose();regionContrast=undefined;
   const next=coverage.upload();
   if(next!==mask){mask=next;composite.uniforms.mask.value=mask;bakedContourVersion=-1;}
  }
@@ -335,6 +338,17 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      }else if(acPropagation){acPropagation.clear();}
     }else if(acPropagation){acPropagation.dispose();acPropagation=undefined;}
     if(renderer.domElement.width!==viewportWidth||renderer.domElement.height!==viewportHeight)renderer.setSize(viewportWidth,viewportHeight,false);
+    u.acRegionReady.value=false;
+    u.acRegionLabels.value=null;u.acRegionRanges.value=null;u.acRegionBoundaries.value=null;u.acRegionCorrections.value=null;
+    if(ac&&u.acReady.value&&u.hasGlow.value&&u.acTextEmissionEnabled.value&&u.acSharp.value&&u.acCoreSaturationConditional.value&&u.acCoreOffsets.value.x!==0){
+     regionContrast??=createGlyphRegionContrast(canvas,filledCanvas,u.documentBoldStroke.value,renderer.capabilities.maxTextureSize);
+     if(regionContrast.count){
+      u.acRegionLabels.value=regionContrast.labels;u.acRegionRanges.value=regionContrast.ranges;u.acRegionBoundaries.value=regionContrast.boundaries;
+      u.acRegionPass.value=true;
+      try{glow.renderColor(composite.material,regionContrast.target);}finally{u.acRegionPass.value=false;}
+      u.acRegionCorrections.value=regionContrast.target.texture;u.acRegionReady.value=true;
+     }
+    }
     glow.renderColor(composite.material);
     presentation.globalCompositeOperation='copy';
     presentation.drawImage(renderer.domElement,0,0);
@@ -342,7 +356,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
   },
   dispose(){
    if(!existingOutput)output.remove();
-   acPropagation?.dispose();composite.material.dispose();contourMask.dispose();localMask?.dispose();halo.dispose();glow.dispose();coverage.dispose();filledCoverage?.dispose();
+   regionContrast?.dispose();acPropagation?.dispose();composite.material.dispose();contourMask.dispose();localMask?.dispose();halo.dispose();glow.dispose();coverage.dispose();filledCoverage?.dispose();
    release();
   },
  };

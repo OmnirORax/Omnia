@@ -6,6 +6,7 @@ import {createDocumentContour,documentContourBoldWeight,documentContourGeometry}
 import {createDocumentPaintSession} from '../src/text/paintSession.ts';
 import {documentFontScale,fontSizeScale} from '../src/properties/visual.ts';
 import {acInkMaterial} from '../src/properties/acSourceInk.ts';
+import {connectedGlyphRegions} from '../src/text/glyphRegionContrast.ts';
 
 test('glyph masks keep the native fill and additional bold in separate channels',()=>{
  const draws=[],filledDraws=[];
@@ -46,13 +47,38 @@ test('both contour passes use the same radius and restore renderer state',()=>{
 });
 
 
-test('adaptive contrast consumes accumulated glow in both ink compositor paths',async()=>{
+test('adaptive contrast applies one boundary-derived offset to the complete connected glyph',async()=>{
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');
- assert.match(shader,/protectGlowInk\(ink,fill\.rgb,preserveBW,displayColour\(acResponse\(sampleEmission\(geometry,backdrop\),acHighlight\)\)\)/);
- assert.match(shader,/protectGlowInk\(inkDisplay,fill\.rgb,preserveBW,displayColour\(accumulatedGlow\)\)/);
- assert.match(shader,/vec3 accumulatedGlow=lit/);
- assert.doesNotMatch(shader,/conditionalEdgeSaturationDelta|neighborBackdrop/);
+ const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
+ assert.match(shader,/applyRegionContrast\(ink,fill\.rgb,preserveBW,geometry\)/);
+ assert.match(shader,/applyRegionContrast\(inkDisplay,fill\.rgb,preserveBW,geometry\)/);
+ assert.match(shader,/sampleEmission\(outside,regionBackdrop\(outside\)\)/);
+ assert.match(shader,/if\(abs\(candidate\)>abs\(delta\)\)delta=candidate/);
  assert.match(shader,/hsv\.yz=offsetEdgeSV\(hsv\.yz,ds\)/);
+ assert.match(gpu,/regionContrast\?\?=createGlyphRegionContrast/);
+ assert.match(gpu,/regionContrast\?\.dispose\(\);regionContrast=undefined/);
+});
+
+test('magic-wand glyph selection retains the whole island and only true exterior contacts',()=>{
+ const width=9,height=5,mask=Uint8Array.from([
+  0,0,0,0,0,0,0,0,0,
+  0,1,1,1,0,0,1,0,0,
+  0,1,1,1,0,0,0,1,0,
+  0,1,1,1,0,0,0,0,0,
+  0,0,0,0,0,0,0,0,0,
+ ]);
+ const {labels,ranges,boundaries}=connectedGlyphRegions(mask,width,height);
+ assert.equal(ranges.length,4);
+ assert.equal(labels[2*width+2],labels[width+1]);
+ assert.equal(labels[width+6],labels[2*width+7]);
+ assert.notEqual(labels[width+1],labels[width+6]);
+ assert.equal(labels[0],0);
+ assert.deepEqual(ranges,[0,12,12,8]);
+ for(let i=0;i<boundaries.length;i+=2){
+  const [inside,outside]=boundaries.slice(i,i+2);
+  assert.equal(mask[inside],1);assert.equal(mask[outside],0);
+  assert.equal(Math.abs(inside%width-outside%width)+Math.abs(Math.floor(inside/width)-Math.floor(outside/width)),1);
+ }
 });
 
 test('Text Edge uses the base glyph mask and a proportional shader radius, without a second contour mask',async()=>{
