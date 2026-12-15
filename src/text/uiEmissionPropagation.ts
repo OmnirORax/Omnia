@@ -14,7 +14,7 @@ import type {createDocumentColorComposite} from './documentColorComposite.ts';
 
 export type ACPropagationInput=Pick<ReturnType<typeof createDocumentColorComposite>['uniforms'],
  'mask'|'baseFill'|'emissionFill'|'baseContour'|'filledMask'|'hasFilledMask'|'fixedGlow'|'fixedColor'|'surface'|'maskBounds'|'backdropSize'|
- 'core'|'acTextEffect'|'acNeutralEdges'|'acNeutralBlackOnly'|'acNeutralNoGlow'|'acNeutralThreshold'|'acContourRevision'|'documentBoldStroke'|'acRawSource'|'acEmissionMaterial'|'acFillMaterial'|'acCoreOffsets'|'acFillBlackOnly'|'acEdgeExcludeBW'>;
+ 'core'|'acTextEffect'|'acNeutralEdges'|'acNeutralBlackOnly'|'acNeutralNoGlow'|'acNeutralThreshold'|'acContourRevision'|'documentBoldStroke'|'acRawSource'|'acEmissionMaterial'|'acFillMaterial'|'acCoreOffsets'|'acCoreSaturationConditional'|'acFillBlackOnly'|'acEdgeExcludeBW'>;
 type Kind='joint'|'coverage'|'color';
 type Result={field:Float32Array;uniformField:Float32Array|null;coverageField:Float32Array|null};
 type Job={w:number;h:number;kind:Kind;ratio:number;settings:ACGlowSettings;sample:()=>Promise<Uint8Array>;gpu?:(reuse?:ACGpuField)=>ACGpuField|undefined};
