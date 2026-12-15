@@ -131,7 +131,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    return documentBoldStroke?m.r+extra*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:m.r;
   }
   float conditionalEdgeSaturationDelta(vec3 ink,ivec2 texel,ivec2 size){
-   float threshold=abs(acCoreOffsets.x),saturation=edgeHSV(ink).y;
+   float threshold=abs(acCoreOffsets.x);
+   vec3 inkHSV=edgeHSV(ink);
+   float saturationCoordinate=inkHSV.y+1.0-inkHSV.z;
    if(!acCoreSaturationConditional||threshold<=0.0)return 0.0;
    // Select one immediately adjacent exterior pixel using the local glyph normal.
    float left=textCoverageAt(texel+ivec2(-1,0),size);
@@ -160,9 +162,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec2 neighborGeometry=(vec2(outsideTexel)+.5)/vec2(size);
    vec2 neighborPanel=flip(neighborGeometry)*maskBounds.zw+maskBounds.xy;
    vec2 neighborBackdrop=spatialFieldUV(neighborPanel+surface.xy,backdropSize);
-   float difference=saturation-edgeHSV(texture(baseFill,neighborBackdrop).rgb).y;
+   vec3 outsideHSV=edgeHSV(texture(baseFill,neighborBackdrop).rgb);
+   float outsideCoordinate=outsideHSV.y+1.0-outsideHSV.z;
+   float difference=saturationCoordinate-outsideCoordinate;
    bool enteredRange=abs(difference)<=threshold;
-   return acConditionalSaturationDelta(saturation,difference,difference,threshold,acCoreOffsets.x>0.0,enteredRange);
+   return acConditionalSaturationDelta(saturationCoordinate,difference,difference,threshold,acCoreOffsets.x>0.0,enteredRange);
   }
   // Evaluate the existing glyph coverage at adjacent physical pixels.
   // No extra render target, mask bake, or propagation pass.
@@ -268,8 +272,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    if(preserveBW)return vec3(clamp(uiPeak(ink)-offsets.x,0.0,1.0));
    vec3 hsv=edgeHSV(ink);
    if(hsv.y==0.0&&offsets.x!=0.0)hsv.x=edgeHSV(fallbackInk).x;
-   if(conditional)hsv.y=clamp(hsv.y+conditionalOffset,0.0,1.0);
-   else hsv.yz=offsetEdgeSV(hsv.yz,offsets.x);
+   hsv.yz=offsetEdgeSV(hsv.yz,conditional?conditionalOffset:offsets.x);
    hsv.x=fract(hsv.x+offsets.y);
    return edgeRGB(hsv);
   }

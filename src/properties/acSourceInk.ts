@@ -78,13 +78,15 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
  const target=Math.max(0,Math.min(1,peak*tuning.fillGain+tuning.fillOffset));
  return (peak>0?linear.map(v=>v*target/peak):[target,target,target]).map(toDisplay);
 }
-/** Choose one saturation correction for a boundary pixel against its selected adjacent exterior pixel. */
-export function acConditionalSaturationDelta(saturation:number,minDifference:number,maxDifference:number,threshold:number,preferPositive:boolean,enteredRange=true){
+/** Choose a correction in the same unbounded S/V coordinate advanced by offsetEdgeSV.
+ * q = saturation + (1 - value), so saturation overflow transferred into brightness
+ * still advances q exactly like the ordinary saturation-offset slider. */
+export function acConditionalSaturationDelta(coordinate:number,minDifference:number,maxDifference:number,threshold:number,preferPositive:boolean,enteredRange=true){
  const range=Math.abs(threshold);
- if(!enteredRange||range<=0||!Number.isFinite(saturation)||!Number.isFinite(minDifference)||!Number.isFinite(maxDifference))return 0;
+ if(!enteredRange||range<=0||!Number.isFinite(coordinate)||!Number.isFinite(minDifference)||!Number.isFinite(maxDifference))return 0;
  const epsilon=1/65535;
  const positiveNeed=Math.max(0,range-minDifference+epsilon),negativeNeed=Math.min(0,-range-maxDifference-epsilon);
- const positiveRoom=Math.max(0,1-saturation),negativeRoom=Math.max(0,saturation);
+ const positiveRoom=Math.max(0,2-coordinate),negativeRoom=Math.max(0,coordinate);
  const positiveFits=positiveNeed<=positiveRoom,negativeFits=-negativeNeed<=negativeRoom;
  if(preferPositive){if(positiveFits)return positiveNeed;if(negativeFits)return negativeNeed;}
  else{if(negativeFits)return negativeNeed;if(positiveFits)return positiveNeed;}
@@ -92,12 +94,12 @@ export function acConditionalSaturationDelta(saturation:number,minDifference:num
  return preferPositive?negativeApplied:positiveApplied;
 }
 export const acConditionalSaturationGLSL=`
- float acConditionalSaturationDelta(float saturation,float minDifference,float maxDifference,float threshold,bool preferPositive,bool enteredRange){
+ float acConditionalSaturationDelta(float coordinate,float minDifference,float maxDifference,float threshold,bool preferPositive,bool enteredRange){
   float range=abs(threshold);
   if(!enteredRange||range<=0.0)return 0.0;
   float epsilon=1.0/65535.0;
   float positiveNeed=max(0.0,range-minDifference+epsilon),negativeNeed=min(0.0,-range-maxDifference-epsilon);
-  float positiveRoom=max(0.0,1.0-saturation),negativeRoom=max(0.0,saturation);
+  float positiveRoom=max(0.0,2.0-coordinate),negativeRoom=max(0.0,coordinate);
   bool positiveFits=positiveNeed<=positiveRoom,negativeFits=-negativeNeed<=negativeRoom;
   if(preferPositive){if(positiveFits)return positiveNeed;if(negativeFits)return negativeNeed;}
   else{if(negativeFits)return negativeNeed;if(positiveFits)return positiveNeed;}

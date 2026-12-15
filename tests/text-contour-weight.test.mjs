@@ -57,7 +57,15 @@ test('conditional edge saturation compares one adjacent exterior pixel',async()=
  assert.match(body,/textCoverageAt\(outsideTexel,size\)/);
  assert.equal((body.match(/texture\(baseFill,/g)||[]).length,1);
  assert.doesNotMatch(body,/for\s*\(/);
- assert.match(body,/acConditionalSaturationDelta\(saturation,difference,difference/);
+ assert.match(body,/vec3 inkHSV=edgeHSV\(ink\)/);
+ assert.match(body,/saturationCoordinate=inkHSV\.y\+1\.0-inkHSV\.z/);
+ assert.match(body,/outsideCoordinate=outsideHSV\.y\+1\.0-outsideHSV\.z/);
+ assert.match(body,/acConditionalSaturationDelta\(saturationCoordinate,difference,difference/);
+ const startAdjust=shader.indexOf('  vec3 adjustCoreColor(');
+ const endAdjust=shader.indexOf('  vec3 textEdgeInk(',startAdjust);
+ const adjust=shader.slice(startAdjust,endAdjust);
+ assert.match(adjust,/hsv\.yz=offsetEdgeSV\(hsv\.yz,conditional\?conditionalOffset:offsets\.x\)/);
+ assert.doesNotMatch(adjust,/hsv\.y=clamp/);
 });
 
 test('Text Edge uses the base glyph mask and a proportional shader radius, without a second contour mask',async()=>{

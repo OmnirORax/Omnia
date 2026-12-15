@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {acSourceInkRGB,acSourceTuning,acInkMaterial,acMaterialDisplayRGB,acMaterialUniforms,acCoupledGlowRGB,acConditionalSaturationDelta} from '../src/properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly} from '../src/properties/uiEmission.ts';
 import {toLinear,toDisplay} from '../src/scene/bloomLabMath.mjs';
+import {offsetEdgeSV} from '../src/properties/uiEdgeContrast.ts';
 
 test('canonical material source response preserves the previous native formula',()=>{
  for(const rgb of [[0,0,0],[1,1,1],[.2,.3,.4],[.99,.9,.9],[.1,0,0],[1,.5,.2]])
@@ -36,16 +37,36 @@ test('independent source profiles cannot mutate their shared input or one anothe
  assert.deepEqual(source,[.9,.4,.1]);
 });
 
-test('conditional saturation correction is local, sign-directed, and reverses at saturation walls',()=>{
+test('conditional saturation uses the ordinary S/V offset and reverses only at combined hard walls',()=>{
  const epsilon=1/65535;
- assert.ok(Math.abs(acConditionalSaturationDelta(.5,.1,.1,.25,true)-(.15+epsilon))<1e-12);
- assert.ok(Math.abs(acConditionalSaturationDelta(.5,.1,.1,.25,false)-(-.35-epsilon))<1e-12);
- assert.equal(acConditionalSaturationDelta(.5,.1,.1,.25,true,false),0);
- assert.equal(acConditionalSaturationDelta(.5,.1,.1,0,true),0);
- assert.ok(acConditionalSaturationDelta(.99,.1,.1,.25,true)<0);
- assert.ok(Math.abs(acConditionalSaturationDelta(.01,-.99,-.1,.25,true)+.01)<1e-12);
- assert.ok(Math.abs(acConditionalSaturationDelta(.99,-.1,.99,.25,false)-.01)<1e-12);
+ const positive=acConditionalSaturationDelta(1,0,0,.25,true);
+ assert.ok(Math.abs(positive-(.25+epsilon))<1e-12);
+ const positiveSV=offsetEdgeSV(1,1,positive);
+ assert.ok(Math.abs(positiveSV[0]-1)<1e-12);
+ assert.ok(Math.abs(positiveSV[1]-(1-positive))<1e-12);
+ assert.ok(Math.abs((positiveSV[0]+1-positiveSV[1])-(1+positive))<1e-12);
+
+ const negative=acConditionalSaturationDelta(1,0,0,.25,false);
+ assert.ok(Math.abs(negative-(-.25-epsilon))<1e-12);
+ const negativeSV=offsetEdgeSV(1,1,negative);
+ assert.ok(Math.abs(negativeSV[0]-(1+negative))<1e-12);
+ assert.ok(Math.abs(negativeSV[1]-1)<1e-12);
+ assert.ok(Math.abs((negativeSV[0]+1-negativeSV[1])-(1+negative))<1e-12);
+
+ const upperWall=acConditionalSaturationDelta(2,0,0,.25,true);
+ assert.ok(upperWall<0,"at q=2, positive correction must bounce negative");
+ const upperWallSV=offsetEdgeSV(1,0,upperWall);
+ assert.ok(Math.abs((upperWallSV[0]+1-upperWallSV[1])-(2+upperWall))<1e-12);
+
+ const lowerWall=acConditionalSaturationDelta(0,0,0,.25,false);
+ assert.ok(lowerWall>0,"at q=0, negative correction must bounce positive");
+ const lowerWallSV=offsetEdgeSV(0,1,lowerWall);
+ assert.ok(Math.abs((lowerWallSV[0]+1-lowerWallSV[1])-lowerWall)<1e-12);
+
+ assert.equal(acConditionalSaturationDelta(1,0,0,.25,true,false),0);
+ assert.equal(acConditionalSaturationDelta(1,0,0,0,true),0);
 });
+
 test('conditional document mode leaves shared CPU material unchanged and decouples its offset from coupled glow',()=>{
  const raw=[.8,.4,.2],conditional={...acInkMaterial(),saturation:1,fillGain:1,fillOffset:0,bwCutoff:0,neutralBlackOnly:false,paleAmount:0,edgeSaturationGap:.4,edgeHueGap:0,edgeExcludeBW:false,edgeSaturationGapConditional:true};
  const direct={...conditional,edgeSaturationGapConditional:false};
