@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {acSourceInkRGB,acSourceTuning,acInkMaterial,acMaterialDisplayRGB,acMaterialUniforms,acCoupledGlowRGB,acConditionalSaturationDelta} from '../src/properties/acSourceInk.ts';
+import {acSourceInkRGB,acSourceTuning,acInkMaterial,acMaterialDisplayRGB,acMaterialUniforms,acCoupledGlowRGB,acConditionalSaturationDelta,validACInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta} from '../src/properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly} from '../src/properties/uiEmission.ts';
 import {toLinear,toDisplay} from '../src/scene/bloomLabMath.mjs';
 import {offsetEdgeSV} from '../src/properties/uiEdgeContrast.ts';
@@ -68,4 +68,17 @@ test('conditional document mode leaves shared CPU material unchanged and decoupl
  assert.deepEqual(acMaterialDisplayRGB(raw,conditional),acMaterialDisplayRGB(raw,direct));
  assert.deepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,glowWithoutConditionalOffset));
  assert.notDeepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,direct));
+});
+
+test('adaptive boundary threshold inherits 50 percent and round-trips both limits',()=>{
+ const {adaptiveContrastThreshold:removed,...legacy}=acInkMaterial();
+ assert.equal(validACInkMaterial(legacy),true);
+ assert.equal(resolveACInkDelta(legacy).adaptiveContrastThreshold,.5);
+ for(const value of [0,.5,1]){
+  const delta=editACInkDelta(legacy,{}, {adaptiveContrastThreshold:value});
+  assert.equal(validACInkDelta(delta),true);
+  assert.equal(resolveACInkDelta(legacy,delta).adaptiveContrastThreshold,value);
+  assert.equal(validACInkMaterial({...legacy,adaptiveContrastThreshold:value}),true);
+ }
+ assert.equal(validACInkMaterial({...legacy,adaptiveContrastThreshold:1.01}),false);
 });

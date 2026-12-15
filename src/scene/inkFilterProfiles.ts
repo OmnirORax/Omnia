@@ -91,7 +91,7 @@ export type InkDof=keyof InkFilterEdit;
 export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string>>;local?:InkFilterDelta};
 const materialDofs=acInkMaterial();
 export function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
- if(key==='edgeSaturationGapConditional')return leaf==='text';
+ if(key==='edgeSaturationGapConditional'||key==='adaptiveContrastThreshold')return leaf==='text';
  return isGlowLeaf(leaf)
   ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&(GLOW_VALUE_DOFS[key as GlowValueKey].supports as readonly GlowLeaf[]).includes(leaf)
   :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);

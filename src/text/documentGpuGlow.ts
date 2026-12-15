@@ -212,6 +212,7 @@ function setSourceMaterial(vector:THREE.Vector4,tuning:ACSourceTuning){vector.se
 export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],leaf:InkLeaf,automatic=true){
  const tuning=effectiveInkMaterial(palette,leaf),emission=activeUiEmission(palette);
  u.acCoreSaturationConditional.value=automatic&&!!tuning.edgeSaturationGapConditional;
+ u.acRegionThreshold.value=tuning.adaptiveContrastThreshold??.5;
  u.acRawSource.value=true;
  setSourceMaterial(u.acEmissionMaterial.value,acSourceTuning(emission));
  setSourceMaterial(u.acFillMaterial.value,tuning);

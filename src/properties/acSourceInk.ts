@@ -13,14 +13,14 @@ export function acSourceTuning(settings:UiEmissionSettings=DEFAULT_UI_EMISSION):
   bwCutoff:acBWThreshold(settings),neutralBlackOnly:acBlackOnly(settings)};
 }
 /** Full ink response snapshot. It inherits the old global settings until the first material edit. */
-export type ACInkMaterial=ACSourceTuning&{color?:string|null;paleAmount:number;edgeSaturationGap:number;edgeHueGap:number;edgeExcludeBW:boolean;edgeSaturationGapConditional?:boolean};
-export function acInkMaterial(settings:UiEmissionSettings=DEFAULT_UI_EMISSION):ACInkMaterial{
+export type ACInkMaterial=ACSourceTuning&{color?:string|null;paleAmount:number;edgeSaturationGap:number;edgeHueGap:number;edgeExcludeBW:boolean;edgeSaturationGapConditional?:boolean;adaptiveContrastThreshold?:number};
+export function acInkMaterial(settings:UiEmissionSettings&Pick<ACInkMaterial,'adaptiveContrastThreshold'>=DEFAULT_UI_EMISSION):ACInkMaterial{
  const [edgeSaturationGap,edgeHueGap]=coreColorGaps(settings);
- return {...acSourceTuning(settings),color:null,paleAmount:settings.paleAmount,edgeSaturationGap,edgeHueGap,edgeExcludeBW:!!settings.edgeExcludeBW,edgeSaturationGapConditional:false};
+ return {...acSourceTuning(settings),color:null,paleAmount:settings.paleAmount,edgeSaturationGap,edgeHueGap,edgeExcludeBW:!!settings.edgeExcludeBW,edgeSaturationGapConditional:false,adaptiveContrastThreshold:settings.adaptiveContrastThreshold??.5};
 }
 /** One domain per numeric DOF, for both absolute values and relative offsets. */
 export const AC_INK_NUMERIC_RANGES={
- fillGain:[0,2],fillOffset:[0,1],saturation:[0,2],bwCutoff:[0,1],paleAmount:[0,.99],edgeSaturationGap:[-1,1],edgeHueGap:[-.5,.5],
+ fillGain:[0,2],fillOffset:[0,1],saturation:[0,2],bwCutoff:[0,1],paleAmount:[0,.99],edgeSaturationGap:[-1,1],edgeHueGap:[-.5,.5],adaptiveContrastThreshold:[0,1],
 } as const satisfies Record<Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'color'>,readonly [number,number]>;
 const numericKeys=Object.keys(AC_INK_NUMERIC_RANGES) as (keyof typeof AC_INK_NUMERIC_RANGES)[];
 const booleanKeys=['neutralBlackOnly','edgeExcludeBW'] as const;
@@ -28,8 +28,8 @@ const optionalBooleanKeys=['edgeSaturationGapConditional'] as const;
 export function validACInkMaterial(value:unknown):value is ACInkMaterial{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as ACInkMaterial,keys=Object.keys(value),allowed=new Set<string>([...numericKeys,...booleanKeys,...optionalBooleanKeys,'color']);
- return keys.length>=numericKeys.length+booleanKeys.length&&keys.length<=numericKeys.length+booleanKeys.length+optionalBooleanKeys.length+1&&keys.every(key=>allowed.has(key))&&numericKeys.every(key=>{
-  const [min,max]=AC_INK_NUMERIC_RANGES[key],n=p[key];return Number.isFinite(n)&&n>=min&&n<=max;
+ return keys.length>=numericKeys.length+booleanKeys.length-1&&keys.length<=numericKeys.length+booleanKeys.length+optionalBooleanKeys.length+1&&keys.every(key=>allowed.has(key))&&numericKeys.every(key=>{
+  const [min,max]=AC_INK_NUMERIC_RANGES[key],n=p[key];return key==='adaptiveContrastThreshold'&&n===undefined||typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max;
  })&&booleanKeys.every(key=>typeof p[key]==='boolean')&&optionalBooleanKeys.every(key=>p[key]===undefined||typeof p[key]==='boolean')&&(p.color===undefined||p.color===null||typeof p.color==='string'&&/^#[0-9a-f]{6}$/i.test(p.color));
 }
 export type ACInkDelta=Partial<ACInkMaterial>;
@@ -49,7 +49,7 @@ export function resolveACInkDelta(base:ACInkMaterial,delta:ACInkDelta={}):ACInkM
  const result={...base};
  for(const key of numericKeys){
   const [min,max]=AC_INK_NUMERIC_RANGES[key];
-  result[key]=Math.max(min,Math.min(max,base[key]+(delta[key]??0)));
+  result[key]=Math.max(min,Math.min(max,(base[key]??.5)+(delta[key]??0)));
  }
  for(const key of [...booleanKeys,...optionalBooleanKeys])if(delta[key]!==undefined)result[key]=delta[key];
  if(delta.color!==undefined)result.color=delta.color;
@@ -61,7 +61,7 @@ export function editACInkDelta(base:ACInkMaterial,previous:ACInkDelta,edit:Parti
  for(const key of numericKeys){
   const value=edit[key];if(value===undefined)continue;
   const [min,max]=AC_INK_NUMERIC_RANGES[key];if(!Number.isFinite(value)||value<min||value>max)continue;
-  const difference=value-base[key];if(difference===0&&!retainDefaults)delete next[key];else next[key]=difference;
+  const difference=value-(base[key]??.5);if(difference===0&&!retainDefaults)delete next[key];else next[key]=difference;
  }
  for(const key of [...booleanKeys,...optionalBooleanKeys]){
   const value=edit[key];if(value===undefined)continue;

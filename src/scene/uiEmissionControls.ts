@@ -214,12 +214,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,[...selectedInkKeys(),...neutralGlowKeys()]);
   }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
- function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'color'>,label:string,min:number,max:number){
-  const row=slider(label,min,max,()=>Math.round(material()[property]*100),n=>updateMaterial({[property]:n/100}),{
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'color'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
+  const row=slider(label,min,max,()=>Math.round((material()[property]??.5)*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
   row.title='Ink material: edit the selected shared filter or unlocked component values.';
-  syncs.push(()=>{const available=supportsSelectedDof(property);row.querySelector('input')!.disabled=!materialEditable()||!available;row.style.opacity=available?'':'.42';});
+  syncs.push(()=>{const available=supportsSelectedDof(property);row.querySelector('input')!.disabled=!materialEditable()||!available||!enabled();row.style.opacity=available&&enabled()?'':'.42';});
   return row;
  }
  const deltaFor=(delta:GlowEdit,g=glow())=>typeof delta==='function'?delta(g):delta;
@@ -650,7 +650,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable()||!supportsSelectedDof('edgeExcludeBW'),()=>mixedMaterial('edgeExcludeBW'));
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
  const conditionalSaturation=checkbox('Adaptive glow contrast',()=>!!material().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'),()=>mixedMaterial('edgeSaturationGapConditional'));
- conditionalSaturation.title='Protect text only when its visible RGB is too close to accumulated glow. The absolute slider value sets the minimum separation, its sign chooses the correction direction, and hard limits reverse it when necessary. Glow itself is unchanged.';
+ conditionalSaturation.title='Protect text when its boundary is too close in color to exterior glow. Saturation offset sets the separation and direction; the boundary threshold sets how many contacts must fail. Glow itself is unchanged.';
+ materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!material().edgeSaturationGapConditional||mixedMaterial('edgeSaturationGapConditional'));
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  if(section==='ac'){
   const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
