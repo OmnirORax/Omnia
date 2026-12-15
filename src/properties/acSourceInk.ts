@@ -147,7 +147,7 @@ export function acMaterialDisplayRGB(raw:readonly number[],material:ACInkMateria
 /** Apply only carrier saturation and saturation offset to a fixed glow color. */
 export function acCoupledGlowRGB(raw:readonly number[],material:ACInkMaterial):number[]{
  const source=acSourceInkRGB(raw,{fillGain:1,fillOffset:0,saturation:material.saturation,bwCutoff:material.bwCutoff,neutralBlackOnly:material.neutralBlackOnly});
- return acAdjustInkRGB(source,source,raw,{...material,paleAmount:0,edgeHueGap:0,color:null});
+ return acAdjustInkRGB(source,source,raw,{...material,paleAmount:0,edgeSaturationGap:material.edgeSaturationGapConditional?0:material.edgeSaturationGap,edgeHueGap:0,color:null});
 }
 /** Requires acEdgeContrastGLSL, uiEmissionMathGLSL and acSourceInkGLSL. */
 export const acMaterialInkGLSL=`
