@@ -15,14 +15,14 @@ const group=(id,world,producer=revision)=>({groupId:id,revision:7,producingCommi
 
 test('hosted drafts use the exact clean build and require an explicit lossless adoption',async()=>{
  const storage=memory(),world=emptyWorld(),calls=[];
- let legacy=structuredClone(world);legacy.settings.glowDetailProtection=true;
+ let adoptedGroup=false,legacy=structuredClone(world);legacy.settings.glowDetailProtection=true;
  const request=async(query,method,input)=>{
   assert.equal(query,'');assert.equal(method,'POST');
   calls.push(input);
   let data;
-  if(input.operation==='resolve')data={group:null,catalog:[],hasLegacy:true};
+  if(input.operation==='resolve')data=adoptedGroup?{group:{groupId:groupA},catalog:[{groupId:groupA,producingCommit:revision}],hasLegacy:true}:{group:null,catalog:[],hasLegacy:true};
   if(input.operation==='unclassified')data={revision:23,snapshot:{world:legacy}};
-  if(input.operation==='adopt')data={groupId:groupA,revision:7,producingCommit:revision};
+  if(input.operation==='adopt'){adoptedGroup=true;data={groupId:groupA,revision:7,producingCommit:revision};}
   if(input.operation==='read')data=group(groupA,world);
   return Response.json({data});
  };
@@ -40,8 +40,10 @@ test('hosted drafts use the exact clean build and require an explicit lossless a
  assert.equal(adopted.producingCommit,revision);
  assert.equal(adopted.sourceRevision,23);
  assert.equal(calls.at(-1).readerCommit,revision);
+ storage.setItem('omnium.shared-draft.group.1.'+revision,groupB);
  const refreshed=createHostedDraftClient(storage,request,build());
  await refreshed.load();
+ assert.equal(calls.at(-2).operation,'resolve');
  assert.equal(calls.at(-1).groupId,groupA);
 });
 
@@ -57,7 +59,7 @@ test('the active World marker cannot arm another group at the same revision',asy
  const sync=createDraftSync({read:()=>local,hasLocal:true,autoLoad:true,
   load:async()=>({revision:7,world:remote}),
   replace:async world=>{markers.beforeReplace();local=world;},save:async()=>++writes,
-  marker:markers.current,remember:markers.remember,status:value=>{phase=value;},
+  marker:markers.current,remember:markers.remember,cleanCopy:markers.cleanCopy,status:value=>{phase=value;},
  });
  try{
   await sync.load();
@@ -94,4 +96,18 @@ test('a foreign producing revision must preserve the actual snapshot before the 
  await assert.rejects(client.load(),/actual Shared Draft without changing/);
  assert.equal(client.group(),undefined);
  assert.equal(storage.getItem('omnium.shared-draft.group.1.'+revision),null);
+});
+
+test('a clean copy from another group automatically opens the server-resolved group',async()=>{
+ const storage=memory();let id=groupA,local=emptyWorld(),phase,writes=0;
+ const remote=structuredClone(local);remote.settings.latticeScale=3;
+ const markers=draftMarkers(storage,()=>id);
+ markers.remember({revision:7,signature:await signature(local)});id=groupB;
+ assert.equal(markers.current(),null);
+ const sync=createDraftSync({read:()=>local,hasLocal:true,autoLoad:true,
+  load:async()=>({revision:7,world:remote}),
+  replace:async world=>{markers.beforeReplace();local=world;},save:async()=>++writes,
+  marker:markers.current,remember:markers.remember,cleanCopy:markers.cleanCopy,status:value=>{phase=value;},
+ });
+ try{await sync.load();assert.equal(phase,'Saved');assert.deepEqual(local,remote);assert.equal(writes,0);assert.equal(markers.current().revision,7);}finally{sync.dispose();}
 });

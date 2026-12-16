@@ -9,24 +9,10 @@ type BuildSource={generation:number;source:string;sourceDirty:boolean};
 type DraftStorage=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
 declare const OMNIUM_BUILD_SOURCE:BuildSource|null;
 
-const groupId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-
-export function createHostedDraftClient(storage:DraftStorage,request=draftRequest,build=typeof OMNIUM_BUILD_SOURCE==='undefined'?null:OMNIUM_BUILD_SOURCE){
+export function createHostedDraftClient(_storage:DraftStorage,request=draftRequest,build=typeof OMNIUM_BUILD_SOURCE==='undefined'?null:OMNIUM_BUILD_SOURCE){
  const revision=build?.generation===2&&build.sourceDirty===false&&/^[a-f0-9]{40}$/.test(build.source)?build.source:'';
- const bindingKey='omnium.shared-draft.group.1.'+revision;
- const get=()=>{
-  const group=storage.getItem(bindingKey);
-  if(group!==null&&!groupId.test(group))throw new DraftRelayError(409,'The hosted Shared Draft group binding is invalid.');
-  return group??undefined;
- };
  const snapshots=createClassifiedDraft({
   revision,
-  binding:{get,bind(group){
-   const current=get();
-   if(current===group)return;
-   if(current!==undefined||!groupId.test(group))throw Error('Shared Draft group binding is immutable.');
-   storage.setItem(bindingKey,group);
-  }},
   verifyWorld:world=>losslessDraftWorld(createStore,world,sameValue),
   async classified(input){
    const response=await(await request('','POST',input)).json();

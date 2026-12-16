@@ -958,7 +958,7 @@ if(hostedSharedDraft||localSharedDraft){
   read:()=>store.mainWorld,hasLocal:hasLocal&&document.documentElement.dataset.omniumWorkspaceInherited!=='true',autoLoad:localSharedDraft||location.hostname.endsWith('.omnia-web-bae.pages.dev'),
   autoCreate:()=>hasLocal,canSave:()=>!store.message,
   load:choice=>api.load(choice??(localSharedDraft||location.hostname.endsWith('.omnia-web-bae.pages.dev')?'auto':undefined)),save:(world,revision)=>api.save(world,revision),
-  marker:markers.current,remember:markers.remember,
+  marker:markers.current,remember:markers.remember,cleanCopy:markers.cleanCopy,
   replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(universalHistory.branches.active||store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();closeScenes();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');markers.beforeReplace();selection.clear();store.replace(world);refresh();},
   status:(phase,error)=>{indicator.textContent=`Draft · ${phase}`;issue=error??'';renderDraftDetails();},
  });

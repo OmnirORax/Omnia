@@ -9,7 +9,7 @@ import {imageIdentity} from '../src/scene/imageIdentity.ts';
 import {workspaceAssetStorage} from '../src/backend/workspaceAssetStorage.ts';
 import {localDraftTransport} from './local-draft-transport.mjs';
 import {losslessDraftWorld} from './classified-draft-relay.mjs';
-import {sharedDraftBinding} from './workspace-version-launcher.mjs';
+import {createDraftBinding} from './classified-draft.ts';
 import {createStore} from '../src/core/store.ts';
 import {createHostedDraftClient,draftMarkers} from '../src/cloud/hostedDraft.ts';
 import {createDraftSync} from '../src/cloud/sync.ts';
@@ -261,13 +261,14 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
   const originalFetch=globalThis.fetch;
   const originalStorage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
   const initialRevision='a'.repeat(40),compatible='b'.repeat(40),incompatible='c'.repeat(40),unknown='d'.repeat(40);
-  let registry={groups:{[initialRevision]:{},[incompatible]:{},[unknown]:{}}};
-  const getBinding=revision=>sharedDraftBinding(revision===compatible?initialRevision:revision,()=>registry,value=>{registry=value;});
+  const bindings=new Map();
+  const getBinding=revision=>bindings.get(revision);
   let lostOperation,localServer;
   const close=()=>localServer&&new Promise(resolve=>localServer.close(resolve));
   async function launch(revision){
    await close();
-   const middleware=localDraftTransport({revision,binding:getBinding(revision),verifyWorld:world=>losslessDraftWorld(createStore,world),
+   const binding=createDraftBinding();bindings.set(revision,binding);
+   const middleware=localDraftTransport({revision,binding,verifyWorld:world=>losslessDraftWorld(createStore,world),
     login:async()=>assertion,cachedLogin:async()=>assertion,async fetcher(url,init){
      assert.equal(new URL(url).origin,'https://omnium.nexus');
      assert.equal(init.redirect,'manual');
@@ -426,7 +427,7 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
    assert.equal((await(await push(request,1,local)).json()).revision,1);
    assert.notEqual(getBinding(incompatible).get(),firstGroup);
    // Another machine with no local registry binding resolves the same server group.
-   const bound=getBinding(incompatible).get();registry.groups[incompatible]={};
+   const bound=getBinding(incompatible).get();
    request=await launch(incompatible);
    assert.equal((await signIn(request,'auto')).status,204);
    assert.equal((await(await request(draft)).json()).groupId,bound);

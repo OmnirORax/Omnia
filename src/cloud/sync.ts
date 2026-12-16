@@ -6,7 +6,7 @@ export type DraftPhase='Loading'|'Saving'|'Saved'|'Failed'|'Conflict'|'Published
 export type Marker={revision:number;signature:string};
 export const signature=async(world:World)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(world,(_key,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value)))),n=>n.toString(16).padStart(2,'0')).join('');
 /** One in-flight save, optimistic revisions, and local recovery instead of blind overwrites. */
-export function createDraftSync(host:{read:()=>World;replace:(world:World)=>Promise<void>;load:(choice?:DraftChoice)=>Promise<Draft>;save:(world:World,revision:number)=>Promise<number>;marker:()=>Marker|null;remember:(marker:Marker)=>void;hasLocal:boolean;autoLoad:boolean;autoCreate?:()=>boolean;canSave?:()=>boolean;status:(phase:DraftPhase,error?:string)=>void}){
+export function createDraftSync(host:{read:()=>World;replace:(world:World)=>Promise<void>;load:(choice?:DraftChoice)=>Promise<Draft>;save:(world:World,revision:number)=>Promise<number>;marker:()=>Marker|null;cleanCopy?:(hash:string)=>boolean;remember:(marker:Marker)=>void;hasLocal:boolean;autoLoad:boolean;autoCreate?:()=>boolean;canSave?:()=>boolean;status:(phase:DraftPhase,error?:string)=>void}){
  let fresh=!host.hasLocal,phase:DraftPhase='Loading',revision=0,ready=false,applying=false,busy=false,dirty=false,closed=false,timer:ReturnType<typeof setTimeout>|undefined,retryUntil=0;
  const status=(next:DraftPhase,error?:string)=>{phase=next;host.status(next,error);};
  const remember=async(world:World)=>host.remember({revision,signature:await signature(world)});
@@ -43,7 +43,7 @@ export function createDraftSync(host:{read:()=>World;replace:(world:World)=>Prom
     ready=true;dirty=dirty||host.autoCreate();fresh=false;
     if(!dirty)status('Local','No cloud save yet. The first edit will create it.');
    }
-   else if(choice==='remote'||localHash===remoteHash||(host.autoLoad&&(fresh||marker?.signature===localHash))){
+   else if(choice==='remote'||localHash===remoteHash||(host.autoLoad&&(fresh||marker?.signature===localHash||host.cleanCopy?.(localHash)))){
     if(localHash!==remoteHash){applying=true;try{await host.replace(remote.world);}finally{applying=false;}}
     await remember(host.read());fresh=false;dirty=false;ready=true;status('Saved');
    }else if(marker?.revision===revision&&host.autoLoad){ready=true;dirty=true;}
@@ -69,6 +69,11 @@ export function draftMarkers(storage:DraftStorage,group:()=>string|undefined){
    const id=group(),marker=read();
    return id&&marker?.groupId===id&&Number.isSafeInteger(marker.revision)&&typeof marker.signature==='string'
     ?{revision:marker.revision,signature:marker.signature}:null;
+  },
+  // A clean copy of another group may be replaced, but its revision may
+  // never authorize a write to this group.
+  cleanCopy(hash:string){
+   const marker=read();return typeof marker?.groupId==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(marker.groupId)&&Number.isSafeInteger(marker.revision)&&marker.signature===hash;
   },
   remember(marker:Marker){
    const id=group();

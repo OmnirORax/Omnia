@@ -288,6 +288,7 @@ export function enableAutomaticHistoricalDraft(source){
   head=head.replace('const api=createDraftClient(),indicator=','const api=createDraftClient(),markers=launcherDraftMarkers(localStorage,api.group),indicator=');
   head=head.replace(/^  marker:.*\n  remember:.*$/m,'  marker:markers.current,remember:markers.remember,');
  }
+ head=head.replace('marker:markers.current,remember:markers.remember,','marker:markers.current,remember:markers.remember,cleanCopy:markers.cleanCopy,');
  head=head.replace(/hasLocal,autoLoad:location\.hostname\.endsWith\('\.omnia-web-bae\.pages\.dev'\)/,"hasLocal:hasLocal&&document.documentElement.dataset.omniumWorkspaceInherited!=='true',autoLoad:true,autoCreate:()=>hasLocal,canSave:()=>!store.message");
  head=head.replace(/load:(?:\(\)=>api\.load\(\)|choice=>api\.load\(choice\))/,"load:choice=>api.load(choice??'auto')");
  if(!head.includes('autoLoad:true')||!head.includes("api.load(choice??'auto')"))return;

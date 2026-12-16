@@ -36,6 +36,15 @@ export function losslessDraftWorld(createStore:Store,world:unknown,equal:(left:u
 }
 
 type Binding={get:()=>string|undefined;bind:(group:string)=>void};
+// The server resolves the group on every new session. Keep only the binding
+// needed for optimistic reads/writes within that session.
+export function createDraftBinding():Binding{
+ let current:string|undefined;
+ return {get:()=>current,bind(group){
+  if(!uuid.test(group)||current!==undefined&&current!==group)throw Error('Invalid or changed Shared Draft session binding.');
+  current=group;
+ }};
+}
 type Catalog={groupId:string;producingCommit:string}[];
 type Asset={id:string;name:string;type:string};
 type Metadata={groupId:string;revision:number;producingCommit:string};
@@ -45,8 +54,8 @@ type Create={operation:'create';producingCommit:string;catalog:Catalog;world:Wor
 type Save={operation:'save';groupId:string;expectedRevision:number;expectedCommit:string;producingCommit:string;world:World;deletedImages:string[]};
 export type DraftChoice='local'|'remote';
 export type DraftIntent=DraftChoice|'auto';
-export function createClassifiedDraft({revision,binding,verifyWorld,classified}:{
- revision:string;binding:Binding;verifyWorld?:(world:World)=>boolean|Promise<boolean>;
+export function createClassifiedDraft({revision,binding=createDraftBinding(),verifyWorld,classified}:{
+ revision:string;binding?:Binding;verifyWorld?:(world:World)=>boolean|Promise<boolean>;
  classified:(input:object)=>Promise<unknown>;
 }){
  let observed:Observed|undefined,busy=false,interrupted:{command:Omit<Save,'world'>|Omit<Create,'world'>;content:string;id:string}|undefined;

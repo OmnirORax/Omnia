@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkS
 import { resolve, join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { localDraftPlugin } from './local-draft-transport.mjs';
+import {createDraftBinding} from './classified-draft.ts';
 
 export const MARKER='omnium.dev.compatibility.1';
 const SHA=/^[a-f0-9]{40}$/;
@@ -42,26 +43,6 @@ export function groupFor(registry,revision){
  return id(registry.commits[revision]);
 }
 function knownGroup(registry,group){id(group);assert(own(registry.groups,group),'Unknown workspace group.');return group;}
-// Shared Draft is one authorization scope. Bind only server-assigned IDs,
-// never derive them from the locally chosen root commit or inherit a binding.
-export function sharedDraftBinding(group,read,write){
- const binding=registry=>{
-  const value=registry.groups[knownGroup(registry,group)].sharedDraftGroup;
-  if(value!==undefined)assert(typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value),'Invalid Shared Draft group binding.');
-  return value;
- };
- return {
-  get:()=>binding(read()),
-  bind(cloudGroup){
-   assert(typeof cloudGroup==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(cloudGroup),'Expected a server-assigned Shared Draft group ID.');
-   const registry=read(),current=binding(registry);
-   if(current===cloudGroup)return;
-   assert(current===undefined,'Local workspace group already has a Shared Draft binding.');
-   assert(!Object.values(registry.groups).some(item=>item.sharedDraftGroup===cloudGroup),'Shared Draft group is already bound to another local workspace group.');
-   const next=clone(registry);next.groups[group].sharedDraftGroup=cloudGroup;write(next);
-  },
- };
-}
 // Account identity belongs to the browser origin, never a workspace group.
 // Include the SDK's derived keys (for example the PKCE verifier).
 function isWorkspaceStorageKey(key){
@@ -468,7 +449,7 @@ async function main(){
     await new Promise((ok,fail)=>process.send({type:'switch',revision:target},error=>error?fail(error):ok()));
     await server.close();process.exit(0);
    }catch(error){console.error(error);process.exit(1);}
-  }}),localDraftPlugin({historical:true,revision,binding:sharedDraftBinding(group,()=>loadRegistry(dir),value=>atomicJSON(registryPath,value))})]
+  }}),localDraftPlugin({historical:true,revision,binding:createDraftBinding()})]
  });
  await server.listen();
  try{
