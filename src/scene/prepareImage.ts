@@ -1,3 +1,4 @@
+import {imageIdentity} from './imageIdentity.ts';
 import {imageSignatureMatches,isImageType,MAX_ASSET_BYTES} from './contracts.ts';
 import type {StoredScene,LocalScene,ScenePromptSnapshot} from './library.ts';
 function dimensions(bytes: Uint8Array, type: string): [number, number] {
@@ -50,6 +51,6 @@ export async function prepareLocalScene(file: File, input: ScenePromptSnapshot |
   const valid = decoded.width > 0 && decoded.height > 0 && decoded.width <= 4096 && decoded.height <= 4096 && decoded.width * decoded.height <= 12_000_000;
   decoded.close();
   if (!valid) throw new Error('The decoded image exceeds the scene resolution limit.');
-  const item: LocalScene = { id: `sha256:${Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2, '0')).join('')}`, name: file.name.slice(0, 120) || 'Pasted scene', type, size: blob.size, width, height, createdAt: new Date().toISOString(), input };
+  const item: LocalScene = { id: await imageIdentity(bytes), name: file.name.slice(0, 120) || 'Pasted scene', type, size: blob.size, width, height, createdAt: new Date().toISOString(), input };
   return { ...item, blob };
 }

@@ -4,7 +4,8 @@ import {recipeSpecification} from '../omnic/specification.ts';
 import {definitionRecipe} from '../omnic/definition.ts';
 import {definitionBindings,rebindDefinitions} from '../omnic/transfer.ts';
 import { emptyWorld, prepareWorld, type World, type Origin, type Binding, type Vec3 } from './model.ts';
-import { checkedWorld, parseWorkspaceFile, sceneReferences, type WorkspaceFile } from './transfer.ts';
+import { checkedWorld, parseWorkspaceFile, sceneReferences, TRANSFER_BYTES, WORLD_BYTES, type WorkspaceFile } from './transfer.ts';
+import {sameValue} from './equality.ts';
 
 const key = (origin: Origin) => JSON.stringify(origin);
 export type TransferChoice = { nodes: string[]; settings: boolean; scene: boolean; appearance: boolean };
@@ -57,6 +58,57 @@ export function parsePartsFile(text: string): PartsFile {
   if(file.parts!==undefined)file.parts=checkedTransferParts(file.world,file.parts);
   return file;
 }
+export type ExcludedTransferPart = {label:string;reason:string};
+
+/** The ordinary importer stays strict. Recovery projects the existing transfer
+ * categories before validation, so an invalid category cannot poison the rest.
+ * Graph content is one unit because nodes, assets and relations are dependent. */
+export function inspectPartsFile(text:string):{file:PartsFile;excluded:ExcludedTransferPart[]}{
+  if(text.length>TRANSFER_BYTES||new TextEncoder().encode(text).length>TRANSFER_BYTES)throw Error('Workspace file exceeds 145 MiB.');
+  const raw=JSON.parse(text) as PartsFile;
+  const source=raw?.world;
+  if(raw?.format!=='omnium-v2-workspace'||raw.version!==1||source?.format!=='omnium-world'||![1,2,3].includes(source.version)
+    ||!Array.isArray(source.nodes)||source.nodes.length>4000||source.nodes.some(node=>!node||typeof node!=='object')
+    ||!Array.isArray(raw.scenes)||raw.scenes.length>100)throw Error('Unsupported workspace file.');
+  if(new TextEncoder().encode(JSON.stringify(source)).length>WORLD_BYTES)throw Error('Workspace structure exceeds 4 MB.');
+  if(raw.parts!==undefined){checkChoice(source,raw.parts);if(typeof raw.parts.complete!=='boolean')throw Error('Invalid complete-workspace marker.');}
+  const available=availableChoice(raw);
+  const fields={
+    nodes:['nodes','assets','relationships'],
+    settings:['settings','atlases','activeAtlas'],
+    scene:['scene'],
+    appearance:['appearance'],
+  } as const;
+  const retained=(before:World,after:World)=>Object.values(fields).every(keys=>keys.every(key=>sameValue(before[key],after[key])));
+  try{
+    const file=parsePartsFile(text);
+    if(retained(source,file.world))return {file,excluded:[]};
+  }catch{/* Inspect the independently transferable categories instead. */}
+  const excluded:ExcludedTransferPart[]=[];
+  let world:World={format:'omnium-world',version:source.version,nodes:[]};
+  let choice:TransferChoice={nodes:[],settings:false,scene:false,appearance:false};
+  const media=(candidate:World)=>{const ids=sceneReferences(candidate);return raw.scenes.filter(image=>ids.has(image?.id));};
+  const check=(candidate:World,selected:TransferChoice)=>{
+    const projected={format:raw.format,version:raw.version,world:candidate,scenes:media(candidate),
+      parts:{...selected,complete:false}};
+    const parsed=parsePartsFile(JSON.stringify(projected));
+    if(!retained(candidate,parsed.world))throw Error('This revision changes or removes saved values.');
+    return parsed;
+  };
+  for(const [part,label] of [['nodes','Content (nodes, assets, relationships)'],['settings','World settings'],['scene','Scene settings'],['appearance','Appearance']] as const){
+    if(part==='nodes'?!available.nodes.length&&!source.nodes.length:!available[part])continue;
+    const candidate=structuredClone(world),selected=structuredClone(choice);
+    for(const key of fields[part])Object.assign(candidate,{[key]:source[key]});
+    if(part==='nodes')selected.nodes=[...available.nodes];else selected[part]=true;
+    try{const parsed=check(candidate,selected);world=parsed.world;choice=selected;}
+    catch(error){excluded.push({label,reason:error instanceof Error?error.message:String(error)});}
+  }
+  // The source is never rewritten. A partial recovery must not replace the
+  // destination graph, and cannot carry metadata from excluded categories.
+  return {file:{format:raw.format,version:raw.version,world,scenes:media(world),
+    parts:{...choice,complete:false}},excluded};
+}
+
 export function preparePartsImport(current: World, file: PartsFile, choice: TransferChoice, replace: boolean): World {
   const available = availableChoice(file);
   checkChoice(file.world, choice);

@@ -2,6 +2,7 @@ import {addStructure} from '../../src/core/model.ts';
 import {writePaint} from '../../src/core/appearance.ts';
 import {authoredWorkspaceFixtures} from './workspace-appearance.mjs';
 
+import {emptyUILayout} from '../../src/composer/runtime/ui/layout.ts';
 import {editHierarchicalPreset} from './workspace-ac-preset.mjs';
 import {configureImageColorRule,setPaintHierarchyActive,paintHierarchyKeys,setPaintHierarchyLocked,togglePaintHierarchyEditing} from '../../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,AC_GLOW_MAX_SPREAD,DEFAULT_AC_GLOW} from '../../src/properties/uiEmission.ts';
@@ -172,4 +173,8 @@ workspaceFixtures.push({id:'sparse-emitter-dof-recall',edit:world=>{
  applyAutoColorPreset(world,undefined,'image',preset);
  const settings=resolvedInkSettings(world,world.appearance.imageColors.default.imageV2);
  writePaint(world,'text',[],{palette:{...imageV2Palette(settings),version:2,mode:'text',colors:['#34abef']}},'automatic');
+}});
+
+workspaceFixtures.push({id:'workspace-session',edit:world=>{
+ world.session={version:1,views:{state:{menu:null,windows:{doc:{kind:'document',instance:7,args:[{born:1,at:[0,0,0]}]},composer:{kind:'composer',instance:8,args:[{born:2,at:[1,0,0]}]}}},poses:{7:'left: 42px; top: 80px;'}},layout:{...emptyUILayout(),hideNames:true},details:{'window:8/composer-panel':{kind:'presets'}},shortcuts:{Omnium:{'world:5':'5'}},selection:[]};
 }});

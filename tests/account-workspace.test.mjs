@@ -31,11 +31,23 @@ test('account transport rejects cancellation while waiting for the current sessi
 });
 test('cloud migration planning is read-only and checks all historical dependencies before the V2 delta',async()=>{
  const calls=[];const result=await deployCloud({url:'https://tqjjcabekjjmmspttbli.supabase.co',token:'synthetic',mode:'plan',fetcher:async(_url,options)=>{calls.push(JSON.parse(options.body));return {ok:true,json:async()=>[{history_exists:false}]};}});
- assert.equal(result.pending.length,4);assert.ok(calls.every(call=>call.read_only));
+ assert.deepEqual(result.pending,['20261024000100','20261024000200','20261024000300','20261113000100','20261113000200','20261114000100','20261114000200','20261123000100','20261211122741','20261211181653','20261211184207','20261211192809']);assert.ok(calls.every(call=>call.read_only));
 });
 test('partial V2 export choices survive cloud snapshot validation and invalid choices are rejected',()=>{
  const value=snapshot();value.parts={nodes:[],settings:true,scene:false,appearance:false,complete:false};
  assert.deepEqual(privateSnapshot(value).parts,value.parts);
  assert.throws(()=>privateSnapshot({...value,parts:{...value.parts,nodes:['unknown-node']}}));
  assert.throws(()=>privateSnapshot({...value,parts:{...value.parts,complete:'yes'}}));
+});
+test('an image already stored in the account scope can be reused without materializing its bytes',async()=>{
+ const {cloud}=await import('../src/backend/cloud.ts');
+ const id='sha256:'+'1'.repeat(64),existing={id:actor,state:'ready',content_id:id};
+ const client={
+  async rpc(name,input){assert.equal(name,'reserve_content_asset');assert.equal(input.p_workspace_id,workspace);assert.equal(input.p_content_id,id);return {data:existing};},
+ };
+ const reused=await cloud.ensureImage(client,workspace,{
+  name:'the same image.png',type:'image/png',size:128,
+  read:()=>{throw Error('Reused assets must not load local or remote bytes');},
+ },id,requestId,()=>true);
+ assert.deepEqual(reused,existing);
 });

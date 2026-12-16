@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { defineConfig } from 'vite';
+import { localDraftPlugin } from './scripts/local-draft-transport.mjs';
 
+let provenance;
 export default defineConfig({
   base: './',
   build: { rollupOptions: { input: { main: 'index.html', bloomLab: 'bloom-lab.html', bloomTextLab: 'bloom-text-lab.html' } } },
@@ -9,7 +11,7 @@ export default defineConfig({
     watch: { ignored: ['**/reuse/**'] },
     fs: { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**', '**/reuse/**'] },
   },
-  plugins: [{
+  plugins: [localDraftPlugin(), {
     name: 'inactive-reuse-boundary',
     enforce: 'pre',
     configureServer(server) {
@@ -32,13 +34,20 @@ export default defineConfig({
     },
   }, {
     name: 'source-provenance',
+    apply: 'build',
+    config() {
+      provenance = {
+        generation: 2,
+        source: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+        sourceDirty: Boolean(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim()),
+      };
+      return { define: { OMNIUM_BUILD_SOURCE: JSON.stringify(provenance) } };
+    },
     generateBundle() {
-      const source = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-      const sourceDirty = Boolean(execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim());
       this.emitFile({
         type: 'asset',
         fileName: 'source.json',
-        source: JSON.stringify({ generation: 2, source, sourceDirty }, null, 2) + '\n',
+        source: JSON.stringify(provenance, null, 2) + '\n',
       });
     },
   }],

@@ -93,7 +93,7 @@ try{
  const older=await loadRevision(before,result.previous,{allowDuplicateFixtureIds:true});
  console.error(`Loaded ${older.fixtures.length} previous fixtures.`);
  console.error('Loading candidate revision fixtures.');
- const newer=await loadRevision(after,result.candidate);
+ const newer=await loadRevision(after,result.candidate,{allowDuplicateFixtureIds:process.env.OMNIUM_EXACT_HISTORICAL_PAIR==='1'});
  console.error(`Loaded ${newer.fixtures.length} candidate fixtures.`);
  for(const [from,to,producer,consumer] of [
   [result.previous,result.candidate,older,newer],

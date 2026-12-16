@@ -16,7 +16,8 @@ export function storageFailure(status:number,value:unknown):string{
  return status===401||status===403?'Shared storage access was denied. The server configuration needs attention.':`Shared storage request failed (HTTP ${status}). Retry; if it persists, the service needs attention.`;
 }
 export function requestFailure(status:number):string{
- if(status===401||status===403)return 'Your Access session could not be verified. Reload this page and sign in again.';
+ if(status===401)return 'Your Access session could not be verified. Reload this page and sign in again.';
+ if(status===403)return 'Shared Draft access is restricted to its owner.';
  if(status===413)return 'The upload is too large. Use a smaller image or workspace.';
  if(status===429)return 'Too many shared draft requests. Wait a moment and retry.';
  if(status===546)return 'The shared draft service reached its resource limit. Retry once other uploads finish; use a smaller image if it repeats.';

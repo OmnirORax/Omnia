@@ -1,13 +1,19 @@
 import {build} from 'esbuild';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';import {resolve} from 'node:path';
+import {compatibilityFingerprint,compatibilityStatusContext,compatibilityStatusDescription} from './workspace-version-launcher.mjs';
 const ref='tqjjcabekjjmmspttbli';
 const base=`https://api.supabase.com/v1/projects/${ref}/functions`;
 const functions=['backend','account-workspace','site-draft'];
 const imports={'@supabase/supabase-js':'npm:@supabase/supabase-js@2.118.0',three:'npm:three@0.186.1'};
 export async function buildAccountFunction(name){
  if(!functions.includes(name))throw Error('Unknown cloud function.');
- const output=await build({entryPoints:[`supabase/functions/${name}/index.ts`],bundle:true,write:false,platform:'neutral',format:'esm',target:'es2023',external:name==='site-draft'?[]:Object.keys(imports),metafile:true,logLevel:'silent'});
+ const define={
+  OMNIUM_COMPATIBILITY_CONTEXT:JSON.stringify(compatibilityStatusContext('0'.repeat(40),compatibilityFingerprint(process.cwd())).slice(0,-40)),
+  OMNIUM_COMPATIBLE_STATUS:JSON.stringify(compatibilityStatusDescription('compatible')),
+  OMNIUM_INCOMPATIBLE_STATUS:JSON.stringify(compatibilityStatusDescription('incompatible')),
+ };
+ const output=await build({entryPoints:[`supabase/functions/${name}/index.ts`],bundle:true,write:false,platform:'neutral',format:'esm',target:'es2023',external:name==='site-draft'?[]:Object.keys(imports),define,metafile:true,logLevel:'silent'});
  if(output.outputFiles.length!==1||name==='site-draft'&&Object.values(output.metafile.outputs).some(file=>file.imports.length))throw Error('Expected one self-contained draft service module.');
  return output.outputFiles[0].text;
 }
@@ -26,6 +32,12 @@ export async function deployAccountFunctions({token,mode='plan',fetcher=fetch}){
  // switched to Supabase JWT verification. Preflight before any function writes.
  const existing=await metadata('site-draft');
  if(existing.slug!=='site-draft'||existing.status!=='ACTIVE'||existing.verify_jwt!==false||existing.import_map!==false||!existing.id||!Number.isSafeInteger(existing.version))throw Error('Unexpected site-draft configuration; deployment stopped.');
+ if(mode==='apply'){
+  const response=await fetcher(`https://api.supabase.com/v1/projects/${ref}/secrets`,{headers,signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Error('Could not verify Shared Draft owner configuration. Deployment stopped.');
+  const secrets=await response.json();
+  if(!Array.isArray(secrets)||!secrets.some(secret=>secret?.name==='OMNIUM_SHARED_DRAFT_OWNER_EMAIL'))throw Error('Set OMNIUM_SHARED_DRAFT_OWNER_EMAIL in Supabase Edge Function secrets before deployment.');
+ }
  const deployed=[];
  for(const {name,code} of bundled){
   const draft=name==='site-draft',form=new FormData();

@@ -49,7 +49,9 @@ import {NAV_DEFAULTS,NAVIGATION_PROPERTIES,type NavigationOptions} from './navig
 import {visibleInAtlas} from './omnic/atlas.ts';
 import type {composerPanel} from './omnic/editor.ts';
 import type {libraryPanel} from './omnic/library.ts';
-import {createDraftSync,type Marker} from './cloud/sync.ts';
+import {createDraftSync} from './cloud/sync.ts';
+import {createLocalDraftActions} from '../scripts/local-draft-actions.ts';
+import {createHostedDraftClient,draftMarkers} from './cloud/hostedDraft.ts';
 import {createDraftClient} from './cloud/client.ts';
 import {panel} from './ui/panel.ts';
 import {readPaint,writePaint,resolveNodeSettings,worldTextPaint,type VisualTarget} from './core/appearance.ts';
@@ -946,30 +948,39 @@ refresh();
 
 
 // Builds share one draft; production retains its published starting state.
-if(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.dev'||location.hostname.endsWith('.omnia-web-bae.pages.dev')){
- const api=createDraftClient(),indicator=document.createElement('button');indicator.type='button';indicator.setAttribute('aria-label','Shared draft');const draftRoot=document.createElement('div'),draftDetails=document.createElement('div');draftDetails.hidden=true;draftRoot.append(indicator,draftDetails);draftControl=draftRoot;
+const hostedSharedDraft=location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.dev'||location.hostname.endsWith('.omnia-web-bae.pages.dev');
+const localSharedDraft=import.meta.env.DEV&&['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+if(hostedSharedDraft||localSharedDraft){
+ const api=hostedSharedDraft?createHostedDraftClient(storage):createDraftClient(),markers=draftMarkers(storage,api.group);
+ const indicator=document.createElement('button');indicator.type='button';indicator.setAttribute('aria-label','Shared draft');const draftRoot=document.createElement('div'),draftDetails=document.createElement('div');draftDetails.hidden=true;draftRoot.append(indicator,draftDetails);draftControl=draftRoot;
  let issue='',hasLocal=true;try{hasLocal=!!(localStorage.getItem('omnium.v2.world.3')??localStorage.getItem('omnium.v2.world.2')??localStorage.getItem('omnium.v2.world.1'));}catch{/* Preserve recovery mode. */}
  const sync=createDraftSync({
-  read:()=>store.mainWorld,hasLocal,autoLoad:location.hostname.endsWith('.omnia-web-bae.pages.dev'),
-  load:()=>api.load(),save:(world,revision)=>api.save(world,revision),
-  marker:()=>{try{const value=JSON.parse(localStorage.getItem('omnium.shared-draft.base.1')??'null');return value&&Number.isSafeInteger(value.revision)&&typeof value.signature==='string'?value as Marker:null;}catch{return null;}},
-  remember:value=>{localStorage.setItem('omnium.shared-draft.base.1',JSON.stringify(value));},
-  replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(universalHistory.branches.active||store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();closeScenes();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');selection.clear();store.replace(world);refresh();},
+  read:()=>store.mainWorld,hasLocal:hasLocal&&document.documentElement.dataset.omniumWorkspaceInherited!=='true',autoLoad:localSharedDraft||location.hostname.endsWith('.omnia-web-bae.pages.dev'),
+  autoCreate:()=>hasLocal,canSave:()=>!store.message,
+  load:choice=>api.load(choice??(localSharedDraft||location.hostname.endsWith('.omnia-web-bae.pages.dev')?'auto':undefined)),save:(world,revision)=>api.save(world,revision),
+  marker:markers.current,remember:markers.remember,cleanCopy:markers.cleanCopy,
+  replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(universalHistory.branches.active||store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();closeScenes();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');markers.beforeReplace();selection.clear();store.replace(world);refresh();},
   status:(phase,error)=>{indicator.textContent=`Draft · ${phase}`;issue=error??'';renderDraftDetails();},
  });
- saveSharedDraft=sync.save;
- store.subscribeMain(sync.changed);
+ const localActions=localSharedDraft?createLocalDraftActions(sync,(connecting,error)=>{
+  if(connecting){indicator.textContent='Draft · Connecting';issue='Complete Cloudflare Access sign-in in your browser.';}
+  else if(error){indicator.textContent='Draft · Failed';issue=error;}
+  renderDraftDetails();
+ }):undefined;
+ saveSharedDraft=sync.save;store.subscribeMain(sync.changed);
+ if(localActions){indicator.textContent='Draft · Local';issue='Ready';}
  function renderDraftDetails(){
   const output=document.createElement('output');output.setAttribute('aria-live','polite');output.textContent=issue||sync.phase;draftDetails.replaceChildren(output);
-  if(sync.phase==='Loading'||sync.phase==='Saving')return;
-  if(sync.phase==='Failed'){const retry=document.createElement('button');retry.textContent='Retry';retry.onclick=()=>{void sync.load();};draftDetails.append(retry);return;}
-  for(const [label,choice] of [['Pull','remote'],['Push','local']] as const){const button=document.createElement('button');button.textContent=label;button.onclick=()=>{void sync.load(choice);};draftDetails.append(button);}
+  if(localActions?.busy()||sync.phase==='Saving'||!localActions&&sync.phase==='Loading')return;
+  if(sync.phase==='Failed'||localActions){const retry=document.createElement('button');retry.textContent=localActions?'Connect':'Retry';retry.onclick=()=>{void (localActions?localActions.start(true):sync.load());};draftDetails.append(retry);}
+  for(const [label,choice] of [['Pull','remote'],['Push','local']] as const){const button=document.createElement('button');button.textContent=label;button.onclick=()=>{void (localActions?localActions.run(choice):sync.load(choice));};draftDetails.append(button);}
  }
  viewHistory.factory('sharedDraft',()=>{openWorkspace();draftDetails.hidden=false;});
  indicator.onclick=()=>{draftDetails.hidden=!draftDetails.hidden;renderDraftDetails();};
- window.addEventListener('online',()=>{if(sync.phase==='Failed')void sync.load();});
+ window.addEventListener('online',()=>{if(sync.phase==='Failed'||localActions)void (localActions?localActions.start():sync.load());});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)void sync.save();});
- void sync.load().finally(restoreWorkspaceSession);
+ if(localActions){if(location.port==='5174')void localActions.start();}
+ else void sync.load().finally(restoreWorkspaceSession);
 }
 
 // Restore data owners before reconstructing their windows, including lazy editors.
@@ -986,7 +997,7 @@ function restoreWorkspaceSession(){
  selection.set(session.selection as Target[]);viewHistory.restore(session.views);refresh();
 }
 store.subscribeReplace(restoreWorkspaceSession);
-if(!(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.dev'||location.hostname.endsWith('.omnia-web-bae.pages.dev')))restoreWorkspaceSession();
+if(!hostedSharedDraft)restoreWorkspaceSession();
 
 const autoImageColors=createAutoColors({read:()=>store.world,change:edit=>store.change(edit,'derived:auto-palette'),sample:async image=>{const [{localSceneBlob},{sceneSourceSample}]=await Promise.all([import('./scene/library.ts'),import('./scene/normalizationCache.ts')]);return await sceneSourceSample(await localSceneBlob(image));},error:error=>feedback(String(error))});
 store.subscribe(autoImageColors.update);autoImageColors.update();

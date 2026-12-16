@@ -18,7 +18,12 @@ export async function loadRevision(root,revision,{allowDuplicateFixtureIds=false
   ids.set(id,count+1);
   normalized.push(count?{...fixture,id:`${id}#${count+1}`}:fixture);
  }
- return {createStore,fixtures:normalized};
+ const owners={};
+ if(existsSync(join(root,'src/ui/shortcuts.ts'))){
+  const {createShortcutStore}=await source('src/ui/shortcuts.ts');
+  if(typeof createShortcutStore==='function')owners.shortcuts=shortcutOwner(createShortcutStore);
+ }
+ return {createStore,fixtures:normalized,owners};
 }
 
 async function historicalFixtures(source,root){
@@ -59,4 +64,29 @@ async function historicalFixtures(source,root){
  }
 
  return fixtures;
+}
+
+// Adapt the real independent storage owner to the existing bidirectional
+// round-trip protocol. No browser startup or duplicate shortcut validator.
+export function shortcutOwner(createShortcutStore){
+ const definition=(category,id,defaultKey,activation=false)=>({category,id,defaultKey,label:id,activation});
+ const move=definition('Omnium','world:W','W'),rotate=definition('Omnium','world:R','R'),
+  bold=definition('Document','Ctrl+B','Ctrl+B'),resize=definition('Omnic','context.resize','W'),
+  pointer=definition('Omnium','synthetic.pointer','MB1',true);
+ const catalog=[move,rotate,bold,resize,pointer];
+ return {
+  createStore(storage){
+   const store=createShortcutStore();store.initialize(storage);
+   return {get world(){return store.getSnapshot();},change(edit){edit(store);},replace(value){store.restore(value);}};
+  },
+  fixtures:[{id:'shortcut-overrides',edit:store=>{
+   store.assign(move,'R',catalog);
+   store.assign(bold,'',catalog);
+   store.assign(resize,'Ctrl+J',catalog);
+   store.assign(pointer,'Ctrl+Wheel',catalog);
+   const expected={Omnium:{'world:W':'R','world:R':'W','synthetic.pointer':'Ctrl+Wheel'},Document:{'Ctrl+B':''},Omnic:{'context.resize':'Ctrl+J'}};
+   for(const [category,bindings] of Object.entries(expected))for(const [id,binding] of Object.entries(bindings))
+    if(store.getSnapshot()[category]?.[id]!==binding)throw Error('Shortcut fixture did not produce '+category+'/'+id);
+  }}],
+ };
 }
