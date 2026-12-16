@@ -2,7 +2,7 @@ import { sceneReferences } from '../src/core/transfer.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyWorld, addStructure, bind, resolve, validateWorld } from '../src/core/model.ts';
-import { subsetWorld, createPartsFile, parsePartsFile, preparePartsImport, fullChoice, availableChoice } from '../src/core/transferParts.ts';
+import { subsetWorld, createPartsFile, parsePartsFile, inspectPartsFile, preparePartsImport, fullChoice, availableChoice } from '../src/core/transferParts.ts';
 const content = nodes => ({ nodes: nodes.map(n => JSON.stringify(n.origin)), settings: false, scene: false, appearance: false });
 
 test('selected content includes hierarchy, variant, glyph and structural dependencies but omits unrelated nodes', () => {
@@ -63,4 +63,34 @@ test('node exports retain referenced assets and node images while excluding unse
   assert.deepEqual([...sceneReferences(file.world)],['node-image']);
   const settings=createPartsFile(source,{nodes:[],settings:false,scene:true,appearance:false});
   assert.deepEqual(settings.world.assets,[]); assert.deepEqual([...sceneReferences(settings.world)],['global-image']);
+});
+
+test('manual recovery excludes a rejected category and retains independently valid content',()=>{
+ const source=emptyWorld();source.scene.image=null;source.settings.names='all';source.appearance={text:{color:'invalid'}};
+ const node=addStructure(source,[0,0,0],1);
+ const text=JSON.stringify({format:'omnium-v2-workspace',version:1,world:source,scenes:[]});
+ assert.throws(()=>parsePartsFile(text));
+ const {file,excluded}=inspectPartsFile(text);
+ assert.deepEqual(excluded.map(part=>part.label),['Appearance']);
+ assert.deepEqual(availableChoice(file),{nodes:[JSON.stringify(node.origin)],settings:true,scene:true,appearance:false,complete:false});
+ assert.deepEqual(file.world.nodes,[node]);assert.equal(file.world.appearance,undefined);
+ const choice=availableChoice(file),next=preparePartsImport(emptyWorld(),file,choice,false);
+ assert.equal(next.nodes.length,1);assert.equal(next.settings.names,'all');
+ assert.throws(()=>preparePartsImport(emptyWorld(),file,choice,true),/complete/);
+ assert.equal(JSON.parse(text).world.appearance.text.color,'invalid');
+});
+test('manual recovery detects silent removal of a historical setting even if the whole file parses',()=>{
+ const world=emptyWorld();world.scene.image=null;world.settings.glowDetailProtection=true;
+ const text=JSON.stringify({format:'omnium-v2-workspace',version:1,world,scenes:[]});
+ assert.equal(parsePartsFile(text).world.settings.glowDetailProtection,undefined);
+ const {file,excluded}=inspectPartsFile(text);
+ assert.deepEqual(excluded.map(part=>part.label),['World settings']);
+ assert.equal(file.parts.settings,false);assert.equal(file.parts.scene,true);assert.equal(file.parts.appearance,true);
+});
+test('manual recovery never treats a graph with rejected dependencies as valid content',()=>{
+ const world=emptyWorld();world.scene.image=null;
+ const node=addStructure(world,[0,0,0],1);node.parent={born:99,at:[9,9,9]};
+ const {file,excluded}=inspectPartsFile(JSON.stringify({format:'omnium-v2-workspace',version:1,world,scenes:[]}));
+ assert.equal(excluded[0].label,'Content (nodes, assets, relationships)');
+ assert.deepEqual(file.world.nodes,[]);assert.equal(file.parts.settings,true);
 });

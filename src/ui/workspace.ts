@@ -3,7 +3,7 @@ import {withWorkspaceImages,prepareWorkspaceImages,prepareBinaryWorkspaceImages,
   localWorkspaceImages,withBinaryWorkspaceImages,type WorkspaceImage} from '../core/workspaceImages.ts';
 import { panel } from './panel.ts';
 import { checkedWorld, sceneReferences, TRANSFER_BYTES } from '../core/transfer.ts';
-import { availableChoice, createPartsFile, fullChoice, hasChoice, parsePartsFile, preparePartsImport, scenesForChoice, type PartsFile, type TransferChoice } from '../core/transferParts.ts';
+import { availableChoice, createPartsFile, fullChoice, hasChoice, inspectPartsFile, preparePartsImport, scenesForChoice, type PartsFile, type TransferChoice, type ExcludedTransferPart } from '../core/transferParts.ts';
 import type { World } from '../core/model.ts';
 import { listLocalScenes, saveLocalScenes, downloadScene, deleteLocalScene } from '../scene/library.ts';
 import {IMAGE_ID} from '../scene/imageIdentity.ts';
@@ -24,7 +24,7 @@ export function workspacePanel(host: Host) {
   view.body.prepend(dropdown(destination),cloudRoot,filename, options);
   destination.onchange=()=>{if(busy)return;stopCloud();cloudContext=undefined;cloudRoot.replaceChildren();filename.hidden=destination.value!=='file';if(destination.value==='account')void run(async()=>{const {workspacePicker}=await import('../backend/workspacePicker.ts');if(!live)return;const picker=workspacePicker(cloudRoot,context=>{cloudContext=context;},{create:true,account:host.account,error:error=>{output.textContent=String(error);}});stopCloud=picker.dispose;});};
   let source: PartsFile | undefined, sourcePictures: ReadonlyMap<string,WorkspaceImage>|undefined,
-    baseline: World | undefined, choice: TransferChoice, replace = false;
+    baseline: World | undefined, choice: TransferChoice, replace = false, excluded:ExcludedTransferPart[]=[];
   function choices() {
     options.replaceChildren();
     const world = source?.world ?? host.read(), available = source ? availableChoice(source) : fullChoice(world);
@@ -53,6 +53,8 @@ export function workspacePanel(host: Host) {
       partInputs.forEach((input, part) => { input.checked = choice[part]; });
     }
     draw();
+    for(const part of excluded){const disabled=check(part.label+' (incompatible)',false,()=>{});disabled.disabled=true;disabled.parentElement!.title=part.reason;}
+    all.disabled=!hasChoice(available);
     if (!source && host.selected) {
       const selected = document.createElement('button'); selected.textContent = 'Current selection'; selected.onclick = () => { choice = { nodes: host.selected!().filter(id => available.nodes.includes(id)), settings: false, scene: false, appearance: false }; draw(); }; options.append(selected);
     }
@@ -104,11 +106,11 @@ export function workspacePanel(host: Host) {
     const file = input.files?.[0]; input.value = ''; if (!file) return;
     void run(async () => {
       if (file.size > TRANSFER_BYTES) throw Error('Workspace file exceeds 145 MiB.');
-      stage(parsePartsFile(await file.text()));
+      const inspected=inspectPartsFile(await file.text());stage(inspected.file,undefined,inspected.excluded);
     });
   };
-  function stage(candidate:PartsFile,pictures?:ReadonlyMap<string,WorkspaceImage>){if(!live)return;source=candidate;sourcePictures=pictures;baseline=host.read();replace=false;choices();output.textContent='Choose parts, then Import selected';}
-  button('Current workspace', () => { source = undefined; sourcePictures=undefined; baseline = undefined; choices(); output.textContent = ''; });
+  function stage(candidate:PartsFile,pictures?:ReadonlyMap<string,WorkspaceImage>,rejected:ExcludedTransferPart[]=[]){if(!live)return;source=candidate;sourcePictures=pictures;baseline=host.read();replace=false;excluded=rejected;choices();output.textContent=rejected.length?(hasChoice(choice)?'Choose compatible parts. Incompatible categories are excluded: ':'No compatible transferable categories: ')+rejected.map(part=>part.label+' ('+part.reason+')').join('; '):'Choose parts, then Import selected';}
+  button('Current workspace', () => { source = undefined; sourcePictures=undefined; baseline = undefined; excluded=[];replace=false; choices(); output.textContent = ''; });
   button('Import selected', () => void run(async () => {
       if (!source || !baseline) throw Error('Open an import file first.');
       if (!hasChoice(choice)) throw Error('Choose at least one part.');
