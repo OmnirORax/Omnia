@@ -17,7 +17,7 @@ import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '
 import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
-import { Strikethrough, TaskList } from '@lezer/markdown';
+import { Strikethrough, Table, TaskList } from '@lezer/markdown';
 import { HighlightStyle, syntaxHighlighting, codeFolding, foldedRanges, unfoldEffect } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { closeSearchPanel, getSearchQuery, openSearchPanel, search, searchKeymap, SearchQuery, setSearchQuery } from '@codemirror/search';
@@ -37,7 +37,7 @@ import { fromSource, glyphField, glyphHistory, sliceSource, sourceTransaction, s
 import { capitalizeSentence, uppercaseSelection, codeBlock, deleteLines, heading, list, moveLines, singleCursor, wrap } from './commands.ts';
 import { documentMouseSelection } from './mouse.ts';
 import {createGlyphPresentation} from '../omnic/presentation.ts';
-import { documentPresentation,refreshDocumentGlyphs } from './presentation.ts';
+import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs } from './presentation.ts';
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 
 export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText) => void, feedback: (message: string) => void, closed?: () => void) {
@@ -102,7 +102,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
     EditorState.allowMultipleSelections.of(true), glyphField.init(() => source.glyphs), glyphHistory, history(),compactDocumentPaste,documentBrackets,lexiconAnnotations(read),
     EditorView.clickAddsSelectionRange.of(event => event.altKey), documentMouseSelection(), drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}), EditorView.lineWrapping, scrollPastEnd(),
-    markdown({ extensions:[Strikethrough,TaskList],addKeymap:false }), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,
+    markdown({ extensions:[Strikethrough,TaskList,Table],addKeymap:false }), documentTablePresentation(read), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,
     syntaxHighlighting(HighlightStyle.define([
       { tag:tags.strong,fontWeight:'var(--document-run-bold-weight)','--document-run-bold-weight':'var(--document-bold-weight, bold)',fontSynthesis:'weight','--document-run-bold-scale':'var(--document-bold-scale, 1)',fontSize:'calc(1em * var(--document-run-bold-scale))',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
       { tag:tags.monospace,fontFamily:'ui-monospace, monospace',backgroundColor:'#ffffff08' },

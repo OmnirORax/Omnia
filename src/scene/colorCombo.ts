@@ -54,8 +54,17 @@ export function motifCandidates(palette:ScenePalette,settings:PaletteSettings={}
  for(let rank=0;rank<order.length;rank++)members[order[rank]].occupation=members[order[settings.inverseOccupation?order.length-1-rank:rank]].weight/total;
  return candidates;
 }
-export function imageTextPalette(palette:ScenePalette,settings:PaletteSettings={}):{source:string;textGlow:string;text:string;weight:number;strength:number}[]{
- const candidates=motifCandidates(palette,settings);
+type ImageTextPaletteEntry={source:string;textGlow:string;text:string;weight:number;strength:number};
+/** AC always derives its palette from the wallpaper; legacy M selection only feeds crop geometry. */
+function acColorSettings(settings:PaletteSettings={}):PaletteSettings{return {...settings,motifMapping:false,autoMotifColor:undefined,autoMotifCount:undefined,autoMotifMode:undefined,autoMotifPercent:undefined,excludeNeutralMotifs:false,motifCustomColor:undefined,motifChannels:undefined,motifRanks:undefined,motifOverrides:undefined,inverseOccupation:false};}
+export function imageTextPalette(palette:ScenePalette,settings:PaletteSettings={}):ImageTextPaletteEntry[]{
+ return paletteFromCandidates(palette,settings,motifCandidates(palette,settings));
+}
+export function acImageTextPalette(palette:ScenePalette,settings:PaletteSettings={}):ImageTextPaletteEntry[]{
+ const ac=acColorSettings(settings);return paletteFromCandidates(palette,ac,motifCandidates(palette,ac));
+}
+/** The color and geometry consumers share one membership calculation. */
+function paletteFromCandidates(palette:ScenePalette,settings:PaletteSettings,candidates:readonly MotifCandidate[]):ImageTextPaletteEntry[]{
  // A grayscale image cannot supply a chromatic motif. Preserve the render
  // palette without exposing any neutral swatches; manual custom ink still works.
  if(settings.excludeNeutralMotifs&&!candidates.length)return imageTextPalette(palette,{...settings,excludeNeutralMotifs:false,motifMapping:!!activeCustomMotifColor(settings),motifRanks:undefined,motifOverrides:undefined,autoMotifColor:activeCustomMotifColor(settings)?false:undefined});
@@ -71,7 +80,10 @@ function resolvedPixelMotifs(source:ScenePalette,owners:readonly number[],image:
  if(!layouts){layouts=new Map();motifLayouts.set(source,layouts);}
  const {pitch,...tuning}=settings.motifTuning??{};
  const options={fit:settings.motifFit,grouping:settings.motifGrouping,copies:settings.motifCopies,tuning};
- const key=JSON.stringify([owners,image,centered||selection?.swatches?selection:selection?.rect,centered,centered?options:undefined]);
+ // Geometry depends on the resolved families, region and layout inputs, not
+ // the saved swatch order or other crop metadata. Crop ink has its own palette.
+ const region=!!(centered||selection?.swatches);
+ const key=JSON.stringify([owners,image,selection?.rect,region?selection?.polygon:undefined,region?selection?.mask:undefined,centered,!centered&&!!selection?.swatches,centered?options:undefined]);
  if(!layouts.has(key)){
   if(layouts.size>=12)layouts.delete(layouts.keys().next().value!);
   const layout=centered
@@ -89,21 +101,20 @@ function familyDestinations(source:ScenePalette,members:readonly MotifCandidate[
  }));
 }
 export function matchedImageColors(combo:ImageColorCombo,settings:PaletteSettings={},image?:string){
- const sourceSettings=settings.uiEmission?.enabled?{...settings,absolutePixelSaturation:1}:settings;
- const palette=imageTextPalette(combo.source,sourceSettings),first=palette[0],candidates=motifCandidates(combo.source,sourceSettings),members=candidates.filter(c=>c.enabled);
+ const sourceSettings=settings.uiEmission?.enabled?{...settings,absolutePixelSaturation:1}:settings,acSettings=acColorSettings(sourceSettings);
+ const candidates=motifCandidates(combo.source,acSettings),palette=paletteFromCandidates(combo.source,acSettings,candidates),first=palette[0];
  let textPixelMotifs:PixelMotifs|undefined;
  const repeat=settings.repeatMotifs||settings.centerImagePixels;
  if(repeat){
   const swatches=settings.motifCrop?.image===image?settings.motifCrop?.swatches:undefined;
   const motifSettings=swatches?cropColorSettings(sourceSettings,swatches):sourceSettings;
-  const motifMembers=swatches?motifCandidates(combo.source,motifSettings).filter(c=>c.enabled):members;
+  const motifCandidatesForLayout=motifCandidates(combo.source,motifSettings);
+  const motifMembers=motifCandidatesForLayout.filter(c=>c.enabled);
   const destinations=familyDestinations(combo.source,motifMembers);
   textPixelMotifs=resolvedPixelMotifs(combo.source,PALETTE_FAMILIES.map(id=>destinations.get(id)??-1),image,settings);
   if(swatches&&textPixelMotifs){
-   const ink=motifMembers.length?imageTextPalette(combo.source,motifSettings):palette.slice(0,1).map(entry=>({...entry,weight:1}));
-   textPixelMotifs={...textPixelMotifs,inkPalette:{
-    colors:ink.map(c=>c.textGlow),pixelSources:ink.map(c=>c.source),weights:ink.map(c=>c.weight),
-   }};
+   const ink=motifMembers.length?paletteFromCandidates(combo.source,motifSettings,motifCandidatesForLayout):palette.slice(0,1).map(entry=>({...entry,weight:1}));
+   textPixelMotifs={...textPixelMotifs,inkPalette:{colors:ink.map(c=>c.textGlow),pixelSources:ink.map(c=>c.source),weights:ink.map(c=>c.weight)}};
   }
  }
  return {...combo,text:first.text,textGlow:first.textGlow,textPalette:palette.map(c=>c.textGlow),textPixelSources:palette.map(c=>c.source),textPixelMotifs,textWeights:palette.map(c=>c.weight),textStrength:first.strength};

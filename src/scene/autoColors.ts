@@ -1,14 +1,14 @@
 import {DEFAULT_UI_EMISSION} from '../properties/uiEmission.ts';
 import {imageV2Palette,type ImageV2Settings,type GlowEditTargets} from './imageV2Settings.ts';
+import {resolvedInkSettings} from './presetInkLibrary.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {createInheritanceReader} from '../core/lattice.ts';
 import {writePaint} from '../core/appearance.ts';
 import {DEFAULT_BACKGROUND} from './defaultBackground.ts';
 import type {SceneSignal} from './palette.ts';
-import {selectedMotifRanks} from './motifMembership.ts';
-import {motifCandidates,imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
-import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel,PAINT_SOURCES,paintSourceLeaves,paintLeafKey,type PaintLeaf,type PaintSource,type PaintLeafKey,type GlowLeaf} from './autoColorChannels.ts';
+import {imageColorCombo,matchedImageColors,comboPalette,type ImageColorCombo} from './colorCombo.ts';
+import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,PAINT_LEAVES,expandedMotifChannels,motifChannelSelected,motifAutoChannel,type MotifColorChannel,type AutoColorChannel,PAINT_SOURCES,paintSourceLeaves,paintLeafKey,type PaintLeaf,type PaintSource,type PaintLeafKey,type GlowLeaf} from './autoColorChannels.ts';
 export type AutoColorRule={enabled:boolean;inherit?:boolean;manual:AutoColorChannel[];inactiveManual?:Partial<Record<'ac'|'motifs',AutoColorChannel[]>>;imageV2?:ImageV2Settings;acChannels?:readonly PaintLeaf[];paintLocks?:readonly PaintLeafKey[]};
 export function ruleAuto(rule:AutoColorRule|undefined,channel:AutoColorChannel){
  return !!rule?.enabled&&!!rule.imageV2&&!rule.manual.includes(channel)&&(channel!=='buttonBorder'||!rule.acChannels||rule.acChannels.includes(channel)||motifMappingChannel(rule,channel));
@@ -25,10 +25,9 @@ export function paintLeafActive(rule:AutoColorRule|undefined,source:PaintSource,
  const gate=motifAutoChannel(leaf);
  if(gate&&!ruleAuto(rule,gate))return false;
  const motif=motifMappingChannel(rule,leaf);
- // Existing overlapping assignments already render M. Report that owner until
- // the next explicit activation replaces it, so AC can take ownership in one click.
  return source==='motif'?motif:!motif&&(rule.acChannels?.includes(leaf)??(leaf==='checkbox'?ruleAuto(rule,'text'):!!gate));
 }
+export function textContourActive(rule?:AutoColorRule){return paintLeafActive(rule,'ordinary','textContour')||paintLeafActive(rule,'motif','textContour');}
 export function paintLeafLocked(rule:AutoColorRule|undefined,source:PaintSource,leaf:PaintLeaf){
  return rule?.paintLocks?.includes(paintLeafKey(source,leaf))??!paintLeafActive(rule,source,leaf);
 }
@@ -37,8 +36,22 @@ export function paintHierarchyKeys(source?:PaintSource,leaves?:readonly PaintLea
 }
 export function paintKeyParts(key:PaintLeafKey):[PaintSource,PaintLeaf]{return key.split(':') as [PaintSource,PaintLeaf];}
 export function unlockedPaintKeys(rule?:AutoColorRule){return paintHierarchyKeys().filter(key=>!paintLeafLocked(rule,...paintKeyParts(key)));}
-function installHierarchyRule(world:World,origin:Origin|undefined,ordinary:readonly PaintLeaf[],motif:readonly PaintLeaf[],locks:readonly PaintLeafKey[]){
- const key=autoColorKey(origin),enabled=ordinary.length+motif.length>0;
+/** The unified AC editor treats both legacy source routes as one carrier. */
+export function paintCarrierActive(rule:AutoColorRule|undefined,leaf:PaintLeaf){return paintLeafActive(rule,'ordinary',leaf)||paintLeafActive(rule,'motif',leaf);}
+export function paintCarrierLocked(rule:AutoColorRule|undefined,leaf:PaintLeaf){
+ if(rule?.paintLocks===undefined)return !paintCarrierActive(rule,leaf);
+ const source=motifMappingChannel(rule,leaf)?'motif':'ordinary';return rule.paintLocks.includes(paintLeafKey(source,leaf));
+}
+/** One centered source field is shared by every active, unlocked AC carrier. */
+export function patternSourceActive(rule:AutoColorRule|undefined,palette:Pick<PaletteSettings,'centerImagePixels'>|undefined,leaf:PaintLeaf){
+ return !!palette?.centerImagePixels&&paintCarrierActive(rule,leaf)&&!paintCarrierLocked(rule,leaf);
+}
+export function patternSourceTargets(rule:AutoColorRule|undefined,palette:Pick<PaletteSettings,'centerImagePixels'>|undefined,leaves:readonly PaintLeaf[]=PAINT_LEAVES){
+ return new Set(leaves.filter(leaf=>patternSourceActive(rule,palette,leaf)));
+}
+export function unlockedPaintCarrierKeys(rule?:AutoColorRule){return paintHierarchyKeys('ordinary').filter(key=>!paintCarrierLocked(rule,paintKeyParts(key)[1]));}
+function installHierarchyRule(world:World,origin:Origin|undefined,ordinary:readonly PaintLeaf[],motif:readonly PaintLeaf[],locks:readonly PaintLeafKey[],enabledOverride?:boolean){
+ const key=autoColorKey(origin),enabled=enabledOverride??(ordinary.length+motif.length>0);
  configureImageColorRule(world,origin,{motifMapping:motif.length>0,motifChannels:motif},enabled,true);
  const rule=world.appearance!.imageColors![key];
  const automatic=new Set([...ordinary,...motif].map(motifAutoChannel));
@@ -75,6 +88,27 @@ export function togglePaintHierarchyEditing(world:World,origin:Origin|undefined,
  const allEditable=keys.every(k=>selected.has(k));
  const clear=allEditable&&(additive||selected.size===new Set(keys).size);
  setPaintHierarchyLocked(world,origin,keys,clear,!additive);
+}
+/** Activation and edit locks for the single AC carrier, including legacy M state. */
+export function setPaintCarrierActive(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],on:boolean){
+ const rule=world.appearance?.imageColors?.[autoColorKey(origin)],edit=new Set(keys);
+ const locks=paintHierarchyKeys('ordinary').filter(k=>paintCarrierLocked(rule,paintKeyParts(k)[1]));
+ const active=paintSourceLeaves('ordinary').filter(leaf=>edit.has(paintLeafKey('ordinary',leaf))?on:paintCarrierActive(rule,leaf));
+ installHierarchyRule(world,origin,active,[],locks);
+}
+export function setPaintCarrierLocked(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],locked:boolean,exclusive=false){
+ const key=autoColorKey(origin),before=world.appearance?.imageColors?.[key];
+ if(!before?.imageV2)configureImageColorRule(world,origin,{},false,true);
+ const rule=world.appearance!.imageColors![key],edit=new Set(keys);
+ const locks=paintHierarchyKeys('ordinary').filter(k=>edit.has(k)?locked:exclusive||paintCarrierLocked(before,paintKeyParts(k)[1]));
+ const active=paintSourceLeaves('ordinary').filter(leaf=>paintCarrierActive(rule,leaf));
+ installHierarchyRule(world,origin,active,[],locks,rule.enabled);
+}
+export function togglePaintCarrierEditing(world:World,origin:Origin|undefined,keys:readonly PaintLeafKey[],additive=false){
+ if(!keys.length)return;
+ const before=world.appearance?.imageColors?.[autoColorKey(origin)],selected=new Set(unlockedPaintCarrierKeys(before));
+ const allEditable=keys.every(k=>selected.has(k)),clear=allEditable&&(additive||selected.size===new Set(keys).size);
+ setPaintCarrierLocked(world,origin,keys,clear,!additive);
 }
 export function setAutoColorChannel(world:World,origin:Origin|undefined,channel:AutoColorChannel,automatic:boolean,exclusive=false){
  const key=autoColorKey(origin);
@@ -132,7 +166,7 @@ export function setMotifMappingChannel(world:World,origin:Origin|undefined,chann
  const channels=automatic?[...new Set([...previous,...targets])]:previous.filter(c=>!targets.includes(c));
  configureImageColorRule(world,origin,{motifMapping:channels.length>0,motifChannels:channels},automatic?true:rule?.enabled??false,true);
  if(automatic){
-  if(channel==='checkbox'){
+  if(channel==='checkbox'||channel==='textContour'){
    if(!rule?.enabled)world.appearance!.imageColors![autoColorKey(origin)].manual=[...AUTO_COLOR_CHANNELS];
   }else{
    const acChannel=motifAutoChannel(channel)!;
@@ -169,28 +203,25 @@ export function setSelectedPaintRoute(world:World,origin:Origin|undefined,target
   }else if(rule?.imageV2)setAutoColorChannel(world,origin,auto,on);
  }
 }
-const ruleSettings=(rule?:AutoColorRule)=>imageV2Palette(rule?.imageV2);
+const ruleSettings=(world:World,rule?:AutoColorRule)=>imageV2Palette(resolvedInkSettings(world,rule?.imageV2));
 function autoImageReader(world:World){let nodes:Map<string,World['nodes'][number]>|undefined;let inherit:ReturnType<typeof createInheritanceReader>|undefined;return(key:string)=>{if(key==='default')return world.scene?world.scene.image:DEFAULT_BACKGROUND.id;nodes??=new Map(world.nodes.map(node=>[JSON.stringify(node.origin),node]));const node=nodes.get(key);if(!node)return null;const actual=(inherit??=createInheritanceReader(world))(node);return actual.scene!==undefined?actual.scene:world.scene?world.scene.image:DEFAULT_BACKGROUND.id;};}
 export const autoColorImage=(world:World,key:string)=>autoImageReader(world)(key);
 
+/** AC wallpaper sampling and palette publication; crop-derived pattern selection is a separate consumer. */
 /** One serial analysis queue, cached by source image; results are checked again before applying. */
 export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)=>void)=>void;sample:(image:string)=>Promise<SceneSignal>;error:(error:unknown)=>void}){
- let closed=false,queue=Promise.resolve();const wanted=new Map<string,string>(),cache=new Map<string,Promise<ImageColorCombo>&{resolved?:ImageColorCombo}>(),listeners=new Set<()=>void>();
+ let closed=false,queue=Promise.resolve();const wanted=new Map<string,string>(),cache=new Map<string,Promise<ImageColorCombo>&{resolved?:ImageColorCombo}>();
  function update(){if(closed)return;const world=host.read(),rules=world.appearance?.imageColors??{},imageFor=autoImageReader(world);
   for(const key of wanted.keys())if(!rules[key]?.enabled||!rules[key]?.imageV2)wanted.delete(key);
-  for(const [key,rule]of Object.entries(rules)){if(!rule.enabled||!rule.imageV2)continue;const image=imageFor(key);if(!image){wanted.delete(key);continue;}const stamp=JSON.stringify([image,ruleSettings(rule)]);if(wanted.get(key)===stamp)continue;wanted.set(key,stamp);
+  for(const [key,rule]of Object.entries(rules)){if(!rule.enabled||!rule.imageV2)continue;const image=imageFor(key);if(!image){wanted.delete(key);continue;}const stamp=JSON.stringify([image,ruleSettings(world,rule)]);if(wanted.get(key)===stamp)continue;wanted.set(key,stamp);
    queue=queue.then(async()=>{if(closed||wanted.get(key)!==stamp)return;try{
-    let pending=cache.get(image);if(!pending){pending=host.sample(image).then(imageColorCombo);cache.set(image,pending);if(cache.size>32)cache.delete(cache.keys().next().value!);}const sampled=await pending;const result=pending as Promise<ImageColorCombo>&{resolved?:ImageColorCombo};if(result.resolved!==sampled){result.resolved=sampled;if(!closed)for(const listener of listeners)listener();}
+    let pending=cache.get(image);if(!pending){pending=host.sample(image).then(imageColorCombo);cache.set(image,pending);if(cache.size>32)cache.delete(cache.keys().next().value!);}const sampled=await pending;const result=pending as Promise<ImageColorCombo>&{resolved?:ImageColorCombo};if(result.resolved!==sampled){result.resolved=sampled;}
     const current=host.read(),active=current.appearance?.imageColors?.[key];if(closed||wanted.get(key)!==stamp||!active?.enabled||!active.imageV2||autoColorImage(current,key)!==image)return;
-    let settings=ruleSettings(active);
-    const legacy=settings.motifMapping&&settings.motifRanks===undefined&&settings.motifOverrides&&Object.keys(settings.motifOverrides).length>0;
-    const ranks=legacy?selectedMotifRanks(motifCandidates(sampled.source,{...settings,autoMotifColor:settings.autoMotifColor===true?false:settings.autoMotifColor})):[];
-    if(ranks.length)settings={...settings,motifRanks:ranks,autoMotifColor:settings.autoMotifColor??false};
-    const combo=matchedImageColors(sampled,settings,image??undefined);
+    const settings=ruleSettings(current,active),combo=matchedImageColors(sampled,settings,image??undefined);
     const origin=key==='default'?undefined:JSON.parse(key) as Origin;if(origin&&!locate(current,origin))return;
     const palette=comboPalette(combo,settings),textTarget=origin?'nodeText' as const:'text' as const;
-    if(!ranks.length&&JSON.stringify(origin?locate(current,origin)?.textAppearance?.palette:current.appearance?.text?.palette)===JSON.stringify(palette))return;
-    host.change(next=>{if(ranks.length)configureImageColorRule(next,origin,{motifRanks:ranks,autoMotifColor:settings.autoMotifColor},true,true);writePaint(next,textTarget,origin?[origin]:[],{palette},'automatic');});
+    if(JSON.stringify(origin?locate(current,origin)?.textAppearance?.palette:current.appearance?.text?.palette)===JSON.stringify(palette))return;
+    host.change(next=>writePaint(next,textTarget,origin?[origin]:[],{palette},'automatic'));
    }catch(error){if(image&&!cache.get(image)?.resolved)cache.delete(image);if(!closed&&wanted.get(key)===stamp){wanted.delete(key);host.error(error);}}});
   }
  }
@@ -199,8 +230,9 @@ export function createAutoColors(host:{read:()=>World;change:(edit:(world:World)
   const manual=world.appearance?.imageColors?.[autoColorKey(origin)]?.manual;
   if(closed)return;
   const sample=sampled(world,origin);if(!sample)return;
+  settings=resolvedInkSettings(world,settings)!;
   const combo=matchedImageColors(sample,settings,autoColorImage(world,autoColorKey(origin))??undefined);
   return {...(manual?.includes('text')?{}:{color:combo.text}),...(manual?.includes('textGlow')?{}:{glowColor:combo.textGlow}),palette:comboPalette(combo,settings)};
  }
- return {subscribe(listener:()=>void){listeners.add(listener);return()=>{listeners.delete(listener);};},motifs(world:World,origin?:Origin,override?:PaletteSettings){const settings=override??ruleSettings(world.appearance?.imageColors?.[autoColorKey(origin)]),sample=sampled(world,origin);return sample?motifCandidates(sample.source,settings):[];},preview,update,settle:()=>queue,dispose(){closed=true;wanted.clear();cache.clear();listeners.clear();}};
+ return {preview,update,settle:()=>queue,dispose(){closed=true;wanted.clear();cache.clear();}};
 }

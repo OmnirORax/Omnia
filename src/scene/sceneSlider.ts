@@ -5,17 +5,18 @@ export type SceneNumericRow=HTMLLabelElement&{cancelValueEdit:()=>void;selectEnd
 
 export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,numberSync:(()=>void)[],register:(input:HTMLInputElement)=>void,usesPixels:()=>boolean,box?:SceneValueBoxBinding){
  return function slider(label:string,min:number,max:number|(()=>number),read:()=>number,commit:(n:number)=>void,options:{
-    format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;previewInterval?:number;
+    format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;previewInterval?:number;mixed?:()=>boolean;
   }={}){
-    const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1,previewInterval=0}=options;
+    const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1,previewInterval=0,mixed}=options;
     const row=document.createElement('label') as SceneNumericRow,input=document.createElement('input'),value=box?undefined:document.createElement('output');
     row.className=box?'scene-slider scene-value-box':'scene-slider';input.type=box?'button':'range';input.min=String(min);input.step=String(step);
     input.setAttribute('aria-label',label);row.append(label,input);if(value)row.append(value);parent.append(row);
     if(parent===body)register(input);
-    const display=(n:number)=>{
-      const text=format(n);
+    const display=(n:number,editing=false)=>{
+      const text=!editing&&mixed?.()?'Mixed':format(n);
       if(value&&value.value!==text)value.value=text;
       if(input.getAttribute('aria-valuetext')!==text)input.setAttribute('aria-valuetext',text);
+
     };
     let active=false,baseline=0,pending=0,lastSent=-Infinity,timer:ReturnType<typeof setTimeout>|undefined,releaseBitmap:(()=>void)|undefined;
     const maximum=()=>typeof max==='number'?max:max();
@@ -33,7 +34,7 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
     const show=()=>{timer=undefined;if(active){lastSent=performance.now();preview?.(pending);}};
     const sample=(n:number)=>{
       if(value&&!value.hasAttribute('data-ui-paint-owner'))value.setAttribute('data-ui-paint-owner','');
-      if(value)display(n);
+      if(value)display(n,true);
       if(!preview)return;
       if(!active){baseline=read();active=true;if(bitmap&&usesPixels())releaseBitmap=beginWallpaperSliderPreview();}
       if(!previewInterval){preview(n);return;}
@@ -43,7 +44,7 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
     };
     const apply=(n:number)=>attempt(()=>{try{finish();if(!input.disabled&&n!==read())commit(n);}finally{sync();}});
     if(box){
-      binding=bindOperationValueControl(input,{label,min,max,step,integer:Number.isInteger(step)&&Number.isInteger(min),read,format,range:row,...box,preview:n=>n===undefined?finish():sample(n),commit:apply});
+      binding=bindOperationValueControl(input,{label,min,max,step,integer:Number.isInteger(step)&&Number.isInteger(min),read,format,mixed,range:row,...box,preview:n=>n===undefined?finish():sample(n),commit:apply});
       row.valueBox=binding.element;
       row.cancelValueEdit=()=>{binding?.cancel();finish();sync();};
       subscriptions.push(()=>{binding?.();finish();});

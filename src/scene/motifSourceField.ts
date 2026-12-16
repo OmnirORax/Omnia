@@ -1,24 +1,21 @@
 import * as THREE from 'three';
-import {imagePixelInkGLSL,type ImagePixelInk} from '../properties/imagePixelInk.ts';
 import type {MotifCopyMode,MotifExtent,MotifMask,MotifPoint,MotifTuning,PixelMotifs} from '../properties/pixelMotifs.ts';
 import type {ScreenTextBounds} from '../text/visibleTextCenter.ts';
 import {layoutMotifField,rasterMotifSelection} from './motifMapper.ts';
 
 export type MotifSourceFrame={
- mapped:boolean;pattern:boolean;debug:boolean;scale:number;centered:boolean;layered:boolean;
- extent:MotifExtent;pitch:number;fit:boolean;ink?:ImagePixelInk;baseInk?:ImagePixelInk;motifs?:PixelMotifs;
+ pattern:boolean;debug:boolean;scale:number;centered:boolean;layered:boolean;
+ extent:MotifExtent;pitch:number;fit:boolean;motifs?:PixelMotifs;
  copies?:{mode:MotifCopyMode;tuning:MotifTuning;carrier:boolean};layout?:PixelMotifs;
 };
 
 /** Source selection only. Both variants enter the same AC field resolver. */
 export function createMotifSourceField(){
  const uniforms={
-  imagePixelInk:{value:null as THREE.Texture|null},baseImagePixelInk:{value:null as THREE.Texture|null},
-  imagePixelAbsoluteSaturation:{value:1},imagePixelScale:{value:1},
-  imagePixelCentered:{value:false},imagePixelLayered:{value:false},
-  imageTextBounds:{value:new THREE.Vector4(0,0,1,1)},motifMapped:{value:false},motifPattern:{value:false},motifDebug:{value:false},
+  imagePixelScale:{value:1},imagePixelCentered:{value:false},imagePixelLayered:{value:false},
+  imageTextBounds:{value:new THREE.Vector4(0,0,1,1)},motifPattern:{value:false},motifDebug:{value:false},
   motifRepeat:{value:new THREE.Vector2()},motifPitch:{value:1},
-  motifCount:{value:0},motifSize:{value:new THREE.Vector2(1,1)},motifGridSize:{value:new THREE.Vector2(1,1)},
+  motifCount:{value:0},motifSize:{value:new THREE.Vector2(1,1)},
   motifPatches:{value:new THREE.DataTexture(new Float32Array(8),1,2,THREE.RGBAFormat,THREE.FloatType)},
   motifRegion:{value:null as THREE.DataTexture|null},hasMotifRegion:{value:false},
  };
@@ -26,8 +23,7 @@ export function createMotifSourceField(){
  u.motifPatches.value.needsUpdate=true;
  let rasterizedRegion:readonly MotifPoint[]|undefined,rasterizedMask:MotifMask|undefined,previousMotifs:PixelMotifs|undefined;
  return {uniforms,configure(frame:MotifSourceFrame,sourceImage:string|undefined,aspect:number,bounds:ScreenTextBounds,textCarrier:Uint8Array|undefined,geometryChanged:boolean){
-  u.motifMapped.value=frame.mapped;u.motifPattern.value=frame.pattern;u.motifDebug.value=frame.debug;
-  u.imagePixelInk.value=frame.ink?.texture??null;u.baseImagePixelInk.value=frame.baseInk?.texture??frame.ink?.texture??null;
+  u.motifPattern.value=frame.pattern;u.motifDebug.value=frame.debug;
   if(!frame.pattern){u.motifCount.value=0;return;}
   u.imagePixelScale.value=frame.scale;u.imagePixelCentered.value=frame.centered;u.imagePixelLayered.value=frame.layered;
   u.imageTextBounds.value.set(bounds.left,1-bounds.bottom,bounds.right,1-bounds.top);
@@ -51,7 +47,7 @@ export function createMotifSourceField(){
    rasterizedRegion=polygon;rasterizedMask=mask;
   }
   if(motifs&&motifs!==previousMotifs){
-   u.motifGridSize.value.set(motifs.fill?.width??1,motifs.fill?.height??1);u.motifSize.value.set(...motifs.size);
+   u.motifSize.value.set(...motifs.size);
    const count=motifs.patches.length;
    if(u.motifPatches.value.image.width!==count){
     u.motifPatches.value.dispose();u.motifPatches.value=new THREE.DataTexture(new Float32Array(count*8),count,2,THREE.RGBAFormat,THREE.FloatType);
@@ -64,72 +60,4 @@ export function createMotifSourceField(){
  },dispose(){u.motifRegion.value?.dispose();u.motifPatches.value.dispose();}};
 }
 
-export const motifSourceGLSL=`${imagePixelInkGLSL}
- uniform sampler2D baseImagePixelInk;
- uniform float imagePixelScale,motifPitch;
- uniform bool imagePixelCentered,imagePixelLayered,motifMapped,motifPattern,motifDebug;
- uniform vec4 imageTextBounds;
- uniform vec2 motifRepeat,motifSize,motifGridSize;
- uniform int motifCount;
- uniform highp sampler2D motifPatches;
- uniform sampler2D motifRegion;
- uniform bool hasMotifRegion;
- struct MotifSource{vec3 raw;vec3 mapped;float coverage;};
- MotifSource emptyMotif(){return MotifSource(vec3(0.0),vec3(0.0),0.0);}
- MotifSource motifPixel(vec4 texel,vec2 uv,bool selectedOnly){
-  vec3 original=displayColour(texel.rgb),raw=displayColour(colourWallpaperPixel(texel.rgb));
-  vec4 mapped=mapMotifPixel(vec4(original,texel.a),raw,uv,motifGridSize,selectedOnly);
-  return MotifSource(raw,mapped.rgb,mapped.a);
- }
- MotifSource sampleMotifs(vec2 screenUV){
-  vec2 cover=wallpaperCover();
-  vec2 tile=(vec2(screenUV.x,1.0-screenUV.y)-.5)*cover/imagePixelScale;
-  vec2 dx=dFdx(vec2(tile.x,-tile.y)),dy=dFdy(vec2(tile.x,-tile.y));
-  tile=mod(tile+motifSize*.5,motifSize);
-  if(imagePixelCentered){
-   vec2 point=(screenUV-.5)/(imagePixelScale*motifPitch)+.5;
-   dx=dFdx(point*motifSize);dy=dFdy(point*motifSize);
-   point=mix(point,fract(point),motifRepeat);
-   tile=vec2(point.x,1.0-point.y)*motifSize;
-   if(any(lessThan(point,vec2(0.0)))||any(greaterThanEqual(point,vec2(1.0))))return emptyMotif();
-  }
-  vec2 uv=vec2(0.0);
-  float nearest=1e30;
-  for(int i=0;i<motifCount;i++){
-   vec3 destination=texelFetch(motifPatches,ivec2(i,1),0).xyz;
-   vec2 p=(tile-destination.xy)/destination.z;
-   vec4 sourceRect=texelFetch(motifPatches,ivec2(i,0),0);
-   if(all(greaterThanEqual(p,vec2(0.0)))&&all(lessThan(p,sourceRect.zw))){
-    uv=sourceRect.xy+p;
-    if(!imagePixelLayered)break;
-    if(hasMotifRegion&&texture2D(motifRegion,uv).r<.5)continue;
-    MotifSource ink=motifPixel(textureGrad(image,vec2(uv.x,1.0-uv.y),dx/destination.z,dy/destination.z),uv,true);
-    if(ink.coverage>0.0)return ink;
-   }
-   if(imagePixelLayered)continue;
-   // Extend the closest patch into spaces left by packing irregular rectangles.
-   vec2 edge=clamp(p,vec2(0.0),sourceRect.zw),offset=(p-edge)/cover;
-   float distanceSquared=dot(offset,offset);
-   if(distanceSquared<nearest){nearest=distanceSquared;uv=sourceRect.xy+min(edge,sourceRect.zw*.9999);}
-  }
-  if(imagePixelLayered)return emptyMotif();
-  return motifPixel(textureGrad(image,vec2(uv.x,1.0-uv.y),dx,dy),uv,false);
- }
- MotifSource selectMotifSource(vec2 screenUV,vec3 raw){
-  MotifSource base=MotifSource(raw,motifMapped?mapImagePixelFrom(raw,baseImagePixelInk):raw,1.0);
-  if(!motifPattern)return base;
-  vec2 uv=screenUV;
-  if(imagePixelCentered&&!motifDebug){
-   uv=(screenUV-imageTextBounds.xy)/max(imageTextBounds.zw-imageTextBounds.xy,vec2(.00001));
-   if(any(lessThan(uv,vec2(0.0)))||any(greaterThanEqual(uv,vec2(1.0))))return base;
-  }
-  MotifSource selected=emptyMotif();
-  if(motifCount>0)selected=sampleMotifs(uv);
-  else if(!imagePixelLayered){
-   vec3 sampled=displayColour(sampleWallpaper(fract((uv-.5)/imagePixelScale+.5)));
-   selected=MotifSource(sampled,motifMapped?mapImagePixelFrom(sampled,baseImagePixelInk):sampled,1.0);
-  }
-  if(selected.coverage>0.0||motifDebug)return selected;
-  return base;
- }
-`;
+export const motifSourceGLSL=" uniform float imagePixelScale,motifPitch;\n uniform bool imagePixelCentered,imagePixelLayered,motifPattern,motifDebug;\n uniform vec4 imageTextBounds;\n uniform vec2 motifRepeat,motifSize;\n uniform int motifCount;\n uniform highp sampler2D motifPatches;\n uniform sampler2D motifRegion;\n uniform bool hasMotifRegion;\n struct MotifSource{vec3 raw;float coverage;};\n MotifSource emptyMotif(){return MotifSource(vec3(0.0),0.0);}\n MotifSource motifPixel(vec4 texel){return MotifSource(displayColour(colourWallpaperPixel(texel.rgb)),texel.a);}\n MotifSource sampleMotifs(vec2 screenUV){\n  vec2 cover=wallpaperCover();\n  vec2 tile=(vec2(screenUV.x,1.0-screenUV.y)-.5)*cover/imagePixelScale;\n  vec2 dx=dFdx(vec2(tile.x,-tile.y)),dy=dFdy(vec2(tile.x,-tile.y));\n  tile=mod(tile+motifSize*.5,motifSize);\n  if(imagePixelCentered){\n   vec2 point=(screenUV-.5)/(imagePixelScale*motifPitch)+.5;\n   dx=dFdx(point*motifSize);dy=dFdy(point*motifSize);\n   point=mix(point,fract(point),motifRepeat);\n   tile=vec2(point.x,1.0-point.y)*motifSize;\n   if(any(lessThan(point,vec2(0.0)))||any(greaterThanEqual(point,vec2(1.0))))return emptyMotif();\n  }\n  vec2 uv=vec2(0.0);\n  float nearest=1e30;\n  for(int i=0;i<motifCount;i++){\n   vec3 destination=texelFetch(motifPatches,ivec2(i,1),0).xyz;\n   vec2 p=(tile-destination.xy)/destination.z;\n   vec4 sourceRect=texelFetch(motifPatches,ivec2(i,0),0);\n   if(all(greaterThanEqual(p,vec2(0.0)))&&all(lessThan(p,sourceRect.zw))){\n    uv=sourceRect.xy+p;\n    if(!imagePixelLayered)break;\n    if(hasMotifRegion&&texture2D(motifRegion,uv).r<.5)continue;\n    MotifSource ink=motifPixel(textureGrad(image,vec2(uv.x,1.0-uv.y),dx/destination.z,dy/destination.z));\n    if(ink.coverage>0.0)return ink;\n   }\n   if(imagePixelLayered)continue;\n   // Extend the closest patch into spaces left by packing irregular rectangles.\n   vec2 edge=clamp(p,vec2(0.0),sourceRect.zw),offset=(p-edge)/cover;\n   float distanceSquared=dot(offset,offset);\n   if(distanceSquared<nearest){nearest=distanceSquared;uv=sourceRect.xy+min(edge,sourceRect.zw*.9999);}\n  }\n  if(imagePixelLayered)return emptyMotif();\n  return motifPixel(textureGrad(image,vec2(uv.x,1.0-uv.y),dx,dy));\n }\n MotifSource selectMotifSource(vec2 screenUV,vec3 raw){\n  MotifSource base=MotifSource(raw,1.0);\n  if(!motifPattern)return base;\n  vec2 uv=screenUV;\n  if(imagePixelCentered&&!motifDebug){\n   uv=(screenUV-imageTextBounds.xy)/max(imageTextBounds.zw-imageTextBounds.xy,vec2(.00001));\n   if(any(lessThan(uv,vec2(0.0)))||any(greaterThanEqual(uv,vec2(1.0))))return base;\n  }\n  MotifSource selected=emptyMotif();\n  if(motifCount>0)selected=sampleMotifs(uv);\n  else if(!imagePixelLayered){\n   vec3 sampled=displayColour(sampleWallpaper(fract((uv-.5)/imagePixelScale+.5)));\n   selected=MotifSource(sampled,1.0);\n  }\n  if(selected.coverage>0.0||motifDebug)return selected;\n  return base;\n }";

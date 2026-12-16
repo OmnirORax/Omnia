@@ -5,7 +5,7 @@ import {createScalarDegreeHover} from '../src/composer/runtime/omnic/degreeHover
 import {exposeACIntensity,functionalDegree,functionalCaption,functionalSelection,acIntensityOrigins} from '../src/scene/functionalNodes.ts';
 import {emptyWorld,validateWorld} from '../src/core/model.ts';
 import {paintHierarchyKeys,setPaintHierarchyActive,setPaintHierarchyLocked,togglePaintHierarchyEditing,unlockedPaintKeys,paintLeafActive,paintKeyParts} from '../src/scene/autoColors.ts';
-import {bindACIntensity,acApplyAppearance,intensityDomain} from '../src/scene/acIntensity.ts';
+import {bindACIntensity,acApplyAppearance,intensityDomain,acEditGlowWorld} from '../src/scene/acIntensity.ts';
 import {glowLeafProfile} from '../src/scene/imageV2Settings.ts';
 test('intensity binding keeps the existing modes and frozen target set',()=>{
  const w=emptyWorld(),keys=paintHierarchyKeys('ordinary',['glyphGlow','borderGlow']);
@@ -93,4 +93,19 @@ test('right-click isolates the editing subtree; additive selection preserves oth
  assert.deepEqual(selected(),[...b,...c].sort());
  assert.deepEqual(activation(),active);
  assert.deepEqual(unlockedPaintKeys(validateWorld(JSON.parse(JSON.stringify(w))).appearance.imageColors.default).sort(),selected());
+});
+
+test('direct glow transactions respect edit locks even for stale targets, not activation',()=>{
+ const w=emptyWorld(),active=paintHierarchyKeys('ordinary',['glyphGlow']),dormant=paintHierarchyKeys('motif',['borderGlow']);
+ setPaintHierarchyActive(w,undefined,active,true);
+ setPaintHierarchyLocked(w,undefined,paintHierarchyKeys(),true);
+ setPaintHierarchyLocked(w,undefined,dormant,false);
+ const read=(world,leaf)=>glowLeafProfile(world.appearance.imageColors.default.imageV2,'ordinary',leaf);
+ const before=read(w,'glyphGlow'),next=acEditGlowWorld(w,undefined,[...active,...dormant],{stops:2});
+ assert.deepEqual(read(next,'glyphGlow'),before);
+ assert.equal(read(next,'borderGlow').stops,2);
+ assert.equal(paintLeafActive(next.appearance.imageColors.default,'motif','borderGlow'),false);
+ assert.strictEqual(acEditGlowWorld(next,undefined,active,{stops:3}),next);
+ setPaintHierarchyActive(next,undefined,dormant,true);
+ assert.equal(glowLeafProfile(next.appearance.imageColors.default.imageV2,'motif','borderGlow').stops,2);
 });

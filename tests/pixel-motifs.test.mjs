@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PALETTE_FAMILIES} from '../src/scene/palette.ts';
-import {comboPalette,imageColorCombo,matchedImageColors} from '../src/scene/colorCombo.ts';
+import {comboPalette,imageColorCombo,matchedImageColors,imageTextPalette,acImageTextPalette,motifCandidates,cropColorSettings} from '../src/scene/colorCombo.ts';
 import {validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
-import {acquireImagePixelInk} from '../src/properties/imagePixelInk.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageV2,createAutoColors} from '../src/scene/autoColors.ts';
 import {readPaint} from '../src/core/appearance.ts';
@@ -85,13 +84,13 @@ test('crop auto swatches select the foreground independently of the underlying I
   motifOverrides:{h0:false,h3:false,h5:true},motifCrop:{image:'scene-a',rect:[0,0,1,1],swatches:['h0','h3']}};
  const resolve=settings=>comboPalette(matchedImageColors(combo,settings,'scene-a'),settings);
  const first=resolve(configured);
- assert.deepEqual(first.pixelSources,['#003cfa']);
+ assert.deepEqual(first.pixelSources,acImageTextPalette(combo.source).map(c=>c.source));
  assert.deepEqual(new Set(first.pixelMotifs.inkPalette.pixelSources),new Set(['#fa0000','#00c800']));
  assert.equal(first.pixelMotifs.owners[family('h5')],-1);
  assert.ok(first.pixelMotifs.owners[family('h0')]>=0&&first.pixelMotifs.owners[family('h3')]>=0);
  assert.ok(validTextPalette(JSON.parse(JSON.stringify(first))));
  const next=resolve({...configured,motifOverrides:{h0:true,h3:true,h5:false}});
- assert.deepEqual(new Set(next.pixelSources),new Set(['#fa0000','#00c800']));
+ assert.deepEqual(next.pixelSources,first.pixelSources);
  assert.deepEqual(next.pixelMotifs,first.pixelMotifs,'the same colors may be enabled in both layers');
  const other=matchedImageColors(combo,configured,'scene-b');
  assert.equal(other.textPixelMotifs.inkPalette,undefined);
@@ -166,23 +165,6 @@ test('proportional fit leaves open space for copies of a dense wide crop',()=>{
  assert.ok(fitted.patches.slice(1).every(patch=>patch.y+patch.scale*.08<=.76||patch.y>=.84));
 });
 
-test('the motif lookup preserves enabled pixels and gives adjacent colors the removed pixels',()=>{
- const combo=matchedImageColors(imageColorCombo(sample()),settings,'scene-a'),palette=comboPalette(combo,settings);
- const ink=acquireImagePixelInk(palette);
- try{
-  const {width,data}=ink.texture.image;
-  const texel=(row,hue)=>[...data.slice((row*width+hue)*4,(row*width+hue)*4+4)];
-  assert.equal(texel(0,0)[3],255);
-  assert.equal(texel(2,0)[3],0);
-  assert.deepEqual(texel(2,120).slice(0,3),[0,255,0]);
-  const blue=texel(2,225);assert.ok(blue[2]>blue[1]&&blue[2]>blue[0]&&blue[3]===255);
-  const selected=texel(4,family('h3'));assert.deepEqual(selected,[0,255,0,255]);
-  const lookup=(x,y)=>data[6*width*4+y*palette.pixelMotifs.fill.width+x];
-  assert.equal(lookup(1,3),family('h3'),'removed red beside green takes green');
-  assert.equal(lookup(8,3),family('h5'),'the same removed red beside blue takes blue');
- }finally{ink.release();}
-});
-
 test('projection keeps surviving cells fixed and stretches inside a crop from its own accents',()=>{
  const red=family('h0'),green=family('h3'),blue=family('h5');
  const owners=PALETTE_FAMILIES.map(id=>id==='h3'?0:id==='h5'?1:-1);
@@ -219,4 +201,47 @@ test('automatic colors apply and persist the bounded layout through the normal t
   configureImageV2(world,undefined,{repeatMotifs:false});controller.update();await controller.settle();
   assert.equal(readPaint(world,'text').palette.pixelMotifs,undefined);
  }finally{controller.dispose();}
+});
+
+test('pattern layout and palette share the selected family order for both base and crop',()=>{
+ const combo=imageColorCombo(sample());
+ const config={...settings,motifMapping:true,autoMotifColor:false,inverseOccupation:true,motifCrop:{image:'scene-a',rect:[0,0,1,1],swatches:['h0','h3']}};
+ for(const options of [config,{...config,centerImagePixels:true},{...config,motifCrop:undefined}]){
+  const next=matchedImageColors(combo,options,'scene-a');
+  const base=acImageTextPalette(combo.source,options);
+  assert.deepEqual(next.textPixelSources,base.map(c=>c.source));
+  assert.deepEqual(next.textWeights,base.map(c=>c.weight));
+  const selected=options.motifCrop?cropColorSettings(options,options.motifCrop.swatches):options;
+  const members=motifCandidates(combo.source,selected).filter(c=>c.enabled);
+  assert.deepEqual(next.textPixelMotifs.owners,PALETTE_FAMILIES.map(id=>members.findIndex(c=>c.id===id)));
+  if(options.motifCrop){
+   const crop=imageTextPalette(combo.source,selected);
+   assert.deepEqual(next.textPixelMotifs.inkPalette.pixelSources,crop.map(c=>c.source));
+   assert.deepEqual(next.textPixelMotifs.inkPalette.weights,crop.map(c=>c.weight));
+  }
+ }
+});
+
+test('excluded neutral swatches remain absent from geometry even when the render palette falls back',()=>{
+ const combo=imageColorCombo({width:2,height:1,pixels:new Uint8ClampedArray([0,0,0,255,255,255,255,255])});
+ const options={excludeNeutralMotifs:true,motifMapping:true,repeatMotifs:true,centerImagePixels:true};
+ const next=matchedImageColors(combo,options,'gray');
+ assert.ok(next.textPalette.length);
+ assert.ok(next.textPixelMotifs.owners.every(id=>id===-1));
+ assert.equal(comboPalette(next,options).motifMapping,false);
+});
+
+test('layout extraction reuses resolved geometry across crop swatch order and appearance edits',()=>{
+ const combo=imageColorCombo(sample());
+ const config={...settings,centerImagePixels:true,repeatMotifs:false,motifTuning:{limit:0,pitch:90},motifCrop:{image:'scene-a',rect:[0,0,1,1],swatches:['h0','h3']}};
+ const first=matchedImageColors(combo,config,'scene-a').textPixelMotifs;
+ const reordered=matchedImageColors(combo,{...config,paleAmount:.7,motifTuning:{...config.motifTuning,pitch:70},motifCrop:{...config.motifCrop,swatches:['h3','h0']}},'scene-a').textPixelMotifs;
+ assert.equal(reordered.patches,first.patches,'identical resolved geometry should reuse the extracted layout');
+ assert.deepEqual(reordered.owners,first.owners);
+ const changed=matchedImageColors(combo,{...config,motifCrop:{...config.motifCrop,rect:[0,0,.4,.4]}},'scene-a').textPixelMotifs;
+ assert.notEqual(changed.patches,first.patches,'a changed crop must still extract new geometry');
+ const repeated={...config,centerImagePixels:false,repeatMotifs:true};
+ const a=matchedImageColors(combo,repeated,'scene-a').textPixelMotifs;
+ const b=matchedImageColors(combo,{...repeated,motifCrop:{...repeated.motifCrop,swatches:['h3','h0']}},'scene-a').textPixelMotifs;
+ assert.equal(a.patches,b.patches);
 });

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as T from 'three';
 import {createSpatialGeometryBatch,packSpatialGeometry,spatialPaintBounds,resolveBoxRadii,insetBoxCoverage,compatibleBoxInset,rasterBoxCoverage,boxCoverageKey,boxCoverageBounds,containedBoxEmitter} from '../src/text/spatialGeometryBatch.ts';
 
 test('spatial coverage shares local shapes and leaves blur padding between distinct tiles',()=>{
@@ -168,4 +169,29 @@ test('checkbox solid emitter fits its existing contour mask without expanding pr
  const calls=[];const ctx={scale(){},translate(){},beginPath(){calls.push([]);},roundRect(x,y,w,h){calls.at(-1).push([x,y,w,h]);},fill(){}};
  rasterBoxCoverage(ctx,[contour,fill],20,30,1);
  assert.deepEqual(calls,[[[20,30,12,12],[21,31,10,10]],[[22,32,8,8]]]);
+});
+
+
+test('selected carriers of different geometries sample one shared centered pattern field',t=>{
+ const original=globalThis.document;
+ globalThis.document={createElement:()=>({width:300,height:150,getContext:()=>({beginPath(){},roundRect(){},fill(){}})})};
+ t.after(()=>{globalThis.document=original;});
+ const source=new T.Texture(),mapped=new T.Texture(),pattern=new T.Texture();
+ const renderer={clear(){},render(scene){
+  const geometry=scene.children[0].geometry,material=scene.children[0].material;
+  const fill=geometry.getAttribute('fillColor');
+  assert.equal(fill.getW(0),-3,'selected carriers use the shared pattern source');
+  assert.equal(fill.getW(1),-3);
+  assert.equal(material.uniforms.patternField.value,pattern,'both geometries sample the same source texture');
+  assert.ok(material.fragmentShader.includes('texture(patternField,fieldUV)'),'pattern sampling uses the shared screen-space field');
+  assert.doesNotMatch(material.fragmentShader,/sampleMotifLayout|motifPatches|patternUV/,'there is no geometry-specific fitter or layout');
+ }};
+ const batch=createSpatialGeometryBatch(renderer);t.after(()=>batch.dispose());
+ batch.setField(source,mapped,pattern,300,200);
+ const wide={width:100,height:50,border:1,radii:[6,6,6,6]},tall={width:50,height:100,border:1,radii:[6,6,6,6]};
+ assert.ok(batch.setGeometry([
+  {shape:wide,x:0,y:0,alpha:1,brightness:1,pattern:true},
+  {shape:tall,x:110,y:0,alpha:1,brightness:1,pattern:true},
+ ],[wide,tall]));
+ batch.render(300,200);
 });

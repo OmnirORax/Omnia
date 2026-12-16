@@ -8,24 +8,25 @@ import {build} from 'esbuild';
 
 const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>p&&existsSync(p));
 
-test('WebGL AC raw and mapped fields emit actual source pixels, including after switching off mapping',{skip:!chrome,timeout:60000},async()=>{
+test('WebGL AC uses one source field and pattern sampling preserves original source colors',{skip:!chrome,timeout:60000},async()=>{
  const folder=mkdtempSync(join(tmpdir(),'omnium-ac-field-'));
  try{
   const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`
    import * as T from 'three';
    import {createWallpaperSampling} from './src/scene/wallpaperSample.ts';
    import {createUiEmissionField,colorFieldTextures} from './src/scene/uiEmissionField.ts';
-   import {acquireImagePixelInk} from './src/properties/imagePixelInk.ts';
    import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from './src/properties/uiEmission.ts';
+   import {acSourceInkRGB,acSourceTuning,acInkMaterial} from './src/properties/acSourceInk.ts';
    import {createACGpuPropagation,supportsACGpu} from './src/text/uiEmissionGpuPropagation.ts';
    import {mipmapGlowVertex} from './src/scene/mipmapTextGlow.ts';
    import {acKernel} from './src/scene/uiEmissionPropagationMath.mjs';
    import {acGpuTilePlan,acGpuRoundoffFloor} from './src/scene/uiEmissionGpuMath.mjs';
    import {createDocumentColorComposite} from './src/text/documentColorComposite.ts';
+   import {createSpatialGeometryBatch} from './src/text/spatialGeometryBatch.ts';
    import {createACPreview} from './src/text/uiEmissionPreview.ts';
    import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
    import {textSlices} from './src/text/textSlices.ts';
-   import {measureGlyphRun,rasterDocumentGlyphMask} from './src/text/documentGpuGlow.ts';
+   import {measureGlyphRun,rasterDocumentGlyphMask,configureACSurface,configureGlyphMaterials,configureTextEdge} from './src/text/documentGpuGlow.ts';
    import {sceneSlider} from './src/scene/sceneSlider.ts';
    import {field as propertyField} from './src/ui/fields.ts';
    import {parseSpatialInk} from './src/ui/spatialPaintDiscovery.ts';
@@ -39,7 +40,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
     uniforms.pulseTintLow.value.set(1,1,1);uniforms.imageTintEnabled.value=0;
     uniforms.sceneCorrectionEnabled.value=0;
     const field=createUiEmissionField(renderer,uniforms),target=colorFieldTextures(2,1);
-    const frame={mapped:false,pattern:false,debug:false,scale:1,centered:false,layered:false,extent:'finite',pitch:1,fit:false};
+    const frame={pattern:false,debug:false,scale:1,centered:false,layered:false,extent:'finite',pitch:1,fit:false};
     const settings={...DEFAULT_UI_EMISSION,enabled:true};
     const bounds={left:0,top:0,right:1,bottom:1};
     function render(f){field.render(target,settings,f,undefined,2,bounds,undefined,false);}
@@ -48,44 +49,137 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
      renderer.readRenderTargetPixels(target,0,0,2,1,result,undefined,index);
      return [...result];
     }
-    render(frame);const raw=read(0),rawGlow=read(2);
-    const ink=acquireImagePixelInk({version:2,mode:'text',colors:['#0000ff'],pixelSources:['#0000ff']});
-    render({...frame,mapped:true,ink});const mappedRaw=read(0),mapped=read(2);
-    render(frame);const restored=read(0),restoredGlow=read(2);
+    render(frame);const raw=read(0),backdrop=read(1);
+    const patternFrame={...frame,pattern:true,motifs:{size:[1,1],patches:[{source:[0,0,1,1],x:0,y:0}]}};
+    render(patternFrame);const patterned=read(0);
+    render(frame);const restored=read(0),restoredBackdrop=read(1);
+    // Pattern geometry samples the same wallpaper source, not a second mapped
+    // color canvas. Raw publication is stable while carrier material changes.
+    const rawRender=()=>field.render(target,settings,patternFrame,undefined,2,bounds,undefined,false,true);
+    rawRender();const untunedSource=read(0),untunedBackdrop=read(1);
+    settings.fillGain=.36;settings.fillOffset=.08;settings.saturation=.4;settings.bwCutoff=.17;
+    rawRender();
+    if([read(0),read(1)].some((v,i)=>v.some((x,j)=>x!==[untunedSource,untunedBackdrop][i][j])))throw Error('Raw fields changed with material parameters');
+    render(patternFrame);
+    const tuning=acSourceTuning(settings),result=read(0);
+    for(let pixel=0;pixel<2;pixel++){
+     const expected=acSourceInkRGB(untunedSource.slice(pixel*4,pixel*4+3).map(v=>v/255),tuning);
+     if(expected.some((v,c)=>Math.abs(result[pixel*4+c]-v*255)>2))throw Error('Pattern source response differs from the shared AC material: '+result+' vs '+expected);
+    }
+    const bitmapMaterial={...acInkMaterial(DEFAULT_UI_EMISSION),saturation:0,paleAmount:.2};
+    field.render(target,settings,frame,undefined,2,bounds,undefined,false,false,{material:bitmapMaterial,brightness:.5});
+    const bitmapInk=read(0);
+    if(bitmapInk.some((v,i)=>Math.abs(v-(i%4===3?255:128))>1))throw Error('Native bitmap material: '+bitmapInk);
+    settings.fillGain=1;settings.fillOffset=0;settings.saturation=1;delete settings.bwCutoff;render(frame);
     // Real color-field regression: near-white retains chroma only in black-only mode.
     const detectionSource=new T.DataTexture(new Uint8Array([255,220,220,255,30,0,0,255]),2,1);detectionSource.colorSpace=T.SRGBColorSpace;detectionSource.needsUpdate=true;
     uniforms.image.value=detectionSource;
-    settings.bwCutoff=.17;settings.neutralEdgesOnly=true;settings.neutralBlackOnly=false;
+    settings.bwCutoff=.17;settings.neutralEdgesOnly=false;settings.neutralBlackOnly=false;
     render(frame);const bwInk=read(0);
     settings.neutralBlackOnly=true;render(frame);const blackInk=read(0);
     if(bwInk[0]!==bwInk[1]||bwInk[1]!==bwInk[2]||blackInk[0]-blackInk[1]<20||blackInk[1]!==blackInk[2])throw Error('Black-only bright ink: '+[...bwInk,...blackInk]);
     if(blackInk[4]!==blackInk[5]||blackInk[5]!==blackInk[6]||blackInk.slice(4).some((v,i)=>v!==bwInk[i+4]))throw Error('Black-only dark ink: '+[...bwInk,...blackInk]);
     delete settings.bwCutoff;delete settings.neutralEdgesOnly;delete settings.neutralBlackOnly;
     uniforms.image.value=source;render(frame);detectionSource.dispose();
-    // Exercise the real glyph compositor too, not just field publication.
-    const mask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255]),2,1);mask.needsUpdate=true;
-    const composite=createDocumentColorComposite(mask,mask,mask),u=composite.uniforms;
-    u.baseFill.value=target.textures[0];u.baseContour.value=target.textures[1];
-    u.maskBounds.value.set(0,0,2,1);u.surface.value.set(0,0,2,1);u.backdropSize.value.set(2,1);
-    u.acMode.value=2;u.acCoreLock.value=true;u.acSharp.value=true;
-    const quad=new FullScreenQuad(composite.material),output=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
-    renderer.setRenderTarget(output);quad.render(renderer);
-    const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(output,0,0,2,1,glyphs);
+    // Exercise the real glyph compositor: edge DOFs recolor only the inward
+    // band of the existing Text mask. No second contour mask or overlay is used.
+    // Preserve the original two-pixel compositor result used by the field checks below.
+    const baselineMask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255]),2,1);baselineMask.needsUpdate=true;
+    const baselineComposite=createDocumentColorComposite(baselineMask,baselineMask,baselineMask),baselineUniforms=baselineComposite.uniforms;
+    baselineUniforms.baseFill.value=target.textures[0];baselineUniforms.baseContour.value=target.textures[1];
+    baselineUniforms.maskBounds.value.set(0,0,2,1);baselineUniforms.surface.value.set(0,0,2,1);baselineUniforms.backdropSize.value.set(2,1);
+    baselineUniforms.acMode.value=2;baselineUniforms.acCoreLock.value=true;baselineUniforms.acSharp.value=true;
+    const baselineQuad=new FullScreenQuad(baselineComposite.material),baselineOutput=new T.WebGLRenderTarget(2,1,{depthBuffer:false});
+    renderer.setRenderTarget(baselineOutput);baselineQuad.render(renderer);
+    const glyphs=new Uint8Array(8);renderer.readRenderTargetPixels(baselineOutput,0,0,2,1,glyphs);
+    baselineQuad.dispose();baselineOutput.dispose();baselineComposite.material.dispose();baselineMask.dispose();
+    const edgeMaskBytes=new Uint8Array(3*3*4);
+    for(let i=0;i<9;i++)edgeMaskBytes.set([255,0,0,255],i*4);
+    const edgeMask=new T.DataTexture(edgeMaskBytes,3,3);edgeMask.needsUpdate=true;
+    const edgeSource=new T.DataTexture(new Uint8Array([0,0,255,255]),1,1);edgeSource.needsUpdate=true;
+    const edgeComposite=createDocumentColorComposite(edgeMask,edgeMask,edgeMask),eu=edgeComposite.uniforms;
+    eu.baseFill.value=edgeSource;eu.baseContour.value=edgeSource;
+    eu.maskBounds.value.set(0,0,3,3);eu.surface.value.set(0,0,3,3);eu.backdropSize.value.set(1,1);
+    eu.acMode.value=2;eu.acCoreLock.value=true;eu.acSharp.value=true;eu.acReady.value=false;
+    eu.acTextEffect.value=0;eu.acNeutralEdges.value=false;eu.acNeutralBlackOnly.value=false;
+    const edgeMaterialBase={...acInkMaterial(DEFAULT_UI_EMISSION),edgeHueGap:1/3};
+    const edgePalette={uiEmission:DEFAULT_UI_EMISSION,paintTuning:{
+     'ordinary:text':{brightness:1,transparency:0},
+     'ordinary:textContour':{brightness:1,transparency:0,material:edgeMaterialBase}
+    }};
+    configureACSurface(eu,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,edgePalette.paintTuning['ordinary:text']);
+    configureGlyphMaterials(eu,edgePalette,'text');
+    eu.acPale.value=0;eu.acPaintBrightness.value=1;eu.acPaintOpacity.value=1;
+    configureTextEdge(eu,edgePalette,true,[]);
+    eu.acTextEdgeRadius.value=1;
+    const edgeQuad=new FullScreenQuad(edgeComposite.material),edgeOutput=new T.WebGLRenderTarget(3,3,{depthBuffer:false});
+    const drawEdge=()=>{
+     renderer.setRenderTarget(edgeOutput);edgeQuad.render(renderer);
+     const bytes=new Uint8Array(3*3*4);renderer.readRenderTargetPixels(edgeOutput,0,0,3,3,bytes);return [...bytes];
+    };
+    const pixel=(bytes,x,y)=>bytes.slice((y*3+x)*4,(y*3+x)*4+4);
+    const edgeBaseline=drawEdge();
+    for(let y=0;y<3;y++)for(let x=0;x<3;x++){
+     const expected=x===1&&y===1?[0,0,255,255]:[255,0,0,255];
+     if(pixel(edgeBaseline,x,y).some((v,i)=>v!==expected[i]))throw Error('Text edge stencil/material: '+JSON.stringify({x,y,actual:pixel(edgeBaseline,x,y),expected}));
+    }
+    eu.acTextEdgeRadius.value=1;
+    if(drawEdge().some((v,i)=>v!==edgeBaseline[i]))throw Error('Text Edge stencil changed without a radius change');
+    eu.acTextEdgeRadius.value=2;
+    if(pixel(drawEdge(),1,1).some((v,i)=>v!==[255,0,0,255][i]))throw Error('Increasing edge thickness did not include the glyph interior');
+    eu.acTextEdgeRadius.value=1;
+    // Edge material DOFs affect only the selected glyph edge, never the interior.
+    const renderEdgeMaterial=(delta,transparency=0)=>{
+     edgePalette.paintTuning['ordinary:textContour']={brightness:1,transparency,material:{...acInkMaterial(DEFAULT_UI_EMISSION),...delta}};
+     configureTextEdge(eu,edgePalette,true,[]);
+     eu.acTextEdgeRadius.value=1;
+     return drawEdge();
+    };
+    const grayscale=renderEdgeMaterial({saturation:0});
+    if(pixel(grayscale,0,1).some((v,i)=>v!==[255,255,255,255][i])||pixel(grayscale,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge saturation changed the Text interior: '+grayscale);
+    const black=renderEdgeMaterial({fillGain:0});
+    if(pixel(black,0,1).slice(0,3).some(v=>v!==0)||pixel(black,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge gain changed the Text interior: '+black);
+    const pale=renderEdgeMaterial({paleAmount:.5});
+    if(pixel(pale,0,1).some((v,i)=>Math.abs(v-[128,128,255,255][i])>1)||pixel(pale,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge paling changed the Text interior: '+pale);
+    const baseBlue=renderEdgeMaterial({edgeHueGap:0});
+    if(pixel(baseBlue,0,1).some((v,i)=>v!==[0,0,255,255][i])||pixel(baseBlue,1,1).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Edge hue reset failed: '+baseBlue);
+    const transparent=renderEdgeMaterial({},1);
+    for(let y=0;y<3;y++)for(let x=0;x<3;x++)if(pixel(transparent,x,y).some((v,i)=>v!==[0,0,255,255][i]))throw Error('Transparent Text edge did not restore base ink: '+transparent);
+    // Legacy B/W classification must not gate the independently activated Text edge.
+    edgePalette.paintTuning['ordinary:textContour']={brightness:1,transparency:0,material:edgeMaterialBase};
+    configureTextEdge(eu,edgePalette,true,[]);eu.acTextEdgeRadius.value=1;
+    eu.acNeutralEdges.value=true;eu.acNeutralThreshold.value=.17;
+    for(const blackOnly of [false,true]){
+     eu.acNeutralBlackOnly.value=blackOnly;
+     if(drawEdge().some((v,i)=>v!==edgeBaseline[i]))throw Error('Legacy B/W restriction leaked into Text edge');
+    }
+    eu.acNeutralEdges.value=false;eu.acNeutralBlackOnly.value=false;
+    edgeQuad.dispose();edgeOutput.dispose();edgeComposite.material.dispose();edgeMask.dispose();edgeSource.dispose();
     // Verify actual pre-propagation emitter alpha, including uniform light.
     const neutralSource=new T.DataTexture(new Uint8Array([0,0,0,255,255,255,255,255,255,0,0,255]),3,1);neutralSource.needsUpdate=true;
     const neutralMask=new T.DataTexture(new Uint8Array([255,0,0,255,255,0,0,255,255,0,0,255]),3,1);neutralMask.needsUpdate=true;
     const neutralComposite=createDocumentColorComposite(neutralMask,neutralMask,neutralMask),nu=neutralComposite.uniforms;
     nu.baseFill.value=neutralSource;nu.baseContour.value=neutralSource;nu.maskBounds.value.set(0,0,3,1);nu.surface.value.set(0,0,3,1);nu.backdropSize.value.set(3,1);nu.acNeutralThreshold.value=.17;nu.acNeutralEdges.value=true;
     const probe=createACPreview(renderer),probeTarget=new T.WebGLRenderTarget(3,1,{depthBuffer:false}),probeMaterial=new T.RawShaderMaterial({glslVersion:T.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,uniforms:{source:{value:null}},fragmentShader:'precision highp float;uniform sampler2D source;out vec4 outColor;void main(){outColor=texelFetch(source,ivec2(gl_FragCoord.xy),0);}'}),probeQuad=new FullScreenQuad(probeMaterial);
-    for(const blackOnly of [false,true])for(const noGlow of [false,true]){
-     nu.acNeutralBlackOnly.value=blackOnly;nu.acNeutralNoGlow.value=noGlow;
+    for(const contourOnly of [false,true])for(const blackOnly of [false,true])for(const noGlow of [false,true]){
+     configureACSurface(nu,{...DEFAULT_UI_EMISSION,bwCutoff:.17,neutralEdgesOnly:contourOnly,neutralBlackOnly:blackOnly,neutralNoGlow:noGlow},DEFAULT_AC_GLOW);
+     if(nu.acNeutralEdges.value!==contourOnly||nu.acNeutralBlackOnly.value!==blackOnly||nu.acNeutralNoGlow.value!==noGlow)throw Error('Independent B/W controls not configured');
      const light=probe.update({...DEFAULT_AC_GLOW,uniform:1},1,0,nu);
      for(const source of [light.halo,light.uniform]){
       probeMaterial.uniforms.source.value=source;renderer.setRenderTarget(probeTarget);probeQuad.render(renderer);
       const bytes=new Uint8Array(12);renderer.readRenderTargetPixels(probeTarget,0,0,3,1,bytes);
-      const expected=noGlow?[0,0,255]:[255,255,255];
+      const expected=noGlow?[0,blackOnly?255:0,255]:[255,255,255];
       if(expected.some((v,i)=>bytes[4*i+3]!==v))throw Error('Neutral emitter alpha: '+[blackOnly,noGlow,...bytes]);
      }
+    }
+    // The emitter's own B/W profile must not inherit the legacy shape classifier.
+    configureACSurface(nu,{...DEFAULT_UI_EMISSION,bwCutoff:1,neutralEdgesOnly:true,neutralBlackOnly:false,neutralNoGlow:true},DEFAULT_AC_GLOW);
+    for(const blackOnly of [false,true])for(const exclude of [false,true]){
+     const light=probe.update({...DEFAULT_AC_GLOW,uniform:1,neutralFilter:{cutoff:.17,blackOnly,exclude}},1,0,nu);
+     probeMaterial.uniforms.source.value=light.halo;renderer.setRenderTarget(probeTarget);probeQuad.render(renderer);
+     const bytes=new Uint8Array(12);renderer.readRenderTargetPixels(probeTarget,0,0,3,1,bytes);
+     const expected=exclude?[0,blackOnly?255:0,255]:[255,255,255];
+     if(expected.some((v,i)=>bytes[4*i+3]!==v))throw Error('Profile B/W filter: '+bytes);
     }
     renderer.setRenderTarget(null);probe.dispose();probeTarget.dispose();probeQuad.dispose();probeMaterial.dispose();neutralComposite.material.dispose();neutralSource.dispose();neutralMask.dispose();
     const fieldChecks=[];
@@ -189,7 +283,7 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
      clear:parseSpatialInk('color(srgb 0 0 0 / 0)'),opaque:parseSpatialInk('color(srgb 0 0 1)'),
      legacy:parseSpatialInk('rgba(255, 0, 0, 0.25)'),other:parseSpatialInk('color(display-p3 1 0 0)')};
     host.remove();style.remove();
-    document.body.textContent=JSON.stringify({raw,rawGlow,mappedRaw,mapped,restored,restoredGlow,glyphs:[...glyphs],measured,colors,dropdownResult,fieldChecks});
+    document.body.textContent=JSON.stringify({raw,backdrop,patterned,restored,restoredBackdrop,glyphs:[...glyphs],measured,colors,dropdownResult,fieldChecks});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
   `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
   const html=join(folder,'test.html');
@@ -199,11 +293,10 @@ test('WebGL AC raw and mapped fields emit actual source pixels, including after 
   assert.equal(result.error,undefined,result.stack??result.error);
   const expected=[255,0,0,255,0,255,0,255];
   assert.deepEqual(result.raw,expected);
-  assert.deepEqual(result.rawGlow,expected);
-  assert.deepEqual(result.mappedRaw,expected,'mapping must never modify the raw attachment');
-  assert.notDeepEqual(result.mapped,expected,'mapping must affect its own attachment');
+  assert.deepEqual(result.backdrop,[255,0,0,0,0,255,0,0]);
+  assert.deepEqual(result.patterned,expected,'pattern geometry samples the original wallpaper colors');
   assert.deepEqual(result.restored,expected);
-  assert.deepEqual(result.restoredGlow,expected);
+  assert.deepEqual(result.restoredBackdrop,[255,0,0,0,0,255,0,0]);
   assert.deepEqual(result.glyphs,expected);
   if(process.env.AC_INDEPENDENT_FIELDS==='1'){
    assert.equal(result.fieldChecks.length,4);

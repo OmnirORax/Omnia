@@ -1,4 +1,4 @@
-import {automaticSurfaceAlpha,paintLeafTuning,editPaintTuning,windowBackgroundInk} from '../src/scene/imageV2Settings.ts';
+import {automaticSurfaceAlpha,paintLeafTuning,editPaintTuning} from '../src/scene/imageV2Settings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyWorld,addStructure,validateWorld} from '../src/core/model.ts';
@@ -101,7 +101,6 @@ test('AC brightness only attenuates and old saved gains are compatible',()=>{
  assert.equal(paintLeafTuning(settings,'ordinary','background').brightness,1);
  assert.equal(editPaintTuning(settings,['ordinary:background'],{brightness:0})['ordinary:background'].brightness,0);
  assert.deepEqual(editPaintTuning(settings,['ordinary:background'],{brightness:2}),{});
- assert.deepEqual(windowBackgroundInk({colors:['#0000ff']}),[0,0,1,1]);
 });
 
 

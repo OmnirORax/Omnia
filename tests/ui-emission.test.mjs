@@ -2,6 +2,9 @@ import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from 
 import {offsetEdgeSV,offsetEdgeHue,coreColorGaps,coreColorDelta,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {selectedValueState} from '../src/scene/uiEmissionControls.ts';
+import {emitterNeutralFilter} from '../src/text/uiEmissionFilter.ts';
+import {acCoupledGlowRGB,acInkMaterial} from '../src/properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
@@ -112,6 +115,48 @@ test('independent core intensity remains constant as halo gain and uniform inten
  assert.equal(validACGlow({...independent,coreIndependent:'yes'}),false);
  const first={...DEFAULT_AC_GLOW,stops:18,uniform:8};
  assert.deepEqual(acCoreIntensity({...first,...acCoreModeDelta(first,'independent')}),{stops:0,uniform:0});
+});
+
+test('carrier saturation and saturation offset reach glow only while core is coupled',()=>{
+ const input=()=>({
+  acNeutralBlackOnly:{value:false},acNeutralThreshold:{value:.09},acNeutralNoGlow:{value:false},
+  acEmissionMaterial:{value:{x:1,y:0,z:1.2,w:.1,clone(){return {...this,clone:this.clone};}}},
+  acRawSource:{value:true},acFillMaterial:{value:{z:1.6,w:.2}},
+  acCoreOffsets:{value:{x:.25,y:0}},acCoreSaturationConditional:{value:false},acFillBlackOnly:{value:false},acEdgeExcludeBW:{value:true},
+ });
+ const coupled=emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false},input());
+ assert.equal(coupled.coreCoupled,true);assert.equal(coupled.material.z,1.6);
+ assert.equal(coupled.saturationOffset,.25);assert.equal(coupled.saturationCutoff,.2);assert.equal(coupled.excludeSaturationBW,true);
+ const conditional=input();conditional.acCoreSaturationConditional.value=true;
+ const detached=emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false},conditional);
+ assert.equal(detached.coreCoupled,true);assert.equal(detached.material.z,1.6);assert.equal(detached.saturationOffset,0);
+ const independent=emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false,coreIndependent:true},input());
+ assert.equal(independent.coreCoupled,false);assert.equal(independent.material.z,1.2);
+ assert.equal(independent.saturationOffset,0);
+ const protectedCore=emitterNeutralFilter(DEFAULT_AC_GLOW,input());
+ assert.equal(protectedCore.coreCoupled,false);assert.equal(protectedCore.material.z,1.2);
+ const nonRaw=input();nonRaw.acRawSource.value=false;
+ assert.equal(emitterNeutralFilter({...DEFAULT_AC_GLOW,coreLock:false},nonRaw).coreCoupled,false);
+});
+
+test('settled and preview glow samplers share coupled saturation-offset source wiring',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const propagation=await readFile(new URL('../src/text/uiEmissionPropagation.ts',import.meta.url),'utf8');
+ const preview=await readFile(new URL('../src/text/uiEmissionPreview.ts',import.meta.url),'utf8');
+ for(const shader of [propagation,preview]){
+  assert.ok(shader.includes('if(coreCoupled&&rawSource&&saturationOffset!=0.0)'));
+  assert.ok(shader.includes('acOffsetInk(ink,rgb,vec2(saturationOffset,0.0)'));
+ }
+ assert.ok(preview.includes('${acEdgeContrastGLSL}'));
+ assert.ok(preview.includes('${acMaterialInkGLSL}'));
+});
+
+test('fixed glow inherits only carrier saturation and saturation offset',()=>{
+ const raw=[.18,.37,.71],material={...acInkMaterial(),saturation:1.6,edgeSaturationGap:.2,edgeHueGap:.4,fillGain:1.8,fillOffset:.5,paleAmount:.8,color:'#ff0000'};
+ const inherited=acCoupledGlowRGB(raw,material);
+ const sameResponse=acCoupledGlowRGB(raw,{...material,edgeHueGap:0,fillGain:1,fillOffset:0,paleAmount:0,color:null});
+ assert.deepEqual(inherited,sameResponse);
+ assert.notDeepEqual(inherited,raw);
 });
 
 test('core display-range slider spans visible brightness even if captured halo contributions are huge',()=>{
@@ -364,12 +409,13 @@ test('conditional contour cache compatibility includes wallpaper placement in bo
  const {readFile}=await import('node:fs/promises');
  const propagation=await readFile(new URL('../src/text/uiEmissionPropagation.ts',import.meta.url),'utf8');
  const preview=await readFile(new URL('../src/text/uiEmissionPreview.ts',import.meta.url),'utf8');
- assert.ok(propagation.includes('const neutralPosition=neutralBackground?[origin.toArray(),extent.toArray(),fieldSize.toArray()]:null;'));
+ assert.ok(propagation.includes('const neutralPosition=neutralMode?[origin.toArray(),extent.toArray(),fieldSize.toArray()]:null;'));
  assert.ok(propagation.includes('const key=JSON.stringify([shape,neutralPosition,kernelKey(settings,ratio)])'));
  assert.ok(propagation.includes('cache.request(key,key,job(\'coverage\''));
  assert.ok(propagation.includes('const compatible=JSON.stringify([shape,source,neutralPosition,kernelKey(s,ratio),sourceKey(s)])'));
- assert.ok(preview.includes('const neutralPosition=neutralBackground?['));
- assert.ok(preview.includes('neutralBackground?[neutralBackground.uuid,revision,neutralMode]:null,neutralPosition,contour?.uuid'));
+ for(const shader of [propagation,preview])assert.ok(shader.includes('excludeNeutral&&filter.source?[fill.uuid,revision]:null'));
+ assert.ok(preview.includes('const neutralPosition=neutralMode?['));
+ assert.ok(preview.includes('neutralMode?[neutralBackground?.uuid,revision,neutralMode]:null,neutralPosition,contour?.uuid'));
 });
 
 test('core color and contour stroke are independent of text shape',()=>{
@@ -649,6 +695,7 @@ test('B/W black-only and no-glow choices are independently preserved in AC setti
   assert.ok(validUiEmission(settings));
   const saved=imageV2Palette({uiEmission:settings}).uiEmission;
   assert.equal(saved.neutralBlackOnly,neutralBlackOnly);assert.equal(saved.neutralNoGlow,neutralNoGlow);assert.equal(saved.neutralEdgesOnly,neutralEdgesOnly);
+  assert.equal(acBlackOnly(saved),neutralBlackOnly);
  }
  for(const key of ['neutralBlackOnly','neutralNoGlow'])assert.equal(validUiEmission({...DEFAULT_UI_EMISSION,[key]:1}),false);
 });
@@ -663,6 +710,16 @@ test('black-only B/W detection preserves bright low-chroma ink while retaining t
  assert.deepEqual(uiVisibleColorSource(dark,true,.17,true),[dark[0],dark[0],dark[0]]);
  assert.deepEqual(uiVisibleColorSource(dark,true,0,true),dark);
  assert.deepEqual(uiVisibleColorSource(nearWhite,true,1,true),nearWhite);
- assert.equal(acBlackOnly({neutralBlackOnly:true}),false);
+ assert.equal(acBlackOnly({neutralBlackOnly:true}),true);
  assert.equal(acBlackOnly({neutralEdgesOnly:true,neutralBlackOnly:true}),true);
+});
+
+
+test('multi-carrier AC readback distinguishes mixed primitive and structured values',()=>{
+ assert.deepEqual(selectedValueState([4,4]),{value:4,mixed:false});
+ assert.deepEqual(selectedValueState([4,7]),{value:4,mixed:true});
+ assert.deepEqual(selectedValueState([false,false]),{value:false,mixed:false});
+ assert.deepEqual(selectedValueState([false,true]),{value:false,mixed:true});
+ assert.deepEqual(selectedValueState([{mode:'independent',level:.5},{mode:'independent',level:.5}]),{value:{mode:'independent',level:.5},mixed:false});
+ assert.deepEqual(selectedValueState([{mode:'independent',level:.5},{mode:'coupled'}]),{value:{mode:'independent',level:.5},mixed:true});
 });

@@ -21,7 +21,7 @@ export const FONT_OPTIONS = [
   { id:'electric',label:'Rubik Glitch',family:"'Rubik Glitch', system-ui, sans-serif" },
 ] as const;
 export type Paint = { color?: string; brightness?:number; brightnessEnabled?:boolean; opacity?:number; glowColor?:string; translucency?: number; glow?: number; glowSpread?:number; font?: string; fontName?:string; fontSize?:number; documentFontSize?:number; palette?:TextPalette; embolden?: number };
-export type ResolvedPaint = Paint & { fixedGlow?: boolean; fieldPalette?:TextPalette; inactiveFieldPalette?:TextPalette; fieldGlowTechnique?:FieldGlowTechnique };
+export type ResolvedPaint = Paint & { fixedGlow?: boolean; textContour?:boolean; patternSource?:boolean; patternContourSource?:boolean; patternGlowSource?:boolean; fieldPalette?:TextPalette; inactiveFieldPalette?:TextPalette; fieldGlowTechnique?:FieldGlowTechnique };
 export type PaintField=Exclude<keyof Paint,'palette'>;
 export type Appearance = { imageColors?:Record<string,import('../scene/autoColors.ts').AutoColorRule>; text?: Paint; background?: Paint; nodes?: NodePaint };
 export const color = property({key:'color',label:'Color',kind:'color'});
@@ -35,6 +35,7 @@ export const fontSizeScale=(paint:Paint={})=>(paint.fontSize??FONT_SIZE.initial)
 export const fontSize=property({key:'fontSize',label:'Font size',kind:'number',min:FONT_SIZE.min,max:FONT_SIZE.max,step:1,unit:'px'});
 export const DOCUMENT_FONT_SIZE={...FONT_SIZE,initial:13} as const;
 export const documentFontPixels=(paint:Paint={},offset=0)=>Math.max(DOCUMENT_FONT_SIZE.min,Math.min(DOCUMENT_FONT_SIZE.max,(paint.documentFontSize??DOCUMENT_FONT_SIZE.initial)+offset));
+export const documentFontScale=(renderedSize:number)=>renderedSize/DOCUMENT_FONT_SIZE.initial;
 export const documentFontSize=property({key:'documentFontSize',label:'Document font size',kind:'number',min:DOCUMENT_FONT_SIZE.min,max:DOCUMENT_FONT_SIZE.max,step:1,unit:'px'});
 export const embolden = property({key:'embolden',label:'Bold strength',kind:'number',min:0,max:10,step:.25});
 export const visualProperties = (text: boolean,paint?:Paint) => text ? [color,textGlow,glowSpread,glowColor,embolden,paint?.font&&isImportedFont(paint.font)?{...font,options:[...FONT_OPTIONS,{id:paint.font,label:paint.fontName??'Imported font'}]}:font,fontSize,documentFontSize] : [color,translucency];

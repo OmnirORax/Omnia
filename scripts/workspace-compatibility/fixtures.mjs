@@ -3,20 +3,22 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {authoredWorkspaceFixtures} from '../../tests/fixtures/workspace-appearance.mjs';
 
-export async function loadRevision(root,revision){
+export async function loadRevision(root,revision,{allowDuplicateFixtureIds=false}={}){
  const source=path=>import(pathToFileURL(join(root,path)).href);
  const path='tests/fixtures/workspace-compatibility.mjs';
  const {createStore}=await source('src/core/store.ts');
  const fixtures=existsSync(join(root,path))?(await source(path)).workspaceFixtures:await historicalFixtures(source,root);
  if(!Array.isArray(fixtures)||!fixtures.length)throw Error('Expected at least one workspace fixture.');
  if(typeof createStore!=='function')throw Error('The revision does not export createStore.');
- const ids=new Set();
- for(const {id,edit} of fixtures){
-  if(typeof id!=='string'||!id||typeof edit!=='function'||ids.has(id))
-   throw Error('Expected workspace fixtures with unique nonempty ids and edit functions.');
-  ids.add(id);
+ const ids=new Map(),normalized=[];
+ for(const [index,fixture] of fixtures.entries()){
+  const id=fixture?.id,edit=fixture?.edit,count=typeof id==='string'?(ids.get(id)??0):0;
+  if(typeof id!=='string'||!id||typeof edit!=='function'||count&&!allowDuplicateFixtureIds)
+   throw Error(`Invalid workspace fixture at index ${index}: id=${JSON.stringify(id)}, edit=${typeof edit}, duplicate=${count>0}.`);
+  ids.set(id,count+1);
+  normalized.push(count?{...fixture,id:`${id}#${count+1}`}:fixture);
  }
- return {createStore,fixtures};
+ return {createStore,fixtures:normalized};
 }
 
 async function historicalFixtures(source,root){

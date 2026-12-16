@@ -24,6 +24,7 @@ import { SPHERE_VISUAL_DEFAULTS } from '../properties/sphereVisualDefaults.ts';
 import { validateNodeText, type NodeText } from '../text/model.ts';
 import { validateAsset, validateVisual, type Visual, type VisualAsset } from '../graph/assets.ts';
 import {validAutoColorPresets} from '../scene/autoColorPresetData.ts';
+import {validateLibraryInkReferences} from '../scene/presetInkLibrary.ts';
 import { defaultScene, type SceneSettings } from '../scene/state.ts';
 export type Vec3 = [number, number, number];
 export type Origin = { born: number; at: Vec3 };
@@ -143,6 +144,7 @@ export function validateWorld(value: unknown,previous?:World): World {
    if(w.scene?.autoColorPresets!==undefined&&!validAutoColorPresets(w.scene.autoColorPresets))throw Error('Invalid auto-color presets.');
    if(w.scene?.vfx?.audioResponse!==undefined)validateAudioResponse(w.scene.vfx.audioResponse);
   }
+  if(!previous||w.appearance!==previous.appearance||w.scene!==previous.scene)validateLibraryInkReferences(w);
   if(w.activeAtlas!==undefined&&!w.atlases)throw Error('Invalid active atlas.');
   if(w.atlases!==undefined){if(w.version!==3||!Array.isArray(w.atlases)||w.atlases.length>32||!Number.isInteger(w.activeAtlas??0)||(w.activeAtlas??0)<0||(w.activeAtlas??0)>=w.atlases.length)throw Error('Invalid atlas views.');for(const view of w.atlases){if(typeof view.name!=='string'||!view.name.trim()||view.name.length>100||!view.filter||typeof view.filter!=='object')throw Error('Invalid atlas view.');if(view.roots!==undefined&&(!Array.isArray(view.roots)||view.roots.length>4000))throw Error('Invalid atlas scope.');for(const root of view.roots??[])referenceBinding(JSON.stringify(root));validateFilter(view.filter);}}
 

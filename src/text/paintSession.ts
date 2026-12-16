@@ -4,7 +4,7 @@ import {paintConsumerInputs} from '../scene/imageV2Settings.ts';
 /** Cache the appearance a document actually consumes, not unrelated UI/graph profiles. */
 export function documentPaintInputs(paint:ResolvedPaint){
  const {palette,fieldPalette,inactiveFieldPalette,fontSize:_uiFontSize,...native}=paint;
- return [native,...[palette,fieldPalette,inactiveFieldPalette].map(p=>paintConsumerInputs(p,['text'],['glyphGlow']))] as const;
+ return [native,...[palette,fieldPalette,inactiveFieldPalette].map(p=>paintConsumerInputs(p,['text','textContour'],['glyphGlow']))] as const;
 }
 export function createDocumentPaintSession(apply:(paint:ResolvedPaint)=>void){
  let displayed:ReturnType<typeof documentPaintInputs>|undefined;

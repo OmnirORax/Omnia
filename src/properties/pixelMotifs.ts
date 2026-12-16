@@ -11,7 +11,7 @@ export const MOTIF_LASSO_LIMIT=128;
 export type MotifFill={width:number;height:number;families:string};
 export type MotifPatch={source:MotifRect;x:number;y:number;scale?:number};
 export type MotifInkPalette={colors:readonly string[];pixelSources:readonly string[];weights:readonly number[]};
-export type PixelMotifs={image?:string;owners:readonly number[];fill?:MotifFill;inkMask?:string;carrierInk?:string;inkPalette?:MotifInkPalette;polygon?:readonly MotifPoint[];mask?:MotifMask;size:readonly [number,number];patches:readonly MotifPatch[]};
+export type PixelMotifs={image?:string;owners?:readonly number[];fill?:MotifFill;inkMask?:string;carrierInk?:string;inkPalette?:MotifInkPalette;polygon?:readonly MotifPoint[];mask?:MotifMask;size:readonly [number,number];patches:readonly MotifPatch[]};
 export const MOTIF_MASK_EDGE=256;
 export const PIXEL_MOTIF_LIMIT=8;
 export const MOTIF_EXTENTS=[['finite','Finite'],['x','Repeat X'],['y','Repeat Y'],['xy','Repeat X + Y']] as const;
@@ -83,9 +83,9 @@ export function validPixelMotifs(value:unknown,colorCount:number){
  for(const ink of [motifs.inkMask,motifs.carrierInk]){
   if(ink!==undefined&&(typeof ink!=='string'||ink.length!==MOTIF_GRID*MOTIF_GRID/4||!/^[0-9a-f]+$/.test(ink)))return false;
  }
- if(!Array.isArray(owners)||owners.length!==PALETTE_FAMILIES.length||!owners.every(n=>Number.isInteger(n)&&n>=-1&&n<colorCount)||!validPolygon(motifs.polygon)||!validMotifMask(motifs.mask))return false;
+ if(owners!==undefined&&(!Array.isArray(owners)||owners.length!==PALETTE_FAMILIES.length||!owners.every(n=>Number.isInteger(n)&&n>=-1&&n<colorCount))||!validPolygon(motifs.polygon)||!validMotifMask(motifs.mask))return false;
  if(fill!==undefined){
-  if(!fill||!Number.isInteger(fill.width)||!Number.isInteger(fill.height)||fill.width<1||fill.height<1||fill.width*fill.height>4096||typeof fill.families!=='string'||fill.families.length!==fill.width*fill.height||!/^[0-9a]+$/.test(fill.families))return false;
+  if(!owners||!fill||!Number.isInteger(fill.width)||!Number.isInteger(fill.height)||fill.width<1||fill.height<1||fill.width*fill.height>4096||typeof fill.families!=='string'||fill.families.length!==fill.width*fill.height||!/^[0-9a]+$/.test(fill.families))return false;
   for(const family of new Set(fill.families))if(!(owners[parseInt(family,16)]>=0))return false;
  }
  return Array.isArray(motifs.patches)&&motifs.patches.length>0&&motifs.patches.length<=PIXEL_MOTIF_LIMIT&&motifs.patches.every(p=>{

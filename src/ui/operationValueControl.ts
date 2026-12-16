@@ -4,7 +4,7 @@ import {createOperationNumber,type OperationNumber,type ConfirmedMathValue} from
 import {popupControlTarget} from '../composer/runtime/ui/popupPlacement.ts';
 import {confirmWindowWithin} from './windowDismissal.ts';
 let closeActive:(()=>void)|undefined;
-type ValueBoxOptions={label:string;min:number;max:number|(()=>number);integer?:boolean;step:number;read:()=>number;preview:(n?:number)=>void;commit:(n:number)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string};
+type ValueBoxOptions={label:string;min:number;max:number|(()=>number);integer?:boolean;step:number;read:()=>number;preview:(n?:number)=>void;commit:(n:number)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};
 /** Display the same numeric owner as a compact button-fill range; no separate gesture or value. */
 function rangeProjection(input:HTMLInputElement,row:HTMLElement){
  const wrapper=document.createElement('span'),indicator=document.createElement('span'),fill=document.createElement('span');
@@ -12,25 +12,26 @@ function rangeProjection(input:HTMLInputElement,row:HTMLElement){
  indicator.setAttribute('aria-hidden','true');
  row.append(wrapper);wrapper.append(input,indicator);indicator.append(fill);
  let last=-1;
- return {element:wrapper,display(value:number,min:number,max:number){
+ return {element:wrapper,display(value:number,min:number,max:number,mixed=false){
   const fraction=max>min?Math.max(0,Math.min(1,(value-min)/(max-min))):1;
+  fill.style.opacity=mixed?'0':'1';
   if(fraction!==last){last=fraction;fill.style.transform=`scaleX(${fraction})`;}
  }};
 }
 /** A value box lends one scratch parameter to shared sliding and dial configuration. */
 export function bindOperationValueControl(button:HTMLInputElement,options:ValueBoxOptions){
- type Session={number:OperationNumber;baseline:number;maximum:number;sliding:boolean;panel?:HTMLElement;unmount?:()=>void;epoch:number;scrub?:ReturnType<OperationNumber['scrub']>;resume?:(accept?:boolean)=>void};
+ type Session={number:OperationNumber;baseline:number;maximum:number;mixed:boolean;sliding:boolean;panel?:HTMLElement;unmount?:()=>void;epoch:number;scrub?:ReturnType<OperationNumber['scrub']>;resume?:(accept?:boolean)=>void};
  let session:Session|undefined,disposed=false,committing=false,retained:{configuration:ConfirmedMathValue;snap?:number;min:number;max:number;maximum:number}|undefined;
  const maximum=()=>typeof options.max==='number'?options.max:options.max();
  const projection=options.range?rangeProjection(button,options.range):undefined;
- const display=(n:number)=>{const formatted=options.format?.(n)??String(n);if(button.value!==formatted)button.value=formatted;projection?.display(n,options.min,maximum());};
+ const display=(n:number,editing=false)=>{const mixed=!editing&&options.mixed?.()===true,formatted=mixed?'Mixed':options.format?.(n)??String(n);if(button.value!==formatted)button.value=formatted;button.setAttribute?.('aria-valuetext',formatted);button.toggleAttribute?.('data-mixed',mixed);projection?.display(n,options.min,maximum(),mixed);};
  const commit=(n:number)=>{if(button.disabled)return;committing=true;try{options.commit(n);}finally{committing=false;}};
  const remember=(active:Session)=>{retained={configuration:active.number.currentConfiguration,snap:active.number.grid?.snap,min:active.number.min,max:active.number.max,maximum:active.maximum};};
  const closePanel=(accept=false)=>{delete button.dataset.mathActive;const active=session;if(!active)return;if(accept&&active.panel)confirmWindowWithin(active.panel);active.epoch++;active.unmount?.();active.unmount=undefined;active.panel?.remove();active.panel=undefined;};
  const end=()=>{if(!session)return;cancelValueDrag(button);if(!session)return;const owner=session.number.readoutOwner;closePanel();session=undefined;clearMathCursorReadout(owner);display(options.read());options.preview();if(closeActive===end)closeActive=undefined;};
- const start=(sliding:boolean)=>{closeActive?.();const max=maximum(),value=options.read();if(retained?.maximum!==max)retained=undefined;const active:Session={sliding,baseline:value,maximum:max,epoch:0,number:undefined!};
+ const start=(sliding:boolean)=>{closeActive?.();const max=maximum(),value=options.read();if(retained?.maximum!==max)retained=undefined;const active:Session={sliding,baseline:value,maximum:max,mixed:options.mixed?.()===true,epoch:0,number:undefined!};
   active.number=createOperationNumber({label:options.label,value,initialConfiguration:retained?.configuration.value===value?retained.configuration:{mode:'value',base:1,anchor:value,count:0,value},gridSnap:retained?.snap??(options.step===1?undefined:options.step),min:options.min,max,integer:options.integer,formatValue:options.format,reject:options.feedback,apply:(n,phase)=>{
-   if(disposed||session!==active||button.disabled)return;display(n);
+   if(disposed||session!==active||button.disabled)return;display(n,true);
    if(phase==='commit'&&!active.sliding){commit(n);queueMicrotask(()=>{if(session===active){remember(active);end();}});}else options.preview(n);
   }});if(retained){if(retained.min!==options.min)active.number.setLimit('min',retained.min);if(retained.max!==max)active.number.setLimit('max',retained.max);}session=active;closeActive=end;if(active.number.current!==options.read())active.number.preview(active.number.current,active.number.currentConfiguration);return active;
  };
@@ -47,7 +48,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   input:n=>{const active=session;if(active?.scrub)active.number.preview(active.scrub.toValue(n),active.scrub.configuration(n));},commit:()=>{const active=session;if(!active)return;remember(active);commit(active.number.current);end();},cancel:()=>end(),configure:{owns:target=>!!session?.panel?.contains(target),open:resume=>{void openPanel(resume);},close:accept=>closePanel(accept)},
  });
  button.onclick=()=>{if(disposed||button.disabled||session?.panel)return Promise.resolve();return openPanel();};
- const sync=()=>{if(disposed||committing)return;if(session&&(button.disabled||session.maximum!==maximum()||session.baseline!==options.read()))end();if(!session)display(options.read());};
+ const sync=()=>{if(disposed||committing)return;if(session&&(button.disabled||session.maximum!==maximum()||session.baseline!==options.read()||session.mixed!==(options.mixed?.()===true)))end();if(!session)display(options.read());};
  sync();
  return Object.assign(()=>{if(disposed)return;stop();end();disposed=true;button.onclick=null;},{sync,cancel:end,element:projection?.element??button});
 }
