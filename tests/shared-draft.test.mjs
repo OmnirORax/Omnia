@@ -98,3 +98,16 @@ test('recovery state cannot automatically publish a new group',async()=>{
  try{await sync.load();await sync.save();assert.equal(state.phase,'Failed');}
  finally{sync.dispose();}
 });
+
+test('a pending exact comparison keeps local data and retries through the ordinary safe loader',async t=>{
+ t.mock.timers.enable({apis:['setTimeout','Date']});
+ let attempts=0;const remote=emptyWorld();remote.settings.latticeScale=3;
+ const {state,sync}=fixture({load:async()=>{if(++attempts===1)throw Object.assign(Error('Checking compatibility'),{status:425});return {world:remote,revision:7};}});
+ try{
+  await sync.load();assert.equal(state.phase,'Failed');assert.equal(state.saves,0);
+  t.mock.timers.tick(15000);
+  // Wait for the normal asynchronous signature and replacement.
+  for(let i=0;i<100&&state.phase!=='Saved';i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(attempts,2);assert.equal(state.phase,'Saved');assert.deepEqual(state.world,remote);
+ }finally{sync.dispose();t.mock.timers.reset();}
+});

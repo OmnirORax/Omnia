@@ -109,3 +109,36 @@ test('on-demand evidence accepts only a successful workflow explicitly naming th
  assert.equal(await compare({...run,conclusion:'failure'}),'indeterminate');
  assert.equal(await compare({...run,path:'.github/workflows/other.yml'}),'indeterminate');
 });
+
+test('only an explicitly enabled owner verifier queues a missing exact pair once and waits for trusted evidence',async()=>{
+ let dispatches=0,complete=false;
+ const fetcher=async(url,init)=>{
+  if(url.endsWith('/actions/runs/99'))return Response.json({head_sha:c,event:'workflow_dispatch',display_title:'Workspace compatibility '+a+' -> '+b,path:'.github/workflows/workspace-compatibility.yml',conclusion:'success'});
+  if(url.includes('/statuses?'))return Response.json(complete&&url.includes('/commits/'+b+'/')?[{...trusted,context:prefix+a}]:[]);
+  if(url.includes('/runs?'))return Response.json({workflow_runs:[]});
+  if(url.includes('/git/commits/'))return Response.json({sha:url.split('/').at(-1)});
+  if(url.endsWith('/dispatches')){dispatches++;assert.equal(init.method,'POST');assert.deepEqual(JSON.parse(init.body),{ref:'master',inputs:{previous:a,candidate:b}});return new Response(null,{status:204});}
+  assert.fail('Unexpected compatibility request '+url);
+ };
+ const verifier=workspaceCompatibility({...settings,token:'synthetic',requestMissing:true},fetcher);
+ assert.deepEqual(await Promise.all([verifier.compare(b,a),verifier.compare(a,b)]),['pending','pending']);
+ assert.equal(dispatches,1);
+ assert.equal(await verifier.compare(a,b),'pending');assert.equal(dispatches,1);
+ assert.equal(await workspaceCompatibility({...settings,token:'synthetic'},fetcher).compare(a,b),'indeterminate');
+ assert.equal(dispatches,1);
+ complete=true;
+ assert.equal(await verifier.compare(a,b),'compatible');
+ assert.equal(dispatches,1);
+});
+test('a different device can resolve the exact producing revision without checking unrelated groups',async()=>{
+ const rows=[{groupId:group,revision:7,producingCommit:a},{groupId:'33000000-0000-0000-0000-000000000003',revision:4,producingCommit:c}];
+ const deps={rpc:async()=>rows,compatibility:{async compare(){assert.fail('Unrelated compatibility checks are unnecessary when the producer is exact');}}};
+ assert.equal((await workspaceGroupsServer({operation:'resolve',readerCommit:a},scope,deps)).group.groupId,group);
+});
+test('pending compatibility cannot authorize reading or creating a group',async()=>{
+ const f=fixture();f.deps.compatibility.compare=async()=> 'pending';
+ await assert.rejects(workspaceGroupsServer({operation:'read',groupId:group,readerCommit:b},scope,f.deps),fails(425));
+ assert.equal(f.calls.length,1);
+ const rows=[{groupId:group,revision:7,producingCommit:a}];
+ await assert.rejects(workspaceGroupsServer({operation:'resolve',readerCommit:b},scope,{...f.deps,rpc:async()=>rows}),fails(425));
+});

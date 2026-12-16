@@ -50,6 +50,7 @@ export async function workspaceGroupsServer(input:Record<string,unknown>,scope:S
  const requireCompatible=async(producer:string,reader:string)=>{
   const outcome=await deps.compatibility.compare(producer,reader);
   if(outcome==='incompatible')throw new WorkspaceGroupFailure(409,'These exact commits require separate workspace groups.');
+  if(outcome==='pending')throw new WorkspaceGroupFailure(425,'Checking compatibility for these exact revisions. Local work is preserved.');
   if(outcome!=='compatible')throw new WorkspaceGroupFailure(412,'Compatibility evidence for these exact commits is unavailable.');
  };
 
@@ -59,6 +60,9 @@ export async function workspaceGroupsServer(input:Record<string,unknown>,scope:S
   const reader=commit(input.readerCommit),listed=await deps.rpc('read_workspace_groups',args) as Metadata[];
   const groups=listed.filter(item=>item.groupId!==null).map(metadata);
   const catalog=groups.map(({groupId,producingCommit})=>({groupId,producingCommit}));
+  const exact=groups.filter(item=>item.producingCommit===reader);
+  if(exact.length===1)return {group:exact[0],catalog,hasLegacy:listed.some(item=>item.groupId===null)};
+  if(exact.length>1)throw new WorkspaceGroupFailure(409,'More than one Shared Draft group has this exact producing commit. Resolve the binding before syncing.');
   const outcomes=new Map<string,Awaited<ReturnType<WorkspaceCompatibility['compare']>>>();
   const producers=[...new Set(groups.map(item=>item.producingCommit!))];
   for(let offset=0;offset<producers.length;offset+=4){
@@ -68,6 +72,7 @@ export async function workspaceGroupsServer(input:Record<string,unknown>,scope:S
   }
   if([...outcomes.values()].includes('indeterminate'))
    throw new WorkspaceGroupFailure(412,'Compatibility evidence for these exact commits is unavailable.');
+  if([...outcomes.values()].includes('pending'))throw new WorkspaceGroupFailure(425,'Checking compatibility for these exact revisions. Local work is preserved.');
   const candidates=groups.filter(item=>outcomes.get(item.producingCommit!)==='compatible');
   if(candidates.length>1)throw new WorkspaceGroupFailure(409,'More than one compatible Shared Draft group exists. Resolve the binding before syncing.');
   return {group:candidates[0]??null,catalog,hasLegacy:listed.some(item=>item.groupId===null)};
