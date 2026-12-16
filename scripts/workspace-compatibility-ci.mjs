@@ -16,11 +16,11 @@ const dir=resolve(directory);
 const valid=report=>sha(report.previous)&&(!explicit||report.previous===exactPrevious)&&report.candidate===candidate&&report.checkerFingerprint===fingerprint&&['compatible','incompatible'].includes(report.outcome)&&Array.isArray(report.directions)&&report.directions.length===2&&report.directions.some(d=>d.from===report.previous&&d.to===candidate&&Array.isArray(d.fixtures)&&d.fixtures.length>0)&&report.directions.some(d=>d.from===candidate&&d.to===report.previous&&Array.isArray(d.fixtures)&&d.fixtures.length>0)&&Array.isArray(report.reasons);
 if(mode==='check'){
  mkdirSync(dir,{recursive:true});
- // A branch push may contain more than one commit. Compare both the actual
- // previous tip and the immediate parent, without assuming compatibility is transitive.
+ // Compare every merge parent and the previous push tip, without assuming
+ // compatibility is transitive. Ordinary commits still have just one parent.
  const parents=git('rev-list','--parents','-n','1',candidate).split(' ').slice(1);
  if(explicit)git('cat-file','-e',candidate+'^{commit}');
- const revisions=explicit?new Set([exactPrevious]):new Set([parents[0],before].filter(value=>sha(value)&&value!==candidate&&!/^0+$/.test(value)));
+ const revisions=explicit?new Set([exactPrevious]):new Set([...parents,before].filter(value=>sha(value)&&value!==candidate&&!/^0+$/.test(value)));
  for(const previous of revisions){
   try{git('cat-file','-e',previous+'^{commit}');}catch{if(explicit)throw Error('Requested revision unavailable: '+previous);console.log('Previous revision unavailable: '+previous);continue;}
   const run=spawnSync(process.execPath,['scripts/workspace-compatibility.mjs',previous,candidate],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','inherit'],maxBuffer:16*1024*1024,timeout:420000});
