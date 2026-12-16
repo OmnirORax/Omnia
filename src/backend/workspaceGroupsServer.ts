@@ -1,4 +1,4 @@
-import {checkedWorld} from '../core/transfer.ts';
+import {WORLD_BYTES} from '../core/transfer.ts';
 import {IMAGE_ID} from '../scene/imageIdentity.ts';
 import {privateSnapshot,UUID} from './workspaceSnapshot.ts';
 import {GIT_COMMIT,type WorkspaceCompatibility} from './workspaceCompatibility.ts';
@@ -23,6 +23,18 @@ const conflict=():never=>{throw new WorkspaceGroupFailure(409,'Workspace group c
 const id=(value:unknown):string=>typeof value==='string'&&UUID.test(value)?value:invalid();
 const commit=(value:unknown):string=>typeof value==='string'&&GIT_COMMIT.test(value)?value:invalid('Expected a full producing Git commit.');
 const revision=(value:unknown):number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0?value:invalid();
+// Classified saves belong to their producing revision, not the current
+// deployment's schema. Preserve the payload verbatim. The editor validates
+// its own World; the shared storage RPC enforces size, image references,
+// optimistic revisions and scope under its existing lock.
+function classifiedSharedWorld(value:unknown){
+ const record=(item:unknown):item is Record<string,unknown>=>!!item&&typeof item==='object'&&!Array.isArray(item);
+ if(!record(value)||value.format!=='omnium-world'||(value.version!==2&&value.version!==3)
+  ||!Array.isArray(value.nodes)||value.nodes.some(node=>!record(node))
+  ||value.scene!==undefined&&!record(value.scene))return invalid('Invalid classified workspace envelope.');
+ if(new TextEncoder().encode(JSON.stringify(value)).length>WORLD_BYTES)return invalid('Workspace structure exceeds 4 MB.');
+ return value;
+}
 function imageDeletions(value:unknown,shared:boolean):string[]{
  const deleted=value??[];
  if(!Array.isArray(deleted)||deleted.length>1000||deleted.some(item=>typeof item!=='string'||!IMAGE_ID.test(item))
@@ -85,7 +97,7 @@ export async function workspaceGroupsServer(input:Record<string,unknown>,scope:S
   const catalog=(input.catalog as Record<string,unknown>[]).map(row=>({groupId:id(row?.groupId),producingCommit:commit(row?.producingCommit)}));
   const p_commit=commit(input.producingCommit),p_request=id(input.requestId);
   const p_source_revision=input.operation==='adopt'?revision(input.sourceRevision):null;
-  checkedWorld(structuredClone(input.world));
+  classifiedSharedWorld(input.world);
   if(!await deps.compatibility.known(p_commit))throw new WorkspaceGroupFailure(412,'The producing commit could not be verified.');
   const saved=await deps.rpc('create_shared_draft_group',{
    p_request,p_commit,p_world:input.world,p_catalog:catalog,p_source_revision,
@@ -125,7 +137,7 @@ export async function workspaceGroupsServer(input:Record<string,unknown>,scope:S
   await requireCompatible(sourceCommit,producing);
   seed={groupId:source,revision:sourceRevision,producingCommit:sourceCommit};
  }else{
-  snapshot=scope.workspace===null?{world:checkedWorld(input.world)}:privateSnapshot(input.snapshot);
+  snapshot=scope.workspace===null?{world:classifiedSharedWorld(input.world)}:privateSnapshot(input.snapshot);
  }
  const saved=await deps.rpc('save_workspace_group',{
   ...args,p_group:group,p_expected:expected,p_request:requestId,p_snapshot:snapshot,

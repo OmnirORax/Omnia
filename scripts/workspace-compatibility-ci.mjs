@@ -23,7 +23,7 @@ if(mode==='check'){
  const revisions=explicit?new Set([exactPrevious]):new Set([...parents,before].filter(value=>sha(value)&&value!==candidate&&!/^0+$/.test(value)));
  for(const previous of revisions){
   try{git('cat-file','-e',previous+'^{commit}');}catch{if(explicit)throw Error('Requested revision unavailable: '+previous);console.log('Previous revision unavailable: '+previous);continue;}
-  const run=spawnSync(process.execPath,['scripts/workspace-compatibility.mjs',previous,candidate],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','inherit'],maxBuffer:16*1024*1024,timeout:420000});
+  const run=spawnSync(process.execPath,['scripts/workspace-compatibility.mjs',previous,candidate],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','inherit'],maxBuffer:16*1024*1024,timeout:420000,env:{...process.env,OMNIUM_EXACT_HISTORICAL_PAIR:explicit?'1':'0'}});
   if(run.error)throw run.error;
   const report={...JSON.parse(run.stdout),checkerFingerprint:fingerprint};
   console.log(JSON.stringify(report));

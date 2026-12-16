@@ -84,3 +84,14 @@ test('a different hosted build resolves its own binding from classified metadata
  assert.deepEqual(requests.map(input=>input.operation),['resolve','read','resolve','read']);
  assert.equal(requests[3].groupId,groupB);
 });
+
+test('a foreign producing revision must preserve the actual snapshot before the local binding is recorded',async()=>{
+ const storage=memory(),historical=emptyWorld();historical.settings.glowDetailProtection=true;
+ const request=async(_query,_method,input)=>Response.json({data:input.operation==='resolve'
+  ?{group:{groupId:groupA},catalog:[],hasLegacy:false}
+  :group(groupA,historical,otherRevision)});
+ const client=createHostedDraftClient(storage,request,build(revision));
+ await assert.rejects(client.load(),/actual Shared Draft without changing/);
+ assert.equal(client.group(),undefined);
+ assert.equal(storage.getItem('omnium.shared-draft.group.1.'+revision),null);
+});

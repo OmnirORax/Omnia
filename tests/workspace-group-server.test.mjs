@@ -142,3 +142,14 @@ test('pending compatibility cannot authorize reading or creating a group',async(
  const rows=[{groupId:group,revision:7,producingCommit:a}];
  await assert.rejects(workspaceGroupsServer({operation:'resolve',readerCommit:b},scope,{...f.deps,rpc:async()=>rows}),fails(425));
 });
+
+test('classified storage preserves historical fields without applying the deployed validator',async()=>{
+ const f=fixture(),historical=structuredClone(world);
+ // This actual former setting is stripped by the current World validator.
+ historical.settings.glowDetailProtection=true;
+ const {checkedWorld}=await import('../src/core/transfer.ts');
+ assert.equal(checkedWorld(structuredClone(historical)).settings.glowDetailProtection,undefined);
+ await workspaceGroupsServer({operation:'save',groupId:group,requestId,producingCommit:b,expectedCommit:a,expectedRevision:7,world:historical},scope,f.deps);
+ assert.deepEqual(f.calls[0][1].p_snapshot.world,historical);
+ await assert.rejects(workspaceGroupsServer({operation:'save',groupId:group,requestId,producingCommit:b,expectedCommit:a,expectedRevision:7,world:{...historical,nodes:[null]}},scope,f.deps),fails(400));
+});

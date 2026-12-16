@@ -65,6 +65,10 @@ export function createClassifiedDraft({revision,binding,verifyWorld,classified}:
   if(data?.groupId!==group||!sha.test(data.producingCommit)||!version(data.revision)
     ||!data.snapshot?.world||!Array.isArray(data.assets))
    throw new DraftRelayError(502,'Invalid classified Shared Draft response.');
+  // Fixture compatibility is necessary but cannot prove every real snapshot.
+  // Check the actual foreign revision's data before binding or replacing it.
+  if(data.producingCommit!==revision&&(!verifyWorld||!await verifyWorld(data.snapshot.world)))
+   throw new DraftRelayError(412,'This revision cannot load the actual Shared Draft without changing its saved data. Local work is preserved.');
   bind(group);
   observed={group,revision:data.revision,producer:data.producingCommit};
   return {version:1 as const,revision:data.revision,world:data.snapshot.world,assets:data.assets,assetReuse:true,groupId:group};
