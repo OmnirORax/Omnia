@@ -34,7 +34,7 @@ import {updateNativeLayout,onNativeAppearanceEdit} from './composer/runtime/hist
 import {windowDrag} from './ui/windowDrag';
 import {CAMERA_ACTIONS} from './world/cameraHUD.ts';
 import {NODE_VISUAL_PROPERTIES} from './properties/nodeVisuals.ts';
-import {searchMatches,searchIndex} from './ui/search.ts';
+import {searchMatches,searchIndex,searchNodeNames} from './ui/search.ts';
 import type {Property,Value} from './properties/pool.ts';
 import {watchFields,requestFormSync,syncLiveForms} from './ui/formState.ts';
 import {installCursorTracking,cursorPosition} from './composer/runtime/ui/cursorPosition.ts';
@@ -130,6 +130,7 @@ const tools = element('tools'), status = element('status'), search = document.cr
 const performanceOverlay = createPerformanceOverlay(element('performance-overlay'));
 type NodeSearchScope='names'|'documents';
 let nodeSearchScope:NodeSearchScope='names';
+let nodeSearchOriginKeys:Set<string>|undefined;
 search.id='find';search.type='search';search.placeholder='Find nodes…';search.setAttribute('aria-label','Find nodes');search.autocomplete='off';
 type Target = Origin | Edge;
 const isNode = (target: Target): target is Origin => 'born' in target;
@@ -293,7 +294,7 @@ function refresh(reason?:'document') {
   for (const document of documents.values()) document?.refreshAppearance();
   const query = nodeSearchScope==='names'?search.value.trim().toLocaleLowerCase():'';
   const atlas=visibleInAtlas(world);
-  shown = query ? new Set(world.nodes.filter(node => node.label.toLocaleLowerCase().includes(query)).map(node => key(node.origin))) : atlas;
+  shown = query ? searchNodeNames(world.nodes,query,nodeSearchOriginKeys) : atlas;
   if(atlas&&shown)shown=new Set([...shown].filter(id=>atlas.has(id)));
   const exists=(target:Target)=>isNode(target) ? !!locate(world, target) : target.kind === 'part' ? !!locate(world, target.owner)?.parts[target.index] : target.kind === 'variant' ? !!locate(world,target.owner)?.variantOf : target.kind === 'child'?!!locate(world,target.child)?.parent&&sameOrigin(locate(world,target.child)!.parent!,target.owner):!!world.relationships?.[target.index];
   if(!comparing)selection.retain(exists);
@@ -630,7 +631,7 @@ let nodeSearchView:(ReturnType<typeof panel>&{setScope:(scope:NodeSearchScope)=>
 const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeSearchScope='names')=>{
  let timer:ReturnType<typeof setTimeout>|undefined,revision=0;
  const window=panel('Find nodes',()=>{
-  clearTimeout(timer);revision++;stop();search.value='';nodeSearchScope='names';nodeSearchView=undefined;refresh();
+  clearTimeout(timer);revision++;stop();search.value='';nodeSearchScope='names';nodeSearchOriginKeys=undefined;nodeSearchView=undefined;refresh();
  });
  const fields=document.createElement('div'),scope=document.createElement('select'),results=document.createElement('div'),status=document.createElement('output');
  fields.className='node-search-fields';scope.setAttribute('aria-label','Search scope');
@@ -639,14 +640,14 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
  fields.append(search,dropdown(scope));window.body.append(fields,results,status);window.root.classList.add('node-search-panel');
  function searchDocuments(){
   clearTimeout(timer);
-  const request=++revision,query=search.value.trim();
+  const request=++revision,query=search.value.trim(),scope=nodeSearchOriginKeys;
   results.replaceChildren();status.hidden=true;
   if(nodeSearchScope!=='documents'||!query)return;
   timer=setTimeout(async()=>{
    try{
     const {searchNodeDocuments}=await import('./text/worldSearch.ts');
     if(request!==revision)return;
-    const {matches,truncated}=searchNodeDocuments(store.world,query);
+    const {matches,truncated}=searchNodeDocuments(store.world,query,scope);
     for(const {origin,label,snippet}of matches){
      const button=document.createElement('button'),title=document.createElement('strong'),excerpt=document.createElement('span');
      button.type='button';title.textContent=label;excerpt.textContent=snippet;button.append(title,excerpt);
@@ -659,7 +660,8 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
  }
  function setScope(next:NodeSearchScope){
   nodeSearchScope=next;setDropdownValue(scope,next);
-  const label=next==='documents'?'Find in node documents':'Find nodes';
+  const selectedOnly=!!nodeSearchOriginKeys?.size;
+  const label=next==='documents'?(selectedOnly?'Find in selected node documents':'Find in node documents'):(selectedOnly?'Find nodes in selection':'Find nodes');
   search.placeholder=`${label}…`;search.setAttribute('aria-label',label);
   refresh();searchDocuments();
  }
@@ -672,10 +674,15 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
 });
 function openNodeSearch(scope?:NodeSearchScope){
  view?.cancel();close();
- if(nodeSearchView?.root.isConnected){if(scope&&scope!==nodeSearchScope)nodeSearchView.setScope(scope);search.focus();search.select();return;}
+ const selected=selection.committed.filter(isNode);
+ nodeSearchOriginKeys=selected.length?new Set(selected.map(key)):undefined;
+ if(nodeSearchView?.root.isConnected){
+  nodeSearchView.setScope(scope??nodeSearchScope);
+  search.focus();search.select();return;
+ }
  createNodeSearch(scope);
 }
-function clearNodeSearch(){search.value='';nodeSearchView?.searchDocuments();}
+function clearNodeSearch(){search.value='';nodeSearchOriginKeys=undefined;if(nodeSearchView?.root.isConnected)nodeSearchView.setScope(nodeSearchScope);else refresh();}
 window.addEventListener('keydown',event=>{
  if(capturingShortcut()||event.isComposing||event.defaultPrevented||!matchesShortcut(event,worldBinding('Ctrl+S')))return;
  event.preventDefault();event.stopImmediatePropagation();if(!event.repeat)runWorldAction(worldShortcutId('Ctrl+S'));
@@ -709,7 +716,7 @@ let documentEpoch = 0;
 function openDocument(requested?:Origin,restore?:ViewSpec,query?:string) {
   const origin = requested??selectedOrigins()[0]; if (!origin) return; renderClose();
   const id = key(origin), existing = documents.get(id);
-  if (existing?.root.isConnected) { close();if(query)existing.revealSearchMatch(query);else existing.root.querySelector<HTMLElement>('.cm-content')?.focus();return; }
+  if (existing?.root.isConnected) { close();if(query)existing.revealSearchMatch(query);return; }
   const pending=openingDocuments.get(id);
   if(pending){if(query)pending.query=query;return;}
   const opening={query};openingDocuments.set(id,opening);const epoch = documentEpoch,actionId=universalHistory.currentActionId;
