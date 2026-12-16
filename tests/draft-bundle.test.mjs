@@ -5,7 +5,7 @@ import {checkedWorld} from '../src/core/transfer.ts';
 const id='existing-site-draft',digest='a'.repeat(64),base={slug:'site-draft',id,status:'ACTIVE',version:10,verify_jwt:false,import_map:false,ezbr_sha256:'b'.repeat(64)},updated={...base,version:11,ezbr_sha256:digest};
 const token='synthetic-deployment-token';
 const blocked='Access session could not be verified. Reload this preview and retry.';
-function mockDeployment({before=base,after=updated,anonymous=401,downloadSource=source=>source,downloadStatus=200}={}){
+function mockDeployment({before=base,after=updated,receipt=updated,anonymous=401,downloadSource=source=>source,downloadStatus=200}={}){
  const calls=[];let source,reads=0;
  const fetcher=async(url,options)=>{
   calls.push({url,method:options.method??'GET'});
@@ -28,7 +28,7 @@ function mockDeployment({before=base,after=updated,anonymous=401,downloadSource=
    assert.deepEqual(metadata,{name,entrypoint_path:'index.ts',verify_jwt:false});
    assert.deepEqual(files.map(f=>f.name),['index.ts']);
    source=await files[0].text();
-   return Response.json(updated);
+   return Response.json(receipt);
   }
   assert.equal(metadata.import_map_path,'deno.json');
   assert.deepEqual(files.map(f=>f.name),['index.ts','deno.json']);
@@ -101,5 +101,24 @@ test('deployment rejects stale or unavailable hosted source even when version me
   const mock=mockDeployment(options);
   await assert.rejects(deployAccountFunctions({token,mode:'apply',fetcher:mock.fetcher}),/source (differs|readback unavailable)/);
   assert.ok(!mock.calls.some(call=>call.url.endsWith('/functions/v1/site-draft')));
+ }
+});
+
+test('unchanged deployment version is accepted only with the same checksum, exact source and authorization',async()=>{
+ const options={receipt:base,after:base};
+ const mock=mockDeployment(options);
+ const result=await deployAccountFunctions({token,mode:'apply',fetcher:mock.fetcher});
+ assert.equal(result.deployed.at(-1).version,base.version);
+ assert.equal(result.deployed.at(-1).source_readback,'matched');
+ assert.equal(result.deployed.at(-1).anonymous,'rejected');
+ for(const [changes,expected] of [
+  [{receipt:{...base,ezbr_sha256:digest},after:{...base,ezbr_sha256:digest}},/unchanged version with changed bundle checksum/],
+  [{downloadSource:source=>source+'\\n// stale'},/source differs/],
+  [{after:{...base,verify_jwt:true}},/active.verify_jwt/],
+  [{anonymous:200},/reject anonymous access/],
+  [{receipt:{...base,version:9},after:{...base,version:9}},/receipt.version invalid or decreased/],
+  [{after:{...base,version:11}},/active.version differs from receipt/],
+ ]){
+  await assert.rejects(deployAccountFunctions({token,mode:'apply',fetcher:mockDeployment({...options,...changes}).fetcher}),expected);
  }
 });
