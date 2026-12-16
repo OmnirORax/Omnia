@@ -32,6 +32,12 @@ export async function deployAccountFunctions({token,mode='plan',fetcher=fetch}){
  // switched to Supabase JWT verification. Preflight before any function writes.
  const existing=await metadata('site-draft');
  if(existing.slug!=='site-draft'||existing.status!=='ACTIVE'||existing.verify_jwt!==false||existing.import_map!==false||!existing.id||!Number.isSafeInteger(existing.version))throw Error('Unexpected site-draft configuration; deployment stopped.');
+ if(mode==='apply'){
+  const response=await fetcher(`https://api.supabase.com/v1/projects/${ref}/secrets`,{headers,signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Error('Could not verify Shared Draft owner configuration. Deployment stopped.');
+  const secrets=await response.json();
+  if(!Array.isArray(secrets)||!secrets.some(secret=>secret?.name==='OMNIUM_SHARED_DRAFT_OWNER_EMAIL'))throw Error('Set OMNIUM_SHARED_DRAFT_OWNER_EMAIL in Supabase Edge Function secrets before deployment.');
+ }
  const deployed=[];
  for(const {name,code} of bundled){
   const draft=name==='site-draft',form=new FormData();

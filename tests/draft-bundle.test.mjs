@@ -5,12 +5,13 @@ import {checkedWorld} from '../src/core/transfer.ts';
 const id='existing-site-draft',digest='a'.repeat(64),base={slug:'site-draft',id,status:'ACTIVE',version:10,verify_jwt:false,import_map:false,ezbr_sha256:'b'.repeat(64)},updated={...base,version:11,ezbr_sha256:digest};
 const token='synthetic-deployment-token';
 const blocked='Access session could not be verified. Reload this preview and retry.';
-function mockDeployment({before=base,after=updated,receipt=updated,anonymous=401,downloadSource=source=>source,downloadStatus=200}={}){
+function mockDeployment({before=base,after=updated,receipt=updated,ownerConfigured=true,anonymous=401,downloadSource=source=>source,downloadStatus=200}={}){
  const calls=[];let source,reads=0;
  const fetcher=async(url,options)=>{
   calls.push({url,method:options.method??'GET'});
   if(url.endsWith('/functions/v1/site-draft')){assert.equal(options.headers,undefined);assert.equal(options.body,undefined);return Response.json({error:blocked},{status:anonymous});}
   assert.equal(options.headers.Authorization,'Bearer '+token);
+  if(url.endsWith('/secrets'))return Response.json(ownerConfigured?[{name:'OMNIUM_SHARED_DRAFT_OWNER_EMAIL'}]:[]);
   if(url.endsWith('/functions/site-draft/body')){
    assert.equal(options.headers.Accept,'multipart/form-data');
    if(downloadStatus!==200)return new Response('',{status:downloadStatus});
@@ -121,4 +122,10 @@ test('unchanged deployment version is accepted only with the same checksum, exac
  ]){
   await assert.rejects(deployAccountFunctions({token,mode:'apply',fetcher:mockDeployment({...options,...changes}).fetcher}),expected);
  }
+});
+
+test('production function deployment stops before writes without a configured Shared Draft owner',async()=>{
+ const mock=mockDeployment({ownerConfigured:false});
+ await assert.rejects(deployAccountFunctions({token,mode:'apply',fetcher:mock.fetcher}),/OMNIUM_SHARED_DRAFT_OWNER_EMAIL/);
+ assert.ok(mock.calls.every(call=>call.method==='GET'));
 });

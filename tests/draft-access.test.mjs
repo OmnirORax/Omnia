@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {verifyAccess} from '../src/cloud/access.ts';
 import {onRequest} from '../functions/api/draft.ts';
+const ownerEmail='owner@example.test';
 const encode=bytes=>Buffer.from(bytes).toString('base64url');
 const pair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const jwk={...await crypto.subtle.exportKey('jwk',pair.publicKey),kid:'draft-test'};
 async function token(changes={}){
- const now=Date.now()/1000,head=encode(JSON.stringify({alg:'RS256',kid:jwk.kid})),body=encode(JSON.stringify({iss:'https://omnia-web-bae-pages.cloudflareaccess.com',aud:['5d6b072d04e3ec562ee66a50e39458b4cb20a48a33aace8351ef16eb796b10b3'],exp:now+300,nbf:now-1,...changes}));
+ const now=Date.now()/1000,head=encode(JSON.stringify({alg:'RS256',kid:jwk.kid})),body=encode(JSON.stringify({iss:'https://omnia-web-bae-pages.cloudflareaccess.com',aud:['5d6b072d04e3ec562ee66a50e39458b4cb20a48a33aace8351ef16eb796b10b3'],exp:now+300,nbf:now-1,email:ownerEmail,...changes}));
  return `${head}.${body}.${encode(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',pair.privateKey,new TextEncoder().encode(`${head}.${body}`)))}`;
 }
 test('shared draft requires a signed, unexpired assertion from the existing Access app',async()=>{
@@ -34,7 +35,7 @@ test('the storage endpoint validates snapshots and handles revision conflicts wi
   throw Error('Unexpected shared storage request');
  };
  try{
-  const identity=await token(),env={url:'https://storage.example',key:'server-only'},headers={'x-omnium-access':identity,'content-type':'application/json'};
+  const identity=await token(),env={url:'https://storage.example',key:'server-only',ownerEmail},headers={'x-omnium-access':identity,'content-type':'application/json'};
   let response=await draftServer(new Request('https://api.example/',{headers}),env);assert.equal(response.status,200);assert.deepEqual((await response.json()).world,world);
   const put=()=>new Request('https://api.example/',{method:'PUT',headers,body:JSON.stringify({version:1,revision:1,world})});
   response=await draftServer(put(),env);assert.deepEqual(await response.json(),{revision:2});conflict=true;assert.equal((await draftServer(put(),env)).status,409);
@@ -62,7 +63,7 @@ test('known storage failures reach the website without exposing database interna
  try{
   for(const [message,expected] of [['Draft image library is full',/Pending.*100 MiB/],['Draft images exceed workspace limit',/workspace uses more than 100 images/],['Draft image missing',/image.*missing/],['Invalid draft',/format or size/],['secret database relation and credentials',/HTTP 500/]]){
    globalThis.fetch=async url=>String(url).includes('/certs')?Response.json({keys:[jwk]}):Response.json({message},{status:500});
-   const response=await draftServer(new Request('https://api.example/',{headers:{'x-omnium-access':identity}}),{url:'https://storage.example',key:'server-only'});
+   const response=await draftServer(new Request('https://api.example/',{headers:{'x-omnium-access':identity}}),{url:'https://storage.example',key:'server-only',ownerEmail});
    const result=await response.json();assert.match(result.error,expected);assert.doesNotMatch(result.error,/credentials|relation/);
   }
  }finally{globalThis.fetch=original;}
@@ -74,7 +75,7 @@ test('the website proxy explains upstream connection failures',async()=>{
 });
 test('binary and legacy image uploads validate identity and do not overlap in one worker',async()=>{
  const {draftServer}=await import('../src/cloud/server.ts'),{encodeBytes}=await import('../src/core/transfer.ts');
- const original=globalThis.fetch,identity=await token(),env={url:'https://storage.example',key:'server-only'};
+ const original=globalThis.fetch,identity=await token(),env={url:'https://storage.example',key:'server-only',ownerEmail};
  const bytes=new Uint8Array([137,80,78,71,13,10,26,10,1,2,3,4]);
  const id='sha256:'+Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex');
  const request=(data=bytes,type='image/png',asset=id)=>new Request(`https://api.example/?asset=${encodeURIComponent(asset)}&name=image.png`,{method:'PUT',headers:{'x-omnium-access':identity,'content-type':type},body:data});
@@ -107,7 +108,7 @@ test('canonical Shared Draft images use binary Storage and reuse without leaking
  const bytes=new Uint8Array([137,80,78,71,13,10,26,10,1,2,3,4]),id=await imageIdentity(bytes);
  const key='shared/20000000-0000-0000-0000-000000000001',name='sample.png',type='image/png';
  const world=emptyWorld();world.scene.image=id;
- const headers={'x-omnium-access':await token(),'content-type':type},env={url:'https://storage.example',key:'server-only'};
+ const headers={'x-omnium-access':await token(),'content-type':type},env={url:'https://storage.example',key:'server-only',ownerEmail};
  const original=globalThis.fetch;
  let uploads=0,ready=false;
  globalThis.fetch=async(url,init)=>{
@@ -155,7 +156,7 @@ test('canonical Shared Draft images use binary Storage and reuse without leaking
 });
 test('classified Shared Draft operations retain the Cloudflare gate and shared scope',async()=>{
  const {draftServer}=await import('../src/cloud/server.ts');
- const env={url:'https://storage.example',key:'server-only'};
+ const env={url:'https://storage.example',key:'server-only',ownerEmail};
  const original=globalThis.fetch;
  let calls=0;
  globalThis.fetch=async(url,init)=>{
@@ -190,8 +191,43 @@ test('a classified Shared Draft read returns the stored producing World unchange
  try{
   const result=await draftServer(new Request('https://api.example/',{method:'POST',
    headers:{'x-omnium-access':await token()},body:JSON.stringify({operation:'read',groupId,readerCommit:producer})}),
-   {url:'https://storage.example',key:'server-only'});
+   {url:'https://storage.example',key:'server-only',ownerEmail});
   assert.equal(result.status,200);
   assert.deepEqual((await result.json()).data.snapshot.world,world);
+ }finally{globalThis.fetch=original;}
+});
+
+test('valid website visitors cannot access any Shared Draft operation or image; missing owner configuration fails closed',async()=>{
+ const {draftServer}=await import('../src/cloud/server.ts');
+ const original=globalThis.fetch;
+ let storageCalls=0;
+ globalThis.fetch=async url=>{
+  if(String(url).includes('/certs'))return Response.json({keys:[jwk]});
+  storageCalls++;throw Error('Unauthorized request reached storage.');
+ };
+ const env={url:'https://storage.example',key:'server-only',ownerEmail};
+ const asset='sha256:'+'1'.repeat(64);
+ const cases=[['GET','',undefined],['GET','?asset='+asset,undefined],
+  ['PUT','',{}],['PUT','?asset='+asset,{}],['PUT','?reuse=1',[asset]],
+  ...['list','resolve','read','unclassified','adopt','create','save','seed'].map(operation=>['POST','',{operation}])];
+ try{
+  for(const claims of [{email:'visitor@example.test'},{email:undefined},{email:'owner@example.test.attacker.example'}]){
+   const assertion=await token(claims);
+   assert.equal(await verifyAccess(assertion,globalThis.fetch),true);
+   for(const [method,query,body] of cases){
+    const response=await draftServer(new Request('https://api.example/'+query,{method,
+     headers:{'x-omnium-access':assertion,'cf-access-authenticated-user-email':ownerEmail,'x-owner-email':ownerEmail},
+     ...(body===undefined?{}:{body:JSON.stringify(body)})}),env);
+    assert.equal(response.status,403);
+   }
+  }
+  const headers={'x-omnium-access':await token()};
+  for(const configured of [undefined,'','*','invalid']){
+   assert.equal((await draftServer(new Request('https://api.example/',{headers}),{...env,ownerEmail:configured})).status,503);
+  }
+  const parts=(await token({email:'visitor@example.test'})).split('.');
+  parts[1]=encode(JSON.stringify({iss:'https://omnia-web-bae-pages.cloudflareaccess.com',aud:['5d6b072d04e3ec562ee66a50e39458b4cb20a48a33aace8351ef16eb796b10b3'],exp:Date.now()/1000+300,email:ownerEmail}));
+  assert.equal((await draftServer(new Request('https://api.example/',{headers:{'x-omnium-access':parts.join('.')}}),env)).status,401);
+  assert.equal(storageCalls,0);
  }finally{globalThis.fetch=original;}
 });

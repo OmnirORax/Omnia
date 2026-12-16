@@ -1,4 +1,4 @@
-import {verifyAccess} from './access.ts';
+import {verifiedAccessIdentity} from './access.ts';
 import {connectionFailure,storageFailure} from './errors.ts';
 import {checkedWorld,decodeBytes,decodeScene,encodeBytes,type SceneFile,sceneReferences} from '../core/transfer.ts';
 import {imageSignatureMatches,isImageType,MAX_ASSET_BYTES} from '../scene/contracts.ts';
@@ -7,14 +7,18 @@ import {checkStoredImage,workspaceAssetStorage,type StorageAsset} from '../backe
 import {productionWorkspaceCompatibility,type WorkspaceCompatibility} from '../backend/workspaceCompatibility.ts';
 import {WorkspaceGroupFailure,workspaceGroupDatabaseFailure,workspaceGroupsServer} from '../backend/workspaceGroupsServer.ts';
 import type {World} from '../core/model.ts';
-type Environment={url:string;key:string;compatibility?:WorkspaceCompatibility};
+type Environment={url:string;key:string;ownerEmail?:string;compatibility?:WorkspaceCompatibility};
 const defaultCompatibility=productionWorkspaceCompatibility();
 type CleanupAsset=Pick<StorageAsset,'id'|'object_key'>;
 type SharedAsset={id:string;name:string;type:string;object_key?:string};
 let assetBusy=false;
 export async function draftServer(request:Request,env:Environment){
  const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store'}});
- if(!await verifyAccess(request.headers.get('x-omnium-access')??'',fetch,request.headers.get('x-omnium-origin')??undefined))return json({error:'Access session could not be verified. Reload this preview and retry.'},401);
+ const identity=await verifiedAccessIdentity(request.headers.get('x-omnium-access')??'',fetch,request.headers.get('x-omnium-origin')??undefined);
+ if(!identity)return json({error:'Access session could not be verified. Reload this preview and retry.'},401);
+ const owner=env.ownerEmail?.trim().toLowerCase();
+ if(!owner||!/^\S+@\S+\.\S+$/.test(owner))return json({error:'Shared Draft owner authorization is not configured.'},503);
+ if(identity.email?.toLowerCase()!==owner)return json({error:'Shared Draft is restricted to its owner.'},403);
  const db=async(path:string,method='GET',body?:unknown,grouped=false)=>{
   let response:Response;
   try{response=await fetch(`${env.url}/rest/v1/${path}`,{method,signal:AbortSignal.timeout(15000),headers:{apikey:env.key,authorization:`Bearer ${env.key}`,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});}

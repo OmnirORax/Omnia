@@ -81,7 +81,7 @@ export function localDraftTransport({fetcher=fetch,login=accessToken,revision,bi
    method,headers,redirect:'manual',signal,
    ...(body!==undefined?{body,duplex:'half'}:{}),
   });
-  if(upstream.status>=300&&upstream.status<400||upstream.status===401||upstream.status===403){
+  if(upstream.status>=300&&upstream.status<400||upstream.status===401){
    await upstream.body?.cancel();
    if(session===current){session=null;renew=true;}
    throw new DraftRelayError(401,'Cloudflare Access needs a new session. Choose Push or Pull to sign in.');

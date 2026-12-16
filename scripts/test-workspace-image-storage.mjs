@@ -24,7 +24,7 @@ const token=(role,sub)=>{
   Buffer.from(JSON.stringify({role,...(sub?{sub}:{})})).toString('base64url');
  return base+'.'+createHmac('sha256',jwtSecret).update(base).digest('base64url');
 };
-const env={url:'http://disposable.test',key:token('service_role')};
+const env={url:'http://disposable.test',key:token('service_role'),ownerEmail:'owner@example.test'};
 const q=value=>"'"+String(value).replaceAll("'","''")+"'";
 function png(red){
  const int=n=>{const out=Buffer.alloc(4);out.writeUInt32BE(n);return out;};
@@ -255,7 +255,7 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
    publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
   const jwk={...await crypto.subtle.exportKey('jwk',signing.publicKey),kid};
   const part=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
-  const claims=part({alg:'RS256',kid})+'.'+part({iss:issuer,aud:[audience],exp:Math.floor(Date.now()/1000)+300});
+  const claims=part({alg:'RS256',kid})+'.'+part({iss:issuer,aud:[audience],email:env.ownerEmail,exp:Math.floor(Date.now()/1000)+300});
   const signature=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',signing.privateKey,new TextEncoder().encode(claims));
   const assertion=claims+'.'+Buffer.from(signature).toString('base64url');
   const originalFetch=globalThis.fetch;
