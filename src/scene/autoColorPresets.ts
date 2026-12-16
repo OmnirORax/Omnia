@@ -257,12 +257,16 @@ export function recoverAutoColorPresets(world:World,legacy:AutoColorPresetCollec
  world.scene??=defaultScene();world.scene.autoColorPresets=merged;
 }
 /** Transfer just one mode's saved presets, independent of workspace compatibility. */
-export function encodeAutoColorPresets(world:World,mode:AutoColorPresetMode,storage?:Pick<Storage,'getItem'>){
+function transferableAutoColorPresets(world:World,mode:AutoColorPresetMode,storage?:Pick<Storage,'getItem'>){
  const raw=storage?.getItem(storageKey(mode));
  const legacy:unknown=raw==null?[]:JSON.parse(raw);
  if(!Array.isArray(legacy)||!legacy.every(p=>validPreset(p,mode)))throw Error('Local presets could not be read; original data is preserved.');
  const merged=mergeAutoColorPresets({[mode]:readPresets(world,mode)},{[mode]:legacy});
- return JSON.stringify({format:'omnia-auto-color-presets',version:1,mode,presets:merged[mode]??[]});
+ return merged[mode]??[];
+}
+export function encodeAutoColorPresets(world:World,mode:AutoColorPresetMode,storage?:Pick<Storage,'getItem'>,names?:ReadonlySet<string>){
+ const presets=transferableAutoColorPresets(world,mode,storage);
+ return JSON.stringify({format:'omnia-auto-color-presets',version:1,mode,presets:names?presets.filter(p=>names.has(p.name)):presets});
 }
 export function importAutoColorPresets(world:World,mode:AutoColorPresetMode,source:string){
  const value=JSON.parse(source);
@@ -290,6 +294,8 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  let hasLegacy=false;try{hasLegacy=AUTO_COLOR_PRESET_MODES.some(mode=>localStorage.getItem(storageKey(mode))!==null);}catch{/* No access to old storage. */}
  recover.hidden=!hasLegacy;
  copy.type=paste.type='button';copy.textContent='Copy presets';paste.textContent='Paste presets';
+ const copySelected=document.createElement('button'),copyPanel=document.createElement('div');
+ copySelected.type='button';copySelected.textContent='Copy selected…';copySelected.setAttribute('aria-expanded','false');copyPanel.hidden=true;
  let presets:AutoColorPreset[]=[],visiblePresets:AutoColorPreset[]=[],shown='',shownInput='',previous:World|undefined,previousCarrierSignature='';
  const availableLeaves=origin?NODE_PAINT_LEAVES:PAINT_LEAVES;
  const unlocked=(world:World)=>[...new Set(unlockedPaintCarrierKeys(world.appearance?.imageColors?.[autoColorKey(origin)]).map(k=>paintKeyParts(k)[1]).filter(leaf=>availableLeaves.includes(leaf)))];
@@ -320,8 +326,8 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
   save.title=dofPanel.hidden&&boundary.value==='carriers'?'Save the underlined carrier combination; its name is optional.':'Save the selected preset boundary under this name.';
  }
  const transfer=document.createElement('div');transfer.className='auto-color-preset-transfer';
- transfer.append(recover,copy,paste);
- row.append(picker,remove,name,save,boundaryPicker,dofs,transfer);body.append(row,dofPanel);
+ transfer.append(recover,copy,copySelected,paste);
+ row.append(picker,remove,name,save,boundaryPicker,dofs,transfer);body.append(row,dofPanel,copyPanel);
  sync(true);
  boundary.onchange=()=>{sync(true);name.value='';shownInput='';};
  dofs.onclick=()=>attempt(()=>{
@@ -352,6 +358,30 @@ export function autoColorPresetControls(host:Host,body:HTMLElement,origin:Origin
  copy.onclick=()=>attempt(async()=>{
   await navigator.clipboard.writeText(encodeAutoColorPresets(host.read(),mode,localStorage));
   host.feedback('Copied '+mode+' presets only.');
+ });
+ function closeCopyPanel(){
+  copyPanel.replaceChildren();copyPanel.hidden=true;copySelected.setAttribute('aria-expanded','false');
+ }
+ copySelected.onclick=()=>attempt(()=>{
+  if(!copyPanel.hidden){closeCopyPanel();return;}
+  const list=transferableAutoColorPresets(host.read(),mode,localStorage);
+  if(!list.length){host.feedback('No presets to copy.');return;}
+  const group=document.createElement('fieldset'),legend=document.createElement('legend'),submit=document.createElement('button');
+  legend.textContent='Select presets to copy';group.append(legend);
+  group.style.display='flex';group.style.flexWrap='wrap';group.style.gap='.25rem .65rem';
+  const names=new Set<string>();
+  submit.type='button';
+  const update=()=>{submit.textContent='Copy ('+names.size+')';submit.disabled=!names.size;};
+  for(const preset of list){
+   const label=document.createElement('label'),input=document.createElement('input');
+   input.type='checkbox';label.append(input,autoColorPresetOptionLabel(preset));group.append(label);
+   input.onchange=()=>{if(input.checked)names.add(preset.name);else names.delete(preset.name);update();};
+  }
+  submit.onclick=()=>attempt(async()=>{
+   await navigator.clipboard.writeText(encodeAutoColorPresets(host.read(),mode,localStorage,names));
+   closeCopyPanel();host.feedback('Selected presets copied.');
+  });
+  update();group.append(submit);copyPanel.append(group);copyPanel.hidden=false;copySelected.setAttribute('aria-expanded','true');
  });
  paste.onclick=()=>attempt(async()=>{
   const text=await navigator.clipboard.readText();
