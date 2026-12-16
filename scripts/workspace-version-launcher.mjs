@@ -229,6 +229,7 @@ function installTools(root,dir){
   const source=fileURLToPath(new URL(name,import.meta.url)),target=join(dir,name);
   if(resolve(source)!==resolve(target))copyFileSync(source,target);
  }
+ for(const name of ['client','sync','request'])copyFileSync(join(root,'src/cloud',name+'.ts'),join(dir,'draft-'+name+'.ts'));
  for(const path of TOOL_FILES){
   const source=join(root,path),target=join(dir,'tooling',path);
   assert(existsSync(source),'Install from the integrated compatibility-tooling revision: missing '+path);

@@ -4,7 +4,7 @@ import {createServer,request as httpRequest} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {Readable} from 'node:stream';
 import {build} from 'esbuild';
-import {enableHistoricalDraft,localDraftTransport,localDraftPlugin} from '../scripts/local-draft-transport.mjs';
+import {enableHistoricalDraft,enableAutomaticHistoricalDraft,localDraftTransport,localDraftPlugin} from '../scripts/local-draft-transport.mjs';
 import {createLocalDraftActions} from '../scripts/local-draft-actions.ts';
 
 const jwt='test.'+Buffer.from(JSON.stringify({exp:Math.floor(Date.now()/1000)+3600})).toString('base64url')+'.signature';
@@ -142,4 +142,36 @@ test('automatic startup without a cached session stays local without a browser l
   fetcher:async()=>assert.fail('No authenticated cloud request expected')});
  assert.equal((await request('/api/draft/sign-in',{method:'POST',headers:{'x-omnium-draft-intent':'auto'}})).status,401);
  assert.equal((await request('/api/draft')).status,401);assert.equal(prompts,0);
+});
+
+test('the automatic historical adapter keeps native state owners and group-scopes its sync marker',async()=>{
+ const original=[
+  '// Builds share one draft; production retains its published starting state.',
+  "if(location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.dev'||location.hostname.endsWith('.omnia-web-bae.pages.dev')){",
+  " const api=createDraftClient(),indicator=document.createElement('button');",
+  " let issue='',hasLocal=true;",
+  " const sync=createDraftSync({",
+  "  read:()=>store.mainWorld,hasLocal,autoLoad:location.hostname.endsWith('.omnia-web-bae.pages.dev'),",
+  "  load:()=>api.load(),save:(world,revision)=>api.save(world,revision),",
+  "  marker:()=>JSON.parse(localStorage.getItem('omnium.shared-draft.base.1')),",
+  "  remember:value=>localStorage.setItem('omnium.shared-draft.base.1',JSON.stringify(value)),",
+  "  replace:async world=>{await api.restore(world);selection.clear();store.replace(world);refresh();},",
+  "  status:()=>renderDraftDetails(),",
+  " });",
+  " saveSharedDraft=sync.save;",
+  " store.subscribeMain(sync.changed);",
+  " function renderDraftDetails(){}",
+  " indicator.onclick=()=>renderDraftDetails();",
+  " void sync.load();",
+  "}",
+ ].join('\n');
+ const adapted=enableAutomaticHistoricalDraft(original);
+ assert.ok(adapted);assert.match(adapted,/autoLoad:true/);
+ assert.match(adapted,/launcherDraftMarkers\(localStorage,api.group\)/);
+ assert.match(adapted,/markers.beforeReplace\(\);selection.clear\(\);store.replace\(world\)/);
+ assert.match(adapted,/store.subscribeMain\(sync.changed\)/);
+ assert.match(adapted,/localActions.start\(\)/);
+ assert.doesNotMatch(adapted,/omnium.shared-draft.base.1/);
+ assert.equal(enableAutomaticHistoricalDraft(original.replace('store.subscribeMain(sync.changed);','other();')),undefined);
+ await build({stdin:{contents:adapted,loader:'ts'},bundle:true,external:['virtual:omnium-local-draft-actions','/src/cloud/sync.ts'],write:false});
 });

@@ -6,6 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
 import {readdir,readFile,stat} from 'node:fs/promises';
+import {existsSync,readFileSync} from 'node:fs';
 import {createLocalDraftActions} from './local-draft-actions.ts';
 import {classifiedDraftRelay,DraftRelayError,losslessDraftWorld} from './classified-draft-relay.mjs';
 
@@ -176,10 +177,19 @@ async function readSnapshot(request){
 
 export function localDraftPlugin({historical=false,revision,binding}={}){
  const historicalName='omnium-historical-local-shared-draft';
+ let automatic=false;
  return {
   name:historical?historicalName:'omnium-local-shared-draft',
   enforce:'pre',
   configureServer(server){
+   if(historical){
+    try{
+     const source=readFileSync(join(server.config.root,'src/main.ts'),'utf8');
+     const client=readFileSync(join(server.config.root,'src/cloud/client.ts'),'utf8');
+     const errors=readFileSync(join(server.config.root,'src/cloud/errors.ts'),'utf8');
+     automatic=!!enableAutomaticHistoricalDraft(source)&&client.includes('pendingImageDeletions')&&errors.includes('DraftConflictError')&&errors.includes('requestFailure');
+    }catch{/* Older revisions without the known interface retain manual/local behavior. */}
+   }
    if(historical||!server.config.plugins.some(plugin=>plugin.name===historicalName)){
     const verifyWorld=async world=>{
      try{
@@ -198,7 +208,15 @@ export function localDraftPlugin({historical=false,revision,binding}={}){
     // Historical builds that already have local controls use the installed
     // action helper so their original GET/PUT protocol still gets an intent.
     if(path.endsWith('/scripts/local-draft-actions.ts'))return `export {createLocalDraftActions} from '${virtualActions}';`;
-    if(path.endsWith('/src/main.ts'))return enableHistoricalDraft(source);
+    if(automatic){
+     // Use the installed canonical cloud transport/sync modules, with imports
+     // resolved against the historical revision's own data owners.
+     for(const name of ['client','sync','request'])if(path.endsWith('/src/cloud/'+name+'.ts')){
+      const installed=new URL('draft-'+name+'.ts',import.meta.url);
+      return readFileSync(existsSync(installed)?installed:new URL('../src/cloud/'+name+'.ts',import.meta.url),'utf8');
+     }
+    }
+    if(path.endsWith('/src/main.ts'))return automatic?enableAutomaticHistoricalDraft(source):enableHistoricalDraft(source);
    },
   }:{}),
  };
@@ -240,4 +258,56 @@ export function enableHistoricalDraft(source){
   .replaceAll("['Load shared','remote'],['Keep local','local']","['Pull','remote'],['Push','local']")
   .replaceAll('void sync.load(choice)','void localActions.run(choice)');
  return `import {createLocalDraftActions} from '${virtualActions}';\n`+source.slice(0,from)+manual+source.slice(end);
+}
+
+/** One adapter for the known historical Shared Draft lifecycle. The editor's
+ * own read, restore, subscriptions and validation remain in that revision.
+ * Unknown/older layouts retain the previous manual adapter. */
+export function enableAutomaticHistoricalDraft(source){
+ const marker=source.indexOf(draftMarker);
+ if(marker<0)return;
+ const from=marker+draftMarker.length;
+ const native=source.startsWith(nativeGate,from);
+ const gate=native?from:source.indexOf('if(hostedSharedDraft||localSharedDraft){',from);
+ if(gate<0)return;
+ const end=source.indexOf('\n}',gate);
+ if(end<0)return;
+ const block=source.slice(gate,end);
+ if(block.includes('localActions.start(')||!block.includes('const sync=createDraftSync({')||!block.includes('hasLocal,autoLoad:location.hostname.endsWith')||!block.includes('function renderDraftDetails()'))return;
+ const stop=block.indexOf('\n });',block.indexOf('const sync=createDraftSync({'));
+ if(stop<0)return;
+ const tail=block.slice(stop+4);
+ const subscribe=tail.match(/store\.subscribe(?:Main)?\(sync\.changed\);/)?.[0];
+ const view=tail.match(/^ viewHistory\.factory\('sharedDraft'.*$/m)?.[0]??'';
+ const indicator=tail.match(/^ indicator\.onclick=.*$/m)?.[0];
+ if(!subscribe||!indicator)return;
+ let head=block.slice(0,stop+4);
+ if(native)head=head.replace(nativeGate,'{');
+ if(!head.includes('markers=draftMarkers(')){
+  if(!head.includes('const api=createDraftClient(),indicator=')||!head.includes("omnium.shared-draft.base.1"))return;
+  head=head.replace('const api=createDraftClient(),indicator=','const api=createDraftClient(),markers=launcherDraftMarkers(localStorage,api.group),indicator=');
+  head=head.replace(/^  marker:.*\n  remember:.*$/m,'  marker:markers.current,remember:markers.remember,');
+ }
+ head=head.replace(/hasLocal,autoLoad:location\.hostname\.endsWith\('\.omnia-web-bae\.pages\.dev'\)/,"hasLocal:hasLocal&&document.documentElement.dataset.omniumWorkspaceInherited!=='true',autoLoad:true,autoCreate:()=>hasLocal,canSave:()=>!store.message");
+ head=head.replace(/load:(?:\(\)=>api\.load\(\)|choice=>api\.load\(choice\))/,"load:choice=>api.load(choice??'auto')");
+ if(!head.includes('autoLoad:true')||!head.includes("api.load(choice??'auto')"))return;
+ if(!head.includes('markers.beforeReplace();')){
+  if(!head.includes('selection.clear();store.replace(world);'))return;
+  head=head.replace('selection.clear();store.replace(world);','markers.beforeReplace();selection.clear();store.replace(world);');
+ }
+ const wired=[
+  " const localActions=launcherDraftActions(sync,(connecting,error)=>{if(connecting){indicator.textContent='Draft · Connecting';issue='Connecting Shared Draft…';}else if(error){indicator.textContent='Draft · Local';issue=error;}renderDraftDetails();});",
+  tail.includes('saveSharedDraft=sync.save;')?' saveSharedDraft=sync.save;':'',
+  ' '+subscribe,
+  " indicator.textContent='Draft · Local';",
+  ' function renderDraftDetails(){',
+  "  const output=document.createElement('output');output.setAttribute('aria-live','polite');output.textContent=issue||sync.phase;draftDetails.replaceChildren(output);",
+  "  if(localActions.busy()||sync.phase==='Saving')return;",
+  "  for(const [label,run] of [['Connect',()=>localActions.start(true)],['Pull',()=>localActions.run('remote')],['Push',()=>localActions.run('local')]] as const){const button=document.createElement('button');button.textContent=label;button.onclick=()=>{void run();};draftDetails.append(button);}",
+  ' }',view,indicator,
+  " window.addEventListener('online',()=>{void localActions.start();});",
+  " document.addEventListener('visibilitychange',()=>{if(document.hidden)void sync.save();});",
+  ' void localActions.start();',
+ ].join('\n');
+ return "import {createLocalDraftActions as launcherDraftActions} from '"+virtualActions+"';\nimport {draftMarkers as launcherDraftMarkers} from '/src/cloud/sync.ts';\n"+source.slice(0,gate)+head+'\n'+wired+source.slice(end);
 }

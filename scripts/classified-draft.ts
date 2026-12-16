@@ -128,7 +128,7 @@ export function createClassifiedDraft({revision,binding,verifyWorld,classified}:
     // Historical editors start a retry with a fresh GET. If the preceding
     // write committed, carry its original request ID through that new read.
     const {world:_,...command}=operation;
-    interrupted=error instanceof DraftRelayError&&error.status<500?undefined:{command,content,id};
+    interrupted=error instanceof Error&&'status' in error&&typeof error.status==='number'&&error.status<500?undefined:{command,content,id};
     throw error;
    }
    interrupted=undefined;

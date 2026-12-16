@@ -45,3 +45,28 @@ export function createDraftSync(host:{read:()=>World;replace:(world:World)=>Prom
  }
  return{changed,load,save,dispose(){closed=true;cancel();},get phase(){return phase;}};
 }
+
+type DraftStorage=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
+const markerKey='omnium.shared-draft.base.2';
+/** One active marker follows the local World. A revision number alone is never
+ * enough to resume autosave after another group has supplied that World. */
+export function draftMarkers(storage:DraftStorage,group:()=>string|undefined){
+ const read=()=>{
+  try{return JSON.parse(storage.getItem(markerKey)??'null');}
+  catch{return null;}
+ };
+ return {
+  current():Marker|null{
+   const id=group(),marker=read();
+   return id&&marker?.groupId===id&&Number.isSafeInteger(marker.revision)&&typeof marker.signature==='string'
+    ?{revision:marker.revision,signature:marker.signature}:null;
+  },
+  remember(marker:Marker){
+   const id=group();
+   if(id)storage.setItem(markerKey,JSON.stringify({...marker,groupId:id}));
+  },
+  beforeReplace(){
+   if(read()?.groupId!==group())storage.removeItem(markerKey);
+  },
+ };
+}

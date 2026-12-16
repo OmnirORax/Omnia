@@ -1,5 +1,4 @@
 import {connectionFailure,DraftConflictError,requestFailure} from './errors.ts';
-import {DraftRelayError} from '../../scripts/classified-draft.ts';
 export async function draftRequest(query='',method='GET',body?:unknown){
  for(let attempt=0;;attempt++){
   let response:Response;
@@ -10,8 +9,7 @@ export async function draftRequest(query='',method='GET',body?:unknown){
   if(!response.ok){
    const value=await response.json().catch(()=>null);
    const message=![413,429,546].includes(response.status)&&typeof value?.error==='string'?value.error:requestFailure(response.status===403&&value===null?401:response.status);
-   if(method==='POST')throw new DraftRelayError(response.status,message);
-   throw Error(message);
+   throw Object.assign(Error(message),{status:response.status});
   }
   return response;
  }
