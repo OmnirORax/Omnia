@@ -4,7 +4,7 @@ import * as T from 'three';
 import {SceneGlow} from '../src/sceneGlow.ts';
 import {glowScale,projectedGlowDetail,GLOW_DETAIL_PIXELS} from '../src/glowScale.ts';
 import {declareGlowDetail} from '../src/materialCoverage.ts';
-import {packGlowCoverage} from '../src/textureGlow.ts';
+import {packGlowCoverage,packWorldContourDistance} from '../src/textureGlow.ts';
 import {glyphFeatureSize,rememberGlyphFeature,glyphAssetFeature} from '../src/omnic/vectorPlan.ts';
 
 function renderer(){
@@ -137,4 +137,15 @@ test('vector glyph spatial emission replaces source hue after native ink and ret
   assert.equal(uniforms.spatialWorldWeight.value,.9);
   assert.equal(compile(mask).fragmentShader,emission.fragmentShader);
  }finally{mesh.geometry.dispose();source.dispose();mask.dispose();}
+});
+
+test('packed world contour distance preserves glyph and halo coverage while width changes remain shader-only',()=>{
+ const width=9,height=9,rgba=new Uint8ClampedArray(width*height*4);
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4;rgba[i]=x>0&&x<8&&y>0&&y<8?255:0;rgba[i+1]=17;rgba[i+3]=255;}
+ const before=rgba.slice();packWorldContourDistance(rgba,width,height);
+ const at=(x,y)=>rgba[(y*width+x)*4+2];
+ assert.deepEqual([at(0,4),at(1,4),at(2,4),at(3,4),at(4,4)],[0,63,126,189,252]);
+ assert.equal(at(2,2),126);assert.equal(at(1,1),63);
+ for(let i=0;i<rgba.length;i+=4){assert.equal(rgba[i],before[i]);assert.equal(rgba[i+1],before[i+1]);assert.equal(rgba[i+3],before[i+3]);}
+ const packed=rgba.slice();packWorldContourDistance(rgba,width,height);assert.deepEqual(rgba,packed);
 });

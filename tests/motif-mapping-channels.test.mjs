@@ -3,12 +3,27 @@ import {normalizeImageColorRule} from '../src/core/compatibility/imageColors.ts'
 import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
 import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,motifAutoChannel} from '../src/scene/autoColorChannels.ts';
-import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel,selectedPaintRouteValues,setSelectedPaintRoute,paintHierarchyKeys,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,ruleAutoGlow} from '../src/scene/autoColors.ts';
+import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel,selectedPaintRouteValues,setSelectedPaintRoute,paintHierarchyKeys,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,setPaintCarrierLocked,unlockedPaintKeys,unlockedPaintCarrierKeys,ruleAutoGlow} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
-import {imageV2Palette,motifMapped,windowBackgroundInk,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile,editGlowLeaves,glowLeafProfile,editPaintTuning,paintLeafTuning,effectivePaintTuning,DEFAULT_PAINT_TUNING} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,motifMapped,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile,editGlowLeaves,glowLeafProfile,editPaintTuning,paintLeafTuning,effectivePaintTuning,DEFAULT_PAINT_TUNING} from '../src/scene/imageV2Settings.ts';
 const rule=world=>world.appearance?.imageColors?.default;
 const mapped=world=>AUTO_COLOR_CHANNELS.filter(channel=>motifMappingChannel(rule(world),channel));
 const automatic=world=>AUTO_COLOR_CHANNELS.filter(channel=>ruleAuto(rule(world),channel));
+
+test('carrier lock migration keeps preset-capture projections aligned with the canonical AC carrier',()=>{
+ const world=emptyWorld();configureImageColorRule(world,undefined,{},true);
+ setPaintHierarchyActive(world,undefined,paintHierarchyKeys(),false);
+ const motifText=paintHierarchyKeys('motif',['text']);
+ setPaintHierarchyActive(world,undefined,motifText,true);
+ setPaintHierarchyLocked(world,undefined,motifText,false,true);
+ assert.deepEqual(unlockedPaintKeys(rule(world)),motifText,'legacy route APIs retain their source-specific projection');
+ const carrierText=paintHierarchyKeys('ordinary',['text']);
+ setPaintCarrierLocked(world,undefined,carrierText,false,true);
+ assert.equal(rule(world).enabled,true);
+ assert.equal(motifMappingEnabled(rule(world)),false);
+ assert.deepEqual(rule(world).acChannels,['text']);
+ assert.deepEqual(unlockedPaintCarrierKeys(rule(world)),carrierText,'canonical AC exposes one editable key per carrier');
+});
 
 test('each motif channel can activate mapping exclusively from off using AC',()=>{
  for(const channel of AUTO_COLOR_CHANNELS){
@@ -47,14 +62,11 @@ test('pattern selection is independent of motif classification',()=>{
  assert.equal(p.uiEmission.enabled,true);
 });
 
-test('unmapped window backgrounds use the occupation-ranked solid color, independently of border mapping',()=>{
- const palette={version:2,mode:'text',colors:['#ff0000','#00ff00'],weights:[.1,.9],dominantColor:'#0000ff',motifMapping:false};
- const expected=[0,0,1,1];
- assert.deepEqual(windowBackgroundInk(palette),expected);
- assert.deepEqual(windowBackgroundInk({...palette,motifMapping:true,motifChannels:['border']}),expected);
- assert.equal(windowBackgroundInk({...palette,motifMapping:true,motifChannels:['background']}),undefined);
- assert.deepEqual(windowBackgroundInk({...palette,dominantColor:undefined}),[0,1,0,1]);
- assert.equal(windowBackgroundInk(undefined),undefined);
+test('window backgrounds independently select the ordinary or motif source, like other surfaces',()=>{
+ const palette={version:2,mode:'text',colors:['#ff0000','#00ff00'],weights:[.1,.9],dominantColor:'#0000ff',motifMapping:true};
+ assert.equal(motifMapped({...palette,motifChannels:['border']},'background'),false);
+ assert.equal(motifMapped({...palette,motifChannels:['background']},'background'),true);
+ assert.equal(motifMapped({...palette,motifMapping:false,motifChannels:['background']},'background'),false);
 });
 
 test('legacy glow mapping expands to independent source routes without changing AC participation',()=>{
@@ -199,13 +211,13 @@ test('retained glow overrides apply only to unlocked leaves, including inactive 
  const edited={...settings,glowProfiles:profiles};
  assert.equal(glowLeafProfile(edited,'ordinary','nodeGlow').stops,4);
  assert.equal(glowLeafProfile(edited,'ordinary','borderGlow').stops,DEFAULT_AC_GLOW.stops);
- assert.equal(glowLeafProfile(edited,'motif','nodeGlow').stops,DEFAULT_AC_GLOW.stops);
+ assert.equal(glowLeafProfile(edited,'motif','nodeGlow').stops,4);
  assert.equal(effectiveMotifGlow(imageV2Palette(edited),'nodeGlow').spread,60);
  assert.ok(validImageV2Settings(edited));
  rule(world).imageV2=edited;
  setPaintHierarchyActive(world,undefined,node,false);
  setPaintHierarchyActive(world,undefined,border,true);
- assert.equal(rule(world).imageV2.glowProfiles['ordinary:nodeGlow'].spread,60);
+ assert.equal(rule(world).imageV2.glowProfiles.nodeGlow.spread,60);
  setPaintHierarchyActive(world,undefined,node,true);
  assert.equal(effectiveMotifGlow(imageV2Palette(rule(world).imageV2),'nodeGlow').spread,60);
 });
@@ -302,4 +314,23 @@ test('previous overlapping assignments expose the actual M owner and transfer in
  assert.equal(paintLeafActive(rule(world),'ordinary','background'),true);
  assert.equal(paintLeafActive(rule(world),'motif','background'),false);
  assert.equal(paintLeafActive(rule(world),'ordinary','button'),true);
+});
+
+test('text contour is opt-in and transfers AC/M ownership independently of text fill',()=>{
+ const world=emptyWorld();
+ configureImageColorRule(world,undefined,{},true);
+ assert.equal(paintLeafActive(rule(world),'ordinary','textContour'),false);
+ assert.equal(paintLeafActive(rule(world),'motif','textContour'),false);
+ const ordinary=paintHierarchyKeys('ordinary',['textContour']),motif=paintHierarchyKeys('motif',['textContour']);
+ setPaintHierarchyActive(world,undefined,ordinary,true);
+ assert.equal(paintLeafActive(rule(world),'ordinary','textContour'),true);
+ assert.equal(ruleAuto(rule(world),'text'),true);
+ setPaintHierarchyActive(world,undefined,motif,true);
+ assert.equal(paintLeafActive(rule(world),'ordinary','textContour'),false);
+ assert.equal(paintLeafActive(rule(world),'motif','textContour'),true);
+ setPaintHierarchyActive(world,undefined,paintHierarchyKeys('ordinary',['text']),false);
+ assert.equal(ruleAuto(rule(world),'text'),false);
+ assert.equal(paintLeafActive(rule(world),'motif','textContour'),true);
+ setPaintHierarchyActive(world,undefined,motif,false);
+ assert.equal(paintLeafActive(rule(world),'motif','textContour'),false);
 });

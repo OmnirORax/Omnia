@@ -180,7 +180,10 @@ export function createSpatialPaintDiscovery(){
      if(style.textShadow!=='none')parts.push({kind:'glow',source:'text-shadow',reason:'Editable text stays native to preserve selection and caret behavior.'});
     }
    }
-   const background=style.getPropertyValue('--omnium-spatial-background').trim()==='button'||element.matches('button,[role=button]')?'button':'background';
+   const backgroundRoute=style.getPropertyValue('--omnium-spatial-background').trim();
+   const background=backgroundRoute==='button'||element.matches('button,[role=button]')?'button':'background';
+   const sharedEmitter=backgroundRoute==='checkbox';
+   if(visible&&sharedEmitter&&parts.some(part=>part.source==='background-color'))parts.push({kind:'glow',source:'shared solid emitter'});
    const contour=background==='button'||element.matches(BUTTON_CONTOUR_SELECTOR)?'buttonBorder':'border';
    const managedGlow=!!standardBoxGlow&&(style.boxShadow===standardBoxGlow||style.boxShadow===`${transparentShadow}, ${standardBoxGlow}`);
    if(excluded)for(const part of parts){part.excluded=true;part.reason=exclusionReason;}
@@ -196,7 +199,7 @@ export function createSpatialPaintDiscovery(){
    // Native fallback uses the discovered paint itself; no extra masks or geometry.
    if(html&&element!==root&&element!==document.body){
     const alpha=parseSpatialInk(native.backgroundColor)?.[3];
-    const solid=!excluded&&parts.some(p=>p.source==='background-color'&&!p.reason)&&native.backgroundImage==='none'&&alpha!==undefined&&alpha>0&&element.style.getPropertyPriority('background-color')!=='important';
+    const solid=!sharedEmitter&&!excluded&&parts.some(p=>p.source==='background-color'&&!p.reason)&&native.backgroundImage==='none'&&alpha!==undefined&&alpha>0&&element.style.getPropertyPriority('background-color')!=='important';
     if(solid){
      if(element.getAttribute('data-spatial-native-surface')!==background)element.setAttribute('data-spatial-native-surface',background);
     }else if(element.hasAttribute('data-spatial-native-surface')){

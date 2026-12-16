@@ -1,6 +1,7 @@
+import {acSourceInkGLSL,acConditionalSaturationGLSL} from '../properties/acSourceInk.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {AC_CONTRAST_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
-import {acEdgeContrastGLSL,AC_EDGE_GAP,AC_EDGE_OUTER_STROKE} from '../properties/uiEdgeContrast.ts';
+import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE} from '../properties/uiEdgeContrast.ts';
 import {AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {acHueSourceGLSL} from '../properties/uiEmission.ts';
 import {acEmissionCompositeGLSL} from './uiEmissionACComposite.ts';
@@ -14,6 +15,10 @@ import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 const common={glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false};
 const DOCUMENT_CONTOUR_WIDTH=.7;
 const MAX_BOLD_CONTOUR_WIDTH=.82;
+const MAX_CONTOUR_STEPS=Math.ceil(2*(AC_CONTRAST_THICKNESS.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH));
+export function documentContourGeometry(width:number){
+ return {radius:width*DOCUMENT_CONTOUR_WIDTH,boldWidth:MAX_BOLD_CONTOUR_WIDTH};
+}
 export function documentContourBoldWeight(fontWeight:number,strokeOpacity:number){
  return (
   .32*Math.min(1,Math.max(0,(fontWeight-400)/300))+
@@ -35,7 +40,7 @@ void main(){
  if(coverage<=0.0){outColor=vec4(0.0);return;}
  vec2 nativeInk=textureLod(nativeGlyphs,vUv,0.0).rg;
  float localRadius=radius+boldWidth*clamp(nativeInk.g/max(nativeInk.r,.00001),0.0,1.0);
- for(int i=1;i<=${Math.ceil(2*(AC_CONTRAST_THICKNESS.max*DOCUMENT_CONTOUR_WIDTH+MAX_BOLD_CONTOUR_WIDTH))};i++){
+ for(int i=1;i<=${MAX_CONTOUR_STEPS};i++){
   float amount=clamp(localRadius-float(i)+1.0,0.0,1.0);
   if(amount<=0.0)break;
   vec2 step=axis*float(i);
@@ -54,12 +59,12 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:contourFragment});
  const quad=new FullScreenQuad(material);
  return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1){
-  const {width,height}=mask.image;
+  const {width,height}=mask.image,geometry=documentContourGeometry(widthCss);
   const previous=renderer.getRenderTarget();
   try{
    uniforms.nativeGlyphs.value=mask;
-   uniforms.radius.value=widthCss*pixelRatio*DOCUMENT_CONTOUR_WIDTH;
-   uniforms.boldWidth.value=pixelRatio*MAX_BOLD_CONTOUR_WIDTH;
+   uniforms.radius.value=geometry.radius*pixelRatio;
+   uniforms.boldWidth.value=geometry.boldWidth*pixelRatio;
    for(let index=0;index<2;index++){
     targets[index].setSize(width,height);
     uniforms.glyphs.value=index===0?mask:targets[0].texture;
@@ -73,32 +78,42 @@ export function createDocumentContour(renderer:THREE.WebGLRenderer){
 export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE.Texture,core:THREE.Texture){
  const uniforms={
   mask:{value:mask},halo:{value:halo},core:{value:core},filledMask:{value:null as THREE.Texture|null},
-  baseFill:{value:null as THREE.Texture|null},emissionFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},contrastCore:{value:null as THREE.Texture|null},
+  baseFill:{value:null as THREE.Texture|null},emissionFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
   exactCoverage:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},
   uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
-  acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:false},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},acEdgeExcludeBW:{value:false},
-  acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acContrastFull:{value:false},acEdgeStrength:{value:1},acEdgeGaps:{value:new THREE.Vector2(.2,0)},
+  acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:false},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},acNeutralBlackOnly:{value:false},acNeutralNoGlow:{value:false},acGlowBWCutoff:{value:-1},acGlowBlackOnly:{value:false},acEdgeExcludeBW:{value:false},
+  acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},acCoreOffsets:{value:new THREE.Vector2()},acCoreSaturationConditional:{value:false},
+  acRegionReady:{value:false},acRegionPass:{value:false},acRegionThreshold:{value:.5},acRegionLabels:{value:null as THREE.Texture|null},acRegionRanges:{value:null as THREE.Texture|null},acRegionBoundaries:{value:null as THREE.Texture|null},acRegionCorrections:{value:null as THREE.Texture|null},
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
+  acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillColor:{value:new THREE.Vector3()},acFillHasColor:{value:false},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
+  acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeColor:{value:new THREE.Vector3()},acTextEdgeHasColor:{value:false},acTextEdgeBlackOnly:{value:false},acTextEdgePale:{value:0},acTextEdgeOffsets:{value:new THREE.Vector2()},acTextEdgeExcludeBW:{value:false},
+  acTextEdge:{value:false},acTextEdgeWidth:{value:1},acTextEdgeRadius:{value:0},acTextEdgeTuning:{value:new THREE.Vector2(1,1)},
  };
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:`
   precision highp float;
   precision highp sampler2D;
-  uniform sampler2D mask,halo,core,filledMask,baseFill,baseContour,contrastCore;
+  uniform sampler2D mask,halo,core,filledMask,baseFill,baseContour;
   uniform vec4 surface,maskBounds;
   uniform vec2 backdropSize,padding;
-  uniform vec3 fixedColor,manualFillColor;
+  uniform vec3 fixedColor,manualFillColor,acFillColor,acTextEdgeColor;
+  uniform bool acTextEdge,acRawSource,acFillHasColor,acFillBlackOnly,acFillIndependent,acTextEdgeHasColor,acTextEdgeBlackOnly,acTextEdgeExcludeBW;
+  uniform vec2 acTextEdgeTuning,acTextEdgeOffsets;
+  uniform vec4 acFillMaterial,acTextEdgeMaterial;uniform float acTextEdgePale,acTextEdgeRadius;
   uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
   uniform int acMode,acTextEffect,acEdgeContrast;
-  uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges,acEdgeExcludeBW,acContrastFull;
+  uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges,acNeutralBlackOnly,acGlowBlackOnly,acEdgeExcludeBW;
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
-  uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
+  uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acGlowBWCutoff,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
   uniform sampler2D acHalo,acHaloUniform,acColor,acColorUniform;
   uniform vec3 uiBackgroundTuning;
-  uniform vec2 acEdgeGaps;
+  uniform vec2 acCoreOffsets;uniform bool acCoreSaturationConditional;
+  uniform bool acRegionReady,acRegionPass;
+  uniform float acRegionThreshold;
+  uniform sampler2D acRegionLabels,acRegionRanges,acRegionBoundaries,acRegionCorrections;
   uniform float acLocalRadius;
   uniform sampler2D acLocalMask;
   in vec2 vUv;
@@ -107,9 +122,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   ${spatialCoverageCompositeGLSL}
   ${SCENE_COLOR_SPACE_GLSL}
   ${uiEmissionMathGLSL}
+  ${acSourceInkGLSL}
   ${acEmissionCompositeGLSL}
   ${acHueSourceGLSL}
   ${acEdgeContrastGLSL}
+  ${acConditionalSaturationGLSL}
   // Evaluate the existing glyph coverage at adjacent physical pixels.
   // No extra render target, mask bake, or propagation pass.
   float reliefCoverage(vec2 uv){
@@ -202,35 +219,104 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      }else weight=texture(halo,geometry).r;
      // Inherit the original destination RGB, independent of all ink controls.
      if(acPatternAccumulationLimit>=0.0)weight=min(weight,acPatternAccumulationLimit);
-     vec3 textureSource=acVisibleColorOnly>0.0?linearColour(uiVisibleColorSource(displayColour(original),acVisibleColorOnly)):original;
+     float cutoff=acGlowBWCutoff>=0.0?acGlowBWCutoff:acVisibleColorOnly;
+     vec3 textureSource=cutoff>0.0?linearColour(uiVisibleColorSource(displayColour(original),cutoff,acGlowBWCutoff>=0.0?acGlowBlackOnly:acNeutralBlackOnly)):original;
      vec3 pattern=acPatternTarget(textureSource,base,max(weight,0.0),acPatternIntensityCoupled?acGain:1.0,acPatternIntensityCoupled?acUniformIntensity:0.0);
      auraDelta=(pattern-base)*patternExterior;
     }
     return auraDelta;
   }
-  // Offset existing color; saturation overflow retains its brightness effect.
-  vec4 separateEdge(vec4 layer,vec3 reference,vec3 fallbackInk,bool preserveBW){
-   vec2 offsets=acEdgeGaps*acEdgeStrength;
-   if(preserveBW)offsets.y=0.0;
-   if(all(equal(offsets,vec2(0.0))))return layer;
-   vec3 visible=clamp(layer.rgb+reference*(1.0-layer.a),0.0,1.0);
-   vec3 target;
-   if(preserveBW){
-    // No saturation capacity: transfer the full saturation offset.
-    target=vec3(clamp(uiPeak(visible)-offsets.x,0.0,1.0));
-   }else{
-    vec3 hsv=edgeHSV(visible);
-    if(hsv.y==0.0&&offsets.x!=0.0)hsv.x=edgeHSV(fallbackInk).x;
-    hsv.yz=offsetEdgeSV(hsv.yz,offsets.x);
-    hsv.x=fract(hsv.x+offsets.y);
-    target=edgeRGB(hsv);
-   }
-   vec4 corrected=acOverlay(reference,target,layer.a);
-   float alpha=min(corrected.a,acPaintOpacity);
-   return vec4(clamp(target-reference*(1.0-alpha),0.0,alpha),alpha);
+  // Adjust the ink material, not the composited emission or backdrop.
+  vec3 adjustCoreColor(vec3 ink,vec3 fallbackInk,bool preserveBW,vec2 offsets,float conditionalOffset,bool conditional){
+   float ds=conditional?conditionalOffset:offsets.x;
+   if(preserveBW)return vec3(clamp(uiPeak(ink)-ds,0.0,1.0));
+   vec3 hsv=edgeHSV(ink);
+   if(hsv.y==0.0&&ds!=0.0)hsv.x=edgeHSV(fallbackInk).x;
+   hsv.yz=offsetEdgeSV(hsv.yz,ds);
+   hsv.x=fract(hsv.x+offsets.y);
+   return edgeRGB(hsv);
   }
 
+  float glowInkDelta(vec3 ink,vec3 fallbackInk,bool preserveBW,vec3 glow){
+   if(acCoreOffsets.x==0.0||uiPeak(abs(ink-glow))>=abs(acCoreOffsets.x))return 0.0;
+   vec3 hsv=edgeHSV(ink);
+   if(hsv.y==0.0)hsv.x=edgeHSV(fallbackInk).x;
+   return acConditionalSaturationDelta(hsv,glow,acCoreOffsets.x,preserveBW);
+  }
+  ivec2 regionCoord(int index,ivec2 size){return ivec2(index%size.x,index/size.x);}
+  vec2 regionGeometry(int index,ivec2 size){
+   ivec2 pixel=regionCoord(index,size);
+   return vec2(float(pixel.x)+.5,float(size.y-pixel.y)-.5)/vec2(size);
+  }
+  vec2 regionBackdrop(vec2 geometry){
+   return spatialFieldUV(surface.xy+maskBounds.xy+flip(geometry)*maskBounds.zw,backdropSize);
+  }
+  // One shared delta per connected selection. Preserve the existing solver
+  // and choose the largest requested correction from actual boundary contacts.
+  float regionBoundaryDelta(vec2 inside,vec2 outside){
+   vec2 backdrop=regionBackdrop(inside);
+   vec3 rawFill=texture(baseFill,backdrop).rgb;
+   vec3 raw=acFillHasColor?acFillColor:rawFill;
+   vec3 fill=manualFill?manualFillColor:acRawSource?acSourceInk(raw,acFillMaterial,acFillBlackOnly):rawFill;
+   float fillCutoff=acFillIndependent?acFillMaterial.w:acVisibleColorOnly;
+   bool classify=acEdgeExcludeBW||fillCutoff>0.0;
+   bool classified=(acNeutralEdges||(classify&&!acFillIndependent))&&uiNeutralEffect(texture(baseContour,backdrop).rgb,acNeutralThreshold,acNeutralBlackOnly);
+   bool effectEligible=acNeutralEdges&&classified;
+   bool neutral=acFillIndependent?(classify&&uiNeutralEffect(raw,fillCutoff>0.0?fillCutoff:.09,acFillBlackOnly)):(effectEligible||(classify&&classified));
+   if(acEdgeExcludeBW&&neutral)return 0.0;
+   bool preserveBW=neutral&&((!acFillIndependent&&effectEligible)||fillCutoff>0.0);
+   vec3 ink=acCoreLock?clamp(mix(fill,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0):
+    clamp(displayColour(acCoreInk(fill,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0);
+   if(acCoreOffsets.y!=0.0)ink=adjustCoreColor(ink,fill,preserveBW,acCoreOffsets,0.0,true);
+   vec3 exterior=displayColour(acResponse(sampleEmission(outside,regionBackdrop(outside)),acHighlight));
+   return glowInkDelta(ink,fill,preserveBW,exterior);
+  }
+  vec4 encodeRegionDelta(float delta){
+   // RGBA8 target: exact zero, signed range [-2,2], 16-bit precision.
+   float packed=floor(clamp(delta/4.0+.5,0.0,1.0)*65534.0+.5);
+   return vec4(floor(packed/256.0)/255.0,mod(packed,256.0)/255.0,0.0,1.0);
+  }
+  vec4 evaluateRegionContrast(){
+   vec2 range=texelFetch(acRegionRanges,ivec2(gl_FragCoord.xy),0).rg;
+   ivec2 maskSize=textureSize(mask,0),boundarySize=textureSize(acRegionBoundaries,0);
+   float delta=0.0;
+   int start=int(range.x),count=int(range.y),failed=0;
+   for(int i=0;i<count;i++){
+    vec2 pair=texelFetch(acRegionBoundaries,regionCoord(start+i,boundarySize),0).rg;
+    float candidate=regionBoundaryDelta(regionGeometry(int(pair.x),maskSize),regionGeometry(int(pair.y),maskSize));
+    if(candidate!=0.0)failed++;
+    if(abs(candidate)>abs(delta))delta=candidate;
+   }
+   // Isolated low-contrast contacts must not recolor the whole glyph.
+   return encodeRegionDelta(failed>0&&float(failed)>=float(count)*acRegionThreshold?delta:0.0);
+  }
+  vec3 applyRegionContrast(vec3 ink,vec3 fallbackInk,bool preserveBW,vec2 geometry){
+   if(!acRegionReady)return ink;
+   ivec2 size=textureSize(acRegionLabels,0);
+   ivec2 pixel=clamp(ivec2(geometry*vec2(size)),ivec2(0),size-1);
+   pixel.y=size.y-1-pixel.y;
+   int region=int(texelFetch(acRegionLabels,pixel,0).r)-1;
+   if(region<0)return ink;
+   vec2 code=round(texelFetch(acRegionCorrections,regionCoord(region,textureSize(acRegionCorrections,0)),0).rg*255.0);
+   float delta=(code.x*256.0+code.y-32767.0)/16383.5;
+   if(delta==0.0)return ink;
+   vec3 hsv=edgeHSV(ink);
+   if(hsv.y==0.0)hsv.x=edgeHSV(fallbackInk).x;
+   return acGlowOffsetRGB(hsv,delta,preserveBW);
+  }
+
+  vec3 textEdgeInk(vec3 raw){
+   if(acTextEdgeHasColor)raw=acTextEdgeColor;
+   vec3 source=acRawSource?acSourceInk(raw,acTextEdgeMaterial,acTextEdgeBlackOnly):raw;
+   vec3 ink=clamp(mix(source,vec3(1.0),acTextEdgePale)*acTextEdgeTuning.x,0.0,1.0);
+   if(any(notEqual(acTextEdgeOffsets,vec2(0.0)))){
+    bool neutral=uiNeutralEffect(raw,acTextEdgeMaterial.w>0.0?acTextEdgeMaterial.w:.09,acTextEdgeBlackOnly);
+    if(!((acTextEdgeExcludeBW||acEdgeExcludeBW)&&neutral))ink=adjustCoreColor(ink,source,neutral&&acTextEdgeMaterial.w>0.0,acTextEdgeOffsets,0.0,false);
+   }
+   return ink;
+  }
   void main(){
+   if(acRegionPass){outColor=evaluateRegionContrast();return;}
    vec2 panel=flip(vUv)*(surface.zw+2.0*padding)-padding;
    vec2 glyph=(panel-maskBounds.xy)/maskBounds.zw;
    outColor=vec4(0.0);
@@ -246,25 +332,19 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    float fillCoverage=documentBoldStroke?nativeCover+extraBold*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:nativeCover;
    if(documentBoldStroke)extraBold*=.5;
    if(hasFilledMask)fillCoverage=exactCoverage?texelFetch(filledMask,texel,0).a:textureLod(filledMask,geometry,0.0).a;
-   float outlineCoverage=0.0,contrastCoverage=0.0;
-   bool gapEdge=acEdgeContrast==${AC_EDGE_GAP}&&any(notEqual(acEdgeGaps,vec2(0.0)))&&acPaintOpacity>0.0;
-   gapEdge=gapEdge&&acMode>0&&acEdgeStrength>0.0;
+   float outlineCoverage=0.0;
    bool strokeEdge=acMode>0&&acEdgeContrast==${AC_EDGE_OUTER_STROKE}&&acEdgeStrength>0.0&&acPaintOpacity>0.0;
    if(acTextEffect==1){
     float interior=exactCoverage?texelFetch(core,texel,0).r:texture(core,geometry).r;
     outlineCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
    }
-   if(gapEdge){
-    if(acContrastFull)contrastCoverage=fillCoverage;
-    else{
-     float interior=exactCoverage?texelFetch(contrastCore,texel,0).r:texture(contrastCore,geometry).r;
-     contrastCoverage=imagePixelInnerEdge(nativeCover,interior)+extraBold;
-    }
-   }
    vec2 screen=panel+surface.xy;
    vec2 backdrop=spatialFieldUV(screen,backdropSize);
    vec4 fill=texture(baseFill,backdrop);
+   vec3 rawFill=acFillHasColor?acFillColor:fill.rgb;
    if(manualFill)fill=vec4(manualFillColor,1.0);
+   else if(acRawSource&&fillCoverage>0.0)fill.rgb=acSourceInk(rawFill,acFillMaterial,acFillBlackOnly);
+   vec3 textEdgeSource=manualFill?manualFillColor:rawFill;
    if(documentBoldStroke&&extraBold>0.0&&nativeCover<.5&&fillCoverage>.45){
     // Keep room for a counter or a gap when the original glyph faces itself.
     vec2 sampleUV=exactCoverage?(vec2(texel)+.5)/vec2(size):geometry;
@@ -281,17 +361,38 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float neighborhood=local&&acLocalRadius>0.0?textureLod(acLocalMask,geometry,0.0).r:0.0;
     // Only explicit backdrop effects need destination RGB. The emitted field
     // and its presentation never inherit the destination a second time.
-    bool needsBackdrop=!independent||acTextureGlowEnabled||neighborhood>0.0||acNeutralEdges||(gapEdge&&contrastCoverage>0.0);
+    bool coreAdjust=any(notEqual(acCoreOffsets,vec2(0.0)))&&fillCoverage>0.0&&acPaintOpacity>0.0;
+    float fillCutoff=acFillIndependent?acFillMaterial.w:acVisibleColorOnly;
+    bool classifyCore=coreAdjust&&(acEdgeExcludeBW||fillCutoff>0.0);
+    bool needsBackdrop=!independent||acTextureGlowEnabled||neighborhood>0.0||acNeutralEdges||(classifyCore&&!acFillIndependent);
     vec3 originalDisplay=needsBackdrop?texture(baseContour,backdrop).rgb:vec3(0.0);
-    bool neutral=(acNeutralEdges||(gapEdge&&contrastCoverage>0.0&&(acEdgeExcludeBW||acVisibleColorOnly>0.0)))&&!uiVisibleChromatic(originalDisplay,acNeutralThreshold);
-    int textEffect=(!acNeutralEdges||neutral)?acTextEffect:0;
-    if(acEdgeExcludeBW&&neutral)gapEdge=false;
+    bool classified=(acNeutralEdges||(classifyCore&&!acFillIndependent))&&uiNeutralEffect(originalDisplay,acNeutralThreshold,acNeutralBlackOnly);
+    bool effectEligible=acNeutralEdges&&classified;
+    bool neutral=acFillIndependent?(classifyCore&&uiNeutralEffect(rawFill,fillCutoff>0.0?fillCutoff:.09,acFillBlackOnly)):(effectEligible||(classifyCore&&classified));
+    int textEffect=(!acNeutralEdges||effectEligible)?acTextEffect:0;
+    if(acEdgeExcludeBW&&neutral)coreAdjust=false;
+    bool preserveBW=neutral&&((!acFillIndependent&&effectEligible)||fillCutoff>0.0);
     bool sharpInk=acSharp||!acReady;
     // Exclude the full original glyph footprint, even with hollow text or sharp ink off.
     float patternExterior=1.0-clamp(fillCoverage,0.0,1.0);
+    // Preserve the original glyph coverage before the independent B/W contour changes its shape.
+    float textShapeCoverage=fillCoverage;
+    float textEdgeCoverage=0.0;
+    if(acTextEdge&&textShapeCoverage>0.0){
+     vec2 edgeRadius=vec2(acTextEdgeRadius)/vec2(size);
+     float interior=edgeShapeNeighbors(geometry,edgeRadius,textShapeCoverage,0).x;
+     textEdgeCoverage=clamp(textShapeCoverage-interior,0.0,1.0);
+    }
     if(textEffect==1)fillCoverage=clamp(outlineCoverage,0.0,1.0);
-    if(gapEdge&&acContrastFull)contrastCoverage=fillCoverage;
-    if(!gapEdge&&textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){outColor=vec4(clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0),1.0)*acPaintOpacity;return;}
+    if(textEffect<=1&&sharpInk&&acCoreLock&&fillCoverage>=1.0){
+     vec3 ink=clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0);
+     if(coreAdjust&&(!acCoreSaturationConditional||acCoreOffsets.y!=0.0))ink=adjustCoreColor(ink,fill.rgb,preserveBW,acCoreOffsets,0.0,acCoreSaturationConditional);
+     if(textEdgeCoverage>0.0)ink=mix(ink,textEdgeInk(textEdgeSource),textEdgeCoverage*acTextEdgeTuning.y);
+     if(coreAdjust&&acCoreSaturationConditional&&independent&&acCoreOffsets.x!=0.0)
+      ink=applyRegionContrast(ink,fill.rgb,preserveBW,geometry);
+     outColor=vec4(ink,1.0)*acPaintOpacity;
+     return;
+    }
     vec3 original=linearColour(originalDisplay);
     vec3 reference=needsBackdrop?uiBackground(original,vec3(uiBackgroundTuning.x,0.0,0.0)):vec3(0.0);
     vec3 base=local?mix(reference,uiBackground(reference,vec3(uiBackgroundTuning.y,0.0,1.0)),neighborhood):reference;
@@ -306,9 +407,19 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      float outerEffect=max(0.0,edgeShapeNeighbors(geometry,radius,fillCoverage,textEffect).y-fillCoverage);
      if(outerEffect>0.0){effectCoverage=acEdgeStrength*clamp(outerEffect,0.0,1.0);lit=mix(lit,vec3(0.0),effectCoverage);}
     }
+    // Preserve the established fill/halo output. At covered edges blend the
+    // corresponding independently opaque contour result by its share of coverage.
     float a=sharpInk?fillCoverage:0.0;
     if(a>0.0){
-     vec3 ink=linearColour(clamp(displayColour(acCoreInk(fill.rgb,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0));
+     vec3 inkDisplay=clamp(displayColour(acCoreInk(fill.rgb,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0);
+     if(coreAdjust&&(!acCoreSaturationConditional||acCoreOffsets.y!=0.0))inkDisplay=adjustCoreColor(inkDisplay,fill.rgb,preserveBW,acCoreOffsets,0.0,acCoreSaturationConditional);
+     if(textEdgeCoverage>0.0){
+      vec3 edgeDisplay=displayColour(acCoreInk(textEdgeInk(textEdgeSource),acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,0.0));
+      inkDisplay=mix(inkDisplay,edgeDisplay,textEdgeCoverage*acTextEdgeTuning.y);
+     }
+     if(coreAdjust&&acCoreSaturationConditional&&independent&&acCoreOffsets.x!=0.0)
+      inkDisplay=applyRegionContrast(inkDisplay,fill.rgb,preserveBW,geometry);
+     vec3 ink=linearColour(inkDisplay);
      if(textEffect>=2)ink=reliefInk(ink,base,geometry,a);
      lit=mix(lit,ink,a);
     }else if(textEffect>=2&&fillCoverage>0.0){
@@ -325,13 +436,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      if(uiPeak(abs(auraDelta))>0.0||neighborhood>0.0)outColor=over(outColor,acOverlay(displayColour(reference),displayColour(base+auraDelta),0.0));
     }else outColor=acOverlay(displayColour(reference),displayColour(lit),a);
     outColor*=acPaintOpacity;
-    if(gapEdge&&contrastCoverage>0.0&&fillCoverage>0.0){
-     // The offset is exact on a solid contour. Subpixel contour coverage
-     // represents its occupied area, not another tolerance or strength.
-     // Blend premultiplied paint once to retain the original antialiasing.
-     vec4 corrected=separateEdge(outColor,displayColour(reference),fill.rgb,neutral&&(acNeutralEdges||acVisibleColorOnly>0.0));
-     outColor=mix(outColor,corrected,clamp(contrastCoverage,0.0,1.0));
-    }
     return;
    }
    }

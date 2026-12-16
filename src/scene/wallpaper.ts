@@ -92,6 +92,7 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
       try{renderer.setRenderTarget(null);compositeQuad.render(renderer);ripples.render();}
       finally{material.uniforms.worldLayer.value=null;material.uniforms.compositeWorld.value=0;}
     },
+    configureRippleInk:ripples.configureInk,
     configureUiEmission(value?:UiEmissionSettings){
       const tuning=material.uniforms.uiBackgroundTuning.value;
       const settings=value&&resolveUiEmissionBackground(value),enabled=!!settings;

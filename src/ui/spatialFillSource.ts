@@ -12,8 +12,8 @@ export function createSpatialFillSource(publish:(image:string,glow:string)=>void
   });
   observer.observe(host,{attributes:true,attributeFilter:['style']});
   return {
-    update(palette?:TextPalette,glow=false){
-      const base=screenSpatialPalette(palette);
+    update(palette?:TextPalette,glow=false,includePattern=false){
+      const base=screenSpatialPalette(palette,includePattern);
       const key=base?JSON.stringify([base,glow]):'';
       if(key===subscription)return;
       subscription=key;

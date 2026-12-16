@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createActionHistory} from '../src/composer/runtime/ui/actionHistory.ts';
-import {createViewHistory,VIEW_CLOSE,VIEW_GEOMETRY} from '../src/ui/viewHistory.ts';
+import {createViewHistory,VIEW_CLOSE,VIEW_GEOMETRY,VIEW_ROUTE} from '../src/ui/viewHistory.ts';
+import {validateWorkspaceSession} from '../src/core/workspaceSession.ts';
+import {emptyUILayout} from '../src/composer/runtime/ui/layout.ts';
 const journal=()=>createActionHistory({mode:'recent',steps:1,limit:10,minimum:1,categories:['ui','omnium','camera']});
 class Root extends EventTarget{dataset={};style={cssText:'left:10px;top:20px'};isConnected=true;}
 function handle(){const root=new Root();return {root,close(){if(this.busy)return false;root.dispatchEvent(new Event(VIEW_CLOSE));root.isConnected=false;},busy:false};}
@@ -106,4 +108,38 @@ test('initial menu filtering does not add an empty search action ahead of the fi
  assert.equal(history.candidates('undo').length,1);
  assert.equal(history.travel('undo'),1);await settle();assert.equal(rendered.at(-1),null);assert.equal(views.state.menu,null);
  assert.equal(history.travel('redo'),1);await settle();views.query('');assert.equal(rendered.at(-1),'context');assert.equal(history.candidates('redo').length,0);assert.equal(history.candidates('undo').length,1);
+});
+
+
+test('duplicate Scene windows keep independent routes, geometry, close history and saved identities',async()=>{
+ const {history,views,frame}=fixture(),instances=new Map();
+ function open(tab='image',restore){
+  const window=handle();window.tab=tab;
+  views.adoptInstance({kind:'scene',args:[tab]},window,restore);
+  const key=window.root.dataset.historyWindow;
+  if(key)instances.set(key,window);
+  return window;
+ }
+ views.factory('scene',spec=>open(spec.args[0],spec));
+ const first=open(),second=open();frame();
+ const firstKey=first.root.dataset.historyWindow,secondKey=second.root.dataset.historyWindow;
+ assert.equal(firstKey,'scene');assert.notEqual(firstKey,secondKey);
+ assert.equal(first.root.isConnected,true);assert.equal(second.root.isConnected,true);
+ first.root.style.cssText='left:30px;top:40px';first.root.dispatchEvent(new Event(VIEW_GEOMETRY));
+ second.root.style.cssText='left:150px;top:60px';second.root.dispatchEvent(new Event(VIEW_GEOMETRY));
+ const route=new Event(VIEW_ROUTE);route.detail=['font'];first.root.dispatchEvent(route);
+ assert.deepEqual(views.state.windows[firstKey].args,['font']);assert.deepEqual(views.state.windows[secondKey].args,['image']);
+ second.close();assert.equal(first.root.isConnected,true);assert.equal(Object.keys(views.state.windows).length,1);
+ assert.equal(history.travel('undo'),1);await settle();frame();
+ assert.equal(first.root.isConnected,true);assert.equal(instances.get(secondKey).root.style.cssText,'left:150px;top:60px');
+ const saved=views.snapshot();views.restore(saved);await settle();frame();
+ assert.deepEqual(views.snapshot(),saved);assert.equal(instances.get(firstKey).tab,'font');assert.equal(instances.get(secondKey).tab,'image');
+ assert.equal(instances.get(firstKey).root.style.cssText,'left:30px;top:40px');
+});
+test('workspace session supports more than 256 open Scene instances without changing other limits',()=>{
+ const windows=Object.fromEntries(Array.from({length:300},(_,i)=>['scene:'+i,{kind:'scene',args:['image'],instance:i+1}]));
+ const session={version:1,views:{state:{menu:null,windows},poses:{}},layout:emptyUILayout(),details:{},shortcuts:{},selection:[]};
+ assert.equal(validateWorkspaceSession(session),session);
+ const others=Object.fromEntries(Array.from({length:257},(_,i)=>['other:'+i,{kind:'other',instance:301+i}]));
+ assert.throws(()=>validateWorkspaceSession({...session,views:{...session.views,state:{menu:null,windows:{...windows,...others}}}}),/Invalid workspace windows/);
 });

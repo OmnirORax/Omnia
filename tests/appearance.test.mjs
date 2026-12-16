@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyWorld,addStructure,validateWorld,specification,locate } from '../src/core/model.ts';
-import { readPaint,writePaint,resetPaint,connectorPaint } from '../src/core/appearance.ts';
+import { readPaint,writePaint,resetPaint,connectorPaint,worldTextPaint,nodeTextPaint } from '../src/core/appearance.ts';
 import { inherited } from '../src/core/lattice.ts';
 import { childNode,copyNode,detachNode } from '../src/core/nodeOperations.ts';
 import { createStore } from '../src/core/store.ts';
 import { parseWorkspaceFile } from '../src/core/transfer.ts';
-import { visualProperties,paintColor } from '../src/properties/visual.ts';
+import { visualProperties,paintColor,documentFontPixels,fontSizeScale,DOCUMENT_FONT_SIZE } from '../src/properties/visual.ts';
 import { documentBoldScale,documentBoldStroke,emboldenStrokeEm,emboldenStrokeOpacity } from '../src/properties/embolden.ts';
 import { textStyle } from '../src/ui/appearance.ts';
 import {editWorkspaceAppearance} from './fixtures/workspace-appearance.mjs';
@@ -135,4 +135,58 @@ test('global Nodes defaults share workspace export and history without rewriting
  store.change(world=>writePaint(world,'nodeDefaults',[],{color:'#123456',glow:.7}));
  const restored=validateWorld(JSON.parse(JSON.stringify(store.world)));assert.equal(readPaint(restored,'nodes',origin).color,'#123456');assert.equal(restored.nodes[0].color,'#ffb000');
  store.undo();assert.equal(store.world.appearance.nodes,undefined);store.redo();assert.equal(readPaint(store.world,'nodes',origin).color,'#123456');
+});
+
+ test('document font size is independent of UI and world label font size',()=>{
+ const world=emptyWorld(),node=addStructure(world,[0,0,0],1);
+ const size=()=>documentFontPixels(readPaint(world,'nodeText',node.origin));
+ const scale=()=>fontSizeScale(readPaint(world,'text'));
+ assert.equal(size(),13);
+ writePaint(world,'text',[],{fontSize:24});
+ assert.equal(scale(),2);assert.equal(size(),13);
+ writePaint(world,'text',[],{documentFontSize:30});
+ assert.equal(size(),30);assert.equal(scale(),2);
+ writePaint(world,'nodeText',[node.origin],{documentFontSize:18});
+ assert.equal(size(),18);assert.equal(readPaint(world,'text').documentFontSize,30);
+ assert.equal(documentFontPixels({documentFontSize:18},2),20);
+ assert.equal(documentFontPixels({documentFontSize:18},100),DOCUMENT_FONT_SIZE.max);
+ assert.equal(documentFontPixels({documentFontSize:18},-100),DOCUMENT_FONT_SIZE.min);
+ const restored=validateWorld(JSON.parse(JSON.stringify(world)));
+ assert.equal(documentFontPixels(readPaint(restored,'nodeText',node.origin)),18);
+ for(const documentFontSize of [5,73,13.5,NaN])assert.throws(()=>writePaint(world,'text',[],{documentFontSize}),/Invalid/);
+ const fields=visualProperties(true),i=fields.findIndex(p=>p.key==='fontSize');
+ assert.equal(fields[i+1].key,'documentFontSize');assert.equal(fields[i+1].presentation,fields[i].presentation);
+});
+
+
+test('pattern source follows the existing underlined AC text carrier',()=>{
+ const world=emptyWorld();
+ world.appearance={text:{palette:{centerImagePixels:true,colors:['#00ffff']}},imageColors:{default:{enabled:true,manual:[],imageV2:{},acChannels:['text','textContour','glyphGlow'],paintLocks:[]}}};
+ let paint=worldTextPaint(world);
+ assert.equal(paint.patternSource,true);
+ assert.equal(paint.patternContourSource,true);
+ assert.equal(paint.patternGlowSource,true);
+ world.appearance.imageColors.default.paintLocks=['ordinary:text'];
+ paint=worldTextPaint(world);
+ assert.equal(paint.patternSource,undefined,'locking text removes only text fill from pattern application');
+ assert.equal(paint.patternContourSource,true,'the contour remains independently selected');
+ assert.equal(paint.patternGlowSource,true,'the glow remains independently selected');
+ world.appearance.imageColors.default.paintLocks=['ordinary:textContour'];
+ paint=worldTextPaint(world);
+ assert.equal(paint.patternSource,true);
+ assert.equal(paint.patternContourSource,undefined,'locking contour removes only contour pattern application');
+ world.appearance.imageColors.default.paintLocks=['ordinary:glyphGlow'];
+ paint=worldTextPaint(world);
+ assert.equal(paint.patternGlowSource,undefined,'locking glow removes only glow pattern application');
+ world.appearance.imageColors.default.paintLocks=[];
+ world.appearance.imageColors.default.manual=['text'];
+ paint=worldTextPaint(world);
+ assert.equal(paint.patternSource,undefined,'manual text is not an AC pattern carrier');
+ assert.equal(paint.patternContourSource,true,'manual text leaves the independent contour carrier selected');
+ assert.equal(paint.patternGlowSource,true,'manual text leaves the independent glow carrier selected');
+ const node=addStructure(world,[0,0,0],1);
+ node.textAppearance={palette:{centerImagePixels:true,colors:['#00ffff']}};
+ world.appearance.imageColors.default.manual=[];
+ world.appearance.imageColors[JSON.stringify(node.origin)]={enabled:true,inherit:true,manual:[],imageV2:{},paintLocks:['ordinary:text']};
+ assert.equal(nodeTextPaint(world,node).patternSource,undefined,'a node-local lock overrides inherited pattern routing');
 });

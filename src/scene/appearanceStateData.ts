@@ -1,5 +1,6 @@
 import {DEFAULT_TEXT_FONT} from '../properties/defaultFont.ts';
 import type {AutoColorRule} from './autoColors.ts';
+import {inkBindingIds,libraryInkId} from './inkFilterProfiles.ts';
 import {validateAppearance,validatePaint,type Paint} from '../properties/visual.ts';
 
 /** Saved authored AC/M configuration; derived wallpaper pixels and UI sessions
@@ -17,6 +18,8 @@ export function validateAppearanceState(value:unknown):asserts value is Appearan
  if(s.rule!==null){
   if(!s.rule||typeof s.rule!=='object'||Array.isArray(s.rule)||Object.keys(s.rule).some(k=>!['enabled','inherit','manual','inactiveManual','imageV2','acChannels','paintLocks'].includes(k)))throw Error('Invalid saved appearance rule.');
   validateAppearance({imageColors:{default:s.rule}});
+  const profiles=s.rule.imageV2?.inkFilters;
+  if(profiles&&(Object.keys(profiles.shared).some(libraryInkId)||Object.values(profiles.components).flatMap(inkBindingIds).some(libraryInkId)))throw Error('Saved appearance state must be independent of workspace preset references.');
  }
  validatePaint(appearanceStateTypography(s.typography),true);
 }

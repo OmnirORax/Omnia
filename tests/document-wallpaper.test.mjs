@@ -2,12 +2,24 @@ import {createWorldSpatialPaint,paintWorldSpatialEmission} from "../src/world/sp
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper} from '../src/scene/documentWallpaper.ts';
+import {beginWallpaperSliderPreview,createDocumentColorFields,createDocumentWallpaper,useDocumentWallpaper,acquireTextWallpaper,screenSpatialPalette} from '../src/scene/documentWallpaper.ts';
 import {createDocumentPixelPainter} from '../src/text/imagePixelPresentation.ts';
 import {createDocumentColorComposite,createDocumentContour} from '../src/text/documentColorComposite.ts';
 import {createWallpaperSampling} from '../src/scene/wallpaperSample.ts';
 import {visibleTextCenter} from '../src/text/visibleTextCenter.ts';
 import {encodeMotifInk} from '../src/scene/motifMapper.ts';
+
+test('screen-space carriers opt into the shared centered motif field without creating geometry-specific layouts',()=>{
+ const palette={version:2,mode:'text',centerImagePixels:true,motifFit:true,motifExtent:'finite',motifCopies:'adaptive',scale:1.2,
+  pixelMotifs:{image:'source',size:[.2,.2],patches:[{source:[0,0,.2,.2],x:0,y:0,scale:1}]}};
+ const ordinary=screenSpatialPalette(palette);
+ assert.equal(ordinary.centerImagePixels,undefined);
+ assert.equal(ordinary.pixelMotifs,undefined);
+ const selected=screenSpatialPalette(palette,true);
+ assert.strictEqual(selected,palette,'all selected spatial carriers reuse the same source palette');
+ assert.equal(selected.motifFit,true);
+ assert.deepEqual(selected.pixelMotifs,palette.pixelMotifs);
+});
 
 test('GPU glyph contours retain antialiasing and leave the glyph core transparent',()=>{
  const mask=new T.CanvasTexture({width:8,height:8});
@@ -37,7 +49,7 @@ test('GPU glyph contours retain antialiasing and leave the glyph core transparen
  }finally{composite.material.dispose();contour.dispose();mask.dispose();}
 });
 
-test('canonical source field shares both raw and mapped attachments and does not bake glow',t=>{
+test('canonical source field shares AC and backdrop attachments without an M mapping target',t=>{
  const previousDocument=globalThis.document;
  globalThis.document={documentElement:{style:{setProperty(){},removeProperty(){}}}};
  t.after(()=>{globalThis.document=previousDocument;});
@@ -50,7 +62,7 @@ test('canonical source field shares both raw and mapped attachments and does not
  try{
   wallpaper.resize(800,600);useDocumentWallpaper(host,palette);
   const first=fields.update();
-  assert.equal(first.base.length,3);assert.equal(draws,1);
+  assert.equal(first.base.length,2);assert.equal(draws,1);
   assert.strictEqual(second.update().base,first.base);
   useDocumentWallpaper(host,{...palette,motifChannels:['textGlow']});
   assert.strictEqual(fields.update().base,first.base);
@@ -69,7 +81,7 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
   setRenderTarget(next){target=next;},
   render(){
    draws++;
-   if(target.textures.length===3)output=target;
+   if(target.textures.length===2)output=target;
   },
   async readRenderTargetPixelsAsync(){assert.fail('World color fields stay in the renderer');},
  };
@@ -84,8 +96,8 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
    pixelContourV2:true,pixelGlowMode:'field',pixelWaitForIdle:false};
   const ready=new Promise(resolve=>{painted=resolve;});
   spatialPaint.update(palette);
-  first=acquireTextWallpaper(palette,true);
-  second=acquireTextWallpaper(palette,true);
+  first=acquireTextWallpaper(palette,true,true);
+  second=acquireTextWallpaper({...palette,uiEmission:{fillGain:.4,saturation:.2}},true,true);
   assert.equal(first.colorTextures,undefined);
   await ready;
   assert.equal(draws,1);
@@ -96,7 +108,7 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
   const surfaceShader={uniforms:{},fragmentShader:'#include <color_fragment>'};
   body.onBeforeCompile(surfaceShader,renderer);
   assert.strictEqual(surfaceShader.uniforms.spatialWorldField.value,output.textures[0]);
-  assert.match(surfaceShader.fragmentShader,/diffuseColor.rgb=linearColour\(fieldSample.rgb\)\*spatialWorldWeight/);
+  assert.match(surfaceShader.fragmentShader,/diffuseColor.rgb=linearColour\(sourceInk\)\*spatialWorldWeight/);
 
   spatialPaint.applyGlow(body,true);
   paintWorldSpatialEmission(body,mask,.4);
@@ -119,7 +131,7 @@ test('world labels acquire the canonical AC field without a bitmap readback', {t
  }
 });
 
-test('CSS consumers share raw publication and request mapped publication only when needed', {timeout:5000}, async t=>{
+test('CSS consumers share one raw publication regardless of legacy M routing', {timeout:5000}, async t=>{
  const previous={document:globalThis.document,Image:globalThis.Image};
  const host=()=>{
   const values=new Map();
@@ -154,18 +166,51 @@ test('CSS consumers share raw publication and request mapped publication only wh
   useDocumentWallpaper(first,palette,undefined,'spatial-fill');
   useDocumentWallpaper(second,palette,undefined,'spatial-glow','icon');
   await ready;
-  assert.deepEqual(attachments,[0,2]);
-  assert.notEqual(first.style.getPropertyValue(fill),second.style.getPropertyValue(fill));
+  assert.deepEqual(attachments,[0]);
+  assert.equal(first.style.getPropertyValue(fill),second.style.getPropertyValue(fill));
   assert.equal(first.style.getPropertyValue(glow),undefined);
   const glowUrl=JSON.parse(second.style.getPropertyValue(glow).slice(4,-1));
   assert.ok((await fetch(glowUrl)).ok);
 
   useDocumentWallpaper(second,palette,undefined,'spatial-fill');
   assert.equal(second.style.getPropertyValue(glow),undefined);
-  await assert.rejects(fetch(glowUrl));
-  assert.deepEqual(attachments,[0,2],'switching to an already published raw field requires no new readback');
+  assert.ok((await fetch(glowUrl)).ok,'the first consumer still owns the shared source publication');
+  assert.deepEqual(attachments,[0],'switching consumers requires no second mapped-field readback');
   assert.ok(first.style.getPropertyValue(fill));
  }finally{
   useDocumentWallpaper(first);useDocumentWallpaper(second);wallpaper.dispose();
  }
+});
+
+test('exclusive same-size source fields reuse textures while shared fields remain immutable to their other owners',t=>{
+ const previousDocument=globalThis.document;
+ globalThis.document={documentElement:{style:{setProperty(){},removeProperty(){}}}};
+ t.after(()=>{globalThis.document=previousDocument;});
+ const host={toggleAttribute(){},style:{setProperty(){},removeProperty(){}}};
+ let target=null,draws=0;
+ const renderer={capabilities:{maxTextureSize:4096},getRenderTarget:()=>target,setRenderTarget:next=>{target=next;},render(){draws++;}};
+ const {uniforms}=createWallpaperSampling();uniforms.image.value=new T.Texture();
+ const wallpaper=createDocumentWallpaper(renderer,uniforms),fields=createDocumentColorFields(renderer,host,()=>{}),second=createDocumentColorFields(renderer,host,()=>{});
+ let palette={version:2,mode:'text',colors:['#12347b'],uiEmission:{enabled:true,fillGain:1,fillOffset:0,saturation:1,bwCutoff:0}};
+ try{
+  wallpaper.resize(800,600);useDocumentWallpaper(host,palette);
+  const first=fields.update();
+  let revision=first.baseRevision;
+  for(const [key,value] of [['fillGain',1.2],['fillOffset',.1],['bwCutoff',.17],['saturation',.8]]){
+   palette={...palette,uiEmission:{...palette.uiEmission,[key]:value}};
+   useDocumentWallpaper(host,palette);
+   const next=fields.update();
+   assert.strictEqual(next.base,first.base);
+   assert.ok(next.baseRevision>revision);revision=next.baseRevision;
+  }
+  assert.equal(draws,5);
+  assert.strictEqual(second.update().base,first.base);
+  useDocumentWallpaper(host,{...palette,uiEmission:{...palette.uiEmission,fillGain:1.4}});
+  const changed=fields.update();
+  assert.notStrictEqual(changed.base,first.base,'never overwrite another active lease');
+  assert.strictEqual(second.update().base,changed.base);
+  assert.equal(draws,6);
+  wallpaper.resize(640,480);
+  assert.notStrictEqual(fields.update().base,changed.base,'different dimensions retain the normal allocation path');
+ }finally{second.dispose();fields.dispose();useDocumentWallpaper(host);wallpaper.dispose();}
 });

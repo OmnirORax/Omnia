@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createPerformanceOverlay } from '../src/ui/performanceOverlay.ts';
 
 function harness() {
@@ -137,4 +138,15 @@ test('pause publishes pending samples and freezes them until resumed or reset', 
   tick(2050);
   tick(2070);
   assert.deepEqual(values(), ['50.00', '20.0', '20.0', '20.0', '20.0', '20.0']);
+});
+
+
+test('performance overlay has no panel or graph background', async () => {
+  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+  const panel = css.match(/#performance-overlay\s*\{([^}]+)\}/)?.[1] ?? '';
+  const graph = css.match(/#performance-overlay canvas\s*\{([^}]+)\}/)?.[1] ?? '';
+  assert.match(panel, /background:\s*transparent/);
+  assert.match(panel, /border:\s*0/);
+  assert.match(panel, /padding:\s*0/);
+  assert.match(graph, /background:\s*transparent/);
 });

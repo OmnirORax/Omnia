@@ -28,7 +28,7 @@ test('the text extent stays live during input and never scans labels during rend
  const reference=observeDocumentTextCenter(view),worldReference=observeWorldTextCenter(scene,camera),renderer={getDrawingBufferSize:size=>size.set(200,200)};
  const settle=()=>new Promise(resolve=>setTimeout(resolve,20));
  try{
-  packedTextureGlow(material);updateTextureTextPalette(material,{mode:'text',distribution:'pixels',centerImagePixels:true,colors:['#00ff00']});
+  packedTextureGlow(material);updateTextureTextPalette(material,{mode:'text',distribution:'pixels',centerImagePixels:true,colors:['#00ff00']},false,false,undefined,false,true);
   const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});
   assert.ok(shader.uniforms.fieldFill);
   for(let i=0;i<20;i++)bindWorldText(renderer);
