@@ -9,7 +9,7 @@ export async function draftRequest(query='',method='GET',body?:unknown){
   if(response.status===409&&method!=='POST')throw new DraftConflictError();
   if(!response.ok){
    const value=await response.json().catch(()=>null);
-   const message=![413,429,546].includes(response.status)&&typeof value?.error==='string'?value.error:requestFailure(response.status);
+   const message=![413,429,546].includes(response.status)&&typeof value?.error==='string'?value.error:requestFailure(response.status===403&&value===null?401:response.status);
    if(method==='POST')throw new DraftRelayError(response.status,message);
    throw Error(message);
   }

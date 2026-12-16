@@ -10,6 +10,8 @@ test('draft requests explain conflicts, plain-text service errors, sessions and 
    [()=>Response.json({error:'The shared image library is full.'},{status:400}),/image library is full/],
    [()=>new Response('resource limit',{status:546}),/resource limit.*smaller image/],
    [()=>new Response('<html>Sign in</html>',{status:403}),/Access session.*sign in/],
+   [()=>Response.json({error:'Shared Draft is restricted to its owner.'},{status:403}),/restricted to its owner/],
+   [()=>Response.json({error:'Shared Draft owner authorization is not configured.'},{status:503}),/owner authorization is not configured/],
    [()=>new Response('busy',{status:503}),/HTTP 503.*Retry/],
    [()=>new Response('large',{status:413}),/too large/],
    [()=>new Response('rate limit',{status:429}),/Wait a moment/],
