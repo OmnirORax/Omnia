@@ -13,13 +13,13 @@ export function classifiedDraftRelay(options){
  return {
   requireLauncher,
   begin(choice){
-   if(choice!=='local'&&choice!=='remote')throw new DraftRelayError(400,'Choose Push or Pull to start a Shared Draft transfer.');
+   if(choice!=='local'&&choice!=='remote'&&choice!=='auto')throw new DraftRelayError(400,'Choose Push or Pull to start a Shared Draft transfer.');
    snapshots.reset();intent=choice;
   },
-  pushing:()=>intent==='local',
-  load:()=>snapshots.load(intent),
+  pushing:()=>intent==='local'||intent==='auto',
+  async load(){const loaded=await snapshots.load(intent);if(intent==='remote')intent='auto';return loaded;},
   save:input=>{
-   if(intent!=='local')throw new DraftRelayError(400,'Start an explicit Push before saving the Shared Draft.');
+   if(intent!=='local'&&intent!=='auto')throw new DraftRelayError(400,'Start an explicit Push before saving the Shared Draft.');
    return snapshots.save(input);
   },
  };

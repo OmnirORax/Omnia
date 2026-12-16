@@ -2,7 +2,7 @@ import {checkedWorld,sceneReferences} from '../core/transfer.ts';
 import type {World} from '../core/model.ts';
 import {DEFAULT_BACKGROUND} from '../scene/defaultBackground.ts';
 import {draftRequest} from './request.ts';
-import type {createClassifiedDraft,DraftChoice} from '../../scripts/classified-draft.ts';
+import type {createClassifiedDraft,DraftIntent} from '../../scripts/classified-draft.ts';
 import {pendingImageDeletions,acknowledgeImageDeletions} from './imageDeletions.ts';
 type Asset={id:string;name:string;type:string};
 export function createDraftClient({snapshots,request=draftRequest}:{
@@ -12,14 +12,14 @@ export function createDraftClient({snapshots,request=draftRequest}:{
  let groupId:string|undefined;
  return{
   group:()=>groupId,
-  async load(choice?:DraftChoice){
+  async load(choice?:DraftIntent){
    groupId=undefined;
    const value=snapshots?await snapshots.load(choice):await(await request()).json();
    if(value.version!==1||!Number.isSafeInteger(value.revision)||!Array.isArray(value.assets))throw Error('Unsupported shared draft.');
    const world=checkedWorld(value.world);
    groupId=typeof value.groupId==='string'?value.groupId:undefined;
    assets=value.assets;assetReuse=value.assetReuse===true;known=new Set(assets.map(asset=>asset.id));
-   return{revision:value.revision,world};
+   return{revision:value.revision,world,uninitialized:value.uninitialized===true};
   },
   async restore(world:World){
    const references=[...sceneReferences(world)].filter(id=>id!==DEFAULT_BACKGROUND.id);

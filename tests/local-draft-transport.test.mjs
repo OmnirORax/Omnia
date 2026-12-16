@@ -121,3 +121,25 @@ test('historical adapter enables only the known native draft lifecycle and prese
  assert.equal(typeof module.createLocalDraftActions,'function');
  await build({stdin:{contents:adapted,loader:'ts'},bundle:true,external:['virtual:omnium-local-draft-actions'],write:false});
 });
+
+test('automatic startup uses only a cached Access session, then allows revision-pinned saves',async t=>{
+ let prompts=0,cached=0,writes=0;
+ const {request}=await listen(t,{login:async()=>{prompts++;return jwt;},cachedLogin:async()=>{cached++;return jwt;},
+  async fetcher(_url,init){
+   const input=JSON.parse(init.body);
+   if(input.operation==='read')return Response.json({data:{groupId,revision:7,producingCommit:revision,snapshot:{world},assets:[]}});
+   assert.equal(input.operation,'save');assert.equal(input.expectedRevision,7);writes++;
+   return Response.json({data:{groupId,revision:8,producingCommit:revision}});
+  }});
+ assert.equal((await request('/api/draft/sign-in',{method:'POST',headers:{'x-omnium-draft-intent':'auto'}})).status,204);
+ assert.equal((await request('/api/draft')).status,200);
+ assert.equal((await request('/api/draft',{method:'PUT',body:JSON.stringify({version:1,revision:7,world})})).status,200);
+ assert.equal(cached,1);assert.equal(prompts,0);assert.equal(writes,1);
+});
+test('automatic startup without a cached session stays local without a browser login',async t=>{
+ let prompts=0;
+ const {request}=await listen(t,{login:async()=>{prompts++;return jwt;},cachedLogin:async()=>null,
+  fetcher:async()=>assert.fail('No authenticated cloud request expected')});
+ assert.equal((await request('/api/draft/sign-in',{method:'POST',headers:{'x-omnium-draft-intent':'auto'}})).status,401);
+ assert.equal((await request('/api/draft')).status,401);assert.equal(prompts,0);
+});

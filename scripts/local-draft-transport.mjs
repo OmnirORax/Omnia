@@ -4,6 +4,8 @@ import {Readable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
+import {homedir} from 'node:os';
+import {readdir,readFile,stat} from 'node:fs/promises';
 import {createLocalDraftActions} from './local-draft-actions.ts';
 import {classifiedDraftRelay,DraftRelayError,losslessDraftWorld} from './classified-draft-relay.mjs';
 
@@ -36,6 +38,30 @@ function tokenInfo(output){
  }catch{return null;}
 }
 
+// Reuse cloudflared's application-token cache, never an org token or browser
+// credential. An expired session must not open a login window on startup.
+// The hosted service still verifies signature, audience and owner.
+export async function cachedAccessToken(directory=join(homedir(),'.cloudflared')){
+ try{
+  const entries=await readdir(directory,{withFileTypes:true});
+  const candidates=[];
+  for(const entry of entries){
+   if(!entry.isFile()||!/^omnium\.nexus-[a-f0-9]{64}-token$/.test(entry.name))continue;
+   try{
+    const file=join(directory,entry.name);
+    if((await stat(file)).size>16000)continue;
+    const value=tokenInfo(await readFile(file,'utf8'));
+    if(!value)continue;
+    const claims=JSON.parse(Buffer.from(value.value.split('.')[1],'base64url'));
+    const audience=entry.name.slice('omnium.nexus-'.length,-'-token'.length);
+    if(claims.iss!=='https://omnia-web-bae-pages.cloudflareaccess.com'||!Array.isArray(claims.aud)||!claims.aud.includes(audience))continue;
+    candidates.push(value);
+   }catch{/* Ignore expired or malformed cache entries. */}
+  }
+  return candidates.sort((a,b)=>b.expires-a.expires)[0]??null;
+ }catch{return null;}
+}
+
 function trustedLocal(request){
  if(!loopback.has(request.socket.remoteAddress)||request.headers['sec-fetch-site']!=='same-origin')return false;
  try{
@@ -59,14 +85,14 @@ function draftQuery(url,method){
  return method==='PUT'&&url.search==='?reuse=1';
 }
 
-export function localDraftTransport({fetcher=fetch,login=accessToken,revision,binding,verifyWorld}={}){
+export function localDraftTransport({fetcher=fetch,login=accessToken,cachedLogin=cachedAccessToken,revision,binding,verifyWorld}={}){
  let session=null,signingIn=null,renew=false;
  const active=()=>session&&session.expires>Date.now()/1000+15;
- const authorize=()=>{
+ const authorize=(interactive)=>{
   if(active())return Promise.resolve(session);
-  signingIn??=Promise.resolve().then(()=>login(renew)).then(result=>{
+  signingIn??=Promise.resolve().then(()=>interactive?login(renew):renew?null:cachedLogin()).then(result=>{
    session=typeof result==='string'?tokenInfo(result):result;
-   if(!active())throw Error('No current Access session.');
+   if(!active())throw new DraftRelayError(401,'Sign in to synchronize this workspace. Local work is preserved.');
    renew=false;
    return session;
   }).finally(()=>{signingIn=null;});
@@ -110,7 +136,7 @@ export function localDraftTransport({fetcher=fetch,login=accessToken,revision,bi
   if(!trustedLocal(request))return reply(403,'Shared Draft is available only to the same loopback workspace.');
   if(url.pathname===signInPath){
    if(method!=='POST'||url.search)return reply(405,'Use POST to sign in.');
-   try{workspace.requireLauncher();workspace.begin(request.headers['x-omnium-draft-intent']);await authorize();return reply(204);}
+   try{workspace.requireLauncher();const intent=request.headers['x-omnium-draft-intent'];workspace.begin(intent);await authorize(intent!=='auto'||request.headers['x-omnium-draft-interactive']==='1');return reply(204);}
    catch(error){if(error instanceof DraftRelayError)return report(error);return reply(401,error.code==='ENOENT'
     ?'Install cloudflared to sign in to Shared Draft.'
     :'Cloudflare Access sign-in did not finish. Choose Push or Pull to retry.');}

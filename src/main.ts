@@ -955,8 +955,9 @@ if(hostedSharedDraft||localSharedDraft){
  const indicator=document.createElement('button');indicator.type='button';indicator.setAttribute('aria-label','Shared draft');const draftRoot=document.createElement('div'),draftDetails=document.createElement('div');draftDetails.hidden=true;draftRoot.append(indicator,draftDetails);draftControl=draftRoot;
  let issue='',hasLocal=true;try{hasLocal=!!(localStorage.getItem('omnium.v2.world.3')??localStorage.getItem('omnium.v2.world.2')??localStorage.getItem('omnium.v2.world.1'));}catch{/* Preserve recovery mode. */}
  const sync=createDraftSync({
-  read:()=>store.mainWorld,hasLocal,autoLoad:location.hostname.endsWith('.omnia-web-bae.pages.dev'),
-  load:choice=>api.load(choice),save:(world,revision)=>api.save(world,revision),
+  read:()=>store.mainWorld,hasLocal:hasLocal&&document.documentElement.dataset.omniumWorkspaceInherited!=='true',autoLoad:localSharedDraft||location.hostname.endsWith('.omnia-web-bae.pages.dev'),
+  autoCreate:()=>hasLocal,canSave:()=>!store.message,
+  load:choice=>api.load(choice??(localSharedDraft||location.hostname.endsWith('.omnia-web-bae.pages.dev')?'auto':undefined)),save:(world,revision)=>api.save(world,revision),
   marker:markers.current,remember:markers.remember,
   replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(universalHistory.branches.active||store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();closeScenes();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');markers.beforeReplace();selection.clear();store.replace(world);refresh();},
   status:(phase,error)=>{indicator.textContent=`Draft · ${phase}`;issue=error??'';renderDraftDetails();},
@@ -966,21 +967,20 @@ if(hostedSharedDraft||localSharedDraft){
   else if(error){indicator.textContent='Draft · Failed';issue=error;}
   renderDraftDetails();
  }):undefined;
+ saveSharedDraft=sync.save;store.subscribeMain(sync.changed);
  if(localActions){indicator.textContent='Draft · Local';issue='Ready';}
- else{saveSharedDraft=sync.save;store.subscribeMain(sync.changed);}
  function renderDraftDetails(){
   const output=document.createElement('output');output.setAttribute('aria-live','polite');output.textContent=issue||sync.phase;draftDetails.replaceChildren(output);
-  if(localActions?localActions.busy():sync.phase==='Loading'||sync.phase==='Saving')return;
-  if(!localActions&&sync.phase==='Failed'){const retry=document.createElement('button');retry.textContent='Retry';retry.onclick=()=>{void sync.load();};draftDetails.append(retry);}
+  if(localActions?.busy()||sync.phase==='Saving'||!localActions&&sync.phase==='Loading')return;
+  if(sync.phase==='Failed'||localActions){const retry=document.createElement('button');retry.textContent=localActions?'Connect':'Retry';retry.onclick=()=>{void (localActions?localActions.start(true):sync.load());};draftDetails.append(retry);}
   for(const [label,choice] of [['Pull','remote'],['Push','local']] as const){const button=document.createElement('button');button.textContent=label;button.onclick=()=>{void (localActions?localActions.run(choice):sync.load(choice));};draftDetails.append(button);}
  }
  viewHistory.factory('sharedDraft',()=>{openWorkspace();draftDetails.hidden=false;});
  indicator.onclick=()=>{draftDetails.hidden=!draftDetails.hidden;renderDraftDetails();};
- if(!localActions){
-  window.addEventListener('online',()=>{if(sync.phase==='Failed')void sync.load();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)void sync.save();});
-  void sync.load().finally(restoreWorkspaceSession);
- }
+ window.addEventListener('online',()=>{if(sync.phase==='Failed'||localActions)void (localActions?localActions.start():sync.load());});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)void sync.save();});
+ if(localActions){if(location.port==='5174')void localActions.start();}
+ else void sync.load().finally(restoreWorkspaceSession);
 }
 
 // Restore data owners before reconstructing their windows, including lazy editors.

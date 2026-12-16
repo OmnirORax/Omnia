@@ -296,7 +296,7 @@ function browserModule(group,token,revision){
   "addEventListener('pageshow',event=>{if(event.persisted)location.reload();});",
   "if(!navigator.locks){fail('Web Locks are required; use a current Chromium browser.');}else navigator.locks.request('omnium-historical-workspace',{ifAvailable:true},async lock=>{",
   "if(!lock)throw Error('Close the other historical workspace tab and reload.');",
-  "const changed=await activateGroup(localStorage,target,async payload=>{const response=await fetch("+JSON.stringify(PREFIX+'transition')+",{method:'POST',headers:{'content-type':'application/json','x-omnium-launcher':token},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw Error(result.error||'Workspace transition failed.');return result.data;});",
+  "const changed=await activateGroup(localStorage,target,async payload=>{const response=await fetch("+JSON.stringify(PREFIX+'transition')+",{method:'POST',headers:{'content-type':'application/json','x-omnium-launcher':token},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw Error(result.error||'Workspace transition failed.');if(result.created)document.documentElement.dataset.omniumWorkspaceInherited='true';return result.data;});",
   "if(changed)sessionStorage.clear();protectSharedAssets();",
   "await import('/src/main.ts');",
   "history.replaceState(history.state,'',revisionAddress(location.href,"+JSON.stringify(revision)+"));",
@@ -378,7 +378,8 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
       switching=true;res.once('finish',()=>onSwitch(target));reply(200,{accepted:true});return;
      }
      assert(!switching,'A switch is already in progress.');
-     reply(200,{data:prepareTransition(registry,group,data,archives)});
+     const created=archives.read(group)===undefined;
+     reply(200,{data:prepareTransition(registry,group,data,archives),created});
     }catch(error){reply(409,{error:error instanceof Error?error.message:'Workspace transition failed.'});}
    });
   }
@@ -474,7 +475,7 @@ async function main(){
  }catch(error){await server.close();throw error;}
  console.log('Historical revision '+revision.slice(0,7)+' | workspace group '+group.slice(0,7)+' | '+ORIGIN);
  console.log('Switch in the same browser tab using '+ORIGIN+'/?rev=COMMIT');
- console.log('Shared Draft uses Cloudflare Access for manual Push and Pull. Scene originals are retained.');
+ console.log('Shared Draft reconnects using your existing Cloudflare Access session. Scene originals and local recovery are retained.');
  process.send({type:'ready',revision});
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(error.message);process.exitCode=1;});

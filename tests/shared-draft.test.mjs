@@ -74,3 +74,27 @@ test('shared drafts preserve saved windows, layout, selection and panel values',
  assert.throws(()=>checkedWorld({...state.world,session:{...state.world.session,views:{state:{windows:{bad:{kind:'document',instance:-1}}},poses:{}}}}),/Invalid workspace windows/);
  sync.dispose();second.sync.dispose();
 });
+
+test('a proved new group saves inherited local work instead of replacing it with an empty remote',async()=>{
+ const seed=emptyWorld();seed.settings.latticeScale=3;let written,revision=0;
+ const {state,sync}=fixture({hasLocal:false,autoCreate:()=>true,read:()=>seed,
+  load:async()=>({world:emptyWorld(),revision:0,uninitialized:true}),
+  replace:async()=>assert.fail('Uninitialized cloud group replaced local work'),
+  save:async(world,expected)=>{assert.equal(expected,0);written=structuredClone(world);return ++revision;},
+ });
+ try{await sync.load();await sync.save();assert.deepEqual(written,seed);assert.equal(state.phase,'Saved');}
+ finally{sync.dispose();}
+});
+test('a fresh device does not publish an empty group until an actual edit',async()=>{
+ const {state,sync}=fixture({autoCreate:()=>false,load:async()=>({world:emptyWorld(),revision:0,uninitialized:true}),
+  save:async()=>assert.fail('Fresh startup must not publish an empty group')});
+ try{await sync.load();await sync.save();assert.equal(state.phase,'Local');}
+ finally{sync.dispose();}
+});
+test('recovery state cannot automatically publish a new group',async()=>{
+ const {state,sync}=fixture({hasLocal:true,autoCreate:()=>true,canSave:()=>false,
+  load:async()=>({world:emptyWorld(),revision:0,uninitialized:true}),
+  save:async()=>assert.fail('Recovery must not publish')});
+ try{await sync.load();await sync.save();assert.equal(state.phase,'Failed');}
+ finally{sync.dispose();}
+});

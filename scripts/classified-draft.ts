@@ -44,6 +44,7 @@ type DraftInput={version:1;revision:number;world:World;deletedImages?:string[]};
 type Create={operation:'create';producingCommit:string;catalog:Catalog;world:World;deletedImages:string[]};
 type Save={operation:'save';groupId:string;expectedRevision:number;expectedCommit:string;producingCommit:string;world:World;deletedImages:string[]};
 export type DraftChoice='local'|'remote';
+export type DraftIntent=DraftChoice|'auto';
 export function createClassifiedDraft({revision,binding,verifyWorld,classified}:{
  revision:string;binding:Binding;verifyWorld?:(world:World)=>boolean|Promise<boolean>;
  classified:(input:object)=>Promise<unknown>;
@@ -79,7 +80,7 @@ export function createClassifiedDraft({revision,binding,verifyWorld,classified}:
    if(busy)throw new DraftRelayError(409,'A Shared Draft transfer is already in progress.');
    observed=undefined;
   },
-  load:(intent?:DraftChoice)=>run(async()=>{
+  load:(intent?:DraftIntent)=>run(async()=>{
    observed=undefined;
    const group=binding.get();
    if(group)return read(group);
@@ -101,9 +102,9 @@ export function createClassifiedDraft({revision,binding,verifyWorld,classified}:
     const adopted=await classified({...operation,requestId:await requestId(operation)}) as Metadata;
     return read(checkGroup(adopted));
    }
-   if(intent!=='local')throw new DraftRelayError(404,'There is no compatible Shared Draft for this workspace. Push to start its cloud group.');
+   if(intent!=='local'&&intent!=='auto')throw new DraftRelayError(404,'There is no compatible Shared Draft for this workspace. Push to start its cloud group.');
    observed={revision:0,catalog:resolution.catalog};
-   return {version:1 as const,revision:0,world:emptyWorld,assets:[],assetReuse:true,groupId:undefined};
+   return {version:1 as const,revision:0,world:emptyWorld,assets:[],assetReuse:true,groupId:undefined,uninitialized:true};
   }),
   save:(input:DraftInput)=>run(async()=>{
    if(input?.version!==1||!version(input.revision)||!input.world)

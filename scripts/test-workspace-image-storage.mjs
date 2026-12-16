@@ -268,7 +268,7 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
   async function launch(revision){
    await close();
    const middleware=localDraftTransport({revision,binding:getBinding(revision),verifyWorld:world=>losslessDraftWorld(createStore,world),
-    login:async()=>assertion,async fetcher(url,init){
+    login:async()=>assertion,cachedLogin:async()=>assertion,async fetcher(url,init){
      assert.equal(new URL(url).origin,'https://omnium.nexus');
      assert.equal(init.redirect,'manual');
      assert.equal(init.headers['cf-access-token'],assertion);
@@ -415,8 +415,8 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
    request=await launch(incompatible);
    assert.equal((await signIn(request,'remote')).status,204);
    assert.equal((await request(draft)).status,404);
-   assert.equal((await signIn(request,'local')).status,204);
-   assert.equal((await(await request(draft)).json()).revision,0);
+   assert.equal((await signIn(request,'auto')).status,204);
+   const freshGroup=await(await request(draft)).json();assert.equal(freshGroup.revision,0);assert.equal(freshGroup.uninitialized,true);
    assert.deepEqual(await(await request(draft+'?reuse=1',{method:'PUT',body:JSON.stringify([nextId])})).json(),{ids:[nextId]});
    lostOperation='create';
    assert.equal((await push(request,0,local)).status,502);
@@ -425,6 +425,12 @@ await withDisposablePostgres('image-storage',async(execute,{name,docker})=>{
    assert.equal((await(await request(draft)).json()).revision,1);
    assert.equal((await(await push(request,1,local)).json()).revision,1);
    assert.notEqual(getBinding(incompatible).get(),firstGroup);
+   // Another machine with no local registry binding resolves the same server group.
+   const bound=getBinding(incompatible).get();registry.groups[incompatible]={};
+   request=await launch(incompatible);
+   assert.equal((await signIn(request,'auto')).status,204);
+   assert.equal((await(await request(draft)).json()).groupId,bound);
+   assert.equal(getBinding(incompatible).get(),bound);
    const separateHost=createHostedDraftClient(previewStorage,undefined,build(incompatible));
    assert.deepEqual((await separateHost.load()).world,local);
    assert.equal(separateHost.group(),getBinding(incompatible).get());
