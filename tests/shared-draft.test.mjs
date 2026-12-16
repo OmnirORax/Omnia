@@ -99,15 +99,19 @@ test('recovery state cannot automatically publish a new group',async()=>{
  finally{sync.dispose();}
 });
 
-test('a pending exact comparison keeps local data and retries through the ordinary safe loader',async t=>{
+test('a pending exact comparison keeps local data and retries through the ordinary safe loader',{timeout:10000},async t=>{
  t.mock.timers.enable({apis:['setTimeout','Date']});
- let attempts=0;const remote=emptyWorld();remote.settings.latticeScale=3;
- const {state,sync}=fixture({load:async()=>{if(++attempts===1)throw Object.assign(Error('Checking compatibility'),{status:425});return {world:remote,revision:7};}});
+ let attempts=0;const remote=emptyWorld(),saved=pending();remote.settings.latticeScale=3;
+ const {state,sync}=fixture({
+  load:async()=>{if(++attempts===1)throw Object.assign(Error('Checking compatibility'),{status:425});return {world:remote,revision:7};},
+  status:phase=>{if(phase==='Saved')saved.resolve();},
+ });
  try{
-  await sync.load();assert.equal(state.phase,'Failed');assert.equal(state.saves,0);
+  await sync.load();assert.equal(sync.phase,'Failed');assert.equal(state.saves,0);
   t.mock.timers.tick(15000);
-  // Wait for the normal asynchronous signature and replacement.
-  for(let i=0;i<100&&state.phase!=='Saved';i++)await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(attempts,2);assert.equal(state.phase,'Saved');assert.deepEqual(state.world,remote);
+  // WebCrypto hashing completes asynchronously. Await the actual state
+  // transition rather than assuming a fixed number of event-loop iterations.
+  await saved.promise;
+  assert.equal(attempts,2);assert.equal(sync.phase,'Saved');assert.deepEqual(state.world,remote);
  }finally{sync.dispose();t.mock.timers.reset();}
 });
