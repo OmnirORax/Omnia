@@ -20,7 +20,7 @@ import { functionInputValue } from "../properties/runtimeInputs";
 import { OMNIC_CONSUMER } from "./omnic.function";
 import { operationTool, isOperationTool, applyOperationTool, insertConstruction } from "./tools";
 import { snappedAngle, rotationStops } from "./rotation";
-import { useLayoutEffect, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { closedComposerDraft, forgetClosedComposerDraft, preserveClosedComposerHistory } from "./draftHistory";
 import { objectResolver } from "./revisions";
 import type { Recipe, Component, Application, Params } from "./model";
@@ -69,6 +69,15 @@ const allComponents = (components: readonly Component[]): Component[] => compone
 const updateComponents = (components: Component[], id: string, change: (component: Component) => Component): Component[] => components.map(component => component.id === id ? change(component) : component.children ? { ...component, children: updateComponents(component.children, id, change) } : component);
 const removeComponent = (components: Component[], id: string): Component[] => components.filter(component => component.id !== id).map(component => component.children ? { ...component, children: removeComponent(component.children, id) } : component);
 const id = () => crypto.randomUUID();
+function sameAtomnicBridgeState(a:AtomnicInteraction|null,b:AtomnicInteraction|null){
+ if(a===b)return true;if(!a||!b)return false;
+ const point=(left: {x:number;y:number}|null|undefined,right:{x:number;y:number}|null|undefined)=>left===right||!!left&&!!right&&left.x===right.x&&left.y===right.y;
+ const list=(left:readonly string[],right:readonly string[])=>left===right||left.length===right.length&&left.every((value,index)=>value===right[index]);
+ return a.bounds.x===b.bounds.x&&a.bounds.y===b.bounds.y&&a.bounds.width===b.bounds.width&&a.bounds.height===b.bounds.height&&
+  a.cursorZone===b.cursorZone&&a.gridPitch===b.gridPitch&&point(a.ghost,b.ghost)&&a.ghost?.radius===b.ghost?.radius&&a.ghost?.color===b.ghost?.color&&
+  list(a.selected,b.selected)&&point(a.pivot,b.pivot)&&a.phase===b.phase&&a.select===b.select&&a.down===b.down&&a.move===b.move&&
+  a.up===b.up&&a.cancel===b.cancel&&a.options===b.options&&a.context===b.context;
+}
 function restoredDraft(entity: ObjectRef, draftId=entity.id, initialRecipe?: Recipe,hosted?:Recipe): { recipe: Recipe; baseRevision: number | null } {
   if(hosted)return {recipe:validateRecipe(hosted),baseRevision:entity.omnic?.revision??null};
   const closed = closedComposerDraft(`omnic.draft:${draftId}`); if (closed) return closed;
@@ -111,7 +120,8 @@ export function OmnicComposer({ entity, objects, history, onSave, onCopy, worksp
   const presetPoint=useRef({x:0,y:0});
   const [presetSession,setPresetSession]=useNavigationState<{ids:string[];degree?:string;configure?:boolean}|null>('composer-presets',null);
   const [radarPanel,setRadarPanel]=useNavigationState<RadarPanel|null>('composer-panel',null);
-  const [atomnicBridge,setAtomnicBridge]=useState<AtomnicInteraction|null>(null);
+  const [atomnicBridge,setAtomnicBridge]=useState<AtomnicInteraction|null>(null),atomnicBridgeRef=useRef<AtomnicInteraction|null>(null);
+  const updateAtomnicBridge=useCallback((next:AtomnicInteraction|null)=>{const previous=atomnicBridgeRef.current;atomnicBridgeRef.current=next;if(!sameAtomnicBridgeState(previous,next))setAtomnicBridge(next);},[]);
   const draftId=workspaceId?`${workspaceId}:${entity.id}`:entity.id;
   const [initial] = useState(() => restoredDraft(entity,draftId,initialRecipe,draftStore?.read()));
   const [draft, setDraft] = useState<Recipe>(initial.recipe);
@@ -122,7 +132,7 @@ export function OmnicComposer({ entity, objects, history, onSave, onCopy, worksp
   const recipe = sample ?? draft, recipeRef = useRef(recipe); recipeRef.current = recipe;
   const atomnicActive=!!recipe.atomnic?.active;
   const [focus, setFocus] = useState<Focus | null>(() => draft.components[0] ? { kind: "component", id: draft.components[0].id } : null);
-  const preview = useRef<HTMLDivElement>(null), importInput = useRef<HTMLInputElement>(null);
+  const preview = useRef<HTMLDivElement>(null),previewArtwork=useRef<HTMLDivElement>(null), importInput = useRef<HTMLInputElement>(null);
   const [toolId, setToolId] = useState("");
   const [generator, setGenerator] = useState(isNew ? "dot" : "radial"), [reference, setReference] = useState("");
   const [thresholds, setThresholds] = useState(false), [playing, setPlaying] = useState(false);
@@ -281,8 +291,8 @@ export function OmnicComposer({ entity, objects, history, onSave, onCopy, worksp
   }, []);
   useEffect(() => {
     if(playback.current.recipe!==recipe)playback.current={recipe,seconds:0};
-    if (!preview.current) return;
-    if(!playing){if(playback.current.html)preview.current.innerHTML=playback.current.html;return;}
+    if (!preview.current||!previewArtwork.current) return;
+    if(!playing){if(playback.current.html)previewArtwork.current.innerHTML=playback.current.html;return;}
     if ((evaluated.result?.nodes.length ?? 0) > RENDER_BUDGET.omnicAnimatedRoles) { setError(`Animated preview is limited to ${RENDER_BUDGET.omnicAnimatedRoles} generated roles. Static structure is preserved.`); setPlaying(false); return; }
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     if (media.matches || document.visibilityState === "hidden") { setPlaying(false); return; }
@@ -293,14 +303,14 @@ export function OmnicComposer({ entity, objects, history, onSave, onCopy, worksp
     const stop = () => { if (document.visibilityState === "hidden" || media.matches) setPlaying(false); };
     document.addEventListener("visibilitychange", stop); media.addEventListener("change", stop);
     const tick = (now: number) => {
-      if (now - last >= 1000 / RENDER_BUDGET.omnicFps && visible && preview.current) {
+      if (now - last >= 1000 / RENDER_BUDGET.omnicFps && visible && previewArtwork.current) {
         last = now;
         try {
           const began = performance.now();
           const seconds=animationTime(now),next=evaluateRecipe(recipe,resolve,seconds);
           if(next.nodes.length>RENDER_BUDGET.omnicAnimatedRoles)throw Error(`Animated preview is limited to ${RENDER_BUDGET.omnicAnimatedRoles} generated roles.`);
           const frameHTML=renderSVG(next).replace(/viewBox="[^"]*"/,`viewBox="${viewBox}"`);
-          preview.current.innerHTML=frameHTML;playback.current={recipe,seconds,html:frameHTML,finished:!next.motion};
+          previewArtwork.current.innerHTML=frameHTML;playback.current={recipe,seconds,html:frameHTML,finished:!next.motion};
           if(!next.motion){setNotice(next.diagnostics[0]?.message??"Drawing completed.");setPlaying(false);return;}
           slow = performance.now() - began > 12 ? slow + 1 : 0;
           if (slow >= 3) { setNotice("Semantic motion paused to preserve responsiveness; the recipe is unchanged."); setPlaying(false); return; }
@@ -310,7 +320,7 @@ export function OmnicComposer({ entity, objects, history, onSave, onCopy, worksp
       frame = window.requestAnimationFrame(tick);
     };
     frame = window.requestAnimationFrame(tick);
-    return () => { window.cancelAnimationFrame(frame); observer.disconnect(); document.removeEventListener("visibilitychange", stop); media.removeEventListener("change", stop); if (preview.current) preview.current.innerHTML = recipeRef.current===recipe?(playback.current.html??htmlRef.current):htmlRef.current; };
+    return () => { window.cancelAnimationFrame(frame); observer.disconnect(); document.removeEventListener("visibilitychange", stop); media.removeEventListener("change", stop); if (previewArtwork.current) previewArtwork.current.innerHTML = recipeRef.current===recipe?(playback.current.html??htmlRef.current):htmlRef.current; };
   }, [playing, recipe, resolve, html, viewBox]);
   const generatorConstruction=(base:Recipe,kind:string)=>{
     const spec=GENERATORS.find(g=>g.id===kind)!;
@@ -421,7 +431,7 @@ export function OmnicComposer({ entity, objects, history, onSave, onCopy, worksp
     const changePresetDegree=(degree:EditableDegree,value:DegreeEditValue,temporary=false)=>{try{commit(writeTargetDegree(recipeRef.current,degree,value),temporary);}catch(failure){setError(failure instanceof Error?failure.message:String(failure));}};
     const presetOpen=radarPanel?.kind==='presets';
     const presetOptions=presetOpen&&!presetSession?[...PRESETS.map(p=>({id:p.id,label:p.label,symbol:p.symbol??GENERATORS.find(g=>g.id===p.recipe.components[0]?.generator)?.symbol??'❉',recipe:p.recipe})),...objects.filter(o=>o.omnic&&(presetIds.includes(o.id)||isOperationTool(o.omnic))).map(o=>({id:`saved:${o.id}`,label:o.label||o.id,symbol:isOperationTool(o.omnic!)?'✥':'❉',recipe:o.omnic!}))]:[];
-    const presetPanel=presetSession?presetDegree?<PresetDegreeEditor key={`${presetDegree.id}:${presetSession.configure}`} recipe={recipe} degree={presetDegree} configure={presetSession.configure} onDismiss={closePreset} onPreview={value=>changePresetDegree(presetDegree,value,true)} onCommit={value=>changePresetDegree(presetDegree,value)}/>:<ObjectDegreeMenu recipe={recipe} degrees={presetDegrees} scope="omnic:preset-dof" onPreview={(degree,value)=>changePresetDegree(degree,value,true)} onCommit={(degree,value)=>changePresetDegree(degree,value)} onOpen={degree=>setPresetSession({...presetSession,degree:degree.id,configure:false})} onConfigure={degree=>setPresetSession({...presetSession,degree:degree.id,configure:true})} onClose={closePreset}/>:<RadialMenu items={[...presetOptions.map(option=>({id:option.id,label:option.label,symbol:option.symbol,group:[],content:<button type="button" title={option.label} aria-label={option.label} onPointerEnter={()=>previewPreset(option.recipe)} onClick={()=>choosePreset(option.recipe)}>{option.symbol}</button>})),...[...new Map(GENERATORS.flatMap(g=>g.parameters.filter(p=>p.editor==='reference-region').map(p=>[p.property,p] as const))).values()].map(p=>({id:`region:${p.property}`,label:p.label,symbol:p.freedom?.symbol??'◐',group:[],content:<button type="button" title={`${p.label} · select reference thresholds`} aria-label={p.label} onClick={()=>{setSample(null);setRadarPanel({kind:'region',property:p.property});}}>{p.freedom?.symbol??'◐'}</button>}))]} onClose={closePreset}/>;
+    const presetPanel=presetSession?presetDegree?<PresetDegreeEditor key={`${presetDegree.id}:${presetSession.configure}`} recipe={recipe} degree={presetDegree} configure={presetSession.configure} onDismiss={closePreset} onPreview={value=>changePresetDegree(presetDegree,value,true)} onCommit={value=>changePresetDegree(presetDegree,value)}/>:<ObjectDegreeMenu recipe={recipe} degrees={presetDegrees} scope="omnic:preset-dof" previewOnHover={false} onPreview={(degree,value)=>changePresetDegree(degree,value,true)} onCommit={(degree,value)=>changePresetDegree(degree,value)} onOpen={degree=>setPresetSession({...presetSession,degree:degree.id,configure:false})} onConfigure={degree=>setPresetSession({...presetSession,degree:degree.id,configure:true})} onClose={closePreset}/>:<RadialMenu items={[...presetOptions.map(option=>({id:option.id,label:option.label,symbol:option.symbol,group:[],content:<button type="button" title={option.label} aria-label={option.label} onPointerEnter={()=>previewPreset(option.recipe)} onClick={()=>choosePreset(option.recipe)}>{option.symbol}</button>})),...[...new Map(GENERATORS.flatMap(g=>g.parameters.filter(p=>p.editor==='reference-region').map(p=>[p.property,p] as const))).values()].map(p=>({id:`region:${p.property}`,label:p.label,symbol:p.freedom?.symbol??'◐',group:[],content:<button type="button" title={`${p.label} · select reference thresholds`} aria-label={p.label} onClick={()=>{setSample(null);setRadarPanel({kind:'region',property:p.property});}}>{p.freedom?.symbol??'◐'}</button>}))]} onClose={closePreset}/>;
     const panel=radarPanel?.kind==='region'?<ReferenceRegionEditor onDismiss={()=>{setSample(null);setRadarPanel(null);}}/>:presetOpen?<form style={{display:'contents'}} onSubmit={event=>{event.preventDefault();confirmPreset();}} onKeyDown={event=>{if(event.key==='Enter'&&event.target instanceof HTMLInputElement&&event.target.type==='range'){event.preventDefault();event.stopPropagation();confirmPreset();}}}>{presetPanel}<button type="submit" hidden disabled={!presetSession}/></form>:legacyPanel;
     const feedback=error||evaluated.error||notice||evaluated.result?.diagnostics[0]?.message;
     const feedbackDiagnostic=!error&&!evaluated.error?evaluated.result?.diagnostics.find(d=>d.message===feedback):undefined;
@@ -429,7 +439,7 @@ export function OmnicComposer({ entity, objects, history, onSave, onCopy, worksp
       <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={importFile}/>
       <UIField id="omnic:copy-name" label={isNew?'Glyph name':'Copy name'} category="Omnic" registerOnly><label>{isNew?'Glyph name':'Copy name'} <input aria-label={isNew?'Glyph name':'Copy name'} value={copyLabel} maxLength={200} onChange={event=>setCopyLabel(event.target.value)}/></label></UIField>
       <UIAction id="omnic:atomnic-mode" label={atomnicActive?'Atomnic on · turn off':'Atomnic off · turn on'} category="Omnic" registerOnly onClick={()=>{setRadarPanel(null);commit({...recipe,atomnic:{...recipe.atomnic,active:!atomnicActive}});}}/>
-      <AtomnicEditor cancelPreview={()=>setSample(null)} radar onSelect={ids=>{setPicked([...ids]);setFocus(ids[0]?{kind:'component',id:ids[0]}:null);}} activateTarget={targetContext.activate} bindParameters={targetContext.active} recipe={recipe} evaluation={evaluated.result} commit={commit} onBridge={setAtomnicBridge} surfaceRef={preview} markupRef={htmlRef} presentationBounds={presentationBounds} normalSelection={picked} documentEntries={entries} modeControl={<FunctionControl id="omnic:atomnic-mode" mirror symbol="⠒" symbolOpacity={atomnicActive?1:.5} tooltip={`Atomnic ${atomnicActive?'on':'off'} · toggle without replacing the composition`}/>} extraPanel={panel} panelStage={presetSession?.degree??(presetSession?'preset-dofs':radarPanel?.kind)} dismissPanel={()=>{if(presetOpen)closePreset();else if(radarPanel?.kind==='parameters'&&currentIndex>0)setRadarPanel({kind:'parameters',index:currentIndex-1});else setRadarPanel(null);}} panelRadial={presetOpen&&(!presetDegree||targetParameter(presetDegree).kind==='number')} confirmPanel={presetSession?confirmPreset:radarPanel?.kind==='parameters'?()=>currentIndex+1<fields.length?setRadarPanel({kind:'parameters',index:currentIndex+1}):setRadarPanel(null):radarPanel?.kind==='reference'&&reference?()=>{addGenerator('reference');setRadarPanel(null);}:radarPanel?.kind==='scope'&&activeOperation?()=>{changeOperation(activeOperation.id,{targets:[...picked]});setRadarPanel(null);}:undefined} onEmptyContext={point=>{presetPoint.current=point;setSample(null);setPresetSession(null);setRadarPanel({kind:'presets'});}} closePanel={()=>{if(presetOpen){if(presetSession?.degree){setSample(null);setPresetSession({...presetSession,degree:undefined});return;}closePreset();}else setRadarPanel(null);}}
+      <AtomnicEditor cancelPreview={()=>setSample(null)} radar onSelect={ids=>{setPicked([...ids]);setFocus(ids[0]?{kind:'component',id:ids[0]}:null);}} activateTarget={targetContext.activate} bindParameters={targetContext.active} recipe={recipe} evaluation={evaluated.result} commit={commit} onBridge={updateAtomnicBridge} surfaceRef={preview} markupRef={htmlRef} presentationBounds={presentationBounds} normalSelection={picked} documentEntries={entries} modeControl={<FunctionControl id="omnic:atomnic-mode" mirror symbol="⠒" symbolOpacity={atomnicActive?1:.5} tooltip={`Atomnic ${atomnicActive?'on':'off'} · toggle without replacing the composition`}/>} extraPanel={panel} panelStage={presetSession?.degree??(presetSession?'preset-dofs':radarPanel?.kind)} dismissPanel={()=>{if(presetOpen)closePreset();else if(radarPanel?.kind==='parameters'&&currentIndex>0)setRadarPanel({kind:'parameters',index:currentIndex-1});else setRadarPanel(null);}} panelRadial={presetOpen&&(!presetDegree||targetParameter(presetDegree).kind==='number')} confirmPanel={presetSession?confirmPreset:radarPanel?.kind==='parameters'?()=>currentIndex+1<fields.length?setRadarPanel({kind:'parameters',index:currentIndex+1}):setRadarPanel(null):radarPanel?.kind==='reference'&&reference?()=>{addGenerator('reference');setRadarPanel(null);}:radarPanel?.kind==='scope'&&activeOperation?()=>{changeOperation(activeOperation.id,{targets:[...picked]});setRadarPanel(null);}:undefined} onEmptyContext={point=>{presetPoint.current=point;setSample(null);setPresetSession(null);setRadarPanel({kind:'presets'});}} closePanel={()=>{if(presetOpen){if(presetSession?.degree){setSample(null);setPresetSession({...presetSession,degree:undefined});return;}closePreset();}else setRadarPanel(null);}}
         onPickGeometry={(point,role,replaceSelection=false)=>{const node=pickStructuralNode(evaluated.result?.nodes??[],point,role);const component=node&&(components.find(c=>c.id===node.componentId)??components.find(c=>node.id.startsWith(`${c.id}:ref:`)));if(component){const ids=replaceSelection?[component.id]:contextEditTargets(recipe,picked,[component.id]);setFocus({kind:'component',id:component.id});setPicked(ids);return ids;}return [];}}/>
       {feedback&&<small className="omnic-radar-feedback" role={error||evaluated.error?'alert':'status'}>{feedbackDiagnostic?diagnosticFeedback(feedbackDiagnostic):feedback}</small>}
     </div>);
@@ -444,7 +454,7 @@ export function OmnicComposer({ entity, objects, history, onSave, onCopy, worksp
     {(error || evaluated.error) && <small role="alert">{error || evaluated.error}</small>}{notice && <small role="status">{notice}</small>}
     {baseRevision !== (entity.omnic?.revision ?? null) && <small role="status">This draft began at shared revision {baseRevision ?? "none"}; the object is now revision {entity.omnic?.revision ?? "none"}. Reset draft loads the current definition. Save shared explicitly replaces it; Save copy preserves both.</small>}
     <div className="omnic-row"><UIAction id="omnic:atomnic-mode" label={atomnicActive ? "Atomnic on · turn off (preserve composition)" : "Atomnic off · turn on"} symbol="⠒" category="Omnic" registerOnly={atomnicActive} onClick={()=>commit({...recipe,atomnic:{...recipe.atomnic,active:!atomnicActive}})} /></div>
-    {atomnicActive && <AtomnicEditor surfaceRef={preview} recipe={recipe} evaluation={evaluated.result} commit={commit} onBridge={setAtomnicBridge} normalSelection={picked} onSelect={ids=>setPicked([...ids])}
+    {atomnicActive && <AtomnicEditor surfaceRef={preview} recipe={recipe} evaluation={evaluated.result} commit={commit} onBridge={updateAtomnicBridge} normalSelection={picked} onSelect={ids=>setPicked([...ids])}
       modeControl={<FunctionControl id="omnic:atomnic-mode" mirror symbol="⠒" tooltip="Atomnic on · turn off to use other geometry · composition is preserved"/>}
       documentEntries={([
         ...FEATURE_ACTIONS.filter(action=>action.owner==='omnicComposer'&&'radial' in action).map(action=>({id:action.id,label:action.label,symbol:'radial' in action?action.radial.symbol:'◇',group:'radial' in action?action.radial.group:[],content:<FunctionControl id={action.id} mirror symbol={'radial' in action?action.radial.symbol:'◇'} tooltip={action.description}/>})),
@@ -452,10 +462,10 @@ export function OmnicComposer({ entity, objects, history, onSave, onCopy, worksp
       ] satisfies RadialEntry<ReactNode>[])} />}
     {!atomnicActive && <div className="omnic-workbench">
       <div className="omnic-preview-column">
-        <div className="omnic-preview" ref={preview} role="img" aria-label="Live Omnic structure" dangerouslySetInnerHTML={{ __html: html }} onClick={event=>{
+        <div className="omnic-preview" ref={preview} role="img" aria-label="Live Omnic structure" onClick={event=>{
           const target=event.target instanceof Element?event.target.closest('[data-selection-geometry]'):null;
           if(target&&!visualSelection?.parts.some(part=>part.element===target))visualSelection?.setElements([target]);
-        }} />
+        }}><div className="omnic-preview-artwork" ref={previewArtwork} data-spatial-exclude="" dangerouslySetInnerHTML={{ __html: html }} /></div>
         <small role="status">{playing ? `Semantic motion · playing (${RENDER_BUDGET.omnicFps} fps)` : evaluated.result?.motion ? "Semantic motion · paused" : "Static structure"}</small>
         {evaluated.result && <output className="omnic-derived">Units {evaluated.result.properties.count} · selected {evaluated.result.properties.selectedCount} · components {evaluated.result.properties.componentCount}{baseCount !== null ? ` · Δ count ${evaluated.result.properties.count - baseCount}` : ""}</output>}
         {!!evaluated.result?.results.length && <UISection id="omnic-derived-results" title="Extracted properties">
@@ -464,7 +474,7 @@ export function OmnicComposer({ entity, objects, history, onSave, onCopy, worksp
         {neighborParameter && (evaluated.result?.nodes.length ?? 0) > RENDER_BUDGET.omnicAnimatedRoles && <small>Neighbor previews paused for this structure size.</small>}
         {neighborParameter && <div className="omnic-neighbors">
           <Dropdown aria-label="Neighbor parameter" value={neighborParameter.key} onChange={event => setNeighborKey(event.target.value)}>{spec?.parameters.filter(parameter => parameter.kind === "number").map(parameter => <option value={parameter.key} key={parameter.key}>{parameter.label}</option>)}</Dropdown>
-          {neighbors.map(neighbor => <button type="button" key={neighbor.value} title={`Use ${neighborParameter.label} ${neighbor.value}`} onClick={() => commit(neighbor.recipe)}><span aria-hidden="true" dangerouslySetInnerHTML={{ __html: neighbor.html }} /><small>{neighbor.value}</small></button>)}
+          {neighbors.map(neighbor => <button type="button" key={neighbor.value} title={`Use ${neighborParameter.label} ${neighbor.value}`} onClick={() => commit(neighbor.recipe)}><span aria-hidden="true" data-spatial-exclude="" dangerouslySetInnerHTML={{ __html: neighbor.html }} /><small>{neighbor.value}</small></button>)}
         </div>}
         <UIField id="omnic:preset" label="Construction preset" category="Omnic"><label title="Insert a preset alongside existing contents; Save shared publishes the definition.">Preset <Dropdown value="" onChange={event => { const saved=event.target.value.startsWith('saved:')?objects.find(object=>object.id===event.target.value.slice(6))?.omnic:undefined;choosePreset(saved?validateRecipe(saved):createRecipe(event.target.value)); }}><option value="" disabled>Choose…</option><optgroup label="Built-in">{PRESETS.map(preset => <option value={preset.id} key={preset.id}>{preset.label}</option>)}</optgroup><optgroup label="Workspace presets">{objects.filter(object=>object.omnic&&presetIds.includes(object.id)).map(object=><option value={`saved:${object.id}`} key={object.id}>{object.label||object.id}</option>)}</optgroup></Dropdown></label></UIField>
       </div>

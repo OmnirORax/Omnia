@@ -178,7 +178,19 @@ async function productionEnrollment() {
    assert(getComputedStyle(boundary).filter==='brightness(1.8)','Focused boundary keeps its native feedback.');
    boundary.blur();
    await until(()=>boundarySvg.hasAttribute('data-spatial-gpu-svg'));
-   return {textMovement,mixedMovement,decodesAfterGeometry,retainedNativeColors:true,independentManualChannels:true,audit};
+   const authoredPreview=auditHost.querySelector<HTMLElement>('[data-case="Omnic authored preview"]')!;
+   const stableArtwork=document.createElement('div');
+   stableArtwork.setAttribute('data-spatial-exclude','');
+   stableArtwork.style.cssText='width:120px;height:120px';
+   stableArtwork.innerHTML=omnic;
+   authoredPreview.replaceChildren(stableArtwork);
+   await frame();await frame();
+   const beforeExcludedUpdates=discovery.metrics;
+   for(let i=0;i<8;i++){stableArtwork.innerHTML=omnic;await frame();}
+   const afterExcludedUpdates=discovery.metrics;
+   assert(afterExcludedUpdates.paintReads===beforeExcludedUpdates.paintReads&&afterExcludedUpdates.updates===beforeExcludedUpdates.updates,
+    {check:'Replacing authored SVG inside an excluded boundary does not invalidate AC discovery.',before:beforeExcludedUpdates,after:afterExcludedUpdates});
+   return {textMovement,mixedMovement,decodesAfterGeometry,retainedNativeColors:true,independentManualChannels:true,excludedArtworkUpdates:true,audit};
   }finally{auditRoot.unmount();auditHost.remove();}
  } finally {
   discovery.stop();

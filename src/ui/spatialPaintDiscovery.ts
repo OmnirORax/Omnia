@@ -218,7 +218,7 @@ export function createSpatialPaintDiscovery(){
  function tree(branch:Element,visit:(element:Element)=>void){
   if(spatialOutput(branch))return;
   visit(branch);
-  if(branch.hasAttribute('data-ui-paint-owner')||branch instanceof SVGElement||branch.matches('img,video,canvas,iframe,object,embed'))return;
+  if(branch.hasAttribute('data-ui-paint-owner')||branch.hasAttribute('data-spatial-exclude')||branch instanceof SVGElement||branch.matches('img,video,canvas,iframe,object,embed'))return;
   for(const child of branch.children)tree(child,visit);
  }
  function flush(){
@@ -259,6 +259,10 @@ export function createSpatialPaintDiscovery(){
    const target=record.target instanceof Element?record.target:record.target.parentElement;
    if(!target||spatialOutput(target))continue;
    const attribute=record.attributeName;
+   // Excluded artwork is a stable paint boundary. Its internal DOM and pointer
+   // activity cannot change the containing UI window's AC geometry.
+   const excluded=target.closest('[data-spatial-exclude]');
+   if(excluded&&(excluded!==target||record.type==='childList'||record.type==='characterData'))continue;
    // Range input already publishes its actual visual interaction through input.
    // Its accessibility readout is not a second geometry change.
    if(attribute==='aria-valuetext'&&target.matches('input[type=range]'))continue;
@@ -306,7 +310,7 @@ export function createSpatialPaintDiscovery(){
   const related=event instanceof MouseEvent?event.relatedTarget:null;
   const crossing=event.type==='pointerover'||event.type==='pointerout';
   for(const target of [event.target,related])if(target instanceof Element){
-   if(target.closest('[data-ui-paint-owner]'))continue;
+   if(target.closest('[data-ui-paint-owner]')||target.closest('[data-spatial-exclude]'))continue;
    if(event.type==='pointerover'&&target instanceof SVGElement&&related instanceof SVGElement&&target===event.target){
     const svg=outerSvg(target);
     // Hover can change between controls even when the pointer never leaves the SVG.

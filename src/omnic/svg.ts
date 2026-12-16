@@ -97,10 +97,10 @@ function element(node:StructuralNode,selected:boolean) {
  * All attributes need XML values: HTML boolean shorthand breaks saved-node image decoding.
  * SVG markup never becomes recipe identity. */
 export function selectionFeedback(evaluation:Evaluation,selected:readonly string[]=[]){const ids=new Set(selected);return evaluation.nodes.filter(node=>ids.has(node.id)&&node.kind!=='group').map(node=>({...node,color:'#00d8ff',opacity:1,fill:false,thickness:Math.max(node.thickness,1),highlight:undefined,fillRegions:undefined}));}
-export function renderSVG(evaluation:Evaluation, feedback?:{gridPitch?:number;ghost?:{x:number;y:number;radius:number;color:string};bounds?:{x:number;y:number;width:number;height:number}; selected?:readonly string[]; hovered?:readonly string[]; pivot?:{x:number;y:number}|null}):string {
+export function renderSVG(evaluation:Evaluation, feedback?:{gridPitch?:number;ghost?:{x:number;y:number;radius:number;color:string};bounds?:{x:number;y:number;width:number;height:number}; selected?:readonly string[]; hovered?:readonly string[]; pivot?:{x:number;y:number}|null;deferHover?:boolean}):string {
   const bounds=feedback?.bounds??evaluationBounds(evaluation),selected=new Set(evaluation.selection);
-  const hovered=new Set(feedback?.hovered);
-  const outlines=evaluation.nodes.filter(n=>n.kind!=='group'&&hovered.has(n.componentId)).map(n=>`<circle pointer-events="none" cx="${number(n.x)}" cy="${number(n.y)}" r="${number(n.radius+1.5)}" stroke="${hovered.has(n.componentId)?'#ffe45c':'#56ffa0'}" fill="none" stroke-width="0.75"/>`).join('');
+  const hovered=feedback?.deferHover?undefined:new Set(feedback?.hovered);
+  const outlines=hovered?evaluation.nodes.filter(n=>n.kind!=='group'&&hovered.has(n.componentId)).map(n=>`<circle pointer-events="none" cx="${number(n.x)}" cy="${number(n.y)}" r="${number(n.radius+1.5)}" stroke="${hovered.has(n.componentId)?'#ffe45c':'#56ffa0'}" fill="none" stroke-width="0.75"/>`).join(''):'';
   const selectedInk=selectionFeedback(evaluation,feedback?.selected).map(node=>element(node,false)).join('');
   const grid:string[]=[];
   const pitch=feedback?.gridPitch;
@@ -121,7 +121,8 @@ export function renderSVG(evaluation:Evaluation, feedback?:{gridPitch?:number;gh
     return `<g opacity="${number(opacity)}">${ownerNodes.get(node.componentId)!.map(part=>element({...part,opacity:opacity?part.opacity/opacity:0},selected.has(part.id))).join('')}</g>`;
   }).join('');
   // Recipe paint and structural feedback are authored artwork, even when they share one hue.
-  return `<svg xmlns="http://www.w3.org/2000/svg" data-omnic-structure="true" data-spatial-exclude="" data-selection-environment="" data-selection-boundary="" data-selection-id="@environment" style="color-scheme:only light" width="256" height="256" preserveAspectRatio="xMidYMid meet" viewBox="${[bounds.x,bounds.y,bounds.width,bounds.height].map(number).join(" ")}" role="img" aria-label="Omnic structural composition">${grid.join("")}${paint}${selectedInk}${ghost}${outlines}${pivot}</svg>`;
+  const hoverLayer=feedback?.deferHover?'<g data-omnic-hover-overlay="" pointer-events="none"></g>':outlines;
+  return `<svg xmlns="http://www.w3.org/2000/svg" data-omnic-structure="true" data-spatial-exclude="" data-selection-environment="" data-selection-boundary="" data-selection-id="@environment" style="color-scheme:only light" width="256" height="256" preserveAspectRatio="xMidYMid meet" viewBox="${[bounds.x,bounds.y,bounds.width,bounds.height].map(number).join(" ")}" role="img" aria-label="Omnic structural composition">${grid.join("")}${paint}${selectedInk}${ghost}${hoverLayer}${pivot}</svg>`;
 }
 
 export function svgDataUrl(svg:string){const bytes=new TextEncoder().encode(svg);let binary='';for(let at=0;at<bytes.length;at+=8192)binary+=String.fromCharCode(...bytes.subarray(at,at+8192));return `data:image/svg+xml;base64,${btoa(binary)}`;}

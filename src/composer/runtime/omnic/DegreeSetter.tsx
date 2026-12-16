@@ -17,13 +17,15 @@ import { PropertyEditor } from '../appearance/Controls';
 import { useNumericEditor } from '../ui/NumericEditorScope';
 /** The compact strip is the same shared numeric editor, with its secondary
  * controls available through the DOF's existing right-click configuration. */
-type SetterProps={recipe:Recipe;degree:EditableDegree;onPreview:(value:DegreeEditValue)=>void;onCommit:(value:DegreeEditValue)=>void;onOpen:()=>void};
+type SetterProps={recipe:Recipe;degree:EditableDegree;onPreview:(value:DegreeEditValue)=>void;onCommit:(value:DegreeEditValue)=>void;onOpen:()=>void;previewOnHover?:boolean};
+type DegreeControlProps=Omit<SetterProps,'previewOnHover'>;
 export function DegreeSetter(props:SetterProps){
- const {recipe,degree,onPreview,onCommit,onOpen}=props,numeric=useNumericEditor();
- return <HoverGesture create={()=>createDegreeHover(recipe,degree,onPreview,onCommit,numeric.cancelPreview,onOpen)}><DegreeControl {...props}/></HoverGesture>;
+ const {recipe,degree,onPreview,onCommit,onOpen,previewOnHover=true}=props,numeric=useNumericEditor();
+ const control=<DegreeControl recipe={recipe} degree={degree} onPreview={onPreview} onCommit={onCommit} onOpen={onOpen}/>;
+ return <HoverGesture enabled={previewOnHover} create={()=>createDegreeHover(recipe,degree,onPreview,onCommit,numeric.cancelPreview,onOpen)}>{control}</HoverGesture>;
 }
 
-function DegreeControl({recipe,degree,onPreview,onCommit,onOpen}:SetterProps) {
+function DegreeControl({recipe,degree,onPreview,onCommit,onOpen}:DegreeControlProps) {
   const parameter=targetParameter(degree),value=targetDegreeValue(recipe,degree);
   const numericEditor=useNumericEditor();
  if((numericEditor.mathematical||degree.axes)&&!degree.action)return <button type="button" aria-label={`Open ${degree.label}`} title={degree.label} onClick={onOpen}>{degree.symbol??'⠒❉'}</button>;
