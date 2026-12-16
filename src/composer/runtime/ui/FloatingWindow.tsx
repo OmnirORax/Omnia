@@ -256,7 +256,7 @@ export function FloatingWindow({
                 }
               : undefined
           }
-          data-ui-resident-root={key} data-input-owner=""
+          data-ui-resident-root={key} data-input-owner="" data-spatial-exclude={id==='omnic-composer'?'':undefined}
           data-context-controller={contextController || undefined}
           onClick={(e) => e.stopPropagation()}
         >

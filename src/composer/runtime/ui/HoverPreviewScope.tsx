@@ -9,10 +9,11 @@ export function HoverPreviewScope({children}:{children:ReactNode}){
  useLayoutEffect(()=>installHoverPreviewDriver(session),[session]);
  return <Context.Provider value={session}>{children}</Context.Provider>;
 }
-export function HoverGesture({create,children}:{create:()=>HoverValue|undefined;children:ReactNode}){
+export function HoverGesture({create,children,enabled=true}:{create:()=>HoverValue|undefined;children:ReactNode;enabled?:boolean}){
  const session=useHoverPreview(),owner=useRef({}),latest=useRef(create);latest.current=create;
  const root=useRef<HTMLSpanElement>(null);
  useLayoutEffect(()=>{
+  if(!enabled)return;
   const element=root.current?.closest('.radial-menu-slot')??root.current;if(!element||!session)return;
   const enter=(event:Event)=>{
    const e=event as PointerEvent;if(e.pointerType!=='mouse'||e.buttons||session.owns(owner.current)||element.closest('[data-hover-preview-disabled]'))return;
@@ -23,6 +24,6 @@ export function HoverGesture({create,children}:{create:()=>HoverValue|undefined;
   };
   element.addEventListener('pointerenter',enter);
   return()=>{element.removeEventListener('pointerenter',enter);session.release(owner.current);};
- },[session]);
+ },[session,enabled]);
  return <span ref={root} style={{display:'contents'}}>{children}</span>;
 }
