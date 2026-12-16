@@ -32,7 +32,11 @@ export function installBrowserShortcutGuard(root:Window=window){
  const capture=(event:KeyboardEvent)=>{
   const target=event.composedPath()[0]??event.target;
   if(!target||guarded.has(target))return;
-  guarded.add(target);target.addEventListener('keydown',event=>blockBrowserShortcut(event as KeyboardEvent));
+  guarded.add(target);target.addEventListener('keydown',event=>{
+   // App shortcuts are replayed as synthetic events after key release. Synthetic
+   // events cannot invoke browser defaults and must reach document-level handlers.
+   if(event.isTrusted)blockBrowserShortcut(event as KeyboardEvent);
+  });
  };
  root.addEventListener('keydown',capture,true);
 }

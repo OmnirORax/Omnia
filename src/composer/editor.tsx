@@ -37,7 +37,14 @@ export function composerPanel(host:ComposerHost,initial?:Origin){
  const current=()=>{const world=host.read();if(world!==lastWorld){lastWorld=world;atlas=composerAtlas(world,origin!);}return atlas;};
  function geometry(){const recipe=preview??readDraft()??seed(),world=host.read(),bucket=cached?.motion?Math.floor(performance.now()/1000*12):0;if(!cached||recipe!==cachedRecipe||world!==cachedWorld||bucket!==cachedBucket){cachedRecipe=recipe;cachedWorld=world;cachedBucket=bucket;cached=evaluateRecipe(recipe,current().resolveReference,performance.now()/1000);}return {recipe,evaluation:cached};}
  function close(){if(closed)return;closed=true;root.dispatchEvent(new Event(VIEW_CLOSE));if(canvas)setToolCursorZone(canvas,undefined);releaseSurface?.();unsubscribe();react.unmount();root.remove();if(active?.close===close)active=undefined;}
- const observePreview=(next:Recipe|null,bridge?:AtomnicInteraction)=>{preview=next??undefined;editing=bridge;host.redraw?.();};
+ const observePreview=(next:Recipe|null,bridge?:AtomnicInteraction)=>{
+  const nextRecipe=next??undefined,previousBounds=editing?.bounds,nextBounds=bridge?.bounds;
+  const sameBounds=previousBounds===nextBounds||!!previousBounds&&!!nextBounds&&previousBounds.x===nextBounds.x&&previousBounds.y===nextBounds.y&&previousBounds.width===nextBounds.width&&previousBounds.height===nextBounds.height;
+  const redraw=preview!==nextRecipe||!sameBounds||editing?.cursorZone!==bridge?.cursorZone;
+  preview=nextRecipe;editing=bridge;
+  // Hover/phase-only bridge changes update the live handlers, not scene geometry.
+  if(redraw)host.redraw?.();
+ };
  function accept(recipe:Recipe,label?:string,variation=false){
   let nextOrigin=origin!;writing=true;
   try{host.change(world=>{let target=origin!;if(variation&&definitionRecipe(locate(world,target)!,world))target=childNode(world,target,true).origin;nextOrigin=saveDefinition(world,target,recipe,label??locate(world,target)!.label);});}finally{writing=false;}

@@ -89,7 +89,12 @@ try{
  const before=snapshot(temp,'previous',result.previous,dependencies);
  const after=snapshot(temp,'candidate',result.candidate,dependencies);
  console.error('Loading historical validators and fixtures.');
- const [older,newer]=await Promise.all([loadRevision(before,result.previous),loadRevision(after,result.candidate)]);
+ console.error('Loading previous revision fixtures.');
+ const older=await loadRevision(before,result.previous,{allowDuplicateFixtureIds:true});
+ console.error(`Loaded ${older.fixtures.length} previous fixtures.`);
+ console.error('Loading candidate revision fixtures.');
+ const newer=await loadRevision(after,result.candidate);
+ console.error(`Loaded ${newer.fixtures.length} candidate fixtures.`);
  for(const [from,to,producer,consumer] of [
   [result.previous,result.candidate,older,newer],
   [result.candidate,result.previous,newer,older],

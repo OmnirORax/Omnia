@@ -1,3 +1,4 @@
+import {ripplePaint} from './ripplePaint.ts';
 import {activeUiEmission} from '../properties/uiEmission.ts';
 import type { createWallpaper } from './wallpaper.ts';
 import { localSceneBlob } from './library.ts';
@@ -29,13 +30,16 @@ export function createSceneSession(wallpaper: ReturnType<typeof createWallpaper>
     } catch (error) { if (mine === epoch) { completed = wanted; wallpaper.setCorrection(null); feedback(error instanceof Error ? error.message : String(error)); } }
     finally { if (mine === epoch) running = false; }
   }
+  const updateRippleInk=(world:World)=>wallpaper.configureRippleInk(ripplePaint(world.appearance?.imageColors?.default,world.appearance?.text?.palette));
   return {
+    updateRippleInk,
     get report() { return report; },
     subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); },
     update(world: World, selected?: Origin) {
       const settings = world.scene ?? defaultScene(), stamp = JSON.stringify(settings.vfx);
       const rule=world.appearance?.imageColors?.default;
       wallpaper.configureUiEmission(rule?.enabled?activeUiEmission(rule.imageV2):undefined);
+      updateRippleInk(world);
       if (stamp !== vfx) { vfx = stamp; wallpaper.configure(settings.vfx); }
       preferences = settings.normalization; wanted = `${preferences.enabled}:${normalizationKey(preferences)}`;
       const node = selected && locate(world, selected), next = node && node.scene !== undefined ? node.scene : settings.image;

@@ -1,3 +1,4 @@
+import {acInkMaterial} from '../src/properties/acSourceInk.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
@@ -8,6 +9,7 @@ import {acKernel} from '../src/scene/uiEmissionPropagationMath.mjs';
 import {createWorldACGlow} from '../src/world/acGlow.ts';
 import {SceneGlow} from '../src/sceneGlow.ts';
 import {createWorldSpatialPaint} from '../src/world/spatialMaterialPaint.ts';
+import {createInkFilter,coupleInkFilter,editLocalInkFilter} from '../src/scene/inkFilterProfiles.ts';
 import {DEFAULT_AC_GLOW,DEFAULT_UI_EMISSION} from '../src/properties/uiEmission.ts';
 import {acPreviewProfile} from '../src/scene/uiEmissionPreview.mjs';
 import {sigmaToMipmapLod} from '../src/scene/mipmapTextGlow.ts';
@@ -206,4 +208,63 @@ test('independent node and binder profiles require distinct kernels only if thei
  value.glowProfiles['ordinary:binderGlow'].spread=45;
  plan=worldSourcePlan(value,['nodeGlow','binderGlow',undefined]);
  assert.equal(plan.groups.length,2);assert.equal(plan.tuning('nodeGlow').group,plan.tuning('binderGlow').group);
+});
+
+test('world node, binder and label shader source profiles remain separate from legacy emission',()=>{
+ const spatial=createWorldSpatialPaint(),node=new T.MeshBasicMaterial(),binder=new T.MeshBasicMaterial(),label=new T.MeshBasicMaterial();
+ const material={...acInkMaterial(),saturation:.2,edgeHueGap:.3};
+ const p=palette({paintTuning:{'ordinary:nodes':{brightness:.6,transparency:0,material},'ordinary:text':{brightness:1,transparency:0,material:{...material,saturation:.4}}}});
+ try{
+  spatial.update(p);spatial.apply(node,true,1,'nodes');spatial.apply(binder,true,1,'binders');
+  const shader=m=>{const s={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};m.onBeforeCompile(s,{});return s;};
+  const n=shader(node),b=shader(binder);
+  assert.equal(n.uniforms.worldSourceMaterial.value.z,.2);assert.equal(b.uniforms.worldSourceMaterial.value.z,1);
+  assert.equal(n.uniforms.worldInkMaterial.value.z,.3);assert.equal(b.uniforms.worldInkMaterial.value.z,0);
+  packedTextureGlow(label,true);updateTextureTextPalette(label,p);
+  const a=shader(label);assert.equal(a.uniforms.textSourceMaterial.value.z,.4);assert.equal(a.uniforms.textGlowMaterial.value.z,1);
+  spatial.update({...p,paintTuning:{...p.paintTuning,'ordinary:nodes':{brightness:.6,transparency:0,material:{...material,saturation:.8}}}});
+  assert.equal(n.uniforms.worldSourceMaterial.value.z,.8);assert.equal(b.uniforms.worldSourceMaterial.value.z,1);
+ }finally{spatial.update();node.dispose();binder.dispose();label.dispose();}
+});
+
+test('world label fill and contour use independent material uniforms and opacity',()=>{
+ const label=new T.MeshBasicMaterial();packedTextureGlow(label,true);
+ const material={...acInkMaterial(),saturation:.2,edgeHueGap:.3};
+ const p=palette({paintTuning:{
+  'ordinary:text':{brightness:.6,transparency:1,material},
+  'ordinary:textContour':{brightness:.8,transparency:.25,contourWidth:2,material:{...material,saturation:.9}}
+ }});
+ try{
+  assert.equal(updateTextureTextPalette(label,p,false,false,undefined,true),true);
+  const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};label.onBeforeCompile(shader,{});
+  const u=shader.uniforms;
+  assert.equal(u.textSourceMaterial.value.z,.2);assert.equal(u.textContourSource.value.z,.9);
+  assert.deepEqual(u.textContourTuning.value.toArray(),[2,.8,.75]);assert.equal(u.textContourFillOpacity.value,0);
+  assert.equal(u.textContourSameSource.value,true);
+  const mapped={...p,motifMapping:true,motifChannels:['textContour'],paintTuning:{...p.paintTuning,'motif:textContour':{brightness:.4,transparency:0,contourWidth:1.5,material}}};
+  updateTextureTextPalette(label,mapped,false,false,undefined,true);
+  assert.deepEqual(u.textContourTuning.value.toArray(),[1.5,.4,1]);assert.equal(u.textContourSameSource.value,false);
+  assert.equal(u.textSourceMaterial.value.z,.2);
+  assert.equal(updateTextureTextPalette(label,mapped,false,false,undefined,false),false);
+  assert.equal(u.textContourTuning.value.z,0);assert.equal(u.textContourFillOpacity.value,1);
+ }finally{label.dispose();}
+});
+
+test('world core uniforms consume shared node and binder configurations and isolated local overrides',()=>{
+ const spatial=createWorldSpatialPaint(),node=new T.MeshBasicMaterial(),binder=new T.MeshBasicMaterial();
+ const core={mode:'protectedCurrent',coreLock:false,protected:{gain:.3,uniform:.4,highlight:.5}};
+ const {id,profiles}=createInkFilter(undefined,'World core',{core});
+ const linked=coupleInkFilter(coupleInkFilter(profiles,'nodeGlow',id,{}),'binderGlow',id,{});
+ const p=palette({inkFilters:linked});
+ try{
+  spatial.update(p);spatial.apply(node,true);spatial.apply(binder,true,1,'binders');
+  const shader=m=>{const s={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};m.onBeforeCompile(s,{});return s.uniforms;};
+  const n=shader(node),b=shader(binder);
+  assert.deepEqual(n.worldACTuning.value.toArray().slice(0,3),[.3,.4,.5]);
+  assert.deepEqual(b.worldACTuning.value.toArray().slice(0,3),[.3,.4,.5]);
+  assert.equal(n.worldACLocked.value,false);assert.equal(b.worldACLocked.value,false);
+  spatial.update({...p,inkFilters:editLocalInkFilter(linked,['nodeGlow'],{core:{mode:'protected'}})});
+  assert.equal(n.worldACLocked.value,true);assert.equal(b.worldACLocked.value,false);
+  assert.deepEqual(b.worldACTuning.value.toArray().slice(0,3),[.3,.4,.5]);
+ }finally{spatial.update();node.dispose();binder.dispose();}
 });

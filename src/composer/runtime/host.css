@@ -34,6 +34,9 @@
 .floating-body .entity-results { max-height: none; }
 .floating-backdrop { position: fixed; inset: 0; background: #07121e88; }
 .window-resize-grip { display: block; width: 14px; height: 14px; border-right: 2px solid #738da6; border-bottom: 2px solid #738da6; }
+.window-resize-grip.top-left{transform:rotate(180deg)}
+.window-resize-grip.top-right{transform:rotate(270deg)}
+.window-resize-grip.bottom-left{transform:rotate(90deg)}
 .ui-docked-panel { position: relative; }
 .ui-docked-panel { flex: 0 0 auto; padding: 10px 12px; }
 .ui-docked-panel > .frame-chrome.floating-title { min-height: 34px; height: 34px; margin-bottom: 4px; }

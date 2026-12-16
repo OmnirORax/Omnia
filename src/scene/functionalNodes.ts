@@ -1,7 +1,7 @@
 import {addStructure,locate,sameOrigin,type World,type Origin,type Structure,type Vec3,type FunctionalBinding} from '../core/model.ts';
 import {childNode} from '../core/nodeOperations.ts';
 import {creationCell} from '../core/lattice.ts';
-import {acEditableGlowKeys,acReadGlow,intensityDomain,bindACIntensity} from './acIntensity.ts';
+import {acEditableGlowCarrierKeys,acReadGlow,intensityDomain,bindACIntensity} from './acIntensity.ts';
 const sameDestination=(a:Origin|undefined,b:Origin|undefined)=>a&&b?sameOrigin(a,b):a===b;
 /** Functional exposure is ordinary world placement, not a second graph. */
 export function exposeACIntensity(world:World,destination:Origin|undefined,position:Vec3,basis:{right:Vec3;up:Vec3}={right:[1,0,0],up:[0,1,0]}){
@@ -51,6 +51,6 @@ export function functionalCaption(world:World,node:Structure){
  if(!mode)return undefined;
  const origin=node.functional?.destination,domain=intensityDomain(mode);
  if(origin&&!locate(world,origin))return node.label+' · unavailable';
- return node.label+' '+domain.format(domain.read(acReadGlow(world,origin,acEditableGlowKeys(world,origin))));
+ return node.label+' '+domain.format(domain.read(acReadGlow(world,origin,acEditableGlowCarrierKeys(world,origin))));
 }
 export function hasFunctionalDegree(node:Structure|undefined){return !!intensityMode(node?.functional);}

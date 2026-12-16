@@ -2,7 +2,7 @@
 export const RIPPLE_CONTROLS=[
  {key:'speed',label:'Expansion speed',min:40,max:900,step:10},
  {key:'life',label:'Lifetime (s)',min:.15,max:3,step:.05},
- {key:'width',label:'Wave width',min:2,max:100,step:1},
+ {key:'width',label:'Wave width',min:.1,max:100,step:.1},
  {key:'waves',label:'Wave count',min:1,max:5,step:1},
  {key:'wavelength',label:'Wave spacing',min:5,max:120,step:1},
  {key:'dissipation',label:'Dissipation',min:.25,max:4,step:.05},

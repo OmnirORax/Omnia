@@ -45,7 +45,23 @@ export async function deployAccountFunctions({token,mode='plan',fetcher=fetch}){
   if(!draft){deployed.push({name,version:result.version});continue;}
   // Verify the exact deployment receipt against independently retrieved metadata.
   const active=await metadata(name);
-  if(result.slug!==name||active.slug!==name||active.id!==existing.id||result.id!==existing.id||active.status!=='ACTIVE'||active.verify_jwt!==false||active.import_map!==false||!Number.isSafeInteger(result.version)||result.version<=existing.version||active.version!==result.version||!(/^[a-f0-9]{64}$/i.test(result.ezbr_sha256??''))||active.ezbr_sha256!==result.ezbr_sha256)throw Error('site-draft deployment readback does not match the expected active version and authorization.');
+  const mismatches=[
+   ['receipt.slug',result.slug!==name],
+   ['active.slug',active.slug!==name],
+   ['active.id',active.id!==existing.id],
+   ['receipt.id',result.id!==existing.id],
+   ['active.status',active.status!=='ACTIVE'],
+   ['active.verify_jwt',active.verify_jwt!==false],
+   ['active.import_map',active.import_map!==false],
+   ['receipt.version invalid or decreased',!Number.isSafeInteger(result.version)||result.version<existing.version],
+   ['active.version differs from receipt',active.version!==result.version],
+   ['receipt.ezbr_sha256 invalid',!(/^[a-f0-9]{64}$/i.test(result.ezbr_sha256??''))],
+   ['active.ezbr_sha256 differs from receipt',active.ezbr_sha256!==result.ezbr_sha256],
+   // An identical redeployment may retain its version. It must also retain
+   // its existing bundle identity and pass the exact source and auth checks below.
+   ['unchanged version with changed bundle checksum',result.version===existing.version&&result.ezbr_sha256!==existing.ezbr_sha256],
+  ].filter(([,failed])=>failed).map(([field])=>field);
+  if(mismatches.length)throw Error('site-draft deployment readback mismatch: '+mismatches.join('; ')+'.');
   // Request the same server-side source extraction used by Supabase CLI downloads.
   // Matching the downloaded module to the regression-tested upload proves which
   // validator is hosted; matching metadata alone cannot establish source parity.

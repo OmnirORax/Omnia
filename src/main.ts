@@ -27,14 +27,14 @@ import {createImmersiveMode,handleImmersiveShortcut,type KeyboardLock} from './u
 import {createSettingsCatalog} from './ui/settingsCatalog.ts';
 import {createPerformanceOverlay} from './ui/performanceOverlay.ts';
 import {installBrowserShortcutGuard,browserShortcutsEnabled,enableBrowserShortcuts} from './ui/browserShortcuts.ts';
-import {viewHistory,type ViewSpec} from './ui/viewHistory.ts';
+import {viewHistory,VIEW_CLOSE,type ViewSpec} from './ui/viewHistory.ts';
 import {loadEditorModule} from './ui/moduleLoader.ts';
 import {sameValue} from './core/equality.ts';
 import {updateNativeLayout,onNativeAppearanceEdit} from './composer/runtime/historyBridge.ts';
 import {windowDrag} from './ui/windowDrag';
 import {CAMERA_ACTIONS} from './world/cameraHUD.ts';
 import {NODE_VISUAL_PROPERTIES} from './properties/nodeVisuals.ts';
-import {searchMatches,searchIndex} from './ui/search.ts';
+import {searchMatches,searchIndex,searchNodeNames} from './ui/search.ts';
 import type {Property,Value} from './properties/pool.ts';
 import {watchFields,requestFormSync,syncLiveForms} from './ui/formState.ts';
 import {installCursorTracking,cursorPosition} from './composer/runtime/ui/cursorPosition.ts';
@@ -51,8 +51,8 @@ import type {composerPanel} from './omnic/editor.ts';
 import type {libraryPanel} from './omnic/library.ts';
 import {createDraftSync} from './cloud/sync.ts';
 import {createLocalDraftActions} from '../scripts/local-draft-actions.ts';
-import {createDraftClient} from './cloud/client.ts';
 import {createHostedDraftClient,draftMarkers} from './cloud/hostedDraft.ts';
+import {createDraftClient} from './cloud/client.ts';
 import {panel} from './ui/panel.ts';
 import {readPaint,writePaint,resolveNodeSettings,worldTextPaint,type VisualTarget} from './core/appearance.ts';
 import {visualProperties,type Paint,type PaintField} from './properties/visual.ts';
@@ -132,6 +132,7 @@ const tools = element('tools'), status = element('status'), search = document.cr
 const performanceOverlay = createPerformanceOverlay(element('performance-overlay'));
 type NodeSearchScope='names'|'documents';
 let nodeSearchScope:NodeSearchScope='names';
+let nodeSearchOriginKeys:Set<string>|undefined;
 search.id='find';search.type='search';search.placeholder='Find nodes…';search.setAttribute('aria-label','Find nodes');search.autocomplete='off';
 type Target = Origin | Edge;
 const isNode = (target: Target): target is Origin => 'born' in target;
@@ -295,7 +296,7 @@ function refresh(reason?:'document') {
   for (const document of documents.values()) document?.refreshAppearance();
   const query = nodeSearchScope==='names'?search.value.trim().toLocaleLowerCase():'';
   const atlas=visibleInAtlas(world);
-  shown = query ? new Set(world.nodes.filter(node => node.label.toLocaleLowerCase().includes(query)).map(node => key(node.origin))) : atlas;
+  shown = query ? searchNodeNames(world.nodes,query,nodeSearchOriginKeys) : atlas;
   if(atlas&&shown)shown=new Set([...shown].filter(id=>atlas.has(id)));
   const exists=(target:Target)=>isNode(target) ? !!locate(world, target) : target.kind === 'part' ? !!locate(world, target.owner)?.parts[target.index] : target.kind === 'variant' ? !!locate(world,target.owner)?.variantOf : target.kind === 'child'?!!locate(world,target.child)?.parent&&sameOrigin(locate(world,target.child)!.parent!,target.owner):!!world.relationships?.[target.index];
   if(!comparing)selection.retain(exists);
@@ -609,9 +610,9 @@ function searchActions():SearchAction[]{return [
  {label:'Fit all',keywords:'camera zoom fit all world',run:()=>{view?.focus(store.world.nodes.map(node=>node.origin),true);close();}},
 ];}
 function appendSetting(parent:HTMLElement,item:SearchSetting,label=item.definition.label){
- const form=document.createElement('form'),control=field({...item.definition,label},item.read()??'');form.append(control.row);parent.append(form);
+ const form=document.createElement('form'),control=field({...item.definition,label},item.read()??'',item.definition.key==='performanceOverlay');form.append(control.row);parent.append(form);
  if(control.input instanceof HTMLInputElement&&control.input.type==='color'&&item.preview){bindColorSession(control.input,{read:()=>String(item.read()),preview:value=>item.preview!(value),cancel:()=>item.preview!(undefined),commit:value=>attempt(()=>{if(item.set)item.set(value);else store.change(world=>item.write!(world,value));})});}else liveForm(form,group=>attempt(()=>{if(item.set)item.set(control.value());else store.change(world=>item.write!(world,control.value()),group);}));
- watchFields(form,[{input:control.input,read:item.read}]);
+ watchFields(form,[{input:control.input,read:item.read,onSync:control.syncPresentation}]);
 }
 function searchRenderer(results:HTMLElement){
  return(query:string)=>{
@@ -632,7 +633,7 @@ let nodeSearchView:(ReturnType<typeof panel>&{setScope:(scope:NodeSearchScope)=>
 const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeSearchScope='names')=>{
  let timer:ReturnType<typeof setTimeout>|undefined,revision=0;
  const window=panel('Find nodes',()=>{
-  clearTimeout(timer);revision++;stop();search.value='';nodeSearchScope='names';nodeSearchView=undefined;refresh();
+  clearTimeout(timer);revision++;stop();search.value='';nodeSearchScope='names';nodeSearchOriginKeys=undefined;nodeSearchView=undefined;refresh();
  });
  const fields=document.createElement('div'),scope=document.createElement('select'),results=document.createElement('div'),status=document.createElement('output');
  fields.className='node-search-fields';scope.setAttribute('aria-label','Search scope');
@@ -641,14 +642,14 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
  fields.append(search,dropdown(scope));window.body.append(fields,results,status);window.root.classList.add('node-search-panel');
  function searchDocuments(){
   clearTimeout(timer);
-  const request=++revision,query=search.value.trim();
+  const request=++revision,query=search.value.trim(),scope=nodeSearchOriginKeys;
   results.replaceChildren();status.hidden=true;
   if(nodeSearchScope!=='documents'||!query)return;
   timer=setTimeout(async()=>{
    try{
     const {searchNodeDocuments}=await import('./text/worldSearch.ts');
     if(request!==revision)return;
-    const {matches,truncated}=searchNodeDocuments(store.world,query);
+    const {matches,truncated}=searchNodeDocuments(store.world,query,scope);
     for(const {origin,label,snippet}of matches){
      const button=document.createElement('button'),title=document.createElement('strong'),excerpt=document.createElement('span');
      button.type='button';title.textContent=label;excerpt.textContent=snippet;button.append(title,excerpt);
@@ -661,7 +662,8 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
  }
  function setScope(next:NodeSearchScope){
   nodeSearchScope=next;setDropdownValue(scope,next);
-  const label=next==='documents'?'Find in node documents':'Find nodes';
+  const selectedOnly=!!nodeSearchOriginKeys?.size;
+  const label=next==='documents'?(selectedOnly?'Find in selected node documents':'Find in node documents'):(selectedOnly?'Find nodes in selection':'Find nodes');
   search.placeholder=`${label}…`;search.setAttribute('aria-label',label);
   refresh();searchDocuments();
  }
@@ -674,10 +676,15 @@ const createNodeSearch=viewHistory.defineWindow('nodeSearch',(initialScope:NodeS
 });
 function openNodeSearch(scope?:NodeSearchScope){
  view?.cancel();close();
- if(nodeSearchView?.root.isConnected){if(scope&&scope!==nodeSearchScope)nodeSearchView.setScope(scope);search.focus();search.select();return;}
+ const selected=selection.committed.filter(isNode);
+ nodeSearchOriginKeys=selected.length?new Set(selected.map(key)):undefined;
+ if(nodeSearchView?.root.isConnected){
+  nodeSearchView.setScope(scope??nodeSearchScope);
+  search.focus();search.select();return;
+ }
  createNodeSearch(scope);
 }
-function clearNodeSearch(){search.value='';nodeSearchView?.searchDocuments();}
+function clearNodeSearch(){search.value='';nodeSearchOriginKeys=undefined;if(nodeSearchView?.root.isConnected)nodeSearchView.setScope(nodeSearchScope);else refresh();}
 window.addEventListener('keydown',event=>{
  if(capturingShortcut()||event.isComposing||event.defaultPrevented||!matchesShortcut(event,worldBinding('Ctrl+S')))return;
  event.preventDefault();event.stopImmediatePropagation();if(!event.repeat)runWorldAction(worldShortcutId('Ctrl+S'));
@@ -690,25 +697,28 @@ function openWorkspace(restore?:ViewSpec) {
   renderClose(); if (workspaceView?.root.isConnected) { close();workspaceView.root.focus(); return; }
   workspaceView = workspacePanel({ account:openAccount, omnic:()=>openComposer(),atlas:openLibrary,draft:draftControl, selected: () => selectedOrigins().map(origin => JSON.stringify(origin)), read: () => store.world, replace: world => { store.replace(world); selection.clear(); clearNodeSearch(); refresh(); }, recover: () => { store.recover(); selection.clear(); clearNodeSearch(); refresh(); }, beforeReplace: () => {
     for(const composer of composers.values())composer.close(); library?.close();
-    documentEpoch++; view?.cancel(); close(); selection.cancel(); sceneView?.close();
+    documentEpoch++; view?.cancel(); close(); selection.cancel(); closeScenes();
     for (const document of documents.values()) document?.close();
     if ([...documents.values()].some(document => document?.root.isConnected)) throw Error('An open document could not close. Preserve it before importing.');
   } });
   viewHistory.adopt('workspace',{kind:'workspace'},workspaceView,restore);
 }
-let sceneView: ReturnType<typeof scenePanel> | undefined;
+const sceneViews=new Set<ReturnType<typeof scenePanel>>();
+function closeScenes(){for(const scene of sceneViews)scene.close();}
 function openScene(tab:SceneTab='image',restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openScene(tab,restore));return;}
-  renderClose(); if (!view) return; sceneView?.close();
-  sceneView = scenePanel({exposeIntensity:destination=>{let origin:Origin|undefined;const anchor=destination&&locate(store.world,destination),position=anchor?.position??view.center(),basis=view.frameBasis();store.change(world=>{origin=exposeACIntensity(world,destination,position,basis);});if(!origin)return;const origins=acIntensityOrigins(store.world,origin);sceneView?.close();selection.hover(undefined);pick(origin);view.revealContent(origins);view.focus(origins,true);feedback('Point at % or − and press '+worldBinding('-')+' to adjust intensity.');},motifs:(origin,settings)=>autoImageColors.motifs(store.world,origin,settings),subscribeMotifs:autoImageColors.subscribe,previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => {if(store.presentationWorld===store.world)view.session.update(candidate, selectedOrigins()[0]);}, previewAppearance: candidate=>{if(store.presentationWorld===store.world)showAppearancePreview(view.previewAppearance(candidate));}, session: view.session, feedback },tab);
-  viewHistory.adopt('scene',{kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
+  renderClose(); if (!view) return;
+  const sceneView = scenePanel({exposeIntensity:destination=>{let origin:Origin|undefined;const anchor=destination&&locate(store.world,destination),position=anchor?.position??view.center(),basis=view.frameBasis();store.change(world=>{origin=exposeACIntensity(world,destination,position,basis);});if(!origin)return;const origins=acIntensityOrigins(store.world,origin);sceneView.close();selection.hover(undefined);pick(origin);view.revealContent(origins);view.focus(origins,true);feedback('Point at % or − and press '+worldBinding('-')+' to adjust intensity.');},previewTheme:(origin,settings)=>{const patch=settings?autoImageColors.preview(store.world,origin,settings):undefined;previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch,'automatic');return patch;},previewText:(origin,patch)=>previewPaint(origin?'nodeText':'text',origin?[origin]:[],patch),account:openAccount, subscribe:store.subscribe, read: () => store.world, selected: ()=>restore?.selection as Origin[]??selectedOrigins(), change: (edit, group) => store.change(edit, group), preview: candidate => {if(store.presentationWorld===store.world)view.session.update(candidate, selectedOrigins()[0]);}, previewAppearance: candidate=>{if(store.presentationWorld===store.world)showAppearancePreview(view.previewAppearance(candidate));}, session: view.session, feedback },tab);
+  sceneViews.add(sceneView);
+  sceneView.root.addEventListener(VIEW_CLOSE,()=>sceneViews.delete(sceneView),{once:true});
+  viewHistory.adoptInstance({kind:'scene',args:[tab],selection:[...selectedOrigins()]},sceneView,restore);
 }
 const documents = new Map<string, ReturnType<typeof editDocument>>(), openingDocuments = new Map<string,{query?:string}>();
 let documentEpoch = 0;
 function openDocument(requested?:Origin,restore?:ViewSpec,query?:string) {
   const origin = requested??selectedOrigins()[0]; if (!origin) return; renderClose();
   const id = key(origin), existing = documents.get(id);
-  if (existing?.root.isConnected) { close();if(query)existing.revealSearchMatch(query);else existing.root.querySelector<HTMLElement>('.cm-content')?.focus();return; }
+  if (existing?.root.isConnected) { close();if(query)existing.revealSearchMatch(query);return; }
   const pending=openingDocuments.get(id);
   if(pending){if(query)pending.query=query;return;}
   const opening={query};openingDocuments.set(id,opening);const epoch = documentEpoch,actionId=universalHistory.currentActionId;
@@ -918,7 +928,7 @@ viewHistory.menuRenderer(spec=>{
 });
 viewHistory.factory('workspace',spec=>openWorkspace(spec));
 viewHistory.factory('library',spec=>openLibrary(spec));
-viewHistory.factory('scene',spec=>openScene((spec.args as string[])[0]==='imageV2'?'image-v2':(spec.args as SceneTab[])[0],spec));
+viewHistory.factory('scene',spec=>openScene((spec.args as string[])[0]==='imageV2'||(spec.args as string[])[0]==='image-v2'?'image':(spec.args as SceneTab[])[0],spec));
 viewHistory.factory('document',spec=>openDocument((spec.args as Origin[])[0],spec));
 viewHistory.factory('composer',spec=>openComposer((spec.args as Origin[])[0],spec));
 installHistoryBindings({undo:()=>travelHistory('undo'),redo:()=>travelHistory('redo'),configure:openHistory,flush:flushLiveForms});
@@ -948,7 +958,7 @@ if(hostedSharedDraft||localSharedDraft){
   read:()=>store.mainWorld,hasLocal,autoLoad:location.hostname.endsWith('.omnia-web-bae.pages.dev'),
   load:choice=>api.load(choice),save:(world,revision)=>api.save(world,revision),
   marker:markers.current,remember:markers.remember,
-  replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(universalHistory.branches.active||store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();sceneView?.close();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');markers.beforeReplace();selection.clear();store.replace(world);refresh();},
+  replace:async world=>{if(universalHistory.branches.active)throw Error('Return to Main before pulling the shared draft.');const before=store.world;await api.restore(world);if(universalHistory.branches.active||store.world!==before)throw Error('Workspace changed while loading.');for(const doc of documents.values())doc?.close();closeScenes();if(store.world!==before)throw Error('Finish local edits before loading the shared draft.');markers.beforeReplace();selection.clear();store.replace(world);refresh();},
   status:(phase,error)=>{indicator.textContent=`Draft · ${phase}`;issue=error??'';renderDraftDetails();},
  });
  const localActions=localSharedDraft?createLocalDraftActions(sync,(connecting,error)=>{

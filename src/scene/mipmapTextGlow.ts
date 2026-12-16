@@ -149,8 +149,8 @@ export function createMipmapTextGlow(renderer: THREE.WebGLRenderer) {
       halo.uniforms.uEmission.value=mask;halo.uniforms.uLod.value.set(...lod);
       draw(halo,destination);
     },
-    renderColor(material: THREE.RawShaderMaterial) {
-      draw(material, null);
+    renderColor(material: THREE.RawShaderMaterial, destination: THREE.WebGLRenderTarget|null=null) {
+      draw(material, destination);
     },
     dispose() {
       if (disposed) return;

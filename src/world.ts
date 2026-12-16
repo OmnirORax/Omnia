@@ -1,6 +1,6 @@
 import {createWorldSpatialPaint} from './world/spatialMaterialPaint.ts';
 import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.ts';
-import {ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
+import {patternSourceTargets,ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
 import {WORLD_TEXT_LAYER} from './world/textPass.ts';
 import {nodeVisible} from './world/nodeVisibility.ts';
 import {createHierarchyIsolation} from './core/hierarchy.ts';
@@ -315,7 +315,8 @@ export function createWorld(host: HTMLElement, input: Input) {
   function updateSpatialField(candidate:World){
     const rule=candidate.appearance?.imageColors?.default;
     pipeline.setGlowPalette(rule?.enabled?candidate.appearance?.text?.palette:undefined);
-    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined);
+    const selectedPatterns=patternSourceTargets(rule,candidate.appearance?.text?.palette,['nodes','binders','nodeGlow','binderGlow']);
+    spatialPaint.update(ruleAuto(rule,'nodes')||ruleAuto(rule,'binders')||ruleAuto(rule,'textGlow')?candidate.appearance?.text?.palette:undefined,selectedPatterns);
   }
   function connection(source: Structure, target: Structure, text: string, edge: Edge,readPaint:ReturnType<typeof connectorPaintReader>,textPaint:ReturnType<typeof worldTextPaint>) {
     const aVisual = visuals.get(key(source.origin)), bVisual = visuals.get(key(target.origin));
@@ -367,13 +368,15 @@ export function createWorld(host: HTMLElement, input: Input) {
    const appearance=candidate.appearance,rules=appearance?.imageColors,rule=rules?.default;
    const {palette,...text}=appearance?.text??{};
    return [candidate.nodes,appearance?.nodes,text,paintConsumerInputs(palette,['nodes','binders','text'],['nodeGlow','binderGlow','glyphGlow']),
-    rule?.enabled,ruleAuto(rule,'nodes'),ruleAuto(rule,'binders'),ruleAuto(rule,'text'),ruleAutoGlow(rule,'nodeGlow'),ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'glyphGlow'),rule?.imageV2?.glowTechnique,
+    rule?.enabled,rule?.paintLocks,rule?.acChannels,rule?.imageV2?.motifMapping,rule?.imageV2?.motifChannels,
+    ruleAuto(rule,'nodes'),ruleAuto(rule,'binders'),ruleAuto(rule,'text'),ruleAutoGlow(rule,'nodeGlow'),ruleAutoGlow(rule,'binderGlow'),ruleAutoGlow(rule,'glyphGlow'),rule?.imageV2?.glowTechnique,
     Object.entries(rules??{}).filter(([key])=>key!=='default')] as const;
   }
   function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint,mode:'manual'|'automatic'='manual'){
     return previewAppearance(patch?paintPreview(world,target,origins,patch,mode):world);
   }
   function previewAppearance(candidate:World=world){
+   session.updateRippleInk(candidate);
    // Visibility changes go through update(), which applies the committed paint
    // before presenting the graph. A hidden graph has no live paint consumer.
    if(!visibleGraph){pendingAppearance=undefined;return candidate;}
@@ -589,7 +592,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   },true);
   function processPointer(){
     if(input.degreeActive?.()){inputFrame=0;return;}
-    if(originSet&&lastPoint){const end=originTarget(lastPoint,originSet.position).position;axisView.preview(originSet.position,end,scale);request();return;}
+    if(originSet&&lastPoint){const end=originTarget(lastPoint,originSet.position).position;axisView.preview(originSet.position,end,scale);if(drive.active)aimNavigator(lastPoint);request();return;}
     inputFrame=0;if(boundRotation.active||alignment)return;if(originPick){ghost.visible=true;const pick=originPick,p=lastPoint;if(p){const rect=canvas.getBoundingClientRect();let distance=144;pick.choice=undefined;camera.updateMatrixWorld();for(const slot of pick.slots){const screen=new T.Vector3(...slot).multiplyScalar(scale).project(camera);if(screen.z< -1||screen.z>1)continue;const d=Math.pow(rect.left+(screen.x+1)*rect.width/2-p.x,2)+Math.pow(rect.top+(1-screen.y)*rect.height/2-p.y,2);if(d<distance){distance=d;pick.choice=slot;}}axisView.coordinates(world,activeAxis(),pick.choice,p);}request();return;}if(connectorDrag)return;const p=lastPoint;if(!p)return;const g=gesture;if(!pointerInside&&!g&&!axisPicking){ghost.visible=false;axisView.setCoordinatesVisible(false);return;}
     if(axisPicking){const hit=pointed(p).origin;if(axisPicking.first){const a=locatePosition(axisPicking.first),b=hit&&locatePosition(hit);if(a&&b){try{const first=key(axisPicking.first),second=key(hit!);if(!axisPlanCache||axisPlanCache.world!==world||axisPlanCache.first!==first||axisPlanCache.second!==second)axisPlanCache={world,first,second,plan:planAxis(world,axisPicking.first,hit!,axisPicking.up)};const plan=axisPlanCache.plan;axisView.preview(a,plan.targets.get(key(hit!)),scale);}catch{axisView.preview(a,b,scale,false);}}else axisView.preview(a,xyz(at(p).divideScalar(scale)),scale);}request();return;}
     axisView.setCoordinatesVisible(coordinatesVisible&&(!g||g.mode==='paint'||g.mode==='move'));if(g&&g.mode!=='paint'&&!(g.mode==='move'&&(g.landing||g.groupLanding)))ghost.visible=false;

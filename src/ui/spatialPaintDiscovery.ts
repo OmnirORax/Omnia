@@ -180,7 +180,10 @@ export function createSpatialPaintDiscovery(){
      if(style.textShadow!=='none')parts.push({kind:'glow',source:'text-shadow',reason:'Editable text stays native to preserve selection and caret behavior.'});
     }
    }
-   const background=style.getPropertyValue('--omnium-spatial-background').trim()==='button'||element.matches('button,[role=button]')?'button':'background';
+   const backgroundRoute=style.getPropertyValue('--omnium-spatial-background').trim();
+   const background=backgroundRoute==='button'||element.matches('button,[role=button]')?'button':'background';
+   const sharedEmitter=backgroundRoute==='checkbox';
+   if(visible&&sharedEmitter&&parts.some(part=>part.source==='background-color'))parts.push({kind:'glow',source:'shared solid emitter'});
    const contour=background==='button'||element.matches(BUTTON_CONTOUR_SELECTOR)?'buttonBorder':'border';
    const managedGlow=!!standardBoxGlow&&(style.boxShadow===standardBoxGlow||style.boxShadow===`${transparentShadow}, ${standardBoxGlow}`);
    if(excluded)for(const part of parts){part.excluded=true;part.reason=exclusionReason;}
@@ -196,7 +199,7 @@ export function createSpatialPaintDiscovery(){
    // Native fallback uses the discovered paint itself; no extra masks or geometry.
    if(html&&element!==root&&element!==document.body){
     const alpha=parseSpatialInk(native.backgroundColor)?.[3];
-    const solid=!excluded&&parts.some(p=>p.source==='background-color'&&!p.reason)&&native.backgroundImage==='none'&&alpha!==undefined&&alpha>0&&element.style.getPropertyPriority('background-color')!=='important';
+    const solid=!sharedEmitter&&!excluded&&parts.some(p=>p.source==='background-color'&&!p.reason)&&native.backgroundImage==='none'&&alpha!==undefined&&alpha>0&&element.style.getPropertyPriority('background-color')!=='important';
     if(solid){
      if(element.getAttribute('data-spatial-native-surface')!==background)element.setAttribute('data-spatial-native-surface',background);
     }else if(element.hasAttribute('data-spatial-native-surface')){
@@ -215,7 +218,7 @@ export function createSpatialPaintDiscovery(){
  function tree(branch:Element,visit:(element:Element)=>void){
   if(spatialOutput(branch))return;
   visit(branch);
-  if(branch.hasAttribute('data-ui-paint-owner')||branch instanceof SVGElement||branch.matches('img,video,canvas,iframe,object,embed'))return;
+  if(branch.hasAttribute('data-ui-paint-owner')||branch.hasAttribute('data-spatial-exclude')||branch instanceof SVGElement||branch.matches('img,video,canvas,iframe,object,embed'))return;
   for(const child of branch.children)tree(child,visit);
  }
  function flush(){
@@ -256,6 +259,10 @@ export function createSpatialPaintDiscovery(){
    const target=record.target instanceof Element?record.target:record.target.parentElement;
    if(!target||spatialOutput(target))continue;
    const attribute=record.attributeName;
+   // Excluded artwork is a stable paint boundary. Its internal DOM and pointer
+   // activity cannot change the containing UI window's AC geometry.
+   const excluded=target.closest('[data-spatial-exclude]');
+   if(excluded&&(excluded!==target||record.type==='childList'||record.type==='characterData'))continue;
    // Range input already publishes its actual visual interaction through input.
    // Its accessibility readout is not a second geometry change.
    if(attribute==='aria-valuetext'&&target.matches('input[type=range]'))continue;
@@ -303,7 +310,7 @@ export function createSpatialPaintDiscovery(){
   const related=event instanceof MouseEvent?event.relatedTarget:null;
   const crossing=event.type==='pointerover'||event.type==='pointerout';
   for(const target of [event.target,related])if(target instanceof Element){
-   if(target.closest('[data-ui-paint-owner]'))continue;
+   if(target.closest('[data-ui-paint-owner]')||target.closest('[data-spatial-exclude]'))continue;
    if(event.type==='pointerover'&&target instanceof SVGElement&&related instanceof SVGElement&&target===event.target){
     const svg=outerSvg(target);
     // Hover can change between controls even when the pointer never leaves the SVG.

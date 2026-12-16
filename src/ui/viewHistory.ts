@@ -56,6 +56,14 @@ export function createViewHistory(history:ActionHistory,schedule:(fn:()=>void)=>
   menu(spec:ViewSpec){change({...state,menu:{...spec,instance:++sequence}});applying=true;try{renderMenu(state.menu);}finally{applying=false;}},
   query(value:string){if(state.menu&&(state.menu.query??'')!==value)change({...state,menu:{...state.menu,query:value}},`view-query:${state.menu.instance}`);},
   hideMenu(outside=false){if(outside&&state.menu?.dismissOnOutside===false)return;if(state.menu!==null)change({...state,menu:null});renderMenu(null);},
+  // Multiple views of one kind have distinct identities, including during replay.
+  // Retain the old singleton key when available for older saved sessions.
+  adoptInstance(requested:ViewSpec,handle:Handle,restore?:ViewSpec){
+   const spec=restore??api.reserve(requested);
+   const key=restore?Object.keys(state.windows).find(key=>state.windows[key].instance===spec.instance):state.windows[spec.kind]?`${spec.kind}:${spec.instance}`:spec.kind;
+   if(key===undefined){handle.close();return;}
+   api.adopt(key,spec,handle,restore);
+  },
   adopt(key:string,requested:ViewSpec,handle:Handle,restore?:ViewSpec,initial=false){
    const wanted=state.windows[key];
    if(restore&&(!wanted||wanted.instance!==restore.instance)){handle.close();return;}

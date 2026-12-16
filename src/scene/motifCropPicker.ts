@@ -2,38 +2,27 @@ import {encodeMotifBits,MOTIF_LASSO_LIMIT,MOTIF_MASK_EDGE,type MotifCrop,type Mo
 import {panel} from '../ui/panel.ts';
 import {rasterMotifSelection} from './motifMapper.ts';
 import {selectMotifWand} from './motifWand.ts';
-import {motifSwatches} from './motifSwatches.ts';
-import {motifMembershipDelta} from './motifMembership.ts';
-import type {MotifCandidate} from './colorCombo.ts';
 
 export type MotifPickerMode='crop'|'lasso'|'wand';
 type Selection=Omit<MotifCrop,'image'>;
-type CropColors={
- candidates:(ids?:readonly string[])=>readonly MotifCandidate[];
- subscribe?:(refresh:()=>void)=>()=>void;
- feedback:(message:string)=>void;
-};
 const full:MotifRect=[0,0,1,1];
 function imagePoint(area:HTMLElement,event:MouseEvent){
  const {left,top,width,height}=area.getBoundingClientRect();
  return {x:Math.max(0,Math.min(1,(event.clientX-left)/width)),y:Math.max(0,Math.min(1,(event.clientY-top)/height))};
 }
 
-export async function openMotifCropPicker(blob:Blob,initial:Selection|undefined,active:()=>boolean,commit:(selection:Selection)=>void,closed:()=>void,mode:MotifPickerMode,colors?:CropColors){
+export async function openMotifCropPicker(blob:Blob,initial:Selection|undefined,active:()=>boolean,commit:(selection:Selection)=>void,closed:()=>void,mode:MotifPickerMode){
  const url=URL.createObjectURL(blob),image=new Image();
  image.src=url;
  try{await image.decode();}catch(error){URL.revokeObjectURL(url);throw error;}
  if(!active()){URL.revokeObjectURL(url);return;}
  const lasso=mode==='lasso';
- let stopColors:(()=>void)|undefined;
- const view=panel(mode==='wand'?'Magic wand':lasso?'Motif lasso':'Motif crop',()=>{stopColors?.();image.removeAttribute('src');URL.revokeObjectURL(url);closed();});
+ const view=panel(mode==='wand'?'Magic wand':lasso?'Motif lasso':'Motif crop',()=>{image.removeAttribute('src');URL.revokeObjectURL(url);closed();});
  const area=document.createElement('div'),outline=document.createElement('div'),apply=document.createElement('button');
  view.root.classList.add('motif-crop-panel');
  area.className='motif-crop-area';outline.className='motif-crop-selection';image.draggable=false;
  const selection=initial??{rect:full};
- let swatches=selection.swatches;
- if(colors)stopColors=mountCropColors(view.body,colors,()=>swatches,ids=>{swatches=ids;});
- const commitAndClose=(next:Selection)=>{if(active())commit({...next,swatches});view.close();};
+ const commitAndClose=(next:Selection)=>{if(active())commit(next);view.close();};
  const close=()=>{if(view.root.isConnected)view.close();};
  if(mode==='wand'){
   try{mountWand(view.body,area,image,selection,commitAndClose);}catch(error){view.close();throw error;}
@@ -91,27 +80,6 @@ export async function openMotifCropPicker(blob:Blob,initial:Selection|undefined,
  return close;
 }
 
-function mountCropColors(host:HTMLElement,colors:CropColors,read:()=>readonly string[]|undefined,write:(ids?:readonly string[])=>void){
- const row=document.createElement('div'),label=document.createElement('div'),reset=document.createElement('button');
- label.textContent='Crop colors';reset.textContent='Use image colors';reset.type='button';
- const swatches=motifSwatches((clicked,action)=>{
-  const candidates=colors.candidates(read());
-  try{
-   const delta=motifMembershipDelta(clicked.id,action,candidates);
-   if(delta){write(candidates.filter(candidate=>delta[candidate.id]??candidate.enabled).map(candidate=>candidate.id));refresh();}
-  }catch(error){colors.feedback(error instanceof Error?error.message:String(error));}
- });
- function refresh(){
-  const ids=read(),candidates=colors.candidates(ids);
-  row.hidden=!candidates.length;reset.hidden=ids===undefined;
-  swatches.render(candidates);
- }
- reset.onclick=()=>{write(undefined);refresh();};
- row.append(label,swatches.root,reset);host.append(row);
- refresh();
- return colors.subscribe?.(refresh);
-}
-
 function mountWand(host:HTMLElement,area:HTMLElement,image:HTMLImageElement,selection:Selection,commit:(selection:Selection)=>void){
  const {rect,polygon,mask}=selection;
  const ratio=Math.min(1,MOTIF_MASK_EDGE/Math.max(image.naturalWidth,image.naturalHeight));
@@ -132,7 +100,7 @@ function mountWand(host:HTMLElement,area:HTMLElement,image:HTMLImageElement,sele
  tolerance.oninput=()=>{value.value=tolerance.value;};
  toleranceLabel.append('Tolerance',tolerance,value);
  const contiguousLabel=document.createElement('label'),contiguous=document.createElement('input');
- contiguous.type='checkbox';contiguous.checked=true;contiguousLabel.append(contiguous,'Contiguous');
+ contiguous.type='checkbox';contiguous.checked=false;contiguousLabel.append(contiguous,'Contiguous');
  controls.className='motif-wand-controls';controls.append(toleranceLabel,contiguousLabel);
  const clear=document.createElement('button'),apply=document.createElement('button');
  clear.type=apply.type='button';clear.textContent='Clear wand';apply.textContent='Apply wand';
