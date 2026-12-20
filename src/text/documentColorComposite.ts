@@ -277,9 +277,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec3 base=mix(reference,uiBackground(reference,vec3(uiBackgroundTuning.y,0.0,1.0)),neighborhood);
    vec3 before=displayColour(base);
    vec4 layer=acEmissionLayer(emission,0.0);
-   // Match the normal composite: texture alters the destination beneath emission.
-   vec3 textured=displayColour(base+sampleTextureAura(outside,original,base,1.0));
-   vec3 exterior=layer.rgb+textured*(1.0-layer.a);
+   vec3 exterior=layer.rgb+before*(1.0-layer.a);
    return glowInkDelta(ink,fill,preserveBW,exterior,uiPeak(abs(ink-before)));
   }
   vec4 encodeRegionDelta(float delta){
@@ -400,7 +398,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      vec3 ink=clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0);
      if(coreAdjust&&(!acCoreSaturationConditional||acCoreOffsets.y!=0.0))ink=adjustCoreColor(ink,fill.rgb,preserveBW,acCoreOffsets,0.0,acCoreSaturationConditional);
      if(textEdgeCoverage>0.0)ink=mix(ink,textEdgeInk(textEdgeSource),textEdgeCoverage*acTextEdgeTuning.y);
-     if(coreAdjust&&acCoreSaturationConditional&&acRegionReady&&acCoreOffsets.x!=0.0)
+     if(coreAdjust&&acCoreSaturationConditional&&independent&&acCoreOffsets.x!=0.0)
       ink=applyRegionContrast(ink,fill.rgb,preserveBW,geometry);
      outColor=vec4(ink,1.0)*acPaintOpacity;
      return;
@@ -429,7 +427,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
       vec3 edgeDisplay=displayColour(acCoreInk(textEdgeInk(textEdgeSource),acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,0.0));
       inkDisplay=mix(inkDisplay,edgeDisplay,textEdgeCoverage*acTextEdgeTuning.y);
      }
-     if(coreAdjust&&acCoreSaturationConditional&&acRegionReady&&acCoreOffsets.x!=0.0)
+     if(coreAdjust&&acCoreSaturationConditional&&independent&&acCoreOffsets.x!=0.0)
       inkDisplay=applyRegionContrast(inkDisplay,fill.rgb,preserveBW,geometry);
      vec3 ink=linearColour(inkDisplay);
      if(textEffect>=2)ink=reliefInk(ink,base,geometry,a);
