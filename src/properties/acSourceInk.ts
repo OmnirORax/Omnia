@@ -78,15 +78,13 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
  const target=Math.max(0,Math.min(1,peak*tuning.fillGain+tuning.fillOffset));
  return (peak>0?linear.map(v=>v*target/peak):[target,target,target]).map(toDisplay);
 }
-// Keep a small reference floor so near-black glow still receives contrast protection.
-const AC_GLOW_CONTRAST_MIN_REFERENCE=.05;
 /** Minimum signed ordinary S/V offset that separates visible ink from accumulated glow.
- * The requested separation is relative to each contact’s display-mapped glow brightness.
+ * Restore the ink’s own pre-glow separation from the visible backdrop.
  * RGB distance avoids treating different hues or brightness/saturation cancellations as identical.
  * Blend the two-segment saturation path toward direct brightness contrast as visible chroma falls. */
-export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly number[],offset:number,preserveBW=false){
- const [h,s,v]=hsv,threshold=Math.abs(offset)*Math.max(AC_GLOW_CONTRAST_MIN_REFERENCE,...glow);
- if(!threshold)return 0;
+export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly number[],reference:readonly number[],direction:number,preserveBW=false){
+ const [h,s,v]=hsv;
+ if(!direction)return 0;
  const rgb=(d:number)=>{
   const [sat,value]=preserveBW?[0,Math.max(0,Math.min(1,v-d))]:offsetEdgeSV(s,v,d);
   const ordinary=[0,4,2].map(n=>value*(1-sat+sat*Math.max(0,Math.min(1,Math.abs(((6*h+n)%6+6)%6-3)-1))));
@@ -99,6 +97,7 @@ export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly
  };
  const distance=(a:number[])=>Math.max(...a.map((c,i)=>Math.abs(c-glow[i])));
  const start=rgb(0);
+ const threshold=Math.max(...start.map((c,i)=>Math.abs(c-reference[i])));
  if(distance(start)>=threshold)return 0;
  const gap=Math.min(1,threshold+1/65535);
  const exit=(a:number[],b:number[])=>Math.min(...a.map((c,i)=>{
@@ -115,7 +114,7 @@ export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly
   if(second<=1)return sign*(satRoom+valueRoom*Math.max(0,second));
   return null;
  };
- const sign=offset>0?1:-1;
+ const sign=direction>0?1:-1;
  const preferred=candidate(sign);if(preferred!==null)return preferred;
  const opposite=candidate(-sign);if(opposite!==null)return opposite;
  // An impossible range gets the largest attainable separation.
@@ -149,12 +148,12 @@ export const acConditionalSaturationGLSL=`
   if(t<=1.0)return sign*(satRoom+valueRoom*max(0.0,t));
   return 3.0;
  }
- float acConditionalSaturationDelta(vec3 hsv,vec3 glow,float offset,bool preserveBW){
-  float threshold=abs(offset)*max(${AC_GLOW_CONTRAST_MIN_REFERENCE},uiPeak(glow));
-  if(threshold<=0.0)return 0.0;
+ float acConditionalSaturationDelta(vec3 hsv,vec3 glow,vec3 reference,float preferredDirection,bool preserveBW){
+  if(preferredDirection==0.0)return 0.0;
   vec3 start=acGlowOffsetRGB(hsv,0.0,preserveBW);
+  float threshold=uiPeak(abs(start-reference));
   if(uiPeak(abs(start-glow))>=threshold)return 0.0;
-  float gap=min(1.0,threshold+1.0/65535.0),direction=offset>0.0?1.0:-1.0;
+  float gap=min(1.0,threshold+1.0/65535.0),direction=preferredDirection>0.0?1.0:-1.0;
   float delta=acGlowCandidate(hsv,start,glow,gap,direction,preserveBW);
   if(delta!=3.0)return delta;
   delta=acGlowCandidate(hsv,start,glow,gap,-direction,preserveBW);

@@ -52,10 +52,10 @@ test('adaptive contrast applies one boundary-derived offset to the complete conn
  const gpu=await readFile(new URL('../src/text/documentGpuGlow.ts',import.meta.url),'utf8');
  assert.match(shader,/applyRegionContrast\(ink,fill\.rgb,preserveBW,geometry\)/);
  assert.match(shader,/applyRegionContrast\(inkDisplay,fill\.rgb,preserveBW,geometry\)/);
- assert.match(shader,/sampleEmission\(outside,regionBackdrop\(outside\)\)/);
+ assert.match(shader,/sampleEmission\(outside,exteriorUV\)/);
  assert.match(shader,/if\(abs\(candidate\)>abs\(delta\)\)delta=candidate/);
  assert.match(shader,/if\(candidate!=0\.0\)failed\+\+/);
- assert.match(shader,/encodeRegionDelta\(failed>0&&float\(failed\)>=float\(count\)\*acRegionThreshold\?delta:0\.0\)/);
+ assert.match(shader,/encodeRegionDelta\(failed>0&&float\(failed\)>=float\(count\)\*acRegionThreshold\?clamp\(delta,-cap,cap\):0\.0\)/);
  assert.match(gpu,/u\.acRegionThreshold\.value=tuning\.adaptiveContrastThreshold\?\?\.5/);
  assert.match(shader,/hsv\.yz=offsetEdgeSV\(hsv\.yz,ds\)/);
  assert.match(gpu,/regionContrast\?\?=createGlyphRegionContrast/);
