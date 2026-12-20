@@ -49,6 +49,21 @@ test('adaptive glow contrast restores the original contrast independently of the
  assert.equal(acConditionalSaturationDelta([0,0,.8],gray(.8),gray(.3),0,true),0);
 });
 
+test('restore toggle preserves the original absolute-target solver when off',()=>{
+ const gray=n=>[n,n,n],hsv=[0,0,.5];
+ const original=acConditionalSaturationDelta(hsv,gray(.67),undefined,.41,true);
+ const restored=acConditionalSaturationDelta(hsv,gray(.67),gray(.3),.41,true);
+ assert.ok(Math.abs(original-.24)<.0001);
+ assert.ok(Math.abs(restored-.03)<.0001);
+ const {adaptiveContrastRestore,...legacy}=acInkMaterial();
+ assert.equal(adaptiveContrastRestore,false);
+ assert.equal(validACInkMaterial(legacy),true);
+ const delta=editACInkDelta(acInkMaterial(),{}, {adaptiveContrastRestore:true});
+ assert.equal(validACInkDelta(delta),true);
+ assert.equal(resolveACInkDelta(acInkMaterial(),delta).adaptiveContrastRestore,true);
+ assert.deepEqual(editACInkDelta(acInkMaterial(),delta,{adaptiveContrastRestore:false}),{});
+});
+
 test('adaptive glow contrast retains ordinary colored correction and reverses at hard limits',()=>{
  const red=[1,0,0],hsv=[0,1,1],ref=[.75,0,0];
  const darken=acConditionalSaturationDelta(hsv,red,ref,.5);

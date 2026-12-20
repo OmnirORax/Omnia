@@ -13,18 +13,18 @@ export function acSourceTuning(settings:UiEmissionSettings=DEFAULT_UI_EMISSION):
   bwCutoff:acBWThreshold(settings),neutralBlackOnly:acBlackOnly(settings)};
 }
 /** Full ink response snapshot. It inherits the old global settings until the first material edit. */
-export type ACInkMaterial=ACSourceTuning&{color?:string|null;paleAmount:number;edgeSaturationGap:number;edgeHueGap:number;edgeExcludeBW:boolean;edgeSaturationGapConditional?:boolean;adaptiveContrastThreshold?:number};
+export type ACInkMaterial=ACSourceTuning&{color?:string|null;paleAmount:number;edgeSaturationGap:number;edgeHueGap:number;edgeExcludeBW:boolean;edgeSaturationGapConditional?:boolean;adaptiveContrastRestore?:boolean;adaptiveContrastThreshold?:number};
 export function acInkMaterial(settings:UiEmissionSettings&Pick<ACInkMaterial,'adaptiveContrastThreshold'>=DEFAULT_UI_EMISSION):ACInkMaterial{
  const [edgeSaturationGap,edgeHueGap]=coreColorGaps(settings);
- return {...acSourceTuning(settings),color:null,paleAmount:settings.paleAmount,edgeSaturationGap,edgeHueGap,edgeExcludeBW:!!settings.edgeExcludeBW,edgeSaturationGapConditional:false,adaptiveContrastThreshold:settings.adaptiveContrastThreshold??.5};
+ return {...acSourceTuning(settings),color:null,paleAmount:settings.paleAmount,edgeSaturationGap,edgeHueGap,edgeExcludeBW:!!settings.edgeExcludeBW,edgeSaturationGapConditional:false,adaptiveContrastRestore:false,adaptiveContrastThreshold:settings.adaptiveContrastThreshold??.5};
 }
 /** One domain per numeric DOF, for both absolute values and relative offsets. */
 export const AC_INK_NUMERIC_RANGES={
  fillGain:[0,2],fillOffset:[0,1],saturation:[0,2],bwCutoff:[0,1],paleAmount:[0,.99],edgeSaturationGap:[-1,1],edgeHueGap:[-.5,.5],adaptiveContrastThreshold:[0,1],
-} as const satisfies Record<Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'color'>,readonly [number,number]>;
+} as const satisfies Record<Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'>,readonly [number,number]>;
 const numericKeys=Object.keys(AC_INK_NUMERIC_RANGES) as (keyof typeof AC_INK_NUMERIC_RANGES)[];
 const booleanKeys=['neutralBlackOnly','edgeExcludeBW'] as const;
-const optionalBooleanKeys=['edgeSaturationGapConditional'] as const;
+const optionalBooleanKeys=['edgeSaturationGapConditional','adaptiveContrastRestore'] as const;
 export function validACInkMaterial(value:unknown):value is ACInkMaterial{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as ACInkMaterial,keys=Object.keys(value),allowed=new Set<string>([...numericKeys,...booleanKeys,...optionalBooleanKeys,'color']);
@@ -82,7 +82,7 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
  * Restore the ink’s own pre-glow separation from the visible backdrop.
  * RGB distance avoids treating different hues or brightness/saturation cancellations as identical.
  * Blend the two-segment saturation path toward direct brightness contrast as visible chroma falls. */
-export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly number[],reference:readonly number[],direction:number,preserveBW=false){
+export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly number[],reference:readonly number[]|undefined,direction:number,preserveBW=false){
  const [h,s,v]=hsv;
  if(!direction)return 0;
  const rgb=(d:number)=>{
@@ -97,7 +97,7 @@ export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly
  };
  const distance=(a:number[])=>Math.max(...a.map((c,i)=>Math.abs(c-glow[i])));
  const start=rgb(0);
- const threshold=Math.max(...start.map((c,i)=>Math.abs(c-reference[i])));
+ const threshold=reference?Math.max(...start.map((c,i)=>Math.abs(c-reference[i]))):Math.abs(direction);
  if(distance(start)>=threshold)return 0;
  const gap=Math.min(1,threshold+1/65535);
  const exit=(a:number[],b:number[])=>Math.min(...a.map((c,i)=>{
@@ -148,10 +148,9 @@ export const acConditionalSaturationGLSL=`
   if(t<=1.0)return sign*(satRoom+valueRoom*max(0.0,t));
   return 3.0;
  }
- float acConditionalSaturationDelta(vec3 hsv,vec3 glow,vec3 reference,float preferredDirection,bool preserveBW){
+ float acConditionalSaturationDelta(vec3 hsv,vec3 glow,float threshold,float preferredDirection,bool preserveBW){
   if(preferredDirection==0.0)return 0.0;
   vec3 start=acGlowOffsetRGB(hsv,0.0,preserveBW);
-  float threshold=uiPeak(abs(start-reference));
   if(uiPeak(abs(start-glow))>=threshold)return 0.0;
   float gap=min(1.0,threshold+1.0/65535.0),direction=preferredDirection>0.0?1.0:-1.0;
   float delta=acGlowCandidate(hsv,start,glow,gap,direction,preserveBW);

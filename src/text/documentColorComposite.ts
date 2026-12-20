@@ -85,7 +85,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
   acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:false},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},acNeutralBlackOnly:{value:false},acNeutralNoGlow:{value:false},acGlowBWCutoff:{value:-1},acGlowBlackOnly:{value:false},acEdgeExcludeBW:{value:false},
   acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},acCoreOffsets:{value:new THREE.Vector2()},acCoreSaturationConditional:{value:false},
-  acRegionReady:{value:false},acRegionPass:{value:false},acRegionThreshold:{value:.5},acRegionLabels:{value:null as THREE.Texture|null},acRegionRanges:{value:null as THREE.Texture|null},acRegionBoundaries:{value:null as THREE.Texture|null},acRegionCorrections:{value:null as THREE.Texture|null},
+  acRegionReady:{value:false},acRegionPass:{value:false},acRegionRestore:{value:false},acRegionThreshold:{value:.5},acRegionLabels:{value:null as THREE.Texture|null},acRegionRanges:{value:null as THREE.Texture|null},acRegionBoundaries:{value:null as THREE.Texture|null},acRegionCorrections:{value:null as THREE.Texture|null},
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
@@ -111,7 +111,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform sampler2D acHalo,acHaloUniform,acColor,acColorUniform;
   uniform vec3 uiBackgroundTuning;
   uniform vec2 acCoreOffsets;uniform bool acCoreSaturationConditional;
-  uniform bool acRegionReady,acRegionPass;
+  uniform bool acRegionReady,acRegionPass,acRegionRestore;
   uniform float acRegionThreshold;
   uniform sampler2D acRegionLabels,acRegionRanges,acRegionBoundaries,acRegionCorrections;
   uniform float acLocalRadius;
@@ -237,11 +237,11 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    return edgeRGB(hsv);
   }
 
-  float glowInkDelta(vec3 ink,vec3 fallbackInk,bool preserveBW,vec3 glow,vec3 reference){
-   if(acCoreOffsets.x==0.0||uiPeak(abs(ink-glow))>=uiPeak(abs(ink-reference)))return 0.0;
+  float glowInkDelta(vec3 ink,vec3 fallbackInk,bool preserveBW,vec3 glow,float threshold){
+   if(acCoreOffsets.x==0.0||uiPeak(abs(ink-glow))>=threshold)return 0.0;
    vec3 hsv=edgeHSV(ink);
    if(hsv.y==0.0)hsv.x=edgeHSV(fallbackInk).x;
-   return acConditionalSaturationDelta(hsv,glow,reference,acCoreOffsets.x,preserveBW);
+   return acConditionalSaturationDelta(hsv,glow,threshold,acCoreOffsets.x,preserveBW);
   }
   ivec2 regionCoord(int index,ivec2 size){return ivec2(index%size.x,index/size.x);}
   vec2 regionGeometry(int index,ivec2 size){
@@ -269,14 +269,16 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     clamp(displayColour(acCoreInk(fill,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0);
    if(acCoreOffsets.y!=0.0)ink=adjustCoreColor(ink,fill,preserveBW,acCoreOffsets,0.0,true);
    vec2 exteriorUV=regionBackdrop(outside);
+   vec3 emission=displayColour(acResponse(sampleEmission(outside,exteriorUV),acHighlight));
+   if(!acRegionRestore)return glowInkDelta(ink,fill,preserveBW,emission,abs(acCoreOffsets.x));
    vec3 original=linearColour(texture(baseContour,exteriorUV).rgb);
    vec3 reference=uiBackground(original,vec3(uiBackgroundTuning.x,0.0,0.0));
    float neighborhood=uiBackgroundTuning.z>1.5&&acLocalRadius>0.0?textureLod(acLocalMask,outside,0.0).r:0.0;
    vec3 base=mix(reference,uiBackground(reference,vec3(uiBackgroundTuning.y,0.0,1.0)),neighborhood);
    vec3 before=displayColour(base);
-   vec4 layer=acEmissionLayer(displayColour(acResponse(sampleEmission(outside,exteriorUV),acHighlight)),0.0);
+   vec4 layer=acEmissionLayer(emission,0.0);
    vec3 exterior=layer.rgb+before*(1.0-layer.a);
-   return glowInkDelta(ink,fill,preserveBW,exterior,before);
+   return glowInkDelta(ink,fill,preserveBW,exterior,uiPeak(abs(ink-before)));
   }
   vec4 encodeRegionDelta(float delta){
    // RGBA8 target: exact zero, signed range [-2,2], 16-bit precision.
@@ -295,8 +297,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     if(abs(candidate)>abs(delta))delta=candidate;
    }
    // Isolated low-contrast contacts must not recolor the whole glyph.
-   float cap=abs(acCoreOffsets.x);
-   return encodeRegionDelta(failed>0&&float(failed)>=float(count)*acRegionThreshold?clamp(delta,-cap,cap):0.0);
+   if(acRegionRestore){float cap=abs(acCoreOffsets.x);delta=clamp(delta,-cap,cap);}
+   return encodeRegionDelta(failed>0&&float(failed)>=float(count)*acRegionThreshold?delta:0.0);
   }
   vec3 applyRegionContrast(vec3 ink,vec3 fallbackInk,bool preserveBW,vec2 geometry){
    if(!acRegionReady)return ink;

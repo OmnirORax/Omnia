@@ -214,7 +214,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,[...selectedInkKeys(),...neutralGlowKeys()]);
   }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
- function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'color'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
   const row=slider(label,min,max,()=>Math.round((material()[property]??.5)*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
@@ -650,7 +650,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable()||!supportsSelectedDof('edgeExcludeBW'),()=>mixedMaterial('edgeExcludeBW'));
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
  const conditionalSaturation=checkbox('Adaptive glow contrast',()=>!!material().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'),()=>mixedMaterial('edgeSaturationGapConditional'));
- conditionalSaturation.title='Restore the text’s pre-glow contrast. Saturation offset limits the correction and sets its preferred direction; the boundary threshold sets how many contacts must lose contrast. Glow itself is unchanged.';
+ conditionalSaturation.title='Adapt text color to exterior glow. Glow itself is unchanged.';
+ const restoreContrast=checkbox('Restore pre-glow contrast',()=>!!material().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore')||!(material().edgeSaturationGapConditional||mixedMaterial('edgeSaturationGapConditional')),()=>mixedMaterial('adaptiveContrastRestore'));
+ restoreContrast.title='On: restore the original contrast within the slider limit. Off: use the original absolute contrast target.';
  materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!material().edgeSaturationGapConditional||mixedMaterial('edgeSaturationGapConditional'));
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  if(section==='ac'){

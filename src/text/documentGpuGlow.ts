@@ -213,6 +213,7 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
  const tuning=effectiveInkMaterial(palette,leaf),emission=activeUiEmission(palette);
  u.acCoreSaturationConditional.value=automatic&&!!tuning.edgeSaturationGapConditional;
  u.acRegionThreshold.value=tuning.adaptiveContrastThreshold??.5;
+ u.acRegionRestore.value=automatic&&!!tuning.adaptiveContrastRestore;
  u.acRawSource.value=true;
  setSourceMaterial(u.acEmissionMaterial.value,acSourceTuning(emission));
  setSourceMaterial(u.acFillMaterial.value,tuning);
