@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {rasterDocumentGlyphMask,measureGlyphRun} from '../src/text/documentGpuGlow.ts';
-import {createDocumentContour,documentContourBoldWeight,documentContourGeometry} from '../src/text/documentColorComposite.ts';
+import {rasterDocumentGlyphMask,measureGlyphRun,configureGlyphMaterials} from '../src/text/documentGpuGlow.ts';
+import {createDocumentContour,documentContourBoldWeight,documentContourGeometry,createDocumentColorComposite} from '../src/text/documentColorComposite.ts';
 import {createDocumentPaintSession} from '../src/text/paintSession.ts';
 import {documentFontScale,fontSizeScale} from '../src/properties/visual.ts';
 import {acInkMaterial} from '../src/properties/acSourceInk.ts';
@@ -46,6 +46,20 @@ test('both contour passes use the same radius and restore renderer state',()=>{
  }finally{contour.dispose();}
 });
 
+
+test('minimal contrast activates independently and takes precedence when both toggles are on',()=>{
+ const {material,uniforms:u}=createDocumentColorComposite(null,null,null);
+ try{
+  for(const [original,minimal] of [[false,false],[true,false],[false,true],[true,true]]){
+   const ink={...acInkMaterial(),edgeSaturationGap:.41,edgeSaturationGapConditional:original,adaptiveContrastRestore:minimal};
+   const palette={version:2,mode:'text',colors:['#ffffff'],paintTuning:{'ordinary:text':{brightness:1,transparency:0,material:ink}}};
+   configureGlyphMaterials(u,palette,'text');
+   assert.equal(u.acCoreSaturationConditional.value,original||minimal);
+   assert.equal(u.acRegionRestore.value,minimal);
+   assert.equal(u.acCoreOffsets.value.x,minimal?0:.41);
+  }
+ }finally{material.dispose();}
+});
 
 test('adaptive contrast applies one boundary-derived offset to the complete connected glyph',async()=>{
  const shader=await readFile(new URL('../src/text/documentColorComposite.ts',import.meta.url),'utf8');

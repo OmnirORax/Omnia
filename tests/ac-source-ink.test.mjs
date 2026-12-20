@@ -84,9 +84,10 @@ test('conditional document mode leaves shared CPU material unchanged and decoupl
  assert.deepEqual(acMaterialDisplayRGB(raw,conditional),acMaterialDisplayRGB(raw,direct));
  assert.deepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,glowWithoutConditionalOffset));
  assert.notDeepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,direct));
- const restored={...conditional,adaptiveContrastRestore:true};
+ const restored={...conditional,edgeSaturationGapConditional:false,adaptiveContrastRestore:true};
  assert.deepEqual(acMaterialDisplayRGB(raw,restored),acMaterialDisplayRGB(raw,{...restored,edgeSaturationGap:0}));
  assert.equal(acMaterialUniforms(restored,restored).ink[1],0);
+ assert.deepEqual(acCoupledGlowRGB(raw,restored),acCoupledGlowRGB(raw,glowWithoutConditionalOffset));
 });
 
 test('adaptive boundary threshold inherits 50 percent and round-trips both limits',()=>{

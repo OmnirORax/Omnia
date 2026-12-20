@@ -648,12 +648,12 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable()||!supportsSelectedDof('neutralFilter'),()=>selectedValueState(neutralExcludeValues()).mixed);
  checkbox('Black only',neutralBlackOnly,on=>editNeutral({blackOnly:on}),()=>!neutralEditable()||!supportsSelectedNeutralDof('neutralBlackOnly'),()=>selectedValueState(neutralBlackValues()).mixed);
  checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable()||!supportsSelectedDof('edgeExcludeBW'),()=>mixedMaterial('edgeExcludeBW'));
- materialSlider('edgeSaturationGap','Saturation offset %',-100,100,()=>!(material().edgeSaturationGapConditional&&material().adaptiveContrastRestore&&!mixedMaterial('edgeSaturationGapConditional')&&!mixedMaterial('adaptiveContrastRestore')));
+ materialSlider('edgeSaturationGap','Saturation offset %',-100,100,()=>!(material().adaptiveContrastRestore&&!mixedMaterial('adaptiveContrastRestore')));
  const conditionalSaturation=checkbox('Adaptive glow contrast',()=>!!material().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'),()=>mixedMaterial('edgeSaturationGapConditional'));
  conditionalSaturation.title='Adapt text color to exterior glow. Glow itself is unchanged.';
- const restoreContrast=checkbox('Minimal contrast correction',()=>!!material().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore')||!(material().edgeSaturationGapConditional||mixedMaterial('edgeSaturationGapConditional')),()=>mixedMaterial('adaptiveContrastRestore'));
- restoreContrast.title='On: automatically restore sufficient pre-glow contrast using the smallest correction in either direction. Off: use the original slider-controlled target.';
- materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!material().edgeSaturationGapConditional||mixedMaterial('edgeSaturationGapConditional'));
+ const restoreContrast=checkbox('Minimal contrast correction',()=>!!material().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore'),()=>mixedMaterial('adaptiveContrastRestore'));
+ restoreContrast.title='Automatically correct contrast using the smallest sufficient change in either direction. Takes precedence over slider-controlled adaptive contrast when both are on.';
+ materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!material().edgeSaturationGapConditional||!!material().adaptiveContrastRestore||mixedMaterial('edgeSaturationGapConditional')||mixedMaterial('adaptiveContrastRestore'));
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  if(section==='ac'){
   const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');

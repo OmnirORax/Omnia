@@ -211,9 +211,9 @@ function setSourceMaterial(vector:THREE.Vector4,tuning:ACSourceTuning){vector.se
  * Source tuning does not alter shape or require a separately transformed texture. */
 export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],leaf:InkLeaf,automatic=true){
  const tuning=effectiveInkMaterial(palette,leaf),emission=activeUiEmission(palette);
- u.acCoreSaturationConditional.value=automatic&&!!tuning.edgeSaturationGapConditional;
+ u.acCoreSaturationConditional.value=automatic&&!!(tuning.edgeSaturationGapConditional||tuning.adaptiveContrastRestore);
  u.acRegionThreshold.value=tuning.adaptiveContrastThreshold??.5;
- u.acRegionRestore.value=automatic&&!!tuning.edgeSaturationGapConditional&&!!tuning.adaptiveContrastRestore;
+ u.acRegionRestore.value=automatic&&!!tuning.adaptiveContrastRestore;
  u.acRawSource.value=true;
  setSourceMaterial(u.acEmissionMaterial.value,acSourceTuning(emission));
  setSourceMaterial(u.acFillMaterial.value,tuning);

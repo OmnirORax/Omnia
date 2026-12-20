@@ -180,7 +180,7 @@ export const acConditionalSaturationGLSL=`
 `;
 /** CPU fallback for native ink; matches the compositor's material-local offsets. */
 export function acAdjustInkRGB(ink:readonly number[],fallback:readonly number[],raw:readonly number[],material:ACInkMaterial):number[]{
- const ds=material.edgeSaturationGapConditional&&material.adaptiveContrastRestore?0:material.edgeSaturationGap,dh=material.edgeHueGap;
+ const ds=material.adaptiveContrastRestore?0:material.edgeSaturationGap,dh=material.edgeHueGap;
  if(ds===0&&dh===0)return ink.slice();
  const peak=Math.max(...raw),threshold=material.bwCutoff||.09;
  const neutral=material.neutralBlackOnly?peak<threshold:!(threshold<1&&peak>=threshold&&peak-Math.min(...raw)>=peak*threshold);
@@ -220,7 +220,7 @@ export function acMaterialDisplayRGB(raw:readonly number[],material:ACInkMateria
 /** Apply only carrier saturation and saturation offset to a fixed glow color. */
 export function acCoupledGlowRGB(raw:readonly number[],material:ACInkMaterial):number[]{
  const source=acSourceInkRGB(raw,{fillGain:1,fillOffset:0,saturation:material.saturation,bwCutoff:material.bwCutoff,neutralBlackOnly:material.neutralBlackOnly});
- return acAdjustInkRGB(source,source,raw,{...material,paleAmount:0,edgeSaturationGap:material.edgeSaturationGapConditional?0:material.edgeSaturationGap,edgeHueGap:0,color:null});
+ return acAdjustInkRGB(source,source,raw,{...material,paleAmount:0,edgeSaturationGap:material.edgeSaturationGapConditional||material.adaptiveContrastRestore?0:material.edgeSaturationGap,edgeHueGap:0,color:null});
 }
 /** Requires acEdgeContrastGLSL, uiEmissionMathGLSL and acSourceInkGLSL. */
 export const acMaterialInkGLSL=`
@@ -249,6 +249,6 @@ export const acMaterialInkGLSL=`
 /** Shared uniform layout for material consumers. */
 export function acMaterialUniforms(material:ACSourceTuning,ink?:ACInkMaterial){
  return {source:[material.fillGain,material.fillOffset,material.saturation,material.bwCutoff] as const,
-  ink:[ink?.paleAmount??0,ink?.edgeSaturationGapConditional&&ink.adaptiveContrastRestore?0:ink?.edgeSaturationGap??0,ink?.edgeHueGap??0,+material.neutralBlackOnly+2*+(!!ink?.edgeExcludeBW)] as const,
+  ink:[ink?.paleAmount??0,ink?.adaptiveContrastRestore?0:ink?.edgeSaturationGap??0,ink?.edgeHueGap??0,+material.neutralBlackOnly+2*+(!!ink?.edgeExcludeBW)] as const,
   color:ink?.color?hexRGB(ink.color):[0,0,0] as [number,number,number],hasColor:!!ink?.color};
 }
