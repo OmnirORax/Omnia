@@ -509,8 +509,11 @@ function immersiveAction():SearchAction{return {label:immersiveLabel(),keywords:
 function xrAction():SearchAction{return {label:'Enter VR · controller preview',keywords:'webxr quest controller mouse immersive virtual reality',available:!!view?.xrSupported,run:()=>{close();void view?.enterXR()?.catch(error=>feedback(error instanceof Error?error.message:String(error)));}};}
 document.addEventListener('fullscreenchange',()=>immersive.fullscreenChanged());
 window.addEventListener('pagehide',()=>{void immersive.leave().catch(()=>{});void view?.leaveXR()?.catch(()=>{});});
-// Capture F11 before local handlers; locked Escape keeps its normal app handlers.
-window.addEventListener('keydown',event=>{if(immersive.supported&&!browserShortcutsEnabled())handleImmersiveShortcut(event,()=>immersiveAction().run(),worldBinding('F11'));},true);
+// Probe once before the key gesture: requestSession must run on that gesture, not after an awaited support check.
+let xrShortcutSupported=false;
+if(view?.xrSupported)void navigator.xr?.isSessionSupported('immersive-vr').then(supported=>{xrShortcutSupported=supported;}).catch(()=>{});
+// Capture F11 before local handlers; prefer real VR where supported, otherwise keep desktop fullscreen and keyboard lock.
+window.addEventListener('keydown',event=>{if((xrShortcutSupported||immersive.supported)&&!browserShortcutsEnabled())handleImmersiveShortcut(event,()=>{if(xrShortcutSupported)xrAction().run();else immersiveAction().run();},worldBinding('F11'));},true);
 const settingsCatalog=createSettingsCatalog<SearchSetting>();
 const worldSettings=settingsCatalog.define('world',()=>[
     {label:'Lattice scale',keywords:'world lattice',definition:{key:'latticeScale',label:'Lattice scale',kind:'number' as const,min:1e-9},read:()=>store.world.settings?.latticeScale??1,write:(world:World,value:string|number|boolean)=>{world.settings??={latticeScale:1,names:'expanded'};world.settings.latticeScale=Number(value);}},
