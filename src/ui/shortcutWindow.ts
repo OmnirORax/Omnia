@@ -1,4 +1,4 @@
-import {matchesAssignedShortcut,SHORTCUT_CATEGORIES,shortcuts,captureShortcut,normalizeShortcut,type ShortcutCategory,type ShortcutDefinition} from './shortcuts.ts';
+import {matchesAssignedShortcut,SHORTCUT_CATEGORIES,shortcuts,captureShortcut,normalizeShortcut,shortcutDefault,type ShortcutCategory,type ShortcutDefinition} from './shortcuts.ts';
 /** Category-local rendering and capture; owners supply live command definitions. */
 export function shortcutWindow(root:HTMLElement,read:()=>ShortcutDefinition[],ready:()=>boolean=()=>true,externalSearch?:HTMLInputElement){
  const tabs=document.createElement('nav'),search=externalSearch??document.createElement('input'),rows=document.createElement('div'),notice=document.createElement('output');
@@ -23,6 +23,6 @@ notice.textContent='';let pending:string|undefined;const editor=document.createE
     editor.className='shortcut-capture';editor.dataset.shortcutRunner='';value.textContent=item.activation?'Press combo + mouse button':'Press shortcut';apply.textContent='Apply';apply.disabled=true;clear.textContent='Clear';reset.textContent='Default';back.textContent='Cancel';
     const update=()=>{if(pending===undefined)return;value.textContent=pending||'—';try{const proposal=shortcuts.plan(item,pending,read());warning.textContent=proposal.conflicts.length?`Used by ${proposal.conflicts.map(other=>`${other.category} · ${other.label}`).join(', ')}. Swap to ${proposal.old||'unassigned'}.`:'';apply.textContent=proposal.conflicts.length?'Swap':'Apply';apply.disabled=false;}catch(error){warning.textContent=error instanceof Error?error.message:String(error);apply.disabled=true;}};
     const commit=()=>{if(pending===undefined||apply.disabled)return;try{const proposal=shortcuts.assign(item,pending,read());notice.textContent=proposal.conflicts.length?`${item.label} → ${proposal.key||'—'}; ${proposal.conflicts.map(other=>`${other.label} → ${proposal.old||'—'}`).join('; ')}`:`${item.label} → ${proposal.key||'—'}`;render();}catch(error){warning.textContent=String(error);}};
-    apply.onclick=commit;clear.onclick=()=>{pending='';update();};reset.onclick=()=>{pending=item.defaultKey;update();};back.onclick=()=>{render();};
+    apply.onclick=commit;clear.onclick=()=>{pending='';update();};reset.onclick=()=>{pending=shortcutDefault(item);update();};back.onclick=()=>{render();};
     editor.append(value,warning,apply,clear,reset,back);row.append(editor);return captureShortcut(chord=>{if(!item.activation&&item.category!=='Document')chord=normalizeShortcut(chord.replace(/Cmd/g,'Ctrl'))!;if(chord==='Enter'&&pending!==undefined){commit();return;}pending=chord;update();},()=>render(),item.activation&&!item.hold,item.hold);
 }

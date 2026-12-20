@@ -1,5 +1,6 @@
 import {validateNodeText,type NodeText} from '../text/model.ts';
 import { emptyWorld, validateWorld,locate,type Origin,type World } from './model.ts';
+import { WEBSITE_DEFAULTS } from './websiteDefaults.ts';
 import { checkedWorld } from './transfer.ts';
 import { startHistory, recordHistory, undoHistory, redoHistory } from './history.ts';
 import type {ActionHistory} from '../composer/runtime/ui/actionHistory.ts';
@@ -44,7 +45,13 @@ function snapshot(world:World){
 }
 
 function branchSnapshot(world:World,value=snapshot(world)){const {session:_,...rest}=value;return {...rest,version:world.version};}
-export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journal?:ActionHistory) {
+/** Only brand-new browser workspaces get the website profile. Legacy saves and
+ * transfer scaffolding continue to use the schema's neutral empty world. */
+export function newWebsiteWorld():World {
+  const base=emptyWorld(), profile=structuredClone(WEBSITE_DEFAULTS);
+  return validateWorld({...base,settings:profile.settings,scene:{...base.scene,...profile.scene},appearance:{...profile.appearance,text:{...profile.appearance.text,font:base.appearance?.text?.font}}});
+}
+export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journal?:ActionHistory,initialWorld:()=>World=emptyWorld) {
   let recovery = false, message = '';
   let world = emptyWorld();
   try {
@@ -53,6 +60,8 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
       if (saved.length > 4e6) throw new Error('Saved world exceeds this version’s limit.');
       world = validateWorld(JSON.parse(saved));
       world = { ...emptyWorld(), ...world, version: world.version===3?3:2 };
+    } else {
+      world = initialWorld();
     }
   } catch (error) { recovery = true; message = `${error instanceof Error ? error.message : 'Storage unavailable.'} The original save is preserved; saving is paused.`; }
   let history = startHistory(world),promoted=world.version===3,mainWorld=world;

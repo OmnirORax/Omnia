@@ -1,3 +1,4 @@
+import {WEBSITE_DEFAULTS} from '../core/websiteDefaults.ts';
 import {normalizeActivation,pointerCombo} from './activationCombo.ts';
 export const SHORTCUT_CATEGORIES=['Omnium','Document','Omnic'] as const;
 export type ShortcutCategory=typeof SHORTCUT_CATEGORIES[number];
@@ -30,9 +31,12 @@ export function validateShortcutOverrides(value:ShortcutOverrides){
   for(const [id,binding]of Object.entries(entries))if(!id||id.length>200||typeof binding!=='string'||binding!==''&&normalizeBinding(binding)!==binding||binding==='Ctrl+F4')throw Error('Invalid shortcut binding.');
  }
 }
+const websiteBindings:Readonly<Record<string,string>>=WEBSITE_DEFAULTS.shortcuts;
+/** Stable action IDs are separate from configurable default keys. */
+export const shortcutDefault=(definition:ShortcutDefinition)=>websiteBindings[address(definition)]??definition.defaultKey;
 export function createShortcutStore(){
  let state:ShortcutOverrides={},storage:Pick<Storage,'getItem'|'setItem'>|undefined;const listeners=new Set<()=>void>();
- const get=(d:ShortcutDefinition)=>state[d.category]?.[d.id]??normalizeBinding(d.currentKey??d.defaultKey)??'';
+ const get=(d:ShortcutDefinition)=>state[d.category]?.[d.id]??normalizeBinding(websiteBindings[address(d)]??d.currentKey??d.defaultKey)??'';
  function plan(target:ShortcutDefinition,key:string,catalog:readonly ShortcutDefinition[]){
   const normalized=key===''?'':target.activation?normalizeActivation(key):normalizeShortcut(key);if(normalized===undefined)throw Error(target.activation?'Use an activation combination.':'Use a keyboard shortcut.');if(normalized==='Ctrl+F4')throw Error('Ctrl+F4 is reserved by browser protection.');
   const unique=[...new Map(catalog.map(item=>[address(item),item])).values()],old=get(target);

@@ -178,3 +178,6 @@ workspaceFixtures.push({id:'sparse-emitter-dof-recall',edit:world=>{
 workspaceFixtures.push({id:'workspace-session',edit:world=>{
  world.session={version:1,views:{state:{menu:null,windows:{doc:{kind:'document',instance:7,args:[{born:1,at:[0,0,0]}]},composer:{kind:'composer',instance:8,args:[{born:2,at:[1,0,0]}]}}},poses:{7:'left: 42px; top: 80px;'}},layout:{...emptyUILayout(),hideNames:true},details:{'window:8/composer-panel':{kind:'presets'}},shortcuts:{Omnium:{'world:5':'5'}},selection:[]};
 }});
+
+// Synthetic startup-preference boundary: non-neutral global settings survive a round trip.
+workspaceFixtures.push({id:'website-startup-preferences-shape',edit:world=>{world.settings={latticeScale:2,names:'all',mouseTrail:{enabled:true,fade:2,taper:.5,opacity:.75,lifetime:200,thickness:12}};world.scene??=defaultScene();world.scene.source='label';configureImageColorRule(world,undefined,{paleAmount:.25},true);}});
