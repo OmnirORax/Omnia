@@ -8,7 +8,7 @@ import type { World } from '../core/model.ts';
 import { listLocalScenes, saveLocalScenes, downloadScene, deleteLocalScene } from '../scene/library.ts';
 import {IMAGE_ID} from '../scene/imageIdentity.ts';
 
-type Host = { account?:()=>void; omnic?:()=>void;atlas?:()=>void;draft?: HTMLElement; read: () => World; replace: (world: World) => void; recover: () => void; beforeReplace: () => void; selected?: () => string[] };
+type Host = { account?:()=>void; omnic?:()=>void;atlas?:()=>void;draft?: HTMLElement; read: () => World; replace: (world: World) => void; recover: () => void; resetDefaults: () => void; beforeReplace: () => void; selected?: () => string[] };
 export function workspacePanel(host: Host) {
   let live = true, busy = false, stopCloud=()=>{};
   let cloudContext:import('../backend/workspaceContext.ts').WorkspaceContext|undefined;
@@ -130,6 +130,13 @@ export function workspacePanel(host: Host) {
         throw error;
       }
     }));
+  button('Reset to defaults', () => void run(() => {
+    if (!confirm('Reset global settings and shortcuts to the website defaults? Nodes, documents, images and saved presets will be kept.')) return;
+    const before=host.read();
+    host.resetDefaults();
+    if(source&&baseline===before)baseline=host.read();
+    output.textContent='Website defaults applied';
+  }));
   button('Recover previous', () => void run(() => {
     if (!confirm('Restore the workspace from before the last replacement?')) return;
     host.beforeReplace(); host.recover(); output.textContent = 'Recovered';

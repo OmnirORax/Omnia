@@ -51,6 +51,14 @@ export function newWebsiteWorld():World {
   const base=emptyWorld(), profile=structuredClone(WEBSITE_DEFAULTS);
   return validateWorld({...base,settings:profile.settings,scene:{...base.scene,...profile.scene},appearance:{...profile.appearance,text:{...profile.appearance.text,font:base.appearance?.text?.font}}});
 }
+/** Opt in to the current website profile without replacing personal content. */
+export function resetWebsiteSettings(world:World):void {
+  const defaults=newWebsiteWorld(),scene=world.scene;
+  world.settings=defaults.settings;
+  world.scene={...defaults.scene!,...(scene?{image:scene.image,presets:scene.presets, ...(scene.autoColorPresets?{autoColorPresets:scene.autoColorPresets}:{})}:{})};
+  world.appearance={...defaults.appearance,imageColors:{...world.appearance?.imageColors,...defaults.appearance?.imageColors}};
+  if(world.session)world.session.shortcuts={};
+}
 export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journal?:ActionHistory,initialWorld:()=>World=emptyWorld) {
   let recovery = false, message = '';
   let world = emptyWorld();

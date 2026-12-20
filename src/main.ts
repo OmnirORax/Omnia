@@ -70,7 +70,7 @@ import { updateUIAppearance } from './ui/appearance.ts';
 import { bind, locate, resolve, sameOrigin, setInvariant, type Binding, type Origin, type Vec3, type World } from './core/model.ts';
 import { capabilities, translate } from './core/capabilities.ts';
 import { createSelection } from './core/selection.ts';
-import { createStore, newWebsiteWorld } from './core/store.ts';
+import { createStore, newWebsiteWorld, resetWebsiteSettings } from './core/store.ts';
 import { createWorld, type Edge } from './world.ts';
 import { inherited } from './core/lattice.ts';
 import { paintNodes, adoptNodes, connectNodes, childNode, detachNode, removeNodes, toggleSubtree, toggleChildLevel, hierarchyAction } from './core/nodeOperations.ts';
@@ -695,7 +695,16 @@ let workspaceView: ReturnType<typeof workspacePanel> | undefined;
 function openWorkspace(restore?:ViewSpec) {
   if(!viewHistory.performing){viewHistory.perform(()=>openWorkspace(restore));return;}
   renderClose(); if (workspaceView?.root.isConnected) { close();workspaceView.root.focus(); return; }
-  workspaceView = workspacePanel({ account:openAccount, omnic:()=>openComposer(),atlas:openLibrary,draft:draftControl, selected: () => selectedOrigins().map(origin => JSON.stringify(origin)), read: () => store.world, replace: world => { store.replace(world); selection.clear(); clearNodeSearch(); refresh(); }, recover: () => { store.recover(); selection.clear(); clearNodeSearch(); refresh(); }, beforeReplace: () => {
+  workspaceView = workspacePanel({ account:openAccount, omnic:()=>openComposer(),atlas:openLibrary,draft:draftControl, resetDefaults:()=>{
+    if(universalHistory.branches.active||universalHistory.branches.transitioning)throw Error('Return to Main before resetting website defaults.');
+    if(store.presentationWorld!==store.world)throw Error('Return to B before resetting website defaults.');
+    flushLiveForms();
+    universalHistory.transaction(()=>{
+      store.change(resetWebsiteSettings);
+      shortcuts.restore({});reserveWebsiteShortcuts();
+      if(store.world.session)store.change(world=>{world.session!.shortcuts=structuredClone(shortcuts.getSnapshot());});
+    });
+  }, selected: () => selectedOrigins().map(origin => JSON.stringify(origin)), read: () => store.world, replace: world => { store.replace(world); selection.clear(); clearNodeSearch(); refresh(); }, recover: () => { store.recover(); selection.clear(); clearNodeSearch(); refresh(); }, beforeReplace: () => {
     for(const composer of composers.values())composer.close(); library?.close();
     documentEpoch++; view?.cancel(); close(); selection.cancel(); closeScenes();
     for (const document of documents.values()) document?.close();
@@ -937,7 +946,7 @@ element('empty').querySelector('span')!.textContent=worldBinding('W')||'Create n
 refresh();
 
 // The catalog reads the renderer reference; reserve new defaults only after refresh.
-{const actions=worldShortcutActions(true),catalog=[...actions.map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...COMPARISON_SHORTCUTS,...controlShortcutDefinitions()];
+function reserveWebsiteShortcuts(){const actions=worldShortcutActions(true),catalog=[...actions.map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...COMPARISON_SHORTCUTS,...controlShortcutDefinitions()];
  reserveComparisonShortcuts(catalog);
  for(const [key,candidates,message] of [
  ['U',['U'],'U is already assigned; bind Scene · UI in Shortcuts.'],
@@ -945,7 +954,7 @@ refresh();
  ['Shift+V',['Shift+V','Ctrl+V','Alt+V'],'Assign Hide nodes outside active hierarchy in Shortcuts.'],
  ] as const){const definition=catalog.find(item=>item.id===worldShortcutId(key));if(definition&&shortcuts.getSnapshot().Omnium?.[definition.id]===undefined&&!assignAvailableDefault(shortcuts,definition,candidates,catalog))feedback(message);}
 }
-
+reserveWebsiteShortcuts();
 
 // Builds share one draft; production retains its published starting state.
 const hostedSharedDraft=location.hostname==='omnium.nexus'||location.hostname==='omnia-web-bae.pages.dev'||location.hostname.endsWith('.omnia-web-bae.pages.dev');
