@@ -650,7 +650,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable()||!supportsSelectedDof('edgeExcludeBW'),()=>mixedMaterial('edgeExcludeBW'));
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
  const conditionalSaturation=checkbox('Adaptive glow contrast',()=>!!material().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'),()=>mixedMaterial('edgeSaturationGapConditional'));
- conditionalSaturation.title='Protect text when its boundary is too close in color to exterior glow. Saturation offset sets the separation and direction; the boundary threshold sets how many contacts must fail. Glow itself is unchanged.';
+ conditionalSaturation.title='Protect text when its boundary is too close in color to exterior glow. Saturation offset sets separation relative to local glow brightness and the correction direction; the boundary threshold sets how many contacts must fail. Glow itself is unchanged.';
  materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!material().edgeSaturationGapConditional||mixedMaterial('edgeSaturationGapConditional'));
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  if(section==='ac'){

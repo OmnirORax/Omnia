@@ -78,11 +78,14 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
  const target=Math.max(0,Math.min(1,peak*tuning.fillGain+tuning.fillOffset));
  return (peak>0?linear.map(v=>v*target/peak):[target,target,target]).map(toDisplay);
 }
+// Keep a small reference floor so near-black glow still receives contrast protection.
+const AC_GLOW_CONTRAST_MIN_REFERENCE=.05;
 /** Minimum signed ordinary S/V offset that separates visible ink from accumulated glow.
+ * The requested separation is relative to each contact’s display-mapped glow brightness.
  * RGB distance avoids treating different hues or brightness/saturation cancellations as identical.
  * Blend the two-segment saturation path toward direct brightness contrast as visible chroma falls. */
 export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly number[],offset:number,preserveBW=false){
- const [h,s,v]=hsv,threshold=Math.abs(offset);
+ const [h,s,v]=hsv,threshold=Math.abs(offset)*Math.max(AC_GLOW_CONTRAST_MIN_REFERENCE,...glow);
  if(!threshold)return 0;
  const rgb=(d:number)=>{
   const [sat,value]=preserveBW?[0,Math.max(0,Math.min(1,v-d))]:offsetEdgeSV(s,v,d);
@@ -147,7 +150,7 @@ export const acConditionalSaturationGLSL=`
   return 3.0;
  }
  float acConditionalSaturationDelta(vec3 hsv,vec3 glow,float offset,bool preserveBW){
-  float threshold=abs(offset);
+  float threshold=abs(offset)*max(${AC_GLOW_CONTRAST_MIN_REFERENCE},uiPeak(glow));
   if(threshold<=0.0)return 0.0;
   vec3 start=acGlowOffsetRGB(hsv,0.0,preserveBW);
   if(uiPeak(abs(start-glow))>=threshold)return 0.0;

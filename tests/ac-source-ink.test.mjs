@@ -53,12 +53,22 @@ test('adaptive glow contrast uses ordinary saturation and brightness overflow on
  // Accumulation can independently bring a formerly readable color inside the range.
  const weak=acConditionalSaturationDelta(hsv,[.7,0,0],gap);
  const strong=acConditionalSaturationDelta(hsv,[.95,0,0],gap);
- assert.equal(weak,0);assert.ok(strong>.29&&strong<.31);
+ assert.equal(weak,0);assert.ok(Math.abs(strong-(.25*.95+.05))<.0001);
  // White cannot be lightened further, so negative preference bounces.
  assert.ok(acConditionalSaturationDelta([0,0,1],[1,1,1],-gap)>0);
  // Dark ink cannot be darkened enough: reverse towards greater brightness.
- assert.ok(acConditionalSaturationDelta([0,1,.05],[.05,0,0],gap)<0);
+ assert.ok(acConditionalSaturationDelta([0,0,0],[0,0,0],gap,true)<0);
  assert.ok(acConditionalSaturationDelta([0,0,.95],[.95,.95,.95],-gap,true)>0);
+});
+
+test('adaptive glow contrast scales each local target independently at the same slider value',()=>{
+ const gap=.41;
+ for(const [brightness,expected] of [[1,.41],[.5,.205],[.2,.082],[.0731707317,.03],[.01,.0205]]){
+  const delta=acConditionalSaturationDelta([0,0,brightness],[brightness,brightness,brightness],gap,true);
+  // The floor can require reversal if the ink cannot darken far enough.
+  assert.ok(Math.abs(Math.abs(delta)-expected)<.0001,`brightness ${brightness}: ${delta}`);
+ }
+ assert.equal(acConditionalSaturationDelta([0,0,.1],[.07,.07,.07],gap,true),0);
 });
 
 test('conditional document mode leaves shared CPU material unchanged and decouples its offset from coupled glow',()=>{
