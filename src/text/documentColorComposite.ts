@@ -238,10 +238,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   }
 
   float glowInkDelta(vec3 ink,vec3 fallbackInk,bool preserveBW,vec3 glow,float threshold){
-   if(acCoreOffsets.x==0.0||uiPeak(abs(ink-glow))>=threshold)return 0.0;
+   if((!acRegionRestore&&acCoreOffsets.x==0.0)||uiPeak(abs(ink-glow))>=threshold)return 0.0;
    vec3 hsv=edgeHSV(ink);
    if(hsv.y==0.0)hsv.x=edgeHSV(fallbackInk).x;
-   return acConditionalSaturationDelta(hsv,glow,threshold,acCoreOffsets.x,preserveBW);
+   return acConditionalSaturationDelta(hsv,glow,threshold,acCoreOffsets.x,preserveBW,acRegionRestore);
   }
   ivec2 regionCoord(int index,ivec2 size){return ivec2(index%size.x,index/size.x);}
   vec2 regionGeometry(int index,ivec2 size){
@@ -297,7 +297,6 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     if(abs(candidate)>abs(delta))delta=candidate;
    }
    // Isolated low-contrast contacts must not recolor the whole glyph.
-   if(acRegionRestore){float cap=abs(acCoreOffsets.x);delta=clamp(delta,-cap,cap);}
    return encodeRegionDelta(failed>0&&float(failed)>=float(count)*acRegionThreshold?delta:0.0);
   }
   vec3 applyRegionContrast(vec3 ink,vec3 fallbackInk,bool preserveBW,vec2 geometry){
@@ -371,7 +370,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float neighborhood=local&&acLocalRadius>0.0?textureLod(acLocalMask,geometry,0.0).r:0.0;
     // Only explicit backdrop effects need destination RGB. The emitted field
     // and its presentation never inherit the destination a second time.
-    bool coreAdjust=any(notEqual(acCoreOffsets,vec2(0.0)))&&fillCoverage>0.0&&acPaintOpacity>0.0;
+    bool coreAdjust=(any(notEqual(acCoreOffsets,vec2(0.0)))||acRegionReady&&acRegionRestore)&&fillCoverage>0.0&&acPaintOpacity>0.0;
     float fillCutoff=acFillIndependent?acFillMaterial.w:acVisibleColorOnly;
     bool classifyCore=coreAdjust&&(acEdgeExcludeBW||fillCutoff>0.0);
     bool needsBackdrop=!independent||acTextureGlowEnabled||neighborhood>0.0||acNeutralEdges||(classifyCore&&!acFillIndependent);
@@ -398,7 +397,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      vec3 ink=clamp(mix(fill.rgb,vec3(1.0),manualFill?0.0:acPale)*acPaintBrightness,0.0,1.0);
      if(coreAdjust&&(!acCoreSaturationConditional||acCoreOffsets.y!=0.0))ink=adjustCoreColor(ink,fill.rgb,preserveBW,acCoreOffsets,0.0,acCoreSaturationConditional);
      if(textEdgeCoverage>0.0)ink=mix(ink,textEdgeInk(textEdgeSource),textEdgeCoverage*acTextEdgeTuning.y);
-     if(coreAdjust&&acCoreSaturationConditional&&independent&&acCoreOffsets.x!=0.0)
+     if(coreAdjust&&acCoreSaturationConditional&&independent&&(acRegionRestore||acCoreOffsets.x!=0.0))
       ink=applyRegionContrast(ink,fill.rgb,preserveBW,geometry);
      outColor=vec4(ink,1.0)*acPaintOpacity;
      return;
@@ -427,7 +426,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
       vec3 edgeDisplay=displayColour(acCoreInk(textEdgeInk(textEdgeSource),acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,0.0));
       inkDisplay=mix(inkDisplay,edgeDisplay,textEdgeCoverage*acTextEdgeTuning.y);
      }
-     if(coreAdjust&&acCoreSaturationConditional&&independent&&acCoreOffsets.x!=0.0)
+     if(coreAdjust&&acCoreSaturationConditional&&independent&&(acRegionRestore||acCoreOffsets.x!=0.0))
       inkDisplay=applyRegionContrast(inkDisplay,fill.rgb,preserveBW,geometry);
      vec3 ink=linearColour(inkDisplay);
      if(textEffect>=2)ink=reliefInk(ink,base,geometry,a);

@@ -56,7 +56,8 @@ test('adaptive contrast applies one boundary-derived offset to the complete conn
  assert.match(shader,/if\(abs\(candidate\)>abs\(delta\)\)delta=candidate/);
  assert.match(shader,/if\(candidate!=0\.0\)failed\+\+/);
  assert.match(shader,/encodeRegionDelta\(failed>0&&float\(failed\)>=float\(count\)\*acRegionThreshold\?delta:0\.0\)/);
- assert.match(shader,/if\(acRegionRestore\)\{float cap=abs\(acCoreOffsets\.x\);delta=clamp\(delta,-cap,cap\);\}/);
+ assert.match(gpu,/u\.acRegionRestore\.value\|\|u\.acCoreOffsets\.value\.x!==0/);
+ assert.match(shader,/acRegionRestore\|\|acCoreOffsets\.x!=0\.0/);
  assert.match(gpu,/u\.acRegionThreshold\.value=tuning\.adaptiveContrastThreshold\?\?\.5/);
  assert.match(shader,/hsv\.yz=offsetEdgeSV\(hsv\.yz,ds\)/);
  assert.match(gpu,/regionContrast\?\?=createGlyphRegionContrast/);

@@ -37,16 +37,16 @@ test('independent source profiles cannot mutate their shared input or one anothe
  assert.deepEqual(source,[.9,.4,.1]);
 });
 
-test('adaptive glow contrast restores the original contrast independently of the slider magnitude',()=>{
+test('adaptive glow contrast restores the original contrast independently of slider magnitude and sign',()=>{
  const gray=n=>[n,n,n];
- const examples=[[.8,.3,.8,.5],[.5,.3,.67,.03],[.5,.3,.8,0],[.5,.5,.5,0]];
+ const examples=[[.8,.3,.8,.5],[.5,.3,.67,.03],[.5,.3,.8,0],[.5,.5,.5,0],[.5,.28,.31,-.03]];
  for(const [ink,background,glow,expected] of examples){
-  for(const slider of [.1,.5,1]){
+  for(const slider of [-1,-.41,0,.1,.5,1]){
    const delta=acConditionalSaturationDelta([0,0,ink],gray(glow),gray(background),slider,true);
    assert.ok(Math.abs(delta-expected)<.0001,`ink ${ink}, glow ${glow}: ${delta}`);
   }
  }
- assert.equal(acConditionalSaturationDelta([0,0,.8],gray(.8),gray(.3),0,true),0);
+ assert.equal(acConditionalSaturationDelta([0,0,.8],gray(.8),undefined,0,true),0);
 });
 
 test('restore toggle preserves the original absolute-target solver when off',()=>{
@@ -66,11 +66,11 @@ test('restore toggle preserves the original absolute-target solver when off',()=
 
 test('adaptive glow contrast retains ordinary colored correction and reverses at hard limits',()=>{
  const red=[1,0,0],hsv=[0,1,1],ref=[.75,0,0];
- const darken=acConditionalSaturationDelta(hsv,red,ref,.5);
+ const darken=acConditionalSaturationDelta(hsv,red,undefined,.25);
  assert.ok(Math.abs(darken-.25)<.0001);
  const [s,v]=offsetEdgeSV(1,1,darken);
  assert.equal(s,1);assert.ok(Math.abs(v-.75)<.0001);
- const desaturate=acConditionalSaturationDelta(hsv,red,ref,-.5);
+ const desaturate=acConditionalSaturationDelta(hsv,red,undefined,-.25);
  assert.ok(Math.abs(desaturate+.25)<.0001);
  assert.equal(acConditionalSaturationDelta(hsv,[0,1,0],ref,.5),0);
  assert.ok(acConditionalSaturationDelta([0,0,1],[1,1,1],[.5,.5,.5],-.5,true)>0);
@@ -84,6 +84,9 @@ test('conditional document mode leaves shared CPU material unchanged and decoupl
  assert.deepEqual(acMaterialDisplayRGB(raw,conditional),acMaterialDisplayRGB(raw,direct));
  assert.deepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,glowWithoutConditionalOffset));
  assert.notDeepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,direct));
+ const restored={...conditional,adaptiveContrastRestore:true};
+ assert.deepEqual(acMaterialDisplayRGB(raw,restored),acMaterialDisplayRGB(raw,{...restored,edgeSaturationGap:0}));
+ assert.equal(acMaterialUniforms(restored,restored).ink[1],0);
 });
 
 test('adaptive boundary threshold inherits 50 percent and round-trips both limits',()=>{

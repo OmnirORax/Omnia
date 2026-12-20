@@ -213,7 +213,7 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
  const tuning=effectiveInkMaterial(palette,leaf),emission=activeUiEmission(palette);
  u.acCoreSaturationConditional.value=automatic&&!!tuning.edgeSaturationGapConditional;
  u.acRegionThreshold.value=tuning.adaptiveContrastThreshold??.5;
- u.acRegionRestore.value=automatic&&!!tuning.adaptiveContrastRestore;
+ u.acRegionRestore.value=automatic&&!!tuning.edgeSaturationGapConditional&&!!tuning.adaptiveContrastRestore;
  u.acRawSource.value=true;
  setSourceMaterial(u.acEmissionMaterial.value,acSourceTuning(emission));
  setSourceMaterial(u.acFillMaterial.value,tuning);
@@ -223,7 +223,7 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
  u.acFillIndependent.value=automatic&&!!effectivePaintTuning(palette,leaf).material;
  if(automatic){
   u.acPale.value=tuning.paleAmount;
-  u.acCoreOffsets.value.set(tuning.edgeSaturationGap,tuning.edgeHueGap);
+  u.acCoreOffsets.value.set(u.acRegionRestore.value?0:tuning.edgeSaturationGap,tuning.edgeHueGap);
   u.acEdgeExcludeBW.value=tuning.edgeExcludeBW;
  }
 }
@@ -342,7 +342,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     if(renderer.domElement.width!==viewportWidth||renderer.domElement.height!==viewportHeight)renderer.setSize(viewportWidth,viewportHeight,false);
     u.acRegionReady.value=false;
     u.acRegionLabels.value=null;u.acRegionRanges.value=null;u.acRegionBoundaries.value=null;u.acRegionCorrections.value=null;
-    if(ac&&u.acReady.value&&u.hasGlow.value&&u.acTextEmissionEnabled.value&&u.acSharp.value&&u.acCoreSaturationConditional.value&&u.acCoreOffsets.value.x!==0){
+    if(ac&&u.acReady.value&&u.hasGlow.value&&u.acTextEmissionEnabled.value&&u.acSharp.value&&u.acCoreSaturationConditional.value&&(u.acRegionRestore.value||u.acCoreOffsets.value.x!==0)){
      regionContrast??=createGlyphRegionContrast(canvas,filledCanvas,u.documentBoldStroke.value,renderer.capabilities.maxTextureSize);
      if(regionContrast.count){
       u.acRegionLabels.value=regionContrast.labels;u.acRegionRanges.value=regionContrast.ranges;u.acRegionBoundaries.value=regionContrast.boundaries;

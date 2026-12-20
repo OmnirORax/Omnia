@@ -84,7 +84,7 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
  * Blend the two-segment saturation path toward direct brightness contrast as visible chroma falls. */
 export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly number[],reference:readonly number[]|undefined,direction:number,preserveBW=false){
  const [h,s,v]=hsv;
- if(!direction)return 0;
+ if(!reference&&!direction)return 0;
  const rgb=(d:number)=>{
   const [sat,value]=preserveBW?[0,Math.max(0,Math.min(1,v-d))]:offsetEdgeSV(s,v,d);
   const ordinary=[0,4,2].map(n=>value*(1-sat+sat*Math.max(0,Math.min(1,Math.abs(((6*h+n)%6+6)%6-3)-1))));
@@ -99,7 +99,7 @@ export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly
  const start=rgb(0);
  const threshold=reference?Math.max(...start.map((c,i)=>Math.abs(c-reference[i]))):Math.abs(direction);
  if(distance(start)>=threshold)return 0;
- const gap=Math.min(1,threshold+1/65535);
+ const gap=reference?threshold:Math.min(1,threshold+1/65535);
  const exit=(a:number[],b:number[])=>Math.min(...a.map((c,i)=>{
   const d=b[i]-c;
   return Math.abs(d)<1e-7?2:((d>0?gap:-gap)+glow[i]-c)/d;
@@ -114,9 +114,15 @@ export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly
   if(second<=1)return sign*(satRoom+valueRoom*Math.max(0,second));
   return null;
  };
- const sign=direction>0?1:-1;
- const preferred=candidate(sign);if(preferred!==null)return preferred;
- const opposite=candidate(-sign);if(opposite!==null)return opposite;
+ if(reference){
+  const positive=candidate(1),negative=candidate(-1);
+  if(positive!==null&&(negative===null||Math.abs(positive)<=Math.abs(negative)))return positive;
+  if(negative!==null)return negative;
+ }else{
+  const sign=direction>0?1:-1;
+  const preferred=candidate(sign);if(preferred!==null)return preferred;
+  const opposite=candidate(-sign);if(opposite!==null)return opposite;
+ }
  // An impossible range gets the largest attainable separation.
  return Math.max(...glow)>=1-Math.min(...glow)?(preserveBW?0:1-s)+v:-((preserveBW?0:s)+1-v);
 }
@@ -148,21 +154,29 @@ export const acConditionalSaturationGLSL=`
   if(t<=1.0)return sign*(satRoom+valueRoom*max(0.0,t));
   return 3.0;
  }
- float acConditionalSaturationDelta(vec3 hsv,vec3 glow,float threshold,float preferredDirection,bool preserveBW){
-  if(preferredDirection==0.0)return 0.0;
+ float acConditionalSaturationDelta(vec3 hsv,vec3 glow,float threshold,float preferredDirection,bool preserveBW,bool automatic){
+  if(!automatic&&preferredDirection==0.0)return 0.0;
   vec3 start=acGlowOffsetRGB(hsv,0.0,preserveBW);
   if(uiPeak(abs(start-glow))>=threshold)return 0.0;
-  float gap=min(1.0,threshold+1.0/65535.0),direction=preferredDirection>0.0?1.0:-1.0;
-  float delta=acGlowCandidate(hsv,start,glow,gap,direction,preserveBW);
-  if(delta!=3.0)return delta;
-  delta=acGlowCandidate(hsv,start,glow,gap,-direction,preserveBW);
-  if(delta!=3.0)return delta;
+  float gap=automatic?threshold:min(1.0,threshold+1.0/65535.0);
+  if(automatic){
+   float positive=acGlowCandidate(hsv,start,glow,gap,1.0,preserveBW);
+   float negative=acGlowCandidate(hsv,start,glow,gap,-1.0,preserveBW);
+   if(positive!=3.0&&(negative==3.0||abs(positive)<=abs(negative)))return positive;
+   if(negative!=3.0)return negative;
+  }else{
+   float direction=preferredDirection>0.0?1.0:-1.0;
+   float delta=acGlowCandidate(hsv,start,glow,gap,direction,preserveBW);
+   if(delta!=3.0)return delta;
+   delta=acGlowCandidate(hsv,start,glow,gap,-direction,preserveBW);
+   if(delta!=3.0)return delta;
+  }
   return uiPeak(glow)>=1.0-min(glow.r,min(glow.g,glow.b))?(preserveBW?0.0:1.0-hsv.y)+hsv.z:-((preserveBW?0.0:hsv.y)+1.0-hsv.z);
  }
 `;
 /** CPU fallback for native ink; matches the compositor's material-local offsets. */
 export function acAdjustInkRGB(ink:readonly number[],fallback:readonly number[],raw:readonly number[],material:ACInkMaterial):number[]{
- const ds=material.edgeSaturationGap,dh=material.edgeHueGap;
+ const ds=material.edgeSaturationGapConditional&&material.adaptiveContrastRestore?0:material.edgeSaturationGap,dh=material.edgeHueGap;
  if(ds===0&&dh===0)return ink.slice();
  const peak=Math.max(...raw),threshold=material.bwCutoff||.09;
  const neutral=material.neutralBlackOnly?peak<threshold:!(threshold<1&&peak>=threshold&&peak-Math.min(...raw)>=peak*threshold);
@@ -231,6 +245,6 @@ export const acMaterialInkGLSL=`
 /** Shared uniform layout for material consumers. */
 export function acMaterialUniforms(material:ACSourceTuning,ink?:ACInkMaterial){
  return {source:[material.fillGain,material.fillOffset,material.saturation,material.bwCutoff] as const,
-  ink:[ink?.paleAmount??0,ink?.edgeSaturationGap??0,ink?.edgeHueGap??0,+material.neutralBlackOnly+2*+(!!ink?.edgeExcludeBW)] as const,
+  ink:[ink?.paleAmount??0,ink?.edgeSaturationGapConditional&&ink.adaptiveContrastRestore?0:ink?.edgeSaturationGap??0,ink?.edgeHueGap??0,+material.neutralBlackOnly+2*+(!!ink?.edgeExcludeBW)] as const,
   color:ink?.color?hexRGB(ink.color):[0,0,0] as [number,number,number],hasColor:!!ink?.color};
 }
