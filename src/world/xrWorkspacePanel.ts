@@ -20,8 +20,11 @@ export function createXRWorldPanel(renderer:T.WebGLRenderer,world:T.Scene,camera
   let active:XRSession|undefined;
   try{
    // Request on the original user gesture, before awaiting any other operation.
-   active=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
+   active=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','dom-overlay'],domOverlay:{root:document.body}});
    session=active;
+   // Native DOM composition, when granted, retains the actual menus and editors.
+   const nativeOverlay=!!active.domOverlayState;
+   const canvasOpacity=canvas.style.opacity,canvasPointerEvents=canvas.style.pointerEvents;
    const xrScene=new T.Scene();xrScene.background=new T.Color(0x161b23);
    const xrCamera=new T.PerspectiveCamera(60,1,.05,30);
    const target=new T.WebGLRenderTarget(1,1,{depthBuffer:true});
@@ -30,7 +33,7 @@ export function createXRWorldPanel(renderer:T.WebGLRenderer,world:T.Scene,camera
    const cursorGeometry=new T.RingGeometry(.007,.011,24),cursorMaterial=new T.MeshBasicMaterial({color:0xffffff,depthTest:false});
    const cursor=new T.Mesh(cursorGeometry,cursorMaterial);cursor.visible=false;cursor.renderOrder=10;xrScene.add(cursor);
    const ray=new T.Raycaster(),direction=new T.Vector3(),position=new T.Vector3(),orientation=new T.Quaternion(),forward=new T.Vector3();
-   let source:XRInputSource|undefined,last:Point|undefined,start:Point|undefined,button:XRMouseButton|undefined,inside=false,placed=false,disposed=false;
+   let source:XRInputSource|undefined,last:Point|undefined,start:Point|undefined,button:XRMouseButton|undefined,inside=false,placed=false,disposed=false,failed=false;
    const edges=createXRMouseEdges(),modifiers={ctrlKey:false,shiftKey:false,altKey:false,metaKey:false};
    // Synthetic events do not register a native active pointer. Emulate capture
    // only for our reserved id on this canvas; real pointers keep native capture.
@@ -72,16 +75,19 @@ export function createXRWorldPanel(renderer:T.WebGLRenderer,world:T.Scene,camera
     clear();window.removeEventListener('keydown',keys,true);window.removeEventListener('keyup',keys,true);
     active?.removeEventListener('visibilitychange',visibility);
     canvas.setPointerCapture=native.set;canvas.releasePointerCapture=native.release;canvas.hasPointerCapture=native.has;
+    if(nativeOverlay){canvas.style.opacity=canvasOpacity;canvas.style.pointerEvents=canvasPointerEvents;}
     renderer.setAnimationLoop(null);renderer.xr.enabled=false;draw=undefined;session=undefined;
     target.dispose();geometry.dispose();material.dispose();cursorGeometry.dispose();cursorMaterial.dispose();
     env.end();
+    if(!failed)env.feedback(nativeOverlay?'VR: native HTML overlay granted.':'VR: this browser did not grant a native HTML overlay.');
    };
    active.addEventListener('end',dispose,{once:true});
    active.addEventListener('visibilitychange',visibility);
+   if(nativeOverlay){canvas.style.opacity='0';canvas.style.pointerEvents='none';}
    window.addEventListener('keydown',keys,true);window.addEventListener('keyup',keys,true);
    canvas.focus({preventScroll:true});
    renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local');
-   try{await renderer.xr.setSession(active);}catch(error){dispose();throw error;}
+   try{await renderer.xr.setSession(active);}catch(error){failed=true;dispose();throw error;}
    if(disposed)return;
    env.start();
    renderer.setAnimationLoop((time,frame)=>{
@@ -115,17 +121,22 @@ export function createXRWorldPanel(renderer:T.WebGLRenderer,world:T.Scene,camera
        if(!last||last.x!==p.x||last.y!==p.y)emit('pointermove',p);
        last=p;cursor.visible=true;cursor.position.copy(hit.point).addScaledVector(direction,-.003);cursor.quaternion.copy(panel.quaternion);
        const change=edges.update(xrMouseButtons(source.gamepad));
-       if(change.released!==undefined){emit('pointerup',p,change.released,0);button=undefined;captured=false;start=undefined;}
+       if(change.released!==undefined&&button!==undefined){emit('pointerup',p,change.released,0);button=undefined;captured=false;start=undefined;}
        if(change.pressed!==undefined){
-        button=change.pressed;start=p;canvas.focus({preventScroll:true});emit('pointerdown',p,button);
-        if(button===2)canvas.dispatchEvent(new MouseEvent('contextmenu',{clientX:p.x,clientY:p.y,button:2,buttons:2,bubbles:true,cancelable:true,...modifiers}));
+        // Let native overlay controls receive their browser events without also
+        // starting a world gesture underneath them.
+        const overlayTarget=nativeOverlay?document.elementFromPoint(p.x,p.y):null;
+        if(!overlayTarget||overlayTarget===document.body||overlayTarget===document.documentElement||canvas.parentElement?.contains(overlayTarget)){
+         button=change.pressed;start=p;canvas.focus({preventScroll:true});emit('pointerdown',p,button);
+         if(button===2)canvas.dispatchEvent(new MouseEvent('contextmenu',{clientX:p.x,clientY:p.y,button:2,buttons:2,bubbles:true,cancelable:true,...modifiers}));
+        }
        }
       }else if(inside)clear(true);else edges.reset(xrMouseButtons(source.gamepad));
      }else if(inside)clear(true);
     }
     env.frame(time);
     renderer.render(xrScene,xrCamera);
-    }catch(error){env.feedback(error instanceof Error?error.message:String(error));void active?.end().catch(()=>{});}
+    }catch(error){failed=true;env.feedback(error instanceof Error?error.message:String(error));void active?.end().catch(()=>{});}
    });
   }catch(error){if(active)await active.end().catch(()=>{});session=undefined;throw error;}
   finally{entering=false;}
