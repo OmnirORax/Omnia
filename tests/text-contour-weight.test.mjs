@@ -53,6 +53,9 @@ test('adaptive contrast applies one boundary-derived offset to the complete conn
  assert.match(shader,/applyRegionContrast\(ink,fill\.rgb,preserveBW,geometry\)/);
  assert.match(shader,/applyRegionContrast\(inkDisplay,fill\.rgb,preserveBW,geometry\)/);
  assert.match(shader,/sampleEmission\(outside,exteriorUV\)/);
+ assert.match(shader,/sampleTextureAura\(outside,original,base,1\.0\)/);
+ assert.match(shader,/layer\.rgb\+textured\*\(1\.0-layer\.a\)/);
+ assert.match(gpu,/u\.acTextEmissionEnabled\.value\|\|u\.acRegionRestore\.value&&u\.acTextureGlowEnabled\.value/);
  assert.match(shader,/if\(abs\(candidate\)>abs\(delta\)\)delta=candidate/);
  assert.match(shader,/if\(candidate!=0\.0\)failed\+\+/);
  assert.match(shader,/encodeRegionDelta\(failed>0&&float\(failed\)>=float\(count\)\*acRegionThreshold\?delta:0\.0\)/);

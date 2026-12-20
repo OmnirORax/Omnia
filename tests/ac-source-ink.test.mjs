@@ -4,6 +4,7 @@ import {acSourceInkRGB,acSourceTuning,acInkMaterial,acMaterialDisplayRGB,acMater
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly} from '../src/properties/uiEmission.ts';
 import {toLinear,toDisplay} from '../src/scene/bloomLabMath.mjs';
 import {offsetEdgeSV} from '../src/properties/uiEdgeContrast.ts';
+import {acPatternTarget,acEmissionLayer} from '../src/text/uiEmissionACComposite.ts';
 
 test('canonical material source response preserves the previous native formula',()=>{
  for(const rgb of [[0,0,0],[1,1,1],[.2,.3,.4],[.99,.9,.9],[.1,0,0],[1,.5,.2]])
@@ -47,6 +48,19 @@ test('adaptive glow contrast restores the original contrast independently of the
   }
  }
  assert.equal(acConditionalSaturationDelta([0,0,.8],gray(.8),gray(.3),0,true),0);
+});
+
+test('pre-glow contrast restoration measures texture and emission as one visible exterior',()=>{
+ const gray=n=>[n,n,n],reference=gray(.2),base=reference.map(toLinear);
+ const texture=acPatternTarget(base,base,toLinear(.4)/base[0]-1).map(toDisplay);
+ const ink=[0,0,.64];
+ for(const [text,pattern,expected] of [[false,false,0],[false,true,-.2],[true,false,-.2],[true,true,-.35]]){
+  const layer=acEmissionLayer(gray(text ? .25 : 0));
+  const destination=pattern?texture:reference;
+  const visible=destination.map((c,i)=>layer[i]+c*(1-layer[3]));
+  const delta=acConditionalSaturationDelta(ink,visible,reference,-.5,true);
+  assert.ok(Math.abs(delta-expected)<.0001,`emission ${text}, texture ${pattern}: ${delta}`);
+ }
 });
 
 test('restore toggle preserves the original absolute-target solver when off',()=>{

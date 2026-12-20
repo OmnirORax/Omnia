@@ -342,7 +342,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     if(renderer.domElement.width!==viewportWidth||renderer.domElement.height!==viewportHeight)renderer.setSize(viewportWidth,viewportHeight,false);
     u.acRegionReady.value=false;
     u.acRegionLabels.value=null;u.acRegionRanges.value=null;u.acRegionBoundaries.value=null;u.acRegionCorrections.value=null;
-    if(ac&&u.acReady.value&&u.hasGlow.value&&u.acTextEmissionEnabled.value&&u.acSharp.value&&u.acCoreSaturationConditional.value&&u.acCoreOffsets.value.x!==0){
+    if(ac&&u.acReady.value&&u.hasGlow.value&&(u.acTextEmissionEnabled.value||u.acRegionRestore.value&&u.acTextureGlowEnabled.value)&&u.acSharp.value&&u.acCoreSaturationConditional.value&&u.acCoreOffsets.value.x!==0){
      regionContrast??=createGlyphRegionContrast(canvas,filledCanvas,u.documentBoldStroke.value,renderer.capabilities.maxTextureSize);
      if(regionContrast.count){
       u.acRegionLabels.value=regionContrast.labels;u.acRegionRanges.value=regionContrast.ranges;u.acRegionBoundaries.value=regionContrast.boundaries;
