@@ -648,12 +648,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable()||!supportsSelectedDof('neutralFilter'),()=>selectedValueState(neutralExcludeValues()).mixed);
  checkbox('Black only',neutralBlackOnly,on=>editNeutral({blackOnly:on}),()=>!neutralEditable()||!supportsSelectedNeutralDof('neutralBlackOnly'),()=>selectedValueState(neutralBlackValues()).mixed);
  checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable()||!supportsSelectedDof('edgeExcludeBW'),()=>mixedMaterial('edgeExcludeBW'));
- materialSlider('edgeSaturationGap','Saturation offset %',-100,100,()=>!(material().adaptiveContrastRestore&&!mixedMaterial('adaptiveContrastRestore')));
- const conditionalSaturation=checkbox('Adaptive glow contrast',()=>!!material().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'),()=>mixedMaterial('edgeSaturationGapConditional'));
+ const contrastMaterial=()=>draft||sharedId()?material():acReadMaterial(host.read(),origin,selectedInkKeys().filter(k=>paintKeyParts(k)[1]==='text'));
+ materialSlider('edgeSaturationGap','Saturation offset %',-100,100,()=>!contrastMaterial().adaptiveContrastRestore||!sharedId()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]!=='text'));
+ const conditionalSaturation=checkbox('Adaptive glow contrast',()=>!!contrastMaterial().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'));
  conditionalSaturation.title='Adapt text color to exterior glow. Glow itself is unchanged.';
- const restoreContrast=checkbox('Minimal contrast correction',()=>!!material().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore'),()=>mixedMaterial('adaptiveContrastRestore'));
+ const restoreContrast=checkbox('Minimal contrast correction',()=>!!contrastMaterial().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore'));
  restoreContrast.title='Automatically correct contrast using the smallest sufficient change in either direction. Takes precedence over slider-controlled adaptive contrast when both are on.';
- materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!material().edgeSaturationGapConditional||!!material().adaptiveContrastRestore||mixedMaterial('edgeSaturationGapConditional')||mixedMaterial('adaptiveContrastRestore'));
+ materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!contrastMaterial().edgeSaturationGapConditional||!!contrastMaterial().adaptiveContrastRestore);
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  if(section==='ac'){
   const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
