@@ -651,8 +651,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  materialSlider('edgeSaturationGap','Saturation offset %',-100,100,()=>!(material().edgeSaturationGapConditional&&material().adaptiveContrastRestore&&!mixedMaterial('edgeSaturationGapConditional')&&!mixedMaterial('adaptiveContrastRestore')));
  const conditionalSaturation=checkbox('Adaptive glow contrast',()=>!!material().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'),()=>mixedMaterial('edgeSaturationGapConditional'));
  conditionalSaturation.title='Adapt text color to exterior glow. Glow itself is unchanged.';
- const restoreContrast=checkbox('Restore pre-glow contrast',()=>!!material().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore')||!(material().edgeSaturationGapConditional||mixedMaterial('edgeSaturationGapConditional')),()=>mixedMaterial('adaptiveContrastRestore'));
- restoreContrast.title='On: automatically restore the original contrast using the smallest correction in either direction. Off: use the original slider-controlled target.';
+ const restoreContrast=checkbox('Minimal contrast correction',()=>!!material().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore')||!(material().edgeSaturationGapConditional||mixedMaterial('edgeSaturationGapConditional')),()=>mixedMaterial('adaptiveContrastRestore'));
+ restoreContrast.title='On: automatically restore sufficient pre-glow contrast using the smallest correction in either direction. Off: use the original slider-controlled target.';
  materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!material().edgeSaturationGapConditional||mixedMaterial('edgeSaturationGapConditional'));
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  if(section==='ac'){

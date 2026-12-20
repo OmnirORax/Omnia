@@ -1,4 +1,4 @@
-import {acSourceInkGLSL,acConditionalSaturationGLSL} from '../properties/acSourceInk.ts';
+import {acSourceInkGLSL,acConditionalSaturationGLSL,AC_AUTOMATIC_CONTRAST_GAP} from '../properties/acSourceInk.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {AC_CONTRAST_THICKNESS,uiEmissionMathGLSL} from '../properties/uiEmission.ts';
 import {acEdgeContrastGLSL,AC_EDGE_OUTER_STROKE} from '../properties/uiEdgeContrast.ts';
@@ -278,7 +278,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    vec3 before=displayColour(base);
    vec4 layer=acEmissionLayer(emission,0.0);
    vec3 exterior=layer.rgb+before*(1.0-layer.a);
-   return glowInkDelta(ink,fill,preserveBW,exterior,uiPeak(abs(ink-before)));
+   return glowInkDelta(ink,fill,preserveBW,exterior,min(${AC_AUTOMATIC_CONTRAST_GAP},uiPeak(abs(ink-before))));
   }
   vec4 encodeRegionDelta(float delta){
    // RGBA8 target: exact zero, signed range [-2,2], 16-bit precision.

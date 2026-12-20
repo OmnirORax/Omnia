@@ -37,9 +37,9 @@ test('independent source profiles cannot mutate their shared input or one anothe
  assert.deepEqual(source,[.9,.4,.1]);
 });
 
-test('adaptive glow contrast restores the original contrast independently of slider magnitude and sign',()=>{
+test('adaptive glow contrast restores only sufficient contrast independently of slider magnitude and sign',()=>{
  const gray=n=>[n,n,n];
- const examples=[[.8,.3,.8,.5],[.5,.3,.67,.03],[.5,.3,.8,0],[.5,.5,.5,0],[.5,.28,.31,-.03]];
+ const examples=[[.8,.3,.8,.2],[.5,.3,.67,.03],[.5,.3,.8,0],[.5,.5,.5,0],[.5,.3,.33,-.03],[1,0,1,.2],[.9,.05,.95,.15],[.5,.47,.5,.03]];
  for(const [ink,background,glow,expected] of examples){
   for(const slider of [-1,-.41,0,.1,.5,1]){
    const delta=acConditionalSaturationDelta([0,0,ink],gray(glow),gray(background),slider,true);

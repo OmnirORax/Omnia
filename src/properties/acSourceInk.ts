@@ -78,8 +78,10 @@ export function acSourceInkRGB(source:readonly number[],tuning:ACSourceTuning):n
  const target=Math.max(0,Math.min(1,peak*tuning.fillGain+tuning.fillOffset));
  return (peak>0?linear.map(v=>v*target/peak):[target,target,target]).map(toDisplay);
 }
+// Automatic correction protects a modest contrast floor, not the entire pre-glow separation.
+export const AC_AUTOMATIC_CONTRAST_GAP=.2;
 /** Minimum signed ordinary S/V offset that separates visible ink from accumulated glow.
- * Restore the ink’s own pre-glow separation from the visible backdrop.
+ * Restore only enough of the ink's own pre-glow separation to reach the automatic target.
  * RGB distance avoids treating different hues or brightness/saturation cancellations as identical.
  * Blend the two-segment saturation path toward direct brightness contrast as visible chroma falls. */
 export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly number[],reference:readonly number[]|undefined,direction:number,preserveBW=false){
@@ -97,7 +99,7 @@ export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly
  };
  const distance=(a:number[])=>Math.max(...a.map((c,i)=>Math.abs(c-glow[i])));
  const start=rgb(0);
- const threshold=reference?Math.max(...start.map((c,i)=>Math.abs(c-reference[i]))):Math.abs(direction);
+ const threshold=reference?Math.min(AC_AUTOMATIC_CONTRAST_GAP,Math.max(...start.map((c,i)=>Math.abs(c-reference[i])))):Math.abs(direction);
  if(distance(start)>=threshold)return 0;
  const gap=reference?threshold:Math.min(1,threshold+1/65535);
  const exit=(a:number[],b:number[])=>Math.min(...a.map((c,i)=>{
@@ -116,8 +118,9 @@ export function acConditionalSaturationDelta(hsv:readonly number[],glow:readonly
  };
  if(reference){
   const positive=candidate(1),negative=candidate(-1);
-  if(positive!==null&&(negative===null||Math.abs(positive)<=Math.abs(negative)))return positive;
+  if(positive!==null&&(negative===null||Math.abs(positive)<Math.abs(negative)||Math.abs(positive)===Math.abs(negative)&&v>=.5))return positive;
   if(negative!==null)return negative;
+  return 0;
  }else{
   const sign=direction>0?1:-1;
   const preferred=candidate(sign);if(preferred!==null)return preferred;
@@ -162,8 +165,9 @@ export const acConditionalSaturationGLSL=`
   if(automatic){
    float positive=acGlowCandidate(hsv,start,glow,gap,1.0,preserveBW);
    float negative=acGlowCandidate(hsv,start,glow,gap,-1.0,preserveBW);
-   if(positive!=3.0&&(negative==3.0||abs(positive)<=abs(negative)))return positive;
+   if(positive!=3.0&&(negative==3.0||abs(positive)<abs(negative)||abs(positive)==abs(negative)&&hsv.z>=.5))return positive;
    if(negative!=3.0)return negative;
+   return 0.0;
   }else{
    float direction=preferredDirection>0.0?1.0:-1.0;
    float delta=acGlowCandidate(hsv,start,glow,gap,direction,preserveBW);
