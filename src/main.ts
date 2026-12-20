@@ -506,8 +506,9 @@ const immersive=createImmersiveMode({
 });
 function immersiveLabel(){return immersive.phase==='entering'?'Starting immersive mode…':`${immersive.phase==='active'?'Exit':'Enter'} immersive mode · ${worldBinding('F11')||'—'}`;}
 function immersiveAction():SearchAction{return {label:immersiveLabel(),keywords:'world immersive fullscreen keyboard lock chrome ctrl f4 f11',available:immersive.supported,run:()=>{if(immersive.phase==='off')enableBrowserShortcuts(false);void (immersive.phase==='active'?immersive.leave():immersive.enter()).catch(error=>feedback(error.message));}};}
+function xrAction():SearchAction{return {label:'Enter VR · controller preview',keywords:'webxr quest controller mouse immersive virtual reality',available:!!view?.xrSupported,run:()=>{close();void view?.enterXR()?.catch(error=>feedback(error instanceof Error?error.message:String(error)));}};}
 document.addEventListener('fullscreenchange',()=>immersive.fullscreenChanged());
-window.addEventListener('pagehide',()=>{void immersive.leave().catch(()=>{});});
+window.addEventListener('pagehide',()=>{void immersive.leave().catch(()=>{});void view?.leaveXR()?.catch(()=>{});});
 // Capture F11 before local handlers; locked Escape keeps its normal app handlers.
 window.addEventListener('keydown',event=>{if(immersive.supported&&!browserShortcutsEnabled())handleImmersiveShortcut(event,()=>immersiveAction().run(),worldBinding('F11'));},true);
 const settingsCatalog=createSettingsCatalog<SearchSetting>();
@@ -583,7 +584,7 @@ function searchActions():SearchAction[]{return [
  {label:'Account / Cloud',keywords:'account login sign in sign out cloud permissions members',run:openAccount},
  ...['Score tracker','Questboard','Leaderboard'].map(tab=>({label:`♾️ · ${tab}`,keywords:`infinity ∞ metrics timer score quests stars leaderboard ${tab}`,run:()=>{void import('./metrics/panel.ts').then(module=>module.openInfinityPanel(tab,openAccount)).catch(error=>feedback(String(error)));}})),
  {label:'Shortcuts',keywords:'keyboard shortcuts hotkeys keybindings controls bindings',run:openShortcuts},
- immersiveAction(),
+ immersiveAction(),xrAction(),
  ...spaceActions(),
  ...SCENE_TABS.map(([tab,label])=>({label:`Scene · ${label}`,keywords:`scene ${tab} ${tab==='audio'?'system audio sound connect code import':tab==='image'?'ui text images wallpaper background import paste download library private cloud files upload pixels color field glow palette theme colors':tab==='font'?'font size bold embolden typography import font':tab==='normalization'?'normalization correction thresholds':tab==='prompt'?'cloud generate generation history':''}`,run:()=>openScene(tab)})),
  ...VISUAL_TARGETS.map(([target,label])=>({label:`Visuals · ${label}`,keywords:`eye appearance visuals ${target==='nodeDefaults'?'global node sphere body':target==='text'?'font import typeface':target==='background'?'background ui surfaces':''}`,run:()=>openVisualSettings(target,[...selectedOrigins()],label),available:(target!=='nodes'&&target!=='nodeText')||!!selectedOrigins().length})),
@@ -795,6 +796,7 @@ const worldControls=defineMenu('world',()=>{
   open('World');for(const action of spaceActions())if(action.available!==false)button(action.label,action.run,tools,action.key);
   for(const item of worldSettings())appendSetting(tools,item);
   const immersion=immersiveAction(),immersiveButton=button(immersion.label,immersion.run);immersiveButton.disabled=immersion.available===false;immersiveButton.dataset.immersiveMode='';
+  const xr=xrAction();if(xr.available)button(xr.label,xr.run);
   button('History',openHistory);
   button('Camera & rotation',openNavigation);
   button('Show all nodes', () => { store.change(world => { for (const node of world.nodes) {node.hidden=false;node.collapsed=false;} });clearNodeSearch();close();refresh(); });
