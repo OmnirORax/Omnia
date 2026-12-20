@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createStore,newWebsiteWorld} from '../src/core/store.ts';
-import {emptyWorld,validateWorld} from '../src/core/model.ts';
+import {createStore,newWebsiteWorld,resetWebsiteSettings} from '../src/core/store.ts';
+import {emptyWorld,validateWorld,addStructure} from '../src/core/model.ts';
 import {createShortcutStore,shortcutDefault} from '../src/ui/shortcuts.ts';
 import {DEFAULT_BACKGROUND} from '../src/scene/defaultBackground.ts';
+import {configureImageColorRule} from '../src/scene/autoColors.ts';
+import {emptyUILayout} from '../src/composer/runtime/ui/layout.ts';
+import {appendWavePreset} from '../src/scene/wavePresets.ts';
 import {DEFAULT_TEXT_FONT} from '../src/properties/defaultFont.ts';
 const storage=(saved=null)=>({getItem:key=>key==='omnium.v2.world.2'?saved:null,setItem(){}});
 test('new workspace starts with the website profile and no personal content',()=>{
@@ -25,4 +28,27 @@ test('fresh label binding and reset use E; saved overrides take precedence',()=>
  assert.equal(store.get(label),'E');assert.equal(shortcutDefault(label),'E');
  store.initialize({getItem:()=>JSON.stringify({Omnium:{'world:L':'L'}}),setItem(){}});assert.equal(store.get(label),'L');
  store.restore({Omnium:{'world:L':''}});assert.equal(store.get(label),'');
+ store.restore({});assert.equal(store.get(label),'E');
+});
+
+test('reset applies the latest profile to existing workspaces without replacing their content',()=>{
+ const original=emptyWorld(),node=addStructure(original,[0,0,0],1);
+ node.label='Personal node';node.text={version:1,content:['Personal document']};original.scene.image=null;original.scene.source='notes';
+ original.scene.presets=appendWavePreset(original.scene.presets,true,original.scene.vfx);
+ original.scene.autoColorPresets={image:[]};original.settings.names='selection';
+ configureImageColorRule(original,node.origin,{},false);
+ original.session={version:1,views:{state:{menu:null,windows:{}},poses:{}},layout:emptyUILayout(),details:{},shortcuts:{Omnium:{'world:L':'L'}},selection:[node.origin]};
+ const key=JSON.stringify(node.origin),before=structuredClone(validateWorld(original)),defaults=newWebsiteWorld();
+ let saved=JSON.stringify(original);const persistent={getItem:k=>k==='omnium.v2.world.2'?saved:null,setItem:(k,v)=>{saved=v;}};
+ const store=createStore(persistent,undefined,newWebsiteWorld);
+ store.change(resetWebsiteSettings);
+ const reset=store.world;
+ assert.deepEqual(reset.settings,defaults.settings);assert.deepEqual(reset.appearance.text,defaults.appearance.text);
+ assert.deepEqual(reset.appearance.imageColors.default,defaults.appearance.imageColors.default);
+ assert.deepEqual(reset.appearance.imageColors[key],before.appearance.imageColors[key]);
+ assert.deepEqual(reset.scene,{...defaults.scene,image:before.scene.image,presets:before.scene.presets,autoColorPresets:before.scene.autoColorPresets});
+ assert.deepEqual(reset.session,{...before.session,shortcuts:{}});
+ assert.deepEqual(reset.nodes,before.nodes);assert.deepEqual(reset.assets,before.assets);assert.deepEqual(reset.relationships,before.relationships);
+ assert.deepEqual(createStore(persistent,undefined,newWebsiteWorld).world,reset);
+ store.undo();assert.deepEqual(store.world,before);
 });
