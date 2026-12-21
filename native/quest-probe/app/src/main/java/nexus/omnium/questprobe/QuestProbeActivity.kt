@@ -27,6 +27,7 @@ import android.widget.TextView
 import com.meta.spatial.core.*
 import com.meta.spatial.runtime.*
 import com.meta.spatial.toolkit.*
+import com.meta.spatial.toolkit.Panel
 import com.meta.spatial.toolkit.dsl.entityId
 import com.meta.spatial.vr.VRFeature
 import com.meta.spatial.vr.VrInputSystemType
@@ -96,11 +97,12 @@ class QuestProbeActivity : AppSystemActivity() {
     @Volatile private var nativeKeyFocus = false
     private val panelChord = PanelModeChord()
     @Volatile private var panelPlacement: QuestPanelPlacement? = null
-    @Volatile private var panelModeHint: View? = null
+    @Volatile private var panelModeHint: TextView? = null
+    private var nativeHandleCheckAt = 0L
 
     private fun onRawControllerState(bits: Int) {
         val placement = panelPlacement ?: return
-        if (!panelChord.latched && bits and faceButtonMask == 0) {
+        if (nativeHandleCheckAt == 0L && !panelChord.latched && bits and faceButtonMask == 0) {
             panelChord.update(bits, 0L)
             return
         }
@@ -108,9 +110,18 @@ class QuestProbeActivity : AppSystemActivity() {
         if (panelChord.update(bits, now)) {
             val active = panelChord.active
             placement.setEnabled(active)
+            nativeHandleCheckAt = if (active) now + 500L else 0L
             panelWeb?.let { web -> web.post {
                 web.setPanelInputMode(active)
+                panelModeHint?.text = "PANEL MODE  ·  A+B / X+Y to return"
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
+            } }
+        }
+        if (nativeHandleCheckAt != 0L && now >= nativeHandleCheckAt) {
+            nativeHandleCheckAt = 0L
+            val status = placement.readiness()
+            panelModeHint?.let { hint -> hint.post {
+                if (panelChord.active) hint.text = "PANEL MODE  ·  $status  ·  A+B / X+Y to return"
             } }
         }
     }
@@ -162,9 +173,12 @@ class QuestProbeActivity : AppSystemActivity() {
     override fun onSceneReady() {
         super.onSceneReady()
         scene.setReferenceSpace(ReferenceSpace.LOCAL_FLOOR)
-        Entity.createPanelEntity(
-            R.layout.probe_panel,
+        // Match Meta's native XML panel sample: capabilities exist at creation.
+        Entity.create(
+            Panel(R.layout.probe_panel),
             Transform(Pose(Vector3(0f, 1.55f, 2.6f), Quaternion(0f, 0f, 0f))),
+            Grabbable(enabled = false),
+            questPanelResize(false),
         )
     }
 

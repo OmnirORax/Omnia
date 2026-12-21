@@ -3,8 +3,9 @@ package nexus.omnium.questprobe
 import com.meta.spatial.core.*
 import com.meta.spatial.runtime.*
 import com.meta.spatial.toolkit.*
-import com.meta.spatial.isdk.IsdkGrabbable
+import com.meta.spatial.isdk.IsdkPanelDimensions
 import com.meta.spatial.isdk.IsdkPanelGrabHandle
+import com.meta.spatial.isdk.IsdkGrabbable
 import com.meta.spatial.isdk.IsdkPanelResize
 import com.meta.spatial.isdk.ResizeMode
 
@@ -57,28 +58,30 @@ internal fun questPanelSettings() = UIPanelSettings(
     input = PanelInputOptions(clickButtons = triggerMask),
 )
 
-// Meta Interaction SDK owns the grabbing, handle geometry, resize gestures and
-// resulting pose/scale. The WebView and panel surface stay alive across toggles.
+// Use the same toolkit components as Meta's Object3DSampleIsdk. Register
+// them when the panel entity is created, so the SDK's creation/bridge systems
+// own the handle geometry, physics, hit testing, and visual feedback.
+internal fun questPanelResize(enabled: Boolean) = IsdkPanelResize(
+    enabled = enabled,
+    resizeMode = ResizeMode.Simple,
+    minDimensions = Vector2(1.08f, .6075f),
+    maxDimensions = Vector2(7.2f, 4.05f),
+    preserveAspectRatio = true,
+)
+
 internal class QuestPanelPlacement(private val entity: Entity) {
+    // One readiness check after mode entry, not a per-frame inspection.
+    fun readiness(): String = when {
+        !entity.hasComponent<IsdkPanelDimensions>() -> "SDK panel not registered"
+        !entity.hasComponent<IsdkPanelGrabHandle>() -> "SDK handles not registered"
+        entity.tryGetComponent<IsdkGrabbable>()?.enabled != true -> "SDK grabbing not enabled"
+        entity.tryGetComponent<IsdkPanelResize>()?.enabled != true -> "SDK resizing not enabled"
+        else -> "Grab edges / corners"
+    }
+
     fun setEnabled(enabled: Boolean) {
-        if (enabled) {
-            entity.setComponents(
-                IsdkGrabbable(enabled = true),
-                IsdkPanelGrabHandle(),
-                IsdkPanelResize(
-                    enabled = true,
-                    resizeMode = ResizeMode.Simple,
-                    minDimensions = Vector2(1.08f, .6075f),
-                    maxDimensions = Vector2(7.2f, 4.05f),
-                    preserveAspectRatio = true,
-                ),
-            )
-        } else {
-            // Remove the affordances altogether so panel edges act like ordinary
-            // Omnium content, without leaving an invisible grab collider.
-            entity.tryRemoveComponent<IsdkPanelResize>()
-            entity.tryRemoveComponent<IsdkPanelGrabHandle>()
-            entity.tryRemoveComponent<IsdkGrabbable>()
-        }
+        // Meta's media sample toggles Grabbable the same way at runtime.
+        // Leave the SDK-created lower-level components in place.
+        entity.setComponents(Grabbable(enabled = enabled), questPanelResize(enabled))
     }
 }
