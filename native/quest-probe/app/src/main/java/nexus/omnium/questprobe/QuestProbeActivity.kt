@@ -23,6 +23,7 @@ import android.widget.TextView
 import com.meta.spatial.core.*
 import com.meta.spatial.runtime.*
 import com.meta.spatial.toolkit.*
+import com.meta.spatial.toolkit.dsl.entityId
 import com.meta.spatial.vr.VRFeature
 import com.meta.spatial.vr.VrInputSystemType
 
@@ -38,6 +39,14 @@ private val buttons = linkedMapOf(
     ButtonBits.ButtonThumbRL to "R left", ButtonBits.ButtonThumbRR to "R right",
 )
 private val mask = buttons.keys.fold(0) { a, b -> a or b }
+// DOM button numbering, identical to xrControllerMouse.ts. Triggers remain native.
+private val controllerMouseButtons = linkedMapOf(
+    ButtonBits.ButtonSqueezeL to 2, ButtonBits.ButtonSqueezeR to 2,
+    ButtonBits.ButtonThumbLClick to 1, ButtonBits.ButtonThumbRClick to 1,
+    ButtonBits.ButtonX to 3, ButtonBits.ButtonA to 3,
+    ButtonBits.ButtonY to 4, ButtonBits.ButtonB to 4,
+)
+private val controllerMouseMask = controllerMouseButtons.keys.fold(0) { a, b -> a or b }
 private fun names(bits: Int) = buttons.filterKeys { bits and it != 0 }.values.joinToString(", ").ifEmpty { "none" }
 
 // Observe input independently of Android's panel click handling.
@@ -76,6 +85,7 @@ class QuestProbeActivity : AppSystemActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val web = panelWeb
         val edit = panelEditor
+        web?.noteControllerModifiers(event)
         if (panelTextEntry?.handleShortcut(event) == true) return true
         val escape = event.keyCode == KeyEvent.KEYCODE_ESCAPE ||
             (event.keyCode == KeyEvent.KEYCODE_BACK && event.flags and KeyEvent.FLAG_FALLBACK != 0 &&
@@ -139,6 +149,8 @@ class QuestProbeActivity : AppSystemActivity() {
             panelSetupWithRootView = { root, panel, _ ->
                 rawView = root.findViewById<TextView>(R.id.raw)
                 val ray = root.findViewById<TextView>(R.id.ray)
+                val web = root.findViewById<ProbeWebView>(R.id.web)
+                val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
                 panel.addInputListener(object : InputListener {
                     override fun onInput(receiver: SceneObject, hitInfo: HitInfo, sourceOfInput: Entity,
                         changed: Int, buttonState: Int, downTime: Long): Boolean {
@@ -148,10 +160,33 @@ class QuestProbeActivity : AppSystemActivity() {
                             val message = "Panel ray: ${names(relevant)} | held: ${names(buttonState and mask)} | UV: ${uv.x}, ${uv.y}"
                             ray.post { ray.text = message }
                         }
-                        return false // Never consume events needed by the native WebView.
+                        val mapped = changed and controllerMouseMask
+                        if (mapped != 0) {
+                            val uv = hitInfo.textureCoordinate
+                            val u = uv.x
+                            val v = uv.y
+                            val source = sourceOfInput.entityId.toString()
+                            if (u.isFinite() && v.isFinite()) {
+                                // Only button edges cross into JS; hover/drag motion stays in Chromium.
+                                web.post {
+                                    controllerMouseButtons.forEach { (bit, button) ->
+                                        if (mapped and bit != 0) {
+                                            web.controllerMouseEdge(source, bit, button, buttonState and bit != 0, u, v, root)
+                                        }
+                                    }
+                                }
+                            }
+                            // The SDK handles triggers and ordinary pointer movement unchanged.
+                            return changed and (ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR) == 0
+                        }
+                        return false
+                    }
+                    override fun stopInput(receiver: SceneObject, sourceOfInput: Entity, downTime: Long) {
+                        // A button released away from the panel must never leave a stuck drag.
+                        val source = sourceOfInput.entityId.toString()
+                        web.post { web.cancelControllerMouse(source) }
                     }
                 })
-                val web = root.findViewById<ProbeWebView>(R.id.web)
                 val nativeField = root.findViewById<EditText>(R.id.native_keyboard_test)
                 val nativeCount = root.findViewById<TextView>(R.id.native_count)
                 val nativeEntry = NativeWebTextEntry(web, nativeField,
@@ -217,7 +252,12 @@ class QuestProbeActivity : AppSystemActivity() {
                 web.webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                         nativeEntry.cancel()
+                        web.cancelControllerMouse()
                         super.onPageStarted(view, url, favicon)
+                    }
+                    override fun onPageFinished(view: WebView, url: String) {
+                        super.onPageFinished(view, url)
+                        if (web.diagnostics || url.startsWith("https://")) web.evaluateJavascript(mouseScript, null)
                     }
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                         request.url.scheme != "https"

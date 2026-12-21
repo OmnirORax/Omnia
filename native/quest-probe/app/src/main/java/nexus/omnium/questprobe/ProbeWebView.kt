@@ -5,6 +5,7 @@ import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
@@ -18,6 +19,33 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     var nativeIme = true
     var onHardwareKey: ((KeyEvent) -> Boolean)? = null
     var onEditorTap: ((Float, Float) -> Unit)? = null
+    @Volatile private var controllerModifiers = 0
+
+    fun noteControllerModifiers(event: KeyEvent) {
+        controllerModifiers = event.metaState
+    }
+
+    fun controllerMouseEdge(source: String, bit: Int, button: Int, down: Boolean, u: Float, v: Float, root: View) {
+        if (width <= 0 || height <= 0 || root.width <= 0 || root.height <= 0) return
+        val rootLocation = IntArray(2)
+        val webLocation = IntArray(2)
+        root.getLocationInWindow(rootLocation)
+        getLocationInWindow(webLocation)
+        val x = (u * root.width + rootLocation[0] - webLocation[0]) / width
+        val y = (v * root.height + rootLocation[1] - webLocation[1]) / height
+        val flippedY = ((1f - v) * root.height + rootLocation[1] - webLocation[1]) / height
+        val mods = controllerModifiers
+        val ctrl = mods and KeyEvent.META_CTRL_ON != 0
+        val shift = mods and KeyEvent.META_SHIFT_ON != 0
+        val alt = mods and KeyEvent.META_ALT_ON != 0
+        val meta = mods and KeyEvent.META_META_ON != 0
+        evaluateJavascript("window.__omniumQuestMouse?.edge('$source',$bit,$button,$down,$x,$y,$flippedY,$ctrl,$shift,$alt,$meta)", null)
+    }
+
+    fun cancelControllerMouse(source: String? = null) {
+        val arg = if (source == null) "null" else "'$source'"
+        evaluateJavascript("window.__omniumQuestMouse?.cancel($arg)", null)
+    }
     private var downX = 0f
     private var downY = 0f
     private var tapCandidate = false
@@ -97,6 +125,7 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        noteControllerModifiers(event)
         if (onHardwareKey?.invoke(event) == true) return true
         val handled = super.dispatchKeyEvent(event)
         // Do not allow the Android Escape -> Back fallback to leave this panel.
