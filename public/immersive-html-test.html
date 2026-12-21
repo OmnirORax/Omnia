@@ -45,7 +45,7 @@ if(!gl||typeof gl.texElementSubImage2D!=='function'||typeof canvas.getElementIma
  try{
  const program=gl.createProgram();
  function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
- gl.attachShader(program,shader(gl.VERTEX_SHADER,'#version 300 es\nin vec2 pos;out vec2 uv;uniform vec2 scale;void main(){uv=vec2(pos.x*.5+.5,.5-pos.y*.5);gl_Position=vec4(pos*scale,0.,1.);}'));
+ gl.attachShader(program,shader(gl.VERTEX_SHADER,'#version 300 es\nin vec2 pos;out vec2 uv;uniform vec2 scale;uniform mat4 mvp;void main(){uv=vec2(pos.x*.5+.5,.5-pos.y*.5);gl_Position=mvp*vec4(pos*scale,0.,1.);}'));
  gl.attachShader(program,shader(gl.FRAGMENT_SHADER,'#version 300 es\nprecision mediump float;in vec2 uv;out vec4 color;uniform sampler2D image;void main(){color=texture(image,uv);}'));
  gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
  const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
@@ -54,13 +54,16 @@ if(!gl||typeof gl.texElementSubImage2D!=='function'||typeof canvas.getElementIma
  for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
  for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([33,48,60,255]));
- const scale=gl.getUniformLocation(program,'scale');
- function draw(w,h,immersive){
+ const scale=gl.getUniformLocation(program,'scale'),mvp=gl.getUniformLocation(program,'mvp');
+ const identity=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+ function multiply(a,b,out){for(let c=0;c<4;c++)for(let r=0;r<4;r++)out[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return out;}
+ function draw(w,h,viewMatrix){
   gl.useProgram(program);gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
-  const a=w/h/2,fit=immersive?.76:1;gl.uniform2f(scale,Math.min(1,1/a)*fit,Math.min(1,a)*fit);
+  const a=w/h/2;gl.uniformMatrix4fv(mvp,false,viewMatrix||identity);
+  if(viewMatrix)gl.uniform2f(scale,1,.5);else gl.uniform2f(scale,Math.min(1,1/a),Math.min(1,a));
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
  }
- function desktop(){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.09,.11,.14,1);gl.clear(gl.COLOR_BUFFER_BIT);draw(canvas.width,canvas.height,false);}
+ function desktop(){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.09,.11,.14,1);gl.clear(gl.COLOR_BUFFER_BIT);draw(canvas.width,canvas.height);}
  canvas.addEventListener('paint',()=>{
   try{
    const size=canvas.getElementImageDefaultSize(panel),w=Math.ceil(size.width),h=Math.ceil(size.height);
@@ -85,6 +88,7 @@ if(!gl||typeof gl.texElementSubImage2D!=='function'||typeof canvas.getElementIma
    const layer=new XRWebGLLayer(active,gl);active.updateRenderState({baseLayer:layer});
    const space=await active.requestReferenceSpace('local');
    if(session!==active)return;
+   let model;const viewModel=new Float32Array(16),projectionModel=new Float32Array(16);
    function frame(time,xr){
     if(session!==active)return;
     for(const source of active.inputSources){
@@ -97,8 +101,11 @@ if(!gl||typeof gl.texElementSubImage2D!=='function'||typeof canvas.getElementIma
     for(const source of previous.keys())if(!Array.from(active.inputSources).includes(source))previous.delete(source);
     const pose=xr.getViewerPose(space);
     if(pose){
+     // Place the 2m × 1m panel 2.4m in front of the initial viewer pose.
+     // Keep its world transform fixed; project it independently for each eye.
+     if(!model){const place=new Float32Array(identity);place[14]=-2.4;model=multiply(pose.transform.matrix,place,new Float32Array(16));}
      gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(.09,.11,.14,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-     for(const view of pose.views){const v=layer.getViewport(view);gl.viewport(v.x,v.y,v.width,v.height);draw(v.width,v.height,true);}
+     for(const view of pose.views){const v=layer.getViewport(view);gl.viewport(v.x,v.y,v.width,v.height);multiply(view.transform.inverse.matrix,model,viewModel);multiply(view.projectionMatrix,viewModel,projectionModel);draw(v.width,v.height,projectionModel);}
     }
     active.requestAnimationFrame(frame);
    }
