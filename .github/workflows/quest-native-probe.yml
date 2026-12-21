@@ -4,14 +4,29 @@ on:
     paths:
       - 'native/quest-probe/**'
       - '.github/workflows/quest-native-probe.yml'
+      - 'scripts/quest-update-page.mjs'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: quest-native-pr-121
+  cancel-in-progress: true
 jobs:
   apk:
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.number == 121 &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/chatgpt/webxr-controller-preview')
     runs-on: ubuntu-latest
+    outputs:
+      stable-signing: ${{ steps.build.outputs.stable_signing }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -25,7 +40,28 @@ jobs:
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0"
       - name: Build standalone probe
-        run: gradle -p native/quest-probe :app:assembleDebug --no-daemon --stacktrace
+        id: build
+        env:
+          QUEST_SIGNING_PFX: ${{ secrets.QUEST_SIGNING_PFX }}
+          QUEST_SIGNING_PASSWORD: ${{ secrets.QUEST_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$QUEST_SIGNING_PFX" && -n "$QUEST_SIGNING_PASSWORD" ]]; then
+            umask 077
+            export QUEST_KEYSTORE="$RUNNER_TEMP/quest-signing.p12"
+            trap 'rm -f "$QUEST_KEYSTORE"' EXIT
+            printf '%s' "$QUEST_SIGNING_PFX" | base64 --decode > "$QUEST_KEYSTORE"
+            unset QUEST_SIGNING_PFX
+            echo "stable_signing=true" >> "$GITHUB_OUTPUT"
+          elif [[ -n "$QUEST_SIGNING_PFX" || -n "$QUEST_SIGNING_PASSWORD" ]]; then
+            echo "::error::Configure both Quest signing secrets."
+            exit 1
+          else
+            echo "::warning::Using temporary debug signing; existing installs may require replacement."
+            echo "stable_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+          gradle -p native/quest-probe :app:assembleDebug --no-daemon --stacktrace
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify native/quest-probe/app/build/outputs/apk/debug/app-debug.apk
       - name: Report build classpath on failure
         if: failure()
         run: gradle -p native/quest-probe :app:buildEnvironment --no-daemon
@@ -35,3 +71,49 @@ jobs:
           path: native/quest-probe/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+
+  private-download:
+    needs: apk
+    runs-on: ubuntu-24.04
+    environment:
+      name: cloudflare-preview
+      url: https://quest-pr-121.omnia-web-bae.pages.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: omnium-quest-probe
+          path: quest-apk
+      - name: Prepare private download
+        env:
+          STABLE_SIGNING: ${{ needs.apk.outputs.stable-signing }}
+        run: node scripts/quest-update-page.mjs quest-apk/app-debug.apk dist
+      - name: Verify Access before upload
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/cloudflare-preview-check.mjs quest-pr-121
+      - name: Install pinned Wrangler
+        run: npm install --prefix "$RUNNER_TEMP/omnia-wrangler" --no-audit --no-fund --package-lock=false wrangler@4.152.0
+      - name: Deploy protected APK download
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: >-
+          "$RUNNER_TEMP/omnia-wrangler/node_modules/.bin/wrangler"
+          pages deploy dist --project-name omnia-web --branch quest-pr-121
+          --commit-hash "${{ github.event.pull_request.head.sha || github.sha }}" --commit-dirty=false
+      - name: Verify resulting private download
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node scripts/cloudflare-preview-check.mjs quest-pr-121 --uploaded
+          echo "Download on Quest: https://quest-pr-121.omnia-web-bae.pages.dev/" >> "$GITHUB_STEP_SUMMARY"

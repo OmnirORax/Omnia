@@ -8,6 +8,8 @@
             android:layout_height="wrap_content" android:focusable="false" android:text="Diagnostics"/>
         <Button android:id="@+id/omnium" android:layout_width="wrap_content"
             android:layout_height="wrap_content" android:focusable="false" android:text="Omnium preview"/>
+        <Button android:id="@+id/updates" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:focusable="false" android:text="Updates"/>
         <TextView android:id="@+id/raw" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="match_parent" android:gravity="center_vertical" android:maxLines="3" android:ellipsize="end" android:textSize="16sp" android:textColor="#FFFFFF"
             android:text="Raw controller: waiting"/>

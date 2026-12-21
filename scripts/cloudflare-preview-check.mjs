@@ -4,7 +4,7 @@ import { readdir } from 'node:fs/promises';
 
 const branch = process.argv[2];
 const uploaded = process.argv[3] === '--uploaded';
-if (!/^pr-[1-9][0-9]*$/.test(branch ?? '') ||
+if ((!/^pr-[1-9][0-9]*$/.test(branch ?? '') && branch !== 'quest-pr-121') ||
     process.argv.length !== (uploaded ? 4 : 3)) {
   throw new Error('Usage: node scripts/cloudflare-preview-check.mjs pr-<number> [--uploaded]');
 }
@@ -51,6 +51,11 @@ if (uploaded) {
 const asset = (await readdir('dist/assets')).find(file => file.endsWith('.js'));
 if (!asset) throw new Error('Build before checking preview protection.');
 const paths = ['/api/draft', '/api/draft?asset=sha256:0000000000000000000000000000000000000000000000000000000000000000', '/', '/index.html', '/source.json', '/favicon.svg', `/assets/${encodeURIComponent(asset)}`];
+if (branch === 'quest-pr-121') {
+  paths.push('/manifest.json');
+  for (const name of await readdir('dist/assets')) paths.push('/assets/' + encodeURIComponent(name));
+  if ((await readdir('dist')).includes('omnium-quest-probe.apk')) paths.push('/omnium-quest-probe.apk');
+}
 for (const host of hosts) {
   for (const path of paths) {
     const response = await fetch(`https://${host}${path}`, {

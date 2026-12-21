@@ -1,3 +1,5 @@
+import java.security.KeyStore
+
 // Meta's Gradle plugin brings its own compiler onto the shared build classpath.
 // Align it with KGP to avoid binary-incompatible compiler argument classes.
 buildscript {
@@ -17,9 +19,24 @@ android {
         applicationId = "nexus.omnium.questprobe"
         minSdk = 34
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1000) ?: 3
+        versionName = "0.3"
         ndk { abiFilters += "arm64-v8a" }
+    }
+    // A user-held PKCS12 key (in CI secrets) allows Android to install updates in place.
+    System.getenv("QUEST_KEYSTORE")?.let { keyPath ->
+        val password = requireNotNull(System.getenv("QUEST_SIGNING_PASSWORD"))
+        val signingFile = file(keyPath)
+        val store = KeyStore.getInstance("PKCS12")
+        signingFile.inputStream().use { store.load(it, password.toCharArray()) }
+        val alias = store.aliases().toList().single { store.isKeyEntry(it) }
+        signingConfigs.getByName("debug") {
+            storeType = "PKCS12"
+            storeFile = signingFile
+            storePassword = password
+            keyAlias = alias
+            keyPassword = password
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

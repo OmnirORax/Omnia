@@ -1,6 +1,10 @@
 package nexus.omnium.questprobe
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import android.widget.Toast
 import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -125,6 +129,14 @@ class QuestProbeActivity : AppSystemActivity() {
                 root.findViewById<Button>(R.id.diagnostics).setOnClickListener { showDiagnostics() }
                 root.findViewById<Button>(R.id.omnium).setOnClickListener {
                     web.loadUrl("https://pr-121.omnia-web-bae.pages.dev/")
+                }
+                root.findViewById<Button>(R.id.updates).setOnClickListener {
+                    val url = "https://quest-pr-121.omnia-web-bae.pages.dev/"
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    } catch (_: ActivityNotFoundException) {
+                        Toast.makeText(this, "Open $url in Quest Browser", Toast.LENGTH_LONG).show()
+                    }
                 }
                 showDiagnostics()
             },
