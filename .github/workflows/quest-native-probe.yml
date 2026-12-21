@@ -5,6 +5,13 @@ on:
       - 'native/quest-probe/**'
       - '.github/workflows/quest-native-probe.yml'
       - 'scripts/quest-update-page.mjs'
+  push:
+    branches: [chatgpt/webxr-controller-preview]
+    paths:
+      - 'native/quest-probe/**'
+      - '.github/workflows/quest-native-probe.yml'
+      - 'scripts/quest-update-page.mjs'
+      - 'scripts/cloudflare-preview-check.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,7 +25,8 @@ jobs:
        github.event.pull_request.number == 121 &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/chatgpt/webxr-controller-preview')
+      ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+       github.repository == 'OmnirORax/Omnia' && github.ref == 'refs/heads/chatgpt/webxr-controller-preview')
     runs-on: ubuntu-latest
     outputs:
       stable-signing: ${{ steps.build.outputs.stable_signing }}
