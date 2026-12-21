@@ -47,6 +47,14 @@ private val controllerMouseButtons = linkedMapOf(
     ButtonBits.ButtonY to 4, ButtonBits.ButtonB to 4,
 )
 private val controllerMouseMask = controllerMouseButtons.keys.fold(0) { a, b -> a or b }
+private val stickDirections = mapOf(
+    ButtonBits.ButtonThumbLClick to (ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbLD or
+        ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbLR),
+    ButtonBits.ButtonThumbRClick to (ButtonBits.ButtonThumbRU or ButtonBits.ButtonThumbRD or
+        ButtonBits.ButtonThumbRL or ButtonBits.ButtonThumbRR),
+)
+private val stickClickMask = stickDirections.keys.fold(0) { a, b -> a or b }
+private val stickDirectionMask = stickDirections.values.fold(0) { a, b -> a or b }
 private fun names(bits: Int) = buttons.filterKeys { bits and it != 0 }.values.joinToString(", ").ifEmpty { "none" }
 
 // Observe input independently of Android's panel click handling.
@@ -152,6 +160,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
                 panel.addInputListener(object : InputListener {
+                    private val acceptedStickClicks = mutableMapOf<String, Int>()
                     override fun onInput(receiver: SceneObject, hitInfo: HitInfo, sourceOfInput: Entity,
                         changed: Int, buttonState: Int, downTime: Long): Boolean {
                         val relevant = changed and mask
@@ -161,21 +170,46 @@ class QuestProbeActivity : AppSystemActivity() {
                             ray.post { ray.text = message }
                         }
                         val mapped = changed and controllerMouseMask
-                        if (mapped != 0) {
+                        val directionChanged = changed and stickDirectionMask != 0
+                        if (mapped != 0 || directionChanged) {
                             val uv = hitInfo.textureCoordinate
                             val u = uv.x
                             val v = uv.y
                             val source = sourceOfInput.entityId.toString()
-                            if (u.isFinite() && v.isFinite()) {
-                                // Only button edges cross into JS; hover/drag motion stays in Chromium.
-                                web.post {
-                                    controllerMouseButtons.forEach { (bit, button) ->
-                                        if (mapped and bit != 0) {
-                                            web.controllerMouseEdge(source, bit, button, buttonState and bit != 0, u, v, root)
-                                        }
-                                    }
+                            var accepted = acceptedStickClicks[source] ?: 0
+                            // The SDK can report thumb-click bits during directional movement.
+                            // Consult the raw controller state on potential presses as well.
+                            val raw = if (mapped and stickClickMask != 0)
+                                runCatching { sourceOfInput.getComponent<Controller>().buttonState }.getOrDefault(0)
+                            else 0
+                            val directions = buttonState or raw
+                            for ((click, movement) in stickDirections) {
+                                if (directions and movement != 0 && accepted and click != 0) {
+                                    accepted = accepted and click.inv()
+                                    web.post { web.cancelControllerMouseButton(source, click) }
                                 }
                             }
+                            if (u.isFinite() && v.isFinite()) {
+                                controllerMouseButtons.forEach { (bit, button) ->
+                                    if (mapped and bit == 0) return@forEach
+                                    val down = buttonState and bit != 0
+                                    val movement = stickDirections[bit]
+                                    if (movement != null) {
+                                        if (down) {
+                                            // Only a centered physical stick press is MB3.
+                                            if (directions and movement != 0 || accepted and bit != 0)
+                                                return@forEach
+                                            accepted = accepted or bit
+                                        } else {
+                                            if (accepted and bit == 0) return@forEach
+                                            accepted = accepted and bit.inv()
+                                        }
+                                    }
+                                    web.post { web.controllerMouseEdge(source, bit, button, down, u, v, root) }
+                                }
+                            }
+                            if (accepted == 0) acceptedStickClicks.remove(source)
+                            else acceptedStickClicks[source] = accepted
                         }
                         // Observe button edges without consuming any SDK input, as before.
                         // In particular, keep the original thumbstick/scroll path intact.
@@ -184,6 +218,7 @@ class QuestProbeActivity : AppSystemActivity() {
                     override fun stopInput(receiver: SceneObject, sourceOfInput: Entity, downTime: Long) {
                         // A button released away from the panel must never leave a stuck drag.
                         val source = sourceOfInput.entityId.toString()
+                        acceptedStickClicks.remove(source)
                         web.post { web.cancelControllerMouse(source) }
                     }
                 })

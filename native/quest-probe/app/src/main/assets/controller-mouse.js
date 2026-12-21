@@ -112,6 +112,11 @@
         active = null; capture = null;
       }
     },
+    cancelButton(source, bit) {
+      const identity = source + ':' + bit;
+      if (active?.identity === identity) cancel(source);
+      held.delete(identity);
+    },
     cancel(source = null) {
       cancel(source);
       if (source !== null) for (const id of held) if (id.startsWith(source+':')) held.delete(id);

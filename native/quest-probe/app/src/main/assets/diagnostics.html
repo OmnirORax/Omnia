@@ -8,7 +8,7 @@ h1{font-size:26px;margin:0 0 16px}button,input,textarea{font:inherit;padding:12p
 </style>
 <h1>Live HTML + WebGL + native controller input</h1>
 <main><section><p id="clock">HTML clock</p><canvas id="canvas" width="600" height="120"></canvas><p id="gpu"></p></section>
-<section><button id="click">Primary clicks: 0</button><textarea id="typing" placeholder="Click here and type with your keyboard"></textarea><p id="typingCount">HTML: 0 chars | input 0 | composing 0</p><p id="events">Pointer / key events appear here</p><p id="mouseCounts">MB1–MB5: waiting</p><p id="focus">HTML focus: waiting</p></section></main>
+<section><button id="click">Primary clicks: 0</button><textarea id="typing" placeholder="Click here and type with your keyboard"></textarea><p id="typingCount">HTML: 0 chars | input 0 | composing 0</p><p id="events">Pointer / key events appear here</p><p id="mouseCounts">MB1–MB5: waiting</p><p id="wheelCount">Wheel: 0</p><p id="focus">HTML focus: waiting</p></section></main>
 <script>
 const clock=document.getElementById('clock'),gpu=document.getElementById('gpu'),events=document.getElementById('events');
 let count=0;document.getElementById('click').onclick=e=>e.currentTarget.textContent='Primary clicks: '+(++count);
@@ -25,6 +25,8 @@ function showTyping(){typingCount.textContent='HTML: '+typing.value.length+' cha
 typing.addEventListener('input',()=>{inputs++;showTyping()});
 typing.addEventListener('compositionupdate',()=>{compositions++;showTyping()});
 const counts=[0,0,0,0,0], releases=[0,0,0,0,0], labels=['MB1','MB3','MB2','MB4','MB5'];
+let wheelEvents=0;
+document.addEventListener('wheel',e=>{document.getElementById('wheelCount').textContent='Wheel: '+(++wheelEvents)+' | ΔY '+Math.round(e.deltaY)},true);
 const showMouseCounts=()=>document.getElementById('mouseCounts').textContent=[0,2,1,3,4].map(i=>labels[i]+': '+counts[i]+'/'+releases[i]).join(' | ');
 for(const type of ['pointerdown','pointerup','pointercancel','click','auxclick','contextmenu','keydown'])document.addEventListener(type,e=>{
   events.textContent=type+' '+(e.key||('button '+e.button+' · held '+e.buttons));

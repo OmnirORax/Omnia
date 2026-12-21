@@ -42,6 +42,10 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
         evaluateJavascript("window.__omniumQuestMouse?.edge('$source',$bit,$button,$down,$x,$y,$flippedY,$ctrl,$shift,$alt,$meta)", null)
     }
 
+    fun cancelControllerMouseButton(source: String, bit: Int) {
+        evaluateJavascript("window.__omniumQuestMouse?.cancelButton('$source',$bit)", null)
+    }
+
     fun cancelControllerMouse(source: String? = null) {
         val arg = if (source == null) "null" else "'$source'"
         evaluateJavascript("window.__omniumQuestMouse?.cancel($arg)", null)
