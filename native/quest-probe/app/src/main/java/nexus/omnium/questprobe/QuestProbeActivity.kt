@@ -1,6 +1,7 @@
 package nexus.omnium.questprobe
 
 import android.os.Bundle
+import android.view.WindowManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -61,6 +62,8 @@ class QuestProbeActivity : AppSystemActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The immersive host itself is not a text editor. Let the panel's IME own input focus.
+        window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         systemManager.registerSystem(RawControllerProbe { message ->
             rawView?.let { view -> view.post { view.text = message } }
         })
