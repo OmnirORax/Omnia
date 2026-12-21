@@ -1,6 +1,11 @@
 package nexus.omnium.questprobe
 
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.EditText
+import android.view.inputmethod.InputMethodManager
+import android.content.Context
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.net.Uri
@@ -108,7 +113,28 @@ class QuestProbeActivity : AppSystemActivity() {
                         return false // Never consume events needed by the native WebView.
                     }
                 })
-                val web = root.findViewById<WebView>(R.id.web)
+                val web = root.findViewById<ProbeWebView>(R.id.web)
+                val nativeField = root.findViewById<EditText>(R.id.native_keyboard_test)
+                val nativeCount = root.findViewById<TextView>(R.id.native_count)
+                nativeField.addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        nativeCount.text = "Native: ${s?.length ?: 0} chars"
+                    }
+                    override fun afterTextChanged(s: Editable?) {}
+                })
+                val imeStatus = root.findViewById<TextView>(R.id.ime_status)
+                web.onImeStatus = { imeStatus.text = it }
+                val mode = root.findViewById<Button>(R.id.ime_mode)
+                mode.setOnClickListener {
+                    web.directIme = !web.directIme
+                    mode.text = if (web.directIme) "IME: direct" else "IME: normal"
+                    web.resetImeCounts()
+                    if (web.hasFocus()) {
+                        val imm = web.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                        imm.restartInput(web)
+                    }
+                }
                 web.settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -123,11 +149,15 @@ class QuestProbeActivity : AppSystemActivity() {
                         request.url.scheme != "https"
                 }
                 fun showDiagnostics() {
+                    web.diagnostics = true
+                    web.resetImeCounts()
                     val html = assets.open("diagnostics.html").bufferedReader().use { it.readText() }
                     web.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
                 }
                 root.findViewById<Button>(R.id.diagnostics).setOnClickListener { showDiagnostics() }
                 root.findViewById<Button>(R.id.omnium).setOnClickListener {
+                    web.diagnostics = false
+                    imeStatus.text = "Web IME monitoring disabled on website"
                     web.loadUrl("https://pr-121.omnia-web-bae.pages.dev/")
                 }
                 root.findViewById<Button>(R.id.updates).setOnClickListener {

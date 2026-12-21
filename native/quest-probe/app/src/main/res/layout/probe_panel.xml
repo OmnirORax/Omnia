@@ -10,16 +10,29 @@
             android:layout_height="wrap_content" android:focusable="false" android:text="Omnium preview"/>
         <Button android:id="@+id/updates" android:layout_width="wrap_content"
             android:layout_height="wrap_content" android:focusable="false" android:text="Updates"/>
+        <Button android:id="@+id/ime_mode" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:focusable="false" android:text="IME: normal"/>
         <TextView android:id="@+id/raw" android:layout_width="0dp" android:layout_weight="1"
             android:layout_height="match_parent" android:gravity="center_vertical" android:maxLines="3" android:ellipsize="end" android:textSize="16sp" android:textColor="#FFFFFF"
             android:text="Raw controller: waiting"/>
     </LinearLayout>
     <TextView android:id="@+id/ray" android:layout_width="match_parent" android:layout_height="26dp" android:maxLines="1" android:ellipsize="end"
         android:paddingHorizontal="10dp" android:textColor="#9AC8FF" android:text="Panel ray: waiting"/>
-    <EditText android:id="@+id/native_keyboard_test" android:layout_width="match_parent"
-        android:layout_height="48dp" android:inputType="text" android:singleLine="true"
-        android:hint="Native Android keyboard test (not saved)" android:textColor="#FFFFFF"
-        android:textColorHint="#A0B1CC" android:textSize="16sp"/>
-    <WebView android:id="@+id/web" android:layout_width="match_parent" android:layout_height="0dp"
+    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <EditText android:id="@+id/native_keyboard_test" android:layout_width="0dp"
+            android:layout_weight="1" android:layout_height="match_parent"
+            android:background="#1F3048" android:paddingHorizontal="12dp"
+            android:inputType="text" android:singleLine="true"
+            android:hint="Native Android keyboard test" android:textColor="#FFFFFF"
+            android:textColorHint="#B3C4DA" android:textSize="16sp"/>
+        <TextView android:id="@+id/native_count" android:layout_width="220dp"
+            android:layout_height="match_parent" android:gravity="center_vertical"
+            android:paddingHorizontal="10dp" android:textColor="#FFFFFF" android:text="Native: 0 chars"/>
+    </LinearLayout>
+    <TextView android:id="@+id/ime_status" android:layout_width="match_parent" android:layout_height="26dp"
+        android:paddingHorizontal="10dp" android:textColor="#9AC8FF" android:maxLines="1"
+        android:text="Web IME: waiting"/>
+    <nexus.omnium.questprobe.ProbeWebView android:id="@+id/web" android:layout_width="match_parent" android:layout_height="0dp"
         android:layout_weight="1" android:focusable="true" android:focusableInTouchMode="true"/>
 </LinearLayout>

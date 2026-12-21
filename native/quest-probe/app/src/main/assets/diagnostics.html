@@ -8,7 +8,7 @@ h1{font-size:26px;margin:0 0 16px}button,input,textarea{font:inherit;padding:12p
 </style>
 <h1>Live HTML + WebGL + native controller input</h1>
 <main><section><p id="clock">HTML clock</p><canvas id="canvas" width="600" height="120"></canvas><p id="gpu"></p></section>
-<section><button id="click">Primary clicks: 0</button><textarea placeholder="Click here and type with your keyboard"></textarea><p id="events">Pointer / key events appear here</p><p id="focus">HTML focus: waiting</p></section></main>
+<section><button id="click">Primary clicks: 0</button><textarea id="typing" placeholder="Click here and type with your keyboard"></textarea><p id="typingCount">HTML: 0 chars | input 0 | composing 0</p><p id="events">Pointer / key events appear here</p><p id="focus">HTML focus: waiting</p></section></main>
 <script>
 const clock=document.getElementById('clock'),gpu=document.getElementById('gpu'),events=document.getElementById('events');
 let count=0;document.getElementById('click').onclick=e=>e.currentTarget.textContent='Primary clicks: '+(++count);
@@ -19,5 +19,10 @@ const focus=document.getElementById('focus');
 function showFocus(){focus.textContent='HTML focus: '+(document.hasFocus()?'window active':'window inactive')+' / '+document.activeElement?.tagName}
 for(const type of ['focus','blur','focusin','focusout'])window.addEventListener(type,()=>setTimeout(showFocus,0),true);
 showFocus();
+const typing=document.getElementById('typing'),typingCount=document.getElementById('typingCount');
+let inputs=0,compositions=0;
+function showTyping(){typingCount.textContent='HTML: '+typing.value.length+' chars | input '+inputs+' | composing '+compositions}
+typing.addEventListener('input',()=>{inputs++;showTyping()});
+typing.addEventListener('compositionupdate',()=>{compositions++;showTyping()});
 for(const type of ['pointerdown','pointerup','click','contextmenu','keydown'])document.addEventListener(type,e=>{events.textContent=type+' '+(e.key||('button '+e.button));if(type==='contextmenu')e.preventDefault()},true);
 </script></html>
