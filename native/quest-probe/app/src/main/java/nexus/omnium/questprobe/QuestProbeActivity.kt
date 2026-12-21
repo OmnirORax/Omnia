@@ -178,7 +178,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 nativeField.addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                        nativeEntry.updateInputStatus()
+                        nativeEntry.onTextChanged()
                     }
                     override fun afterTextChanged(s: Editable?) {}
                 })
@@ -221,16 +221,16 @@ class QuestProbeActivity : AppSystemActivity() {
                         request.url.scheme != "https"
                 }
                 fun showDiagnostics() {
-                    nativeEntry.cancel()
                     web.diagnostics = true
+                    nativeEntry.cancel()
                     web.resetImeCounts()
                     val html = assets.open("diagnostics.html").bufferedReader().use { it.readText() }
                     web.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
                 }
                 root.findViewById<Button>(R.id.diagnostics).setOnClickListener { showDiagnostics() }
                 root.findViewById<Button>(R.id.omnium).setOnClickListener {
-                    nativeEntry.cancel()
                     web.diagnostics = false
+                    nativeEntry.cancel()
                     imeStatus.text = "Web IME monitoring disabled on website"
                     web.loadUrl("https://pr-121.omnia-web-bae.pages.dev/")
                 }

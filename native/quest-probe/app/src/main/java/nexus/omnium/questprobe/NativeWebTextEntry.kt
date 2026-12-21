@@ -17,8 +17,8 @@ import java.util.UUID
 
 /**
  * Native text entry for a focused web editor. The system IME edits
- * a real Android EditText. Only Insert/Done sends the buffer to the selected
- * editor in the current document. No clipboard, injected native JS interface,
+ * a real Android EditText. Text changes are forwarded to the selected web editor
+ * as they occur. No shared clipboard, injected native JS interface,
  * text logging, storage, or background monitoring.
  */
 class NativeWebTextEntry(
@@ -32,6 +32,10 @@ class NativeWebTextEntry(
     private val imm = field.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
     @Volatile private var token: String? = null
     private var physicalMode = false
+    private var applied = ""
+    private var ready = false
+    private var finishing = false
+    private var failed = false
     private var hardwareKeys = 0
     private var password = false
     private var page: String? = null
@@ -42,28 +46,38 @@ class NativeWebTextEntry(
 
     init {
         submit.setOnClickListener {
-            if (active) insert() else begin()
+            if (active) { finishing = true; sync() } else begin()
         }
-        cancelButton.setOnClickListener { cancel() }
+        cancelButton.setOnClickListener {
+            if (failed) { cancel(); web.requestFocus() }
+            else { finishing = true; sync() }
+        }
         keyboardMode.setOnClickListener {
-            physicalMode = !physicalMode
-            keyboardMode.text = if (physicalMode) "Keyboard: physical" else "Keyboard: virtual"
-            field.showSoftInputOnFocus = !physicalMode
-            hardwareKeys = 0
-            updateInputStatus()
+            physicalMode = false
             if (active || field.hasFocus()) focusEditor()
         }
         web.onHardwareKey = { event ->
             if (active) routeHardwareKey(event) else false
         }
-        web.onEditorTap = { x, y -> if (!active) begin(x, y) }
+        web.onEditorTap = { x, y ->
+            if (active || opening) cancel()
+            begin(x, y)
+        }
         field.setOnEditorActionListener { _, action, _ ->
             if (active && action == EditorInfo.IME_ACTION_DONE) {
-                insert()
+                finishing = true
+                sync()
                 true
             } else false
         }
     }
+
+    private fun hasPhysicalKeyboard(): Boolean =
+        InputDevice.getDeviceIds().any { id ->
+            InputDevice.getDevice(id)?.let {
+                !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+            } == true
+        }
 
     private fun focusEditor() {
         field.showSoftInputOnFocus = !physicalMode
@@ -80,7 +94,6 @@ class NativeWebTextEntry(
     }
 
     fun updateInputStatus() {
-        if (sending) return
         val buffer = field.text
         val start = BaseInputConnection.getComposingSpanStart(buffer)
         val end = BaseInputConnection.getComposingSpanEnd(buffer)
@@ -91,11 +104,24 @@ class NativeWebTextEntry(
             "Native: ${buffer.length} chars | HW: $hardwareKeys" +
                 if (composing) " | composing" else ""
         }
+        if (failed) status.text = "Live input stalled — click field to retry"
+    }
+
+    fun onTextChanged() {
+        updateInputStatus()
+        if (ready && active) field.post { sync() }
     }
 
     fun observeHardwareKey(event: KeyEvent) {
         if (event.action == KeyEvent.ACTION_DOWN && isHardwareKey(event)) {
             hardwareKeys++
+            if (active && !physicalMode && event.device?.let {
+                    !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                } == true) {
+                physicalMode = true
+                field.showSoftInputOnFocus = false
+                imm.hideSoftInputFromWindow(field.windowToken, 0)
+            }
             field.post { updateInputStatus() }
         }
     }
@@ -175,6 +201,10 @@ class NativeWebTextEntry(
                 if (!auto) status.text = "Click a web text field first"
                 return@evaluateJavascript
             }
+            ready = false
+            failed = false
+            finishing = false
+            applied = ""
             token = id
             page = currentPage
             password = kind == "password"
@@ -187,29 +217,32 @@ class NativeWebTextEntry(
                 else -> 0
             }
             field.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            field.hint = "Type here, then Insert"
+            field.hint = "Native input"
+            physicalMode = hasPhysicalKeyboard()
+            ready = true
             updateInputStatus()
-            submit.text = "Insert"
+            submit.visibility = View.GONE
             cancelButton.visibility = View.VISIBLE
+            cancelButton.text = "Done"
+            field.alpha = if (web.diagnostics) 1f else 0f
             focusEditor()
         }
     }
 
-    private fun insert() {
+    private fun sync() {
         val id = token ?: return
-        if (sending) return
+        if (!ready || sending || failed) return
         if (web.url != page) {
-            cancel("Page changed; text discarded")
+            cancel("Page changed")
             return
         }
         val value = field.text.toString()
-        if (value.isEmpty()) {
-            status.text = "No text received — finish dictation or type first"
+        if (value == applied) {
+            if (finishing) { cancel("Done"); web.requestFocus() }
             return
         }
+        val before = applied
         sending = true
-        submit.isEnabled = false
-        imm.hideSoftInputFromWindow(field.windowToken, 0)
         web.evaluateJavascript("""
             (() => {
                 const t = window.__omniumTextEntry;
@@ -218,39 +251,67 @@ class NativeWebTextEntry(
                 const el = t.el;
                 if (document.activeElement !== el && document.activeElement !== document.body) return false;
                 el.focus({preventScroll:true});
-                if (t.range && el.contains(t.range.startContainer) && el.contains(t.range.endContainer)) {
-                    const selection = document.getSelection();
-                    selection.removeAllRanges();
-                    selection.addRange(t.range);
-                } else if (typeof t.start === 'number' && typeof el.setSelectionRange === 'function') {
-                    try { el.setSelectionRange(t.start,t.end); } catch (_) {}
-                }
+                const before = ${JSONObject.quote(before)};
                 const value = ${JSONObject.quote(value)};
-                let inserted;
-                if (el.closest('.cm-content')) {
-                    // Omnium's document editor owns its model and selection.
-                    // Invoke its existing structured paste command, not a DOM mutation.
-                    const data = new DataTransfer();
-                    data.setData('text/plain', value);
-                    data.setData('application/x-omnium-node-text', JSON.stringify({version:1,content:[value]}));
-                    inserted = !el.dispatchEvent(new ClipboardEvent('paste', {
-                        clipboardData:data, bubbles:true, cancelable:true, composed:true
-                    }));
-                } else {
-                    inserted = document.execCommand('insertText', false, value);
+                // Keep the unchanged prefix. Replace only the changed tail, including IME corrections.
+                const oldChars = Array.from(before), newChars = Array.from(value);
+                let common = 0;
+                while (common < oldChars.length && common < newChars.length &&
+                    oldChars[common] === newChars[common]) common++;
+                const removed = oldChars.length - common;
+                const added = newChars.slice(common).join('');
+                if (!t.started) {
+                    if (t.range && el.contains(t.range.startContainer) && el.contains(t.range.endContainer)) {
+                        const selection = document.getSelection();
+                        selection.removeAllRanges();
+                        selection.addRange(t.range);
+                    } else if (typeof t.start === 'number' && typeof el.setSelectionRange === 'function') {
+                        try { el.setSelectionRange(t.start,t.end); } catch (_) {}
+                    }
                 }
-                if (inserted) delete window.__omniumTextEntry;
+                let inserted = true;
+                if (el.closest('.cm-content')) {
+                    // Reuse the document editor's own keyboard commands and structured paste.
+                    // Ordinary typing is one paste; correction selects the previous native tail.
+                    // Bound command count to avoid a large synchronous edit loop.
+                    if (removed > 128) return false;
+                    const key = (key, shiftKey=false) => !el.dispatchEvent(new KeyboardEvent('keydown', {
+                        key, code:key, shiftKey, bubbles:true, cancelable:true, composed:true
+                    }));
+                    for (let i=0; i<removed; i++) if (!key('ArrowLeft',true)) return false;
+                    if (added) {
+                        const data = new DataTransfer();
+                        data.setData('text/plain', added);
+                        data.setData('application/x-omnium-node-text', JSON.stringify({version:1,content:[added]}));
+                        inserted = !el.dispatchEvent(new ClipboardEvent('paste', {
+                            clipboardData:data, bubbles:true, cancelable:true, composed:true
+                        }));
+                    } else if (removed) inserted = key('Backspace');
+                } else if (typeof el.selectionStart === 'number' &&
+                           typeof el.setSelectionRange === 'function') {
+                    const end = el.selectionEnd;
+                    const start = t.started ? end - before.length + oldChars.slice(0,common).join('').length : el.selectionStart;
+                    if (start < 0 || (t.started && el.value.slice(end-before.length,end) !== before)) return false;
+                    el.setSelectionRange(start,end);
+                    inserted = document.execCommand(added ? 'insertText' : 'delete', false, added);
+                } else {
+                    if (removed > 128) return false;
+                    for (let i=0; i<removed; i++)
+                        if (!document.execCommand('delete')) return false;
+                    if (added) inserted = document.execCommand('insertText', false, added);
+                }
+                if (inserted) t.started = true;
                 return inserted;
             })()
         """.trimIndent()) { result ->
             if (token != id) return@evaluateJavascript
             sending = false
-            submit.isEnabled = true
             if (result == "true") {
-                cancel("Inserted")
-                web.requestFocus()
+                applied = value
+                sync()
             } else {
-                status.text = "Not inserted. Cancel or retry."
+                failed = true
+                updateInputStatus()
             }
         }
     }
@@ -259,6 +320,10 @@ class NativeWebTextEntry(
         generation++
         val id = token
         // Drop the buffer before returning to the normal test editor.
+        ready = false
+        finishing = false
+        failed = false
+        applied = ""
         token = null
         page = null
         password = false
@@ -276,7 +341,9 @@ class NativeWebTextEntry(
         field.inputType = InputType.TYPE_CLASS_TEXT
         field.imeOptions = EditorInfo.IME_ACTION_DONE
         field.hint = "Native Android keyboard test"
+        field.alpha = if (web.diagnostics) 1f else 0f
         submit.text = "Type into web"
+        submit.visibility = View.VISIBLE
         cancelButton.visibility = View.GONE
         status.text = if (message == "Native: 0 chars") "Native: ${field.text.length} chars" else message
     }
