@@ -76,6 +76,7 @@ class QuestProbeActivity : AppSystemActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val web = panelWeb
         val edit = panelEditor
+        if (panelTextEntry?.handleShortcut(event) == true) return true
         val escape = event.keyCode == KeyEvent.KEYCODE_ESCAPE ||
             (event.keyCode == KeyEvent.KEYCODE_BACK && event.flags and KeyEvent.FLAG_FALLBACK != 0 &&
                 event.isFromSource(InputDevice.SOURCE_KEYBOARD))
@@ -165,6 +166,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 }
                 nativeKeyFocus = nativeField.hasFocus()
                 nativeField.setOnKeyListener { _, code, event ->
+                    if (nativeEntry.handleShortcut(event)) return@setOnKeyListener true
                     nativeEntry.observeHardwareKey(event)
                     if (code != KeyEvent.KEYCODE_ESCAPE) false else {
                         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -220,20 +222,39 @@ class QuestProbeActivity : AppSystemActivity() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                         request.url.scheme != "https"
                 }
+                val header = root.findViewById<android.view.View>(R.id.probe_header)
+                val diagnosticMargin = (web.layoutParams as android.widget.FrameLayout.LayoutParams).topMargin
+                val diagnosticViews = listOf(header, ray, imeStatus, nativeCount,
+                    root.findViewById<Button>(R.id.keyboard_mode))
+                fun setDiagnosticChrome(visible: Boolean) {
+                    diagnosticViews.forEach { it.visibility = if (visible) android.view.View.VISIBLE else android.view.View.GONE }
+                    // Keep the native field at its proven size behind the WebView, rather
+                    // than hiding or collapsing the actual Android IME focus target.
+                    web.layoutParams = (web.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                        topMargin = if (visible) diagnosticMargin else 0
+                    }
+                }
                 fun showDiagnostics() {
                     web.diagnostics = true
                     nativeEntry.cancel()
+                    setDiagnosticChrome(true)
                     web.resetImeCounts()
                     val html = assets.open("diagnostics.html").bufferedReader().use { it.readText() }
                     web.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
                 }
-                root.findViewById<Button>(R.id.diagnostics).setOnClickListener { showDiagnostics() }
-                root.findViewById<Button>(R.id.omnium).setOnClickListener {
+                fun showOmnium() {
                     web.diagnostics = false
                     nativeEntry.cancel()
-                    imeStatus.text = "Web IME monitoring disabled on website"
+                    setDiagnosticChrome(false)
+                    web.nativeIme = true
+                    web.directIme = false
+                    mode.text = "IME: native"
+                    web.requestFocus()
                     web.loadUrl("https://pr-121.omnia-web-bae.pages.dev/")
                 }
+                nativeEntry.onToggleDiagnostics = { if (web.diagnostics) showOmnium() else showDiagnostics() }
+                root.findViewById<Button>(R.id.diagnostics).setOnClickListener { showDiagnostics() }
+                root.findViewById<Button>(R.id.omnium).setOnClickListener { showOmnium() }
                 root.findViewById<Button>(R.id.updates).setOnClickListener {
                     val url = "https://quest-pr-121.omnia-web-bae.pages.dev/"
                     try {
@@ -242,7 +263,7 @@ class QuestProbeActivity : AppSystemActivity() {
                         Toast.makeText(this, "Open $url in Quest Browser", Toast.LENGTH_LONG).show()
                     }
                 }
-                showDiagnostics()
+                showOmnium()
             },
         )
     )

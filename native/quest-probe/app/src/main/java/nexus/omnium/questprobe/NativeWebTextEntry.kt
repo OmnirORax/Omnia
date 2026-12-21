@@ -32,6 +32,9 @@ class NativeWebTextEntry(
     private val imm = field.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
     @Volatile private var token: String? = null
     private var physicalMode = false
+    private var virtualOnly = false
+    @Volatile private var heldShortcut = 0
+    var onToggleDiagnostics: (() -> Unit)? = null
     private var applied = ""
     private var ready = false
     private var finishing = false
@@ -52,16 +55,14 @@ class NativeWebTextEntry(
             if (failed) { cancel(); web.requestFocus() }
             else { finishing = true; sync() }
         }
-        keyboardMode.setOnClickListener {
-            physicalMode = false
-            if (active || field.hasFocus()) focusEditor()
-        }
+        keyboardMode.setOnClickListener { openVirtualKeyboard() }
         web.onHardwareKey = { event ->
-            if (active) routeHardwareKey(event) else false
+            handleShortcut(event) || (active && routeHardwareKey(event))
         }
         web.onEditorTap = { x, y ->
-            if (active || opening) cancel()
-            begin(x, y)
+            val keepVirtual = virtualOnly || (active && !physicalMode)
+            if (active || opening || virtualOnly) cancel()
+            begin(x, y, forceVirtual = keepVirtual)
         }
         field.setOnEditorActionListener { _, action, _ ->
             if (active && action == EditorInfo.IME_ACTION_DONE) {
@@ -69,6 +70,38 @@ class NativeWebTextEntry(
                 sync()
                 true
             } else false
+        }
+    }
+
+    // K opens the keyboard outside an editor; Ctrl+K while editing preserves the letter k.
+    // Accept the shortcut through either the immersive host or the panel's focused view.
+    fun handleShortcut(event: KeyEvent): Boolean {
+        if (!isHardwareKey(event)) return false
+        if (event.action == KeyEvent.ACTION_UP && event.keyCode == heldShortcut) {
+            heldShortcut = 0
+            return true
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        if (heldShortcut == event.keyCode && event.repeatCount > 0) return true
+        val toggle = event.keyCode == KeyEvent.KEYCODE_F10 && event.isCtrlPressed && event.isShiftPressed &&
+            !event.isAltPressed && !event.isMetaPressed
+        val keyboard = !web.diagnostics && event.keyCode == KeyEvent.KEYCODE_K &&
+            !event.isAltPressed && !event.isMetaPressed &&
+            (event.isCtrlPressed || (!active && !event.isShiftPressed && !event.isCtrlPressed))
+        if (!toggle && !keyboard) return false
+        heldShortcut = event.keyCode
+        if (event.repeatCount == 0) field.post {
+            if (toggle) onToggleDiagnostics?.invoke() else openVirtualKeyboard()
+        }
+        return true
+    }
+
+    private fun openVirtualKeyboard() {
+        if (active || virtualOnly || (web.diagnostics && field.hasFocus())) {
+            physicalMode = false
+            focusEditor()
+        } else {
+            begin(forceVirtual = true, allowNoTarget = true)
         }
     }
 
@@ -156,7 +189,7 @@ class NativeWebTextEntry(
             (event.isFromSource(InputDevice.SOURCE_KEYBOARD) ||
                 event.device?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC)
 
-    private fun begin(tapX: Float? = null, tapY: Float? = null) {
+    private fun begin(tapX: Float? = null, tapY: Float? = null, forceVirtual: Boolean = false, allowNoTarget: Boolean = false) {
         if (active || opening || sending) return
         val auto = tapX != null && tapY != null
         val currentPage = web.url
@@ -198,7 +231,14 @@ class NativeWebTextEntry(
             submit.isEnabled = true
             val kind = runCatching { JSONTokener(result ?: "null").nextValue() as? String }.getOrNull()
             if (kind == null || web.url != currentPage) {
-                if (!auto) status.text = "Click a web text field first"
+                if (forceVirtual && allowNoTarget && web.url == currentPage) {
+                    // A standalone keyboard can be summoned before choosing an editable.
+                    // It does not insert text until a web field is selected.
+                    virtualOnly = true
+                    physicalMode = false
+                    field.setText("")
+                    focusEditor()
+                } else if (!auto) status.text = "Click a web text field first"
                 return@evaluateJavascript
             }
             ready = false
@@ -218,11 +258,11 @@ class NativeWebTextEntry(
             }
             field.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             field.hint = "Native input"
-            physicalMode = hasPhysicalKeyboard()
+            physicalMode = !forceVirtual && hasPhysicalKeyboard()
             ready = true
             updateInputStatus()
             submit.visibility = View.GONE
-            cancelButton.visibility = View.VISIBLE
+            cancelButton.visibility = if (web.diagnostics) View.VISIBLE else View.GONE
             cancelButton.text = "Done"
             field.alpha = if (web.diagnostics) 1f else 0f
             focusEditor()
@@ -319,6 +359,8 @@ class NativeWebTextEntry(
     fun cancel(message: String = "Native: 0 chars") {
         generation++
         val id = token
+        val hadStandaloneKeyboard = virtualOnly
+        virtualOnly = false
         // Drop the buffer before returning to the normal test editor.
         ready = false
         finishing = false
@@ -330,10 +372,12 @@ class NativeWebTextEntry(
         opening = false
         sending = false
         submit.isEnabled = true
-        if (id != null) {
+        if (id != null || hadStandaloneKeyboard) {
             imm.hideSoftInputFromWindow(field.windowToken, 0)
             field.setText("")
             field.clearFocus()
+        }
+        if (id != null) {
             // Best-effort cleanup; a new document has no saved target.
             web.evaluateJavascript("if(window.__omniumTextEntry?.id===${JSONObject.quote(id)}) delete window.__omniumTextEntry", null)
         }
@@ -343,7 +387,7 @@ class NativeWebTextEntry(
         field.hint = "Native Android keyboard test"
         field.alpha = if (web.diagnostics) 1f else 0f
         submit.text = "Type into web"
-        submit.visibility = View.VISIBLE
+        submit.visibility = if (web.diagnostics) View.VISIBLE else View.GONE
         cancelButton.visibility = View.GONE
         status.text = if (message == "Native: 0 chars") "Native: ${field.text.length} chars" else message
     }
