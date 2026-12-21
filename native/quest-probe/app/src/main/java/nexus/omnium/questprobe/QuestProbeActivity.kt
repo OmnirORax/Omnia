@@ -1,6 +1,10 @@
 package nexus.omnium.questprobe
 
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
 import android.graphics.Bitmap
 import android.text.Editable
 import android.text.TextWatcher
@@ -58,7 +62,7 @@ private val stickDirectionMask = stickDirections.values.fold(0) { a, b -> a or b
 private fun names(bits: Int) = buttons.filterKeys { bits and it != 0 }.values.joinToString(", ").ifEmpty { "none" }
 
 // Observe input independently of Android's panel click handling.
-private class RawControllerProbe(private val report: (String) -> Unit) : SystemBase() {
+private class RawControllerProbe(private val report: (String) -> Unit, private val input: (Int) -> Unit) : SystemBase() {
     private var previous = 0
     private var seen = 0
     private var last = ""
@@ -71,6 +75,7 @@ private class RawControllerProbe(private val report: (String) -> Unit) : SystemB
             }
         }
         current = current and mask
+        input(current)
         if (previous != current) {
             val changed = previous xor current
             seen = seen or current
@@ -89,6 +94,28 @@ class QuestProbeActivity : AppSystemActivity() {
     @Volatile private var panelEditor: EditText? = null
     @Volatile private var panelTextEntry: NativeWebTextEntry? = null
     @Volatile private var nativeKeyFocus = false
+    private val panelChord = PanelModeChord()
+    @Volatile private var panelPlacement: QuestPanelPlacement? = null
+    @Volatile private var panelModeHint: View? = null
+
+    private fun onRawControllerState(bits: Int) {
+        val placement = panelPlacement ?: return
+        if (!panelChord.active && !panelChord.latched && bits and faceButtonMask == 0) {
+            panelChord.update(bits, 0L)
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (panelChord.update(bits, now)) {
+            val active = panelChord.active
+            placement.begin(bits)
+            panelWeb?.let { web -> web.post {
+                web.setPanelInputMode(active)
+                panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
+            } }
+        } else if (panelChord.active && !panelChord.latched) {
+            placement.update(bits, now)
+        }
+    }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val web = panelWeb
@@ -129,9 +156,9 @@ class QuestProbeActivity : AppSystemActivity() {
         super.onCreate(savedInstanceState)
         // The immersive host itself is not a text editor. Let the panel's IME own input focus.
         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
-        systemManager.registerSystem(RawControllerProbe { message ->
+        systemManager.registerSystem(RawControllerProbe({ message ->
             rawView?.let { view -> view.post { view.text = message } }
-        })
+        }, ::onRawControllerState))
     }
 
     override fun onSceneReady() {
@@ -147,22 +174,36 @@ class QuestProbeActivity : AppSystemActivity() {
         LayoutXMLPanelRegistration(
             registrationId = R.layout.probe_panel,
             layoutIdCreator = { R.layout.probe_panel },
-            settingsCreator = {
-                UIPanelSettings(
-                    shape = QuadShapeOptions(width = 2.4f, height = 1.35f),
-                    display = DpDisplayOptions(width = 1280f, height = 720f, dpi = 240),
-                    input = PanelInputOptions(clickButtons = ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR),
-                )
-            },
-            panelSetupWithRootView = { root, panel, _ ->
+            settingsCreator = { questPanelSettings() },
+            panelSetupWithRootView = { root, panel, entity ->
                 rawView = root.findViewById<TextView>(R.id.raw)
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
+                panelPlacement = QuestPanelPlacement(entity, panel) { scene.getViewerPose() }
+                // Visible only while the controller is operating the physical screen.
+                val hint = TextView(root.context).apply {
+                    text = "PANEL MODE    L stick: move  ·  R stick: size / distance  ·  L grip + stick: tilt / turn  ·  R grip + stick: roll\nL / R trigger: flatter / curved  ·  Both grips: recenter  ·  A+B / X+Y: return to Omnium"
+                    setTextColor(android.graphics.Color.WHITE)
+                    setBackgroundColor(0xE6101622.toInt())
+                    textSize = 18f
+                    setPadding(16, 8, 16, 8)
+                    gravity = Gravity.CENTER
+                    visibility = View.GONE
+                }
+                (web.parent as FrameLayout).addView(hint, FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+                panelModeHint = hint
                 panel.addInputListener(object : InputListener {
                     private val acceptedStickClicks = mutableMapOf<String, Int>()
+                    private var observedEpoch = 0
                     override fun onInput(receiver: SceneObject, hitInfo: HitInfo, sourceOfInput: Entity,
                         changed: Int, buttonState: Int, downTime: Long): Boolean {
+                        if (observedEpoch != panelChord.epoch) {
+                            observedEpoch = panelChord.epoch
+                            acceptedStickClicks.clear()
+                        }
+                        if (panelChord.active) return true
                         val relevant = changed and mask
                         if (relevant != 0) {
                             val uv = hitInfo.textureCoordinate
@@ -205,7 +246,17 @@ class QuestProbeActivity : AppSystemActivity() {
                                             accepted = accepted and bit.inv()
                                         }
                                     }
-                                    web.post { web.controllerMouseEdge(source, bit, button, down, u, v, root) }
+                                    if (bit and faceButtonMask != 0) {
+                                        if (panelChord.latched) return@forEach
+                                        val epoch = panelChord.epoch
+                                        web.post {
+                                            web.deferredFaceEdge(source, bit, button, down, u, v, root) {
+                                                panelChord.epoch == epoch && !panelChord.active && !panelChord.latched
+                                            }
+                                        }
+                                    } else {
+                                        web.post { if (!panelChord.active) web.controllerMouseEdge(source, bit, button, down, u, v, root) }
+                                    }
                                 }
                             }
                             if (accepted == 0) acceptedStickClicks.remove(source)

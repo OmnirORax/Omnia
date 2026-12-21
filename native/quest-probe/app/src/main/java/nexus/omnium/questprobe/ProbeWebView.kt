@@ -20,6 +20,42 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     var onHardwareKey: ((KeyEvent) -> Boolean)? = null
     var onEditorTap: ((Float, Float) -> Unit)? = null
     @Volatile private var controllerModifiers = 0
+    private var panelInputMode = false
+    private data class FacePress(val task: Runnable, val emit: () -> Unit)
+    private val pendingFace = mutableMapOf<Pair<String, Int>, FacePress>()
+
+    // Only the initial face-button press waits for its possible chord partner.
+    // A normal short tap is dispatched immediately at release, not after a timer.
+    fun deferredFaceEdge(source: String, bit: Int, button: Int, down: Boolean,
+        u: Float, v: Float, root: View, allowed: () -> Boolean) {
+        val key = source to bit
+        if (panelInputMode || !allowed()) return
+        if (!down) {
+            pendingFace.remove(key)?.let { pending ->
+                removeCallbacks(pending.task)
+                pending.emit()
+            }
+            controllerMouseEdge(source, bit, button, false, u, v, root)
+            return
+        }
+        if (pendingFace.containsKey(key)) return
+        val emit: () -> Unit = {
+            if (!panelInputMode && allowed()) controllerMouseEdge(source, bit, button, true, u, v, root)
+        }
+        val task = Runnable {
+            pendingFace.remove(key)
+            emit()
+        }
+        pendingFace[key] = FacePress(task, emit)
+        postDelayed(task, FACE_DISPATCH_DELAY_MS)
+    }
+
+    fun setPanelInputMode(active: Boolean) {
+        panelInputMode = active
+        cancelControllerMouse()
+        pendingTap?.let { removeCallbacks(it) }
+        tapCandidate = false
+    }
 
     fun noteControllerModifiers(event: KeyEvent) {
         controllerModifiers = event.metaState
@@ -47,6 +83,8 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     }
 
     fun cancelControllerMouse(source: String? = null) {
+        val keys = pendingFace.keys.filter { source == null || it.first == source }
+        keys.forEach { key -> pendingFace.remove(key)?.let { removeCallbacks(it.task) } }
         val arg = if (source == null) "null" else "'$source'"
         evaluateJavascript("window.__omniumQuestMouse?.cancel($arg)", null)
     }
@@ -70,6 +108,7 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (panelInputMode) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; tapCandidate = true; pendingTap?.let { removeCallbacks(it) } }
             MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) tapCandidate = false
@@ -83,7 +122,13 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
         return handled
     }
 
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (panelInputMode) return true
+        return super.onHoverEvent(event)
+    }
+
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (panelInputMode) return true
         val handled = super.onGenericMotionEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE && event.actionButton == MotionEvent.BUTTON_PRIMARY) {
             scheduleEditorTap(event.x, event.y)
