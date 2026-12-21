@@ -176,9 +176,9 @@ class QuestProbeActivity : AppSystemActivity() {
                                     }
                                 }
                             }
-                            // The SDK handles triggers and ordinary pointer movement unchanged.
-                            return changed and (ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR) == 0
                         }
+                        // Observe button edges without consuming any SDK input, as before.
+                        // In particular, keep the original thumbstick/scroll path intact.
                         return false
                     }
                     override fun stopInput(receiver: SceneObject, sourceOfInput: Entity, downTime: Long) {
