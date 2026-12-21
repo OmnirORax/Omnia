@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {emptyWorld,addStructure,validateWorld} from '../src/core/model.ts';
 import {readPaint,writePaint,paintPreview} from '../src/core/appearance.ts';
 import {textStyle,textBorderStyle,updateUIAppearance,nativeACTextPaint} from '../src/ui/appearance.ts';
+import {DEFAULT_UI_EMISSION,resolveACGlow} from '../src/properties/uiEmission.ts';
 import {visualProperties} from '../src/properties/visual.ts';
 import {TARGETS,sharedUIDecoration} from '../src/composer/runtime/appearance/registry.ts';
 
@@ -42,6 +43,19 @@ test('text and UI decoration switch together even when a legacy background has a
  assert.ok(properties.get('--visual-text-border-shadow').includes('#00aaff'));assert.equal(properties.get('--visual-text-border-color'),'#204060');
  assert.equal(rules.length,1);assert.ok(rules[0].textContent.includes('!important'));assert.ok(rules[0].textContent.includes('.panel'));assert.ok(rules[0].textContent.includes('input'));
  assert.equal(properties.has('--visual-background-glow'),false);
+ const uiEmission={...DEFAULT_UI_EMISSION,enabled:true},palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission};
+ const rule={enabled:true,manual:[],acChannels:['glyphGlow','border','borderGlow'],imageV2:{uiEmission}};
+ const paint={color:'#abcdef',glow:0,palette};
+ updateUIAppearance({text:paint,imageColors:{default:rule}});
+ const windowGlow=properties.get('--visual-text-border-shadow');
+ assert.match(windowGlow,/color-mix/);
+ assert.equal(attributes.get('data-spatial-auto-window-contour-glow'),true);
+ assert.equal(properties.get('--visual-button-border-shadow'),'var(--omnium-custom-shadow,0 0 0 transparent)');
+ updateUIAppearance({text:{...paint,palette:{...palette,glowProfiles:{borderGlow:{...resolveACGlow(palette.uiEmission.glow),stops:4,spread:20}}}},imageColors:{default:rule}});
+ assert.notEqual(properties.get('--visual-text-border-shadow'),windowGlow);
+ updateUIAppearance({text:paint,imageColors:{default:{...rule,acChannels:['glyphGlow','border']}}});
+ assert.equal(properties.get('--visual-text-border-shadow'),'var(--omnium-custom-shadow,0 0 0 transparent)');
+ assert.equal(attributes.get('data-spatial-auto-window-contour-glow'),false);
  assert.equal(textStyle({color:'#204060',brightness:0,opacity:0,translucency:1}).color,'#204060ff');
 });
 
