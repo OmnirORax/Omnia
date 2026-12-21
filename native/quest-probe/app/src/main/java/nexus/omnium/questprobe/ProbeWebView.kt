@@ -16,6 +16,7 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     var diagnostics = false
     var directIme = false
     var nativeIme = true
+    var onHardwareKey: ((KeyEvent) -> Boolean)? = null
     var onEditorTap: ((Float, Float) -> Unit)? = null
     private var downX = 0f
     private var downY = 0f
@@ -96,6 +97,7 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (onHardwareKey?.invoke(event) == true) return true
         val handled = super.dispatchKeyEvent(event)
         // Do not allow the Android Escape -> Back fallback to leave this panel.
         return handled || event.keyCode == KeyEvent.KEYCODE_ESCAPE

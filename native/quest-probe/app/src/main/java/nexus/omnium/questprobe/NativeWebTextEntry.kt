@@ -3,6 +3,9 @@ package nexus.omnium.questprobe
 import android.content.Context
 import android.text.InputType
 import android.view.View
+import android.view.KeyEvent
+import android.view.InputDevice
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -24,9 +27,13 @@ class NativeWebTextEntry(
     private val submit: Button,
     private val cancelButton: Button,
     private val status: TextView,
+    private val keyboardMode: Button,
 ) {
     private val imm = field.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-    private var token: String? = null
+    @Volatile private var token: String? = null
+    private var physicalMode = false
+    private var hardwareKeys = 0
+    private var password = false
     private var page: String? = null
     private var opening = false
     private var sending = false
@@ -38,6 +45,17 @@ class NativeWebTextEntry(
             if (active) insert() else begin()
         }
         cancelButton.setOnClickListener { cancel() }
+        keyboardMode.setOnClickListener {
+            physicalMode = !physicalMode
+            keyboardMode.text = if (physicalMode) "Keyboard: physical" else "Keyboard: virtual"
+            field.showSoftInputOnFocus = !physicalMode
+            hardwareKeys = 0
+            updateInputStatus()
+            if (active || field.hasFocus()) focusEditor()
+        }
+        web.onHardwareKey = { event ->
+            if (active) routeHardwareKey(event) else false
+        }
         web.onEditorTap = { x, y -> if (!active) begin(x, y) }
         field.setOnEditorActionListener { _, action, _ ->
             if (active && action == EditorInfo.IME_ACTION_DONE) {
@@ -46,6 +64,71 @@ class NativeWebTextEntry(
             } else false
         }
     }
+
+    private fun focusEditor() {
+        field.showSoftInputOnFocus = !physicalMode
+        field.requestFocus()
+        if (physicalMode) {
+            imm.hideSoftInputFromWindow(field.windowToken, 0)
+        } else {
+            field.post {
+                if (!physicalMode && field.hasFocus()) {
+                    imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        }
+    }
+
+    fun updateInputStatus() {
+        if (sending) return
+        val buffer = field.text
+        val start = BaseInputConnection.getComposingSpanStart(buffer)
+        val end = BaseInputConnection.getComposingSpanEnd(buffer)
+        val composing = start >= 0 && end > start
+        status.text = if (password) {
+            if (buffer.isEmpty()) "Password: empty" else "Password: ready"
+        } else {
+            "Native: ${buffer.length} chars | HW: $hardwareKeys" +
+                if (composing) " | composing" else ""
+        }
+    }
+
+    fun observeHardwareKey(event: KeyEvent) {
+        if (event.action == KeyEvent.ACTION_DOWN && isHardwareKey(event)) {
+            hardwareKeys++
+            field.post { updateInputStatus() }
+        }
+    }
+
+    // The host and the SDK panel can receive keyboard events on different paths.
+    // Forward only keyboard events, never controller or system buttons.
+    fun routeHardwareKey(event: KeyEvent): Boolean {
+        if (!isHardwareKey(event)) return false
+        val forwarded = KeyEvent(event)
+        field.post {
+            if (active || field.hasFocus()) {
+                if (!field.hasFocus()) field.requestFocus()
+                val handled = field.dispatchKeyEvent(forwarded)
+                if (!handled && physicalMode && forwarded.action == KeyEvent.ACTION_DOWN &&
+                    !forwarded.isCtrlPressed && !forwarded.isMetaPressed && !forwarded.isAltPressed) {
+                    // Preserve Android's normal key handling first. Only recover unhandled printable keys.
+                    val codePoint = forwarded.unicodeChar
+                    if (Character.isValidCodePoint(codePoint) && !Character.isISOControl(codePoint)) {
+                        val buffer = field.text
+                        val start = field.selectionStart.coerceIn(0, buffer.length)
+                        val end = field.selectionEnd.coerceIn(0, buffer.length)
+                        buffer.replace(minOf(start, end), maxOf(start, end), String(Character.toChars(codePoint)))
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    private fun isHardwareKey(event: KeyEvent): Boolean =
+        !event.isSystem && event.keyCode != KeyEvent.KEYCODE_ESCAPE &&
+            (event.isFromSource(InputDevice.SOURCE_KEYBOARD) ||
+                event.device?.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC)
 
     private fun begin(tapX: Float? = null, tapY: Float? = null) {
         if (active || opening || sending) return
@@ -94,6 +177,8 @@ class NativeWebTextEntry(
             }
             token = id
             page = currentPage
+            password = kind == "password"
+            hardwareKeys = 0
             field.setText("")
             field.setSingleLine(kind != "multiline")
             field.inputType = InputType.TYPE_CLASS_TEXT or when (kind) {
@@ -102,14 +187,11 @@ class NativeWebTextEntry(
                 else -> 0
             }
             field.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            field.hint = "Type here, then Done"
-            status.text = "Native text entry"
+            field.hint = "Type here, then Insert"
+            updateInputStatus()
             submit.text = "Insert"
             cancelButton.visibility = View.VISIBLE
-            field.requestFocus()
-            field.post {
-                if (token == id) imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
-            }
+            focusEditor()
         }
     }
 
@@ -121,6 +203,10 @@ class NativeWebTextEntry(
             return
         }
         val value = field.text.toString()
+        if (value.isEmpty()) {
+            status.text = "No text received — finish dictation or type first"
+            return
+        }
         sending = true
         submit.isEnabled = false
         imm.hideSoftInputFromWindow(field.windowToken, 0)
@@ -140,7 +226,6 @@ class NativeWebTextEntry(
                     try { el.setSelectionRange(t.start,t.end); } catch (_) {}
                 }
                 const value = ${JSONObject.quote(value)};
-                if (!value) return true;
                 let inserted;
                 if (el.closest('.cm-content')) {
                     // Omnium's document editor owns its model and selection.
@@ -176,6 +261,7 @@ class NativeWebTextEntry(
         // Drop the buffer before returning to the normal test editor.
         token = null
         page = null
+        password = false
         opening = false
         sending = false
         submit.isEnabled = true

@@ -26,11 +26,13 @@
             android:inputType="text" android:singleLine="true"
             android:hint="Native Android keyboard test" android:textColor="#FFFFFF"
             android:textColorHint="#B3C4DA" android:textSize="16sp"/>
+        <Button android:id="@+id/keyboard_mode" android:layout_width="wrap_content"
+            android:layout_height="match_parent" android:focusable="false" android:text="Keyboard: virtual"/>
         <Button android:id="@+id/native_transfer" android:layout_width="wrap_content"
             android:layout_height="match_parent" android:focusable="false" android:text="Type into web"/>
         <Button android:id="@+id/native_cancel" android:layout_width="wrap_content"
             android:layout_height="match_parent" android:focusable="false" android:visibility="gone" android:text="Cancel"/>
-        <TextView android:id="@+id/native_count" android:layout_width="220dp"
+        <TextView android:id="@+id/native_count" android:layout_width="300dp"
             android:layout_height="match_parent" android:gravity="center_vertical"
             android:paddingHorizontal="10dp" android:textColor="#FFFFFF" android:text="Native: 0 chars"/>
     </LinearLayout>

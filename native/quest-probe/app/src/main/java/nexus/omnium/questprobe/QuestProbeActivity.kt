@@ -98,12 +98,8 @@ class QuestProbeActivity : AppSystemActivity() {
         }
         // Keep the SDK's existing forwarding for world shortcuts/controller input.
         // Native editor input, unlike web shortcuts, must reach the actual EditText.
-        if (nativeKeyFocus && edit != null &&
-            event.isFromSource(InputDevice.SOURCE_KEYBOARD) && !event.isSystem) {
-            val forwarded = KeyEvent(event)
-            edit.post { if (edit.hasFocus()) edit.dispatchKeyEvent(forwarded) }
-            return true
-        }
+        val entry = panelTextEntry
+        if ((nativeKeyFocus || entry?.active == true) && entry?.routeHardwareKey(event) == true) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -159,7 +155,8 @@ class QuestProbeActivity : AppSystemActivity() {
                 val nativeCount = root.findViewById<TextView>(R.id.native_count)
                 val nativeEntry = NativeWebTextEntry(web, nativeField,
                     root.findViewById<Button>(R.id.native_transfer),
-                    root.findViewById<Button>(R.id.native_cancel), nativeCount)
+                    root.findViewById<Button>(R.id.native_cancel), nativeCount,
+                    root.findViewById<Button>(R.id.keyboard_mode))
                 panelWeb = web
                 panelEditor = nativeField
                 panelTextEntry = nativeEntry
@@ -168,6 +165,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 }
                 nativeKeyFocus = nativeField.hasFocus()
                 nativeField.setOnKeyListener { _, code, event ->
+                    nativeEntry.observeHardwareKey(event)
                     if (code != KeyEvent.KEYCODE_ESCAPE) false else {
                         if (event.action == KeyEvent.ACTION_DOWN) {
                             nativeEntry.cancel()
@@ -180,7 +178,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 nativeField.addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                        if (!nativeEntry.active) nativeCount.text = "Native: ${s?.length ?: 0} chars"
+                        nativeEntry.updateInputStatus()
                     }
                     override fun afterTextChanged(s: Editable?) {}
                 })
