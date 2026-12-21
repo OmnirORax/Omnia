@@ -1,6 +1,7 @@
 // Adapted from V1's private preview verifier. Read-only; never changes Access.
 import { execFileSync } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
+import { auditAccessHosts } from './cloudflare-access-probes.mjs';
 
 const branch = process.argv[2];
 const uploaded = process.argv[3] === '--uploaded';
@@ -51,18 +52,10 @@ if (uploaded) {
 const asset = (await readdir('dist/assets')).find(file => file.endsWith('.js'));
 if (!asset) throw new Error('Build before checking preview protection.');
 const paths = ['/api/draft', '/api/draft?asset=sha256:0000000000000000000000000000000000000000000000000000000000000000', '/', '/index.html', '/source.json', '/favicon.svg', `/assets/${encodeURIComponent(asset)}`];
-for (const host of hosts) {
-  for (const path of paths) {
-    const response = await fetch(`https://${host}${path}`, {
-      redirect: 'manual', signal: AbortSignal.timeout(20000), headers: { 'Cache-Control': 'no-cache' },
-    });
-    const target = new URL(response.headers.get('location') ?? '', `https://${host}`);
-    await response.body?.cancel();
-    if (![302, 303, 307, 308].includes(response.status) || target.protocol !== 'https:' ||
-        !target.hostname.endsWith('.cloudflareaccess.com') ||
-        !target.pathname.startsWith('/cdn-cgi/access/login')) {
-      throw new Error(`Access check failed: ${host}${path} (${response.status}).`);
-    }
-  }
-}
+const failures = await auditAccessHosts(hosts, paths, { timeoutMs: 20000,
+  onResult({ host, path, protectedHost, status }) {
+    if (!protectedHost) console.error(`Access check failed: ${host}${path} (${status ?? 'request failed'}).`);
+  },
+});
+if (failures.length) throw new Error(`${failures.length} preview Access checks failed.`);
 console.log(`Access required on ${hosts.size} preview hosts, including HTML, source provenance and assets.`);

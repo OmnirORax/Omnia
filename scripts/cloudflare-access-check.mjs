@@ -1,5 +1,6 @@
 // Read-only preflight. Never uploads files, changes policies or follows redirects.
 import { readdir } from 'node:fs/promises';
+import { auditAccessHosts } from './cloudflare-access-probes.mjs';
 
 const projectName = 'omnia-web';
 const token = process.env.CLOUDFLARE_API_TOKEN;
@@ -56,26 +57,15 @@ async function main() {
   const asset = assets.find(file => file.endsWith('.js'));
   if (!asset) fail('Build dist before running Access checks.');
   const paths = ['/api/draft', '/api/draft?asset=sha256:0000000000000000000000000000000000000000000000000000000000000000', '/', '/index.html', `/assets/${encodeURIComponent(asset)}`, '/favicon.svg', '/source.json'];
-  let failures = 0;
-  for (const host of [...hosts].sort()) {
-    for (const path of paths) {
-      try {
-        const response = await fetch(`https://${host}${path}`, {
-          redirect: 'manual', signal: timeout(), headers: { 'Cache-Control': 'no-cache' },
-        });
-        const target = new URL(response.headers.get('location') ?? '', `https://${host}`);
-        const protectedHost = [302, 303, 307, 308].includes(response.status) &&
-          target.protocol === 'https:' && target.hostname.endsWith('.cloudflareaccess.com') &&
-          target.pathname.startsWith('/cdn-cgi/access/login');
-        await response.body?.cancel();
-        if (!protectedHost) { failures++; console.error(`FAIL ${host}${path}: expected Cloudflare Access login redirect (${response.status}).`); }
-        else console.log(`PASS ${host}${path}: Access login required.`);
-      } catch {
-        failures++; console.error(`FAIL ${host}${path}: could not verify access protection.`);
-      }
-    }
-  }
-  if (failures) fail(`${failures} access checks failed; publication blocked.`);
+  const failures = await auditAccessHosts([...hosts].sort(), paths, {
+    timeoutMs: 15000,
+    onResult({ host, path, protectedHost, status }) {
+      if (protectedHost) console.log(`PASS ${host}${path}: Access login required.`);
+      else if (status === undefined) console.error(`FAIL ${host}${path}: could not verify access protection.`);
+      else console.error(`FAIL ${host}${path}: expected Cloudflare Access login redirect (${status}).`);
+    },
+  });
+  if (failures.length) fail(`${failures.length} access checks failed; publication blocked.`);
   console.log(`Unauthenticated requests blocked on ${hosts.size} inventoried hosts. Complete the documented browser/policy audit before activation.`);
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });
