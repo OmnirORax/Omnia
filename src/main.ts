@@ -97,6 +97,7 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
 },feedback);
 // An active numeric session gets its inputs before scene and shortcut routing.
 installValueDrag();
+const questGripShortcut=new URLSearchParams(location.search).has('questGrip');
 const worldDegreeSession=createHoverPreview(()=>!document.documentElement.classList.contains('value-dragging'));
 installHoverPreviewDriver(worldDegreeSession);
 installPointerBindings(()=>view?.inputContext==='rotate'?'world':view?.inputContext??'world');
@@ -889,6 +890,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {label:'Toggle contents facing camera',key:'F',run:()=>view?.toggleContentsFacing()},
  {id:worldShortcutId('R'),label:'Rotate node / orbit camera',gesture:'MB3, then move mouse',key:'',run:()=>view?.rotateHovered()},
  {id:worldShortcutId('move'),label:'Move selection / hovered',gesture:'Left click',key:'',run:()=>view?.moveHovered()},
+ ...(questGripShortcut&&includeUnavailable?[{id:'world:quest-grip-menu',label:'Quest grip · context menu',gesture:'MB2',key:'F8',run:()=>view?.menuHovered()}]:[]),
  {label:'Mount hovered / dismount',key:'M',run:()=>view?.mountTarget()},
  {label:'Save workspace state',key:'5',run:()=>{
   flushLiveForms();view?.saveCamera();

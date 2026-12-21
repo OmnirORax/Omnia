@@ -484,6 +484,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   function pickSpatialOrigin(){const session=beginOriginSet();if(session)session.release();else input.feedback('Point inside the world to set its origin.');}
 
   function cancelDrive() { const active=drive.active;if(active)relocationPin=drive.id;drive.cancel();mountedWorld=undefined;navigatorOffset.set(0,0,0);controls.enabled=true;edges.visible=true;rebuildPicks();if(active)presentation();else request();return active; }
+  function openPointerMenu(origin:Origin|undefined,p:Point,edge?:Edge){cancelDrive();input.menu(origin,p,edge);}
   type Gesture={rejection?:string;pointer:number;button:number;alt:boolean;start:Point;end:Point;origin?:Origin;edge?:Edge;axis?:string;axisIndex?:number;anchor:T.Vector3;dimension?:1|2|3;passive?:boolean;mode:'move'|'range'|'view'|'drive'|'paint'|'pickup';dragged:boolean;volume?:{center:Vec3;right:Vec3;up:Vec3;forward:Vec3;a:Vec3;b:Vec3};group?:{origin:Vec3;order:Vec3};groupLanding?:ReturnType<typeof groupTargets>;landing?:{delta:Vec3;frame?:string;point?:Vec3};origins:readonly Origin[];moving?:Set<string>;project?:ReturnType<typeof pointerPlane>;resolve?:ReturnType<typeof import('./core/lattice.ts').prepareTranslation>};
   let selectionDepth=8,selectionGroup:{ids:string[];order:Vec3}|undefined;
   let alignment:{ids:Origin[];origin:Vec3;order:Vec3;direction:Vec3;interval:number;digits?:string;typedAt?:number;targets:Map<string,Vec3>;valid:boolean;pointer?:number;project:ReturnType<typeof pointerPlane>}|undefined;
@@ -684,7 +685,7 @@ export function createWorld(host: HTMLElement, input: Input) {
         if(landing.frame&&g.origin&&landing.point)input.slot(g.origins,landing.frame,landing.point);else input.move(g.origins,landing.delta);return;
       }
       if(g.dragged&&g.mode!=='drive'){secondary.cancel();return;}
-      if(event.button===2){secondary.release(()=>{cancelDrive();input.menu(g.origin,g.end,g.edge);},g.end)?.();return;}
+      if(event.button===2){secondary.release(()=>openPointerMenu(g.origin,g.end,g.edge),g.end)?.();return;}
       if(drive.active){relocationPin=drive.id;if(placeDrive(g.origin)&&!g.origin)input.clear();return;}
       if(g.axis&&!g.origin&&!drive.active){if(g.axisIndex===undefined)input.focusAxis(g.axis);return;}
       if(g.edge){cancelDrive();input.edge(g.edge);return;}
@@ -811,6 +812,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     positionUser(){positionUser();},
     userPositionKey(key:string){if(!userPosition)return false;if(/^\d$/.test(key)){if(userDistanceDigits.length>=7)return true;userDistanceDigits+=key;const distance=Number(userDistanceDigits);if(distance>0)positionUser(distance);return true;}userPosition=undefined;return false;},
     rotateHovered(){const p=lastPoint??{x:canvas.getBoundingClientRect().left+canvas.clientWidth/2,y:canvas.getBoundingClientRect().top+canvas.clientHeight/2};if(!selected.length&&!pointerInside)return;boundRotation.startWheel({button:1,clientX:p.x,clientY:p.y,preventDefault(){},stopImmediatePropagation(){}} as PointerEvent,pointerInside?pointed(p).origin:undefined);},
+    menuHovered(){if(!pointerInside||!lastPoint||gesture||creating||alignment||boundRotation.active||originPick||axisPicking||connectorDrag||input.picking())return;const p=lastPoint,hit=pointed(p);openPointerMenu(hit.origin,p,hit.edge);},
     moveHovered(){const p=lastPoint??{x:canvas.getBoundingClientRect().left+canvas.clientWidth/2,y:canvas.getBoundingClientRect().top+canvas.clientHeight/2};if(drive.active){aimNavigator(p);placeDrive(pointerInside?pointed(p).origin:undefined);return;}const origins=selected.length?[...selected]:pointerInside?[pointed(p).origin].filter((id):id is Origin=>!!id):[];if(origins.length)mount(origins[0],p,origins);},
     mountTarget(){
       const hovered=pointerInside&&lastPoint?pointed(lastPoint).origin:undefined,userHit=pointerInside&&lastPoint&&boundRotation.userAt(lastPoint);
