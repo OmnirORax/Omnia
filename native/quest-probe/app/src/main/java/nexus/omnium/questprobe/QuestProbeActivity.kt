@@ -1,6 +1,7 @@
 package nexus.omnium.questprobe
 
 import android.os.Bundle
+import android.graphics.Bitmap
 import android.text.Editable
 import android.text.TextWatcher
 import android.widget.EditText
@@ -116,10 +117,13 @@ class QuestProbeActivity : AppSystemActivity() {
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val nativeField = root.findViewById<EditText>(R.id.native_keyboard_test)
                 val nativeCount = root.findViewById<TextView>(R.id.native_count)
+                val nativeEntry = NativeWebTextEntry(web, nativeField,
+                    root.findViewById<Button>(R.id.native_transfer),
+                    root.findViewById<Button>(R.id.native_cancel), nativeCount)
                 nativeField.addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                        nativeCount.text = "Native: ${s?.length ?: 0} chars"
+                        if (!nativeEntry.active) nativeCount.text = "Native: ${s?.length ?: 0} chars"
                     }
                     override fun afterTextChanged(s: Editable?) {}
                 })
@@ -145,10 +149,15 @@ class QuestProbeActivity : AppSystemActivity() {
                 }
                 web.webChromeClient = WebChromeClient()
                 web.webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                        nativeEntry.cancel()
+                        super.onPageStarted(view, url, favicon)
+                    }
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                         request.url.scheme != "https"
                 }
                 fun showDiagnostics() {
+                    nativeEntry.cancel()
                     web.diagnostics = true
                     web.resetImeCounts()
                     val html = assets.open("diagnostics.html").bufferedReader().use { it.readText() }
@@ -156,6 +165,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 }
                 root.findViewById<Button>(R.id.diagnostics).setOnClickListener { showDiagnostics() }
                 root.findViewById<Button>(R.id.omnium).setOnClickListener {
+                    nativeEntry.cancel()
                     web.diagnostics = false
                     imeStatus.text = "Web IME monitoring disabled on website"
                     web.loadUrl("https://pr-121.omnia-web-bae.pages.dev/")
