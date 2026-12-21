@@ -100,20 +100,18 @@ class QuestProbeActivity : AppSystemActivity() {
 
     private fun onRawControllerState(bits: Int) {
         val placement = panelPlacement ?: return
-        if (!panelChord.active && !panelChord.latched && bits and faceButtonMask == 0) {
+        if (!panelChord.latched && bits and faceButtonMask == 0) {
             panelChord.update(bits, 0L)
             return
         }
         val now = SystemClock.uptimeMillis()
         if (panelChord.update(bits, now)) {
             val active = panelChord.active
-            placement.begin(bits)
+            placement.setEnabled(active)
             panelWeb?.let { web -> web.post {
                 web.setPanelInputMode(active)
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
             } }
-        } else if (panelChord.active && !panelChord.latched) {
-            placement.update(bits, now)
         }
     }
 
@@ -150,7 +148,7 @@ class QuestProbeActivity : AppSystemActivity() {
     }
 
     override fun registerFeatures(): List<SpatialFeature> =
-        listOf(VRFeature(this, inputSystemType = VrInputSystemType.SIMPLE_CONTROLLER))
+        listOf(VRFeature(this, inputSystemType = VrInputSystemType.INTERACTION_SDK))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -180,10 +178,10 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                panelPlacement = QuestPanelPlacement(entity, panel) { scene.getViewerPose() }
+                panelPlacement = QuestPanelPlacement(entity)
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
-                    text = "PANEL MODE    L stick: move  ·  R stick: size / distance  ·  L grip + stick: tilt / turn  ·  R grip + stick: roll\nL / R trigger: flatter / curved  ·  Both grips: recenter  ·  A+B / X+Y: return to Omnium"
+                    text = "PANEL MODE  ·  A+B / X+Y to return"
                     setTextColor(android.graphics.Color.WHITE)
                     setBackgroundColor(0xE6101622.toInt())
                     textSize = 18f
@@ -203,7 +201,9 @@ class QuestProbeActivity : AppSystemActivity() {
                             observedEpoch = panelChord.epoch
                             acceptedStickClicks.clear()
                         }
-                        if (panelChord.active) return true
+                        // Leave SDK listeners in charge of native grab/resize; the WebView
+                        // itself suppresses its mouse gestures while panel mode is active.
+                        if (panelChord.active) return false
                         val relevant = changed and mask
                         if (relevant != 0) {
                             val uv = hitInfo.textureCoordinate

@@ -1,10 +1,12 @@
 package nexus.omnium.questprobe
 
-import android.os.SystemClock
 import com.meta.spatial.core.*
 import com.meta.spatial.runtime.*
 import com.meta.spatial.toolkit.*
-import kotlin.math.PI
+import com.meta.spatial.isdk.IsdkGrabbable
+import com.meta.spatial.isdk.IsdkPanelGrabHandle
+import com.meta.spatial.isdk.IsdkPanelResize
+import com.meta.spatial.isdk.ResizeMode
 
 internal const val FACE_CHORD_WINDOW_MS = 100L
 internal const val FACE_DISPATCH_DELAY_MS = 130L
@@ -49,100 +51,34 @@ internal class PanelModeChord {
     }
 }
 
-internal fun questPanelSettings(curveDegrees: Int = 0) = UIPanelSettings(
-    shape = if (curveDegrees == 0) QuadShapeOptions(width = 2.4f, height = 1.35f)
-        else CylinderShapeOptions(radius = (2.4 / (curveDegrees * PI / 180)).toFloat(), width = 2.4f, height = 1.35f),
+internal fun questPanelSettings() = UIPanelSettings(
+    shape = QuadShapeOptions(width = 2.4f, height = 1.35f),
     display = DpDisplayOptions(width = 1280f, height = 720f, dpi = 240),
     input = PanelInputOptions(clickButtons = triggerMask),
 )
 
-// Owns only the physical screen transform, never the web camera or its saved data.
-// Called by the existing raw controller system on the SDK thread.
-internal class QuestPanelPlacement(
-    private val entity: Entity,
-    private val panel: PanelSceneObject,
-    private val viewerPose: () -> Pose,
-) {
-    private var anchor = Pose(Vector3(0f, 1.55f, 0f), Quaternion(0f, 0f, 0f))
-    private var x = 0f
-    private var y = 0f
-    private var distance = 2.6f
-    private var scale = 1f
-    private var pitch = 0f
-    private var yaw = 0f
-    private var roll = 0f
-    private var curve = 0
-    private var previous = 0
-    private var lastTime = 0L
-
-    fun begin(buttons: Int) {
-        previous = buttons
-        lastTime = SystemClock.uptimeMillis()
-    }
-
-    private fun applyPose() {
-        entity.setComponent(Transform(anchor * Pose(Vector3(x, y, distance), Quaternion(pitch, yaw, roll))))
-    }
-
-    private fun axis(bits: Int, positive: Int, negative: Int): Float =
-        (if (bits and positive != 0) 1f else 0f) - (if (bits and negative != 0) 1f else 0f)
-
-    fun update(bits: Int, now: Long) {
-        val dt = ((now - lastTime).coerceIn(0L, 50L)).toFloat() / 1000f
-        lastTime = now
-        val down = bits and previous.inv()
-        previous = bits
-        val leftGrip = bits and ButtonBits.ButtonSqueezeL != 0
-        val rightGrip = bits and ButtonBits.ButtonSqueezeR != 0
-        if (leftGrip && rightGrip) {
-            if (down and gripMask != 0) {
-                anchor = viewerPose()
-                x = 0f; y = 0f; pitch = 0f; yaw = 0f; roll = 0f
-                applyPose()
-            }
-            return
-        }
-        if (bits and directionMask != 0 && dt > 0) {
-            val lx = axis(bits, ButtonBits.ButtonThumbLR, ButtonBits.ButtonThumbLL)
-            val ly = axis(bits, ButtonBits.ButtonThumbLU, ButtonBits.ButtonThumbLD)
-            val rx = axis(bits, ButtonBits.ButtonThumbRR, ButtonBits.ButtonThumbRL)
-            val ry = axis(bits, ButtonBits.ButtonThumbRU, ButtonBits.ButtonThumbRD)
-            val oldScale = scale
-            var moved = false
-            if (lx != 0f || ly != 0f) {
-                if (leftGrip) {
-                    yaw = (yaw + lx * 45f * dt).coerceIn(-70f, 70f)
-                    pitch = (pitch + ly * 45f * dt).coerceIn(-60f, 60f)
-                } else {
-                    x = (x - lx * dt).coerceIn(-3f, 3f)
-                    y = (y + ly * dt).coerceIn(-1.3f, 2f)
-                }
-                moved = true
-            }
-            if (rightGrip) {
-                if (rx != 0f) {
-                    roll = (roll + rx * 45f * dt).coerceIn(-60f, 60f)
-                    moved = true
-                }
-            } else {
-                scale = (scale + rx * .6f * dt).coerceIn(.45f, 3f)
-                if (ry != 0f) {
-                    distance = (distance + ry * 1.5f * dt).coerceIn(1f, 8f)
-                    moved = true
-                }
-            }
-            if (moved) applyPose()
-            if (scale != oldScale) entity.setComponent(Scale(Vector3(scale, scale, scale)))
-        }
-        // Reshape only on a deliberate trigger edge, never continuously.
-        val nextCurve = (curve + when (down and triggerMask) {
-            ButtonBits.ButtonTriggerR -> 15
-            ButtonBits.ButtonTriggerL -> -15
-            else -> 0
-        }).coerceIn(0, 90)
-        if (nextCurve != curve) {
-            panel.reshape(questPanelSettings(nextCurve).toPanelConfigOptions())
-            curve = nextCurve
+// Meta Interaction SDK owns the grabbing, handle geometry, resize gestures and
+// resulting pose/scale. The WebView and panel surface stay alive across toggles.
+internal class QuestPanelPlacement(private val entity: Entity) {
+    fun setEnabled(enabled: Boolean) {
+        if (enabled) {
+            entity.setComponents(
+                IsdkGrabbable(enabled = true),
+                IsdkPanelGrabHandle(),
+                IsdkPanelResize(
+                    enabled = true,
+                    resizeMode = ResizeMode.Simple,
+                    minDimensions = Vector2(1.08f, .6075f),
+                    maxDimensions = Vector2(7.2f, 4.05f),
+                    preserveAspectRatio = true,
+                ),
+            )
+        } else {
+            // Remove the affordances altogether so panel edges act like ordinary
+            // Omnium content, without leaving an invisible grab collider.
+            entity.tryRemoveComponent<IsdkPanelResize>()
+            entity.tryRemoveComponent<IsdkPanelGrabHandle>()
+            entity.tryRemoveComponent<IsdkGrabbable>()
         }
     }
 }
