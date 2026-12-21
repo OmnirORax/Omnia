@@ -1,4 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
+import {DEFAULT_GLOW_COLOR_LIMIT,type ACGlowColorLimit} from '../properties/uiEmission.ts';
 import {sameValue} from '../core/equality.ts';
 import {intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
@@ -578,6 +579,62 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const values=profiles.flatMap(({key,profile:g})=>{const leaf=key?paintKeyParts(key)[1] as GlowLeaf:undefined,target=effectiveSpreadTarget(g),textSupported=!leaf||supportsGlowDof(leaf,'textAccumulationLimit'),textureSupported=!leaf||supportsGlowDof(leaf,'patternAccumulationLimit');return [...(textSupported&&target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(textureSupported&&target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
   const target=spreadSelectionTarget(),available=target==='both'?supportsSelectedDof('textAccumulationLimit')&&supportsSelectedDof('patternAccumulationLimit'):supportsSelectedDof(target==='texture'?'patternAccumulationLimit':'textAccumulationLimit');limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.setAttribute('aria-checked',limitToggle.indeterminate?'mixed':String(limitToggle.checked));limitToggle.disabled=!numericGlowEditable()||!values.length||!available;limitRow.style.opacity=available?'':'.42';
  });
+ const readColorLimit=()=>glow().colorLimit??DEFAULT_GLOW_COLOR_LIMIT;
+ const colorLimitUnavailable=()=>!numericGlowEditable()||!supportsSelectedDof('colorLimit');
+ const colorLimitRow=checkbox('Limit emission color',()=>readColorLimit().enabled,enabled=>{
+  updateGlow(g=>({colorLimit:{...(g.colorLimit??DEFAULT_GLOW_COLOR_LIMIT),enabled}}));
+ },colorLimitUnavailable,()=>mixedGlow(g=>!!g.colorLimit?.enabled,'colorLimit'));
+ const colorLimitPad=document.createElement('button'),colorLimitPoint=document.createElement('span'),colorLimitValues=document.createElement('output');
+ colorLimitPad.type='button';
+ colorLimitPad.className='ac-glow-limit-pad';
+ colorLimitPoint.className='ac-glow-limit-point';
+ colorLimitPad.append(colorLimitPoint);
+ const colorLimitControls=document.createElement('div');
+ colorLimitControls.className='ac-glow-limit-controls';
+ colorLimitControls.append(colorLimitPad,colorLimitValues);
+ body.append(colorLimitControls);
+ let pendingColorLimit:ACGlowColorLimit|undefined;
+ const drawColorLimit=(limit:ACGlowColorLimit)=>{
+  colorLimitPoint.style.left=limit.saturation*100+'%';
+  colorLimitPoint.style.top=(1-limit.brightness)*100+'%';
+  const label=`Saturation ${Math.round(limit.saturation*100)}% · Brightness ${Math.round(limit.brightness*100)}%`;
+  colorLimitValues.textContent=label;
+  colorLimitPad.setAttribute('aria-label',label+'. Use left/right for saturation and up/down for brightness.');
+ };
+ const unit=(value:number)=>Math.round(Math.max(0,Math.min(1,value))*100)/100;
+ const updateLimitPoint=(event:PointerEvent)=>{
+  const rect=colorLimitPad.getBoundingClientRect();
+  pendingColorLimit={enabled:true,saturation:unit((event.clientX-rect.left)/rect.width),brightness:unit(1-(event.clientY-rect.top)/rect.height)};
+  drawColorLimit(pendingColorLimit);
+ };
+ colorLimitPad.onpointerdown=event=>{
+  if(event.button!==0||colorLimitPad.disabled)return;
+  colorLimitPad.setPointerCapture(event.pointerId);
+  updateLimitPoint(event);
+ };
+ colorLimitPad.onpointermove=event=>{if(colorLimitPad.hasPointerCapture(event.pointerId))updateLimitPoint(event);};
+ colorLimitPad.onpointerup=event=>{
+  if(!colorLimitPad.hasPointerCapture(event.pointerId))return;
+  updateLimitPoint(event);
+  const colorLimit=pendingColorLimit!;
+  pendingColorLimit=undefined;
+  attempt(()=>updateGlow({colorLimit}));
+ };
+ colorLimitPad.onlostpointercapture=()=>{pendingColorLimit=undefined;drawColorLimit(readColorLimit());};
+ colorLimitPad.onkeydown=event=>{
+  const directions:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
+  const change=directions[event.key];
+  if(!change||colorLimitPad.disabled)return;
+  event.preventDefault();
+  const limit=readColorLimit(),step=event.shiftKey ? .1 : .01;
+  attempt(()=>updateGlow({colorLimit:{...limit,saturation:unit(limit.saturation+step*change[0]),brightness:unit(limit.brightness+step*change[1])}}));
+ };
+ syncs.push(()=>{
+  const limit=readColorLimit();
+  colorLimitControls.hidden=!limit.enabled;
+  colorLimitPad.disabled=colorLimitUnavailable();
+  drawColorLimit(pendingColorLimit??limit);
+ });
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
  const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
  const sharpRow=checkbox('Sharp ink',()=>sharedId()?glow().sharp:selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!numericGlowEditable()||!supportsSelectedDof('sharp'));
@@ -618,7 +675,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow,fillIntensityRow,fillBlackLiftRow,sharpRow,coreRow,coreIntensityRow);
+ paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,sharpRow,coreRow,coreIntensityRow);
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
  effectRow.append('Text effect',dropdown(effect));body.append(effectRow);

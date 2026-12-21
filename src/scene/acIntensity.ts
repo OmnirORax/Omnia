@@ -169,6 +169,7 @@ export function acResetCarrierResponses(world:World,origin?:Origin):World{
   coreIndependent:false,coreProtected:undefined,coreStops:undefined,coreUniform:undefined,coreLevel:undefined,
   textEmissionEnabled:true,textureGlowEnabled:false,textureSpread:DEFAULT_AC_GLOW.spread,
   patternIntensityCoupled:false,textAccumulationLimit:null,patternAccumulationLimit:null,
+  colorLimit:{enabled:false,saturation:1,brightness:1},
   neutralFilter:acGlowNeutralFilter(DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW),
  });
  return next;

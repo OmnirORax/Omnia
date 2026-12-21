@@ -320,6 +320,8 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      u.acLocalMask.value=localMask.texture;
     }else if(localMask){localMask.dispose();localMask=undefined;localMaskKey='';u.acLocalMask.value=null;}
     u.acMode.value=ac?(ac.propagation==='separate'?1:2):0;
+    const colorLimit=ac?.colorLimit;
+    u.acGlowColorLimit.value.set(colorLimit?.enabled?colorLimit.saturation:-1,colorLimit?.brightness??1);
     u.halo.value=halo.texture;
     u.acReady.value=false;u.acPreview.value=false;u.acAnchorPreview.value=false;u.acTextEmissionEnabled.value=!!ac&&acTextEmissionEnabled(ac);u.acTextureGlowEnabled.value=!!ac&&acTextureGlowEnabled(ac);u.acPatternAccumulationLimit.value=ac?.patternAccumulationLimit??-1;u.acTextAccumulationLimit.value=ac?.textAccumulationLimit??-1;u.acTextAccumulationScale.value=ac&&u.acTextEmissionEnabled.value?acTextAccumulationScale(ac.spread,ac.distribution,ac.textAccumulationLimit):1;u.acPatternIntensityCoupled.value=ac?.patternIntensityCoupled===true;
     if(ac){

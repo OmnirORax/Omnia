@@ -41,6 +41,7 @@ export const GLOW_VALUE_DOFS={
  textAccumulationLimit:{kind:'nullable-number',supports:['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow'] as const},
  patternAccumulationLimit:{kind:'nullable-number',supports:TEXT_GLOW_LEAVES},
  neutralFilter:{kind:'object',supports:TEXT_GLOW_LEAVES},
+ colorLimit:{kind:'object',supports:TEXT_GLOW_LEAVES},
  core:{kind:'structured',supports:CORE_GLOW_LEAVES},
 } as const;
 export type GlowValueKey=keyof typeof GLOW_VALUE_DOFS;
@@ -113,6 +114,7 @@ function validGlowValue(key:GlowValueKey,value:unknown):boolean{
  return value!==undefined&&(key==='core'?validCoreDof(value):validACGlow({...DEFAULT_AC_GLOW,[key]:value} as ACGlowSettings));
 }
 function copyGlowValue<K extends GlowValueKey>(key:K,value:GlowTuning[K]):GlowTuning[K]{
+ if(key==='colorLimit'&&value)return {...(value as NonNullable<ACGlowSettings['colorLimit']>)} as GlowTuning[K];
  if(key==='neutralFilter'&&value)return {...(value as ACGlowNeutralFilter)} as GlowTuning[K];
  if(key==='core'&&value){const core=value as ACCoreDof;return (core.mode==='protectedCurrent'?{...core,protected:{...core.protected}}:{...core}) as GlowTuning[K];}
  return value;

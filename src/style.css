@@ -254,3 +254,13 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .scene-content .scene-value-box .value-range-box{margin-inline-start:auto;width:7em}
 .scene-content .scene-value-box .value-range-box>input{width:100%;margin:0;box-sizing:border-box}
+
+.ac-glow-limit-controls:not([hidden]){display:flex;align-items:center;gap:.65rem}
+.ac-glow-limit-controls .ac-glow-limit-pad{
+ position:relative;width:5rem;aspect-ratio:1;padding:0;flex:none;touch-action:none;cursor:crosshair;
+ background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,#e43d38);
+}
+.ac-glow-limit-point{
+ position:absolute;width:.6rem;aspect-ratio:1;border:1px solid white;border-radius:50%;
+ box-shadow:0 0 0 1px black;transform:translate(-50%,-50%);pointer-events:none;
+}

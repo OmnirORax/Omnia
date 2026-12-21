@@ -88,6 +88,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   acRegionReady:{value:false},acRegionPass:{value:false},acRegionRestore:{value:false},acRegionThreshold:{value:.5},acRegionLabels:{value:null as THREE.Texture|null},acRegionRanges:{value:null as THREE.Texture|null},acRegionBoundaries:{value:null as THREE.Texture|null},acRegionCorrections:{value:null as THREE.Texture|null},
   acHalo:{value:null as THREE.Texture|null},acHaloUniform:{value:null as THREE.Texture|null},acAnchorPreview:{value:false},acTextEmissionEnabled:{value:true},acTextureGlowEnabled:{value:false},acPatternAccumulationLimit:{value:-1},acTextAccumulationLimit:{value:-1},acTextAccumulationScale:{value:1},acPatternIntensityCoupled:{value:false},
   acColor:{value:null as THREE.Texture|null},acColorUniform:{value:null as THREE.Texture|null},
+  acGlowColorLimit:{value:new THREE.Vector2(-1,1)},
   manualFill:{value:false},manualFillColor:{value:new THREE.Vector3()},
   acRawSource:{value:false},acFillMaterial:{value:new THREE.Vector4(1,0,1,0)},acFillColor:{value:new THREE.Vector3()},acFillHasColor:{value:false},acFillBlackOnly:{value:false},acFillIndependent:{value:false},
   acEmissionMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeMaterial:{value:new THREE.Vector4(1,0,1,0)},acTextEdgeColor:{value:new THREE.Vector3()},acTextEdgeHasColor:{value:false},acTextEdgeBlackOnly:{value:false},acTextEdgePale:{value:0},acTextEdgeOffsets:{value:new THREE.Vector2()},acTextEdgeExcludeBW:{value:false},
@@ -110,6 +111,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform float acPaintBrightness,acPaintOpacity,acVisibleColorOnly,acGlowBWCutoff,acNeutralThreshold,acHueShift,acGain,acUniformIntensity,acCoreGain,acCoreUniform,acCoreHighlight,acHighlight,acPale,acEdgeRadius,acContrastRadius,acEdgeStrength,acPatternAccumulationLimit,acTextAccumulationLimit,acTextAccumulationScale;
   uniform sampler2D acHalo,acHaloUniform,acColor,acColorUniform;
   uniform vec3 uiBackgroundTuning;
+  uniform vec2 acGlowColorLimit;
   uniform vec2 acCoreOffsets;uniform bool acCoreSaturationConditional;
   uniform bool acRegionReady,acRegionPass,acRegionRestore;
   uniform float acRegionThreshold;
@@ -166,7 +168,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   }
 
   // Shared emission and texture evaluation at the current pixel.
-  vec3 sampleEmission(vec2 geometry,vec2 backdrop){
+  vec3 sampleEmission(vec2 geometry,vec2 backdrop,out float mass){
+    mass=0.0;
     vec3 light=vec3(0.0);
     if(acReady&&hasGlow&&acTextEmissionEnabled){
      if(acPreview){
@@ -176,7 +179,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
        if(level.y==0.0)continue;
        vec4 sampleLight=textureLod(acHalo,geometry,level.x);
        vec3 radiance=sampleLight.rgb;
-       if(acTextAccumulationLimit>=0.0)accumulated+=sampleLight.a*level.y;
+       if(acTextAccumulationLimit>=0.0||acGlowColorLimit.x>=0.0)accumulated+=sampleLight.a*level.y;
        if(!acCap){radiance*=acGain;if(acUniformIntensity>0.0)radiance+=textureLod(acHaloUniform,geometry,level.x).rgb*acUniformIntensity;}
        light+=radiance*level.y;
       }
@@ -184,6 +187,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
       float scale=acTextAccumulationScale;
       if(acTextAccumulationLimit>=0.0&&accumulated>0.0)scale=min(scale,acTextAccumulationLimit/accumulated);
       light*=scale;
+      mass=accumulated*scale;
      }else if(acMode==2){
       vec4 fieldLight=texture(acHalo,geometry);
       light=fieldLight.rgb;
@@ -191,6 +195,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
       float scale=acTextAccumulationScale;
       if(acTextAccumulationLimit>=0.0&&fieldLight.a>0.0)scale=min(scale,acTextAccumulationLimit/fieldLight.a);
       light*=scale;
+      mass=fieldLight.a*scale;
      }else{
       float weight=texture(acHalo,geometry).r;
       weight*=acTextAccumulationScale;
@@ -202,9 +207,24 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
        if(!acCap){source*=acGain;if(acUniformIntensity>0.0)source+=texture(acColorUniform,backdrop).rgb*acUniformIntensity;}
       }
       light=weight*source;
+      mass=weight;
      }
     }
     return light;
+  }
+  vec3 limitEmissionColor(vec3 visible,vec3 light,float mass){
+   if(acGlowColorLimit.x<0.0)return visible;
+   if(mass<=0.0)return vec3(0.0);
+   vec3 startingLight=acResponse(light/mass,acHighlight);
+   vec3 start=clamp(displayColour(startingLight),0.0,1.0);
+   vec3 rgb=clamp(displayColour(visible),0.0,1.0);
+   float startPeak=uiPeak(start),peak=uiPeak(rgb);
+   if(peak<=0.0||startPeak<=0.0)return vec3(0.0);
+   float saturation=1.0-min(rgb.r,min(rgb.g,rgb.b))/peak;
+   float startSaturation=1.0-min(start.r,min(start.g,start.b))/startPeak;
+   float value=min(peak,startPeak)*acGlowColorLimit.y;
+   float chromaScale=saturation>0.0?min(saturation,startSaturation)*acGlowColorLimit.x/saturation:0.0;
+   return linearColour(value*(1.0-(1.0-rgb/peak)*chromaScale));
   }
   vec3 sampleTextureAura(vec2 geometry,vec3 original,vec3 base,float patternExterior){
     vec3 auraDelta=vec3(0.0);
@@ -269,7 +289,9 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     clamp(displayColour(acCoreInk(fill,acCoreLock,acCoreGain,acCoreUniform,acCap,acCoreHighlight,manualFill?0.0:acPale))*acPaintBrightness,0.0,1.0);
    if(acCoreOffsets.y!=0.0)ink=adjustCoreColor(ink,fill,preserveBW,acCoreOffsets,0.0,true);
    vec2 exteriorUV=regionBackdrop(outside);
-   vec3 emission=displayColour(acResponse(sampleEmission(outside,exteriorUV),acHighlight));
+   float emissionMass;
+   vec3 boundaryLight=sampleEmission(outside,exteriorUV,emissionMass);
+   vec3 emission=displayColour(limitEmissionColor(acResponse(boundaryLight,acHighlight),boundaryLight,emissionMass));
    if(!acRegionRestore)return glowInkDelta(ink,fill,preserveBW,emission,abs(acCoreOffsets.x));
    vec3 original=linearColour(texture(baseContour,exteriorUV).rgb);
    vec3 reference=uiBackground(original,vec3(uiBackgroundTuning.x,0.0,0.0));
@@ -405,8 +427,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     vec3 original=linearColour(originalDisplay);
     vec3 reference=needsBackdrop?uiBackground(original,vec3(uiBackgroundTuning.x,0.0,0.0)):vec3(0.0);
     vec3 base=local?mix(reference,uiBackground(reference,vec3(uiBackgroundTuning.y,0.0,1.0)),neighborhood):reference;
-    vec3 light=sampleEmission(geometry,backdrop);
+    float emissionMass;
+    vec3 light=sampleEmission(geometry,backdrop,emissionMass);
     vec3 lit=independent?acResponse(light,acHighlight):base;
+    if(independent)lit=limitEmissionColor(lit,light,emissionMass);
     vec3 auraDelta=sampleTextureAura(geometry,original,base,patternExterior);
     if(!strokeEdge&&uiPeak(light)<=0.0&&uiPeak(abs(auraDelta))<=0.0&&fillCoverage<=0.0&&neighborhood<=0.0)return;
     if(!independent)lit+=auraDelta;

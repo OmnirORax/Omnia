@@ -1,4 +1,17 @@
 import {activeACGlow,acCoreRadiance,acCoreHighlight,type ActiveUiEmission} from '../properties/uiEmission.ts';
+import type {ACGlowColorLimit} from '../properties/uiEmission.ts';
+
+/** Match the display-space limit used by the glyph compositor. */
+export function limitACEmissionColor(rgb:readonly number[],start:readonly number[],limit:ACGlowColorLimit){
+ if(!limit.enabled)return rgb;
+ const peak=Math.max(...rgb),startPeak=Math.max(...start);
+ if(peak<=0||startPeak<=0)return [0,0,0];
+ const saturation=1-Math.min(...rgb)/peak;
+ const startSaturation=1-Math.min(...start)/startPeak;
+ const value=Math.min(peak,startPeak)*limit.brightness;
+ const chromaScale=saturation>0?Math.min(saturation,startSaturation)*limit.saturation/saturation:0;
+ return rgb.map(channel=>value*(1-(1-channel/peak)*chromaScale));
+}
 
 /** Common core settings; locked cores have no intensity-dependent invalidation. */
 export function acCoreSettings(emission?:ActiveUiEmission){

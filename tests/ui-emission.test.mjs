@@ -1,4 +1,4 @@
-import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings} from '../src/text/uiEmissionACComposite.ts';
+import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings,limitACEmissionColor} from '../src/text/uiEmissionACComposite.ts';
 import {offsetEdgeSV,offsetEdgeHue,coreColorGaps,coreColorDelta,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,6 +8,19 @@ import {acCoupledGlowRGB,acInkMaterial} from '../src/properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,uiVisibleColorSource,acBWThreshold,acBlackOnly,acNeutralThreshold,uiBackgroundPeak,uiEmissionPower,validUiEmission,acTextEffectIndex,AC_TEXT_EFFECTS,acHueSourceGLSL,acHueRGB,acRotateHueRGB,acHueShift,AC_HUE_SHIFT,validACGlow,DEFAULT_AC_GLOW,AC_GLOW_STOPS,AC_GLOW_UNIFORM,activeACGlow,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,acTextThicknessDelta,acNeutralEdges,acCoreMode,acCoreModeDelta,acCoreIntensity,acCoreLevel,acCoreRadiance,acCoreHighlight,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acActiveSpread,acSpreadDelta} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,`${a} != ${b}`);
+
+test('emission color limits scale the starting HSV and hold under accumulation',()=>{
+ const start=[.75,.3,.3],limit={enabled:true,saturation:.8,brightness:.8};
+ for(const sample of [start,[1,.2,.2]]){
+  const [r,g,b]=limitACEmissionColor(sample,start,limit);
+  near(r,.6);near(1-g/r,.48);near(g,b);
+ }
+ const [r,g]=limitACEmissionColor([.25,.1,.1],start,limit);
+ near(r,.2);near(1-g/r,.48);
+ assert.deepEqual(limitACEmissionColor(start,start,{...limit,enabled:false}),start);
+ assert.equal(validACGlow({...DEFAULT_AC_GLOW,colorLimit:limit}),true);
+ assert.equal(validACGlow({...DEFAULT_AC_GLOW,colorLimit:{...limit,brightness:1.01}}),false);
+});
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
  for(const highlights of [false,true]){
   near(uiBackgroundPeak(0,.8,.25,highlights),.2);
