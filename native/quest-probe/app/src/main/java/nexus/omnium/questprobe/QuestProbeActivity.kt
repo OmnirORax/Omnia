@@ -12,6 +12,8 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.widget.Toast
 import android.view.WindowManager
+import android.view.KeyEvent
+import android.view.InputDevice
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -66,6 +68,44 @@ private class RawControllerProbe(private val report: (String) -> Unit) : SystemB
 
 class QuestProbeActivity : AppSystemActivity() {
     @Volatile private var rawView: TextView? = null
+    @Volatile private var panelWeb: ProbeWebView? = null
+    @Volatile private var panelEditor: EditText? = null
+    @Volatile private var panelTextEntry: NativeWebTextEntry? = null
+    @Volatile private var nativeKeyFocus = false
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val web = panelWeb
+        val edit = panelEditor
+        val escape = event.keyCode == KeyEvent.KEYCODE_ESCAPE ||
+            (event.keyCode == KeyEvent.KEYCODE_BACK && event.flags and KeyEvent.FLAG_FALLBACK != 0 &&
+                event.isFromSource(InputDevice.SOURCE_KEYBOARD))
+        if (escape && web != null) {
+            // Android can retry an unhandled Escape as Back, which leaves the VR activity.
+            // Always consume Escape at the host; route to the focused panel instead.
+            val forwarded = if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) KeyEvent(event) else
+                KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_ESCAPE,
+                    event.repeatCount, event.metaState, event.deviceId, event.scanCode,
+                    event.flags and KeyEvent.FLAG_FALLBACK.inv(), event.source)
+            val nativeFocused = nativeKeyFocus
+            web.post {
+                if (nativeFocused && forwarded.action == KeyEvent.ACTION_DOWN) {
+                    panelTextEntry?.cancel()
+                    edit?.clearFocus()
+                    web.requestFocus()
+                } else if (!nativeFocused) web.dispatchKeyEvent(forwarded)
+            }
+            return true
+        }
+        // Keep the SDK's existing forwarding for world shortcuts/controller input.
+        // Native editor input, unlike web shortcuts, must reach the actual EditText.
+        if (nativeKeyFocus && edit != null &&
+            event.isFromSource(InputDevice.SOURCE_KEYBOARD) && !event.isSystem) {
+            val forwarded = KeyEvent(event)
+            edit.post { if (edit.hasFocus()) edit.dispatchKeyEvent(forwarded) }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun registerFeatures(): List<SpatialFeature> =
         listOf(VRFeature(this, inputSystemType = VrInputSystemType.SIMPLE_CONTROLLER))
@@ -120,6 +160,23 @@ class QuestProbeActivity : AppSystemActivity() {
                 val nativeEntry = NativeWebTextEntry(web, nativeField,
                     root.findViewById<Button>(R.id.native_transfer),
                     root.findViewById<Button>(R.id.native_cancel), nativeCount)
+                panelWeb = web
+                panelEditor = nativeField
+                panelTextEntry = nativeEntry
+                nativeField.onFocusChangeListener = android.view.View.OnFocusChangeListener { _, focused ->
+                    nativeKeyFocus = focused
+                }
+                nativeKeyFocus = nativeField.hasFocus()
+                nativeField.setOnKeyListener { _, code, event ->
+                    if (code != KeyEvent.KEYCODE_ESCAPE) false else {
+                        if (event.action == KeyEvent.ACTION_DOWN) {
+                            nativeEntry.cancel()
+                            nativeField.clearFocus()
+                            web.requestFocus()
+                        }
+                        true
+                    }
+                }
                 nativeField.addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {

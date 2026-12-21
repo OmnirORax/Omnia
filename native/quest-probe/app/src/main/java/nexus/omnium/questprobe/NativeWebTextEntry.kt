@@ -141,7 +141,19 @@ class NativeWebTextEntry(
                 }
                 const value = ${JSONObject.quote(value)};
                 if (!value) return true;
-                const inserted = document.execCommand('insertText', false, value);
+                let inserted;
+                if (el.closest('.cm-content')) {
+                    // Omnium's document editor owns its model and selection.
+                    // Invoke its existing structured paste command, not a DOM mutation.
+                    const data = new DataTransfer();
+                    data.setData('text/plain', value);
+                    data.setData('application/x-omnium-node-text', JSON.stringify({version:1,content:[value]}));
+                    inserted = !el.dispatchEvent(new ClipboardEvent('paste', {
+                        clipboardData:data, bubbles:true, cancelable:true, composed:true
+                    }));
+                } else {
+                    inserted = document.execCommand('insertText', false, value);
+                }
                 if (inserted) delete window.__omniumTextEntry;
                 return inserted;
             })()

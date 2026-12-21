@@ -19,8 +19,8 @@ android {
         applicationId = "nexus.omnium.quest"
         minSdk = 34
         targetSdk = 34
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1000) ?: 7
-        versionName = "0.7"
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1000) ?: 8
+        versionName = "0.8"
         ndk { abiFilters += "arm64-v8a" }
     }
     // A user-held PKCS12 key (in CI secrets) allows Android to install updates in place.

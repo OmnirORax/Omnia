@@ -95,6 +95,12 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handled = super.dispatchKeyEvent(event)
+        // Do not allow the Android Escape -> Back fallback to leave this panel.
+        return handled || event.keyCode == KeyEvent.KEYCODE_ESCAPE
+    }
+
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         // In native mode the WebView still owns DOM focus/caret, but must not
         // compete with the proven Android EditText for the system keyboard.
