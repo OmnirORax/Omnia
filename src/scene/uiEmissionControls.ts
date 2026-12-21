@@ -428,9 +428,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   });
   return [row,colorLimitControls] as const;
  }
- const textColorMaterial=()=>draft||sharedId()?material():acReadMaterial(host.read(),origin,selectedInkKeys().filter(k=>paintKeyParts(k)[1]==='text'));
+ const textColorKeys=()=>selectedInkKeys().filter(k=>paintKeyParts(k)[1]==='text');
+ const textColorMaterial=()=>draft||sharedId()?material():acReadMaterial(host.read(),origin,textColorKeys());
  const addTextColorLimit=()=>colorLimitPicker('Limit text color',()=>textColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT,
-  textColorLimit=>updateMaterial({textColorLimit}),()=>!!draft||!materialEditable()||!supportsSelectedDof('textColorLimit'));
+  textColorLimit=>{
+   if(sharedId()){updateMaterial({textColorLimit});return;}
+   const keys=textColorKeys();
+   if(keys.length)host.change(world=>applyAppearance(world,acEditMaterialWorld(world,origin,keys,{textColorLimit})));
+  },()=>!!draft||(sharedId()?!(supportsSelectedDof('textColorLimit')||sharedConsumers().some(k=>paintKeyParts(k)[1]==='text')):!textColorKeys().length));
  if(section==='text'){
  addTextColorLimit();
  const localBrightness=slider('Near-text brightness %',0,100,()=>Math.round((current().nearTextBrightness??1)*100),n=>{
