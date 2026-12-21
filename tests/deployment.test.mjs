@@ -102,3 +102,37 @@ for (const scenario of ['missing-upload', 'production-upload', 'external-upload'
     assert.equal(result.status, 1, result.stderr);
   });
 }
+
+test('Access probes cover every host and path with bounded parallelism and fail closed', async () => {
+  const { auditAccessHosts, ACCESS_PROBE_CONCURRENCY } = await import('../scripts/cloudflare-access-probes.mjs');
+  const hosts = Array.from({ length: 19 }, (_, i) => `host${i}.example`);
+  const paths = ['/', '/index.html', '/source.json'];
+  const visited = new Set(), activeHosts = new Set(), results = [];
+  let peak = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (value, options) => {
+    const url = new URL(value);
+    assert.equal(options.redirect, 'manual');
+    assert.equal(options.headers['Cache-Control'], 'no-cache');
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.ok(!activeHosts.has(url.hostname), 'requests to each host remain sequential');
+    assert.ok(!visited.has(value), 'each URL is probed once');
+    visited.add(value); activeHosts.add(url.hostname);
+    peak = Math.max(peak, activeHosts.size);
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      if (url.hostname === hosts[2] && url.pathname === paths[1]) throw new Error('network failure');
+      if (url.hostname === hosts[10] && url.pathname === paths[2]) return new Response('', { status: 200 });
+      return new Response('', { status: 302, headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login' } });
+    } finally { activeHosts.delete(url.hostname); }
+  };
+  try {
+    const failures = await auditAccessHosts(hosts, paths, { timeoutMs: 15000, onResult: result => results.push(result) });
+    assert.equal(peak, ACCESS_PROBE_CONCURRENCY);
+    assert.deepEqual(visited, new Set(hosts.flatMap(host => paths.map(path => `https://${host}${path}`))));
+    assert.equal(results.length, hosts.length * paths.length);
+    assert.deepEqual(failures.map(({host, path, status}) => [host, path, status]).sort(), [
+      [hosts[2], paths[1], undefined], [hosts[10], paths[2], 200],
+    ].sort());
+  } finally { globalThis.fetch = originalFetch; }
+});
