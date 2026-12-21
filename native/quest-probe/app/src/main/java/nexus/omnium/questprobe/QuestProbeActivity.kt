@@ -131,8 +131,17 @@ class QuestProbeActivity : AppSystemActivity() {
                 web.onImeStatus = { imeStatus.text = it }
                 val mode = root.findViewById<Button>(R.id.ime_mode)
                 mode.setOnClickListener {
-                    web.directIme = !web.directIme
-                    mode.text = if (web.directIme) "IME: direct" else "IME: normal"
+                    if (nativeEntry.active) return@setOnClickListener
+                    when {
+                        web.nativeIme -> { web.nativeIme = false; web.directIme = false }
+                        !web.directIme -> web.directIme = true
+                        else -> { web.nativeIme = true; web.directIme = false }
+                    }
+                    mode.text = when {
+                        web.nativeIme -> "IME: native"
+                        web.directIme -> "IME: direct"
+                        else -> "IME: normal"
+                    }
                     web.resetImeCounts()
                     if (web.hasFocus()) {
                         val imm = web.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager

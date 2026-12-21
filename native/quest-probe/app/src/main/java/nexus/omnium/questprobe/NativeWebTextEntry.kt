@@ -13,7 +13,7 @@ import org.json.JSONTokener
 import java.util.UUID
 
 /**
- * Explicit text-entry fallback for a focused web editor. The system IME edits
+ * Native text entry for a focused web editor. The system IME edits
  * a real Android EditText. Only Insert/Done sends the buffer to the selected
  * editor in the current document. No clipboard, injected native JS interface,
  * text logging, storage, or background monitoring.
@@ -38,6 +38,7 @@ class NativeWebTextEntry(
             if (active) insert() else begin()
         }
         cancelButton.setOnClickListener { cancel() }
+        web.onEditorTap = { x, y -> if (!active) begin(x, y) }
         field.setOnEditorActionListener { _, action, _ ->
             if (active && action == EditorInfo.IME_ACTION_DONE) {
                 insert()
@@ -46,8 +47,9 @@ class NativeWebTextEntry(
         }
     }
 
-    private fun begin() {
-        if (opening || sending) return
+    private fun begin(tapX: Float? = null, tapY: Float? = null) {
+        if (active || opening || sending) return
+        val auto = tapX != null && tapY != null
         val currentPage = web.url
         // Explicit action only, on local diagnostics or an HTTPS document.
         if (!web.diagnostics && currentPage?.startsWith("https://") != true) {
@@ -66,6 +68,13 @@ class NativeWebTextEntry(
                 const input = el instanceof HTMLInputElement && types.includes(el.type);
                 const multi = el instanceof HTMLTextAreaElement || el.isContentEditable;
                 if (!input && !multi) return null;
+                if (${auto}) {
+                    const v = window.visualViewport;
+                    const x = ${tapX?.takeIf { it.isFinite() } ?: 0f} * (v?.width || innerWidth) + (v?.offsetLeft || 0);
+                    const y = ${tapY?.takeIf { it.isFinite() } ?: 0f} * (v?.height || innerHeight) + (v?.offsetTop || 0);
+                    const hit = document.elementFromPoint(x,y);
+                    if (!hit || !(el.contains(hit) || hit.closest('label')?.control === el)) return null;
+                }
                 const selection = document.getSelection();
                 const range = el.isContentEditable && selection && selection.rangeCount &&
                     el.contains(selection.anchorNode) && el.contains(selection.focusNode)
@@ -80,7 +89,7 @@ class NativeWebTextEntry(
             submit.isEnabled = true
             val kind = runCatching { JSONTokener(result ?: "null").nextValue() as? String }.getOrNull()
             if (kind == null || web.url != currentPage) {
-                status.text = "Click a web text field first"
+                if (!auto) status.text = "Click a web text field first"
                 return@evaluateJavascript
             }
             token = id
@@ -93,7 +102,7 @@ class NativeWebTextEntry(
                 else -> 0
             }
             field.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-            field.hint = "Type here, then Insert"
+            field.hint = "Type here, then Done"
             status.text = "Native text entry"
             submit.text = "Insert"
             cancelButton.visibility = View.VISIBLE

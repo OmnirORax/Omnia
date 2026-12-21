@@ -3,6 +3,8 @@ package nexus.omnium.questprobe
 import android.content.Context
 import android.util.AttributeSet
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
@@ -13,6 +15,48 @@ import android.webkit.WebView
 class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, attrs) {
     var diagnostics = false
     var directIme = false
+    var nativeIme = true
+    var onEditorTap: ((Float, Float) -> Unit)? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var tapCandidate = false
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var pendingTap: Runnable? = null
+
+    private fun scheduleEditorTap(x: Float, y: Float) {
+        if (!nativeIme || width == 0 || height == 0) return
+        pendingTap?.let { removeCallbacks(it) }
+        val rx = x / width
+        val ry = y / height
+        val task = Runnable {
+            pendingTap = null
+            if (nativeIme && hasFocus()) onEditorTap?.invoke(rx, ry)
+        }
+        pendingTap = task
+        postDelayed(task, 100)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; tapCandidate = true; pendingTap?.let { removeCallbacks(it) } }
+            MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) tapCandidate = false
+            MotionEvent.ACTION_CANCEL -> tapCandidate = false
+        }
+        val handled = super.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            if (tapCandidate && handled && kotlin.math.abs(event.x - downX) <= slop && kotlin.math.abs(event.y - downY) <= slop) scheduleEditorTap(event.x, event.y)
+            tapCandidate = false
+        }
+        return handled
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        val handled = super.onGenericMotionEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE && event.actionButton == MotionEvent.BUTTON_PRIMARY) {
+            scheduleEditorTap(event.x, event.y)
+        }
+        return handled
+    }
     var onImeStatus: ((String) -> Unit)? = null
     private var connections = 0
     private var commits = 0
@@ -52,6 +96,9 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        // In native mode the WebView still owns DOM focus/caret, but must not
+        // compete with the proven Android EditText for the system keyboard.
+        if (nativeIme) return null
         val connection = super.onCreateInputConnection(outAttrs) ?: return null
         // Explicit A/B: request non-fullscreen editing without changing text type,
         // selection, composition, or the underlying Chromium InputConnection.
