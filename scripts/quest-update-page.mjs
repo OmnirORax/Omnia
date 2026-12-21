@@ -11,7 +11,7 @@ const sha256 = createHash('sha256').update(bytes).digest('hex');
 const parts = [];
 let direct = null;
 if (bytes.length <= 25 * 1024 * 1024) {
-  direct = 'omnium-quest-probe.apk';
+  direct = 'omnium-quest.apk';
   await writeFile(join(target, direct), bytes);
 } else {
   const partSize = 8 * 1024 * 1024;
@@ -22,13 +22,15 @@ if (bytes.length <= 25 * 1024 * 1024) {
   }
 }
 const stable = process.env.STABLE_SIGNING === 'true';
-await writeFile(join(target, 'manifest.json'), JSON.stringify({ sha256, size: bytes.length, direct, parts, stable, revision: process.env.GITHUB_SHA ?? '' }));
+const revision = process.env.QUEST_BUILD_REVISION ?? process.env.GITHUB_SHA ?? '';
+const shortRevision = /^[a-f0-9]{7,40}$/.test(revision) ? revision.slice(0, 7) : 'local';
+await writeFile(join(target, 'manifest.json'), JSON.stringify({ sha256, size: bytes.length, direct, parts, stable, revision }));
 await writeFile(join(target, '_headers'), `/*
   Cache-Control: private, no-store
   X-Content-Type-Options: nosniff
-/omnium-quest-probe.apk
+/omnium-quest.apk
   Content-Type: application/vnd.android.package-archive
-  Content-Disposition: attachment; filename="omnium-quest-probe.apk"
+  Content-Disposition: attachment; filename="omnium-quest.apk"
 `);
 await writeFile(join(target, 'index.html'), `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -38,7 +40,7 @@ a,button{display:inline-block;font:inherit;color:#fff;background:#2459a7;padding
 button:disabled{opacity:.6}p{line-height:1.55}small{color:#b4c5dc}
 </style><h1>Omnium Quest</h1>
 <p>Download the latest development APK and open it from Files to install.</p>
-<p><small>${stable ? 'Signed for in-place updates.' : 'Temporary debug signature: if Android refuses the update, the current probe may need to be removed first. Do not remove an app containing unsynced data.'} · ${(bytes.length/1048576).toFixed(1)} MiB</small></p>
+<p><small>${stable ? 'Permanent Omnium Quest package · signed for in-place updates.' : 'Temporary debug signature: if Android refuses the update, the current probe may need to be removed first. Do not remove an app containing unsynced data.'} · build ${shortRevision} · ${(bytes.length/1048576).toFixed(1)} MiB</small></p>
 ${direct ? '<a href="' + direct + '" download>Download APK</a>' : '<button id="download">Download APK</button>'}
 <p id="status" role="status"></p><script src="assets/download.js" defer></script></html>`);
 await writeFile(join(target, 'assets/download.js'), `const button=document.getElementById('download');
@@ -57,7 +59,7 @@ if(button)button.onclick=async()=>{
     if(blob.size!==manifest.size)throw Error('Size verification failed');
     const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
     if(hash!==manifest.sha256)throw Error('Checksum verification failed');
-    const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='omnium-quest-probe.apk';
+    const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download='omnium-quest.apk';
     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
     status.textContent='APK ready. Open it from Files.';
   }catch(e){status.textContent=e.message;button.disabled=false}

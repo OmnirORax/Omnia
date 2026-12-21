@@ -16,15 +16,20 @@ android {
     namespace = "nexus.omnium.questprobe"
     compileSdk = 34
     defaultConfig {
-        applicationId = "nexus.omnium.questprobe"
+        applicationId = "nexus.omnium.quest"
         minSdk = 34
         targetSdk = 34
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1000) ?: 3
-        versionName = "0.3"
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1000) ?: 4
+        versionName = "0.4"
         ndk { abiFilters += "arm64-v8a" }
     }
     // A user-held PKCS12 key (in CI secrets) allows Android to install updates in place.
-    System.getenv("QUEST_KEYSTORE")?.let { keyPath ->
+    val permanentKey = System.getenv("QUEST_KEYSTORE")?.takeIf { it.isNotBlank() }
+    // Never let a locally generated debug certificate claim the permanent package ID.
+    if (permanentKey.isNullOrBlank()) {
+        buildTypes.getByName("debug") { applicationIdSuffix = ".local" }
+    }
+    permanentKey?.let { keyPath ->
         val password = requireNotNull(System.getenv("QUEST_SIGNING_PASSWORD"))
         val signingFile = file(keyPath)
         val store = KeyStore.getInstance("PKCS12")

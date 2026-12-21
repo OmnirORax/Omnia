@@ -61,15 +61,12 @@ jobs:
             printf '%s' "$QUEST_SIGNING_PFX" | base64 --decode > "$QUEST_KEYSTORE"
             unset QUEST_SIGNING_PFX
             echo "stable_signing=true" >> "$GITHUB_OUTPUT"
-          elif [[ -n "$QUEST_SIGNING_PFX" || -n "$QUEST_SIGNING_PASSWORD" ]]; then
-            echo "::error::Configure both Quest signing secrets."
-            exit 1
           else
-            echo "::warning::Using temporary debug signing; existing installs may require replacement."
-            echo "stable_signing=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Both permanent Quest signing secrets are required; refusing to publish a conflicting APK."
+            exit 1
           fi
           gradle -p native/quest-probe :app:assembleDebug --no-daemon --stacktrace
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify native/quest-probe/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs native/quest-probe/app/build/outputs/apk/debug/app-debug.apk
       - name: Report build classpath on failure
         if: failure()
         run: gradle -p native/quest-probe :app:buildEnvironment --no-daemon
@@ -82,6 +79,7 @@ jobs:
 
   private-download:
     needs: apk
+    if: needs.apk.outputs.stable-signing == 'true'
     runs-on: ubuntu-24.04
     environment:
       name: cloudflare-preview
@@ -101,6 +99,7 @@ jobs:
       - name: Prepare private download
         env:
           STABLE_SIGNING: ${{ needs.apk.outputs.stable-signing }}
+          QUEST_BUILD_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node scripts/quest-update-page.mjs quest-apk/app-debug.apk dist
       - name: Verify Access before upload
         env:
