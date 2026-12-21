@@ -1,3 +1,4 @@
+import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_GLOW_COLOR_LIMIT,type ACGlowColorLimit} from '../properties/uiEmission.ts';
 import {sameValue} from '../core/equality.ts';
@@ -378,12 +379,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const colorLimitPad=document.createElement('button'),colorLimitPoint=document.createElement('span'),colorLimitValues=document.createElement('output');
   colorLimitPad.type='button';
   colorLimitPad.className='ac-glow-limit-pad';
+  colorLimitPad.setAttribute('data-ui-paint-owner','');
   colorLimitPoint.className='ac-glow-limit-point';
   colorLimitPad.append(colorLimitPoint);
   const colorLimitControls=document.createElement('div');
   colorLimitControls.className='ac-glow-limit-controls';
   colorLimitControls.append(colorLimitPad,colorLimitValues);
   body.append(colorLimitControls);
+  let drag:{pointerId:number;bounds:DOMRect}|undefined;
   let pendingColorLimit:ACGlowColorLimit|undefined,previewFrame:number|undefined;
   const drawColorLimit=(limit:ACGlowColorLimit)=>{
    colorLimitPoint.style.left=limit.saturation*100+'%';
@@ -394,7 +397,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   };
   const unit=(value:number)=>Math.round(Math.max(0,Math.min(1,value))*100)/100;
   const updateLimitPoint=(event:PointerEvent)=>{
-   const rect=colorLimitPad.getBoundingClientRect();
+   const rect=drag!.bounds;
    const next={enabled:true,saturation:unit((event.clientX-rect.left)/rect.width),brightness:unit(1-(event.clientY-rect.top)/rect.height)};
    if(sameValue(pendingColorLimit,next))return;
    pendingColorLimit=next;
@@ -405,7 +408,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    });
   };
   const finish=()=>{
+   if(!drag)return;
+   const {pointerId}=drag;
    const limit=pendingColorLimit;
+   drag=undefined;
+   if(colorLimitPad.hasPointerCapture(pointerId))colorLimitPad.releasePointerCapture(pointerId);
    if(previewFrame!==undefined)cancelAnimationFrame(previewFrame);
    previewFrame=undefined;pendingColorLimit=undefined;
    if(limit)previewLimit();
@@ -414,19 +421,27 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   };
   subscriptions.push(()=>{finish();});
   colorLimitPad.onpointerdown=event=>{
-   if(event.button!==0||colorLimitPad.disabled)return;
+   if(event.button!==0||colorLimitPad.disabled||drag)return;
+   event.preventDefault();
+   claimUIPress(event.pointerId,event.pointerType,event.buttons);
+   colorLimitPad.focus({preventScroll:true});
+   const bounds=colorLimitPad.getBoundingClientRect();
+   if(!bounds.width||!bounds.height)return;
    colorLimitPad.setPointerCapture(event.pointerId);
+   drag={pointerId:event.pointerId,bounds};
    updateLimitPoint(event);
   };
-  colorLimitPad.onpointermove=event=>{if(pendingColorLimit&&colorLimitPad.hasPointerCapture(event.pointerId))updateLimitPoint(event);};
+  colorLimitPad.ondragstart=event=>event.preventDefault();
+  colorLimitPad.onpointermove=event=>{if(drag?.pointerId===event.pointerId)updateLimitPoint(event);};
   colorLimitPad.onpointerup=event=>{
-   if(!pendingColorLimit||!colorLimitPad.hasPointerCapture(event.pointerId))return;
+   if(drag?.pointerId!==event.pointerId)return;
    updateLimitPoint(event);
    const colorLimit=finish();
    if(colorLimit&&!colorLimitPad.disabled)attempt(()=>write(colorLimit));
   };
-  colorLimitPad.onlostpointercapture=()=>{if(pendingColorLimit)finish();};
-  colorLimitPad.onpointercancel=()=>{finish();};
+  const cancelDrag=(event:PointerEvent)=>{if(drag?.pointerId===event.pointerId)finish();};
+  colorLimitPad.onlostpointercapture=cancelDrag;
+  colorLimitPad.onpointercancel=cancelDrag;
   colorLimitPad.onkeydown=event=>{
    if(event.key==='Escape'&&pendingColorLimit){event.preventDefault();finish();return;}
    const directions:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
