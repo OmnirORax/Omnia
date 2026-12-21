@@ -37,28 +37,44 @@ test('independent source profiles cannot mutate their shared input or one anothe
  assert.deepEqual(source,[.9,.4,.1]);
 });
 
-test('adaptive glow contrast uses ordinary saturation and brightness overflow only when needed',()=>{
- const gap=.25, red=[1,0,0], hsv=[0,1,1];
- const darken=acConditionalSaturationDelta(hsv,red,gap);
- assert.ok(Math.abs(darken-gap)<.0001);
+test('adaptive glow contrast restores only sufficient contrast independently of slider magnitude and sign',()=>{
+ const gray=n=>[n,n,n];
+ const examples=[[.8,.3,.8,.2],[.5,.3,.67,.03],[.5,.3,.8,0],[.5,.5,.5,0],[.5,.3,.33,-.03],[1,0,1,.2],[.9,.05,.95,.15],[.5,.47,.5,.03]];
+ for(const [ink,background,glow,expected] of examples){
+  for(const slider of [-1,-.41,0,.1,.5,1]){
+   const delta=acConditionalSaturationDelta([0,0,ink],gray(glow),gray(background),slider,true);
+   assert.ok(Math.abs(delta-expected)<.0001,`ink ${ink}, glow ${glow}: ${delta}`);
+  }
+ }
+ assert.equal(acConditionalSaturationDelta([0,0,.8],gray(.8),undefined,0,true),0);
+});
+
+test('restore toggle preserves the original absolute-target solver when off',()=>{
+ const gray=n=>[n,n,n],hsv=[0,0,.5];
+ const original=acConditionalSaturationDelta(hsv,gray(.67),undefined,.41,true);
+ const restored=acConditionalSaturationDelta(hsv,gray(.67),gray(.3),.41,true);
+ assert.ok(Math.abs(original-.24)<.0001);
+ assert.ok(Math.abs(restored-.03)<.0001);
+ const {adaptiveContrastRestore,...legacy}=acInkMaterial();
+ assert.equal(adaptiveContrastRestore,false);
+ assert.equal(validACInkMaterial(legacy),true);
+ const delta=editACInkDelta(acInkMaterial(),{}, {adaptiveContrastRestore:true});
+ assert.equal(validACInkDelta(delta),true);
+ assert.equal(resolveACInkDelta(acInkMaterial(),delta).adaptiveContrastRestore,true);
+ assert.deepEqual(editACInkDelta(acInkMaterial(),delta,{adaptiveContrastRestore:false}),{});
+});
+
+test('adaptive glow contrast retains ordinary colored correction and reverses at hard limits',()=>{
+ const red=[1,0,0],hsv=[0,1,1],ref=[.75,0,0];
+ const darken=acConditionalSaturationDelta(hsv,red,undefined,.25);
+ assert.ok(Math.abs(darken-.25)<.0001);
  const [s,v]=offsetEdgeSV(1,1,darken);
  assert.equal(s,1);assert.ok(Math.abs(v-.75)<.0001);
- const desaturate=acConditionalSaturationDelta(hsv,red,-gap);
- assert.ok(Math.abs(desaturate+gap)<.0001);
- assert.ok(Math.abs(offsetEdgeSV(1,1,desaturate)[0]-.75)<.0001);
- assert.equal(acConditionalSaturationDelta(hsv,[.6,0,0],gap),0);
- assert.equal(acConditionalSaturationDelta(hsv,[0,1,0],gap),0);
- assert.equal(acConditionalSaturationDelta(hsv,[0,0,0],gap),0);
- assert.equal(acConditionalSaturationDelta(hsv,red,0),0);
- // Accumulation can independently bring a formerly readable color inside the range.
- const weak=acConditionalSaturationDelta(hsv,[.7,0,0],gap);
- const strong=acConditionalSaturationDelta(hsv,[.95,0,0],gap);
- assert.equal(weak,0);assert.ok(strong>.29&&strong<.31);
- // White cannot be lightened further, so negative preference bounces.
- assert.ok(acConditionalSaturationDelta([0,0,1],[1,1,1],-gap)>0);
- // Dark ink cannot be darkened enough: reverse towards greater brightness.
- assert.ok(acConditionalSaturationDelta([0,1,.05],[.05,0,0],gap)<0);
- assert.ok(acConditionalSaturationDelta([0,0,.95],[.95,.95,.95],-gap,true)>0);
+ const desaturate=acConditionalSaturationDelta(hsv,red,undefined,-.25);
+ assert.ok(Math.abs(desaturate+.25)<.0001);
+ assert.equal(acConditionalSaturationDelta(hsv,[0,1,0],ref,.5),0);
+ assert.ok(acConditionalSaturationDelta([0,0,1],[1,1,1],[.5,.5,.5],-.5,true)>0);
+ assert.ok(acConditionalSaturationDelta([0,0,0],[0,0,0],[.5,.5,.5],.5,true)<0);
 });
 
 test('conditional document mode leaves shared CPU material unchanged and decouples its offset from coupled glow',()=>{
@@ -68,6 +84,10 @@ test('conditional document mode leaves shared CPU material unchanged and decoupl
  assert.deepEqual(acMaterialDisplayRGB(raw,conditional),acMaterialDisplayRGB(raw,direct));
  assert.deepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,glowWithoutConditionalOffset));
  assert.notDeepEqual(acCoupledGlowRGB(raw,conditional),acCoupledGlowRGB(raw,direct));
+ const restored={...conditional,edgeSaturationGapConditional:false,adaptiveContrastRestore:true};
+ assert.deepEqual(acMaterialDisplayRGB(raw,restored),acMaterialDisplayRGB(raw,{...restored,edgeSaturationGap:0}));
+ assert.equal(acMaterialUniforms(restored,restored).ink[1],0);
+ assert.deepEqual(acCoupledGlowRGB(raw,restored),acCoupledGlowRGB(raw,glowWithoutConditionalOffset));
 });
 
 test('adaptive boundary threshold inherits 50 percent and round-trips both limits',()=>{

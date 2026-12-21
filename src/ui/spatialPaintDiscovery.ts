@@ -185,7 +185,12 @@ export function createSpatialPaintDiscovery(){
    const sharedEmitter=backgroundRoute==='checkbox';
    if(visible&&sharedEmitter&&parts.some(part=>part.source==='background-color'))parts.push({kind:'glow',source:'shared solid emitter'});
    const contour=background==='button'||element.matches(BUTTON_CONTOUR_SELECTOR)?'buttonBorder':'border';
-   const managedGlow=!!standardBoxGlow&&(style.boxShadow===standardBoxGlow||style.boxShadow===`${transparentShadow}, ${standardBoxGlow}`);
+   // AC contour glow is owned by the contour carrier, not by the glyph CSS shadow.
+   const automaticContourGlow=visible&&html&&element.matches(UI_BORDER_SELECTOR)&&!element.matches('.panel-edge')&&
+    parts.some(part=>part.source==='border')&&element.style.getPropertyPriority('box-shadow')!=='important'&&
+    root.hasAttribute(contour==='border'?'data-spatial-auto-window-contour-glow':'data-spatial-auto-button-contour-glow');
+   const managedGlow=automaticContourGlow||!!standardBoxGlow&&(style.boxShadow===standardBoxGlow||style.boxShadow===`${transparentShadow}, ${standardBoxGlow}`);
+   if(automaticContourGlow&&!parts.some(part=>part.source==='box-shadow'))parts.push({kind:'glow',source:'box-shadow'});
    if(excluded)for(const part of parts){part.excluded=true;part.reason=exclusionReason;}
    const manualInk=style.getPropertyValue('--omnium-native-spatial-manual').trim()==='yes';
    const solidSymbol=maskedSymbol&&style.backgroundImage==='none'&&parseSpatialInk(style.backgroundColor)?.[3]===1;
@@ -266,7 +271,7 @@ export function createSpatialPaintDiscovery(){
    // Range input already publishes its actual visual interaction through input.
    // Its accessibility readout is not a second geometry change.
    if(attribute==='aria-valuetext'&&target.matches('input[type=range]'))continue;
-   if(target===root&&attribute==='data-spatial-paint-revision'){invalidateStyles();continue;}
+   if(target===root&&(attribute==='data-spatial-paint-revision'||attribute==='data-spatial-auto-window-contour-glow'||attribute==='data-spatial-auto-button-contour-glow')){invalidateStyles();continue;}
    if(attribute?.startsWith('data-spatial-')&&attribute!=='data-spatial-exclude')continue;
    if(attribute&&record.oldValue===target.getAttribute(attribute))continue;
    const owner=target.closest('[data-ui-paint-owner]');

@@ -2,11 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acGlowNeutralFilter,validACGlow} from '../src/properties/uiEmission.ts';
 import {acInkMaterial,validACInkMaterial} from '../src/properties/acSourceInk.ts';
-import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editInkMaterials,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
 import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acEditNeutralWorld,acResetCarrierResponses} from '../src/scene/acIntensity.ts';
 import {validPaletteSettings} from '../src/properties/textPalette.ts';
+
+test('the first text color limit edit is saved on older Text materials and can be toggled off',()=>{
+ const previous={uiEmission:DEFAULT_UI_EMISSION};
+ assert.equal(paintLeafMaterial(previous,'ordinary','text').textColorLimit,undefined);
+ const limit={enabled:true,saturation:.8,brightness:.6};
+ const next={...previous,...editInkResponses(previous,['ordinary:background','ordinary:text'],{textColorLimit:limit})};
+ assert.deepEqual(paintLeafMaterial(next,'ordinary','text').textColorLimit,limit);
+ assert.equal(paintLeafMaterial(next,'ordinary','background').textColorLimit,undefined);
+ assert.ok(validImageV2Settings(next));
+ const disabled={...next,...editInkResponses(next,['ordinary:text'],{textColorLimit:{...limit,enabled:false}})};
+ assert.deepEqual(paintLeafMaterial(disabled,'ordinary','text').textColorLimit,{...limit,enabled:false});
+});
 
 test('material edits capture selected source and leaf only; unrelated sliders preserve the snapshot',()=>{
  const settings={uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7,fillGain:.8,bwCutoff:.17}};

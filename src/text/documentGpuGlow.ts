@@ -188,6 +188,7 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
 /** Configure AC independently of the shape producer. */
 export function configureACSurface(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],emission?:ActiveUiEmission,ac?:ACGlowSettings,tuning=DEFAULT_PAINT_TUNING){
  u.acRawSource.value=false;u.acFillIndependent.value=false;u.acCoreSaturationConditional.value=false;
+ u.acTextColorLimit.value.set(-1,1);
  u.acPaintBrightness.value=tuning.brightness;u.acPaintOpacity.value=1-tuning.transparency;
  u.acPale.value=ac?emission?.paleAmount??0:0;
  u.acVisibleColorOnly.value=ac?acBWThreshold(emission):0;
@@ -211,8 +212,11 @@ function setSourceMaterial(vector:THREE.Vector4,tuning:ACSourceTuning){vector.se
  * Source tuning does not alter shape or require a separately transformed texture. */
 export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],leaf:InkLeaf,automatic=true){
  const tuning=effectiveInkMaterial(palette,leaf),emission=activeUiEmission(palette);
- u.acCoreSaturationConditional.value=automatic&&!!tuning.edgeSaturationGapConditional;
+ const limit=automatic&&leaf==='text'?tuning.textColorLimit:undefined;
+ u.acTextColorLimit.value.set(limit?.enabled?limit.saturation:-1,limit?.brightness??1);
+ u.acCoreSaturationConditional.value=automatic&&!!(tuning.edgeSaturationGapConditional||tuning.adaptiveContrastRestore);
  u.acRegionThreshold.value=tuning.adaptiveContrastThreshold??.5;
+ u.acRegionRestore.value=automatic&&!!tuning.adaptiveContrastRestore;
  u.acRawSource.value=true;
  setSourceMaterial(u.acEmissionMaterial.value,acSourceTuning(emission));
  setSourceMaterial(u.acFillMaterial.value,tuning);
@@ -222,7 +226,7 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
  u.acFillIndependent.value=automatic&&!!effectivePaintTuning(palette,leaf).material;
  if(automatic){
   u.acPale.value=tuning.paleAmount;
-  u.acCoreOffsets.value.set(tuning.edgeSaturationGap,tuning.edgeHueGap);
+  u.acCoreOffsets.value.set(u.acRegionRestore.value?0:tuning.edgeSaturationGap,tuning.edgeHueGap);
   u.acEdgeExcludeBW.value=tuning.edgeExcludeBW;
  }
 }
@@ -319,6 +323,8 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      u.acLocalMask.value=localMask.texture;
     }else if(localMask){localMask.dispose();localMask=undefined;localMaskKey='';u.acLocalMask.value=null;}
     u.acMode.value=ac?(ac.propagation==='separate'?1:2):0;
+    const colorLimit=ac?.colorLimit;
+    u.acGlowColorLimit.value.set(colorLimit?.enabled?colorLimit.saturation:-1,colorLimit?.brightness??1);
     u.halo.value=halo.texture;
     u.acReady.value=false;u.acPreview.value=false;u.acAnchorPreview.value=false;u.acTextEmissionEnabled.value=!!ac&&acTextEmissionEnabled(ac);u.acTextureGlowEnabled.value=!!ac&&acTextureGlowEnabled(ac);u.acPatternAccumulationLimit.value=ac?.patternAccumulationLimit??-1;u.acTextAccumulationLimit.value=ac?.textAccumulationLimit??-1;u.acTextAccumulationScale.value=ac&&u.acTextEmissionEnabled.value?acTextAccumulationScale(ac.spread,ac.distribution,ac.textAccumulationLimit):1;u.acPatternIntensityCoupled.value=ac?.patternIntensityCoupled===true;
     if(ac){
@@ -341,7 +347,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     if(renderer.domElement.width!==viewportWidth||renderer.domElement.height!==viewportHeight)renderer.setSize(viewportWidth,viewportHeight,false);
     u.acRegionReady.value=false;
     u.acRegionLabels.value=null;u.acRegionRanges.value=null;u.acRegionBoundaries.value=null;u.acRegionCorrections.value=null;
-    if(ac&&u.acReady.value&&u.hasGlow.value&&u.acTextEmissionEnabled.value&&u.acSharp.value&&u.acCoreSaturationConditional.value&&u.acCoreOffsets.value.x!==0){
+    if(ac&&u.acReady.value&&u.hasGlow.value&&u.acTextEmissionEnabled.value&&u.acSharp.value&&u.acCoreSaturationConditional.value&&(u.acRegionRestore.value||u.acCoreOffsets.value.x!==0)){
      regionContrast??=createGlyphRegionContrast(canvas,filledCanvas,u.documentBoldStroke.value,renderer.capabilities.maxTextureSize);
      if(regionContrast.count){
       u.acRegionLabels.value=regionContrast.labels;u.acRegionRanges.value=regionContrast.ranges;u.acRegionBoundaries.value=regionContrast.boundaries;

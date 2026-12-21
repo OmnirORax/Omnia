@@ -1,6 +1,6 @@
 import {acTextAccumulationScale} from './uiEmissionPropagationMath.mjs';
 import {linear,srgb,response} from './bloomLabDot.mjs';
-import {acEmissionResponse,acEmissionLayer} from '../text/uiEmissionACComposite.ts';
+import {acEmissionResponse,acEmissionLayer,limitACEmissionColor} from '../text/uiEmissionACComposite.ts';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
 import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acHueRGB,acRotateHueRGB,acHueShift,resolveACGlow,acCoreMode,acCoreRadiance,acCoreHighlight,acNearTextRadius,resolveUiEmissionBackground} from '../properties/uiEmission.ts';
 
@@ -61,7 +61,7 @@ function baseRGB(s){
 export function sourceRGB(s){const fill=baseRGB(s),shift=acHueShift(s.glow);return s.glow.sourceMode==='hue'?acHueRGB(fill.map(srgb)).map(linear):shift?acRotateHueRGB(fill.map(srgb),shift).map(linear):fill;}
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.sourceMode??'rgb',acHueShift(g),s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,s.nearTextBrightness,acNearTextRadius(s),g.sharp&&g.coreProtected?{locked:g.coreLock,...acCoreRadiance(g),highlight:acCoreHighlight(g)}:g.sharp&&acCoreMode(g)==='independent'?acCoreRadiance(g):null]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.colorLimit?.enabled?g.colorLimit:null,g.sourceMode??'rgb',acHueShift(g),s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,s.nearTextBrightness,acNearTextRadius(s),g.sharp&&g.coreProtected?{locked:g.coreLock,...acCoreRadiance(g),highlight:acCoreHighlight(g)}:g.sharp&&acCoreMode(g)==='independent'?acCoreRadiance(g):null]);
 }
 // Same signed-over compositing rule as AC glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.
@@ -120,6 +120,7 @@ export function createEmissionBallRenderer(){
     if(!pixels){
      const g=s.glow,field=geometry(g.spread,g.distribution,extent,size,diameter),rgb=sourceRGB(s),p=Math.max(...rgb),gain=2**g.stops;
      const light=rgb.map(v=>gain*v+g.uniform*(p?v/p:1));
+     const startingColor=g.colorLimit?.enabled?acEmissionResponse(light,g.highlight).map(srgb):null;
      const accumulationScale=acTextAccumulationScale(g.spread,g.distribution,g.textAccumulationLimit);
      const background=resolveUiEmissionBackground(s),local=(background.nearTextBrightness??1)<1;
      const bg=uiBackgroundPeak(BACKGROUND,background.backgroundBrightness,0,false),compressed=uiBackgroundPeak(bg,background.nearTextBrightness??1,0,true);
@@ -145,6 +146,7 @@ export function createEmissionBallRenderer(){
       if(!emitting&&!a&&!(independent&&coverage)&&!localCoverage)continue;
       const localBg=bg+(compressed-bg)*localCoverage;
       let c=emitting?acEmissionResponse([weight*light[0],weight*light[1],weight*light[2]],g.highlight).map(srgb):[0,0,0];
+      if(startingColor)c=limitACEmissionColor(c,startingColor,g.colorLimit);
       if(independent&&coverage>0)c=c.map((v,i)=>srgb(linear(v)*(1-coverage)+coreRGB[i]*coverage));
       else if(a>0)c=c.map(v=>v+(1-v)*a);
       const layer=acEmissionLayer(c,independent?coverage:a);

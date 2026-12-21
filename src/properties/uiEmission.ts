@@ -3,7 +3,14 @@ import {validEdgeContrast,type ACEdgeContrast,type EdgeGapSettings} from './uiEd
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
 export type ACPropagation='separate'|'joint';
 export type ACGlowNeutralFilter={cutoff:number;blackOnly:boolean;exclude:boolean};
-export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreProtected?:{gain:number;uniform:number;highlight:number};coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number;neutralFilter?:ACGlowNeutralFilter};
+export type ACGlowColorLimit={enabled:boolean;saturation:number;brightness:number};
+export const DEFAULT_GLOW_COLOR_LIMIT:Readonly<ACGlowColorLimit>=Object.freeze({enabled:false,saturation:1,brightness:1});
+export function validACColorLimit(value:unknown):value is ACGlowColorLimit{
+ if(!value||typeof value!=='object'||Object.keys(value).length!==3)return false;
+ const limit=value as ACGlowColorLimit;
+ return typeof limit.enabled==='boolean'&&[limit.saturation,limit.brightness].every(n=>Number.isFinite(n)&&n>=0&&n<=1);
+}
+export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreProtected?:{gain:number;uniform:number;highlight:number};coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number;neutralFilter?:ACGlowNeutralFilter;colorLimit?:ACGlowColorLimit};
 export type ACAuraMode='emission'|'pattern'|'mixed';
 // Legacy modes remain readable in saved presets. Mixed means full text emission
 // plus texture whenever its former mix was nonzero, including at 100%.
@@ -24,7 +31,8 @@ export function validACGlow(value:unknown):value is ACGlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as ACGlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_AC_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='coreProtected'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread'||k==='neutralFilter')&&
+ return Object.keys(value).every(k=>k in DEFAULT_AC_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='coreProtected'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread'||k==='neutralFilter'||k==='colorLimit')&&
+  (p.colorLimit===undefined||validACColorLimit(p.colorLimit))&&
   (p.neutralFilter===undefined||!!p.neutralFilter&&typeof p.neutralFilter==='object'&&Object.keys(p.neutralFilter).length===3&&range(p.neutralFilter.cutoff,0,1)&&typeof p.neutralFilter.blackOnly==='boolean'&&typeof p.neutralFilter.exclude==='boolean')&&
   (p.auraMode===undefined||p.auraMode==='emission'||p.auraMode==='pattern'||p.auraMode==='mixed')&&
   (p.patternMix===undefined||range(p.patternMix,0,1))&&

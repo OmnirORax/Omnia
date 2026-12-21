@@ -41,6 +41,7 @@ export const GLOW_VALUE_DOFS={
  textAccumulationLimit:{kind:'nullable-number',supports:['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow'] as const},
  patternAccumulationLimit:{kind:'nullable-number',supports:TEXT_GLOW_LEAVES},
  neutralFilter:{kind:'object',supports:TEXT_GLOW_LEAVES},
+ colorLimit:{kind:'object',supports:TEXT_GLOW_LEAVES},
  core:{kind:'structured',supports:CORE_GLOW_LEAVES},
 } as const;
 export type GlowValueKey=keyof typeof GLOW_VALUE_DOFS;
@@ -89,9 +90,9 @@ export type InkFilterEdit=Partial<ACInkMaterial&InkTuning&GlowTuning>;
 export type InkFilterDelta=ACInkDelta&Partial<InkTuning&GlowTuning>;
 export type InkDof=keyof InkFilterEdit;
 export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string>>;local?:InkFilterDelta};
-const materialDofs=acInkMaterial();
+const materialDofs={...acInkMaterial(),textColorLimit:undefined};
 export function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
- if(key==='edgeSaturationGapConditional'||key==='adaptiveContrastThreshold')return leaf==='text';
+ if(key==='textColorLimit'||key==='edgeSaturationGapConditional'||key==='adaptiveContrastRestore'||key==='adaptiveContrastThreshold')return leaf==='text';
  return isGlowLeaf(leaf)
   ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&(GLOW_VALUE_DOFS[key as GlowValueKey].supports as readonly GlowLeaf[]).includes(leaf)
   :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);
@@ -113,6 +114,7 @@ function validGlowValue(key:GlowValueKey,value:unknown):boolean{
  return value!==undefined&&(key==='core'?validCoreDof(value):validACGlow({...DEFAULT_AC_GLOW,[key]:value} as ACGlowSettings));
 }
 function copyGlowValue<K extends GlowValueKey>(key:K,value:GlowTuning[K]):GlowTuning[K]{
+ if(key==='colorLimit'&&value)return {...(value as NonNullable<ACGlowSettings['colorLimit']>)} as GlowTuning[K];
  if(key==='neutralFilter'&&value)return {...(value as ACGlowNeutralFilter)} as GlowTuning[K];
  if(key==='core'&&value){const core=value as ACCoreDof;return (core.mode==='protectedCurrent'?{...core,protected:{...core.protected}}:{...core}) as GlowTuning[K];}
  return value;

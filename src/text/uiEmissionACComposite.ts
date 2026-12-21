@@ -1,4 +1,28 @@
 import {activeACGlow,acCoreRadiance,acCoreHighlight,type ActiveUiEmission} from '../properties/uiEmission.ts';
+import type {ACGlowColorLimit} from '../properties/uiEmission.ts';
+
+/** Match the display-space limit used by the glyph compositor. */
+export function limitACEmissionColor(rgb:readonly number[],start:readonly number[],limit:ACGlowColorLimit){
+ if(!limit.enabled)return rgb;
+ const peak=Math.max(...rgb),startPeak=Math.max(...start);
+ if(peak<=0||startPeak<=0)return [0,0,0];
+ const saturation=1-Math.min(...rgb)/peak;
+ const startSaturation=1-Math.min(...start)/startPeak;
+ const value=Math.min(peak,startPeak)*limit.brightness;
+ const chromaScale=saturation>0?Math.min(saturation,startSaturation)*limit.saturation/saturation:0;
+ return rgb.map(channel=>value*(1-(1-channel/peak)*chromaScale));
+}
+
+/** Display-space reference for a texture glow over its existing backdrop.
+ * A unit-weight texture target supplies the ceiling for accumulated glow. */
+export function limitACTextureColor(base:readonly number[],pattern:readonly number[],start:readonly number[],limit:ACGlowColorLimit){
+ if(!limit.enabled)return pattern;
+ const delta=pattern.map((channel,i)=>channel-base[i]);
+ const initial=start.map((channel,i)=>Math.max(0,channel-base[i]));
+ const glow=limitACEmissionColor(delta.map(channel=>Math.max(0,channel)),initial,limit);
+ const scale=Math.min(1,...glow.map((channel,i)=>channel>0?(1-base[i])/channel:1));
+ return base.map((channel,i)=>Math.max(0,Math.min(1,channel+glow[i]*scale+Math.min(0,delta[i])*limit.brightness)));
+}
 
 /** Common core settings; locked cores have no intensity-dependent invalidation. */
 export function acCoreSettings(emission?:ActiveUiEmission){

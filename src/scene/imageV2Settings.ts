@@ -121,7 +121,7 @@ export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:Ink
 /** Resolve the linked material, or the legacy snapshot/default when unbound. */
 export function paintLeafMaterial(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):ACInkMaterial{
  const material=paintLeafTuning(settings,source,leaf).material;
- return material?{...material,color:material.color??null,adaptiveContrastThreshold:material.adaptiveContrastThreshold??.5}:acInkMaterial(settings?.uiEmission);
+ return material?{...material,color:material.color??null,adaptiveContrastRestore:material.adaptiveContrastRestore??false,adaptiveContrastThreshold:material.adaptiveContrastThreshold??.5}:acInkMaterial(settings?.uiEmission);
 }
 export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource){
  return paintLeafTuning(settings,source,'textContour').contourWidth??acEdgeThickness(settings?.uiEmission);
@@ -159,7 +159,9 @@ export function editInkResponses(settings:PaletteSettings|undefined,keys:readonl
  for(const leaf of new Set(keys.map(key=>key.split(':')[1] as InkLeaf))){
   const source=motifMapped(settings,leaf)?'motif':'ordinary';
   const base=captureInkResponse({...settings,inkFilters:profiles},source,leaf);
-  const projected=Object.fromEntries(Object.entries(delta).filter(([key,value])=>Object.hasOwn(base,key)&&value!==undefined)) as InkFilterEdit;
+  const projected=Object.fromEntries(Object.entries(delta).filter(([key,value])=>
+   value!==undefined&&(Object.hasOwn(base,key)||key==='textColorLimit'&&leaf==='text')
+  )) as InkFilterEdit;
   if(!Object.entries(projected).some(([key,value])=>!sameValue(base[key as keyof InkFilterEdit],value)))continue;
   if(!profiles?.components[leaf]){
    const before:InkFilterProfiles=profiles??{shared:{},components:{}};

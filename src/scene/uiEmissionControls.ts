@@ -1,4 +1,6 @@
+import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
+import {DEFAULT_GLOW_COLOR_LIMIT,type ACGlowColorLimit} from '../properties/uiEmission.ts';
 import {sameValue} from '../core/equality.ts';
 import {intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
@@ -214,7 +216,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,[...selectedInkKeys(),...neutralGlowKeys()]);
   }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
- function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'color'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
   const row=slider(label,min,max,()=>Math.round((material()[property]??.5)*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
@@ -372,7 +374,103 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    applyAppearance(world,glowWorld(world,settings));
   });
  };
+ function colorLimitPicker(label:string,read:()=>ACGlowColorLimit,write:(limit:ACGlowColorLimit)=>void,previewLimit:(limit?:ACGlowColorLimit)=>void,unavailable:()=>boolean,mixed?:()=>boolean){
+  const row=checkbox(label,()=>read().enabled,enabled=>write({...read(),enabled}),unavailable,mixed);
+  const colorLimitPad=document.createElement('button'),colorLimitPoint=document.createElement('span'),colorLimitValues=document.createElement('output');
+  colorLimitPad.type='button';
+  colorLimitPad.className='ac-glow-limit-pad';
+  colorLimitPad.setAttribute('data-ui-paint-owner','');
+  colorLimitPoint.className='ac-glow-limit-point';
+  colorLimitPad.append(colorLimitPoint);
+  const colorLimitControls=document.createElement('div');
+  colorLimitControls.className='ac-glow-limit-controls';
+  colorLimitControls.append(colorLimitPad,colorLimitValues);
+  body.append(colorLimitControls);
+  let drag:{pointerId:number;bounds:DOMRect}|undefined;
+  let pendingColorLimit:ACGlowColorLimit|undefined,previewFrame:number|undefined;
+  const drawColorLimit=(limit:ACGlowColorLimit)=>{
+   colorLimitPoint.style.left=limit.saturation*100+'%';
+   colorLimitPoint.style.top=(1-limit.brightness)*100+'%';
+   const label=`Saturation ${Math.round(limit.saturation*100)}% · Brightness ${Math.round(limit.brightness*100)}%`;
+   colorLimitValues.textContent=label;
+   colorLimitPad.setAttribute('aria-label',label+'. Use left/right for saturation and up/down for brightness.');
+  };
+  const unit=(value:number)=>Math.round(Math.max(0,Math.min(1,value))*100)/100;
+  const updateLimitPoint=(event:PointerEvent)=>{
+   const rect=drag!.bounds;
+   const next={enabled:true,saturation:unit((event.clientX-rect.left)/rect.width),brightness:unit(1-(event.clientY-rect.top)/rect.height)};
+   if(sameValue(pendingColorLimit,next))return;
+   pendingColorLimit=next;
+   drawColorLimit(next);
+   if(previewFrame===undefined)previewFrame=requestAnimationFrame(()=>{
+    previewFrame=undefined;
+    if(pendingColorLimit)previewLimit(pendingColorLimit);
+   });
+  };
+  const finish=()=>{
+   if(!drag)return;
+   const {pointerId}=drag;
+   const limit=pendingColorLimit;
+   drag=undefined;
+   if(colorLimitPad.hasPointerCapture(pointerId))colorLimitPad.releasePointerCapture(pointerId);
+   if(previewFrame!==undefined)cancelAnimationFrame(previewFrame);
+   previewFrame=undefined;pendingColorLimit=undefined;
+   if(limit)previewLimit();
+   drawColorLimit(read());
+   return limit;
+  };
+  subscriptions.push(()=>{finish();});
+  colorLimitPad.onpointerdown=event=>{
+   if(event.button!==0||colorLimitPad.disabled||drag)return;
+   event.preventDefault();
+   claimUIPress(event.pointerId,event.pointerType,event.buttons);
+   colorLimitPad.focus({preventScroll:true});
+   const bounds=colorLimitPad.getBoundingClientRect();
+   if(!bounds.width||!bounds.height)return;
+   colorLimitPad.setPointerCapture(event.pointerId);
+   drag={pointerId:event.pointerId,bounds};
+   updateLimitPoint(event);
+  };
+  colorLimitPad.ondragstart=event=>event.preventDefault();
+  colorLimitPad.onpointermove=event=>{if(drag?.pointerId===event.pointerId)updateLimitPoint(event);};
+  colorLimitPad.onpointerup=event=>{
+   if(drag?.pointerId!==event.pointerId)return;
+   updateLimitPoint(event);
+   const colorLimit=finish();
+   if(colorLimit&&!colorLimitPad.disabled)attempt(()=>write(colorLimit));
+  };
+  const cancelDrag=(event:PointerEvent)=>{if(drag?.pointerId===event.pointerId)finish();};
+  colorLimitPad.onlostpointercapture=cancelDrag;
+  colorLimitPad.onpointercancel=cancelDrag;
+  colorLimitPad.onkeydown=event=>{
+   if(event.key==='Escape'&&pendingColorLimit){event.preventDefault();finish();return;}
+   const directions:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
+   const change=directions[event.key];
+   if(!change||colorLimitPad.disabled)return;
+   event.preventDefault();
+   const limit=read(),step=event.shiftKey ? .1 : .01;
+   attempt(()=>write({...limit,saturation:unit(limit.saturation+step*change[0]),brightness:unit(limit.brightness+step*change[1])}));
+  };
+  syncs.push(()=>{
+   const limit=read();
+   colorLimitControls.hidden=!limit.enabled;
+   colorLimitPad.disabled=unavailable();
+   if(pendingColorLimit&&(colorLimitPad.disabled||!limit.enabled))finish();
+   drawColorLimit(pendingColorLimit??limit);
+  });
+  return [row,colorLimitControls] as const;
+ }
+ const textColorKeys=()=>selectedInkKeys().filter(k=>paintKeyParts(k)[1]==='text');
+ const textColorMaterial=()=>draft||sharedId()?material():acReadMaterial(host.read(),origin,textColorKeys());
+ const textColorLimitWorld=(world:World,textColorLimit:ACGlowColorLimit)=>sharedId()?materialWorld(world,{textColorLimit}):acEditMaterialWorld(world,origin,textColorKeys(),{textColorLimit});
+ const addTextColorLimit=()=>colorLimitPicker('Limit text color',()=>textColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT,
+  textColorLimit=>host.change(world=>applyAppearance(world,textColorLimitWorld(world,textColorLimit))),
+  limit=>{
+   const world=host.read();
+   previewEditedPaint(world,limit?textColorLimitWorld(world,limit):world,sharedId()?sharedConsumers():textColorKeys());
+  },()=>!!draft||(sharedId()?!(supportsSelectedDof('textColorLimit')||sharedConsumers().some(k=>paintKeyParts(k)[1]==='text')):!textColorKeys().length));
  if(section==='text'){
+ addTextColorLimit();
  const localBrightness=slider('Near-text brightness %',0,100,()=>Math.round((current().nearTextBrightness??1)*100),n=>{
   host.change(world=>applyAppearance(world,glowWorld(world,{...current(),nearTextBrightness:n/100})));
  },{preview:n=>{const world=host.read();if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextBrightness:n/100}));else preview(n===undefined?undefined:{nearTextBrightness:n/100});}});
@@ -578,6 +676,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const values=profiles.flatMap(({key,profile:g})=>{const leaf=key?paintKeyParts(key)[1] as GlowLeaf:undefined,target=effectiveSpreadTarget(g),textSupported=!leaf||supportsGlowDof(leaf,'textAccumulationLimit'),textureSupported=!leaf||supportsGlowDof(leaf,'patternAccumulationLimit');return [...(textSupported&&target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(textureSupported&&target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
   const target=spreadSelectionTarget(),available=target==='both'?supportsSelectedDof('textAccumulationLimit')&&supportsSelectedDof('patternAccumulationLimit'):supportsSelectedDof(target==='texture'?'patternAccumulationLimit':'textAccumulationLimit');limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.setAttribute('aria-checked',limitToggle.indeterminate?'mixed':String(limitToggle.checked));limitToggle.disabled=!numericGlowEditable()||!values.length||!available;limitRow.style.opacity=available?'':'.42';
  });
+ const [colorLimitRow,colorLimitControls]=colorLimitPicker('Limit glow color',()=>glow().colorLimit??DEFAULT_GLOW_COLOR_LIMIT,
+  colorLimit=>updateGlow({colorLimit}),limit=>previewGlow(limit?{colorLimit:limit}:undefined),()=>!numericGlowEditable()||!supportsSelectedDof('colorLimit'),
+  ()=>mixedGlow(g=>!!g.colorLimit?.enabled,'colorLimit'));
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
  const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
  const sharpRow=checkbox('Sharp ink',()=>sharedId()?glow().sharp:selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!numericGlowEditable()||!supportsSelectedDof('sharp'));
@@ -618,7 +719,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow,fillIntensityRow,fillBlackLiftRow,sharpRow,coreRow,coreIntensityRow);
+ paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
  effectRow.append('Text effect',dropdown(effect));body.append(effectRow);
@@ -648,10 +749,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  checkbox('No glow on B/W',()=>glowNeutral().exclude,on=>editNeutral({exclude:on}),()=>!neutralEditable()||!supportsSelectedDof('neutralFilter'),()=>selectedValueState(neutralExcludeValues()).mixed);
  checkbox('Black only',neutralBlackOnly,on=>editNeutral({blackOnly:on}),()=>!neutralEditable()||!supportsSelectedNeutralDof('neutralBlackOnly'),()=>selectedValueState(neutralBlackValues()).mixed);
  checkbox('Modification exclude B/W',()=>material().edgeExcludeBW,on=>updateMaterial({edgeExcludeBW:on}),()=>!materialEditable()||!supportsSelectedDof('edgeExcludeBW'),()=>mixedMaterial('edgeExcludeBW'));
- materialSlider('edgeSaturationGap','Saturation offset %',-100,100);
- const conditionalSaturation=checkbox('Adaptive glow contrast',()=>!!material().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'),()=>mixedMaterial('edgeSaturationGapConditional'));
- conditionalSaturation.title='Protect text when its boundary is too close in color to exterior glow. Saturation offset sets the separation and direction; the boundary threshold sets how many contacts must fail. Glow itself is unchanged.';
- materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!material().edgeSaturationGapConditional||mixedMaterial('edgeSaturationGapConditional'));
+ const contrastMaterial=()=>draft||sharedId()?material():acReadMaterial(host.read(),origin,selectedInkKeys().filter(k=>paintKeyParts(k)[1]==='text'));
+ materialSlider('edgeSaturationGap','Saturation offset %',-100,100,()=>!contrastMaterial().adaptiveContrastRestore||!sharedId()&&selectedInkKeys().some(k=>paintKeyParts(k)[1]!=='text'));
+ const conditionalSaturation=checkbox('Adaptive glow contrast',()=>!!contrastMaterial().edgeSaturationGapConditional,on=>updateMaterial({edgeSaturationGapConditional:on}),()=>!materialEditable()||!supportsSelectedDof('edgeSaturationGapConditional'));
+ conditionalSaturation.title='Adapt text color to exterior glow. Glow itself is unchanged.';
+ const restoreContrast=checkbox('Minimal contrast correction',()=>!!contrastMaterial().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore'));
+ restoreContrast.title='Automatically correct contrast using the smallest sufficient change in either direction. Takes precedence over slider-controlled adaptive contrast when both are on.';
+ materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!contrastMaterial().edgeSaturationGapConditional||!!contrastMaterial().adaptiveContrastRestore);
  materialSlider('edgeHueGap','Hue offset %',-50,50);
  if(section==='ac'){
   const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
