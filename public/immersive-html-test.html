@@ -17,13 +17,13 @@ canvas{display:block;width:min(100%,640px);height:auto;margin:12px 0}
 </style>
 </head>
 <body>
-<h1>Immersive HTML test</h1>
-<p>Enter VR, tap trigger and grip, then type with your keyboard. The actual HTML below should remain visible and update in VR. Exit VR to read the report.</p>
+<h1>Immersive HTML test · v3 (4m)</h1>
+<p>Enter VR, tap trigger and grip anywhere (no pointing required), then type with your keyboard. The actual HTML below should remain visible and update in VR. Exit VR to read the report.</p>
 <button id="enter">Enter immersive VR</button>
 <output id="report" role="status">Initializing…</output>
 <canvas id="surface" content="drawable" width="640" height="320">
   <div id="panel" drawable>
-    <h2>Live HTML inside VR</h2>
+    <h2>Live HTML inside VR · v3</h2>
     <p id="counts">Trigger: 0 · Grip: 0</p>
     <button id="trigger">Trigger +1</button><button id="grip">Grip +1</button>
     <p>Type here with the Bluetooth keyboard:</p>
@@ -60,7 +60,7 @@ if(!gl||typeof gl.texElementSubImage2D!=='function'||typeof canvas.getElementIma
  function draw(w,h,viewMatrix){
   gl.useProgram(program);gl.bindVertexArray(vao);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
   const a=w/h/2;gl.uniformMatrix4fv(mvp,false,viewMatrix||identity);
-  if(viewMatrix)gl.uniform2f(scale,1,.5);else gl.uniform2f(scale,Math.min(1,1/a),Math.min(1,a));
+  if(viewMatrix)gl.uniform2f(scale,.7,.35);else gl.uniform2f(scale,Math.min(1,1/a),Math.min(1,a));
   gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
  }
  function desktop(){gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.09,.11,.14,1);gl.clear(gl.COLOR_BUFFER_BIT);draw(canvas.width,canvas.height);}
@@ -101,9 +101,9 @@ if(!gl||typeof gl.texElementSubImage2D!=='function'||typeof canvas.getElementIma
     for(const source of previous.keys())if(!Array.from(active.inputSources).includes(source))previous.delete(source);
     const pose=xr.getViewerPose(space);
     if(pose){
-     // Place the 2m × 1m panel 2.4m in front of the initial viewer pose.
+     // Place the 1.4m × 0.7m panel 4m in front of the initial viewer pose.
      // Keep its world transform fixed; project it independently for each eye.
-     if(!model){const place=new Float32Array(identity);place[14]=-2.4;model=multiply(pose.transform.matrix,place,new Float32Array(16));}
+     if(!model){const place=new Float32Array(identity);place[14]=-4;model=multiply(pose.transform.matrix,place,new Float32Array(16));}
      gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(.09,.11,.14,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
      for(const view of pose.views){const v=layer.getViewport(view);gl.viewport(v.x,v.y,v.width,v.height);multiply(view.transform.inverse.matrix,model,viewModel);multiply(view.projectionMatrix,viewModel,projectionModel);draw(v.width,v.height,projectionModel);}
     }
