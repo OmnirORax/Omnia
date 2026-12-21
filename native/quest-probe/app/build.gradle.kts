@@ -1,0 +1,30 @@
+plugins {
+    id("com.android.application") version "8.11.1"
+    id("org.jetbrains.kotlin.android") version "2.1.0"
+    id("com.meta.spatial.plugin") version "0.15.0"
+}
+android {
+    namespace = "nexus.omnium.questprobe"
+    compileSdk = 34
+    defaultConfig {
+        applicationId = "nexus.omnium.questprobe"
+        minSdk = 34
+        targetSdk = 34
+        versionCode = 1
+        versionName = "0.1"
+        ndk { abiFilters += "arm64-v8a" }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    packaging { resources.excludes.add("META-INF/LICENSE") }
+}
+dependencies {
+    implementation("com.meta.spatial:meta-spatial-sdk:0.15.0")
+    implementation("com.meta.spatial:meta-spatial-sdk-toolkit:0.15.0")
+    implementation("com.meta.spatial:meta-spatial-sdk-vr:0.15.0")
+    implementation("com.meta.spatial:meta-spatial-sdk-isdk:0.15.0")
+}
+spatial { allowUsageDataCollection.set(false) }

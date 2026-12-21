@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="#101622">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <Button android:id="@+id/diagnostics" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Diagnostics"/>
+        <Button android:id="@+id/omnium" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Omnium preview"/>
+        <TextView android:id="@+id/raw" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:textSize="16sp" android:textColor="#FFFFFF"
+            android:text="Raw controller: waiting"/>
+    </LinearLayout>
+    <TextView android:id="@+id/ray" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="10dp" android:textColor="#9AC8FF" android:text="Panel ray: waiting"/>
+    <WebView android:id="@+id/web" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:focusable="true" android:focusableInTouchMode="true"/>
+</LinearLayout>

@@ -1,0 +1,130 @@
+package nexus.omnium.questprobe
+
+import android.os.Bundle
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.TextView
+import com.meta.spatial.core.*
+import com.meta.spatial.runtime.*
+import com.meta.spatial.toolkit.*
+import com.meta.spatial.vr.VRFeature
+import com.meta.spatial.vr.VrInputSystemType
+
+private val buttons = linkedMapOf(
+    ButtonBits.ButtonTriggerL to "L trigger", ButtonBits.ButtonTriggerR to "R trigger",
+    ButtonBits.ButtonSqueezeL to "L grip", ButtonBits.ButtonSqueezeR to "R grip",
+    ButtonBits.ButtonX to "X", ButtonBits.ButtonY to "Y",
+    ButtonBits.ButtonA to "A", ButtonBits.ButtonB to "B",
+    ButtonBits.ButtonThumbLClick to "L stick", ButtonBits.ButtonThumbRClick to "R stick",
+    ButtonBits.ButtonThumbLU to "L up", ButtonBits.ButtonThumbLD to "L down",
+    ButtonBits.ButtonThumbLL to "L left", ButtonBits.ButtonThumbLR to "L right",
+    ButtonBits.ButtonThumbRU to "R up", ButtonBits.ButtonThumbRD to "R down",
+    ButtonBits.ButtonThumbRL to "R left", ButtonBits.ButtonThumbRR to "R right",
+)
+private val mask = buttons.keys.fold(0) { a, b -> a or b }
+private fun names(bits: Int) = buttons.filterKeys { bits and it != 0 }.values.joinToString(", ").ifEmpty { "none" }
+
+// Observe input independently of Android's panel click handling.
+private class RawControllerProbe(private val report: (String) -> Unit) : SystemBase() {
+    private var previous = 0
+    private var seen = 0
+    private var last = ""
+    override fun execute() {
+        var current = 0
+        Query.where { has(Controller.id) }.eval().forEach { entity ->
+            if (entity.isLocal()) {
+                val controller = entity.getComponent<Controller>()
+                if (controller.isActive) current = current or controller.buttonState
+            }
+        }
+        current = current and mask
+        if (previous != current) {
+            val changed = previous xor current
+            seen = seen or current
+            val down = changed and current
+            val up = changed and current.inv()
+            last = "Down: ${names(down)} / Up: ${names(up)}"
+            previous = current
+            report("$last  |  Seen: ${names(seen)}")
+        }
+    }
+}
+
+class QuestProbeActivity : AppSystemActivity() {
+    @Volatile private var rawView: TextView? = null
+
+    override fun registerFeatures(): List<SpatialFeature> =
+        listOf(VRFeature(this, inputSystemType = VrInputSystemType.SIMPLE_CONTROLLER))
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        systemManager.registerSystem(RawControllerProbe { message ->
+            rawView?.let { view -> view.post { view.text = message } }
+        })
+    }
+
+    override fun onSceneReady() {
+        super.onSceneReady()
+        scene.setReferenceSpace(ReferenceSpace.LOCAL_FLOOR)
+        Entity.createPanelEntity(
+            R.layout.probe_panel,
+            Transform(Pose(Vector3(0f, 1.55f, 2.6f), Quaternion(0f, 0f, 0f))),
+        )
+    }
+
+    override fun registerPanels(): List<PanelRegistration> = listOf(
+        LayoutXMLPanelRegistration(
+            registrationId = R.layout.probe_panel,
+            layoutIdCreator = { R.layout.probe_panel },
+            settingsCreator = {
+                UIPanelSettings(
+                    shape = QuadShapeOptions(width = 2.4f, height = 1.35f),
+                    display = DpDisplayOptions(width = 1280f, height = 720f, dpi = 240),
+                    input = PanelInputOptions(clickButtons = ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR),
+                )
+            },
+            panelSetupWithRootView = { root, panel, _ ->
+                rawView = root.findViewById<TextView>(R.id.raw)
+                val ray = root.findViewById<TextView>(R.id.ray)
+                panel.addInputListener(object : InputListener {
+                    override fun onInput(receiver: SceneObject, hitInfo: HitInfo, sourceOfInput: Entity,
+                        changed: Int, buttonState: Int, downTime: Long): Boolean {
+                        val relevant = changed and mask
+                        if (relevant != 0) {
+                            val uv = hitInfo.textureCoordinate
+                            val message = "Panel ray: ${names(relevant)} | held: ${names(buttonState and mask)} | UV: ${uv.x}, ${uv.y}"
+                            ray.post { ray.text = message }
+                        }
+                        return false // Never consume events needed by the native WebView.
+                    }
+                })
+                val web = root.findViewById<WebView>(R.id.web)
+                web.settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                }
+                web.webChromeClient = WebChromeClient()
+                web.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                        request.url.scheme != "https"
+                }
+                fun showDiagnostics() {
+                    val html = assets.open("diagnostics.html").bufferedReader().use { it.readText() }
+                    web.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+                }
+                root.findViewById<Button>(R.id.diagnostics).setOnClickListener { showDiagnostics() }
+                root.findViewById<Button>(R.id.omnium).setOnClickListener {
+                    web.loadUrl("https://pr-121.omnia-web-bae.pages.dev/")
+                }
+                showDiagnostics()
+            },
+        )
+    )
+}
