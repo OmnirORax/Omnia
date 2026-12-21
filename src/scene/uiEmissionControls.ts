@@ -373,7 +373,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    applyAppearance(world,glowWorld(world,settings));
   });
  };
- function colorLimitPicker(label:string,read:()=>ACGlowColorLimit,write:(limit:ACGlowColorLimit)=>void,unavailable:()=>boolean,mixed?:()=>boolean){
+ function colorLimitPicker(label:string,read:()=>ACGlowColorLimit,write:(limit:ACGlowColorLimit)=>void,previewLimit:(limit?:ACGlowColorLimit)=>void,unavailable:()=>boolean,mixed?:()=>boolean){
   const row=checkbox(label,()=>read().enabled,enabled=>write({...read(),enabled}),unavailable,mixed);
   const colorLimitPad=document.createElement('button'),colorLimitPoint=document.createElement('span'),colorLimitValues=document.createElement('output');
   colorLimitPad.type='button';
@@ -384,7 +384,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   colorLimitControls.className='ac-glow-limit-controls';
   colorLimitControls.append(colorLimitPad,colorLimitValues);
   body.append(colorLimitControls);
-  let pendingColorLimit:ACGlowColorLimit|undefined;
+  let pendingColorLimit:ACGlowColorLimit|undefined,previewFrame:number|undefined;
   const drawColorLimit=(limit:ACGlowColorLimit)=>{
    colorLimitPoint.style.left=limit.saturation*100+'%';
    colorLimitPoint.style.top=(1-limit.brightness)*100+'%';
@@ -395,24 +395,40 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const unit=(value:number)=>Math.round(Math.max(0,Math.min(1,value))*100)/100;
   const updateLimitPoint=(event:PointerEvent)=>{
    const rect=colorLimitPad.getBoundingClientRect();
-   pendingColorLimit={enabled:true,saturation:unit((event.clientX-rect.left)/rect.width),brightness:unit(1-(event.clientY-rect.top)/rect.height)};
-   drawColorLimit(pendingColorLimit);
+   const next={enabled:true,saturation:unit((event.clientX-rect.left)/rect.width),brightness:unit(1-(event.clientY-rect.top)/rect.height)};
+   if(sameValue(pendingColorLimit,next))return;
+   pendingColorLimit=next;
+   drawColorLimit(next);
+   if(previewFrame===undefined)previewFrame=requestAnimationFrame(()=>{
+    previewFrame=undefined;
+    if(pendingColorLimit)previewLimit(pendingColorLimit);
+   });
   };
+  const finish=()=>{
+   const limit=pendingColorLimit;
+   if(previewFrame!==undefined)cancelAnimationFrame(previewFrame);
+   previewFrame=undefined;pendingColorLimit=undefined;
+   if(limit)previewLimit();
+   drawColorLimit(read());
+   return limit;
+  };
+  subscriptions.push(()=>{finish();});
   colorLimitPad.onpointerdown=event=>{
    if(event.button!==0||colorLimitPad.disabled)return;
    colorLimitPad.setPointerCapture(event.pointerId);
    updateLimitPoint(event);
   };
-  colorLimitPad.onpointermove=event=>{if(colorLimitPad.hasPointerCapture(event.pointerId))updateLimitPoint(event);};
+  colorLimitPad.onpointermove=event=>{if(pendingColorLimit&&colorLimitPad.hasPointerCapture(event.pointerId))updateLimitPoint(event);};
   colorLimitPad.onpointerup=event=>{
-   if(!colorLimitPad.hasPointerCapture(event.pointerId))return;
+   if(!pendingColorLimit||!colorLimitPad.hasPointerCapture(event.pointerId))return;
    updateLimitPoint(event);
-   const colorLimit=pendingColorLimit!;
-   pendingColorLimit=undefined;
-   attempt(()=>write(colorLimit));
+   const colorLimit=finish();
+   if(colorLimit&&!colorLimitPad.disabled)attempt(()=>write(colorLimit));
   };
-  colorLimitPad.onlostpointercapture=()=>{pendingColorLimit=undefined;drawColorLimit(read());};
+  colorLimitPad.onlostpointercapture=()=>{if(pendingColorLimit)finish();};
+  colorLimitPad.onpointercancel=()=>{finish();};
   colorLimitPad.onkeydown=event=>{
+   if(event.key==='Escape'&&pendingColorLimit){event.preventDefault();finish();return;}
    const directions:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
    const change=directions[event.key];
    if(!change||colorLimitPad.disabled)return;
@@ -424,17 +440,19 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const limit=read();
    colorLimitControls.hidden=!limit.enabled;
    colorLimitPad.disabled=unavailable();
+   if(pendingColorLimit&&(colorLimitPad.disabled||!limit.enabled))finish();
    drawColorLimit(pendingColorLimit??limit);
   });
   return [row,colorLimitControls] as const;
  }
  const textColorKeys=()=>selectedInkKeys().filter(k=>paintKeyParts(k)[1]==='text');
  const textColorMaterial=()=>draft||sharedId()?material():acReadMaterial(host.read(),origin,textColorKeys());
+ const textColorLimitWorld=(world:World,textColorLimit:ACGlowColorLimit)=>sharedId()?materialWorld(world,{textColorLimit}):acEditMaterialWorld(world,origin,textColorKeys(),{textColorLimit});
  const addTextColorLimit=()=>colorLimitPicker('Limit text color',()=>textColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT,
-  textColorLimit=>{
-   if(sharedId()){updateMaterial({textColorLimit});return;}
-   const keys=textColorKeys();
-   if(keys.length)host.change(world=>applyAppearance(world,acEditMaterialWorld(world,origin,keys,{textColorLimit})));
+  textColorLimit=>host.change(world=>applyAppearance(world,textColorLimitWorld(world,textColorLimit))),
+  limit=>{
+   const world=host.read();
+   previewEditedPaint(world,limit?textColorLimitWorld(world,limit):world,sharedId()?sharedConsumers():textColorKeys());
   },()=>!!draft||(sharedId()?!(supportsSelectedDof('textColorLimit')||sharedConsumers().some(k=>paintKeyParts(k)[1]==='text')):!textColorKeys().length));
  if(section==='text'){
  addTextColorLimit();
@@ -644,7 +662,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const target=spreadSelectionTarget(),available=target==='both'?supportsSelectedDof('textAccumulationLimit')&&supportsSelectedDof('patternAccumulationLimit'):supportsSelectedDof(target==='texture'?'patternAccumulationLimit':'textAccumulationLimit');limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.setAttribute('aria-checked',limitToggle.indeterminate?'mixed':String(limitToggle.checked));limitToggle.disabled=!numericGlowEditable()||!values.length||!available;limitRow.style.opacity=available?'':'.42';
  });
  const [colorLimitRow,colorLimitControls]=colorLimitPicker('Limit emission color',()=>glow().colorLimit??DEFAULT_GLOW_COLOR_LIMIT,
-  colorLimit=>updateGlow({colorLimit}),()=>!numericGlowEditable()||!supportsSelectedDof('colorLimit'),
+  colorLimit=>updateGlow({colorLimit}),limit=>previewGlow(limit?{colorLimit:limit}:undefined),()=>!numericGlowEditable()||!supportsSelectedDof('colorLimit'),
   ()=>mixedGlow(g=>!!g.colorLimit?.enabled,'colorLimit'));
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
  const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
