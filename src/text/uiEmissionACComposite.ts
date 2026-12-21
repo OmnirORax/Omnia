@@ -13,6 +13,17 @@ export function limitACEmissionColor(rgb:readonly number[],start:readonly number
  return rgb.map(channel=>value*(1-(1-channel/peak)*chromaScale));
 }
 
+/** Display-space reference for a texture glow over its existing backdrop.
+ * A unit-weight texture target supplies the ceiling for accumulated glow. */
+export function limitACTextureColor(base:readonly number[],pattern:readonly number[],start:readonly number[],limit:ACGlowColorLimit){
+ if(!limit.enabled)return pattern;
+ const delta=pattern.map((channel,i)=>channel-base[i]);
+ const initial=start.map((channel,i)=>Math.max(0,channel-base[i]));
+ const glow=limitACEmissionColor(delta.map(channel=>Math.max(0,channel)),initial,limit);
+ const scale=Math.min(1,...glow.map((channel,i)=>channel>0?(1-base[i])/channel:1));
+ return base.map((channel,i)=>Math.max(0,Math.min(1,channel+glow[i]*scale+Math.min(0,delta[i])*limit.brightness)));
+}
+
 /** Common core settings; locked cores have no intensity-dependent invalidation. */
 export function acCoreSettings(emission?:ActiveUiEmission){
  const g=activeACGlow(emission),locked=g?.coreLock??true,core=g&&!locked?acCoreRadiance(g):{gain:1,uniform:0};

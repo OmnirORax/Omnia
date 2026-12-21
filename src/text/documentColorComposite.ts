@@ -213,19 +213,30 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     }
     return light;
   }
-  vec3 limitEmissionColor(vec3 visible,vec3 light,float mass){
-   if(acGlowColorLimit.x<0.0)return visible;
-   if(mass<=0.0)return vec3(0.0);
-   vec3 startingLight=acResponse(light/mass,acHighlight);
-   vec3 start=clamp(displayColour(startingLight),0.0,1.0);
-   vec3 rgb=clamp(displayColour(visible),0.0,1.0);
+  vec3 limitGlowDisplayColor(vec3 rgb,vec3 start){
    float startPeak=uiPeak(start),peak=uiPeak(rgb);
    if(peak<=0.0||startPeak<=0.0)return vec3(0.0);
    float saturation=1.0-min(rgb.r,min(rgb.g,rgb.b))/peak;
    float startSaturation=1.0-min(start.r,min(start.g,start.b))/startPeak;
    float value=min(peak,startPeak)*acGlowColorLimit.y;
    float chromaScale=saturation>0.0?min(saturation,startSaturation)*acGlowColorLimit.x/saturation:0.0;
-   return linearColour(value*(1.0-(1.0-rgb/peak)*chromaScale));
+   return value*(1.0-(1.0-rgb/peak)*chromaScale);
+  }
+  vec3 limitEmissionColor(vec3 visible,vec3 light,float mass){
+   if(acGlowColorLimit.x<0.0)return visible;
+   if(mass<=0.0)return vec3(0.0);
+   vec3 start=clamp(displayColour(acResponse(light/mass,acHighlight)),0.0,1.0);
+   return linearColour(limitGlowDisplayColor(clamp(displayColour(visible),0.0,1.0),start));
+  }
+  vec3 limitTextureColor(vec3 base,vec3 pattern,vec3 start){
+   vec3 background=displayColour(base);
+   vec3 delta=displayColour(pattern)-background;
+   vec3 initial=max(displayColour(start)-background,vec3(0.0));
+   vec3 glow=limitGlowDisplayColor(max(delta,vec3(0.0)),initial);
+   // Preserve the limited glow's RGB ratios when the backdrop has less headroom.
+   vec3 available=mix(vec3(1.0),(1.0-background)/max(glow,vec3(.000001)),step(vec3(.000001),glow));
+   glow*=min(1.0,min(available.r,min(available.g,available.b)));
+   return linearColour(clamp(background+glow+min(delta,vec3(0.0))*acGlowColorLimit.y,0.0,1.0));
   }
   vec3 limitTextColor(vec3 ink){
    if(acTextColorLimit.x<0.0)return ink;
@@ -249,6 +260,10 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
      float cutoff=acGlowBWCutoff>=0.0?acGlowBWCutoff:acVisibleColorOnly;
      vec3 textureSource=cutoff>0.0?linearColour(uiVisibleColorSource(displayColour(original),cutoff,acGlowBWCutoff>=0.0?acGlowBlackOnly:acNeutralBlackOnly)):original;
      vec3 pattern=acPatternTarget(textureSource,base,max(weight,0.0),acPatternIntensityCoupled?acGain:1.0,acPatternIntensityCoupled?acUniformIntensity:0.0);
+     if(acGlowColorLimit.x>=0.0&&weight>0.0){
+      vec3 start=acPatternTarget(textureSource,base,1.0,acPatternIntensityCoupled?acGain:1.0,acPatternIntensityCoupled?acUniformIntensity:0.0);
+      pattern=limitTextureColor(base,pattern,start);
+     }
      auraDelta=(pattern-base)*patternExterior;
     }
     return auraDelta;

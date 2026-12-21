@@ -1,4 +1,4 @@
-import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings,limitACEmissionColor} from '../src/text/uiEmissionACComposite.ts';
+import {acPatternTarget,acEmissionResponse,acEmissionLayer,acCoreSettings,limitACEmissionColor,limitACTextureColor} from '../src/text/uiEmissionACComposite.ts';
 import {offsetEdgeSV,offsetEdgeHue,coreColorGaps,coreColorDelta,acEdgeContrastGLSL,AC_EDGE_CONTRAST_MODES,acEdgeContrastIndex,acEdgeContrastStrength} from '../src/properties/uiEdgeContrast.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,6 +20,21 @@ test('emission color limits scale the starting HSV and hold under accumulation',
  assert.deepEqual(limitACEmissionColor(start,start,{...limit,enabled:false}),start);
  assert.equal(validACGlow({...DEFAULT_AC_GLOW,colorLimit:limit}),true);
  assert.equal(validACGlow({...DEFAULT_AC_GLOW,colorLimit:{...limit,brightness:1.01}}),false);
+});
+test('texture color limits act on glow over the backdrop and cap accumulated contributions',()=>{
+ const base=[.125,.25,.375],start=[.25,.5,.75];
+ const limit={enabled:true,saturation:.8,brightness:.8};
+ const bounded=limitACTextureColor(base,start,start,limit);
+ const accumulated=limitACTextureColor(base,[.3125,.625,.9375],start,limit);
+ const glow=bounded.map((v,i)=>v-base[i]);
+ near(Math.max(...glow),.375*.8);
+ near(1-Math.min(...glow)/Math.max(...glow),(1-.125/.375)*.8);
+ for(let i=0;i<3;i++)near(accumulated[i],bounded[i]);
+ assert.deepEqual(limitACTextureColor(base,base,start,limit),base);
+ assert.deepEqual(limitACTextureColor(base,start,start,{...limit,brightness:0}),base);
+ assert.deepEqual(limitACTextureColor(base,start,start,{...limit,enabled:false}),start);
+ const white=[1,1,1];
+ assert.deepEqual(limitACTextureColor(white,white,white,limit),white);
 });
 test('background modes reserve the same ceiling; compression preserves more midtones',()=>{
  for(const highlights of [false,true]){

@@ -676,7 +676,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const values=profiles.flatMap(({key,profile:g})=>{const leaf=key?paintKeyParts(key)[1] as GlowLeaf:undefined,target=effectiveSpreadTarget(g),textSupported=!leaf||supportsGlowDof(leaf,'textAccumulationLimit'),textureSupported=!leaf||supportsGlowDof(leaf,'patternAccumulationLimit');return [...(textSupported&&target!=='texture'&&acTextEmissionEnabled(g)?[g.textAccumulationLimit!=null]:[]),...(textureSupported&&target!=='emission'&&acTextureGlowEnabled(g)?[g.patternAccumulationLimit!=null]:[])];});
   const target=spreadSelectionTarget(),available=target==='both'?supportsSelectedDof('textAccumulationLimit')&&supportsSelectedDof('patternAccumulationLimit'):supportsSelectedDof(target==='texture'?'patternAccumulationLimit':'textAccumulationLimit');limitToggle.checked=values.length>0&&values.every(Boolean);limitToggle.indeterminate=values.some(Boolean)&&!values.every(Boolean);limitToggle.setAttribute('aria-checked',limitToggle.indeterminate?'mixed':String(limitToggle.checked));limitToggle.disabled=!numericGlowEditable()||!values.length||!available;limitRow.style.opacity=available?'':'.42';
  });
- const [colorLimitRow,colorLimitControls]=colorLimitPicker('Limit emission color',()=>glow().colorLimit??DEFAULT_GLOW_COLOR_LIMIT,
+ const [colorLimitRow,colorLimitControls]=colorLimitPicker('Limit glow color',()=>glow().colorLimit??DEFAULT_GLOW_COLOR_LIMIT,
   colorLimit=>updateGlow({colorLimit}),limit=>previewGlow(limit?{colorLimit:limit}:undefined),()=>!numericGlowEditable()||!supportsSelectedDof('colorLimit'),
   ()=>mixedGlow(g=>!!g.colorLimit?.enabled,'colorLimit'));
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
