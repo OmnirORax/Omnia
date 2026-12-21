@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application") version "8.11.1"
-    id("org.jetbrains.kotlin.android") version "2.1.0"
+    id("org.jetbrains.kotlin.android") version "2.2.21"
     id("com.meta.spatial.plugin") version "0.15.0"
 }
 android {

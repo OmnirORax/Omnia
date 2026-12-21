@@ -18,13 +18,14 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.4.1'
+          gradle-version: '8.13'
+          cache-read-only: false
       - name: Install Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0"
       - name: Build standalone probe
-        run: gradle -p native/quest-probe :app:assembleDebug --no-daemon
+        run: gradle -p native/quest-probe :app:assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: omnium-quest-probe
