@@ -1,3 +1,4 @@
+import {createXRWorldPanel} from './world/xrWorkspacePanel.ts';
 import {createWorldSpatialPaint} from './world/spatialMaterialPaint.ts';
 import {effectivePaintTuning,paintConsumerInputs} from './scene/imageV2Settings.ts';
 import {patternSourceTargets,ruleAuto,ruleAutoGlow} from './scene/autoColors.ts';
@@ -132,8 +133,12 @@ export function createWorld(host: HTMLElement, input: Input) {
   const selectionMarked=(id:string)=>rangePreview?.has(id)??selectedKeys.has(id);
   let selected: readonly Origin[] = [], selectedEdges: readonly Edge[] = [], filter: ReadonlySet<string> | undefined;
   let fullRenderPending=false;
-  const scheduler=createRenderScheduler(now=>{const full=fullRenderPending;fullRenderPending=false;if(full||!pipeline.renderWallpaperOnly())renderFrame(now);});
-  const renderScheduler={request(interactive=false){fullRenderPending=true;scheduler.request(interactive);},cancel(){fullRenderPending=false;scheduler.cancel();}};
+  let xrPanel:ReturnType<typeof createXRWorldPanel>|undefined;
+  let xrInputTask:(()=>void)|undefined;
+  const queuePointerFrame=(run:()=>void)=>{if(!xrPanel?.active)return requestAnimationFrame(run);xrInputTask=run;return -1;};
+  const cancelPointerFrame=(id:number)=>{if(id===-1)xrInputTask=undefined;else cancelAnimationFrame(id);};
+  const scheduler=createRenderScheduler(now=>{if(xrPanel?.active)return;const full=fullRenderPending;fullRenderPending=false;if(full||!pipeline.renderWallpaperOnly())renderFrame(now);});
+  const renderScheduler={request(interactive=false){fullRenderPending=true;if(!xrPanel?.active)scheduler.request(interactive);},cancel(){fullRenderPending=false;scheduler.cancel();}};
   let scale = 1, inputFrame = 0, hover: string | undefined, lastPoint: Point | undefined, picks: T.Object3D[] = [];
   let mountedWorld: World | undefined,omnic:OmnicSurface|undefined,omnicGesture:{surface:OmnicSurface;id:number;bounds:OmnicSurface['bounds']}|undefined;
   const omnicPoint=new T.Vector3(),omnicCenter=new T.Vector3(),omnicQuaternion=new T.Quaternion(),omnicScale=new T.Vector3();
@@ -171,7 +176,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     commit(id, position) { const result = input.park(visuals.get(id)!.node.origin, vector({x:position.x / scale,y:position.y / scale,z:position.z / scale}),drivingOrigins); return geometry(result); },
   });
   const connectors:{key:string;source:Origin;line:T.Line<T.BufferGeometry,T.LineBasicMaterial>;arrow:T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>}[]=[];
-  const pipeline=createPipeline(renderer,scene,camera,()=>renderScheduler.request(),()=>scheduler.request()),session=createSceneSession(pipeline.wallpaper,input.feedback);
+  const pipeline=createPipeline(renderer,scene,camera,()=>renderScheduler.request(),()=>{if(xrPanel?.active)fullRenderPending=true;else scheduler.request();}),session=createSceneSession(pipeline.wallpaper,input.feedback);
   if(import.meta.env.DEV)Object.assign(window,{omniumRippleAudit:()=>pipeline.wallpaper.rippleMetrics()});
   let fontRevision=0,pushDirty=false,pushSignature='',pushRevision=0,relocationPin:string|undefined;const relocating=new Set<string>();
   document.fonts.addEventListener('loadingdone',()=>{fontRevision++;if(world)update(world,selected,filter,selectedEdges);});
@@ -234,11 +239,18 @@ export function createWorld(host: HTMLElement, input: Input) {
       boundRotation.render();
       edges.visible=!navigation.active&&!(gesture?.dragged&&gesture.mode==='move');
       const cameraStamp=`${camera.matrixWorld.elements.join(',')}/${camera.aspect}/${scale}`;if(cameraStamp!==ghostCameraStamp){ghostCameraStamp=cameraStamp;pipeline.refreshTextCenter();if(pointerInside&&!gesture&&!navigation.active&&!drive.active&&!axisPicking&&lastPoint)processPointer();}
-      if(!world.activeAxis)axisView.update(operationWorld(),scale);pipeline.render();
+      if(!world.activeAxis)axisView.update(operationWorld(),scale);if(xrPanel?.active)xrPanel.drawWorld();else pipeline.render();
       if((animated||[...visuals.values()].some(v=>v.group.visible&&v.object?.visible&&v.object.userData.motion))&&!document.hidden)renderScheduler.request();
       if ((selected.length||rangePreview?.size) && !reduced.matches && !document.hidden) renderScheduler.request();
   }
-  const resize = new ResizeObserver(() => { const box = host.getBoundingClientRect(); pipeline.resize(box.width, box.height); camera.aspect = box.width / Math.max(1, box.height); camera.updateProjectionMatrix(); request(); }); resize.observe(host);
+  const resizeWorld=()=>{const box=host.getBoundingClientRect();if(!xrPanel?.active)pipeline.resize(box.width,box.height);camera.aspect=box.width/Math.max(1,box.height);camera.updateProjectionMatrix();request();};
+  const resize=new ResizeObserver(resizeWorld);resize.observe(host);
+  xrPanel=createXRWorldPanel(renderer,scene,camera,{
+   start(){scheduler.cancel();fullRenderPending=true;if(inputFrame){cancelPointerFrame(inputFrame);inputFrame=0;}},
+   frame(time){const task=xrInputTask;xrInputTask=undefined;task?.();if(fullRenderPending){fullRenderPending=false;renderFrame(time);}},
+   end(){xrInputTask=undefined;if(inputFrame){cancelPointerFrame(inputFrame);inputFrame=0;}resizeWorld();},
+   feedback:input.feedback,
+  });
   controls.addEventListener('change', () => { navigator.orientation.copy(camera.quaternion); request(); });
   function pointer(p: Point) { const r = canvas.getBoundingClientRect(); ray.setFromCamera(new T.Vector2((p.x-r.left)/r.width*2-1, -(p.y-r.top)/r.height*2+1), camera); }
   function pointed(p: Point, exclude?: ReadonlySet<string>, nodesOnly=false): { origin?: Origin; edge?: Edge;axis?:string;axisIndex?:number } {
@@ -484,7 +496,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   let cursorSelectionBlocked=false;
   function finishCursorRange(){return commitSelection(false);}
   function commitSelection(forAction=true){
-   if(gesture?.mode!=='range'||!forAction&&!gesture.passive)return false;if(inputFrame){cancelAnimationFrame(inputFrame);inputFrame=0;processPointer();}if(!gesture||gesture.mode!=='range')return false;
+   if(gesture?.mode!=='range'||!forAction&&!gesture.passive)return false;if(inputFrame){cancelPointerFrame(inputFrame);inputFrame=0;processPointer();}if(!gesture||gesture.mode!=='range')return false;
    cursorSelectionBlocked=true;if(!forAction&&!gesture.dragged){restore();return false;}
    const ids=rangeCandidates(gesture),origins=gesture.passive||gesture.volume?ids:[...new Map([...input.committedSelection(),...ids].map(id=>[key(id),id])).values()];restore();input.range(origins,false);return origins.length>0;
   }
@@ -553,7 +565,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   window.addEventListener('keyup',event=>{if(['Control','Meta','Shift'].includes(event.key)){cursorSelectionBlocked=false;cursorRange(event);}});
   window.addEventListener('blur',()=>{cursorSelectionBlocked=false;if(gesture?.passive)restore();});
   canvas.addEventListener('pointerdown',event=>{
-   if(event.button===0&&selectionLatch.active&&(!gesture||gesture.passive)&&!creating&&!input.picking()&&!originPick&&!axisPicking&&!connectorDrag&&!alignment&&!drive.active&&!navigation.active&&!boundRotation.active&&!event.altKey){const hit=pointed({x:event.clientX,y:event.clientY});if(!hit.origin&&!hit.edge&&!hit.axis){event.preventDefault();event.stopImmediatePropagation();selectionLatch.clear();cursorSelectionBlocked=true;if(inputFrame){cancelAnimationFrame(inputFrame);inputFrame=0;}restore();input.clear();return;}}
+   if(event.button===0&&selectionLatch.active&&(!gesture||gesture.passive)&&!creating&&!input.picking()&&!originPick&&!axisPicking&&!connectorDrag&&!alignment&&!drive.active&&!navigation.active&&!boundRotation.active&&!event.altKey){const hit=pointed({x:event.clientX,y:event.clientY});if(!hit.origin&&!hit.edge&&!hit.axis){event.preventDefault();event.stopImmediatePropagation();selectionLatch.clear();cursorSelectionBlocked=true;if(inputFrame){cancelPointerFrame(inputFrame);inputFrame=0;}restore();input.clear();return;}}
    if(!gesture?.passive)return;if(event.button===0&&event.shiftKey&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!selectionLatch.active&&pointed({x:event.clientX,y:event.clientY},undefined,true).origin){cursorSelectionBlocked=true;restore();return;}const active=commitSelection();if(event.button===0){event.preventDefault();event.stopImmediatePropagation();if(active){const ids=[...input.committedSelection()];mount(ids[0],{x:event.clientX,y:event.clientY},ids);}}},true);
   canvas.addEventListener('pointerdown',event=>{
     if(event.button===1){event.preventDefault();event.stopImmediatePropagation();const hit=pointed({x:event.clientX,y:event.clientY});middlePress={pointer:event.pointerId,origin:hit.axis??(input.originChord()?activeAxis().id:undefined),axisIndex:hit.axisIndex};canvas.setPointerCapture(event.pointerId);return;}
@@ -568,7 +580,7 @@ export function createWorld(host: HTMLElement, input: Input) {
     if(altPreview){finishPaint(true);altPreview=false;}
     if(axisPicking&&event.button===0){axisPicking.pointer=event.pointerId;event.preventDefault();event.stopImmediatePropagation();canvas.setPointerCapture(event.pointerId);return;}
     const initial=pointed({x:event.clientX,y:event.clientY},undefined,event.shiftKey&&!event.ctrlKey&&!event.metaKey);if(alignment&&event.button===2&&!event.altKey&&initial.origin)finishAlignment();if(alignment&&event.button===2){event.preventDefault();event.stopImmediatePropagation();if(event.button===2){alignment.pointer=event.pointerId;controls.enabled=false;canvas.setPointerCapture(event.pointerId);}return;}if(alignment){event.preventDefault();event.stopImmediatePropagation();if(event.button===0)finishAlignment(true);return;}if(event.button!==2&&startsConnector(event,!!initial.origin,input.picking())){beginConnector(event,initial.origin!);return;}
-    if(inputFrame){cancelAnimationFrame(inputFrame);inputFrame=0;}lastPoint={x:event.clientX,y:event.clientY};
+    if(inputFrame){cancelPointerFrame(inputFrame);inputFrame=0;}lastPoint={x:event.clientX,y:event.clientY};
     if(event.button===2){ghost.visible=false;axisView.setCoordinatesVisible(false);cancelDrive();navigation.begin(event,{...NAV_DEFAULTS,...world.settings?.navigation,actor:'camera',...(event.shiftKey?{mode:'orbit' as const,pivot:'focus' as const}:{}),...(pointOfView?{mode:'look' as const}:{})});}
     nudging.finish(true);held.clear();secondary.cancel();secondarySurface=undefined;
     if(omnicGesture&&omnicGesture.id===event.pointerId){const point=editPoint(event,omnicGesture.surface);if(point)omnicGesture.surface.down(point,event);event.preventDefault();event.stopImmediatePropagation();return;}
@@ -643,11 +655,11 @@ export function createWorld(host: HTMLElement, input: Input) {
   canvas.addEventListener('pointerleave',()=>{pointerInside=false;if(!gesture){ghost.visible=false;hoverCandidate=undefined;axisView.setCoordinatesVisible(false);request();}});
   canvas.addEventListener('pointerenter',()=>{pointerInside=true;axisView.setCoordinatesVisible(coordinatesVisible);});
   window.addEventListener('pointermove',event=>{if(secondary.move({x:event.clientX,y:event.clientY})&&gesture?.button===2)gesture.dragged=true;},true);
-  canvas.addEventListener('pointermove',event=>{if(input.degreeActive?.())return;lastPoint={x:event.clientX,y:event.clientY};if(!cursorSelectionBlocked&&!gesture&&!event.buttons&&effectiveSelectionDimension(event))cursorRange(event);if(boundRotation.move(event))return;if(alignment?.pointer===event.pointerId){const delta=alignment.project({x:event.clientX,y:event.clientY}).divideScalar(scale).sub(new T.Vector3(...alignment.origin));if(delta.length()>1e-5){alignment.direction=xyz(delta.normalize());if(!inputFrame)inputFrame=requestAnimationFrame(()=>{inputFrame=0;previewAlignment();});}return;}pointerShift=event.shiftKey;lastPoint={x:event.clientX,y:event.clientY};if(connectorDrag?.pointer===event.pointerId){const end=connectorDrag.project({x:event.clientX,y:event.clientY}),positions=connectorDrag.line.geometry.getAttribute('position') as T.BufferAttribute;positions.setXYZ(1,end.x,end.y,end.z);positions.needsUpdate=true;connectorDrag.line.geometry.computeBoundingSphere();request();return;}if(navigation.move(event))return;if(omnicGesture&&omnicGesture.id===event.pointerId){const point=editPoint(event,omnicGesture.surface);if(point)omnicGesture.surface.move(point,event);return;}if(omnic?.origin){const point=editPoint(event,omnic,true);omnic.hover?.(!!point);if(point)omnic.move(point,event);}lastPoint={x:event.clientX,y:event.clientY};if(!inputFrame)inputFrame=requestAnimationFrame(()=>{void processPointer();});});
+  canvas.addEventListener('pointermove',event=>{if(input.degreeActive?.())return;lastPoint={x:event.clientX,y:event.clientY};if(!cursorSelectionBlocked&&!gesture&&!event.buttons&&effectiveSelectionDimension(event))cursorRange(event);if(boundRotation.move(event))return;if(alignment?.pointer===event.pointerId){const delta=alignment.project({x:event.clientX,y:event.clientY}).divideScalar(scale).sub(new T.Vector3(...alignment.origin));if(delta.length()>1e-5){alignment.direction=xyz(delta.normalize());if(!inputFrame)inputFrame=queuePointerFrame(()=>{inputFrame=0;previewAlignment();});}return;}pointerShift=event.shiftKey;lastPoint={x:event.clientX,y:event.clientY};if(connectorDrag?.pointer===event.pointerId){const end=connectorDrag.project({x:event.clientX,y:event.clientY}),positions=connectorDrag.line.geometry.getAttribute('position') as T.BufferAttribute;positions.setXYZ(1,end.x,end.y,end.z);positions.needsUpdate=true;connectorDrag.line.geometry.computeBoundingSphere();request();return;}if(navigation.move(event))return;if(omnicGesture&&omnicGesture.id===event.pointerId){const point=editPoint(event,omnicGesture.surface);if(point)omnicGesture.surface.move(point,event);return;}if(omnic?.origin){const point=editPoint(event,omnic,true);omnic.hover?.(!!point);if(point)omnic.move(point,event);}lastPoint={x:event.clientX,y:event.clientY};if(!inputFrame)inputFrame=queuePointerFrame(()=>{void processPointer();});});
   canvas.addEventListener('auxclick',event=>{if(event.button===1)event.preventDefault();});
   canvas.addEventListener('pointerup',event=>{if(event.button===1&&middlePress?.pointer===event.pointerId){const press=middlePress;middlePress=undefined;confirmMiddle(event,press.origin,press.axisIndex);return;}
     if(gesture?.mode!=='range'||gesture.pointer!==event.pointerId||gesture.button!==event.button)return;
-    if(inputFrame)cancelAnimationFrame(inputFrame);lastPoint={x:event.clientX,y:event.clientY};processPointer();
+    if(inputFrame)cancelPointerFrame(inputFrame);lastPoint={x:event.clientX,y:event.clientY};processPointer();
     const currentRange=gesture;
     if(releaseRange(gesture,event,{candidates:()=>rangeCandidates(gesture!),finish:()=>{gesture=undefined;previewRange();rectangle.hidden=true;edges.visible=true;controls.enabled=!drive.active;},range:(origins,extend)=>{if(!extend)selectionGroup=origins.length?{ids:origins.map(key),order:currentRange!.volume!.right}:undefined;input.range(origins,extend);},pick:origin=>{cancelDrive();input.pick(origin,true,true);}}))return;
   },true);
@@ -660,7 +672,7 @@ export function createWorld(host: HTMLElement, input: Input) {
 
     if(navigation.acceptsRelease(event)&&navigation.finish()){secondary.cancel();secondarySurface=undefined;cancelOmnic();gesture=undefined;axisView.setCoordinatesVisible(coordinatesVisible);if(lastPoint)processPointer();request();return;}
     if(omnicGesture&&omnicGesture.id===event.pointerId){const gesture=omnicGesture,point=editPoint(event,gesture.surface);if(!(event.buttons&1)){omnicGesture=undefined;controls.enabled=!drive.active;}if(point)gesture.surface.up(point,event);else gesture.surface.cancel();if(event.button===2&&secondarySurface){secondarySurface.released=true;if(secondarySurface.context)secondarySurface=undefined;}request();return;}
-    if((gesture?.mode==='move'||gesture?.mode==='range'||gesture?.mode==='drive')&&gesture.pointer===event.pointerId){if(inputFrame)cancelAnimationFrame(inputFrame);lastPoint={x:event.clientX,y:event.clientY};processPointer();}
+    if((gesture?.mode==='move'||gesture?.mode==='range'||gesture?.mode==='drive')&&gesture.pointer===event.pointerId){if(inputFrame)cancelPointerFrame(inputFrame);lastPoint={x:event.clientX,y:event.clientY};processPointer();}
     const g=gesture;if(!g||g.pointer!==event.pointerId||g.button!==event.button)return;if(g.mode==='move')ghost.visible=false;g.end={x:event.clientX,y:event.clientY};g.dragged ||= Math.hypot(g.end.x-g.start.x,g.end.y-g.start.y)>=4;gesture=undefined;previewRange();rectangle.hidden=true;edges.visible=true;controls.enabled=!drive.active;
     try{
       if(g.mode==='paint'){if(!stroke?.session.points.length&&hoverCandidate&&!hoverCandidate.valid)input.feedback(hoverCandidate.rejection??'Choose a free brush placement.');finishPaint();return;}
@@ -771,6 +783,7 @@ export function createWorld(host: HTMLElement, input: Input) {
   return { update,previewPaint,previewAppearance,documentChanged(next:World){world=next;const nodes=new Map(next.nodes.map(node=>[key(node.origin),node]));for(const [id,visual]of visuals)visual.node=nodes.get(id)??visual.node;},session,commitSelection,saveCamera(){const state=readCamera();seenCamera=state;universalHistory.branches.changed('world.camera.state');input.cameraChanged(state);},restoreCamera(value:CameraState|undefined){restoreCamera(value);presentation();},point:creationPoint,center:()=>hoverCandidate?.valid?hoverCandidate.anchor:navigator.initialized?xyz(navigator.position.clone().divideScalar(scale)):xyz(controls.target.clone().divideScalar(scale)),request,
     editOmnic(surface:OmnicSurface){if(omnic!==surface){cancelOmnic();omnic=surface;request();}return()=>{if(omnic===surface){cancelOmnic();omnic=undefined;request();}};},
     focusInput(){canvas.focus();},
+    get xrSupported(){return xrPanel?.supported??false;},enterXR:()=>xrPanel?.enter(),leaveXR:()=>xrPanel?.leave(),
     revealContent(origins:readonly Origin[]){for(const origin of origins){const id=key(origin);retained.closed.delete(id);retained.open.add(id);}presentation();},
     cameraState:readCamera,restoreComparisonCamera(value:CameraState){restoreCamera(value);seenCamera=world.camera;presentation();},
     get reference(){return activeAxis();},
