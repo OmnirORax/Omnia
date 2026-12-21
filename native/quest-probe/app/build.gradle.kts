@@ -1,3 +1,10 @@
+// Meta's Gradle plugin brings its own compiler onto the shared build classpath.
+// Align it with KGP to avoid binary-incompatible compiler argument classes.
+buildscript {
+    configurations.named("classpath") {
+        resolutionStrategy.force("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.2.21")
+    }
+}
 plugins {
     id("com.android.application") version "8.11.1"
     id("org.jetbrains.kotlin.android") version "2.2.21"

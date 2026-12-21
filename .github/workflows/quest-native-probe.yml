@@ -26,6 +26,9 @@ jobs:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0"
       - name: Build standalone probe
         run: gradle -p native/quest-probe :app:assembleDebug --no-daemon --stacktrace
+      - name: Report build classpath on failure
+        if: failure()
+        run: gradle -p native/quest-probe :app:buildEnvironment --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: omnium-quest-probe
