@@ -78,6 +78,20 @@ test('adaptive contrast applies one boundary-derived offset to the complete conn
  assert.match(gpu,/regionContrast\?\.dispose\(\);regionContrast=undefined/);
 });
 
+test('text color limits configure the ink independently of emission',()=>{
+ const {material,uniforms:u}=createDocumentColorComposite(null,null,null);
+ try{
+  const ink={...acInkMaterial(),textColorLimit:{enabled:true,saturation:.6,brightness:.8}};
+  const palette={version:2,mode:'text',colors:['#ffffff'],paintTuning:{'ordinary:text':{brightness:1,transparency:0,material:ink}}};
+  u.acGlowColorLimit.value.set(.9,.7);
+  configureGlyphMaterials(u,palette,'text');
+  assert.deepEqual(u.acTextColorLimit.value.toArray(),[.6,.8]);
+  assert.deepEqual(u.acGlowColorLimit.value.toArray(),[.9,.7]);
+  configureGlyphMaterials(u,palette,'text',false);
+  assert.deepEqual(u.acTextColorLimit.value.toArray(),[-1,1]);
+ }finally{material.dispose();}
+});
+
 test('magic-wand glyph selection retains the whole island and only true exterior contacts',()=>{
  const width=9,height=5,mask=Uint8Array.from([
   0,0,0,0,0,0,0,0,0,

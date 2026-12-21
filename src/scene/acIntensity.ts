@@ -163,7 +163,7 @@ export function acEditGlowWorld(world:World,origin:Origin|undefined,keys:readonl
 export function acResetCarrierResponses(world:World,origin?:Origin):World{
  const {color:_color,...material}=acInkMaterial();
  const ink=acEditableMaterialCarrierKeys(world,origin),glow=acEditableGlowCarrierKeys(world,origin);
- let next=acEditMaterialWorld(world,origin,ink,{...material,brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.initial});
+ let next=acEditMaterialWorld(world,origin,ink,{...material,textColorLimit:{enabled:false,saturation:1,brightness:1},brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.initial});
  if(glow.length)next=acEditGlowWorld(next,origin,glow,{
   ...DEFAULT_AC_GLOW,sourceMode:'rgb',hueShift:AC_HUE_SHIFT.initial,hueShiftReverse:false,
   coreIndependent:false,coreProtected:undefined,coreStops:undefined,coreUniform:undefined,coreLevel:undefined,

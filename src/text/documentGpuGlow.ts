@@ -188,6 +188,7 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
 /** Configure AC independently of the shape producer. */
 export function configureACSurface(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],emission?:ActiveUiEmission,ac?:ACGlowSettings,tuning=DEFAULT_PAINT_TUNING){
  u.acRawSource.value=false;u.acFillIndependent.value=false;u.acCoreSaturationConditional.value=false;
+ u.acTextColorLimit.value.set(-1,1);
  u.acPaintBrightness.value=tuning.brightness;u.acPaintOpacity.value=1-tuning.transparency;
  u.acPale.value=ac?emission?.paleAmount??0:0;
  u.acVisibleColorOnly.value=ac?acBWThreshold(emission):0;
@@ -211,6 +212,8 @@ function setSourceMaterial(vector:THREE.Vector4,tuning:ACSourceTuning){vector.se
  * Source tuning does not alter shape or require a separately transformed texture. */
 export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],leaf:InkLeaf,automatic=true){
  const tuning=effectiveInkMaterial(palette,leaf),emission=activeUiEmission(palette);
+ const limit=automatic&&leaf==='text'?tuning.textColorLimit:undefined;
+ u.acTextColorLimit.value.set(limit?.enabled?limit.saturation:-1,limit?.brightness??1);
  u.acCoreSaturationConditional.value=automatic&&!!(tuning.edgeSaturationGapConditional||tuning.adaptiveContrastRestore);
  u.acRegionThreshold.value=tuning.adaptiveContrastThreshold??.5;
  u.acRegionRestore.value=automatic&&!!tuning.adaptiveContrastRestore;
