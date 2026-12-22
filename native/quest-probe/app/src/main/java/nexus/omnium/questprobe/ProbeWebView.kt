@@ -26,6 +26,10 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     var onVoiceCancel: (() -> Unit)? = null
     var voiceAllowed: () -> Boolean = { false }
     var onVoiceRequest: ((String) -> Unit)? = null
+    var onKeyboardChord: (() -> Unit)? = null
+    private val keyboardChordCandidates = mutableSetOf<String>()
+    private val keyboardChords = mutableSetOf<String>()
+    private var keyboardChordTapUntil = 0L
     var onHardwareKey: ((KeyEvent) -> Boolean)? = null
     var onEditorTap: ((Float, Float) -> Unit)? = null
     var needsEditorTap: () -> Boolean = { true }
@@ -64,6 +68,8 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
 
     fun setPanelInputMode(active: Boolean) {
         panelInputMode = active
+        keyboardChordCandidates.clear()
+        keyboardChords.clear()
         cancelControllerMouse()
         pendingTap?.let { removeCallbacks(it) }
         tapCandidate = false
@@ -73,6 +79,33 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
 
     fun noteControllerModifiers(event: KeyEvent) {
         controllerModifiers = event.metaState
+    }
+
+    fun keyboardChord(source: String, u: Float, v: Float, root: View) {
+        if (panelInputMode || diagnostics || width <= 0 || height <= 0 || root.width <= 0 || root.height <= 0) return
+        val rootLocation = IntArray(2)
+        val webLocation = IntArray(2)
+        root.getLocationInWindow(rootLocation)
+        getLocationInWindow(webLocation)
+        val x = (u * root.width + rootLocation[0] - webLocation[0]) / width
+        val y = (v * root.height + rootLocation[1] - webLocation[1]) / height
+        val flippedY = ((1f - v) * root.height + rootLocation[1] - webLocation[1]) / height
+        keyboardChordCandidates.add(source)
+        evaluateJavascript("window.__omniumQuestMouse?.keyboardChord('$source',$x,$y,$flippedY,$directHardwareInput)") { result ->
+            if (result != "true" || panelInputMode || diagnostics) return@evaluateJavascript
+            if (keyboardChordCandidates.contains(source)) keyboardChords.add(source)
+            keyboardChordTapUntil = SystemClock.uptimeMillis() + 250L
+            pendingTap?.let { removeCallbacks(it) }
+            pendingTap = null
+            tapCandidate = false
+            mouseTap = false
+            onKeyboardChord?.invoke()
+        }
+    }
+
+    fun endKeyboardChord(source: String) {
+        keyboardChordCandidates.remove(source)
+        if (keyboardChords.remove(source)) keyboardChordTapUntil = SystemClock.uptimeMillis() + 250L
     }
 
     fun controllerMouseEdge(source: String, bit: Int, button: Int, down: Boolean, u: Float, v: Float, root: View) {
@@ -156,6 +189,7 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     }
 
     private fun scheduleEditorTap(x: Float, y: Float) {
+        if (keyboardChords.isNotEmpty() || SystemClock.uptimeMillis() < keyboardChordTapUntil) return
         if (!nativeIme || !needsEditorTap() || width == 0 || height == 0) return
         pendingTap?.let { removeCallbacks(it) }
         val rx = x / width

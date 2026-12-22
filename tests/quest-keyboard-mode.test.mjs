@@ -65,4 +65,19 @@ test('stick dictation keeps the live editor and leaves middle-click unchanged el
  events.length=0;target=new HTMLInputElement();target.type='password';
  edge(true);assert.equal(edge(false),undefined);
  assert.deepEqual(events,['pointerdown','mousedown','pointerup','mouseup','auxclick']);
+
+ // Grip-first chord and trigger-first chord are both consumed only on an editor.
+ const grip=(down)=>bridge.edge('r',2,2,down,.5,.5,.5,false,false,false,false,true);
+ target=field;events.length=0;
+ grip(true);assert.deepEqual(events,[]);
+ assert.equal(bridge.keyboardChord('r',.5,.5,.5,true),true);grip(false);
+ assert.deepEqual(events,[]);assert.equal(document.activeElement,field);
+ assert.equal(bridge.keyboardChord('r',.5,.5,.5,false),true);grip(true);grip(false);
+ assert.deepEqual(events,[]);
+ // Ordinary right click on a text field still works without a chord.
+ grip(true);grip(false);
+ assert.deepEqual(events,['pointerdown','mousedown','contextmenu','pointerup','mouseup','auxclick']);
+ events.length=0;target=new Element();
+ assert.equal(bridge.keyboardChord('r',.5,.5,.5,true),false);
+ grip(true);assert.deepEqual(events,['pointerdown','mousedown','contextmenu']);grip(false);
 });

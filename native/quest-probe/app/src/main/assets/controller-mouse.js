@@ -39,6 +39,8 @@
   suppressBrowserKeyboard(document.activeElement);
   const POINTER_ID = 920121, masks = [1, 4, 2, 8, 16];
   let last = null, active = null, capture = null, flipY = true;
+  let pendingGrip = null;
+  const keyboardGrips = new Set();
   // Bounded diagnostics, only records actual browser long tasks, never frame polling.
   const longTasks = [];
   if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
@@ -89,6 +91,14 @@
   const hit = p => document.elementFromPoint(p.x,p.y);
   const targetFor = (p) => capture?.isConnected ? capture :
     active?.target?.isConnected ? active.target : hit(p);
+  const beginMouse = gesture => {
+    const {target,start,button,mods} = gesture;
+    active = gesture;
+    gesture.compat = emit(target,'pointerdown',start,button,masks[button],mods);
+    if (active !== gesture) return;
+    if (gesture.compat) emit(target,'mousedown',start,button,masks[button],mods,false);
+    if (button === 2 && active === gesture) emit(target,'contextmenu',start,button,masks[button],mods,false);
+  };
   const cancel = (source = null) => {
     if (active && (source === null || source === active.source)) {
       const gesture = active;
@@ -96,12 +106,18 @@
       if (target) emit(target,'pointercancel',gesture.last,gesture.button,0,gesture.mods);
       active = null; capture = null;
     }
+    if (pendingGrip && (source === null || source === pendingGrip.source)) pendingGrip = null;
+    if (source === null) keyboardGrips.clear(); else keyboardGrips.delete(source);
     if (voicePress && (source === null || source === voicePress.source)) voicePress = null;
     if (source === null) { held.clear(); voiceTarget = null; }
   };
   window.addEventListener('pointermove', event => {
     if (!event.isTrusted) return;
     last = {x:event.clientX,y:event.clientY};
+    if (pendingGrip && Math.hypot(last.x-pendingGrip.start.x,last.y-pendingGrip.start.y)>=12) {
+      const gesture = pendingGrip; pendingGrip = null;
+      if (gesture.target.isConnected) beginMouse(gesture);
+    }
     if (!active) return;
     const p = last;
     // Small ray jitter must not turn a stationary right click into a camera drag.
@@ -127,16 +143,26 @@
         ' · longest JS task (60s): '+(recent.length ? Math.round(Math.max(...recent.map(t=>t.duration)))+' ms' : 'none')+
         (window.__omniumQuestTiming?.() || '');
     },
+    keyboardChord(source, x, y, flippedY, open) {
+      const el = editorFrom(hit(point(x,y,flippedY)));
+      if (!el || el.type === 'number' || active || (pendingGrip && pendingGrip.source !== source)) return false;
+      if (open && editorFrom(document.activeElement) !== el) el.focus({preventScroll:true});
+      if (open && editorFrom(document.activeElement) !== el) return false;
+      if (pendingGrip?.source === source) pendingGrip = null;
+      keyboardGrips.add(source);
+      return true;
+    },
     edge(source, bit, button, down, x, y, flippedY, ctrlKey, shiftKey, altKey, metaKey, voiceEnabled = false) {
       const p = point(x,y,flippedY);
       const mods = {ctrlKey,shiftKey,altKey,metaKey};
       const identity = source + ':' + bit;
       if (down) {
         if (held.has(identity)) return;
+        if (button === 2 && keyboardGrips.has(source)) { held.add(identity); return; }
         held.add(identity);
         // Omnium already owns one mouse drag at a time; don't reinterpret a held
         // controller button after a different gesture releases.
-        if (active || voicePress || ![1,2,3,4].includes(button)) return;
+        if (active || voicePress || pendingGrip || ![1,2,3,4].includes(button)) return;
         const target = hit(p);
         if (!target) return;
         const field = voiceEnabled && button === 1 && editorFrom(target);
@@ -145,13 +171,17 @@
           return;
         }
         const gesture = {source,identity,button,target,start:p,last:p,mods,moved:false,compat:false};
-        active = gesture;
-        gesture.compat = emit(target,'pointerdown',p,button,masks[button],mods);
-        if (active !== gesture) return;
-        if (gesture.compat) emit(target,'mousedown',p,button,masks[button],mods,false);
-        if (button === 2 && active === gesture) emit(target,'contextmenu',p,button,masks[button],mods,false);
+        // A text-field grip can be the first half of the keyboard chord.
+        // Keep ordinary grip clicks and drags everywhere else immediate.
+        if (button === 2 && editorFrom(target)) pendingGrip = gesture;
+        else beginMouse(gesture);
       } else {
         held.delete(identity);
+        if (button === 2 && keyboardGrips.delete(source)) return;
+        if (pendingGrip?.identity === identity) {
+          const gesture = pendingGrip; pendingGrip = null;
+          if (gesture.target.isConnected) beginMouse(gesture);
+        }
         if (voicePress?.identity === identity) {
           const press = voicePress; voicePress = null;
           if (!voiceEnabled || Math.hypot(p.x-press.start.x,p.y-press.start.y)>12 ||
@@ -192,6 +222,7 @@
     },
     cancelButton(source, bit) {
       const identity = source + ':' + bit;
+      if (pendingGrip?.identity === identity) pendingGrip = null;
       if (voicePress?.identity === identity) voicePress = null;
       if (active?.identity === identity) cancel(source);
       held.delete(identity);

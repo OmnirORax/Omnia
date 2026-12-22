@@ -111,7 +111,6 @@ class QuestProbeActivity : AppSystemActivity() {
     private val panelChord = PanelModeChord()
     @Volatile private var panelPlacement: QuestPanelPlacement? = null
     @Volatile private var panelModeHint: View? = null
-    @Volatile private var panelKeyboardToggle: View? = null
     private var panelReport = ""
     @Volatile private var voiceInput: QuestVoiceInput? = null
 
@@ -130,7 +129,6 @@ class QuestProbeActivity : AppSystemActivity() {
             panelWeb?.let { web -> web.post {
                 web.setPanelInputMode(active)
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
-                panelKeyboardToggle?.visibility = if (active || web.diagnostics) View.GONE else View.VISIBLE
                 panelReport = ""
                 if (active) web.evaluateJavascript("window.__omniumQuestMouse?.diagnostics()", { raw ->
                     val report = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() as? String }.getOrNull()
@@ -224,7 +222,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.40 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE v0.41 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
@@ -243,12 +241,14 @@ class QuestProbeActivity : AppSystemActivity() {
                 }
                 panel.addInputListener(object : InputListener {
                     private val acceptedStickClicks = mutableMapOf<String, Int>()
+                    private val keyboardChordSources = mutableSetOf<String>()
                     private var observedEpoch = 0
                     override fun onInput(receiver: SceneObject, hitInfo: HitInfo, sourceOfInput: Entity,
                         changed: Int, buttonState: Int, downTime: Long): Boolean {
                         if (observedEpoch != panelChord.epoch) {
                             observedEpoch = panelChord.epoch
                             acceptedStickClicks.clear()
+                            keyboardChordSources.clear()
                         }
                         if (panelChord.active) return true
                         val relevant = changed and mask
@@ -256,6 +256,28 @@ class QuestProbeActivity : AppSystemActivity() {
                             val uv = hitInfo.textureCoordinate
                             val message = "Panel ray: ${names(relevant)} | held: ${names(buttonState and mask)} | UV: ${uv.x}, ${uv.y}"
                             ray.post { ray.text = message }
+                        }
+                        // Both triggers must come from this same physical controller.
+                        // Latch until both are released, independent of edge order.
+                        val chordMask = ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR or
+                            ButtonBits.ButtonSqueezeL or ButtonBits.ButtonSqueezeR
+                        if (changed and chordMask != 0 && !web.diagnostics) {
+                            val source = sourceOfInput.entityId.toString()
+                            val raw = runCatching { sourceOfInput.getComponent<Controller>().buttonState }.getOrDefault(0)
+                            val state = buttonState or raw
+                            val leftPair = ButtonBits.ButtonTriggerL or ButtonBits.ButtonSqueezeL
+                            val rightPair = ButtonBits.ButtonTriggerR or ButtonBits.ButtonSqueezeR
+                            if (buttonState and chordMask == 0) {
+                                if (keyboardChordSources.remove(source)) web.post { web.endKeyboardChord(source) }
+                            } else if (changed and buttonState and chordMask != 0 &&
+                                (state and leftPair == leftPair || state and rightPair == rightPair) &&
+                                keyboardChordSources.add(source)) {
+                                val uv = hitInfo.textureCoordinate
+                                val u = uv.x
+                                val v = uv.y
+                                if (u.isFinite() && v.isFinite())
+                                    web.post { if (!panelChord.active) web.keyboardChord(source, u, v, root) }
+                            }
                         }
                         val mapped = changed and controllerMouseMask
                         val directionChanged = changed and stickDirectionMask != 0
@@ -317,7 +339,8 @@ class QuestProbeActivity : AppSystemActivity() {
                         // A button released away from the panel must never leave a stuck drag.
                         val source = sourceOfInput.entityId.toString()
                         acceptedStickClicks.remove(source)
-                        web.post { web.cancelControllerMouse(source) }
+                        keyboardChordSources.remove(source)
+                        web.post { web.endKeyboardChord(source); web.cancelControllerMouse(source) }
                     }
                 })
                 val nativeField = root.findViewById<EditText>(R.id.native_keyboard_test)
@@ -332,29 +355,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 web.onVoiceRequest = voice::request
                 web.voiceAllowed = { nativeEntry.physicalPreferred }
                 web.onVoiceCancel = voice::cancel
-                // One compact, always available preference; no web UI or
-                // editor focus changes are needed to select the default.
-                val keyboardToggle = Button(root.context).apply {
-                    isAllCaps = false
-                    isFocusable = false
-                    isFocusableInTouchMode = false
-                    textSize = 12f
-                    minHeight = 0
-                    minimumHeight = 0
-                    setPadding(12, 0, 12, 0)
-                    fun refreshLabel() {
-                        text = if (nativeEntry.physicalPreferred) "Keyboard: physical" else "Keyboard: virtual"
-                    }
-                    refreshLabel()
-                    setOnClickListener { voice.cancel(); nativeEntry.toggleKeyboardDefault(); refreshLabel() }
-                }
-                val density = root.resources.displayMetrics.density
-                (web.parent as FrameLayout).addView(keyboardToggle, FrameLayout.LayoutParams(
-                    (152 * density).toInt(), (36 * density).toInt(), Gravity.TOP or Gravity.END).apply {
-                    topMargin = (8 * density).toInt()
-                    marginEnd = (8 * density).toInt()
-                })
-                panelKeyboardToggle = keyboardToggle
+                web.onKeyboardChord = { voice.cancel(); nativeEntry.toggleFieldKeyboard() }
                 panelWeb = web
                 panelEditor = nativeField
                 panelTextEntry = nativeEntry
@@ -437,7 +438,6 @@ class QuestProbeActivity : AppSystemActivity() {
                     root.findViewById<Button>(R.id.keyboard_mode))
                 fun setDiagnosticChrome(visible: Boolean) {
                     diagnosticViews.forEach { it.visibility = if (visible) android.view.View.VISIBLE else android.view.View.GONE }
-                    keyboardToggle.visibility = if (visible || panelChord.active) View.GONE else View.VISIBLE
                     // Keep the native field at its proven size behind the WebView, rather
                     // than hiding or collapsing the actual Android IME focus target.
                     web.layoutParams = (web.layoutParams as android.widget.FrameLayout.LayoutParams).apply {

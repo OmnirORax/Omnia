@@ -31,9 +31,7 @@ class NativeWebTextEntry(
 ) {
     private val imm = field.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
     @Volatile private var token: String? = null
-    private val preferences = field.context.getSharedPreferences("quest-input", Context.MODE_PRIVATE)
-    var physicalPreferred = preferences.getBoolean("physical-keyboard", true)
-        private set
+    val physicalPreferred = true
     private var physicalMode = false
     private val pendingBrowserKeys = ArrayDeque<KeyEvent>()
     private var virtualOnly = false
@@ -69,12 +67,9 @@ class NativeWebTextEntry(
         // schedule an IME/focus callback unless a keyboard transition is needed.
         web.needsEditorTap = { !physicalPreferred || active || opening || virtualOnly || !web.directHardwareInput || !web.hasFocus() }
         web.onEditorTap = { x, y ->
-            val keepVirtual = virtualOnly || (active && !physicalMode)
+            // A normal field tap always returns to direct physical typing.
             if (active || opening || virtualOnly) cancel()
-            if (!keepVirtual && physicalPreferred) {
-                // Keep Chromium as the only editor, including its caret and selection.
-                focusBrowser()
-            } else begin(x, y, forceVirtual = true)
+            focusBrowser()
         }
         field.setOnEditorActionListener { _, action, _ ->
             if (active && action == EditorInfo.IME_ACTION_DONE) {
@@ -85,17 +80,15 @@ class NativeWebTextEntry(
         }
     }
 
-    // Choice affects future field taps, not hardware detection. Finish an
-    // existing virtual composition before returning to Chromium.
-    fun toggleKeyboardDefault() {
-        physicalPreferred = !physicalPreferred
-        preferences.edit().putBoolean("physical-keyboard", physicalPreferred).apply()
-        if (physicalPreferred) {
-            if (active) { if (!failed) { finishing = true; sync() } }
-            else { if (virtualOnly || opening) cancel(); focusBrowser() }
-        } else if (!active && !virtualOnly && !opening) {
-            web.directHardwareInput = false
-        }
+    // The chord is transient; physical keyboard input remains the default.
+    fun toggleFieldKeyboard() {
+        if (active) {
+            if (failed) { cancel(); focusBrowser() }
+            else { finishing = true; sync() }
+        } else if (virtualOnly || opening) {
+            cancel()
+            focusBrowser()
+        } else begin(forceVirtual = true)
     }
 
     // K opens the keyboard outside an editor; Ctrl+K while editing preserves the letter k.
