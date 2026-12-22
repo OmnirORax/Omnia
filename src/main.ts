@@ -3,7 +3,7 @@ import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
 import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
 import {createAutoColors,paintCarrierActive} from './scene/autoColors.ts';
-import {acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acApplyAppearance} from './scene/acIntensity.ts';
+import {acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acApplyAppearance,acEditableGlowCarrierKeys,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
 import {createScreenColorPicker} from './ui/screenColorPicker.ts';
 import {selectedDocumentText} from './text/export.ts';
@@ -230,6 +230,16 @@ function feedback(text: string) { message = text; refresh(); }
 function backgroundPickerKeys(world:World){
  return paintCarrierActive(world.appearance?.imageColors?.default,'background')
   ?acEditableMaterialCarrierKeys(world).filter(key=>key==='ordinary:background'):[];
+}
+function toggleNativeWindowContourGlow(){
+ if(store.presentationWorld!==store.world){feedback('Return to B to edit glow.');return;}
+ const keys=acEditableGlowCarrierKeys(store.world).filter(key=>key==='ordinary:borderGlow');
+ if(!keys.length){feedback('Enable and unlock AC window contour glow first.');return;}
+ attempt(()=>store.change(world=>{
+  const glow=acReadGlow(world,undefined,keys);
+  const native=!!glow.clipInterior&&(glow.clipInteriorMode??'native')==='native';
+  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInterior:!native,clipInteriorMode:'native'}));
+ }));
 }
 function enableBackgroundAutoColor(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
@@ -957,6 +967,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {label:'Label',key:'L',run:editLabel},
  {id:SCREEN_COLOR_PICKER_ID,label:'Pick screen color',key:'G',run:pickScreenColor},
  {label:'Enable window background Auto',key:'Shift+G',run:enableBackgroundAutoColor},
+ {label:'Toggle native window contour glow',key:'Ctrl+G',run:toggleNativeWindowContourGlow},
  ].map(action=>{const defaultKey=action.key&&normalizeShortcut(action.key),id=('id' in action?action.id:undefined)??worldShortcutId(defaultKey??action.key??action.label);return {...action,id,scope:'scope' in action?String(action.scope):undefined,defaultKey:defaultKey??'',execute:action.run,run:()=>runWorldAction(id),key:shortcuts.get({category:'Omnium',id,label:action.label,defaultKey:defaultKey??''})};});}
 installContextActions();
 registerControlShortcutCatalog(()=>[...COMPARISON_SHORTCUTS,...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope}))]);
