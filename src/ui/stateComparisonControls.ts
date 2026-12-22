@@ -13,9 +13,11 @@ export function reserveComparisonShortcuts(catalog:readonly ShortcutDefinition[]
    assignAvailableDefault(shortcuts,definition,[index===0?'Alt+Shift+A':'Alt+Shift+B'],catalog);
 }
 export function installComparisonControls(comparison:StateComparison,branches:StateBranches,prepare:()=>void,feedback:(message:string)=>void){
- const root=document.createElement('div'),shield=document.createElement('div');
+ const dialog=document.createElement('dialog'),root=document.createElement('div'),shield=document.createElement('div');
+ dialog.setAttribute('aria-label','State branches and comparison');dialog.setAttribute('data-input-owner','');
+ dialog.style.cssText='max-width:min(720px,94vw);padding:12px;border-radius:6px;';dialog.append(root);
  root.setAttribute('role','group');root.setAttribute('aria-label','Global before/after comparison');root.setAttribute('data-input-owner','');
- root.style.cssText='position:fixed;right:8px;bottom:8px;z-index:2147483647;display:flex;flex-wrap:wrap;max-width:calc(100vw - 16px);align-items:center;gap:4px;padding:4px;background:#17171b;border-radius:6px;color:#fff;font:12px system-ui;';
+ root.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:4px;';
  shield.setAttribute('aria-hidden','true');shield.setAttribute('data-ui-paint-owner','');
  shield.style.cssText='position:fixed;inset:0;z-index:2147483646;background:transparent!important;';shield.hidden=true;
  const make=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;button.style.cssText='font:inherit;min-width:0;padding:4px 7px;cursor:pointer;';root.append(button);return button;};
@@ -26,6 +28,9 @@ export function installComparisonControls(comparison:StateComparison,branches:St
  mergeBranch.title='Apply this branch’s deltas to Main and retain the saved branch';
  deleteBranch.title='Delete this saved branch without merging its changes';
  const run=(action:()=>void)=>{try{action();}catch(error){feedback(error instanceof Error?error.message:String(error));}};
+ const closeButton=make('Close');closeButton.onclick=()=>dialog.close();
+ dialog.addEventListener('close',()=>{if(!dialog.open)dialog.remove();});
+ const open=()=>run(()=>{if(dialog.open)return;document.body.append(dialog);try{dialog.showModal();}catch(error){dialog.remove();throw error;}});
  const capture=()=>run(()=>{if(comparison.mode!=='before')prepare();comparison.capture();});
  const toggle=()=>run(()=>{if(comparison.mode!=='before')prepare();comparison.toggle();});
  const clear=()=>run(()=>comparison.clear());
@@ -156,7 +161,7 @@ export function installComparisonControls(comparison:StateComparison,branches:St
  deltaButton.onclick=()=>branchAction(()=>openDeltas(false));
  mergeBranch.onclick=()=>branchAction(()=>openDeltas(true));
  branches.subscribe(syncBranches);comparison.subscribe(syncBranches);
- comparison.subscribe(sync);shortcuts.subscribe(sync);sync();syncBranches();document.body.append(shield,root);
+ comparison.subscribe(sync);shortcuts.subscribe(sync);sync();syncBranches();document.body.append(shield);
  const inside=(event:Event)=>event.target instanceof Node&&root.contains(event.target);
  window.addEventListener('keydown',event=>{
   const before=comparison.mode==='before';
@@ -170,5 +175,5 @@ export function installComparisonControls(comparison:StateComparison,branches:St
  },true);
  for(const type of ['pointerdown','pointerup','mousedown','mouseup','click','dblclick','auxclick','contextmenu','wheel','beforeinput','paste','cut','drop'] as const)
   window.addEventListener(type,event=>{if(comparison.mode==='before'&&!inside(event)){event.preventDefault();event.stopImmediatePropagation();}},{capture:true,passive:false});
- return {capture,toggle,clear};
+ return {capture,toggle,clear,open};
 }

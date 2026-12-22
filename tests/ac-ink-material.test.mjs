@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acGlowNeutralFilter,validACGlow} from '../src/properties/uiEmission.ts';
 import {acInkMaterial,validACInkMaterial} from '../src/properties/acSourceInk.ts';
-import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editGlowResponses,windowContourUsesNativeShadow,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editGlowResponses,windowContourUsesNativeShadow,backgroundPaletteColor,backgroundInkMaterial,carrierPickerColorEdit,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
 import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acEditNeutralWorld,acResetCarrierResponses} from '../src/scene/acIntensity.ts';
 import {validPaletteSettings} from '../src/properties/textPalette.ts';
+import {createColorSession} from '../src/ui/colorSession.ts';
 
 test('the first text color limit edit is saved on older Text materials and can be toggled off',()=>{
  const previous={uiEmission:DEFAULT_UI_EMISSION};
@@ -170,4 +171,33 @@ test('window contour clipping switches only its native presentation and round-tr
  assert.equal(validACGlow({...glowLeafProfile(next,'ordinary','borderGlow'),clipInterior:1}),false);
  const off=editGlowResponses(next,['ordinary:borderGlow'],{clipInterior:false});
  assert.equal(windowContourUsesNativeShadow({...next,glowProfiles:off.profiles,inkFilters:off.filters},true),false);
+});
+
+test('Auto color picker reads the backdrop without replacing manual color until an explicit edit',()=>{
+ const previous={uiEmission:DEFAULT_UI_EMISSION,inkFilters:{shared:{},components:{background:{local:{color:'#123456',backgroundAutoColor:true}}}}};
+ const palette={...previous,version:2,mode:'text',colors:['#aa0000'],dominantColor:'#006600'};
+ assert.equal(backgroundPaletteColor(palette),'#006600');
+ assert.equal(backgroundInkMaterial(palette).color,'#006600');
+ assert.equal(paintLeafMaterial(previous,'ordinary','background').color,'#123456');
+ assert.equal(backgroundPaletteColor({...palette,dominantColor:'#0000aa'}),'#0000aa');
+ const edits=editInkResponses(previous,['ordinary:background'],carrierPickerColorEdit('#123abc',true));
+ const next={...previous,...edits};
+ assert.equal(!!paintLeafMaterial(next,'ordinary','background').backgroundAutoColor,false);
+ assert.equal(backgroundInkMaterial({...palette,...edits}).color,'#123abc');
+ assert.equal(paintLeafMaterial(previous,'ordinary','background').backgroundAutoColor,true);
+ assert.deepEqual(carrierPickerColorEdit('#123abc',false),{color:'#123abc'});
+});
+
+test('adjusting the Auto picker previews manual color, cancel restores Auto, and acceptance commits once',()=>{
+ let settings={uiEmission:DEFAULT_UI_EMISSION,inkFilters:{shared:{},components:{background:{local:{color:'#123456',backgroundAutoColor:true}}}}},preview=settings,commits=0;
+ const edit=(color)=>({...settings,...editInkResponses(settings,['ordinary:background'],carrierPickerColorEdit(color,!!paintLeafMaterial(settings,'ordinary','background').backgroundAutoColor))});
+ const palette={version:2,mode:'text',colors:['#aa0000'],dominantColor:'#006600'};
+ const effective=value=>backgroundInkMaterial({...palette,...value}).color;
+ const session=createColorSession({value:effective(settings),preview:color=>{preview=edit(color);},commit:color=>{settings=preview=edit(color);commits++;},cancel:()=>{preview=settings;}});
+ session.input('#112233');
+ assert.equal(effective(preview),'#112233');assert.equal(effective(settings),'#006600');
+ session.cancel();
+ assert.equal(effective(preview),'#006600');assert.equal(commits,0);
+ session.input('#223344');session.accept();
+ assert.equal(effective(settings),'#223344');assert.equal(!!paintLeafMaterial(settings,'ordinary','background').backgroundAutoColor,false);assert.equal(commits,1);
 });

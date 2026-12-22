@@ -5,11 +5,12 @@ import {sameValue} from '../core/equality.ts';
 import {intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
+import {bindColorSession} from '../ui/colorSession.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintCarrierActive,paintCarrierLocked,unlockedPaintCarrierKeys,setPaintCarrierActive,togglePaintCarrierEditing} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
-import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
+import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundPaletteColor,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
@@ -518,24 +519,40 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  autoColorControl.append('Auto ',autoColorInput);
  autoColorInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundAutoColor:autoColorInput.checked});sync();});
  colorRow.append('Color',colorInput,autoColorControl,sourceButton,resetButton);body.append(colorRow);
- colorInput.oninput=()=>previewMaterial({color:colorInput.value});
- colorInput.onchange=()=>attempt(()=>updateMaterial({color:colorInput.value}));
+ const pickerAutoState=()=>selectedValueState(materialValues('backgroundAutoColor').map(Boolean));
+ const readPickerColor=()=>{
+  const manual=selectedValueState(materialValues('color')).value;
+  const auto=pickerAutoState();
+  const palette=host.read().appearance?.text?.palette;
+  const value=auto.value?backgroundPaletteColor(palette)??manual:manual;
+  return typeof value==='string'?value:'#ffffff';
+ };
+ const colorDelta=(value:string)=>carrierPickerColorEdit(value,materialValues('backgroundAutoColor').some(Boolean));
+ const colorSession=bindColorSession(colorInput,{
+  read:readPickerColor,
+  preview:value=>{previewMaterial(colorDelta(value));syncColor();},
+  commit:value=>attempt(()=>{updateMaterial(colorDelta(value));previewMaterial();syncColor();}),
+  cancel:()=>{previewMaterial();syncColor();},
+ });
  sourceButton.onclick=()=>attempt(()=>{cancelEdits();updateMaterial({color:null});sync();});
- syncs.push(()=>{
+ function syncColor(){
   const state=selectedValueState(materialValues('color'));
-  if(document.activeElement!==colorInput)colorInput.value=typeof state.value==='string'?state.value:'#ffffff';
+  colorSession.sync(readPickerColor());
+  if(!colorSession.editing)colorInput.value=colorSession.value;
   const colorAvailable=supportsSelectedDof('color');
   const autoAvailable=!draft&&materialEditable()&&supportsSelectedDof('backgroundAutoColor');
-  const auto=selectedValueState(materialValues('backgroundAutoColor').map(Boolean));
-  autoColorControl.hidden=!autoAvailable;autoColorInput.checked=!!auto.value&&!auto.mixed;autoColorInput.indeterminate=auto.mixed;
-  autoColorInput.disabled=!autoAvailable;autoColorInput.setAttribute('aria-checked',auto.mixed?'mixed':String(autoColorInput.checked));
-  const autoActive=autoAvailable&&(!!auto.value||auto.mixed);
-  colorInput.disabled=!!draft||!materialEditable()||!colorAvailable||autoActive;colorRow.style.opacity=colorAvailable?'':'.42';
-  sourceButton.textContent=!state.mixed&&state.value===null?'Source ✓':'Source';
+  const auto=pickerAutoState(),previewingManual=colorSession.editing;
+  autoColorControl.hidden=!autoAvailable;
+  autoColorInput.checked=!!auto.value&&!auto.mixed&&!previewingManual;autoColorInput.indeterminate=auto.mixed&&!previewingManual;
+  autoColorInput.disabled=!autoAvailable;autoColorInput.setAttribute('aria-checked',autoColorInput.indeterminate?'mixed':String(autoColorInput.checked));
+  const autoActive=autoAvailable&&(!!auto.value||auto.mixed)&&!previewingManual;
+  colorInput.disabled=!!draft||!materialEditable()||!colorAvailable;colorRow.style.opacity=colorAvailable?'':'.42';
+  sourceButton.textContent=!autoActive&&!state.mixed&&state.value===null?'Source ✓':'Source';
   sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||autoActive||state.value===null&&!state.mixed;
   resetButton.disabled=!!draft||!!sharedId()||!selectedCarrierKeys().length;
-  colorRow.title=state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
- });
+  colorRow.title=autoActive?'Background-derived color; adjusting it switches to manual.':state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
+ }
+ syncs.push(syncColor);
  const paleRow=materialSlider('paleAmount','Pale %',0,99);
  balls.add(paleRow,'Pale %',()=>[{paleAmount:0},{paleAmount:.99}]);
  const backgroundRow=numeric('backgroundBrightness','Background brightness %',100,false);

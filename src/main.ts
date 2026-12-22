@@ -603,6 +603,7 @@ function searchActions():SearchAction[]{return [
  {label:'World',keywords:'world lattice names labels visibility',run:worldControls},
  {label:'Camera & rotation',keywords:'camera navigation 3d orbit look pan walk rotation sensitivity',run:openNavigation},
  {label:'History',keywords:'history undo redo scope steps',run:openHistory},
+ {label:'State branches & comparison',keywords:'branch version control Main merge deltas',run:comparisonControls.open},
  {label:'Comparison · Capture A',keywords:'freeze checkpoint baseline before after',run:comparisonControls.capture},
  {label:'Comparison · Toggle A/B',keywords:'freeze change compare before after baseline',run:comparisonControls.toggle},
  {label:'Undo',keywords:'undo history mb4 ctrl z control z',run:()=>travelHistory('undo')},

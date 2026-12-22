@@ -123,12 +123,17 @@ export function paintLeafMaterial(settings:PaletteSettings|undefined,source:Pain
  const material=paintLeafTuning(settings,source,leaf).material;
  return material?{...material,color:material.color??null,adaptiveContrastRestore:material.adaptiveContrastRestore??false,adaptiveContrastThreshold:material.adaptiveContrastThreshold??.5}:acInkMaterial(settings?.uiEmission);
 }
+export function backgroundPaletteColor(palette:TextPalette|undefined){return palette?.dominantColor??palette?.colors[0];}
+/** An explicit picker edit takes ownership from Auto in the same transaction. */
+export function carrierPickerColorEdit(color:string,autoBackground:boolean):Partial<ACInkMaterial>{
+ return autoBackground?{color,backgroundAutoColor:false}:{color};
+}
 /** Auto backgrounds reuse a solid, background-derived palette color. Resolve it
  * at the presentation boundary, never overwrite the authored manual input. */
 export function backgroundInkMaterial(palette:TextPalette|undefined):ACInkMaterial|undefined{
  const material=effectivePaintTuning(palette,'background').material;
  if(!material?.backgroundAutoColor)return material;
- const color=palette?.dominantColor??palette?.colors[0];
+ const color=backgroundPaletteColor(palette);
  return color?{...material,color}:material;
 }
 export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource){
