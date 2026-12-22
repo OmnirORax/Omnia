@@ -1,16 +1,15 @@
 import {VIEW_CLOSE,VIEW_GEOMETRY} from './viewHistory.ts';
 import {windowDrag} from './windowDrag.ts';
+import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
 function retainedGeometry(initial:string){let value=initial;return {read:()=>value,write:(next:string)=>{value=next;}};}
-let openingPoint: { x: number; y: number } | undefined;
-document.addEventListener('pointerdown', event => { openingPoint = { x: event.clientX, y: event.clientY }; }, true);
 
 export function panel(title: string, onClose?: () => void | boolean, placement:'cursor'|'default'='cursor',chrome:'standard'|'edge'='standard') {
   const owner=`panel:${++panelSequence}`;
-  const point = placement==='cursor'?openingPoint:undefined;
+  const point = placement==='cursor'?cursorPosition():undefined;
   const root = document.createElement('section'); root.className = 'panel'; root.setAttribute('role', 'dialog'); root.setAttribute('aria-label', title);
   root.dataset.inputOwner = '';
   const heading = document.createElement('header'), caption = document.createElement('span'), body = document.createElement('div');
