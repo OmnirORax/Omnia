@@ -27,7 +27,6 @@ import android.widget.TextView
 import com.meta.spatial.core.*
 import com.meta.spatial.runtime.*
 import com.meta.spatial.toolkit.*
-import com.meta.spatial.toolkit.Panel
 import com.meta.spatial.toolkit.dsl.entityId
 import com.meta.spatial.vr.VRFeature
 import com.meta.spatial.vr.VrInputSystemType
@@ -63,20 +62,26 @@ private val stickDirectionMask = stickDirections.values.fold(0) { a, b -> a or b
 private fun names(bits: Int) = buttons.filterKeys { bits and it != 0 }.values.joinToString(", ").ifEmpty { "none" }
 
 // Observe input independently of Android's panel click handling.
-private class RawControllerProbe(private val report: (String) -> Unit, private val input: (Int) -> Unit) : SystemBase() {
+private class RawControllerProbe(private val report: (String) -> Unit, private val input: (Int, Entity?, Entity?) -> Unit) : SystemBase() {
     private var previous = 0
     private var seen = 0
     private var last = ""
     override fun execute() {
         var current = 0
+        var leftGrip: Entity? = null
+        var rightGrip: Entity? = null
         Query.where { has(Controller.id) }.eval().forEach { entity ->
             if (entity.isLocal()) {
                 val controller = entity.getComponent<Controller>()
-                if (controller.isActive) current = current or controller.buttonState
+                if (controller.isActive) {
+                    current = current or controller.buttonState
+                    if (controller.buttonState and ButtonBits.ButtonSqueezeL != 0) leftGrip = entity
+                    if (controller.buttonState and ButtonBits.ButtonSqueezeR != 0) rightGrip = entity
+                }
             }
         }
         current = current and mask
-        input(current)
+        input(current, leftGrip, rightGrip)
         if (previous != current) {
             val changed = previous xor current
             seen = seen or current
@@ -97,32 +102,24 @@ class QuestProbeActivity : AppSystemActivity() {
     @Volatile private var nativeKeyFocus = false
     private val panelChord = PanelModeChord()
     @Volatile private var panelPlacement: QuestPanelPlacement? = null
-    @Volatile private var panelModeHint: TextView? = null
-    private var nativeHandleCheckAt = 0L
+    @Volatile private var panelModeHint: View? = null
 
-    private fun onRawControllerState(bits: Int) {
+    private fun onRawControllerState(bits: Int, leftGrip: Entity?, rightGrip: Entity?) {
         val placement = panelPlacement ?: return
-        if (nativeHandleCheckAt == 0L && !panelChord.latched && bits and faceButtonMask == 0) {
+        if (!panelChord.active && !panelChord.latched && bits and faceButtonMask == 0) {
             panelChord.update(bits, 0L)
             return
         }
         val now = SystemClock.uptimeMillis()
         if (panelChord.update(bits, now)) {
             val active = panelChord.active
-            placement.setEnabled(active)
-            nativeHandleCheckAt = if (active) now + 500L else 0L
+            placement.begin(bits)
             panelWeb?.let { web -> web.post {
                 web.setPanelInputMode(active)
-                panelModeHint?.text = "PANEL MODE  ·  A+B / X+Y to return"
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
             } }
-        }
-        if (nativeHandleCheckAt != 0L && now >= nativeHandleCheckAt) {
-            nativeHandleCheckAt = 0L
-            val status = placement.readiness()
-            panelModeHint?.let { hint -> hint.post {
-                if (panelChord.active) hint.text = "PANEL MODE  ·  $status  ·  A+B / X+Y to return"
-            } }
+        } else if (panelChord.active && !panelChord.latched) {
+            placement.update(bits, now, leftGrip, rightGrip)
         }
     }
 
@@ -159,7 +156,7 @@ class QuestProbeActivity : AppSystemActivity() {
     }
 
     override fun registerFeatures(): List<SpatialFeature> =
-        listOf(VRFeature(this, inputSystemType = VrInputSystemType.INTERACTION_SDK))
+        listOf(VRFeature(this, inputSystemType = VrInputSystemType.SIMPLE_CONTROLLER))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -173,12 +170,9 @@ class QuestProbeActivity : AppSystemActivity() {
     override fun onSceneReady() {
         super.onSceneReady()
         scene.setReferenceSpace(ReferenceSpace.LOCAL_FLOOR)
-        // Match Meta's native XML panel sample: capabilities exist at creation.
-        Entity.create(
-            Panel(R.layout.probe_panel),
+        Entity.createPanelEntity(
+            R.layout.probe_panel,
             Transform(Pose(Vector3(0f, 1.55f, 2.6f), Quaternion(0f, 0f, 0f))),
-            Grabbable(enabled = false),
-            questPanelResize(false),
         )
     }
 
@@ -192,10 +186,10 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                panelPlacement = QuestPanelPlacement(entity)
+                panelPlacement = QuestPanelPlacement(entity, panel) { scene.getViewerPose() }
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
-                    text = "PANEL MODE  ·  A+B / X+Y to return"
+                    text = "PANEL MODE  ·  Stick ↑↓: size  ·  Grip: grab  ·  Grip + stick: move / distance\nTrigger + stick ↑↓: curve  ·  Both grips: recenter  ·  A+B / X+Y: return"
                     setTextColor(android.graphics.Color.WHITE)
                     setBackgroundColor(0xE6101622.toInt())
                     textSize = 18f
@@ -215,9 +209,7 @@ class QuestProbeActivity : AppSystemActivity() {
                             observedEpoch = panelChord.epoch
                             acceptedStickClicks.clear()
                         }
-                        // Leave SDK listeners in charge of native grab/resize; the WebView
-                        // itself suppresses its mouse gestures while panel mode is active.
-                        if (panelChord.active) return false
+                        if (panelChord.active) return true
                         val relevant = changed and mask
                         if (relevant != 0) {
                             val uv = hitInfo.textureCoordinate
