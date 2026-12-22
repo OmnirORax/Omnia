@@ -271,7 +271,7 @@ function pickScreenColor(){
  };
  if(!view.session.pickColor(point.x,point.y)){feedback('Select a wallpaper first.');return;}
  const overlay=document.createElement('div');
- overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;cursor:crosshair;touch-action:none;background:transparent;';
+ overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;cursor:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2725%27 height=%2725%27 viewBox=%270 0 25 25%27%3E%3Crect x=%273.5%27 y=%273.5%27 width=%2717%27 height=%2717%27 fill=%27none%27 stroke=%27black%27 stroke-width=%273%27/%3E%3Crect x=%273.5%27 y=%273.5%27 width=%2717%27 height=%2717%27 fill=%27none%27 stroke=%27white%27/%3E%3Ccircle cx=%2712%27 cy=%2712%27 r=%272%27 fill=%27black%27/%3E%3Ccircle cx=%2712%27 cy=%2712%27 r=%271%27 fill=%27white%27/%3E%3C/svg%3E") 12 12,crosshair;touch-action:none;background:transparent;';
  overlay.setAttribute('data-spatial-exclude','');
  document.body.append(overlay);
  let frame=0,x=point.x,y=point.y,last:string|undefined;
