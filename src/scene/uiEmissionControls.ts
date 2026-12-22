@@ -1,3 +1,4 @@
+import {paletteHex,paletteRGB} from './palette.ts';
 import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_GLOW_COLOR_LIMIT,type ACGlowColorLimit} from '../properties/uiEmission.ts';
@@ -7,10 +8,10 @@ import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {acHueRGB,acHueShift,acRotateHueRGB,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintCarrierActive,paintCarrierLocked,unlockedPaintCarrierKeys,setPaintCarrierActive,togglePaintCarrierEditing} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
-import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundMaterialColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
+import {backgroundInkMaterial,windowContourUsesNativeShadow,windowContourRenderGlow,effectiveMotifGlow,imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundMaterialColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
@@ -529,7 +530,16 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  rawHueInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundRawHue:rawHueInput.checked});sync();});
  body.append(rawHueRow);
  const pickerAutoState=()=>selectedValueState(materialValues('backgroundAutoColor').map(Boolean));
+ const nativeContourColor=()=>{
+  const keys=selectedCarrierKeys(),palette=host.read().appearance?.text?.palette;
+  if(!keys.length||!keys.every(key=>key.endsWith(':border')||key.endsWith(':borderGlow'))||!windowContourUsesNativeShadow(palette,true))return;
+  const color=backgroundInkMaterial(palette)?.color,profile=effectiveMotifGlow(palette,'borderGlow');
+  if(!color||!profile)return;
+  const mapped=windowContourRenderGlow(palette,profile),rgb=paletteRGB(color).map(v=>v/255);
+  return paletteHex(acRotateHueRGB(mapped.sourceMode==='hue'?acHueRGB(rgb):rgb,acHueShift(mapped)).map(v=>v*255));
+ };
  const readPickerColor=()=>{
+  const inherited=nativeContourColor();if(inherited)return inherited;
   const manual=selectedValueState(materialValues('color')).value;
   const auto=pickerAutoState();
   const palette=host.read().appearance?.text?.palette;
@@ -563,11 +573,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   rawHueRow.hidden=!autoAvailable;rawHueInput.disabled=!autoAvailable;
   rawHueInput.checked=!!rawHue.value&&!rawHue.mixed;rawHueInput.indeterminate=rawHue.mixed;
   rawHueInput.setAttribute('aria-checked',rawHue.mixed?'mixed':String(rawHueInput.checked));
-  colorInput.disabled=!!draft||!materialEditable()||!colorAvailable;colorRow.style.opacity=colorAvailable?'':'.42';
+  colorInput.disabled=!!nativeContourColor()||!!draft||!materialEditable()||!colorAvailable;colorRow.style.opacity=colorAvailable?'':'.42';
   sourceButton.textContent=!autoActive&&!state.mixed&&state.value===null?'Source ✓':'Source';
   sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||autoActive||state.value===null&&!state.mixed;
   resetButton.disabled=!!draft||!!sharedId()||!selectedCarrierKeys().length;
-  colorRow.title=autoActive?(exclude.value?'Background-derived color outside the B/W cutoff; uses your manual color if none qualifies. Adjusting it switches to manual.':'Background-derived color; adjusting it switches to manual.'):state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
+  colorRow.title=nativeContourColor()?'Native WC glow color inherited from WB, including glow source and hue offset.':autoActive?(exclude.value?'Background-derived color outside the B/W cutoff; uses your manual color if none qualifies. Adjusting it switches to manual.':'Background-derived color; adjusting it switches to manual.'):state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
  }
  syncs.push(syncColor);
  const paleRow=materialSlider('paleAmount','Pale %',0,99);
