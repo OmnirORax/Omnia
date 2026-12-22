@@ -293,9 +293,16 @@ function pickScreenColor(){
   }catch(error){finish();feedback(String(error));}
  };
  overlay.onpointermove=event=>{x=event.clientX;y=event.clientY;if(!frame)frame=requestAnimationFrame(preview);};
+ // Keep the shield mounted through pointerup and click, so the
+ // confirmation gesture cannot focus or activate the document underneath.
  overlay.onpointerdown=event=>{
-  if(event.button!==0)return;
-  event.preventDefault();event.stopPropagation();
+  event.preventDefault();event.stopImmediatePropagation();
+  if(event.button===0)overlay.setPointerCapture(event.pointerId);
+ };
+ overlay.onpointerup=event=>{event.preventDefault();event.stopImmediatePropagation();};
+ overlay.onpointercancel=()=>finish();
+ overlay.onclick=event=>{
+  event.preventDefault();event.stopImmediatePropagation();
   try{finish(view.session.pickColor(event.clientX,event.clientY));}catch(error){finish();feedback(String(error));}
  };
  overlay.oncontextmenu=event=>{event.preventDefault();finish();};
