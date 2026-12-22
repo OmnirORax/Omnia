@@ -4,8 +4,43 @@
  */
 (() => {
   if (window.__omniumQuestMouse) return;
+  document.documentElement.dataset.omniumQuest = 'true';
+  // The host owns the virtual keyboard in both preference modes. Chromium
+  // keeps its real caret, selection and hardware key handling.
+  let editor = null, originalMode = null;
+  let voicePress = null, voiceTarget = null, voiceSequence = 0;
+  const restoreInputMode = () => {
+    if (editor && editor.getAttribute('inputmode') === 'none') {
+      if (originalMode === null) editor.removeAttribute('inputmode');
+      else editor.setAttribute('inputmode', originalMode);
+    }
+    editor = null; originalMode = null;
+  };
+  const editorFrom = target => {
+    const el = target instanceof Element ? target.closest('input,textarea,[contenteditable]') : null;
+    if (!el || el.disabled || el.readOnly) return null;
+    if (el instanceof HTMLInputElement && !['text','email','password','search','tel','url','number'].includes(el.type)) return null;
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el.isContentEditable)) return null;
+    // Numeric/decimal text controls are Omnium's slider activation surface.
+    // They own pointer input and must retain that classification.
+    if (el.inputMode === 'decimal' || el.inputMode === 'numeric') return null;
+    return el;
+  };
+  const suppressBrowserKeyboard = target => {
+    const next = editorFrom(target);
+    if (!next || next === editor) return;
+    restoreInputMode();
+    editor = next; originalMode = next.getAttribute('inputmode');
+    if (originalMode !== 'none') next.setAttribute('inputmode','none');
+  };
+  window.addEventListener('pointerdown', event => { if (event.button === 0) suppressBrowserKeyboard(event.target); }, true);
+  window.addEventListener('focusin', event => suppressBrowserKeyboard(event.target), true);
+  window.addEventListener('focusout', event => { if (voiceTarget && voiceTarget.el.contains(event.target) && !(event.relatedTarget instanceof Node && voiceTarget.el.contains(event.relatedTarget))) voiceTarget = null; if (editor && editor.contains(event.target) && !(event.relatedTarget instanceof Node && editor.contains(event.relatedTarget))) restoreInputMode(); }, true);
+  suppressBrowserKeyboard(document.activeElement);
   const POINTER_ID = 920121, masks = [1, 4, 2, 8, 16];
   let last = null, active = null, capture = null, flipY = true;
+  let pendingGrip = null;
+  const keyboardGrips = new Set();
   const held = new Set();
   const native = {
     set: Element.prototype.setPointerCapture,
@@ -48,6 +83,14 @@
   const hit = p => document.elementFromPoint(p.x,p.y);
   const targetFor = (p) => capture?.isConnected ? capture :
     active?.target?.isConnected ? active.target : hit(p);
+  const beginMouse = gesture => {
+    const {target,start,button,mods} = gesture;
+    active = gesture;
+    gesture.compat = emit(target,'pointerdown',start,button,masks[button],mods);
+    if (active !== gesture) return;
+    if (gesture.compat) emit(target,'mousedown',start,button,masks[button],mods,false);
+    if (button === 2 && active === gesture) emit(target,'contextmenu',start,button,masks[button],mods,false);
+  };
   const cancel = (source = null) => {
     if (active && (source === null || source === active.source)) {
       const gesture = active;
@@ -55,11 +98,18 @@
       if (target) emit(target,'pointercancel',gesture.last,gesture.button,0,gesture.mods);
       active = null; capture = null;
     }
-    if (source === null) held.clear();
+    if (pendingGrip && (source === null || source === pendingGrip.source)) pendingGrip = null;
+    if (source === null) keyboardGrips.clear(); else keyboardGrips.delete(source);
+    if (voicePress && (source === null || source === voicePress.source)) voicePress = null;
+    if (source === null) { held.clear(); voiceTarget = null; }
   };
   window.addEventListener('pointermove', event => {
     if (!event.isTrusted) return;
     last = {x:event.clientX,y:event.clientY};
+    if (pendingGrip && Math.hypot(last.x-pendingGrip.start.x,last.y-pendingGrip.start.y)>=12) {
+      const gesture = pendingGrip; pendingGrip = null;
+      if (gesture.target.isConnected) beginMouse(gesture);
+    }
     if (!active) return;
     const p = last;
     // Small ray jitter must not turn a stationary right click into a camera drag.
@@ -78,26 +128,55 @@
   window.addEventListener('blur', () => cancel());
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });
   window.__omniumQuestMouse = {
-    edge(source, bit, button, down, x, y, flippedY, ctrlKey, shiftKey, altKey, metaKey) {
+    keyboardChord(source, x, y, flippedY, open) {
+      const el = editorFrom(hit(point(x,y,flippedY)));
+      if (!el || el.type === 'number' || active || (pendingGrip && pendingGrip.source !== source)) return false;
+      if (open && editorFrom(document.activeElement) !== el) el.focus({preventScroll:true});
+      if (open && editorFrom(document.activeElement) !== el) return false;
+      if (pendingGrip?.source === source) pendingGrip = null;
+      keyboardGrips.add(source);
+      return true;
+    },
+    edge(source, bit, button, down, x, y, flippedY, ctrlKey, shiftKey, altKey, metaKey, voiceEnabled = false) {
       const p = point(x,y,flippedY);
       const mods = {ctrlKey,shiftKey,altKey,metaKey};
       const identity = source + ':' + bit;
       if (down) {
         if (held.has(identity)) return;
+        if (button === 2 && keyboardGrips.has(source)) { held.add(identity); return; }
         held.add(identity);
         // Omnium already owns one mouse drag at a time; don't reinterpret a held
         // controller button after a different gesture releases.
-        if (active || ![1,2,3,4].includes(button)) return;
+        if (active || voicePress || pendingGrip || ![1,2,3,4].includes(button)) return;
         const target = hit(p);
         if (!target) return;
+        const field = voiceEnabled && button === 1 && editorFrom(target);
+        if (field && field.type !== 'password' && field.type !== 'number') {
+          voicePress = {source,identity,el:field,start:p};
+          return;
+        }
         const gesture = {source,identity,button,target,start:p,last:p,mods,moved:false,compat:false};
-        active = gesture;
-        gesture.compat = emit(target,'pointerdown',p,button,masks[button],mods);
-        if (active !== gesture) return;
-        if (gesture.compat) emit(target,'mousedown',p,button,masks[button],mods,false);
-        if (button === 2 && active === gesture) emit(target,'contextmenu',p,button,masks[button],mods,false);
+        // A text-field grip can be the first half of the keyboard chord.
+        // Keep ordinary grip clicks and drags everywhere else immediate.
+        if (button === 2 && editorFrom(target)) pendingGrip = gesture;
+        else beginMouse(gesture);
       } else {
         held.delete(identity);
+        if (button === 2 && keyboardGrips.delete(source)) return;
+        if (pendingGrip?.identity === identity) {
+          const gesture = pendingGrip; pendingGrip = null;
+          if (gesture.target.isConnected) beginMouse(gesture);
+        }
+        if (voicePress?.identity === identity) {
+          const press = voicePress; voicePress = null;
+          if (!voiceEnabled || Math.hypot(p.x-press.start.x,p.y-press.start.y)>12 ||
+              editorFrom(hit(p)) !== press.el || !press.el.isConnected) return;
+          const el = press.el;
+          if (editorFrom(document.activeElement) !== el) el.focus({preventScroll:true});
+          if (editorFrom(document.activeElement) !== el) return;
+          if (voiceTarget?.el !== el) voiceTarget = {el,id:'voice-'+(++voiceSequence)};
+          return voiceTarget.id;
+        }
         if (!active || active.identity !== identity) return;
         const gesture = active;
         const end = gesture.button === 2 && !gesture.moved &&
@@ -112,8 +191,24 @@
         active = null; capture = null;
       }
     },
+    finishVoice(id, text) {
+      if (voiceTarget?.id !== id) return false;
+      const {el} = voiceTarget; voiceTarget = null;
+      if (!text || document.hidden || !el.isConnected || editorFrom(document.activeElement) !== el ||
+          el.type === 'password' || el.disabled || el.readOnly) return false;
+      // Use the live caret: hardware typing and navigation stay entirely native.
+      if (el.closest('.cm-content')) {
+        const data = new DataTransfer();
+        data.setData('text/plain', text);
+        data.setData('application/x-omnium-node-text', JSON.stringify({version:1,content:[text]}));
+        return !el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true,composed:true}));
+      }
+      return document.execCommand('insertText', false, text);
+    },
     cancelButton(source, bit) {
       const identity = source + ':' + bit;
+      if (pendingGrip?.identity === identity) pendingGrip = null;
+      if (voicePress?.identity === identity) voicePress = null;
       if (active?.identity === identity) cancel(source);
       held.delete(identity);
     },

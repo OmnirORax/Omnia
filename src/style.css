@@ -151,6 +151,11 @@ header button.wordmark { width:auto; font-size:calc(15px * var(--visual-text-sca
 .panel-edge > span { position:absolute; top:0; left:50%; transform:translateX(-50%); max-width:80%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:calc(12px * var(--visual-text-scale, 1)); line-height:14px; }
 .node-document-panel.edge-panel > .panel-body { padding-top:16px; }
 .node-document-panel > .panel-body { display:flex; flex-direction:column; flex:1; min-height:0; overflow:hidden; }
+/* Quest's trigger is delivered by Android as touch as well as native hover.
+   Own the document drag before pointerdown; cancelling pointerdown alone
+   cannot prevent Chromium from taking the gesture for viewport scrolling.
+   Native thumbstick/physical mouse wheel scrolling remains unchanged. */
+:root[data-omnium-quest] .node-document-panel { touch-action:none; }
 .node-document-panel .document-tools { flex:none; }
 .node-document-panel .document-content { flex:1; min-height:0; }
 .node-document-panel .cm-editor { height:100%; }

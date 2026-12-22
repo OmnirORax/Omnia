@@ -1,3 +1,4 @@
+import {questPanelInput} from '../ui/questPointer.ts';
 import {emitterNeutralFilter} from './uiEmissionFilter.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {acSourceInkGLSL,acMaterialInkGLSL} from '../properties/acSourceInk.ts';
@@ -161,7 +162,9 @@ function createSampler(renderer:THREE.WebGLRenderer){
  let gpu:ReturnType<typeof createACGpuPropagation>|undefined;
  // Retain a diagnostic path to the original CPU reference, without
  // introducing another saved preference or changing propagation modes.
- let gpuEnabled=!['accpu','v3cpu'].some(key=>new URLSearchParams(location.search).has(key))&&supportsACGpu(renderer);
+ // The embedded Quest panel stalls controller input on the synchronous final
+ // GPU bake. Keep live GPU preview and use the exact async reference worker.
+ let gpuEnabled=!questPanelInput()&&!['accpu','v3cpu'].some(key=>new URLSearchParams(location.search).has(key))&&supportsACGpu(renderer);
  return {users:0,running:0,
   get gpuEnabled(){return gpuEnabled;},
   gpu(s:Sample,ratio:number,settings:ACGlowSettings,reuse?:ACGpuField){

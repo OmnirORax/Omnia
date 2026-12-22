@@ -54,3 +54,9 @@ test('passive hover without browser activation does not submit a lock request',(
  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userActivation:{isActive:false}}});
  try{assert.equal(p.start(b.element,{x:1,y:2}),false);assert.equal(b.requests,0);assert.deepEqual(messages,[]);assert.deepEqual(p.sample({clientX:5,clientY:6}),{x:5,y:6});}finally{p.stop();if(descriptor)Object.defineProperty(globalThis,'navigator',descriptor);else delete globalThis.navigator;}
 });
+
+test('Quest panel uses its existing ray coordinates without requesting or releasing browser pointer lock',()=>{
+ const descriptor=Object.getOwnPropertyDescriptor(globalThis,'navigator'),b=browser(),p=createRelativePointer(()=>assert.fail('panel must not cancel'));
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{userAgent:'Mozilla OmniumQuest/1'}});
+ try{assert.equal(p.start(b.element,{x:10,y:20},{requireLock:true}),true);assert.equal(p.locked,true);assert.equal(b.requests,0);assert.deepEqual(p.sample({clientX:120,clientY:45,movementX:0}),{x:120,y:45});assert.deepEqual(p.position,{x:120,y:45});p.stop();assert.equal(b.exits,0);assert.equal(p.active,false);}finally{p.stop();if(descriptor)Object.defineProperty(globalThis,'navigator',descriptor);else delete globalThis.navigator;}
+});

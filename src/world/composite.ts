@@ -20,6 +20,10 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
  let ac:ReturnType<typeof createWorldACGlow>|undefined,palette:TextPalette|undefined;
  let kernel:ReturnType<typeof createWorldKernelComparison>;
  const mode=worldACMode(),kernelMode=worldKernelMode();
+ // Quest's mobile depth resolve can leave the label pass with an invalid
+ // sampled depth texture. Use the same graph pass with a direct depth
+ // attachment rather than adding an extra draw or changing label occlusion.
+ const directDepth=/OculusBrowser|Quest|OmniumQuest/i.test(globalThis.navigator?.userAgent??'');
  let wallpaper:WallpaperComposite|null=null,pipelineWallpaper=false,pipelineGlow=false,width=1,height=1,failed=false,cached=false;
  let cachedDepth:THREE.DepthTexture|null=null;
  const textCenter=observeWorldTextCenter(scene,camera);
@@ -59,7 +63,7 @@ export function createSceneComposite(renderer:THREE.WebGLRenderer,scene:THREE.Sc
           if (!composer) {
             const target = new THREE.WebGLRenderTarget(width, height, {
               type: THREE.HalfFloatType,
-              samples: sceneSampleCount(renderer.capabilities.maxSamples),
+              samples: sceneSampleCount(renderer.capabilities.maxSamples,directDepth),
             });
             target.depthTexture=new THREE.DepthTexture(width,height,THREE.UnsignedIntType);
             composer = new EffectComposer(renderer, target);

@@ -1,3 +1,4 @@
+import {windowViewport} from './windowViewport.ts';
 /** Shared floating-surface drag: handle pickup, viewport limits and cancellation. */
 export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:string)=>void,options?:{translateScale:()=>number}){
  heading.style.cursor='move';heading.style.touchAction='none';
@@ -6,7 +7,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   const before=root.style.cssText,box=root.getBoundingClientRect(),start={x:event.clientX,y:event.clientY};
   const initial=(root.style.translate||'0 0').split(' ').map(Number.parseFloat),scale=options?.translateScale()??1;
   event.preventDefault();if(options)event.stopPropagation();heading.setPointerCapture(event.pointerId);
-  heading.onpointermove=move=>{const x=Math.max(0,Math.min(innerWidth-40,box.left+move.clientX-start.x)),y=Math.max(0,Math.min(innerHeight-30,box.top+move.clientY-start.y));
+  heading.onpointermove=move=>{const v=windowViewport(),x=Math.max(v.left,Math.min(v.left+v.width-40,box.left+move.clientX-start.x)),y=Math.max(v.top,Math.min(v.top+v.height-30,box.top+move.clientY-start.y));
    if(options)root.style.translate=`${(initial[0]||0)+(x-box.left)/scale}px ${(initial[1]||0)+(y-box.top)/scale}px`;
    else{root.style.left=`${x}px`;root.style.top=`${y}px`;root.style.right='auto';}
   };
