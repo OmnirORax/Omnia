@@ -1,9 +1,9 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,uiVisibleChromatic,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,uiVisibleChromatic,acHueRGB,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
-import {paletteRGB} from './palette.ts';
+import {paletteRGB,paletteHex} from './palette.ts';
 import {sameValue} from '../core/equality.ts';
 import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
@@ -145,17 +145,23 @@ export function backgroundPaletteColor(palette:TextPalette|undefined,excludeNeut
  }
  return color;
 }
+/** Filter the original wallpaper swatches before applying the same raw hue
+ * operation used by AC glow. A neutral source has no hue to reconstruct. */
+export function backgroundMaterialColor(palette:TextPalette|undefined,material:Pick<ACInkMaterial,'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'bwCutoff'|'backgroundRawHue'>){
+ const color=(material.backgroundAutoColor?backgroundPaletteColor(palette,material.backgroundAutoExcludeNeutral,material.bwCutoff):undefined)??material.color;
+ return color&&material.backgroundRawHue?paletteHex(acHueRGB(paletteRGB(color))):color;
+}
 /** An explicit picker edit takes ownership from Auto in the same transaction. */
 export function carrierPickerColorEdit(color:string,autoBackground:boolean):Partial<ACInkMaterial>{
  return autoBackground?{color,backgroundAutoColor:false}:{color};
 }
-/** Auto backgrounds reuse a solid, background-derived palette color. Resolve it
- * at the presentation boundary, never overwrite the authored manual input. */
+/** A background can use a solid wallpaper-derived or authored picker color.
+ * Apply Raw hue at the presentation boundary without overwriting manual input. */
 export function backgroundInkMaterial(palette:TextPalette|undefined):ACInkMaterial|undefined{
  const material=effectivePaintTuning(palette,'background').material;
- if(!material?.backgroundAutoColor)return material;
- const color=backgroundPaletteColor(palette,material.backgroundAutoExcludeNeutral,material.bwCutoff);
- return color?{...material,color}:material;
+ if(!material)return material;
+ const color=backgroundMaterialColor(palette,material);
+ return color&&color!==material.color?{...material,color}:material;
 }
 export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource){
  return paintLeafTuning(settings,source,'textContour').contourWidth??acEdgeThickness(settings?.uiEmission);
@@ -183,7 +189,8 @@ export function captureInkResponse(settings:PaletteSettings|undefined,source:Pai
  if(leaf==='background'){
   config.backgroundAutoColor=material.backgroundAutoColor??false;
   config.backgroundAutoExcludeNeutral=material.backgroundAutoExcludeNeutral??false;
- }else{delete config.backgroundAutoColor;delete config.backgroundAutoExcludeNeutral;}
+  config.backgroundRawHue=material.backgroundRawHue??false;
+ }else{delete config.backgroundAutoColor;delete config.backgroundAutoExcludeNeutral;delete config.backgroundRawHue;}
  if(supportsInkTuning(leaf,'contourWidth'))config.contourWidth=paintLeafContourWidth(settings,source);
  if(!keys)return config;
  return Object.fromEntries(Object.entries(config).filter(([key])=>keys.includes(key as keyof InkFilterEdit))) as InkFilterEdit;

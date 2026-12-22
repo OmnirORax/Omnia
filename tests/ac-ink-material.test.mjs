@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acGlowNeutralFilter,validACGlow} from '../src/properties/uiEmission.ts';
 import {acInkMaterial,validACInkMaterial} from '../src/properties/acSourceInk.ts';
-import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editGlowResponses,windowContourUsesNativeShadow,windowContourClipMode,backgroundPaletteColor,backgroundInkMaterial,carrierPickerColorEdit,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editGlowResponses,windowContourUsesNativeShadow,windowContourClipMode,backgroundPaletteColor,backgroundMaterialColor,backgroundInkMaterial,carrierPickerColorEdit,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
 import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acEditNeutralWorld,acResetCarrierResponses} from '../src/scene/acIntensity.ts';
@@ -259,4 +259,26 @@ test('Auto ◐ filters the full raw family ranking by the live B/W cutoff, inclu
  const disabled={...palette,...editInkResponses(settings,['ordinary:background'],{backgroundAutoExcludeNeutral:false})};
  assert.equal(backgroundInkMaterial(disabled).color,'#341b14');
  assert.ok(validTextPalette(palette));
+});
+
+test('Auto background Raw hue uses AC hue extraction after filtering and retains the authored manual color',()=>{
+ const settings={inkFilters:{shared:{},components:{background:{local:{color:'#123456',backgroundAutoColor:true}}}}};
+ const palette={...settings,version:2,mode:'text',colors:['#302020'],dominantColor:'#302020',backgroundColorCandidates:['#302020','#284044','#75ccdf']};
+ const edit=(base,delta)=>({...base,...editInkResponses(base,['ordinary:background'],delta)});
+ const raw=edit(palette,{backgroundRawHue:true});
+ assert.equal(backgroundInkMaterial(raw).color,'#300000');
+ assert.ok(validTextPalette(raw));
+ const excluded=edit(raw,{backgroundAutoExcludeNeutral:true});
+ assert.equal(backgroundInkMaterial(excluded).color,'#003a44');
+ assert.equal(backgroundMaterialColor(excluded,paintLeafMaterial(excluded,'ordinary','background')),'#003a44');
+ assert.equal(backgroundInkMaterial(edit(excluded,{bwCutoff:.5})).color,'#002b56');
+ assert.equal(backgroundInkMaterial(edit(excluded,{backgroundRawHue:false})).color,'#284044');
+ const manual=edit(excluded,carrierPickerColorEdit('#abcdef',true));
+ assert.equal(backgroundInkMaterial(manual).color,'#0078ef');
+ assert.equal(paintLeafMaterial(manual,'ordinary','background').color,'#abcdef');
+ assert.equal(backgroundInkMaterial(edit(manual,{backgroundRawHue:false})).color,'#abcdef');
+ assert.equal(paintLeafMaterial(manual,'ordinary','background').backgroundRawHue,true);
+ assert.equal(backgroundInkMaterial(edit(manual,{backgroundAutoColor:true})).color,'#003a44');
+ assert.equal(paintLeafMaterial(excluded,'ordinary','background').color,'#123456');
+ assert.equal(backgroundMaterialColor({...palette,dominantColor:'#888888'},paintLeafMaterial(raw,'ordinary','background')),'#888888');
 });

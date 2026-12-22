@@ -10,7 +10,7 @@ import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContras
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintCarrierActive,paintCarrierLocked,unlockedPaintCarrierKeys,setPaintCarrierActive,togglePaintCarrierEditing} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
-import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundPaletteColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
+import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundMaterialColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
@@ -217,7 +217,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,[...selectedInkKeys(),...neutralGlowKeys()]);
   }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
- function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'backgroundRawHue'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
   const row=slider(label,min,max,()=>Math.round((material()[property]??.5)*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
@@ -523,12 +523,17 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  excludeNeutralControl.append('◐ ',excludeNeutralInput);
  excludeNeutralInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundAutoExcludeNeutral:excludeNeutralInput.checked});sync();});
  colorRow.append('Color',colorInput,autoColorControl,excludeNeutralControl,sourceButton,resetButton);body.append(colorRow);
+ const rawHueRow=document.createElement('label'),rawHueInput=document.createElement('input');
+ rawHueInput.type='checkbox';rawHueInput.setAttribute('aria-label','Background raw hue');
+ rawHueRow.append('Raw hue',rawHueInput);rawHueRow.title='Remove the gray component of the selected Auto or manual color, preserving its peak brightness.';
+ rawHueInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundRawHue:rawHueInput.checked});sync();});
+ body.append(rawHueRow);
  const pickerAutoState=()=>selectedValueState(materialValues('backgroundAutoColor').map(Boolean));
  const readPickerColor=()=>{
   const manual=selectedValueState(materialValues('color')).value;
   const auto=pickerAutoState();
   const palette=host.read().appearance?.text?.palette;
-  const value=auto.value?backgroundPaletteColor(palette,!!selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean)).value,material().bwCutoff)??manual:manual;
+  const value=backgroundMaterialColor(palette,{color:manual,backgroundAutoColor:!!auto.value,backgroundAutoExcludeNeutral:!!selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean)).value,bwCutoff:material().bwCutoff,backgroundRawHue:!!selectedValueState(materialValues('backgroundRawHue').map(Boolean)).value});
   return typeof value==='string'?value:'#ffffff';
  };
  const colorDelta=(value:string)=>carrierPickerColorEdit(value,materialValues('backgroundAutoColor').some(Boolean));
@@ -554,6 +559,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   excludeNeutralControl.hidden=!autoAvailable;excludeNeutralInput.disabled=!autoActive;
   excludeNeutralInput.checked=!!exclude.value&&!exclude.mixed;excludeNeutralInput.indeterminate=exclude.mixed;
   excludeNeutralInput.setAttribute('aria-checked',exclude.mixed?'mixed':String(excludeNeutralInput.checked));
+  const rawHue=selectedValueState(materialValues('backgroundRawHue').map(Boolean));
+  rawHueRow.hidden=!autoAvailable;rawHueInput.disabled=!autoAvailable;
+  rawHueInput.checked=!!rawHue.value&&!rawHue.mixed;rawHueInput.indeterminate=rawHue.mixed;
+  rawHueInput.setAttribute('aria-checked',rawHue.mixed?'mixed':String(rawHueInput.checked));
   colorInput.disabled=!!draft||!materialEditable()||!colorAvailable;colorRow.style.opacity=colorAvailable?'':'.42';
   sourceButton.textContent=!autoActive&&!state.mixed&&state.value===null?'Source ✓':'Source';
   sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||autoActive||state.value===null&&!state.mixed;
