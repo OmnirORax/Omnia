@@ -228,16 +228,6 @@ const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadFor
 const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 function backgroundPickerKeys(_world:World){return ['ordinary:background'] as const;}
-function toggleNativeWindowContourGlow(){
- if(store.presentationWorld!==store.world){feedback('Return to B to edit glow.');return;}
- const keys=['ordinary:borderGlow'] as const;
- if(!keys.length){feedback('Enable and unlock AC window contour glow first.');return;}
- attempt(()=>store.change(world=>{
-  const glow=acReadGlow(world,undefined,keys);
-  const native=(glow.clipInteriorMode??'native')==='native';
-  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInteriorMode:native?'spatial':'native'},true));
- }));
-}
 function toggleWindowContourRawHue(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit glow.');return;}
  const keys=['ordinary:borderGlow'] as const;
@@ -980,8 +970,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {id:SCREEN_COLOR_PICKER_ID,label:'Pick screen color',key:'G',run:pickScreenColor},
  {label:'Toggle window background Auto',key:'Shift+G',run:toggleBackgroundAutoColor},
  {label:'Toggle window background Raw hue',key:'Alt+G',run:toggleBackgroundRawHue},
- {label:'Toggle native window contour glow',key:'Ctrl+G',run:toggleNativeWindowContourGlow},
- {label:'Toggle window contour Raw hue',key:'Ctrl+Alt+G',run:toggleWindowContourRawHue},
+ {label:'Toggle window contour Raw hue',key:'Ctrl+G',run:toggleWindowContourRawHue},
  ].map(action=>{const defaultKey=action.key&&normalizeShortcut(action.key),id=('id' in action?action.id:undefined)??worldShortcutId(defaultKey??action.key??action.label);return {...action,id,scope:'scope' in action?String(action.scope):undefined,defaultKey:defaultKey??'',execute:action.run,run:()=>runWorldAction(id),key:shortcuts.get({category:'Omnium',id,label:action.label,defaultKey:defaultKey??''})};});}
 installContextActions();
 registerControlShortcutCatalog(()=>[...COMPARISON_SHORTCUTS,...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope}))]);
