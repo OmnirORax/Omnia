@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acGlowNeutralFilter,validACGlow} from '../src/properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acGlowNeutralFilter,validACGlow,acHueShift,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 import {acInkMaterial,validACInkMaterial} from '../src/properties/acSourceInk.ts';
-import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editGlowResponses,windowContourUsesNativeShadow,windowContourClipMode,backgroundPaletteColor,backgroundMaterialColor,backgroundInkMaterial,carrierPickerColorEdit,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editGlowResponses,windowContourUsesNativeShadow,windowContourClipMode,windowContourRenderGlow,backgroundPaletteColor,backgroundMaterialColor,backgroundInkMaterial,carrierPickerColorEdit,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
 import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acEditNeutralWorld,acResetCarrierResponses} from '../src/scene/acIntensity.ts';
@@ -281,4 +281,16 @@ test('Auto background Raw hue uses full saturation and brightness after filterin
  assert.equal(backgroundInkMaterial(edit(manual,{backgroundAutoColor:true})).color,'#00dbff');
  assert.equal(paintLeafMaterial(excluded,'ordinary','background').color,'#123456');
  assert.equal(backgroundMaterialColor({...palette,dominantColor:'#888888'},paintLeafMaterial(raw,'ordinary','background')),'#888888');
+});
+
+ test('window contour hue offset feeds existing glow rotation without changing the saved profile',()=>{
+ const base={...DEFAULT_AC_GLOW,sourceMode:'hueShift',hueShift:.2,hueShiftReverse:true};
+ const settings={uiEmission:DEFAULT_UI_EMISSION,paintTuning:editInkMaterials({uiEmission:DEFAULT_UI_EMISSION},['ordinary:border'],{edgeHueGap:.3})};
+ const result=windowContourRenderGlow(settings,base);
+ assert.ok(Math.abs(acHueShift(result)-.1)<1e-12);
+ assert.equal(acHueShift(base),-.2);
+ assert.equal(acHueShift(windowContourRenderGlow(settings,{...base,sourceMode:'rgb'})),.3);
+ assert.equal(acHueShift(windowContourRenderGlow(settings,{...base,sourceMode:'hue'})),.3);
+ assert.equal(windowContourRenderGlow({uiEmission:DEFAULT_UI_EMISSION},base),base);
+ assert.ok(validACGlow(base));
 });

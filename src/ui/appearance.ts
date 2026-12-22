@@ -5,7 +5,7 @@ import {activeUiEmission,activeACGlow,acCoreRadiance,acCoreHighlight,acHueRGB,ac
 import {acSourceInkRGB,acSourceTuning,acAdjustInkRGB,acMaterialDisplayRGB} from '../properties/acSourceInk.ts';
 import {acEmissionResponse,limitACEmissionColor} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
-import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning,backgroundInkMaterial,windowContourUsesNativeShadow} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning,backgroundInkMaterial,windowContourUsesNativeShadow,windowContourRenderGlow} from '../scene/imageV2Settings.ts';
 import {isInkLeaf,type MotifColorChannel,type PaintSource,type GlowLeaf,type PaintLeaf} from '../scene/autoColorChannels.ts';
 import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
 import type {TextPalette} from '../properties/textPalette.ts';
@@ -59,9 +59,10 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
   color=hex(limit?.enabled?limitACEmissionColor(adjusted,adjusted,limit):adjusted);
  }
  if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
- const mappedGlow=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
+ const profile=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
+ const mappedGlow=preview?.leaf==='borderGlow'?windowContourRenderGlow(palette,profile):profile;
  const rgb=source(preview?.channel??'textGlow');
- const hue=mappedGlow.sourceMode==='hue'?acHueRGB(rgb):acRotateHueRGB(rgb,acHueShift(mappedGlow));
+ const hue=acRotateHueRGB(mappedGlow.sourceMode==='hue'?acHueRGB(rgb):rgb,acHueShift(mappedGlow));
  const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
  const alpha=acTextEmissionEnabled(mappedGlow)?peak(light):0;
  return {...base,color,opacity:1-tuning.transparency,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha*(preview?1:1-tuning.transparency),glowSpread:mappedGlow.spread};

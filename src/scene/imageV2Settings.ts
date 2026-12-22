@@ -1,5 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,uiVisibleChromatic,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,uiVisibleChromatic,type UiEmissionSettings,type ACGlowSettings,type ACGlowRenderSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
@@ -238,6 +238,12 @@ export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'t
  if(!ac||!automatic)return ac;
  const leaf=channel==='textGlow'?'glyphGlow':channel,source=motifMapped(settings,channel)?'motif':'ordinary';
  return glowLeafProfile(settings,source,leaf);
+}
+/** Window edges and their emitted halo share the material's hue offset.
+ * Supply it to the existing glow source rotation without changing authored DOFs. */
+export function windowContourRenderGlow(settings:PaletteSettings|undefined,glow:ACGlowSettings):ACGlowRenderSettings{
+ const offset=effectiveInkMaterial(settings,'border').edgeHueGap;
+ return offset?{...glow,renderHueOffset:offset}:glow;
 }
 /** Existing presets without a mode retain the native outer shadow. */
 export function windowContourClipMode(settings:PaletteSettings|undefined,automatic:boolean){

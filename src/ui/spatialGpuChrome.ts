@@ -1,5 +1,5 @@
 import {acSourceTuning,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha,backgroundInkMaterial,windowContourClipMode} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha,backgroundInkMaterial,windowContourClipMode,windowContourRenderGlow} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
@@ -57,7 +57,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const leaf=glowChannel(channel),enabled=ruleAutoGlow(r,leaf)&&!native,profile=effectiveMotifGlow(p,leaf,enabled);
   // Clipping is a presentation mask, not a propagation DOF; compatible button
   // and window profiles still share their original emission layer.
-  const ac=profile?(({clipInterior:_clip,clipInteriorMode:_mode,...rest})=>rest)(profile):undefined;
+  const ac=profile?(({clipInterior:_clip,clipInteriorMode:_mode,...rest})=>rest)(channel==='border'?windowContourRenderGlow(p,profile):profile):undefined;
   return {enabled,ac,native,mappedFill:motifMapped(p,channel),mappedGlow:motifMapped(p,leaf),tuning:effectivePaintTuning(p,channel,ruleAuto(r,channel))};
  };
  let contours={border:contourConfig(undefined,undefined,'border'),buttonBorder:contourConfig(undefined,undefined,'buttonBorder')};

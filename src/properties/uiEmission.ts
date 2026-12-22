@@ -23,7 +23,12 @@ export function acSpreadDelta(glow:ACGlowSettings,target:'emission'|'texture',sp
 }
 export const AC_GLOW_MAX_SPREAD=180;
 export const AC_HUE_SHIFT={min:0,max:.5,initial:.2} as const;
-export const acHueShift=(glow:ACGlowSettings)=>glow.sourceMode==='hueShift'?(glow.hueShift??AC_HUE_SHIFT.initial)*(glow.hueShiftReverse?-1:1):0;
+// Render-only carrier offset, never part of a persisted glow profile.
+export type ACGlowRenderSettings=ACGlowSettings&{renderHueOffset?:number};
+export const acHueShift=(glow:ACGlowRenderSettings)=>{
+ const shift=(glow.sourceMode==='hueShift'?(glow.hueShift??AC_HUE_SHIFT.initial)*(glow.hueShiftReverse?-1:1):0)+(glow.renderHueOffset??0);
+ return shift>.5?shift-1:shift<-.5?shift+1:shift;
+};
 export const AC_GLOW_STOPS={min:-4,max:22,step:.1,referenceMax:18} as const;
 export const AC_GLOW_UNIFORM={min:0,max:32,step:.05} as const;
 export const DEFAULT_AC_GLOW:Readonly<ACGlowSettings>=Object.freeze({propagation:'joint',stops:0,uniform:0,spread:20,distribution:-1,highlight:0,cap:false,sharp:true,coreLock:true});
@@ -206,7 +211,8 @@ export const acHueSourceGLSL=`
  }
  // Keep the original raw-hue function available to independent edge contrast.
  vec3 acHueSource(vec3 rgb,bool hueOnly,float hueShift){
-  if(hueOnly||hueShift==0.0)return acHueSource(rgb,hueOnly);
+  if(hueShift==0.0)return acHueSource(rgb,hueOnly);
+  rgb=acHueSource(rgb,hueOnly);
   float hi=max(rgb.r,max(rgb.g,rgb.b)),lo=min(rgb.r,min(rgb.g,rgb.b)),d=hi-lo;
   if(d<=0.0)return rgb;
   float h=hi==rgb.r?(rgb.g-rgb.b)/d:hi==rgb.g?(rgb.b-rgb.r)/d+2.0:(rgb.r-rgb.g)/d+4.0;
