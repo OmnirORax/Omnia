@@ -1,3 +1,4 @@
+import {questWorkStart,questWorkEnd} from './questTiming.ts';
 import {sameValue} from '../core/equality.ts';
 import {motifMapped,effectiveMotifGlow,effectivePaintTuning,paintConsumerInputs} from '../scene/imageV2Settings.ts';
 import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast.ts';
@@ -223,6 +224,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  }
  function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean,autoIcon=false,autoContour=false,selectedPatterns:ReadonlySet<PaintLeaf>=patternTargets){
   if(failed||!panes.size||!pending.size&&(!fields||!fieldDirty))return;
+  const started=questWorkStart();try{
   frames++;
   const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'textGlow',autoGlow),pad=acPadding;
   const sourceGlow=autoGlow?1:paint.glow??0;
@@ -333,6 +335,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     copies++;show(pane,pane.drawn);
    }
   }catch{fail();}
+  }finally{questWorkEnd('UI glyphs',started);}
  }
  return {enroll,withdraw,render,
   invalidateNear(element:HTMLElement){

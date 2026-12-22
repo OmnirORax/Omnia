@@ -31,6 +31,9 @@ class NativeWebTextEntry(
 ) {
     private val imm = field.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
     @Volatile private var token: String? = null
+    private val preferences = field.context.getSharedPreferences("quest-input", Context.MODE_PRIVATE)
+    var physicalPreferred = preferences.getBoolean("physical-keyboard", true)
+        private set
     private var physicalMode = false
     private val pendingBrowserKeys = ArrayDeque<KeyEvent>()
     private var virtualOnly = false
@@ -61,14 +64,14 @@ class NativeWebTextEntry(
             handleShortcut(event) ||
                 ((active || virtualOnly || opening) && routeHardwareKey(event))
         }
-        web.directHardwareInput = hasPhysicalKeyboard()
+        web.directHardwareInput = physicalPreferred
         web.onEditorTap = { x, y ->
             val keepVirtual = virtualOnly || (active && !physicalMode)
             if (active || opening || virtualOnly) cancel()
-            if (!keepVirtual && hasPhysicalKeyboard()) {
+            if (!keepVirtual && physicalPreferred) {
                 // Keep Chromium as the only editor, including its caret and selection.
                 focusBrowser()
-            } else begin(x, y, forceVirtual = keepVirtual)
+            } else begin(x, y, forceVirtual = true)
         }
         field.setOnEditorActionListener { _, action, _ ->
             if (active && action == EditorInfo.IME_ACTION_DONE) {
@@ -76,6 +79,19 @@ class NativeWebTextEntry(
                 sync()
                 true
             } else false
+        }
+    }
+
+    // Choice affects future field taps, not hardware detection. Finish an
+    // existing virtual composition before returning to Chromium.
+    fun toggleKeyboardDefault() {
+        physicalPreferred = !physicalPreferred
+        preferences.edit().putBoolean("physical-keyboard", physicalPreferred).apply()
+        if (physicalPreferred) {
+            if (active) { if (!failed) { finishing = true; sync() } }
+            else { if (virtualOnly || opening) cancel(); focusBrowser() }
+        } else if (!active && !virtualOnly && !opening) {
+            web.directHardwareInput = false
         }
     }
 
@@ -117,6 +133,10 @@ class NativeWebTextEntry(
                 !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
             } == true
         }
+
+    fun restoreDefaultFocus() {
+        if (physicalPreferred) focusBrowser() else { web.directHardwareInput = false; web.requestFocus() }
+    }
 
     private fun focusBrowser() {
         val changed = !web.directHardwareInput
@@ -196,7 +216,7 @@ class NativeWebTextEntry(
         if (keys.isNotEmpty()) {
             focusBrowser()
             keys.forEach { web.dispatchBrowserKey(it) }
-        } else web.requestFocus()
+        } else if (physicalPreferred) focusBrowser() else web.requestFocus()
     }
 
     // The host and the SDK panel can receive keyboard events on different paths.

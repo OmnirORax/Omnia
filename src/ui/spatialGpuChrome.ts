@@ -1,3 +1,4 @@
+import {questWorkStart,questWorkEnd} from './questTiming.ts';
 import {acSourceTuning} from '../properties/acSourceInk.ts';
 import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
@@ -311,6 +312,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   frame=0;
   if(!entries.size)return;
   frames++;
+  const started=questWorkStart();
   try{
    let fieldChanged=false;
    if(fieldDirty){
@@ -406,7 +408,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     presentPaint(entry,combined.get(entry)??selections.get(entry)!);
    }
    presentationMs+=performance.now()-start;
-  }catch{fail();}
+  }catch{fail();}finally{questWorkEnd('UI boxes',started);}
  }
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;

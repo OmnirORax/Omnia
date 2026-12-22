@@ -1,3 +1,4 @@
+import {questWorkStart,questWorkEnd} from '../ui/questTiming.ts';
 import {validateNodeText,type NodeText} from '../text/model.ts';
 import { emptyWorld, validateWorld,locate,type Origin,type World } from './model.ts';
 import { WEBSITE_DEFAULTS } from './websiteDefaults.ts';
@@ -88,12 +89,16 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     journal.record('workspace',snapshot(before),next,['omnium',...(!sameValue(before.appearance,after.appearance)?['appearance' as const]:[]),...(!sameValue(before.settings,after.settings)||!sameValue(before.scene,after.scene)?['settings' as const]:[])],journal.contextPath,group,branchSnapshot(after,next));
   };
   function publish(cameraOnly=false,reason?:'document') {
+    const started=questWorkStart();try{
+    const saving=questWorkStart();
     if (!branching()&&!recovery) {
       try { storage.setItem(slot(), JSON.stringify(history.present)); message = ''; }
       catch { message = 'Saving failed. This world remains in this tab; keep it open.'; }
     }
+    questWorkEnd('Workspace save',saving);
     if(!branching()){mainWorld=history.present;mainListeners.forEach(listener=>listener());}
     if(cameraOnly)cameraListeners.forEach(listener=>listener());else listeners.forEach(listener=>listener(reason));
+    }finally{questWorkEnd('Workspace publish',started);}
   }
   function replace(value: unknown) {
     if(branching())throw Error("Return to Main before replacing the workspace.");

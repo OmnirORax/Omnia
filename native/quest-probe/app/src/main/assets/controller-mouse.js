@@ -5,6 +5,37 @@
 (() => {
   if (window.__omniumQuestMouse) return;
   document.documentElement.dataset.omniumQuest = 'true';
+  // The host owns the virtual keyboard in both preference modes. Chromium
+  // keeps its real caret, selection and hardware key handling.
+  let editor = null, originalMode = null;
+  const restoreInputMode = () => {
+    if (editor && editor.getAttribute('inputmode') === 'none') {
+      if (originalMode === null) editor.removeAttribute('inputmode');
+      else editor.setAttribute('inputmode', originalMode);
+    }
+    editor = null; originalMode = null;
+  };
+  const editorFrom = target => {
+    const el = target instanceof Element ? target.closest('input,textarea,[contenteditable]') : null;
+    if (!el || el.disabled || el.readOnly) return null;
+    if (el instanceof HTMLInputElement && !['text','email','password','search','tel','url','number'].includes(el.type)) return null;
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el.isContentEditable)) return null;
+    // Numeric/decimal text controls are Omnium's slider activation surface.
+    // They own pointer input and must retain that classification.
+    if (el.inputMode === 'decimal' || el.inputMode === 'numeric') return null;
+    return el;
+  };
+  const suppressBrowserKeyboard = target => {
+    const next = editorFrom(target);
+    if (!next || next === editor) return;
+    restoreInputMode();
+    editor = next; originalMode = next.getAttribute('inputmode');
+    if (originalMode !== 'none') next.setAttribute('inputmode','none');
+  };
+  window.addEventListener('pointerdown', event => { if (event.button === 0) suppressBrowserKeyboard(event.target); }, true);
+  window.addEventListener('focusin', event => suppressBrowserKeyboard(event.target), true);
+  window.addEventListener('focusout', event => { if (editor && editor.contains(event.target) && !(event.relatedTarget instanceof Node && editor.contains(event.relatedTarget))) restoreInputMode(); }, true);
+  suppressBrowserKeyboard(document.activeElement);
   const POINTER_ID = 920121, masks = [1, 4, 2, 8, 16];
   let last = null, active = null, capture = null, flipY = true;
   // Bounded diagnostics, only records actual browser long tasks, never frame polling.
@@ -91,7 +122,8 @@
       const v = window.visualViewport, recent = longTasks.filter(t => performance.now()-t.at < 60000);
       return 'Viewport '+innerWidth+'×'+innerHeight+' · visible '+Math.round(v?.width||innerWidth)+'×'+Math.round(v?.height||innerHeight)+
         ' · zoom '+(v?.scale||1).toFixed(2)+' · DPR '+devicePixelRatio.toFixed(2)+
-        ' · longest JS task (60s): '+(recent.length ? Math.round(Math.max(...recent.map(t=>t.duration)))+' ms' : 'none');
+        ' · longest JS task (60s): '+(recent.length ? Math.round(Math.max(...recent.map(t=>t.duration)))+' ms' : 'none')+
+        (window.__omniumQuestTiming?.() || '');
     },
     edge(source, bit, button, down, x, y, flippedY, ctrlKey, shiftKey, altKey, metaKey) {
       const p = point(x,y,flippedY);

@@ -111,6 +111,8 @@ class QuestProbeActivity : AppSystemActivity() {
     private val panelChord = PanelModeChord()
     @Volatile private var panelPlacement: QuestPanelPlacement? = null
     @Volatile private var panelModeHint: View? = null
+    @Volatile private var panelKeyboardToggle: View? = null
+    private var panelReport = ""
 
     private fun onRawControllerState(bits: Int, leftController: Entity?, rightController: Entity?, recenterPair: Int) {
         val placement = panelPlacement ?: return
@@ -126,9 +128,14 @@ class QuestProbeActivity : AppSystemActivity() {
             panelWeb?.let { web -> web.post {
                 web.setPanelInputMode(active)
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
+                panelKeyboardToggle?.visibility = if (active || web.diagnostics) View.GONE else View.VISIBLE
+                panelReport = ""
                 if (active) web.evaluateJavascript("window.__omniumQuestMouse?.diagnostics()", { raw ->
                     val report = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() as? String }.getOrNull()
-                    if (panelChord.active && report != null) (panelModeHint as? TextView)?.append("\n" + report)
+                    if (panelChord.active) {
+                        panelReport = "\n" + (report ?: "Timing report unavailable — return to Omnium and retry")
+                        (panelModeHint as? TextView)?.append(panelReport)
+                    }
                 })
             } }
         } else if (panelChord.active && !panelChord.latched) {
@@ -156,7 +163,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 if (nativeFocused && forwarded.action == KeyEvent.ACTION_DOWN) {
                     panelTextEntry?.cancel()
                     edit?.clearFocus()
-                    web.requestFocus()
+                    panelTextEntry?.restoreDefaultFocus()
                 } else if (!nativeFocused) web.dispatchKeyEvent(forwarded)
             }
             return true
@@ -205,7 +212,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.37 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE v0.38 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
@@ -220,7 +227,7 @@ class QuestProbeActivity : AppSystemActivity() {
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
                 panelModeHint = hint
                 panelPlacement = QuestPanelPlacement(entity, panel, { scene.getViewerPose() }) { status ->
-                    hint.post { hint.text = panelModeControls + "\n" + status }
+                    hint.post { hint.text = panelModeControls + "\n" + status + panelReport }
                 }
                 panel.addInputListener(object : InputListener {
                     private val acceptedStickClicks = mutableMapOf<String, Int>()
@@ -307,6 +314,29 @@ class QuestProbeActivity : AppSystemActivity() {
                     root.findViewById<Button>(R.id.native_transfer),
                     root.findViewById<Button>(R.id.native_cancel), nativeCount,
                     root.findViewById<Button>(R.id.keyboard_mode))
+                // One compact, always available preference; no web UI or
+                // editor focus changes are needed to select the default.
+                val keyboardToggle = Button(root.context).apply {
+                    isAllCaps = false
+                    isFocusable = false
+                    isFocusableInTouchMode = false
+                    textSize = 12f
+                    minHeight = 0
+                    minimumHeight = 0
+                    setPadding(12, 0, 12, 0)
+                    fun refreshLabel() {
+                        text = if (nativeEntry.physicalPreferred) "Keyboard: physical" else "Keyboard: virtual"
+                    }
+                    refreshLabel()
+                    setOnClickListener { nativeEntry.toggleKeyboardDefault(); refreshLabel() }
+                }
+                val density = root.resources.displayMetrics.density
+                (web.parent as FrameLayout).addView(keyboardToggle, FrameLayout.LayoutParams(
+                    (152 * density).toInt(), (36 * density).toInt(), Gravity.TOP or Gravity.END).apply {
+                    topMargin = (8 * density).toInt()
+                    marginEnd = (8 * density).toInt()
+                })
+                panelKeyboardToggle = keyboardToggle
                 panelWeb = web
                 panelEditor = nativeField
                 panelTextEntry = nativeEntry
@@ -322,7 +352,7 @@ class QuestProbeActivity : AppSystemActivity() {
                         if (event.action == KeyEvent.ACTION_DOWN) {
                             nativeEntry.cancel()
                             nativeField.clearFocus()
-                            web.requestFocus()
+                            nativeEntry.restoreDefaultFocus()
                         }
                         true
                     }
@@ -371,6 +401,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 web.webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                         nativeEntry.cancel()
+                        web.directHardwareInput = nativeEntry.physicalPreferred
                         web.cancelControllerMouse()
                         super.onPageStarted(view, url, favicon)
                     }
@@ -387,6 +418,7 @@ class QuestProbeActivity : AppSystemActivity() {
                     root.findViewById<Button>(R.id.keyboard_mode))
                 fun setDiagnosticChrome(visible: Boolean) {
                     diagnosticViews.forEach { it.visibility = if (visible) android.view.View.VISIBLE else android.view.View.GONE }
+                    keyboardToggle.visibility = if (visible || panelChord.active) View.GONE else View.VISIBLE
                     // Keep the native field at its proven size behind the WebView, rather
                     // than hiding or collapsing the actual Android IME focus target.
                     web.layoutParams = (web.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
@@ -408,7 +440,7 @@ class QuestProbeActivity : AppSystemActivity() {
                     web.nativeIme = true
                     web.directIme = false
                     mode.text = "IME: native"
-                    web.requestFocus()
+                    nativeEntry.restoreDefaultFocus()
                     web.loadUrl(BuildConfig.OMNIUM_SITE_URL)
                 }
                 nativeEntry.onToggleDiagnostics = { if (web.diagnostics) showOmnium() else showDiagnostics() }
