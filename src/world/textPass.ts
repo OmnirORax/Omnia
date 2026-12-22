@@ -7,16 +7,16 @@ const uniforms={worldTextDepth:{value:null as T.DepthTexture|null},worldTextView
 /** Text is composited directly at output resolution, with the graph's original depth. */
 export function nativeTextMaterial(material:T.MeshBasicMaterial){
  const before=material.onBeforeCompile,key=material.customProgramCacheKey.bind(material);
- material.onBeforeCompile=(shader,renderer)=>{before.call(material,shader,renderer);Object.assign(shader.uniforms,uniforms);shader.fragmentShader='uniform sampler2D worldTextDepth; uniform vec2 worldTextViewport; uniform float worldTextDepthEnabled;\n'+shader.fragmentShader.replace('#include <logdepthbuf_fragment>',`#include <logdepthbuf_fragment>
+ material.onBeforeCompile=(shader,renderer)=>{before.call(material,shader,renderer);Object.assign(shader.uniforms,uniforms);shader.fragmentShader='uniform highp sampler2D worldTextDepth; uniform highp vec2 worldTextViewport; uniform float worldTextDepthEnabled;\n'+shader.fragmentShader.replace('#include <logdepthbuf_fragment>',`#include <logdepthbuf_fragment>
  if(worldTextDepthEnabled>.5){
-  float textDepth=gl_FragCoord.z;
+  highp float textDepth=gl_FragCoord.z;
   #if defined(USE_LOGARITHMIC_DEPTH_BUFFER)
   textDepth=vIsPerspective==0.0?gl_FragCoord.z:log2(vFragDepth)*logDepthBufFC*.5;
   #endif
-  float graphDepth=texture2D(worldTextDepth,gl_FragCoord.xy/worldTextViewport).r;
+  highp float graphDepth=texture2D(worldTextDepth,gl_FragCoord.xy/worldTextViewport).r;
   if(textDepth>graphDepth+0.000002)discard;
  }
- `);};material.customProgramCacheKey=()=>key()+'.native-text.v1';
+ `);};material.customProgramCacheKey=()=>key()+'.native-text.v2';
 }
 export function withoutWorldText<Result>(camera:T.Camera,render:()=>Result):Result{const mask=camera.layers.mask;camera.layers.disable(WORLD_TEXT_LAYER);try{return render();}finally{camera.layers.mask=mask;}}
 export function observeWorldTextCenter(scene:T.Scene,camera:T.Camera){

@@ -4,6 +4,7 @@
  */
 (() => {
   if (window.__omniumQuestMouse) return;
+  document.documentElement.dataset.omniumQuest = 'true';
   const POINTER_ID = 920121, masks = [1, 4, 2, 8, 16];
   let last = null, active = null, capture = null, flipY = true;
   const held = new Set();
