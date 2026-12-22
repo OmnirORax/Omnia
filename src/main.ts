@@ -294,7 +294,11 @@ function pickScreenColor(){
   frame=0;
   if(store.world!==base||store.presentationWorld!==store.world){finish();return;}
   try{
-   const color=view.session.pickColor(x,y,sampledPosition);
+   const color=view.session.pickColor(x,y);
+   if(color){
+    const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255),hi=Math.max(...rgb),lo=Math.min(...rgb);
+    sampledPosition(hi?(hi-lo)/hi:0,1-hi);
+   }
    if(color&&color!==last){last=color;showAppearancePreview(view.previewAppearance(edit(base,color)));}
   }catch(error){finish();feedback(String(error));}
  };
