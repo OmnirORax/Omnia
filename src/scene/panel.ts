@@ -103,6 +103,20 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       throw Error('No image found on the clipboard.');
     }).disabled=!library.writable();
     button('Clear background', () => assign(null));
+    const clearImages=button('Delete all images',async()=>{
+      if(!library.current()||!library.writable())return;
+      clearImages.disabled=true;
+      try{
+        const items=(await library.list()).filter(item=>item.id!==DEFAULT_BACKGROUND.id);
+        if(!items.length||!library.current()||library!==storage)return;
+        if(!window.confirm(`Delete all ${items.length} images from ${library===localSceneStorage?'the local library':'this cloud library'}? The built-in background will be kept. Older deletions may not be undoable.`))return;
+        for(const item of items){
+          if(!library.current())break;
+          await library.remove(item,library===localSceneStorage?()=>host.change(world=>{if(world.scene?.image===item.id)world.scene.image=null;for(const node of world.nodes)if(node.scene===item.id)delete node.scene;}):undefined);
+        }
+      }finally{clearImages.disabled=!library.writable();if(live)await refreshLibrary();}
+    });
+    clearImages.disabled=!library.writable();
     if (target) button('Use default background', () => host.change(world => { const node = locate(world, target!); if (node) delete node.scene; }));
     const list = document.createElement('div');list.dataset.uiArrowScope='';body.append(list);
     let listVersion=0,syncImageLabels=()=>{};
