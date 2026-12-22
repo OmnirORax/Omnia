@@ -1,4 +1,3 @@
-import {deferQuestGpuPaint} from '../ui/questGpuQueue.ts';
 import {questWorkStart,questWorkEnd} from '../ui/questTiming.ts';
 import {acSourceTuning,acMaterialUniforms,acCoupledGlowRGB,type ACSourceTuning} from '../properties/acSourceInk.ts';
 import type {InkLeaf} from '../scene/autoColorChannels.ts';
@@ -431,7 +430,6 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
  function render(position?:Position){
   const started=questWorkStart();try{
   if(closed||failed||!position){suspend();return;}
-  if(deferQuestGpuPaint(requestPosition))return;
   const paint=documentGpuGlowPaint(frameHost),palette=paint?.palette??paint?.fieldPalette;
   if(!paint||!palette){suspend();return;}
   const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'textGlow',!paint.fixedGlow),pad=AC_PAD;

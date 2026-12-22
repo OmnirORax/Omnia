@@ -1,4 +1,3 @@
-import {deferQuestGpuPaint} from './questGpuQueue.ts';
 import {questWorkStart,questWorkEnd} from './questTiming.ts';
 import {acSourceTuning} from '../properties/acSourceInk.ts';
 import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha} from '../scene/imageV2Settings.ts';
@@ -281,7 +280,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    layer={output,surface:createGlyphPaintSurface(entry.root,fail,()=>{if(layer)layer.renderKey=undefined;entry.outputKey=undefined;enqueue(entry);},output)};layers.set(channel,layer);
   }
   const surface=layer.surface;
-  const renderKey=[maskKey,r.left,r.top,entry.localOrigin?.left,entry.localOrigin?.top,field.baseRevision,field.base[0],field.base[1],field.base[2],patternTargets.has(channel),patternTargets.has(glowChannel(channel)),field.width,field.height,routeRevision[channel]];
+  const renderKey=[maskKey,r.left,r.top,entry.localOrigin,field.baseRevision,field.base[0],field.base[1],field.base[2],patternTargets.has(channel),patternTargets.has(glowChannel(channel)),field.width,field.height,routeRevision[channel]];
   // Texture identities and numeric revisions are stable across unrelated edits.
   if(layer.renderKey?.every((v,i)=>v===renderKey[i])&&layer.renderKey.length===renderKey.length&&!layer.output.hidden)return;
   if(layer.maskKey!==maskKey){
@@ -312,7 +311,6 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  function render(){
   frame=0;
   if(!entries.size)return;
-  if(deferQuestGpuPaint(schedule))return;
   frames++;
   const started=questWorkStart();
   try{

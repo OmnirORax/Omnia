@@ -133,7 +133,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 if (active) web.evaluateJavascript("window.__omniumQuestMouse?.diagnostics()", { raw ->
                     val report = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() as? String }.getOrNull()
                     if (panelChord.active) {
-                        panelReport = "\n" + (report ?: "Timing report unavailable — return to Omnium and retry")
+                        panelReport = "\n" + web.releaseDiagnostics() + "\n" + (report ?: "Timing report unavailable — return to Omnium and retry")
                         (panelModeHint as? TextView)?.append(panelReport)
                     }
                 })
@@ -212,7 +212,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.38 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE v0.39 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"

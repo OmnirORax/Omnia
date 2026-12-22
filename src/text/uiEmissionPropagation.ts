@@ -1,4 +1,3 @@
-import {useQuestGpuQueue,enqueueQuestGpuBake,cancelQuestGpuBake} from '../ui/questGpuQueue.ts';
 import {emitterNeutralFilter} from './uiEmissionFilter.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {acSourceInkGLSL,acMaterialInkGLSL} from '../properties/acSourceInk.ts';
@@ -51,12 +50,11 @@ function texture(data:Float32Array,w:number,h:number,scalar:boolean,linear:boole
 }
 function disposeField(field?:Field){if(field?.gpu)field.gpu.dispose();else{field?.field.dispose();field?.uniform?.dispose();}}
 function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
- const queueOwner={};
  let wanted='',lastEffect='',generation=0,current:Field|undefined,timer:ReturnType<typeof setTimeout>|undefined,closed=false;
  return {
   request(key:string,compatible:string,job:Job,delay=0,effect=key){
    if(closed||wanted===key)return;
-   wanted=key;const g=++generation;clearTimeout(timer);if(useQuestGpuQueue)cancelQuestGpuBake(queueOwner);
+   wanted=key;const g=++generation;clearTimeout(timer);
    const changedEffect=lastEffect!==effect;lastEffect=effect;
    if(current?.key===key)return;
    const valid=()=>!closed&&g===generation;
@@ -68,7 +66,7 @@ function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
       if(current?.gpu!==result)disposeField(current);
       current={key,compatible,field:result.field,uniform:result.uniform,gpu:result};
       if(!inRender)notify();
-      return true;
+      return;
      }
      // GPU failure may have partially overwritten a recycled output target.
      if(current?.gpu){disposeField(current);current=undefined;}
@@ -80,20 +78,16 @@ function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
       uniform:result.uniformField?texture(result.uniformField,job.w,job.h,false,linear):null};
      disposeField(current);current=next;notify();
     }).catch(error=>{if(valid())console.warn('AC emission bake failed',error);});
-    return false;
    };
    // Source/kernel parameter changes can render the final GPU field now.
    // Position and glyph-only changes preserve the motion/typing policy.
-   if(useQuestGpuQueue&&job.gpu){
-    const enqueue=()=>{timer=undefined;enqueueQuestGpuBake(queueOwner,renderer.getContext(),()=>valid()&&run(true)===true,()=>{if(valid())notify();});};
-    if(delay&&!changedEffect)timer=setTimeout(enqueue,delay);else enqueue();
-   }else if(job.gpu&&changedEffect)run(true);
+   if(job.gpu&&changedEffect)run(true);
    else if(delay)timer=setTimeout(()=>run(),delay);
    else run(true);
   },
   read(compatible:string){return current?.compatible===compatible?current:undefined;},
-  clear(){clearTimeout(timer);if(useQuestGpuQueue)cancelQuestGpuBake(queueOwner);wanted=lastEffect='';generation++;disposeField(current);current=undefined;},
-  dispose(){closed=true;clearTimeout(timer);if(useQuestGpuQueue)cancelQuestGpuBake(queueOwner);generation++;disposeField(current);current=undefined;},
+  clear(){clearTimeout(timer);wanted=lastEffect='';generation++;disposeField(current);current=undefined;},
+  dispose(){closed=true;clearTimeout(timer);generation++;disposeField(current);current=undefined;},
  };
 }
 type Cache=ReturnType<typeof createCache>;

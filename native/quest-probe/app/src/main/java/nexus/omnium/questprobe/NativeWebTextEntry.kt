@@ -65,6 +65,9 @@ class NativeWebTextEntry(
                 ((active || virtualOnly || opening) && routeHardwareKey(event))
         }
         web.directHardwareInput = physicalPreferred
+        // Ordinary physical-mode clicks already belong to Chromium. Do not
+        // schedule an IME/focus callback unless a keyboard transition is needed.
+        web.needsEditorTap = { !physicalPreferred || active || opening || virtualOnly || !web.directHardwareInput || !web.hasFocus() }
         web.onEditorTap = { x, y ->
             val keepVirtual = virtualOnly || (active && !physicalMode)
             if (active || opening || virtualOnly) cancel()

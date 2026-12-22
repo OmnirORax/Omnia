@@ -19,7 +19,7 @@ if(hasFrames)new PerformanceObserver(list=>{
   const script=entry.scripts?.reduce<SlowScript|undefined>((best,current)=>!best||current.duration>best.duration?current:best,undefined);
   const source=script?.sourceURL?.split('/').pop()?.split('?')[0]??'';
   const detail=script?[
-   (script.invoker||'callback').replace(/https?:\/\/[^\s]+\//g,''),script.sourceFunctionName||'',source+(script.sourceCharPosition===undefined?'':':'+script.sourceCharPosition),
+   script.invoker||'callback',script.sourceFunctionName||'',source+(script.sourceCharPosition===undefined?'':':'+script.sourceCharPosition),
    Math.round(script.duration)+'ms', 'layout '+Math.round(script.forcedStyleAndLayoutDuration??0)+'ms'
   ].filter(Boolean).join(' · '):'no script attribution';
   longest={at:entry.startTime,ms:entry.duration,detail};
