@@ -77,7 +77,7 @@ internal class QuestPanelPlacement(
     private var stickHand = 0
     private var lastStickX = 0f
     private var lastStickY = 0f
-    private var stepElapsed = 0f
+    private var nextStepAt = 0L
     private var recenterStatus = ""
     private var chordStatus = ""
     private var snap = false
@@ -112,21 +112,22 @@ internal class QuestPanelPlacement(
     private fun resetStick() {
         lastStickX = 0f
         lastStickY = 0f
-        stepElapsed = 0f
+        nextStepAt = 0L
         stickHand = 0
     }
 
     // First deflection steps immediately, then repeats at a bounded rate.
-    private fun stepReady(x: Float, y: Float, dt: Float, interval: Float): Boolean {
+    private fun stepReady(x: Float, y: Float, now: Long, intervalMs: Long): Boolean {
         if (x != lastStickX || y != lastStickY) {
             lastStickX = x
             lastStickY = y
-            stepElapsed = 0f
+            nextStepAt = now + intervalMs
             return true
         }
-        stepElapsed += dt
-        if (stepElapsed < interval) return false
-        stepElapsed -= interval
+        // Wall-clock repeat, independent of the motion delta's 50 ms cap.
+        // Never replay missed steps in a burst after an expensive reshape.
+        if (now < nextStepAt) return false
+        nextStepAt = now + intervalMs
         return true
     }
 
@@ -172,6 +173,9 @@ internal class QuestPanelPlacement(
         pendingFace = 0
         if (requested != null) {
             operation = if (operation == requested) Operation.MOVE else requested
+            // Start curvature in continuous mode, even if positioning used snap.
+            // Index still toggles snap in every operation.
+            if (operation == Operation.CURVE) snap = false
             resetStick()
             recenterStatus = ""
             publishStatus()
@@ -283,10 +287,13 @@ internal class QuestPanelPlacement(
         val hand = if (left) 1 else 2
         if (stickHand != hand) resetStick()
         stickHand = hand
-        val x = if (left) axis(bits, ButtonBits.ButtonThumbLR, ButtonBits.ButtonThumbLL)
+        val rawX = if (left) axis(bits, ButtonBits.ButtonThumbLR, ButtonBits.ButtonThumbLL)
             else axis(bits, ButtonBits.ButtonThumbRR, ButtonBits.ButtonThumbRL)
         val y = if (left) axis(bits, ButtonBits.ButtonThumbLU, ButtonBits.ButtonThumbLD)
             else axis(bits, ButtonBits.ButtonThumbRU, ButtonBits.ButtonThumbRD)
+        // The SDK exposes digital directions. When two overlap, favor vertical
+        // motion; do not allow incidental X movement in cardinal snap mode.
+        val x = if (operation == Operation.MOVE && snap && y != 0f) 0f else rawX
         val direction = if (y != 0f) y else x
         if (direction == 0f) { resetStick(); return }
         if (recenterStatus.isNotEmpty()) {
@@ -296,16 +303,16 @@ internal class QuestPanelPlacement(
         when (operation) {
             Operation.RESIZE -> {
                 if (snap) {
-                    if (stepReady(0f, direction, dt, .167f)) resize(direction * .1f)
+                    if (stepReady(0f, direction, now, 167L)) resize(direction * .1f)
                 } else resize(direction * .6f * dt)
                 return
             }
             Operation.CURVE -> {
                 // reshape recreates SDK geometry. Fine-grained repeated steps
                 // approximate continuous curvature without rebuilding every frame.
-                val interval = if (snap) .5f else .1f
+                val interval = if (snap) 250L else 100L
                 val increment = if (snap) 15 else 3
-                if (stepReady(0f, direction, dt, interval)) {
+                if (stepReady(0f, direction, now, interval)) {
                     changeCurve((curve + (direction * increment).toInt()).coerceIn(0, 90))
                 }
                 return
@@ -318,21 +325,20 @@ internal class QuestPanelPlacement(
         var pitchY = handPose.forward().y.coerceIn(-1f, 1f)
         var pitchZ = kotlin.math.sqrt((1f - pitchY * pitchY).coerceAtLeast(0f))
         if (snap) {
-            // Eight 45° sectors in the Y/Z plane, including their reversed stick
-            // directions. Boundaries are halfway between cardinal and diagonal
-            // directions. The SDK supplies digital stick X/Y flags.
-            val elevation = kotlin.math.abs(pitchY)
-            val sign = if (pitchY < 0f) -1f else 1f
-            when {
-                elevation < SIN_22_5 -> { pitchY = 0f; pitchZ = 1f }
-                elevation >= SIN_67_5 -> { pitchY = sign; pitchZ = 0f }
-                else -> { pitchY = sign * DIAGONAL; pitchZ = DIAGONAL }
+            // Four 90° sectors in the Y/Z plane, including reverse stick
+            // directions: either depth or height, never both.
+            if (kotlin.math.abs(pitchY) < pitchZ) {
+                pitchY = 0f
+                pitchZ = 1f
+            } else {
+                pitchY = if (pitchY < 0f) -1f else 1f
+                pitchZ = 0f
             }
         }
         val right = pose.right()
         val forward = pose.forward()
         val amount = if (snap) {
-            if (!stepReady(x, y, dt, .1f)) return
+            if (!stepReady(x, y, now, 100L)) return
             .15f
         } else 1.5f * dt
         if (amount <= 0f) return
@@ -345,9 +351,4 @@ internal class QuestPanelPlacement(
         ), pose.q))
     }
 
-    private companion object {
-        val SIN_22_5 = kotlin.math.sin(PI / 8).toFloat()
-        val SIN_67_5 = kotlin.math.sin(3 * PI / 8).toFloat()
-        val DIAGONAL = kotlin.math.sqrt(.5f)
-    }
 }
