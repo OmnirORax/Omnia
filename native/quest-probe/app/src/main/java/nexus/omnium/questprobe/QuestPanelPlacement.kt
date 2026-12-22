@@ -86,6 +86,10 @@ internal class QuestPanelPlacement(
     // pose always represents the visible panel center, independent of the
     // SDK cylinder origin (which is at the center of the cylinder).
     private var pose = Pose(Vector3(0f, 1.55f, 2.6f), Quaternion(0f, 0f, 0f))
+    // Movement uses the level head frame captured at recenter, not the
+    // panel-facing direction or the SDK's implicit forward-vector convention.
+    private var moveRight = Vector3(1f, 0f, 0f)
+    private var moveDepth = Vector3(0f, 0f, 1f)
     private var scale = 1f
     private var curve = 0
     private var cylinderRadius = 0f
@@ -245,6 +249,11 @@ internal class QuestPanelPlacement(
         // Restore the captured visible-center pose relative to the current
         // level head pose, not to the previous room or cylinder origin.
         val reference = viewerPose().removePitchAndRoll()
+        val origin = reference.t
+        val rightPoint = (reference * Pose(Vector3(1f, 0f, 0f))).t
+        val depthPoint = (reference * Pose(Vector3(0f, 0f, 1f))).t
+        moveRight = Vector3(rightPoint.x - origin.x, 0f, rightPoint.z - origin.z)
+        moveDepth = Vector3(depthPoint.x - origin.x, 0f, depthPoint.z - origin.z)
         pose = reference * Pose(Vector3(.203f, .086f, 2.519f), Quaternion(0f, -2f, 0f))
         if (scale != DEFAULT_SCALE) {
             scale = DEFAULT_SCALE
@@ -486,8 +495,9 @@ internal class QuestPanelPlacement(
                 pitchZ = 0f
             }
         }
-        val right = pose.right()
-        val forward = pose.forward()
+        // Stick up increases viewer-relative depth (+Z), regardless of screen yaw.
+        val right = moveRight
+        val forward = moveDepth
         val amount = if (snap) {
             if (!stepReady(x, y, now, 100L)) return
             moveSnapCm / 100f
