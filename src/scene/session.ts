@@ -33,6 +33,7 @@ export function createSceneSession(wallpaper: ReturnType<typeof createWallpaper>
   const updateRippleInk=(world:World)=>wallpaper.configureRippleInk(ripplePaint(world.appearance?.imageColors?.default,world.appearance?.text?.palette));
   return {
     updateRippleInk,
+    pickColor:wallpaper.pickColor,
     get report() { return report; },
     subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); },
     update(world: World, selected?: Origin) {
