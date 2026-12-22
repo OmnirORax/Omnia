@@ -16,6 +16,47 @@ export interface WallpaperComposite {readonly visible:boolean;without<T>(render:
 export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, renderer: THREE.WebGLRenderer, requestRipplePaint:()=>void=requestPaint) {
   const {correction,uniforms}=createWallpaperSampling();
   const documentWallpaper=createDocumentWallpaper(renderer,uniforms,requestPaint);
+  // Chromium exposes physical display bounds in desktop CSS pixels after permission.
+  type DisplayBounds={left:number;top:number;width:number;height:number};
+  const getDetails=(window as Window&{getScreenDetails?:()=>Promise<{screens:readonly DisplayBounds[]}>}).getScreenDetails;
+  let displays:{screens:readonly DisplayBounds[]}|undefined,displayTimer=0,displayClosed=false,displayRequested=false,displayKey='';
+  const updateDisplays=()=>{
+    if(!displays||displayClosed)return;
+    const rect=renderer.domElement.getBoundingClientRect();
+    if(rect.width<=0||rect.height<=0)return;
+    // Translate the page viewport to desktop coordinates (including browser chrome).
+    const border=Math.max(0,(window.outerWidth-window.innerWidth)/2);
+    const x=window.screenX+border+rect.left;
+    const y=window.screenY+Math.max(0,window.outerHeight-window.innerHeight-border)+rect.top;
+    const regions=displays.screens.map(screen=>{
+      const left=Math.max(x,screen.left),right=Math.min(x+rect.width,screen.left+screen.width);
+      const top=Math.max(y,screen.top),bottom=Math.min(y+rect.height,screen.top+screen.height);
+      return {left,right,top,bottom};
+    }).filter(r=>r.right-r.left>2&&r.bottom-r.top>2).slice(0,8);
+    // Keep the original framing for single-screen and F11 windows.
+    const tiles=regions.length>1?regions.map(r=>[(r.left-x)/rect.width,(y+rect.height-r.bottom)/rect.height,(r.right-r.left)/rect.width,(r.bottom-r.top)/rect.height]):[];
+    const key=JSON.stringify(tiles);
+    if(key===displayKey)return;
+    displayKey=key;uniforms.displayCount.value=tiles.length;
+    tiles.forEach((v,i)=>uniforms.displayRects.value[i].set(v[0],v[1],v[2],v[3]));
+    documentWallpaper.refresh();requestPaint();
+  };
+  const enableDisplays=async()=>{
+    if(!getDetails||displayRequested||displayClosed)return;
+    displayRequested=true;window.removeEventListener('pointerdown',enableDisplays,true);
+    try{
+      const details=await getDetails.call(window);
+      if(displayClosed)return;
+      displays=details;updateDisplays();displayTimer=window.setInterval(updateDisplays,200);
+    }catch{/* Unsupported or denied: keep normal wallpaper cover. */}
+  };
+  if(getDetails&&(window.screen as Screen&{isExtended?:boolean}).isExtended!==false){
+    window.addEventListener('pointerdown',enableDisplays,{capture:true,once:true});
+    // Reuse a previous grant without prompting on page load.
+    void navigator.permissions?.query({name:'window-management' as PermissionName}).then(permission=>{
+      if(permission.state==='granted')void enableDisplays();
+    }).catch(()=>{});
+  }
   const material = new THREE.ShaderMaterial({
     depthTest:false,depthWrite:false,toneMapped:false,
     uniforms:{...uniforms,uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},uiBackgroundEnabled:{value:false},worldLayer:{value:null},compositeWorld:{value:0},sceneGlowPass:{value:0}},
@@ -160,11 +201,11 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
       }catch{/* Preserve the current same-source image if replacement fails. */}
     },
     setCorrection(value:Corrections|null){configureSceneCorrection(correction,value);documentWallpaper.refresh();requestPaint();},
-    resize(width: number, height: number) { material.uniforms.viewportAspect.value = width / height;documentWallpaper.resize(width,height);ripples.resize(width,height); },
+    resize(width: number, height: number) { material.uniforms.viewportAspect.value = width / height;documentWallpaper.resize(width,height);ripples.resize(width,height);updateDisplays(); },
     feedback(color: THREE.Color, strength: number) {
       material.uniforms.feedbackColor.value.copy(color); material.uniforms.feedbackStrength.value = strength;
     },
     rippleMetrics:ripples.metrics,
-    dispose() { alive = false;ripples.dispose();documentWallpaper.dispose();cancel();stopAudio();disposeSceneAudio();document.removeEventListener('visibilitychange',visibility);reduced.removeEventListener('change',motion); epoch++; texture?.dispose();scene.remove(mesh);compositeQuad.dispose();pickQuad.dispose();pickMaterial.dispose();pickTarget.dispose(); material.dispose(); geometry.dispose(); },
+    dispose() { alive = false;displayClosed=true;window.clearInterval(displayTimer);window.removeEventListener('pointerdown',enableDisplays,true);ripples.dispose();documentWallpaper.dispose();cancel();stopAudio();disposeSceneAudio();document.removeEventListener('visibilitychange',visibility);reduced.removeEventListener('change',motion); epoch++; texture?.dispose();scene.remove(mesh);compositeQuad.dispose();pickQuad.dispose();pickMaterial.dispose();pickTarget.dispose(); material.dispose(); geometry.dispose(); },
   };
 }
