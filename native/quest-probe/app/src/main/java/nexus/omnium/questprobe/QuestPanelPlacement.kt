@@ -91,9 +91,6 @@ internal class QuestPanelPlacement(
     private var cylinderRadius = 0f
     private var initialized = false
     private var awaitNeutral = false
-    private var depthAnchor = Vector3(0f, 0f, 0f)
-    private var depthX = 0f
-    private var depthZ = 1f
     private var previousBits = 0
     private var lastTime = 0L
     private var pendingFace = 0
@@ -235,16 +232,8 @@ internal class QuestPanelPlacement(
     }
 
     private fun applyPose(next: Pose) {
-        // Clamp the visible panel center in the fixed level reference frame,
-        // never the cylinder origin. Project only the excess depth out of
-        // the intended movement; sideways and vertical motion stay continuous.
-        val t = next.t
-        val depth = (t.x - depthAnchor.x) * depthX + (t.z - depthAnchor.z) * depthZ
-        val excess = depth - depth.coerceIn(MIN_WINDOW_DEPTH, MAX_WINDOW_DEPTH)
-        val bounded = if (excess == 0f) next else Pose(Vector3(
-            t.x - depthX * excess, t.y, t.z - depthZ * excess), next.q)
-        if (bounded != pose) {
-            pose = bounded
+        if (next != pose) {
+            pose = next
             writePose()
         }
     }
@@ -256,10 +245,6 @@ internal class QuestPanelPlacement(
         // Restore the captured visible-center pose relative to the current
         // level head pose, not to the previous room or cylinder origin.
         val reference = viewerPose().removePitchAndRoll()
-        depthAnchor = reference.t
-        val front = (reference * Pose(Vector3(0f, 0f, 1f))).t
-        depthX = front.x - depthAnchor.x
-        depthZ = front.z - depthAnchor.z
         pose = reference * Pose(Vector3(.203f, .086f, 2.519f), Quaternion(0f, -2f, 0f))
         if (scale != DEFAULT_SCALE) {
             scale = DEFAULT_SCALE
@@ -518,8 +503,6 @@ internal class QuestPanelPlacement(
     }
 
     private companion object {
-        const val MIN_WINDOW_DEPTH = .6f
-        const val MAX_WINDOW_DEPTH = 4f
         const val DEFAULT_SCALE = 3f
         const val DEFAULT_CURVE = 90
         const val DEFAULT_MOVE_SNAP_CM = 15

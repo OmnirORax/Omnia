@@ -28,6 +28,8 @@ import com.meta.spatial.core.*
 import com.meta.spatial.runtime.*
 import com.meta.spatial.toolkit.*
 import com.meta.spatial.toolkit.dsl.entityId
+import com.meta.spatial.vr.InputSystem
+import com.meta.spatial.vr.LocomotionSystem
 import com.meta.spatial.vr.VRFeature
 import com.meta.spatial.vr.VrInputSystemType
 
@@ -176,6 +178,12 @@ class QuestProbeActivity : AppSystemActivity() {
 
     override fun onSceneReady() {
         super.onSceneReady()
+        // The SDK's default joystick teleport moves the viewer on stick release,
+        // even outside our panel mode. Omnium owns the stick in both modes.
+        systemManager.findSystem<LocomotionSystem>().enableLocomotion(false)
+        // Keep the native ray available across the full movable, scaled panel.
+        val input = systemManager.findSystem<InputSystem>()
+        input.maxPointerDistance = maxOf(input.maxPointerDistance, 20f)
         scene.setReferenceSpace(ReferenceSpace.LOCAL_FLOOR)
         Entity.createPanelEntity(
             R.layout.probe_panel,
@@ -193,7 +201,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.32 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE v0.33 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
