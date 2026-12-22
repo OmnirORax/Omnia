@@ -50,6 +50,19 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
       }`,
   });
   const compositeQuad=new FullScreenQuad(material);
+  // Sample only the wallpaper shader, never the world or DOM overlays.
+  const pickUV={value:new THREE.Vector2()};
+  const pickMaterial=new THREE.ShaderMaterial({
+    uniforms:{...uniforms,pickUV},depthTest:false,depthWrite:false,toneMapped:false,
+    vertexShader:'void main(){gl_Position=vec4(position.xy,0.0,1.0);}',
+    fragmentShader:`${wallpaperSampleGLSL}
+      uniform vec2 pickUV;
+      void main(){gl_FragColor=vec4(sampleWallpaper(pickUV),1.0);
+      #include <colorspace_fragment>
+      }`
+  });
+  const pickQuad=new FullScreenQuad(pickMaterial),pickTarget=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false}),pickBytes=new Uint8Array(4);
+  pickTarget.texture.colorSpace=THREE.SRGBColorSpace;
   const ripples=createWallpaperRipples(renderer,material,requestRipplePaint);
   const geometry = new THREE.PlaneGeometry(2, 2), mesh = new THREE.Mesh(geometry, material);
   mesh.userData.glowIntensity = 0; mesh.frustumCulled = false; mesh.renderOrder = -100000; mesh.visible = false; mesh.raycast = () => {};
@@ -82,6 +95,18 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
   document.addEventListener('visibilitychange',visibility);reduced.addEventListener('change',motion);
   return {
     get visible(){return mesh.visible;},
+    pickColor(clientX:number,clientY:number){
+      if(!mesh.visible||!texture)return;
+      const rect=renderer.domElement.getBoundingClientRect();
+      if(!rect.width||!rect.height)return;
+      pickUV.value.set(THREE.MathUtils.clamp((clientX-rect.left)/rect.width,0,1),THREE.MathUtils.clamp(1-(clientY-rect.top)/rect.height,0,1));
+      const previous=renderer.getRenderTarget();
+      try{
+        renderer.setRenderTarget(pickTarget);pickQuad.render(renderer);
+        renderer.readRenderTargetPixels(pickTarget,0,0,1,1,pickBytes);
+        return '#'+Array.from(pickBytes.subarray(0,3),v=>v.toString(16).padStart(2,'0')).join('');
+      }finally{renderer.setRenderTarget(previous);}
+    },
     without<T>(render:()=>T){const visible=mesh.visible;mesh.visible=false;try{return render();}finally{mesh.visible=visible;}},
     renderComposite(world:THREE.Texture,ac?:WorldACFrame){
       const enabled=!!ac;
@@ -140,6 +165,6 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
       material.uniforms.feedbackColor.value.copy(color); material.uniforms.feedbackStrength.value = strength;
     },
     rippleMetrics:ripples.metrics,
-    dispose() { alive = false;ripples.dispose();documentWallpaper.dispose();cancel();stopAudio();disposeSceneAudio();document.removeEventListener('visibilitychange',visibility);reduced.removeEventListener('change',motion); epoch++; texture?.dispose();scene.remove(mesh);compositeQuad.dispose(); material.dispose(); geometry.dispose(); },
+    dispose() { alive = false;ripples.dispose();documentWallpaper.dispose();cancel();stopAudio();disposeSceneAudio();document.removeEventListener('visibilitychange',visibility);reduced.removeEventListener('change',motion); epoch++; texture?.dispose();scene.remove(mesh);compositeQuad.dispose();pickQuad.dispose();pickMaterial.dispose();pickTarget.dispose(); material.dispose(); geometry.dispose(); },
   };
 }
