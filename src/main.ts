@@ -237,8 +237,8 @@ function toggleNativeWindowContourGlow(){
  if(!keys.length){feedback('Enable and unlock AC window contour glow first.');return;}
  attempt(()=>store.change(world=>{
   const glow=acReadGlow(world,undefined,keys);
-  const native=!!glow.clipInterior&&(glow.clipInteriorMode??'native')==='native';
-  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInterior:!native,clipInteriorMode:'native'}));
+  const native=(glow.clipInteriorMode??'native')==='native';
+  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInteriorMode:native?'spatial':'native'}));
  }));
 }
 function enableBackgroundAutoColor(){
