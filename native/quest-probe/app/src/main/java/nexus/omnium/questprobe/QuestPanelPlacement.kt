@@ -4,6 +4,7 @@ import com.meta.spatial.core.*
 import com.meta.spatial.runtime.*
 import com.meta.spatial.toolkit.*
 import kotlin.math.PI
+import java.util.Locale
 
 internal const val FACE_CHORD_WINDOW_MS = 100L
 internal const val FACE_DISPATCH_DELAY_MS = 130L
@@ -133,6 +134,34 @@ internal class QuestPanelPlacement(
         }
     }
 
+    // Snapshot the visible panel center in the same level, viewer-relative
+    // coordinate system that recenter uses. Not the cylinder's remote origin.
+    private fun windowValues(): String {
+        val viewer = viewerPose().removePitchAndRoll()
+        val origin = viewer.t
+        // Derive local axes through Pose composition so their sign matches
+        // recenter's local X and +Z convention exactly.
+        val right = (viewer * Pose(Vector3(1f, 0f, 0f))).t
+        val front = (viewer * Pose(Vector3(0f, 0f, 1f))).t
+        val panelFront = (pose * Pose(Vector3(0f, 0f, 1f))).t
+        val rx = right.x - origin.x
+        val rz = right.z - origin.z
+        val fx = front.x - origin.x
+        val fz = front.z - origin.z
+        val dx = pose.t.x - origin.x
+        val dz = pose.t.z - origin.z
+        val x = dx * rx + dz * rz
+        val y = pose.t.y - origin.y
+        val z = dx * fx + dz * fz
+        val px = panelFront.x - pose.t.x
+        val pz = panelFront.z - pose.t.z
+        val yaw = kotlin.math.atan2((px * rx + pz * rz).toDouble(),
+            (px * fx + pz * fz).toDouble()) * 180.0 / PI
+        return String.format(Locale.US,
+            "Window (head-relative): X %+.3f m · Y %+.3f m · Z %+.3f m · Yaw %+.1f°\nScale %.3f× · Curve %d° · Snap steps %d cm / %d%% / %d°",
+            x, y, z, yaw, scale, curve, moveSnapCm, resizeSnapPercent, curveSnapDegrees)
+    }
+
     private fun publishStatus() {
         val mode = when (operation) {
             Operation.MOVE -> "Position"
@@ -142,7 +171,7 @@ internal class QuestPanelPlacement(
         if (editingSnap) {
             onCurveStatus("Snap step: ${snapLabel(editOperation, draftSnap)} · Max: ${snapLabel(editOperation, snapLimit(editOperation))}\nStick up/down: adjust · Release index: confirm")
         } else {
-            onCurveStatus("Joystick: $mode · Snap ${if (snap) "ON" else "OFF"} · $curveStatus$recenterStatus$chordStatus")
+            onCurveStatus("Joystick: $mode · Snap ${if (snap) "ON" else "OFF"} · $curveStatus$recenterStatus$chordStatus\n${windowValues()}")
         }
     }
 
@@ -352,6 +381,9 @@ internal class QuestPanelPlacement(
         val rightStick = bits and (ButtonBits.ButtonThumbRU or ButtonBits.ButtonThumbRD or
             ButtonBits.ButtonThumbRL or ButtonBits.ButtonThumbRR) != 0
         if (!leftStick && !rightStick) {
+            // One fresh screenshot-ready readout at the end of movement or
+            // resize, rather than posting view updates on every render frame.
+            if (lastBits and directionMask != 0) publishStatus()
             resetStick()
             return
         }
