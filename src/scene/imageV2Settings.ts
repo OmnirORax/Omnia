@@ -1,5 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,uiVisibleChromatic,type UiEmissionSettings,type ACGlowSettings,type ACGlowRenderSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,acRotateHueRGB,uiVisibleChromatic,type UiEmissionSettings,type ACGlowSettings,type ACGlowRenderSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
@@ -167,6 +167,15 @@ export function backgroundInkMaterial(palette:TextPalette|undefined):ACInkMateri
  if(!material)return material;
  const color=backgroundMaterialColor(palette,material);
  return color&&color!==material.color?{...material,color}:material;
+}
+/** Native window contour glow shares WB's selected color and offset.
+ * Its explicit Raw hue source overrides saturation and value, not hue. */
+export function nativeWindowContourColor(palette:TextPalette|undefined,glow:ACGlowSettings){
+ const material=backgroundInkMaterial(palette);
+ if(!material?.color)return;
+ const color=glow.sourceMode==='hue'?backgroundMaterialColor(palette,{color:material.color,backgroundAutoColor:false,backgroundRawHue:true,bwCutoff:0}):material.color;
+ if(!color)return;
+ return acRotateHueRGB(paletteRGB(color).map(v=>v/255),material.edgeHueGap);
 }
 export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource){
  return paintLeafTuning(settings,source,'textContour').contourWidth??acEdgeThickness(settings?.uiEmission);
