@@ -192,7 +192,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.27 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: recenter · A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE v0.28 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: recenter · A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
@@ -391,13 +391,13 @@ class QuestProbeActivity : AppSystemActivity() {
                     web.directIme = false
                     mode.text = "IME: native"
                     web.requestFocus()
-                    web.loadUrl("https://pr-121.omnia-web-bae.pages.dev/")
+                    web.loadUrl(BuildConfig.OMNIUM_SITE_URL)
                 }
                 nativeEntry.onToggleDiagnostics = { if (web.diagnostics) showOmnium() else showDiagnostics() }
                 root.findViewById<Button>(R.id.diagnostics).setOnClickListener { showDiagnostics() }
                 root.findViewById<Button>(R.id.omnium).setOnClickListener { showOmnium() }
                 root.findViewById<Button>(R.id.updates).setOnClickListener {
-                    val url = "https://quest-pr-121.omnia-web-bae.pages.dev/"
+                    val url = BuildConfig.OMNIUM_UPDATE_URL
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     } catch (_: ActivityNotFoundException) {

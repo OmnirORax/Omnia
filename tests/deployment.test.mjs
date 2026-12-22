@@ -12,6 +12,11 @@ async function preflight(script, scenario, args = []) {
   try {
     await mkdir(join(directory, 'dist/assets'), { recursive: true });
     await writeFile(join(directory, 'dist/assets/app.js'), '');
+    if (args[0] === 'quest' || args[0]?.startsWith('quest-pr-')) {
+      await writeFile(join(directory, 'dist/manifest.json'), '{}');
+      await writeFile(join(directory, 'dist/assets/apk-part.bin'), 'chunk');
+      await writeFile(join(directory, 'dist/omnium-quest.apk'), 'apk');
+    }
     const source = `
       import childProcess from 'node:child_process';
       import { syncBuiltinESMExports } from 'node:module';
@@ -51,7 +56,10 @@ async function preflight(script, scenario, args = []) {
         if (scenario === 'lookalike') location = 'https://team.cloudflareaccess.com.evil.example/cdn-cgi/access/login';
         if (scenario === 'wrong-path') location = 'https://team.cloudflareaccess.com/other';
         if (scenario === 'http-login') location = 'http://team.cloudflareaccess.com/cdn-cgi/access/login';
-        return new Response('', { status: scenario === 'public' ? 200 : 302, headers: { location } });
+        const exposed = scenario === 'public-apk' && url.pathname === '/omnium-quest.apk' ||
+          scenario === 'public-part' && url.pathname === '/assets/apk-part.bin' ||
+          scenario === 'public-manifest' && url.pathname === '/manifest.json';
+        return new Response('', { status: scenario === 'public' || exposed ? 200 : 302, headers: { location } });
       };
       process.argv = ['node', ${JSON.stringify(script)}, ...${JSON.stringify(args)}];
       await import(${JSON.stringify(new URL(`../scripts/${script}`, import.meta.url).href)});
@@ -87,6 +95,16 @@ for (const scenario of ['public', 'lookalike', 'network-error', 'api-error', 'wr
     assert.equal(result.status, 1, result.stderr);
   });
 }
+for (const branch of ['quest', 'quest-pr-121']) {
+  test(`Quest portal ${branch} requires Access for all download files`, async () => {
+    const result = await preflight('cloudflare-preview-check.mjs', 'protected', [branch]);
+    assert.equal(result.status, 0, result.stderr);
+    for (const scenario of ['public-apk', 'public-part', 'public-manifest']) {
+      const result = await preflight('cloudflare-preview-check.mjs', scenario, [branch]);
+      assert.equal(result.status, 1, result.stderr);
+    }
+  });
+}
 test('preview verifier rejects production branch input', async () => {
   const result = await preflight('cloudflare-preview-check.mjs', 'protected', ['master']);
   assert.equal(result.status, 1, result.stderr);
@@ -102,3 +120,37 @@ for (const scenario of ['missing-upload', 'production-upload', 'external-upload'
     assert.equal(result.status, 1, result.stderr);
   });
 }
+
+test('Access probes cover every host and path with bounded parallelism and fail closed', async () => {
+  const { auditAccessHosts, ACCESS_PROBE_CONCURRENCY } = await import('../scripts/cloudflare-access-probes.mjs');
+  const hosts = Array.from({ length: 19 }, (_, i) => `host${i}.example`);
+  const paths = ['/', '/index.html', '/source.json'];
+  const visited = new Set(), activeHosts = new Set(), results = [];
+  let peak = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (value, options) => {
+    const url = new URL(value);
+    assert.equal(options.redirect, 'manual');
+    assert.equal(options.headers['Cache-Control'], 'no-cache');
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.ok(!activeHosts.has(url.hostname), 'requests to each host remain sequential');
+    assert.ok(!visited.has(value), 'each URL is probed once');
+    visited.add(value); activeHosts.add(url.hostname);
+    peak = Math.max(peak, activeHosts.size);
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      if (url.hostname === hosts[2] && url.pathname === paths[1]) throw new Error('network failure');
+      if (url.hostname === hosts[10] && url.pathname === paths[2]) return new Response('', { status: 200 });
+      return new Response('', { status: 302, headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login' } });
+    } finally { activeHosts.delete(url.hostname); }
+  };
+  try {
+    const failures = await auditAccessHosts(hosts, paths, { timeoutMs: 15000, onResult: result => results.push(result) });
+    assert.equal(peak, ACCESS_PROBE_CONCURRENCY);
+    assert.deepEqual(visited, new Set(hosts.flatMap(host => paths.map(path => `https://${host}${path}`))));
+    assert.equal(results.length, hosts.length * paths.length);
+    assert.deepEqual(failures.map(({host, path, status}) => [host, path, status]).sort(), [
+      [hosts[2], paths[1], undefined], [hosts[10], paths[2], 200],
+    ].sort());
+  } finally { globalThis.fetch = originalFetch; }
+});

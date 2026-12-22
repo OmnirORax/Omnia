@@ -15,12 +15,19 @@ plugins {
 android {
     namespace = "nexus.omnium.questprobe"
     compileSdk = 34
+    buildFeatures { buildConfig = true }
     defaultConfig {
         applicationId = "nexus.omnium.quest"
         minSdk = 34
         targetSdk = 34
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1000) ?: 27
-        versionName = "0.27"
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1000) ?: 28
+        versionName = "0.28"
+        val siteUrl = System.getenv("QUEST_SITE_URL") ?: "https://omnium.nexus/"
+        val updateUrl = System.getenv("QUEST_UPDATE_URL") ?: "https://quest.omnia-web-bae.pages.dev/"
+        require(siteUrl == "https://omnium.nexus/" || Regex("https://pr-[1-9][0-9]*[.]omnia-web-bae[.]pages[.]dev/").matches(siteUrl))
+        require(updateUrl == "https://quest.omnia-web-bae.pages.dev/" || Regex("https://quest-pr-[1-9][0-9]*[.]omnia-web-bae[.]pages[.]dev/").matches(updateUrl))
+        buildConfigField("String", "OMNIUM_SITE_URL", "\"$siteUrl\"")
+        buildConfigField("String", "OMNIUM_UPDATE_URL", "\"$updateUrl\"")
         ndk { abiFilters += "arm64-v8a" }
     }
     // A user-held PKCS12 key (in CI secrets) allows Android to install updates in place.

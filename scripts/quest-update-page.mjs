@@ -39,7 +39,7 @@ body{font:18px system-ui;background:#101622;color:#ecf2ff;max-width:560px;margin
 a,button{display:inline-block;font:inherit;color:#fff;background:#2459a7;padding:15px 20px;border:0;border-radius:10px;text-decoration:none}
 button:disabled{opacity:.6}p{line-height:1.55}small{color:#b4c5dc}
 </style><h1>Omnium Quest</h1>
-<p>Download the latest development APK and open it from Files to install.</p>
+<p>Download the latest APK and open it from Files to install.</p>
 <p><small>${stable ? 'Permanent Omnium Quest package · signed for in-place updates.' : 'Temporary debug signature: if Android refuses the update, the current probe may need to be removed first. Do not remove an app containing unsynced data.'} · build ${shortRevision} · ${(bytes.length/1048576).toFixed(1)} MiB</small></p>
 ${direct ? '<a href="' + direct + '" download>Download APK</a>' : '<button id="download">Download APK</button>'}
 <p id="status" role="status"></p><script src="assets/download.js" defer></script></html>`);
