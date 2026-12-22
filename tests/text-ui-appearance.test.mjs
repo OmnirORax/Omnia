@@ -56,7 +56,7 @@ test('text and UI decoration switch together even when a legacy background has a
  // Clipping uses the existing native CSS shadow, not a second GPU layer.
  const both={...rule,acChannels:[...rule.acChannels,'buttonBorder','buttonBorderGlow']};
  const clipProfile={...resolveACGlow(palette.uiEmission.glow),stops:4,spread:120};
- const withClip=clipInterior=>({...paint,palette:{...palette,glowProfiles:{borderGlow:{...clipProfile,clipInterior}}}});
+ const withClip=(clipInterior,clipInteriorMode)=>({...paint,palette:{...palette,glowProfiles:{borderGlow:{...clipProfile,clipInterior,clipInteriorMode}}}});
  updateUIAppearance({text:withClip(false),imageColors:{default:both}});
  const nativeShadow=properties.get('--visual-text-border-shadow'),buttonShadow=properties.get('--visual-button-border-shadow');
  assert.equal(attributes.get('data-spatial-auto-window-contour-glow'),true);
@@ -66,6 +66,9 @@ test('text and UI decoration switch together even when a legacy background has a
  assert.equal(properties.get('--visual-text-border-shadow'),nativeShadow);
  assert.equal(properties.get('--visual-button-border-shadow'),buttonShadow);
  assert.match(nativeShadow,/color-mix/);
+ updateUIAppearance({text:withClip(true,'spatial'),imageColors:{default:both}});
+ assert.equal(attributes.get('data-spatial-auto-window-contour-glow'),true);
+ assert.equal(attributes.get('data-spatial-auto-button-contour-glow'),true);
  updateUIAppearance({text:withClip(false),imageColors:{default:both}});
  assert.equal(attributes.get('data-spatial-auto-window-contour-glow'),true);
  updateUIAppearance({text:paint,imageColors:{default:{...rule,acChannels:['glyphGlow','border']}}});

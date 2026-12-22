@@ -302,7 +302,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     const edgeWidth=u.acTextEdgeWidth.value;
     // Only the independent B/W contour needs the cached erosion mask.
     if(legacy&&(bakedContourVersion!==mask.version||bakedContourWidth!==contourWidth||bakedContourRatio!==pixelRatio)){
-     contourMask.bake(mask,contourWidth,pixelRatio);
+     contourMask.bake(mask,contourWidth,pixelRatio,!u.clipWindowGlow.value);
      u.acContourRevision.value++;
      bakedContourVersion=mask.version;
      bakedContourWidth=contourWidth;

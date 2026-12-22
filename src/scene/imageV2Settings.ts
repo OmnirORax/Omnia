@@ -3,6 +3,7 @@ import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextur
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
+import {isChromaticPixel,paletteRGB} from './palette.ts';
 import {sameValue} from '../core/equality.ts';
 import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
@@ -123,7 +124,19 @@ export function paintLeafMaterial(settings:PaletteSettings|undefined,source:Pain
  const material=paintLeafTuning(settings,source,leaf).material;
  return material?{...material,color:material.color??null,adaptiveContrastRestore:material.adaptiveContrastRestore??false,adaptiveContrastThreshold:material.adaptiveContrastThreshold??.5}:acInkMaterial(settings?.uiEmission);
 }
-export function backgroundPaletteColor(palette:TextPalette|undefined){return palette?.dominantColor??palette?.colors[0];}
+export function backgroundPaletteColor(palette:TextPalette|undefined,excludeNeutral=false){
+ const dominant=palette?.dominantColor??palette?.colors[0];
+ if(!excludeNeutral||!palette)return dominant;
+ if(palette.dominantChromaticColor)return palette.dominantChromaticColor;
+ // Older cached palettes lack the complete source-family ranking. Prefer the strongest chromatic source swatch rather than a neutral-dominated average.
+ const colors=palette.pixelSources??palette.colors;
+ let color:string|undefined,weight=-1;
+ for(const [index,candidate] of colors.entries()){
+  const w=palette.weights?.[index]??1;
+  if(w>weight&&isChromaticPixel(paletteRGB(candidate))){color=candidate;weight=w;}
+ }
+ return color??dominant;
+}
 /** An explicit picker edit takes ownership from Auto in the same transaction. */
 export function carrierPickerColorEdit(color:string,autoBackground:boolean):Partial<ACInkMaterial>{
  return autoBackground?{color,backgroundAutoColor:false}:{color};
@@ -133,7 +146,7 @@ export function carrierPickerColorEdit(color:string,autoBackground:boolean):Part
 export function backgroundInkMaterial(palette:TextPalette|undefined):ACInkMaterial|undefined{
  const material=effectivePaintTuning(palette,'background').material;
  if(!material?.backgroundAutoColor)return material;
- const color=backgroundPaletteColor(palette);
+ const color=backgroundPaletteColor(palette,material.backgroundAutoExcludeNeutral);
  return color?{...material,color}:material;
 }
 export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource){
@@ -159,8 +172,10 @@ export function editInkMaterials(settings:PaletteSettings|undefined,keys:readonl
 export function captureInkResponse(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf,keys?:readonly (keyof InkFilterEdit)[]):InkFilterEdit{
  const tuning=paintLeafTuning(settings,source,leaf),material=paintLeafMaterial(settings,source,leaf);
  const config:InkFilterEdit={...material,brightness:tuning.brightness,transparency:tuning.transparency};
- if(leaf==='background')config.backgroundAutoColor=material.backgroundAutoColor??false;
- else delete config.backgroundAutoColor;
+ if(leaf==='background'){
+  config.backgroundAutoColor=material.backgroundAutoColor??false;
+  config.backgroundAutoExcludeNeutral=material.backgroundAutoExcludeNeutral??false;
+ }else{delete config.backgroundAutoColor;delete config.backgroundAutoExcludeNeutral;}
  if(supportsInkTuning(leaf,'contourWidth'))config.contourWidth=paintLeafContourWidth(settings,source);
  if(!keys)return config;
  return Object.fromEntries(Object.entries(config).filter(([key])=>keys.includes(key as keyof InkFilterEdit))) as InkFilterEdit;
@@ -207,10 +222,14 @@ export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'t
  const leaf=channel==='textGlow'?'glyphGlow':channel,source=motifMapped(settings,channel)?'motif':'ordinary';
  return glowLeafProfile(settings,source,leaf);
 }
-/** Outer-only window contours use the existing native uniform ink/shadow route.
- * AC remains enabled; only its spatial window contour presentation is bypassed. */
+/** Existing presets without a mode retain the native outer shadow. */
+export function windowContourClipMode(settings:PaletteSettings|undefined,automatic:boolean){
+ if(!automatic)return;
+ const glow=effectiveMotifGlow(settings,'borderGlow');
+ return glow?.clipInterior?(glow.clipInteriorMode??'native'):undefined;
+}
 export function windowContourUsesNativeShadow(settings:PaletteSettings|undefined,automatic:boolean){
- return automatic&&effectiveMotifGlow(settings,'borderGlow')?.clipInterior===true;
+ return windowContourClipMode(settings,automatic)==='native';
 }
 export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
  const emission={...DEFAULT_UI_EMISSION,...settings.uiEmission,enabled:true};

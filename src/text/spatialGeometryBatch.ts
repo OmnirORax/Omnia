@@ -49,7 +49,7 @@ export function compatibleBoxInset(shape:BoxCoverage,insets=boxBorderInsets(shap
 /** Rasterize the actual paint, not the box bounding silhouette. Red is the
  * same coverage channel used by the shared glyph mask. Transparent interiors
  * of borders remain transparent even when a sibling fill overlaps them. */
-export function rasterBoxCoverage(ctx:CanvasRenderingContext2D,items:readonly GeometryPaint[],left:number,top:number,ratio:number){
+export function rasterBoxCoverage(ctx:CanvasRenderingContext2D,items:readonly GeometryPaint[],left:number,top:number,ratio:number,interiors:readonly GeometryPaint[]=[]){
  ctx.scale(ratio,ratio);
  ctx.translate(-left,-top);
  ctx.fillStyle='#f00';
@@ -67,6 +67,18 @@ export function rasterBoxCoverage(ctx:CanvasRenderingContext2D,items:readonly Ge
   ctx.globalAlpha=item.alpha;ctx.fill('evenodd');
  }
  ctx.globalAlpha=1;
+ // Pack the optional exclusion into green while preserving premultiplied red
+ // emission coverage (additive blending instead of replacing existing ink).
+ if(interiors.length){
+  ctx.globalCompositeOperation='lighter';ctx.fillStyle='#0f0';
+  for(const {shape,x,y} of interiors){
+   const insets=boxBorderInsets(shape),inner=insetBoxCoverage(shape,insets);
+   if(inner.width<=0||inner.height<=0)continue;
+   const radii=inner.radiiY?inner.radii.map((r,i)=>({x:r,y:inner.radiiY![i]})):[...inner.radii];
+   ctx.beginPath();ctx.roundRect(x+insets[3],y+insets[0],inner.width,inner.height,radii);ctx.fill();
+  }
+  ctx.globalCompositeOperation='source-over';
+ }
 }
 /** The existing propagation domain, before padding. Shared emitters may not enlarge it. */
 export function boxCoverageBounds(items:readonly GeometryPaint[]){

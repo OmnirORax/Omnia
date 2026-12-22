@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acGlowNeutralFilter,validACGlow} from '../src/properties/uiEmission.ts';
 import {acInkMaterial,validACInkMaterial} from '../src/properties/acSourceInk.ts';
-import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editGlowResponses,windowContourUsesNativeShadow,backgroundPaletteColor,backgroundInkMaterial,carrierPickerColorEdit,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editGlowResponses,windowContourUsesNativeShadow,windowContourClipMode,backgroundPaletteColor,backgroundInkMaterial,carrierPickerColorEdit,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
 import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acEditNeutralWorld,acResetCarrierResponses} from '../src/scene/acIntensity.ts';
-import {validPaletteSettings} from '../src/properties/textPalette.ts';
+import {validPaletteSettings,validTextPalette} from '../src/properties/textPalette.ts';
+import {comboPalette} from '../src/scene/colorCombo.ts';
 import {createColorSession} from '../src/ui/colorSession.ts';
 
 test('the first text color limit edit is saved on older Text materials and can be toggled off',()=>{
@@ -166,6 +167,15 @@ test('window contour clipping switches only its native presentation and round-tr
  assert.equal(windowContourUsesNativeShadow(previous,true),false);
  assert.equal(windowContourUsesNativeShadow(next,true),true);
  assert.equal(windowContourUsesNativeShadow(next,false),false);
+ const spatial=editGlowResponses(next,['ordinary:borderGlow'],{clipInteriorMode:'spatial'});
+ const shared={...next,glowProfiles:spatial.profiles,inkFilters:spatial.filters};
+ assert.ok(validImageV2Settings(shared));
+ assert.equal(windowContourClipMode(shared,true),'spatial');
+ assert.equal(windowContourUsesNativeShadow(shared,true),false);
+ assert.equal(windowContourClipMode(shared,false),undefined);
+ assert.equal(glowLeafProfile(shared,'ordinary','buttonBorderGlow').clipInteriorMode,undefined);
+ const native=editGlowResponses(shared,['ordinary:borderGlow'],{clipInteriorMode:'native'});
+ assert.equal(windowContourClipMode({...shared,glowProfiles:native.profiles,inkFilters:native.filters},true),'native');
  assert.equal(glowLeafProfile(next,'motif','borderGlow').clipInterior,true);
  assert.equal(glowLeafProfile(next,'ordinary','buttonBorderGlow').clipInterior,undefined);
  assert.equal(validACGlow({...glowLeafProfile(next,'ordinary','borderGlow'),clipInterior:1}),false);
@@ -200,4 +210,31 @@ test('adjusting the Auto picker previews manual color, cancel restores Auto, and
  assert.equal(effective(preview),'#006600');assert.equal(commits,0);
  session.input('#223344');session.accept();
  assert.equal(effective(settings),'#223344');assert.equal(!!paintLeafMaterial(settings,'ordinary','background').backgroundAutoColor,false);assert.equal(commits,1);
+});
+
+
+test('Auto background neutral exclusion uses chromatic source colors, without changing manual color',()=>{
+ const settings={inkFilters:{shared:{},components:{background:{local:{color:'#123456',backgroundAutoColor:true}}}}};
+ const palette={...settings,version:2,mode:'text',dominantColor:'#aaaaaa',colors:['#cccccc','#111111','#ff0000','#00aa00'],pixelSources:['#cccccc','#eeeeee','#aa0000','#00cc00'],weights:[.6,.2,.05,.15]};
+ assert.equal(backgroundInkMaterial(palette).color,'#aaaaaa');
+ const edits=editInkResponses(settings,['ordinary:background'],{backgroundAutoExcludeNeutral:true});
+ const next={...settings,...edits};
+ assert.ok(validImageV2Settings(next));
+ assert.equal(backgroundInkMaterial({...palette,...edits}).color,'#00cc00');
+ assert.equal(backgroundInkMaterial({...palette,...edits,dominantChromaticColor:'#ddaa11'}).color,'#ddaa11');
+ assert.equal(paintLeafMaterial(next,'ordinary','background').color,'#123456');
+ assert.equal(backgroundPaletteColor({...palette,colors:['#ffffff','#333333'],pixelSources:undefined,weights:undefined},true),'#aaaaaa');
+ const manual=editInkResponses(next,['ordinary:background'],{backgroundAutoColor:false});
+ assert.equal(backgroundInkMaterial({...palette,...manual}).color,'#123456');
+ assert.equal(paintLeafMaterial({...next,...manual},'ordinary','background').backgroundAutoExcludeNeutral,true);
+});
+
+test('the source-family chromatic dominant survives motif filtering and palette validation',()=>{
+ const source={accents:[{color:'#aa2200',weight:.15},{color:'#00aa00',weight:.05}],neutrals:[{color:'#ffffff',weight:.8}]};
+ const combo={source,text:'',textGlow:'',textPalette:['#ffffff'],textPixelSources:['#ffffff'],textWeights:[1],textStrength:1};
+ const palette=comboPalette(combo);
+ assert.equal(palette.dominantColor,'#ffffff');
+ assert.equal(palette.dominantChromaticColor,'#aa2200');
+ assert.equal(backgroundPaletteColor(palette,true),'#aa2200');
+ assert.equal(validTextPalette(palette),true);
 });

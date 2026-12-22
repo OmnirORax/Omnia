@@ -518,13 +518,17 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  autoColorInput.type='checkbox';autoColorInput.setAttribute('aria-label','Auto background color');
  autoColorControl.append('Auto ',autoColorInput);
  autoColorInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundAutoColor:autoColorInput.checked});sync();});
- colorRow.append('Color',colorInput,autoColorControl,sourceButton,resetButton);body.append(colorRow);
+ const excludeNeutralControl=document.createElement('span'),excludeNeutralInput=document.createElement('input');
+ excludeNeutralInput.type='checkbox';excludeNeutralInput.setAttribute('aria-label','Exclude white-black spectrum from Auto background color');
+ excludeNeutralControl.append('◐ ',excludeNeutralInput);
+ excludeNeutralInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundAutoExcludeNeutral:excludeNeutralInput.checked});sync();});
+ colorRow.append('Color',colorInput,autoColorControl,excludeNeutralControl,sourceButton,resetButton);body.append(colorRow);
  const pickerAutoState=()=>selectedValueState(materialValues('backgroundAutoColor').map(Boolean));
  const readPickerColor=()=>{
   const manual=selectedValueState(materialValues('color')).value;
   const auto=pickerAutoState();
   const palette=host.read().appearance?.text?.palette;
-  const value=auto.value?backgroundPaletteColor(palette)??manual:manual;
+  const value=auto.value?backgroundPaletteColor(palette,!!selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean)).value)??manual:manual;
   return typeof value==='string'?value:'#ffffff';
  };
  const colorDelta=(value:string)=>carrierPickerColorEdit(value,materialValues('backgroundAutoColor').some(Boolean));
@@ -546,6 +550,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   autoColorInput.checked=!!auto.value&&!auto.mixed&&!previewingManual;autoColorInput.indeterminate=auto.mixed&&!previewingManual;
   autoColorInput.disabled=!autoAvailable;autoColorInput.setAttribute('aria-checked',autoColorInput.indeterminate?'mixed':String(autoColorInput.checked));
   const autoActive=autoAvailable&&(!!auto.value||auto.mixed)&&!previewingManual;
+  const exclude=selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean));
+  excludeNeutralControl.hidden=!autoAvailable;excludeNeutralInput.disabled=!autoActive;
+  excludeNeutralInput.checked=!!exclude.value&&!exclude.mixed;excludeNeutralInput.indeterminate=exclude.mixed;
+  excludeNeutralInput.setAttribute('aria-checked',exclude.mixed?'mixed':String(excludeNeutralInput.checked));
   colorInput.disabled=!!draft||!materialEditable()||!colorAvailable;colorRow.style.opacity=colorAvailable?'':'.42';
   sourceButton.textContent=!autoActive&&!state.mixed&&state.value===null?'Source ✓':'Source';
   sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||autoActive||state.value===null&&!state.mixed;
@@ -707,8 +715,18 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ()=>mixedGlow(g=>!!g.colorLimit?.enabled,'colorLimit'));
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
  const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
- const clipInteriorRow=checkbox('Outer glow only (native)',()=>!!glow().clipInterior,on=>updateGlow({clipInterior:on}),()=>!numericGlowEditable()||!supportsSelectedDof('clipInterior'),()=>mixedGlow(g=>!!g.clipInterior,'clipInterior'));
- syncs.push(()=>{clipInteriorRow.style.display=draft||!selectedDofSupport().leaves.includes('borderGlow')||!supportsSelectedDof('clipInterior')?'none':'';});
+ const clipInteriorRow=checkbox('Outer glow only',()=>!!glow().clipInterior,on=>updateGlow({clipInterior:on}),()=>!numericGlowEditable()||!supportsSelectedDof('clipInterior'),()=>mixedGlow(g=>!!g.clipInterior,'clipInterior'));
+ const clipModeRow=document.createElement('label'),clipMode=document.createElement('select');
+ clipMode.add(new Option('Native shadow','native'));clipMode.add(new Option('Shared AC','spatial'));
+ clipModeRow.append('Outer glow mode',dropdown(clipMode));body.append(clipModeRow);
+ clipMode.onchange=()=>attempt(()=>updateGlow({clipInteriorMode:clipMode.value==='spatial'?'spatial':'native'}));
+ syncs.push(()=>{
+  const visible=!draft&&selectedDofSupport().leaves.includes('borderGlow')&&supportsSelectedDof('clipInterior');
+  clipInteriorRow.style.display=visible?'':'none';clipModeRow.style.display=visible?'':'none';
+  const values=selectedGlowDofProfiles('clipInteriorMode').map(g=>g.clipInteriorMode??'native'),state=selectedValueState(values);
+  selectReadback(clipMode,state.value??glow().clipInteriorMode??'native',state.mixed);
+  clipMode.disabled=!numericGlowEditable()||!supportsSelectedDof('clipInteriorMode')||!glow().clipInterior;
+ });
  const sharpRow=checkbox('Sharp ink',()=>sharedId()?glow().sharp:selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!numericGlowEditable()||!supportsSelectedDof('sharp'));
  const sharpInput=sharpRow.querySelector('input')!;
  syncs.push(()=>{const values=sharedId()?[]:selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=!sharedId()&&values.some(Boolean)&&!values.every(Boolean);sharpInput.setAttribute('aria-checked',sharpInput.indeterminate?'mixed':String(sharpInput.checked));});
@@ -747,7 +765,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,clipInteriorRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
+ paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,clipInteriorRow,clipModeRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
  effectRow.append('Text effect',dropdown(effect));body.append(effectRow);

@@ -1,5 +1,5 @@
 import {acSourceTuning,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha,backgroundInkMaterial,windowContourUsesNativeShadow} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha,backgroundInkMaterial,windowContourClipMode} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
@@ -52,9 +52,12 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  let rule:AutoColorRule|undefined,palette:TextPalette|undefined,patternPalette:TextPalette|undefined;
  let patternTargets=new Set<PaintLeaf>();
  let fill={background:false,button:false,border:false,buttonBorder:false};
- let checkboxActive=false,backgroundMaterial:ACInkMaterial|undefined;
+ let checkboxActive=false,clipWindow=false,backgroundMaterial:ACInkMaterial|undefined;
  const contourConfig=(p:TextPalette|undefined,r:AutoColorRule|undefined,channel:ContourChannel,native=false)=>{
-  const leaf=glowChannel(channel),enabled=ruleAutoGlow(r,leaf)&&!native,ac=effectiveMotifGlow(p,leaf,enabled);
+  const leaf=glowChannel(channel),enabled=ruleAutoGlow(r,leaf)&&!native,profile=effectiveMotifGlow(p,leaf,enabled);
+  // Clipping is a presentation mask, not a propagation DOF; compatible button
+  // and window profiles still share their original emission layer.
+  const ac=profile?(({clipInterior:_clip,clipInteriorMode:_mode,...rest})=>rest)(profile):undefined;
   return {enabled,ac,native,mappedFill:motifMapped(p,channel),mappedGlow:motifMapped(p,leaf),tuning:effectivePaintTuning(p,channel,ruleAuto(r,channel))};
  };
  let contours={border:contourConfig(undefined,undefined,'border'),buttonBorder:contourConfig(undefined,undefined,'buttonBorder')};
@@ -270,7 +273,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const left=bounds[0]-pad,top=bounds[1]-pad,right=bounds[2]+pad,bottom=bounds[3]+pad;
   const w=right-left,h=bottom-top,edge=Math.min(4096,renderer.capabilities.maxTextureSize);
   const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(4_194_304/(w*h)),edge/Math.max(w,h));
-  const maskKey=boxCoverageKey(boxes,[left,top,w,h],ratio);
+  const clip=channel==='border'&&clipWindow,interiors=clip?boxes.filter(b=>b.channel==='border'&&b.ring&&!b.sharedEmitter):[];
+   const maskKey=boxCoverageKey(boxes,[left,top,w,h],ratio)+(clip?boxCoverageKey(interiors,[left,top,w,h],ratio):'');
   const layers:NonNullable<Entry['acLayers']>=entry.acLayers??=new Map();
   let layer=layers.get(channel);
   if(!layer){
@@ -286,7 +290,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    surface.rasterizeCoverage(canvas=>{
     canvas.width=Math.ceil(w*ratio);canvas.height=Math.ceil(h*ratio);
     const ctx=canvas.getContext('2d');if(!ctx)throw Error('AC box coverage unavailable');
-    rasterBoxCoverage(ctx,boxes,left,top,ratio);
+    rasterBoxCoverage(ctx,boxes,left,top,ratio,interiors);
    });
    layer.maskKey=maskKey;acRasters++;
   }
@@ -300,7 +304,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   u.backdropSize.value.set(field.width,field.height);
   u.baseFill.value=field.base[patternTargets.has(channel)?0:config.mappedFill?2:1];u.baseContour.value=field.base[1];
   u.emissionFill.value=field.base[patternTargets.has(glowChannel(channel))?0:config.mappedGlow?2:1];
-  u.manualFill.value=false;u.fixedGlow.value=false;
+  u.manualFill.value=false;u.fixedGlow.value=false;u.clipWindowGlow.value=clip;
   u.hasGlow.value=autoGlow&&(acActiveSpread(ac)>0||!ac.sharp);
   configureACSurface(u,emission,ac,config.tuning);
   configureGlyphMaterials(u,palette,channel);
@@ -410,7 +414,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  }
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
-  const nativeWindow=windowContourUsesNativeShadow(value,ruleAutoGlow(rule,'borderGlow'));
+  const clipMode=windowContourClipMode(value,ruleAutoGlow(rule,'borderGlow'));
+   const nativeWindow=clipMode==='native',nextClipWindow=clipMode==='spatial';
   const nextPatternTargets=patternSourceTargets(rule,value,['background','button','border','buttonBorder','borderGlow','buttonBorderGlow','checkbox']);
   if(nativeWindow){nextPatternTargets.delete('border');nextPatternTargets.delete('borderGlow');}
   const nextPattern=nextPatternTargets.size?value:undefined;
@@ -426,7 +431,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    const patternRelevant=nextPatternTargets.has(channel)||patternTargets.has(channel)||
     isContour(channel)&&(nextPatternTargets.has(glowChannel(channel))||patternTargets.has(glowChannel(channel)))||
     channel==='buttonBorder'&&(nextPatternTargets.has('checkbox')||patternTargets.has('checkbox'));
-   const different=on!==was||on&&(isContour(channel)?
+   const different=on!==was||channel==='border'&&nextClipWindow!==clipWindow||on&&(isContour(channel)?
     !sameValue(contours[channel],nextContours[channel])||!sameValue(before,emission):
     !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||channel==='background'&&!sameValue(backgroundMaterial,nextBackgroundMaterial)||motifMapped(palette,channel)!==motifMapped(next,channel))||
     patternChanged&&patternRelevant;
@@ -442,7 +447,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   }
   if(changed.size)for(const entry of entries.values())if(entry.local.some(box=>changed.has(box.channel)))pending.add(entry);
   patternPalette=nextPattern;patternTargets=nextPatternTargets;
-  fill=nextFill;contours=nextContours;backgroundMaterial=nextBackgroundMaterial;
+  fill=nextFill;contours=nextContours;clipWindow=nextClipWindow;backgroundMaterial=nextBackgroundMaterial;
   schedule();
  }
  function remove(entry:Entry){
