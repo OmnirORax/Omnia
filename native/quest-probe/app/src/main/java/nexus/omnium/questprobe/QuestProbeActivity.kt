@@ -62,12 +62,13 @@ private val stickDirectionMask = stickDirections.values.fold(0) { a, b -> a or b
 private fun names(bits: Int) = buttons.filterKeys { bits and it != 0 }.values.joinToString(", ").ifEmpty { "none" }
 
 // Observe input independently of Android's panel click handling.
-private class RawControllerProbe(private val report: (String) -> Unit, private val input: (Int, Entity?, Entity?) -> Unit) : SystemBase() {
+private class RawControllerProbe(private val report: (String) -> Unit, private val input: (Int, Entity?, Entity?, Int) -> Unit) : SystemBase() {
     private var previous = 0
     private var seen = 0
     private var last = ""
     override fun execute() {
         var current = 0
+        var recenterPair = 0
         var leftController: Entity? = null
         var rightController: Entity? = null
         Query.where { has(Controller.id) }.eval().forEach { entity ->
@@ -75,13 +76,18 @@ private class RawControllerProbe(private val report: (String) -> Unit, private v
                 val controller = entity.getComponent<Controller>()
                 if (controller.isActive) {
                     current = current or controller.buttonState
+                    // Detect both physical triggers on the same controller entity,
+                    // before merging left/right raw states.
+                    val index = controller.buttonState and (ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR)
+                    val grip = controller.buttonState and (ButtonBits.ButtonSqueezeL or ButtonBits.ButtonSqueezeR)
+                    if (index != 0 && grip != 0) recenterPair = index or grip
                     if (controller.buttonState and (ButtonBits.ButtonSqueezeL or ButtonBits.ButtonTriggerL or stickDirections.getValue(ButtonBits.ButtonThumbLClick)) != 0) leftController = entity
                     if (controller.buttonState and (ButtonBits.ButtonSqueezeR or ButtonBits.ButtonTriggerR or stickDirections.getValue(ButtonBits.ButtonThumbRClick)) != 0) rightController = entity
                 }
             }
         }
         current = current and mask
-        input(current, leftController, rightController)
+        input(current, leftController, rightController, recenterPair)
         if (previous != current) {
             val changed = previous xor current
             seen = seen or current
@@ -104,7 +110,7 @@ class QuestProbeActivity : AppSystemActivity() {
     @Volatile private var panelPlacement: QuestPanelPlacement? = null
     @Volatile private var panelModeHint: View? = null
 
-    private fun onRawControllerState(bits: Int, leftController: Entity?, rightController: Entity?) {
+    private fun onRawControllerState(bits: Int, leftController: Entity?, rightController: Entity?, recenterPair: Int) {
         val placement = panelPlacement ?: return
         if (!panelChord.active && !panelChord.latched && bits and faceButtonMask == 0) {
             panelChord.update(bits, 0L)
@@ -119,7 +125,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
             } }
         } else if (panelChord.active && !panelChord.latched) {
-            placement.update(bits, now, leftController, rightController)
+            placement.update(bits, now, leftController, rightController, recenterPair)
         }
     }
 
@@ -186,10 +192,10 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE  ·  Stick: position  ·  A/X: resize  ·  B/Y: curve\nIndex: snap  ·  Index + grip: recenter  ·  A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE v0.25 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: toggle snap (all) · Index + grip: recenter · A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
-                    text = panelModeControls + "\nPosition · Snap off · Curve 0°"
+                    text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
                     setTextColor(android.graphics.Color.WHITE)
                     setBackgroundColor(0xE6101622.toInt())
                     textSize = 18f
