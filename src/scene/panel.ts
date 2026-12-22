@@ -6,6 +6,7 @@ import {autoColorPresetControls} from './autoColorPresets.ts';
 import {appearanceStateControls} from './appearanceStateControls.ts';
 import type {Paint} from '../properties/visual.ts';
 import {imageTrash} from './imageTrash.ts';
+import {sceneImageFolder} from './imageFolder.ts';
 import {localSceneStorage,type SceneStorage,type SceneImage} from './storage.ts';
 import {watchFields} from '../ui/formState.ts';
 import {VIEW_ROUTE} from '../ui/viewHistory.ts';
@@ -92,7 +93,48 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       if(!picker.context.state.id)return;
     }
     const library=storage;
-    button('Import image', () => { const file = document.createElement('input'); file.type = 'file'; file.accept = 'image/png,image/jpeg,image/webp'; const captured = target, previous = currentImage(); file.onchange = () => { if (file.files?.[0]&&library===storage) attempt(() => receive(file.files![0], captured, previous)); }; file.click(); }).disabled=!library.writable();
+    const folderList=document.createElement('div');let folderRequest=0;
+    const showFolder=async()=>{
+      const request=++folderRequest;folderList.replaceChildren();
+      const files=await sceneImageFolder.images();
+      if(!live||version!==imageVersion||request!==folderRequest||!folderList.isConnected)return;
+      const title=document.createElement('div');title.textContent=sceneImageFolder.name??'Images';folderList.append(title);
+      if(!files.length){const empty=document.createElement('div');empty.textContent='No PNG, JPEG or WebP images in this folder.';folderList.append(empty);return;}
+      const rows=document.createElement('div');folderList.append(rows);
+      let shown=0;const more=button('Show more',()=>appendPage(),folderList);
+      function appendPage(){
+        for(const entry of files.slice(shown,shown+50))button(entry.name,async()=>{
+          const captured=target,previous=currentImage(),file=await entry.getFile();
+          if(live&&library===storage&&library.current())await receive(file,captured,previous);
+        },rows);
+        shown+=50;more.hidden=shown>=files.length;
+      }
+      appendPage();
+    };
+    const importButton=button('Import image',()=>{
+      if(document.fullscreenElement){
+        if(!sceneImageFolder.supported)throw Error('This browser does not support image folders. Drop an image onto Import image, or import outside fullscreen.');
+        return showFolder();
+      }
+      const file=document.createElement('input');file.type='file';file.accept='image/png,image/jpeg,image/webp';
+      const captured=target,previous=currentImage();file.onchange=()=>{if(file.files?.[0]&&library===storage)attempt(()=>receive(file.files![0],captured,previous));};file.click();
+    });
+    importButton.disabled=!library.writable();
+    const chooseFolder=sceneImageFolder.supported?button('Choose image folder (before F11)',async()=>{if(await sceneImageFolder.choose()&&live&&version===imageVersion)await showFolder();}):undefined;
+    if(chooseFolder)chooseFolder.disabled=!library.writable();
+    const syncFullscreen=()=>{
+      if(chooseFolder)chooseFolder.hidden=!!document.fullscreenElement;
+      importButton.textContent=document.fullscreenElement?'Import from folder / drop image':'Import image';
+    };
+    syncFullscreen();document.addEventListener('fullscreenchange',syncFullscreen);subscriptions.push(()=>document.removeEventListener('fullscreenchange',syncFullscreen));
+    const dropImage=(event:DragEvent)=>{
+      if(!library.writable()||library!==storage||!event.dataTransfer?.types.includes('Files'))return;
+      event.preventDefault();event.stopPropagation();
+      if(event.type==='drop'){const file=event.dataTransfer.files[0];if(file)attempt(()=>receive(file,target,currentImage()));}
+      else event.dataTransfer.dropEffect='copy';
+    };
+    importButton.addEventListener('dragover',dropImage);importButton.addEventListener('drop',dropImage);
+    body.append(folderList);
     button('Paste image', async () => {
       const captured = target, previous = currentImage(), clipboard = await navigator.clipboard.read();
       for (const item of clipboard) { const type = item.types.find(type => ['image/png','image/jpeg','image/webp'].includes(type)); if (type) { if(library===storage)await receive(new File([await item.getType(type)], 'Pasted scene', { type }), captured, previous); return; } }
