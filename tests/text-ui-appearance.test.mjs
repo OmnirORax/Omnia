@@ -132,3 +132,18 @@ test('checkbox ink uses its own AC and motif brightness and transparency, indepe
  assert.ok(['#7f0000','#800000'].includes(mapped.color));assert.equal(mapped.opacity,.8);
  assert.equal(nativeACTextPaint(paint,{...rule,acChannels:['button']},palette,'checkbox').color,'#abcdef');
 });
+
+test('native AC background Auto uses the same fixed input as its manual picker',()=>{
+ const uiEmission={...DEFAULT_UI_EMISSION,enabled:true};
+ const rule={enabled:true,manual:[],imageV2:{uiEmission}};
+ const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission,motifMapping:true,motifChannels:['background']};
+ const preview={channel:'background',source:'motif'};
+ const local={color:'#123456',brightness:-.3,transparency:.25,saturation:.15};
+ const withMaterial=local=>({...palette,inkFilters:{shared:{},components:{background:{local}}}});
+ const paint={color:'#abcdef'};
+ const automatic=nativeACTextPaint(paint,rule,withMaterial({...local,backgroundAutoColor:true}),'text',preview);
+ const manual=nativeACTextPaint(paint,rule,withMaterial({...local,color:palette.dominantColor}),'text',preview);
+ assert.equal(automatic.color,manual.color);
+ assert.equal(automatic.opacity,manual.opacity);
+ assert.notEqual(automatic.color,nativeACTextPaint(paint,rule,withMaterial(local),'text',preview).color);
+});

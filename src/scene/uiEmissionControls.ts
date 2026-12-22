@@ -216,7 +216,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,[...selectedInkKeys(),...neutralGlowKeys()]);
   }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
- function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
   const row=slider(label,min,max,()=>Math.round((material()[property]??.5)*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
@@ -513,7 +513,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceButton.type='button';sourceButton.textContent='Source';sourceButton.title='Use the image or backdrop colors again.';sourceButton.setAttribute('aria-label','Use image or backdrop color');
  const resetButton=document.createElement('button');resetButton.type='button';resetButton.textContent='Reset DOFs';resetButton.title='Restore the default response of all underlined carriers, keeping their chosen colors.';
  resetButton.onclick=()=>attempt(()=>{cancelEdits();host.change(world=>applyAppearance(world,acResetCarrierResponses(world,origin)));sync();});
- colorRow.append('Color',colorInput,sourceButton,resetButton);body.append(colorRow);
+ const autoColorControl=document.createElement('span'),autoColorInput=document.createElement('input');
+ autoColorInput.type='checkbox';autoColorInput.setAttribute('aria-label','Auto background color');
+ autoColorControl.append('Auto ',autoColorInput);
+ autoColorInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundAutoColor:autoColorInput.checked});sync();});
+ colorRow.append('Color',colorInput,autoColorControl,sourceButton,resetButton);body.append(colorRow);
  colorInput.oninput=()=>previewMaterial({color:colorInput.value});
  colorInput.onchange=()=>attempt(()=>updateMaterial({color:colorInput.value}));
  sourceButton.onclick=()=>attempt(()=>{cancelEdits();updateMaterial({color:null});sync();});
@@ -521,9 +525,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const state=selectedValueState(materialValues('color'));
   if(document.activeElement!==colorInput)colorInput.value=typeof state.value==='string'?state.value:'#ffffff';
   const colorAvailable=supportsSelectedDof('color');
-  colorInput.disabled=!!draft||!materialEditable()||!colorAvailable;colorRow.style.opacity=colorAvailable?'':'.42';
+  const autoAvailable=!draft&&materialEditable()&&supportsSelectedDof('backgroundAutoColor');
+  const auto=selectedValueState(materialValues('backgroundAutoColor').map(Boolean));
+  autoColorControl.hidden=!autoAvailable;autoColorInput.checked=!!auto.value&&!auto.mixed;autoColorInput.indeterminate=auto.mixed;
+  autoColorInput.disabled=!autoAvailable;autoColorInput.setAttribute('aria-checked',auto.mixed?'mixed':String(autoColorInput.checked));
+  const autoActive=autoAvailable&&(!!auto.value||auto.mixed);
+  colorInput.disabled=!!draft||!materialEditable()||!colorAvailable||autoActive;colorRow.style.opacity=colorAvailable?'':'.42';
   sourceButton.textContent=!state.mixed&&state.value===null?'Source ✓':'Source';
-  sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||state.value===null&&!state.mixed;
+  sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||autoActive||state.value===null&&!state.mixed;
   resetButton.disabled=!!draft||!!sharedId()||!selectedCarrierKeys().length;
   colorRow.title=state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
  });

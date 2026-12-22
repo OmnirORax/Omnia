@@ -5,7 +5,7 @@ import {activeUiEmission,activeACGlow,acCoreRadiance,acCoreHighlight,acHueRGB,ac
 import {acSourceInkRGB,acSourceTuning,acAdjustInkRGB,acMaterialDisplayRGB} from '../properties/acSourceInk.ts';
 import {acEmissionResponse,limitACEmissionColor} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
-import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning,backgroundInkMaterial} from '../scene/imageV2Settings.ts';
 import {isInkLeaf,type MotifColorChannel,type PaintSource,type GlowLeaf,type PaintLeaf} from '../scene/autoColorChannels.ts';
 import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
 import type {TextPalette} from '../properties/textPalette.ts';
@@ -50,7 +50,7 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const tuning=preview&&previewChannel&&isInkLeaf(previewChannel)?paintLeafTuning(palette,preview.source,previewChannel):effectivePaintTuning(palette,fillChannel,autoFill);
  if(autoFill){
   const coreGlow=preview?previewGlow:fillChannel==='text'?effectiveMotifGlow(palette,'textGlow',ruleAutoGlow(rule,'glyphGlow'))??glow:glow;
-  const material=tuning.material,raw=material?.color?paletteRGB(material.color).map(v=>v/255):rawSource(preview?.channel??fillChannel);
+  const material=previewChannel==='background'?backgroundInkMaterial(palette):tuning.material,raw=material?.color?paletteRGB(material.color).map(v=>v/255):rawSource(preview?.channel??fillChannel);
   const fill=acSourceInkRGB(raw,material??acSourceTuning(emission)),core=acCoreRadiance(coreGlow);
   const ink=coreGlow.coreLock||preview?.channel==='textContour'?fill:radiance(fill,core.gain,core.uniform,acCoreHighlight(coreGlow));
   const shaded=ink.map(v=>Math.min(1,(v+(1-v)*(material?.paleAmount??emission.paleAmount))*tuning.brightness));

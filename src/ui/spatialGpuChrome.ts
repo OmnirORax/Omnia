@@ -1,5 +1,5 @@
-import {acSourceTuning} from '../properties/acSourceInk.ts';
-import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha} from '../scene/imageV2Settings.ts';
+import {acSourceTuning,type ACInkMaterial} from '../properties/acSourceInk.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha,backgroundInkMaterial} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
@@ -52,7 +52,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  let rule:AutoColorRule|undefined,palette:TextPalette|undefined,patternPalette:TextPalette|undefined;
  let patternTargets=new Set<PaintLeaf>();
  let fill={background:false,button:false,border:false,buttonBorder:false};
- let checkboxActive=false;
+ let checkboxActive=false,backgroundMaterial:ACInkMaterial|undefined;
  const contourConfig=(p:TextPalette|undefined,r:AutoColorRule|undefined,channel:ContourChannel)=>{
   const leaf=glowChannel(channel),enabled=ruleAutoGlow(r,leaf),ac=effectiveMotifGlow(p,leaf,enabled);
   return {enabled,ac,mappedFill:motifMapped(p,channel),mappedGlow:motifMapped(p,leaf),tuning:effectivePaintTuning(p,channel,ruleAuto(r,channel))};
@@ -388,7 +388,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
      paints.push({...local,materialSlot:local.channel==='background'?0:1,ink:local.ink??(pattern?undefined:motifMapped(palette,local.channel)?[0,0,0,-2]:undefined),pattern,x:r.left+local.x,y:r.top+local.y,clip:tileClip,offset});
     }
    }
-   batch.setMaterials(acSourceTuning(activeUiEmission(palette)),[effectivePaintTuning(palette,'background').material,effectivePaintTuning(palette,'button').material]);
+   batch.setMaterials(acSourceTuning(activeUiEmission(palette)),[backgroundMaterial,effectivePaintTuning(palette,'button').material]);
    batch.setField(field?.base[1],field?.base[2],field?.base[0],field?.width??innerWidth,field?.height??innerHeight);
    if(!batch.setGeometry(paints,geometryShapes)){
     failureReason='The box coverage atlas exceeded its size budget.';
@@ -416,7 +416,8 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   const patternChanged=!sameValue([patternSettings(nextPattern),[...nextPatternTargets]],[patternSettings(patternPalette),[...patternTargets]]);
   const before=activeUiEmission(palette),emission=activeUiEmission(next);
   const nextContours={border:contourConfig(next,rule,'border'),buttonBorder:contourConfig(next,rule,'buttonBorder')};
-  const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border'),buttonBorder:ruleAuto(rule,'buttonBorder')};
+  const nextBackgroundMaterial=backgroundInkMaterial(next);
+   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border'),buttonBorder:ruleAuto(rule,'buttonBorder')};
   const changed=new Set<LocalBox['channel']>();
   for(const channel of ['background','button','border','buttonBorder'] as const){
    const on=nextFill[channel],was=fill[channel];
@@ -425,7 +426,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     channel==='buttonBorder'&&(nextPatternTargets.has('checkbox')||patternTargets.has('checkbox'));
    const different=on!==was||on&&(isContour(channel)?
     !sameValue(contours[channel],nextContours[channel])||!sameValue(before,emission):
-    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||motifMapped(palette,channel)!==motifMapped(next,channel))||
+    !sameValue(effectivePaintTuning(palette,channel),effectivePaintTuning(next,channel))||channel==='background'&&!sameValue(backgroundMaterial,nextBackgroundMaterial)||motifMapped(palette,channel)!==motifMapped(next,channel))||
     patternChanged&&patternRelevant;
    if(different){routeRevision[channel]++;changed.add(channel);}
   }
@@ -439,7 +440,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   }
   if(changed.size)for(const entry of entries.values())if(entry.local.some(box=>changed.has(box.channel)))pending.add(entry);
   patternPalette=nextPattern;patternTargets=nextPatternTargets;
-  fill=nextFill;contours=nextContours;
+  fill=nextFill;contours=nextContours;backgroundMaterial=nextBackgroundMaterial;
   schedule();
  }
  function remove(entry:Entry){

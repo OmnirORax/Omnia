@@ -90,8 +90,9 @@ export type InkFilterEdit=Partial<ACInkMaterial&InkTuning&GlowTuning>;
 export type InkFilterDelta=ACInkDelta&Partial<InkTuning&GlowTuning>;
 export type InkDof=keyof InkFilterEdit;
 export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string>>;local?:InkFilterDelta};
-const materialDofs={...acInkMaterial(),textColorLimit:undefined};
+const materialDofs={...acInkMaterial(),textColorLimit:undefined,backgroundAutoColor:undefined};
 export function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
+ if(key==='backgroundAutoColor')return leaf==='background';
  if(key==='textColorLimit'||key==='edgeSaturationGapConditional'||key==='adaptiveContrastRestore'||key==='adaptiveContrastThreshold')return leaf==='text';
  return isGlowLeaf(leaf)
   ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&(GLOW_VALUE_DOFS[key as GlowValueKey].supports as readonly GlowLeaf[]).includes(leaf)
