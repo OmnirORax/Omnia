@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createQuestGpuQueue} from '../src/ui/questGpuQueue.ts';
+test('Quest final GPU bakes coalesce, wait for the fence, and yield to presentation',()=>{
+ const frames=[],events=[],queue=createQuestGpuQueue(run=>frames.push(run)),a={},b={},c={};
+ let done=false;
+ const step=()=>frames.shift()();
+ queue.enqueue(a,{submit(){throw Error('obsolete bake');},complete(){}});
+ queue.enqueue(a,{submit(){events.push('a');return ()=>done;},complete(){events.push('a done');}});
+ queue.enqueue(b,{submit(){events.push('b');},complete(){events.push('b done');}});
+ queue.enqueue(c,{submit(){throw Error('cancelled bake');},complete(){}});queue.cancel(c);
+ assert.equal(frames.length,1);step();assert.deepEqual(events,['a']);
+ const paint=()=>events.push('paint');
+ assert.equal(queue.deferPaint(paint),true);queue.deferPaint(paint);
+ step();assert.deepEqual(events,['a']);done=true;step();
+ assert.deepEqual(events,['a','a done','paint']);
+ assert.equal(queue.deferPaint(paint),false);
+ step();assert.deepEqual(events,['a','a done','paint','b','b done']);
+ assert.equal(frames.length,0);
+});

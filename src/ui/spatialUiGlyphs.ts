@@ -1,3 +1,4 @@
+import {deferQuestGpuPaint} from './questGpuQueue.ts';
 import {questWorkStart,questWorkEnd} from './questTiming.ts';
 import {sameValue} from '../core/equality.ts';
 import {motifMapped,effectiveMotifGlow,effectivePaintTuning,paintConsumerInputs} from '../scene/imageV2Settings.ts';
@@ -224,6 +225,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
  }
  function render(paint:ResolvedPaint,autoText:boolean,autoGlow:boolean,autoIcon=false,autoContour=false,selectedPatterns:ReadonlySet<PaintLeaf>=patternTargets){
   if(failed||!panes.size||!pending.size&&(!fields||!fieldDirty))return;
+  if(deferQuestGpuPaint(schedule))return;
   const started=questWorkStart();try{
   frames++;
   const emission=activeUiEmission(palette),ac=effectiveMotifGlow(palette,'textGlow',autoGlow),pad=acPadding;
@@ -240,7 +242,9 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   try{
    if(fields&&(fieldDirty||spreadKey!==fieldSpread))updateField(fieldSpread);
    // A first surface initializes the field for the remaining queued groups.
+   let processed=0;
    for(const pane of pending){
+    if(started!==undefined&&processed++>0&&performance.now()-started>=8){schedule();break;}
     pending.delete(pane);visits++;
     const {owner}=pane;
     if(!owner.isConnected){remove(pane);continue;}
