@@ -276,7 +276,9 @@ function pickScreenColor(){
  const reticle=document.createElement('div'),dot=document.createElement('div');
  reticle.style.cssText='position:fixed;width:28px;height:28px;box-sizing:border-box;border:1px solid white;box-shadow:0 0 0 1px black;pointer-events:none;transform:translate(-50%,-50%);';
  dot.style.cssText='position:absolute;width:4px;height:4px;background:white;border-radius:50%;box-shadow:0 0 0 1px black;transform:translate(-50%,-50%);';
- reticle.append(dot);overlay.append(reticle);document.body.append(overlay);
+ const hueStrip=document.createElement('div');
+ hueStrip.style.cssText='position:absolute;left:-1px;right:-1px;bottom:-1px;height:2px;background:linear-gradient(to right,red,yellow,lime,cyan,blue,magenta,red);';
+ reticle.append(hueStrip,dot);overlay.append(reticle);document.body.append(overlay);
  let frame=0,x=point.x,y=point.y,last:string|undefined;
  const moveReticle=()=>{reticle.style.left=x+'px';reticle.style.top=y+'px';};
  const sampledPosition=(u:number,v:number)=>{dot.style.left=(u*100)+'%';dot.style.top=(v*100)+'%';};
@@ -298,6 +300,7 @@ function pickScreenColor(){
    if(color){
     const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255),hi=Math.max(...rgb),lo=Math.min(...rgb);
     sampledPosition(hi?(hi-lo)/hi:0,1-hi);
+    dot.style.backgroundColor=color;
    }
    if(color&&color!==last){last=color;showAppearancePreview(view.previewAppearance(edit(base,color)));}
   }catch(error){finish();feedback(String(error));}
