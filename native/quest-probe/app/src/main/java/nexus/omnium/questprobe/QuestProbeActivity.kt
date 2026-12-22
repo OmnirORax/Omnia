@@ -176,7 +176,7 @@ class QuestProbeActivity : AppSystemActivity() {
         // The immersive host itself is not a text editor. Let the panel's IME own input focus.
         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         systemManager.registerSystem(RawControllerProbe({ message ->
-            rawView?.let { view -> view.post { view.text = message } }
+            if (panelWeb?.diagnostics == true) rawView?.let { view -> view.post { view.text = message } }
         }, ::onRawControllerState))
     }
 
@@ -205,7 +205,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.36 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE v0.37 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
@@ -233,7 +233,7 @@ class QuestProbeActivity : AppSystemActivity() {
                         }
                         if (panelChord.active) return true
                         val relevant = changed and mask
-                        if (relevant != 0) {
+                        if (relevant != 0 && web.diagnostics) {
                             val uv = hitInfo.textureCoordinate
                             val message = "Panel ray: ${names(relevant)} | held: ${names(buttonState and mask)} | UV: ${uv.x}, ${uv.y}"
                             ray.post { ray.text = message }

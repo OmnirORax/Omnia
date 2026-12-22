@@ -11,7 +11,7 @@ type Adapter = { read: () => unknown; write: (value: any) => void; comparison?:C
 type Entry = { id: number; owner: string; categories: HistoryCategory[]; contexts: string[]; patches: Patch[]; undone: boolean; group?: string; at: number; changes?:Entry[]; actionId?:string; undoRank?:number };
 const equal = (a: unknown, b: unknown) => sameValue(a, b);
 export type ActionHistory = {
-  getSnapshot: () => number; subscribe: (listener: () => void) => () => void; set: (value: number) => void;
+  getSnapshot: () => number; subscribe: (listener: () => void, filter?: (owners: readonly string[]|undefined)=>boolean) => () => void; set: (value: number) => void;
   activeContext: string; contextPath: string[]; options: HistoryOptions; message: string;
   register: (owner: string, adapter: Adapter) => () => void;
   readonly currentActionId:string|undefined;
@@ -50,8 +50,10 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
   });
   const eventId=()=>typeof window!=='undefined'&&window.event?`${window.event.type}:${window.event.timeStamp}`:undefined;
   let pending:Entry[]=[];
+  let publishedOwners:readonly string[]|undefined;
   const api: ActionHistory = {
     ...store,comparison,branches,
+    subscribe(listener,filter){return store.subscribe(filter?()=>{if(filter(publishedOwners))listener();}:listener);},
     activeContext: "omnium", contextPath: ["omnium"],
     options: { mode: "recent", categories: ["ui"], steps: 1, limit: 10, minimum: 1 } as HistoryOptions,
     message: "",
@@ -158,7 +160,8 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
       }
       if(local.length)append(pack(local));
     }
-    api.message='';store.set(store.getSnapshot()+1);
+    api.message='';const previousOwners=publishedOwners;publishedOwners=(entry.changes??[entry]).map(change=>change.owner);
+    try{store.set(store.getSnapshot()+1);}finally{publishedOwners=previousOwners;}
   }
   function flushPending(){
     if(!pending.length)return;

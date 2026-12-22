@@ -38,6 +38,7 @@ import {searchMatches,searchIndex,searchNodeNames} from './ui/search.ts';
 import type {Property,Value} from './properties/pool.ts';
 import {watchFields,requestFormSync,syncLiveForms} from './ui/formState.ts';
 import {installCursorTracking,cursorPosition} from './composer/runtime/ui/cursorPosition.ts';
+import {installQuestPointer} from './ui/questPointer.ts';
 import {installValueDrag} from './ui/valueDrag.ts';
 import {closeActiveWindow} from './ui/windowDismissal.ts';
 import {uiPointerHeld} from './composer/runtime/ui/pointerOwnership.ts';
@@ -95,6 +96,7 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
  const active=document.activeElement;if(active instanceof HTMLElement&&active.closest('input,textarea,select,[role=combobox],[contenteditable],.cm-editor'))active.blur();
  flushLiveForms();releaseShortcuts.cancel();worldDegreeSession.cancel();view?.cancel();
 },feedback);
+installQuestPointer();
 // An active numeric session gets its inputs before scene and shortcut routing.
 installValueDrag();
 const questGripShortcut=new URLSearchParams(location.search).has('questGrip');
@@ -209,7 +211,8 @@ reloadModuleButton.onclick=()=>{flushLiveForms();location.reload();};status.repl
 const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadForModule=true;});
 const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
-window.addEventListener(SYSTEM_MESSAGE,event=>feedback((event as CustomEvent<string>).detail));
+// Status-only browser input diagnostics must not rebuild the scene or forms.
+window.addEventListener(SYSTEM_MESSAGE,event=>{message=(event as CustomEvent<string>).detail;statusText.data=store.message||message;});
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
 function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
 function close(){if(viewHistory.rendering){renderClose();return;}viewHistory.hideMenu();}
@@ -310,7 +313,7 @@ function refresh(reason?:'document') {
 store.subscribe(refresh);
 store.subscribePresentation(()=>{comparisonTransition=true;try{refresh();}finally{comparisonTransition=false;}});
 store.subscribeReplace(()=>{worldDegreeSession.cancel();view?.restoreCamera(store.world.camera);});
-universalHistory.subscribe(requestFormSync);
+universalHistory.subscribe(requestFormSync,owners=>!owners?.every(owner=>owner==='ui.geometry'||owner.startsWith('panel:')));
 function open(title: string,scopeSearch?:(query:string)=>void,globalOnly=false) {
   disposeTools?.();disposeTools=undefined;tools.replaceChildren(); tools.hidden = false;
   const row = document.createElement('div'); row.className = 'title';
