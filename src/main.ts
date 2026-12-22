@@ -252,57 +252,46 @@ function toggleBackgroundAutoColor(){
   acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:!material.backgroundAutoColor},true));
  }));
 }
-let wallpaperPickerActive=false;
-async function pickScreenColor(){
- if(wallpaperPickerActive)return;
+let cancelWallpaperPicker:(()=>void)|undefined;
+function pickScreenColor(){
+ if(cancelWallpaperPicker){cancelWallpaperPicker();return;}
  if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
- wallpaperPickerActive=true;
- let dialog:HTMLDialogElement|undefined;
- let bitmap:ImageBitmap|undefined;
- let chosen:string|undefined;
+ const base=store.world,point=cursorPosition();
  const edit=(world:World,color:string)=>{
   const keys=backgroundPickerKeys(world),material=acReadMaterial(world,undefined,keys);
   return acEditMaterialWorld(world,undefined,keys,carrierPickerColorEdit(color,!!material.backgroundAutoColor),true);
  };
- try{
-  const {defaultScene}=await import('./scene/state.ts');
-  const scene=store.world.scene??defaultScene();
-  if(!scene.image)throw Error('Select a wallpaper first.');
-  const {localSceneBlob}=await import('./scene/library.ts');
-  let blob=await localSceneBlob(scene.image);
-  if(scene.normalization.enabled){
-   const {normalizeSceneBlob}=await import('./scene/normalizationCache.ts');
-   blob=(await normalizeSceneBlob(blob,scene.normalization)).blob;
-  }
-  bitmap=await createImageBitmap(blob);
-  const canvas=document.createElement('canvas'),scale=Math.min(1,360/bitmap.width,240/bitmap.height);
-  canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-  const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)throw Error('Image sampling unavailable.');
-  ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
-  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
-  dialog=document.createElement('dialog');
-  dialog.setAttribute('aria-label','Wallpaper color picker');
-  dialog.style.cssText='position:fixed;inset:auto 16px 16px auto;margin:0;padding:8px;z-index:2147483647;background:#202020;color:white;border:1px solid #888;border-radius:6px;max-width:90vw;';
-  const label=document.createElement('div');label.textContent='Hover to preview · Click to confirm · Esc to cancel';
-  canvas.style.cssText='display:block;max-width:100%;height:auto;cursor:crosshair;margin-top:6px';
-  const style=document.createElement('style');style.textContent='dialog[aria-label="Wallpaper color picker"]::backdrop{background:transparent;}';dialog.append(style,label,canvas);document.body.append(dialog);
-  const sample=(event:PointerEvent)=>{
-   const r=canvas.getBoundingClientRect(),x=Math.max(0,Math.min(canvas.width-1,Math.floor((event.clientX-r.left)*canvas.width/r.width))),y=Math.max(0,Math.min(canvas.height-1,Math.floor((event.clientY-r.top)*canvas.height/r.height))),i=(y*canvas.width+x)*4;
-   return '#'+[pixels[i],pixels[i+1],pixels[i+2]].map(v=>v.toString(16).padStart(2,'0')).join('');
-  };
-  await new Promise<void>(resolve=>{
-   dialog!.addEventListener('close',()=>resolve(),{once:true});
-   canvas.onpointermove=event=>{const color=sample(event);label.textContent=color+' · Click to confirm · Esc to cancel';showAppearancePreview(view.previewAppearance(edit(store.world,color)));};
-   canvas.onpointerleave=()=>showAppearancePreview(view.previewAppearance(store.world));
-   canvas.onpointerdown=event=>{if(event.button!==0)return;chosen=sample(event);dialog!.close();};
-   dialog!.showModal();
-  });
- }catch(error){feedback(error instanceof Error?error.message:String(error));}
- finally{
-  dialog?.remove();bitmap?.close();wallpaperPickerActive=false;
+ if(!view.session.pickColor(point.x,point.y)){feedback('Select a wallpaper first.');return;}
+ const overlay=document.createElement('div');
+ overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;cursor:crosshair;touch-action:none;background:transparent;';
+ overlay.setAttribute('data-spatial-exclude','');
+ document.body.append(overlay);
+ let frame=0,x=point.x,y=point.y,last:string|undefined;
+ const finish=(color?:string)=>{
+  if(!cancelWallpaperPicker)return;
+  cancelWallpaperPicker=undefined;
+  cancelAnimationFrame(frame);overlay.remove();
   showAppearancePreview(view.previewAppearance(store.world));
- }
- if(chosen&&store.presentationWorld===store.world){const color=chosen;attempt(()=>store.change(world=>acApplyAppearance(world,edit(world,color))));}
+  if(color&&store.world===base&&store.presentationWorld===store.world)
+   attempt(()=>store.change(world=>acApplyAppearance(world,edit(world,color))));
+ };
+ cancelWallpaperPicker=()=>finish();
+ const preview=()=>{
+  frame=0;
+  if(store.world!==base||store.presentationWorld!==store.world){finish();return;}
+  try{
+   const color=view.session.pickColor(x,y);
+   if(color&&color!==last){last=color;showAppearancePreview(view.previewAppearance(edit(base,color)));}
+  }catch(error){finish();feedback(String(error));}
+ };
+ overlay.onpointermove=event=>{x=event.clientX;y=event.clientY;if(!frame)frame=requestAnimationFrame(preview);};
+ overlay.onpointerdown=event=>{
+  if(event.button!==0)return;
+  event.preventDefault();event.stopPropagation();
+  try{finish(view.session.pickColor(event.clientX,event.clientY));}catch(error){finish();feedback(String(error));}
+ };
+ overlay.oncontextmenu=event=>{event.preventDefault();finish();};
+ preview();
 }
 window.addEventListener(SYSTEM_MESSAGE,event=>feedback((event as CustomEvent<string>).detail));
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
@@ -938,6 +927,7 @@ const edgeContext=defineMenu('edge',(edge: Edge)=>{
 });
 element('workspace').onclick = ()=>openWorkspace();
 function travelHistory(direction:'undo'|'redo'){
+  if(cancelWallpaperPicker){cancelWallpaperPicker();return;}
   dismissDropdown();
   const field=document.activeElement,editing=field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement||field instanceof HTMLElement&&field.matches('[role=combobox]');
   if(editing)field.blur();flushLiveForms();worldDegreeSession.cancel();view?.cancel();selection.cancel();
@@ -953,6 +943,7 @@ search.onkeydown = event => {
 tools.addEventListener('contextmenu', event => { event.preventDefault(); event.stopPropagation(); });
 window.addEventListener('keydown',event=>{
   if(event.defaultPrevented)return;
+  if(cancelWallpaperPicker&&matchesShortcut(event,worldBinding('Esc'))){cancelWallpaperPicker();event.preventDefault();event.stopImmediatePropagation();return;}
   if(event.key==='Escape'&&dismissDropdown()){event.preventDefault();event.stopImmediatePropagation();return;}
   if(!matchesShortcut(event,worldBinding('Esc')))return;
   // The document owns its search panel and editor Escape hierarchy.
