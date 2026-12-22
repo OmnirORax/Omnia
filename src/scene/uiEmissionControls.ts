@@ -812,12 +812,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  restoreContrast.title='Automatically correct contrast using the smallest sufficient change in either direction. Takes precedence over slider-controlled adaptive contrast when both are on.';
  materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!contrastMaterial().edgeSaturationGapConditional||!!contrastMaterial().adaptiveContrastRestore);
  const hueOffsetRow=materialSlider('edgeHueGap','Hue offset %',-50,50);
- const hueCouple=document.createElement('input');hueCouple.type='checkbox';
- hueCouple.title='Also apply WB hue offset to Spatial AC window contour glow';
- hueCouple.setAttribute('aria-label',hueCouple.title);
- hueOffsetRow.append(hueCouple);
- hueCouple.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundHueCouple:hueCouple.checked});sync();});
- syncs.push(()=>{const state=selectedValueState(materialValues('backgroundHueCouple').map(Boolean));hueCouple.hidden=!supportsSelectedDof('backgroundHueCouple');hueCouple.disabled=!materialEditable();hueCouple.checked=!!state.value&&!state.mixed;hueCouple.indeterminate=state.mixed;});
+ const hueCoupleRow=checkbox('',()=>!!selectedValueState(materialValues('backgroundHueCouple').map(Boolean)).value,on=>{cancelEdits();updateMaterial({backgroundHueCouple:on});sync();},()=>!materialEditable(),()=>selectedValueState(materialValues('backgroundHueCouple').map(Boolean)).mixed);
+ const hueCouple=hueCoupleRow.querySelector('input')!;
+ hueCoupleRow.title='Also apply WB hue offset to Spatial AC window contour glow';
+ hueCouple.setAttribute('aria-label',hueCoupleRow.title);
+ hueCouple.style.cssText='appearance:auto;-webkit-appearance:checkbox;opacity:1;position:static;width:14px;height:14px;cursor:pointer;';
+ hueOffsetRow.after(hueCoupleRow);
+ syncs.push(()=>{hueCoupleRow.hidden=!supportsSelectedDof('backgroundHueCouple');});
+
  if(section==='ac'){
   const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
   details.className='ac-pattern-selector';summary.textContent='Pattern selector';content.className='ac-pattern-selector-controls';
