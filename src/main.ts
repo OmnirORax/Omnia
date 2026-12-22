@@ -107,6 +107,14 @@ window.addEventListener('keydown',event=>{
  if(event.defaultPrevented||capturingShortcut()||event.isComposing)return;
  const target=event.target instanceof Element?event.target:undefined;
  const binding=shortcuts.get({category:'Omnium',id:SCREEN_COLOR_PICKER_ID,label:'Pick screen color',defaultKey:'G'});
+ if(cancelWallpaperPicker){
+  const action=worldShortcutActions(true).find(action=>['Shift+G','Alt+G','Ctrl+G','Ctrl+Shift+G'].includes(action.defaultKey)&&matchesShortcut(event,action.key));
+  if(action){
+   event.preventDefault();event.stopImmediatePropagation();
+   if(!event.repeat){action.execute();rebaseWallpaperPicker?.();}
+   return;
+  }
+ }
  if(!matchesShortcut(event,binding))return;
  if(!cancelWallpaperPicker){
   if(target?.closest('.cm-editor,textarea,select,[role=combobox],[role=textbox],[contenteditable]:not([contenteditable="false"]),input:not([type=color],[type=checkbox],[type=radio],[type=button],[type=range],[type=submit],[type=reset])'))return;
@@ -262,12 +270,12 @@ function toggleBackgroundAutoColor(){
   acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:!material.backgroundAutoColor},true));
  }));
 }
-let cancelWallpaperPicker:(()=>void)|undefined;
+let cancelWallpaperPicker:(()=>void)|undefined,rebaseWallpaperPicker:(()=>void)|undefined;
 let cycleWallpaperPicker:(()=>void)|undefined,acceptWallpaperPicker:(()=>void)|undefined;
 function pickScreenColor(){
  if(cancelWallpaperPicker){cycleWallpaperPicker?.();return;}
  if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
- const base=store.world,point=cursorPosition();
+ let base=store.world;const point=cursorPosition();
  const edit=(world:World,color:string)=>{
   const keys=backgroundPickerKeys(world),material=acReadMaterial(world,undefined,keys);
   return acEditMaterialWorld(world,undefined,keys,carrierPickerColorEdit(color,!!material.backgroundAutoColor),true);
@@ -301,13 +309,19 @@ function pickScreenColor(){
  moveReticle();
  const finish=(color?:string)=>{
   if(!cancelWallpaperPicker)return;
-  cancelWallpaperPicker=cycleWallpaperPicker=acceptWallpaperPicker=undefined;
+  cancelWallpaperPicker=cycleWallpaperPicker=acceptWallpaperPicker=rebaseWallpaperPicker=undefined;
   cancelAnimationFrame(frame);overlay.remove();
   if(color&&store.world===base&&store.presentationWorld===store.world)
    attempt(()=>store.change(world=>acApplyAppearance(world,edit(world,color))));
   showAppearancePreview(view.previewAppearance(store.world));
  };
  cancelWallpaperPicker=()=>finish();
+ rebaseWallpaperPicker=()=>{
+  if(store.presentationWorld!==store.world){finish();return;}
+  base=store.world;
+  const color=manual?manualColor:last;
+  if(color)showAppearancePreview(view.previewAppearance(edit(base,color)));
+ };
  const preview=()=>{
   frame=0;
   if(store.world!==base||store.presentationWorld!==store.world){finish();return;}
