@@ -1,5 +1,4 @@
 import {questPanelInput} from '../ui/questPointer.ts';
-import {reportSystemMessage} from '../ui/systemMessage.ts';
 import {emitterNeutralFilter} from './uiEmissionFilter.ts';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {acSourceInkGLSL,acMaterialInkGLSL} from '../properties/acSourceInk.ts';
@@ -22,16 +21,6 @@ type Result={field:Float32Array;uniformField:Float32Array|null;coverageField:Flo
 type Job={w:number;h:number;kind:Kind;ratio:number;settings:ACGlowSettings;sample:()=>Promise<Uint8Array>;gpu?:(reuse?:ACGpuField)=>ACGpuField|undefined};
 type Field={key:string;compatible:string;field:THREE.Texture;uniform:THREE.Texture|null;gpu?:ACGpuField};
 const SETTLE_MS=120;
-// Temporary Quest diagnostic: keep the exact final field and live GPU preview,
-// but use the existing asynchronous reference worker for settled propagation.
-let questWorkerProbe=false;
-if(questPanelInput()&&typeof window!=='undefined')window.addEventListener('keydown',event=>{
- if(!(event.ctrlKey&&event.shiftKey&&!event.altKey&&!event.metaKey&&(event.code==='F8'||event.key==='F8')))return;
- event.preventDefault();event.stopImmediatePropagation();
- if(event.repeat)return;
- questWorkerProbe=!questWorkerProbe;
- reportSystemMessage(questWorkerProbe?'Quest test: settled glow worker ON (Ctrl+Shift+F8 to restore)':'Quest test: settled glow GPU ON');
-},true);
 
 // One serial worker, not a worker per window. Stale queued jobs never sample
 // the GPU or run an FFT. The currently running job may finish naturally.
@@ -173,11 +162,13 @@ function createSampler(renderer:THREE.WebGLRenderer){
  let gpu:ReturnType<typeof createACGpuPropagation>|undefined;
  // Retain a diagnostic path to the original CPU reference, without
  // introducing another saved preference or changing propagation modes.
- let gpuEnabled=!['accpu','v3cpu'].some(key=>new URLSearchParams(location.search).has(key))&&supportsACGpu(renderer);
+ // The embedded Quest panel stalls controller input on the synchronous final
+ // GPU bake. Keep live GPU preview and use the exact async reference worker.
+ let gpuEnabled=!questPanelInput()&&!['accpu','v3cpu'].some(key=>new URLSearchParams(location.search).has(key))&&supportsACGpu(renderer);
  return {users:0,running:0,
-  get gpuEnabled(){return gpuEnabled&&!questWorkerProbe;},
+  get gpuEnabled(){return gpuEnabled;},
   gpu(s:Sample,ratio:number,settings:ACGlowSettings,reuse?:ACGpuField){
-   if(!gpuEnabled||questWorkerProbe)return;
+   if(!gpuEnabled)return;
    try{
     gpu??=createACGpuPropagation(renderer);
     return gpu.convolve(drawSource(s),s.w,s.h,s.kind,ratio,settings,reuse);
