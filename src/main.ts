@@ -238,6 +238,14 @@ function toggleNativeWindowContourGlow(){
   acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInteriorMode:native?'spatial':'native'},true));
  }));
 }
+function toggleWindowContourRawHue(){
+ if(store.presentationWorld!==store.world){feedback('Return to B to edit glow.');return;}
+ const keys=['ordinary:borderGlow'] as const;
+ attempt(()=>store.change(world=>{
+  const glow=acReadGlow(world,undefined,keys);
+  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{sourceMode:glow.sourceMode==='hue'?'rgb':'hue'},true));
+ }));
+}
 function toggleBackgroundRawHue(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
  attempt(()=>store.change(world=>{
@@ -973,6 +981,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {label:'Toggle window background Auto',key:'Shift+G',run:toggleBackgroundAutoColor},
  {label:'Toggle window background Raw hue',key:'Alt+G',run:toggleBackgroundRawHue},
  {label:'Toggle native window contour glow',key:'Ctrl+G',run:toggleNativeWindowContourGlow},
+ {label:'Toggle window contour Raw hue',key:'Ctrl+Alt+G',run:toggleWindowContourRawHue},
  ].map(action=>{const defaultKey=action.key&&normalizeShortcut(action.key),id=('id' in action?action.id:undefined)??worldShortcutId(defaultKey??action.key??action.label);return {...action,id,scope:'scope' in action?String(action.scope):undefined,defaultKey:defaultKey??'',execute:action.run,run:()=>runWorldAction(id),key:shortcuts.get({category:'Omnium',id,label:action.label,defaultKey:defaultKey??''})};});}
 installContextActions();
 registerControlShortcutCatalog(()=>[...COMPARISON_SHORTCUTS,...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope}))]);
