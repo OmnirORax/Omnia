@@ -242,7 +242,8 @@ export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'t
 /** Window edges and their emitted halo share the material's hue offset.
  * Supply it to the existing glow source rotation without changing authored DOFs. */
 export function windowContourRenderGlow(settings:PaletteSettings|undefined,glow:ACGlowSettings):ACGlowRenderSettings{
- const offset=effectiveInkMaterial(settings,windowContourUsesNativeShadow(settings,true)?'background':'border').edgeHueGap;
+ const wb=effectiveInkMaterial(settings,'background');
+ const offset=windowContourUsesNativeShadow(settings,true)?wb.edgeHueGap:effectiveInkMaterial(settings,'border').edgeHueGap+(wb.backgroundHueCouple?wb.edgeHueGap:0);
  return offset?{...glow,renderHueOffset:offset}:glow;
 }
 /** Existing presets without a mode retain the native outer shadow. */
