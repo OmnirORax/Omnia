@@ -5,7 +5,6 @@ import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
 import {createAutoColors} from './scene/autoColors.ts';
 import {acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
-import {createScreenColorPicker} from './ui/screenColorPicker.ts';
 import {selectedDocumentText} from './text/export.ts';
 import {bindColorSession} from './ui/colorSession.ts';
 import {SYSTEM_MESSAGE} from './ui/systemMessage.ts';
@@ -103,7 +102,6 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
 installValueDrag();
 installUIArrowNavigation(capturingShortcut);
 const SCREEN_COLOR_PICKER_ID='world:screen-color';
-const screenColorPicker=createScreenColorPicker();
 // Native sampling must start on the trusted keydown, before release replay.
 window.addEventListener('keydown',event=>{
  if(event.defaultPrevented||capturingShortcut()||event.isComposing)return;
@@ -254,18 +252,57 @@ function toggleBackgroundAutoColor(){
   acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:!material.backgroundAutoColor},true));
  }));
 }
-function pickScreenColor(){
+let wallpaperPickerActive=false;
+async function pickScreenColor(){
+ if(wallpaperPickerActive)return;
  if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
- if(!backgroundPickerKeys(store.world).length){feedback('Enable and unlock AC window backgrounds to pick their color.');return;}
- void screenColorPicker(color=>{
-  if(store.presentationWorld!==store.world)return;
-  attempt(()=>store.change(world=>{
-   const keys=backgroundPickerKeys(world);
-   if(!keys.length)throw Error('AC window backgrounds are no longer editable.');
-   const material=acReadMaterial(world,undefined,keys);
-   acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,carrierPickerColorEdit(color,!!material.backgroundAutoColor),true));
-  }));
- },feedback);
+ wallpaperPickerActive=true;
+ let dialog:HTMLDialogElement|undefined;
+ let bitmap:ImageBitmap|undefined;
+ let chosen:string|undefined;
+ const edit=(world:World,color:string)=>{
+  const keys=backgroundPickerKeys(world),material=acReadMaterial(world,undefined,keys);
+  return acEditMaterialWorld(world,undefined,keys,carrierPickerColorEdit(color,!!material.backgroundAutoColor),true);
+ };
+ try{
+  const {defaultScene}=await import('./scene/state.ts');
+  const scene=store.world.scene??defaultScene();
+  if(!scene.image)throw Error('Select a wallpaper first.');
+  const {localSceneBlob}=await import('./scene/library.ts');
+  let blob=await localSceneBlob(scene.image);
+  if(scene.normalization.enabled){
+   const {normalizeSceneBlob}=await import('./scene/normalizationCache.ts');
+   blob=(await normalizeSceneBlob(blob,scene.normalization)).blob;
+  }
+  bitmap=await createImageBitmap(blob);
+  const canvas=document.createElement('canvas'),scale=Math.min(1,360/bitmap.width,240/bitmap.height);
+  canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)throw Error('Image sampling unavailable.');
+  ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+  dialog=document.createElement('dialog');
+  dialog.setAttribute('aria-label','Wallpaper color picker');
+  dialog.style.cssText='position:fixed;inset:auto 16px 16px auto;margin:0;padding:8px;z-index:2147483647;background:#202020;color:white;border:1px solid #888;border-radius:6px;max-width:90vw;';
+  const label=document.createElement('div');label.textContent='Hover to preview · Click to confirm · Esc to cancel';
+  canvas.style.cssText='display:block;max-width:100%;height:auto;cursor:crosshair;margin-top:6px';
+  const style=document.createElement('style');style.textContent='dialog[aria-label="Wallpaper color picker"]::backdrop{background:transparent;}';dialog.append(style,label,canvas);document.body.append(dialog);
+  const sample=(event:PointerEvent)=>{
+   const r=canvas.getBoundingClientRect(),x=Math.max(0,Math.min(canvas.width-1,Math.floor((event.clientX-r.left)*canvas.width/r.width))),y=Math.max(0,Math.min(canvas.height-1,Math.floor((event.clientY-r.top)*canvas.height/r.height))),i=(y*canvas.width+x)*4;
+   return '#'+[pixels[i],pixels[i+1],pixels[i+2]].map(v=>v.toString(16).padStart(2,'0')).join('');
+  };
+  await new Promise<void>(resolve=>{
+   dialog!.addEventListener('close',()=>resolve(),{once:true});
+   canvas.onpointermove=event=>{const color=sample(event);label.textContent=color+' · Click to confirm · Esc to cancel';showAppearancePreview(view.previewAppearance(edit(store.world,color)));};
+   canvas.onpointerleave=()=>showAppearancePreview(view.previewAppearance(store.world));
+   canvas.onpointerdown=event=>{if(event.button!==0)return;chosen=sample(event);dialog!.close();};
+   dialog!.showModal();
+  });
+ }catch(error){feedback(error instanceof Error?error.message:String(error));}
+ finally{
+  dialog?.remove();bitmap?.close();wallpaperPickerActive=false;
+  showAppearancePreview(view.previewAppearance(store.world));
+ }
+ if(chosen&&store.presentationWorld===store.world){const color=chosen;attempt(()=>store.change(world=>acApplyAppearance(world,edit(world,color))));}
 }
 window.addEventListener(SYSTEM_MESSAGE,event=>feedback((event as CustomEvent<string>).detail));
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
