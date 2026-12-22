@@ -61,7 +61,8 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  const profile=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
  const mappedGlow=preview?.leaf==='borderGlow'?windowContourRenderGlow(palette,profile):profile;
- const rgb=source(preview?.channel??'textGlow');
+ const backgroundColor=preview?.leaf==='borderGlow'&&windowContourUsesNativeShadow(palette,true)?backgroundInkMaterial(palette)?.color:undefined;
+ const rgb=backgroundColor?paletteRGB(backgroundColor).map(v=>v/255):source(preview?.channel??'textGlow');
  const hue=acRotateHueRGB(mappedGlow.sourceMode==='hue'?acHueRGB(rgb):rgb,acHueShift(mappedGlow));
  const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
  const alpha=acTextEmissionEnabled(mappedGlow)?peak(light):0;
