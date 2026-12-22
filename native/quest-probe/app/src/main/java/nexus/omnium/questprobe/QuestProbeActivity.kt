@@ -155,10 +155,10 @@ class QuestProbeActivity : AppSystemActivity() {
             }
             return true
         }
-        // Keep the SDK's existing forwarding for world shortcuts/controller input.
-        // Native editor input, unlike web shortcuts, must reach the actual EditText.
+        // Route physical keys unchanged to the real WebView editor, including
+        // modifier combinations. Virtual IME input continues through its own field.
         val entry = panelTextEntry
-        if ((nativeKeyFocus || entry?.active == true) && entry?.routeHardwareKey(event) == true) return true
+        if (entry?.routeHardwareKey(event) == true) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -193,7 +193,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.30 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE v0.31 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
@@ -304,6 +304,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 nativeKeyFocus = nativeField.hasFocus()
                 nativeField.setOnKeyListener { _, code, event ->
                     if (nativeEntry.handleShortcut(event)) return@setOnKeyListener true
+                    if (nativeEntry.routeHardwareKey(event, physicalOnly = true)) return@setOnKeyListener true
                     nativeEntry.observeHardwareKey(event)
                     if (code != KeyEvent.KEYCODE_ESCAPE) false else {
                         if (event.action == KeyEvent.ACTION_DOWN) {

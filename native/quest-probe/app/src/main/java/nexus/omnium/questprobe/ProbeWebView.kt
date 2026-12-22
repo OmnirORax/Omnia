@@ -17,6 +17,7 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     var diagnostics = false
     var directIme = false
     var nativeIme = true
+    var directHardwareInput = false
     var onHardwareKey: ((KeyEvent) -> Boolean)? = null
     var onEditorTap: ((Float, Float) -> Unit)? = null
     @Volatile private var controllerModifiers = 0
@@ -176,15 +177,20 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         noteControllerModifiers(event)
         if (onHardwareKey?.invoke(event) == true) return true
+        return dispatchBrowserKey(event)
+    }
+
+    // Explicit host-to-panel forwarding, without re-entering our keyboard router.
+    fun dispatchBrowserKey(event: KeyEvent): Boolean {
+        noteControllerModifiers(event)
         val handled = super.dispatchKeyEvent(event)
-        // Do not allow the Android Escape -> Back fallback to leave this panel.
         return handled || event.keyCode == KeyEvent.KEYCODE_ESCAPE
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         // In native mode the WebView still owns DOM focus/caret, but must not
         // compete with the proven Android EditText for the system keyboard.
-        if (nativeIme) return null
+        if (nativeIme && !directHardwareInput) return null
         val connection = super.onCreateInputConnection(outAttrs) ?: return null
         // Explicit A/B: request non-fullscreen editing without changing text type,
         // selection, composition, or the underlying Chromium InputConnection.

@@ -32,6 +32,7 @@ class NativeWebTextEntry(
     private val imm = field.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
     @Volatile private var token: String? = null
     private var physicalMode = false
+    private val pendingBrowserKeys = ArrayDeque<KeyEvent>()
     private var virtualOnly = false
     @Volatile private var heldShortcut = 0
     var onToggleDiagnostics: (() -> Unit)? = null
@@ -57,12 +58,17 @@ class NativeWebTextEntry(
         }
         keyboardMode.setOnClickListener { openVirtualKeyboard() }
         web.onHardwareKey = { event ->
-            handleShortcut(event) || (active && routeHardwareKey(event))
+            handleShortcut(event) ||
+                ((active || virtualOnly || opening) && routeHardwareKey(event))
         }
+        web.directHardwareInput = hasPhysicalKeyboard()
         web.onEditorTap = { x, y ->
             val keepVirtual = virtualOnly || (active && !physicalMode)
             if (active || opening || virtualOnly) cancel()
-            begin(x, y, forceVirtual = keepVirtual)
+            if (!keepVirtual && hasPhysicalKeyboard()) {
+                // Keep Chromium as the only editor, including its caret and selection.
+                focusBrowser()
+            } else begin(x, y, forceVirtual = keepVirtual)
         }
         field.setOnEditorActionListener { _, action, _ ->
             if (active && action == EditorInfo.IME_ACTION_DONE) {
@@ -87,7 +93,7 @@ class NativeWebTextEntry(
             !event.isAltPressed && !event.isMetaPressed
         val keyboard = !web.diagnostics && event.keyCode == KeyEvent.KEYCODE_K &&
             !event.isAltPressed && !event.isMetaPressed &&
-            (event.isCtrlPressed || (!active && !event.isShiftPressed && !event.isCtrlPressed))
+            (event.isCtrlPressed || (!active && !web.onCheckIsTextEditor() && !event.isShiftPressed && !event.isCtrlPressed))
         if (!toggle && !keyboard) return false
         heldShortcut = event.keyCode
         if (event.repeatCount == 0) field.post {
@@ -112,7 +118,17 @@ class NativeWebTextEntry(
             } == true
         }
 
+    private fun focusBrowser() {
+        val changed = !web.directHardwareInput
+        if (!changed && web.hasFocus()) return
+        web.directHardwareInput = true
+        web.requestFocus()
+        if (changed) imm.restartInput(web)
+        imm.hideSoftInputFromWindow(web.windowToken, 0)
+    }
+
     private fun focusEditor() {
+        web.directHardwareInput = false
         field.showSoftInputOnFocus = !physicalMode
         field.requestFocus()
         if (physicalMode) {
@@ -159,11 +175,54 @@ class NativeWebTextEntry(
         }
     }
 
+    // Keep hardware keys intact: Android and Chromium own key semantics.
+    // Genuine IME key events still use the native field.
+    private fun isPhysicalKey(event: KeyEvent): Boolean =
+        isHardwareKey(event) && event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0 &&
+            (event.device?.let { !it.isVirtual && it.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true ||
+                web.directHardwareInput || hasPhysicalKeyboard())
+
+    private fun reportUnfinishedInput() {
+        pendingBrowserKeys.clear()
+        finishing = false
+        android.widget.Toast.makeText(field.context,
+            "Native input stalled; retry the field before switching keyboards.",
+            android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun finishNativeInput() {
+        val keys = pendingBrowserKeys.toList()
+        cancel("Done")
+        if (keys.isNotEmpty()) {
+            focusBrowser()
+            keys.forEach { web.dispatchBrowserKey(it) }
+        } else web.requestFocus()
+    }
+
     // The host and the SDK panel can receive keyboard events on different paths.
     // Forward only keyboard events, never controller or system buttons.
-    fun routeHardwareKey(event: KeyEvent): Boolean {
+    fun routeHardwareKey(event: KeyEvent, physicalOnly: Boolean = false): Boolean {
         if (!isHardwareKey(event)) return false
         val forwarded = KeyEvent(event)
+        // Explicit diagnostic native field stays a native Android test.
+        val toBrowser = isPhysicalKey(event) && !(web.diagnostics && field.hasFocus() && !active && !virtualOnly)
+        if (physicalOnly && !toBrowser) return false
+        if (toBrowser) {
+            web.post {
+                if (active) {
+                    // Drain any in-flight IME edit before restoring WebView focus.
+                    pendingBrowserKeys.addLast(forwarded)
+                    finishing = true
+                    if (failed) reportUnfinishedInput() else sync()
+                } else {
+                    if (virtualOnly || opening || field.hasFocus()) cancel()
+                    focusBrowser()
+                    web.dispatchBrowserKey(forwarded)
+                }
+            }
+            return true
+        }
+        if (!active && !virtualOnly && !field.hasFocus()) return false
         field.post {
             if (active || field.hasFocus()) {
                 if (!field.hasFocus()) field.requestFocus()
@@ -278,7 +337,7 @@ class NativeWebTextEntry(
         }
         val value = field.text.toString()
         if (value == applied) {
-            if (finishing) { cancel("Done"); web.requestFocus() }
+            if (finishing) finishNativeInput()
             return
         }
         val before = applied
@@ -352,12 +411,14 @@ class NativeWebTextEntry(
             } else {
                 failed = true
                 updateInputStatus()
+                if (pendingBrowserKeys.isNotEmpty()) reportUnfinishedInput()
             }
         }
     }
 
     fun cancel(message: String = "Native: 0 chars") {
         generation++
+        pendingBrowserKeys.clear()
         val id = token
         val hadStandaloneKeyboard = virtualOnly
         virtualOnly = false

@@ -20,8 +20,8 @@ android {
         applicationId = "nexus.omnium.quest"
         minSdk = 34
         targetSdk = 34
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1000) ?: 30
-        versionName = "0.30"
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.plus(1000) ?: 31
+        versionName = "0.31"
         val siteUrl = System.getenv("QUEST_SITE_URL") ?: "https://omnium.nexus/"
         val updateUrl = System.getenv("QUEST_UPDATE_URL") ?: "https://quest.omnia-web-bae.pages.dev/"
         require(siteUrl == "https://omnium.nexus/" || Regex("https://pr-[1-9][0-9]*[.]omnia-web-bae[.]pages[.]dev/").matches(siteUrl))
