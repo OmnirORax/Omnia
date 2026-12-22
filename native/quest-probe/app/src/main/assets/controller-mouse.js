@@ -8,6 +8,7 @@
   // The host owns the virtual keyboard in both preference modes. Chromium
   // keeps its real caret, selection and hardware key handling.
   let editor = null, originalMode = null;
+  let voicePress = null, voiceTarget = null, voiceSequence = 0;
   const restoreInputMode = () => {
     if (editor && editor.getAttribute('inputmode') === 'none') {
       if (originalMode === null) editor.removeAttribute('inputmode');
@@ -34,7 +35,7 @@
   };
   window.addEventListener('pointerdown', event => { if (event.button === 0) suppressBrowserKeyboard(event.target); }, true);
   window.addEventListener('focusin', event => suppressBrowserKeyboard(event.target), true);
-  window.addEventListener('focusout', event => { if (editor && editor.contains(event.target) && !(event.relatedTarget instanceof Node && editor.contains(event.relatedTarget))) restoreInputMode(); }, true);
+  window.addEventListener('focusout', event => { if (voiceTarget && voiceTarget.el.contains(event.target) && !(event.relatedTarget instanceof Node && voiceTarget.el.contains(event.relatedTarget))) voiceTarget = null; if (editor && editor.contains(event.target) && !(event.relatedTarget instanceof Node && editor.contains(event.relatedTarget))) restoreInputMode(); }, true);
   suppressBrowserKeyboard(document.activeElement);
   const POINTER_ID = 920121, masks = [1, 4, 2, 8, 16];
   let last = null, active = null, capture = null, flipY = true;
@@ -95,7 +96,8 @@
       if (target) emit(target,'pointercancel',gesture.last,gesture.button,0,gesture.mods);
       active = null; capture = null;
     }
-    if (source === null) held.clear();
+    if (voicePress && (source === null || source === voicePress.source)) voicePress = null;
+    if (source === null) { held.clear(); voiceTarget = null; }
   };
   window.addEventListener('pointermove', event => {
     if (!event.isTrusted) return;
@@ -125,7 +127,7 @@
         ' · longest JS task (60s): '+(recent.length ? Math.round(Math.max(...recent.map(t=>t.duration)))+' ms' : 'none')+
         (window.__omniumQuestTiming?.() || '');
     },
-    edge(source, bit, button, down, x, y, flippedY, ctrlKey, shiftKey, altKey, metaKey) {
+    edge(source, bit, button, down, x, y, flippedY, ctrlKey, shiftKey, altKey, metaKey, voiceEnabled = false) {
       const p = point(x,y,flippedY);
       const mods = {ctrlKey,shiftKey,altKey,metaKey};
       const identity = source + ':' + bit;
@@ -134,9 +136,14 @@
         held.add(identity);
         // Omnium already owns one mouse drag at a time; don't reinterpret a held
         // controller button after a different gesture releases.
-        if (active || ![1,2,3,4].includes(button)) return;
+        if (active || voicePress || ![1,2,3,4].includes(button)) return;
         const target = hit(p);
         if (!target) return;
+        const field = voiceEnabled && button === 1 && editorFrom(target);
+        if (field && field.type !== 'password' && field.type !== 'number') {
+          voicePress = {source,identity,el:field,start:p};
+          return;
+        }
         const gesture = {source,identity,button,target,start:p,last:p,mods,moved:false,compat:false};
         active = gesture;
         gesture.compat = emit(target,'pointerdown',p,button,masks[button],mods);
@@ -145,6 +152,16 @@
         if (button === 2 && active === gesture) emit(target,'contextmenu',p,button,masks[button],mods,false);
       } else {
         held.delete(identity);
+        if (voicePress?.identity === identity) {
+          const press = voicePress; voicePress = null;
+          if (!voiceEnabled || Math.hypot(p.x-press.start.x,p.y-press.start.y)>12 ||
+              editorFrom(hit(p)) !== press.el || !press.el.isConnected) return;
+          const el = press.el;
+          if (editorFrom(document.activeElement) !== el) el.focus({preventScroll:true});
+          if (editorFrom(document.activeElement) !== el) return;
+          if (voiceTarget?.el !== el) voiceTarget = {el,id:'voice-'+(++voiceSequence)};
+          return voiceTarget.id;
+        }
         if (!active || active.identity !== identity) return;
         const gesture = active;
         const end = gesture.button === 2 && !gesture.moved &&
@@ -159,8 +176,23 @@
         active = null; capture = null;
       }
     },
+    finishVoice(id, text) {
+      if (voiceTarget?.id !== id) return false;
+      const {el} = voiceTarget; voiceTarget = null;
+      if (!text || document.hidden || !el.isConnected || editorFrom(document.activeElement) !== el ||
+          el.type === 'password' || el.disabled || el.readOnly) return false;
+      // Use the live caret: hardware typing and navigation stay entirely native.
+      if (el.closest('.cm-content')) {
+        const data = new DataTransfer();
+        data.setData('text/plain', text);
+        data.setData('application/x-omnium-node-text', JSON.stringify({version:1,content:[text]}));
+        return !el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true,composed:true}));
+      }
+      return document.execCommand('insertText', false, text);
+    },
     cancelButton(source, bit) {
       const identity = source + ':' + bit;
+      if (voicePress?.identity === identity) voicePress = null;
       if (active?.identity === identity) cancel(source);
       held.delete(identity);
     },

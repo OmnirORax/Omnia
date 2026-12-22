@@ -24,3 +24,45 @@ test('host disables only automatic web soft keyboard while preserving the origin
  emit('focusout',{target:text,relatedTarget:null});assert.equal(text.inputMode,'');
  const numeric=new HTMLInputElement('decimal');emit('pointerdown',{button:0,target:numeric});assert.equal(numeric.inputMode,'decimal');
 });
+
+test('stick dictation keeps the live editor and leaves middle-click unchanged elsewhere',()=>{
+ const listeners=new Map(),add=(type,fn)=>{const list=listeners.get(type)??[];list.push(fn);listeners.set(type,list);};
+ const emit=(type,event)=>{for(const fn of listeners.get(type)??[])fn(event);};
+ const events=[],insertions=[];
+ let target;
+ class Element {
+  isConnected=true;disabled=false;readOnly=false;
+  get inputMode(){return '';}
+  closest(selector){return selector==='input,textarea,[contenteditable]'&&this instanceof HTMLInputElement?this:null;}
+  contains(other){return other===this;}
+  focus(){document.activeElement=this;}
+  dispatchEvent(event){events.push(event.type);return true;}
+  getAttribute(){return null;}
+  setAttribute(){}
+  removeAttribute(){}
+ }
+ class HTMLInputElement extends Element{type='text';}
+ class HTMLTextAreaElement extends Element{}
+ class MouseEvent{constructor(type){this.type=type;}}
+ const document={documentElement:{dataset:{}},activeElement:null,addEventListener:add,
+  elementFromPoint:()=>target,execCommand:(command,_ui,text)=>{insertions.push([command,text,document.activeElement]);return true;}};
+ const window={addEventListener:add};
+ runInNewContext(script,{Element,Node:Element,HTMLInputElement,HTMLTextAreaElement,document,window,PointerEvent:MouseEvent,MouseEvent,innerWidth:100,innerHeight:100});
+ const bridge=window.__omniumQuestMouse;
+ const edge=(down,enabled=true)=>bridge.edge('r',1,1,down,.5,.5,.5,false,false,false,false,enabled);
+ const field=new HTMLInputElement();target=field;
+ edge(true);const id=edge(false);
+ assert.match(id,/^voice-/);assert.equal(document.activeElement,field);assert.deepEqual(events,[]);
+ assert.equal(bridge.finishVoice(id,'spoken words'),true);
+ assert.deepEqual(insertions,[['insertText','spoken words',field]]);
+ edge(true);const stale=edge(false);
+ emit('focusout',{target:field,relatedTarget:null});document.activeElement=null;
+ assert.equal(bridge.finishVoice(stale,'do not insert'),false);
+ target=new Element();edge(true);edge(false);
+ assert.deepEqual(events,['pointerdown','mousedown','pointerup','mouseup','auxclick']);
+ events.length=0;target=field;edge(true,false);edge(false,false);
+ assert.deepEqual(events,['pointerdown','mousedown','pointerup','mouseup','auxclick']);
+ events.length=0;target=new HTMLInputElement();target.type='password';
+ edge(true);assert.equal(edge(false),undefined);
+ assert.deepEqual(events,['pointerdown','mousedown','pointerup','mouseup','auxclick']);
+});

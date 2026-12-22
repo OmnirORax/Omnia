@@ -19,6 +19,13 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     var directIme = false
     var nativeIme = true
     var directHardwareInput = false
+        set(value) {
+            if (field && !value) onVoiceCancel?.invoke()
+            field = value
+        }
+    var onVoiceCancel: (() -> Unit)? = null
+    var voiceAllowed: () -> Boolean = { false }
+    var onVoiceRequest: ((String) -> Unit)? = null
     var onHardwareKey: ((KeyEvent) -> Boolean)? = null
     var onEditorTap: ((Float, Float) -> Unit)? = null
     var needsEditorTap: () -> Boolean = { true }
@@ -85,7 +92,15 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
         val shift = mods and KeyEvent.META_SHIFT_ON != 0
         val alt = mods and KeyEvent.META_ALT_ON != 0
         val meta = mods and KeyEvent.META_META_ON != 0
-        evaluateJavascript("window.__omniumQuestMouse?.edge('$source',$bit,$button,$down,$x,$y,$flippedY,$ctrl,$shift,$alt,$meta)", null)
+        val voiceEnabled = !diagnostics && directHardwareInput && voiceAllowed() && onVoiceRequest != null
+        val script = "window.__omniumQuestMouse?.edge('$source',$bit,$button,$down,$x,$y,$flippedY,$ctrl,$shift,$alt,$meta,$voiceEnabled)"
+        if (button == 1 && !down && voiceEnabled) {
+            evaluateJavascript(script) { result ->
+                val id = runCatching { org.json.JSONTokener(result ?: "null").nextValue() as? String }.getOrNull()
+                if (id != null && id.startsWith("voice-") && !panelInputMode && directHardwareInput && voiceAllowed())
+                    onVoiceRequest?.invoke(id)
+            }
+        } else evaluateJavascript(script, null)
     }
 
     fun cancelControllerMouseButton(source: String, bit: Int) {

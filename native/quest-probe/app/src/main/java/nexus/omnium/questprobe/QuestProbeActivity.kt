@@ -113,6 +113,7 @@ class QuestProbeActivity : AppSystemActivity() {
     @Volatile private var panelModeHint: View? = null
     @Volatile private var panelKeyboardToggle: View? = null
     private var panelReport = ""
+    @Volatile private var voiceInput: QuestVoiceInput? = null
 
     private fun onRawControllerState(bits: Int, leftController: Entity?, rightController: Entity?, recenterPair: Int) {
         val placement = panelPlacement ?: return
@@ -124,6 +125,7 @@ class QuestProbeActivity : AppSystemActivity() {
         val now = SystemClock.uptimeMillis()
         if (panelChord.update(bits, now)) {
             val active = panelChord.active
+            if (active) voiceInput?.cancel()
             placement.begin()
             panelWeb?.let { web -> web.post {
                 web.setPanelInputMode(active)
@@ -187,6 +189,16 @@ class QuestProbeActivity : AppSystemActivity() {
         }, ::onRawControllerState))
     }
 
+    override fun onPause() {
+        voiceInput?.cancel()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        voiceInput?.close()
+        super.onDestroy()
+    }
+
     override fun onSceneReady() {
         super.onSceneReady()
         // The SDK's default joystick teleport moves the viewer on stick release,
@@ -212,7 +224,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.39 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE v0.40 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
@@ -314,6 +326,12 @@ class QuestProbeActivity : AppSystemActivity() {
                     root.findViewById<Button>(R.id.native_transfer),
                     root.findViewById<Button>(R.id.native_cancel), nativeCount,
                     root.findViewById<Button>(R.id.keyboard_mode))
+                val voice = QuestVoiceInput(this@QuestProbeActivity, web) { nativeEntry.openVirtualKeyboard() }
+                voiceInput?.close()
+                voiceInput = voice
+                web.onVoiceRequest = voice::request
+                web.voiceAllowed = { nativeEntry.physicalPreferred }
+                web.onVoiceCancel = voice::cancel
                 // One compact, always available preference; no web UI or
                 // editor focus changes are needed to select the default.
                 val keyboardToggle = Button(root.context).apply {
@@ -328,7 +346,7 @@ class QuestProbeActivity : AppSystemActivity() {
                         text = if (nativeEntry.physicalPreferred) "Keyboard: physical" else "Keyboard: virtual"
                     }
                     refreshLabel()
-                    setOnClickListener { nativeEntry.toggleKeyboardDefault(); refreshLabel() }
+                    setOnClickListener { voice.cancel(); nativeEntry.toggleKeyboardDefault(); refreshLabel() }
                 }
                 val density = root.resources.displayMetrics.density
                 (web.parent as FrameLayout).addView(keyboardToggle, FrameLayout.LayoutParams(
@@ -400,6 +418,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 web.webChromeClient = WebChromeClient()
                 web.webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                        voice.cancel()
                         nativeEntry.cancel()
                         web.directHardwareInput = nativeEntry.physicalPreferred
                         web.cancelControllerMouse()

@@ -121,7 +121,7 @@ class NativeWebTextEntry(
         return true
     }
 
-    private fun openVirtualKeyboard() {
+    fun openVirtualKeyboard() {
         if (active || virtualOnly || (web.diagnostics && field.hasFocus())) {
             physicalMode = false
             focusEditor()

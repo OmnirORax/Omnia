@@ -255,7 +255,7 @@ internal class QuestPanelPlacement(
         val depthPoint = (reference * Pose(Vector3(0f, 0f, 1f))).t
         moveRight = Vector3(rightPoint.x - origin.x, 0f, rightPoint.z - origin.z)
         moveDepth = Vector3(depthPoint.x - origin.x, 0f, depthPoint.z - origin.z)
-        pose = reference * Pose(Vector3(.203f, .086f, 2.519f), Quaternion(0f, -2f, 0f))
+        pose = reference * Pose(Vector3(.443f, .476f, 7.095f), Quaternion(0f, 2.4f, 0f))
         if (scale != DEFAULT_SCALE) {
             scale = DEFAULT_SCALE
             entity.setComponent(Scale(Vector3(scale, scale, scale)))
@@ -515,7 +515,7 @@ internal class QuestPanelPlacement(
 
     private companion object {
         const val DEFAULT_SCALE = 3f
-        const val DEFAULT_CURVE = 90
+        const val DEFAULT_CURVE = 45
         const val DEFAULT_MOVE_SNAP_CM = 15
         const val DEFAULT_RESIZE_SNAP_PERCENT = 10
         const val DEFAULT_CURVE_SNAP_DEGREES = 15
