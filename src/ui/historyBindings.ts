@@ -7,6 +7,25 @@ export function sideButtonAction(button:number,shift:boolean){return button===3|
  * Consume press, release and auxclick so Chrome never navigates the tab. */
 export function installHistoryBindings(actions:{undo:()=>void;redo:()=>void;configure:()=>void;flush?:()=>void;sideButton?:(event:MouseEvent)=>boolean}){
  const gate=pointerCommandGate();
+ // Native color popups can consume side-button events before the DOM sees them.
+ // Keep a same-document back entry as a safety net, armed by a trusted picker click.
+ const marker='__omniumColorPickerBackGuard';
+ let picker:HTMLInputElement|undefined,baseState:unknown,baseURL:string|undefined;
+ window.addEventListener('click',event=>{
+  if(!event.isTrusted||!(event.target instanceof HTMLInputElement)||event.target.type!=='color'||event.target.disabled)return;
+  picker=event.target;
+  if(history.state?.[marker])return;
+  baseState=history.state;baseURL=location.href;
+  history.pushState({...history.state,[marker]:true},'',baseURL);
+ },true);
+ window.addEventListener('popstate',event=>{
+  if(!picker||!baseURL||location.href!==baseURL||event.state?.[marker])return;
+  const active=picker.isConnected&&document.activeElement===picker;
+  if(!active){picker=undefined;return;}
+  history.pushState({...((baseState&&typeof baseState==='object')?baseState:{}),[marker]:true},'',baseURL);
+  actions.flush?.();actions.undo();
+ });
+
  const run=(event:MouseEvent)=>{
    const action=sideButtonAction(event.button,event.shiftKey);if(!action)return;
    if(!event.defaultPrevented){actions.flush?.();if(actions.sideButton?.(event)){event.preventDefault();event.stopImmediatePropagation();return;}const context=event.button===3?'context.previous':'context.next';if(event.altKey&&featureActionRuntime.available(context))featureActionRuntime.invoke(context);else actions[action]();}
