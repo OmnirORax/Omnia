@@ -1,4 +1,3 @@
-import {questWorkStart,questWorkEnd} from '../ui/questTiming.ts';
 import {acSourceTuning,acMaterialUniforms,acCoupledGlowRGB,type ACSourceTuning} from '../properties/acSourceInk.ts';
 import type {InkLeaf} from '../scene/autoColorChannels.ts';
 import {effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
@@ -336,7 +335,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
       u.acGain.value=2**ac.stops;u.acUniformIntensity.value=ac.uniform;u.acHighlight.value=ac.highlight;u.acCap.value=ac.cap;u.acHueOnly.value=ac.sourceMode==='hue';u.acHueShift.value=acHueShift(ac);
      if(u.hasGlow.value){
       acPropagation??=createACGlyphPropagation(renderer,onEmissionReady);
-      const propagationStarted=questWorkStart(),fields=acPropagation.update(ac,pixelRatio,fieldRevision,u);questWorkEnd('Doc propagation',propagationStarted);
+      const fields=acPropagation.update(ac,pixelRatio,fieldRevision,u);
       u.acReady.value=!!fields;u.acPreview.value=!!fields?.levels;
       if(fields?.levels)u.acPreviewLevels.value=fields.levels;
       if(fields?.anchorLevels)u.acAnchorLevels.value=fields.anchorLevels;
@@ -349,7 +348,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
     u.acRegionReady.value=false;
     u.acRegionLabels.value=null;u.acRegionRanges.value=null;u.acRegionBoundaries.value=null;u.acRegionCorrections.value=null;
     if(ac&&u.acReady.value&&u.hasGlow.value&&u.acTextEmissionEnabled.value&&u.acSharp.value&&u.acCoreSaturationConditional.value&&(u.acRegionRestore.value||u.acCoreOffsets.value.x!==0)){
-     const regionStarted=questWorkStart();regionContrast??=createGlyphRegionContrast(canvas,filledCanvas,u.documentBoldStroke.value,renderer.capabilities.maxTextureSize);questWorkEnd('Doc regions',regionStarted);
+     regionContrast??=createGlyphRegionContrast(canvas,filledCanvas,u.documentBoldStroke.value,renderer.capabilities.maxTextureSize);
      if(regionContrast.count){
       u.acRegionLabels.value=regionContrast.labels;u.acRegionRanges.value=regionContrast.ranges;u.acRegionBoundaries.value=regionContrast.boundaries;
       u.acRegionPass.value=true;
@@ -357,11 +356,9 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
       u.acRegionCorrections.value=regionContrast.target.texture;u.acRegionReady.value=true;
      }
     }
-    const copyStarted=questWorkStart();
     glow.renderColor(composite.material);
     presentation.globalCompositeOperation='copy';
     presentation.drawImage(renderer.domElement,0,0);
-    questWorkEnd('Doc GPU output',copyStarted);
 
   },
   dispose(){
@@ -428,7 +425,6 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   if((paint?.palette??paint?.fieldPalette)?.centerImagePixels)requestPosition();
  });
  function render(position?:Position){
-  const started=questWorkStart();try{
   if(closed||failed||!position){suspend();return;}
   const paint=documentGpuGlowPaint(frameHost),palette=paint?.palette??paint?.fieldPalette;
   if(!paint||!palette){suspend();return;}
@@ -446,7 +442,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    composite.documentBoldStroke.value=true;
    fields??=createDocumentColorFields(renderer,frameHost,requestPosition,false,true);
    const spread=acActiveSpread(ac),sourceGlow=paint.fixedGlow?paint.glow??0:1;
-   const fieldStarted=questWorkStart(),colorFields=fields?.update();questWorkEnd('Doc fields',fieldStarted);
+   const colorFields=fields?.update();
    if(!colorFields){suspend();return;}
    const [frameWidth,frameHeight]=[colorFields.width,colorFields.height];
    if(!(frameWidth>0&&frameHeight>0)){suspend();return;}
@@ -460,7 +456,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,layerX,layerY,frameWidth,frameHeight,ratio,outputRatio]);
    if(visible&&lastKey===drawKey&&!paintChanged&&!colorFields?.rebuilt){if(marksDirty)publishMarks();return;}
    if(maskRatio!==ratio){
-    const rasterStarted=questWorkStart();drawn=surface.rasterize(maskLayout,ratio);questWorkEnd('Doc raster',rasterStarted);
+    drawn=surface.rasterize(maskLayout,ratio);
     maskRatio=ratio;
     marksDirty=true;
    }
@@ -520,7 +516,6 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    renderedWidth=width;renderedHeight=height;
    lastKey=drawKey;lastPaint=paint;
   }catch{fail();}
-  }finally{questWorkEnd('Doc repaint',started);}
  }
  return {
   read(layout:PixelLayout){

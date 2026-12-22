@@ -1,4 +1,3 @@
-import {questWorkStart,questWorkEnd} from './questTiming.ts';
 import {withoutRootPresentationPaint} from './spatialPresentationStyle.ts';
 import {BUTTON_CONTOUR_SELECTOR,UI_BORDER_SELECTOR} from '../composer/runtime/appearance/registry.ts';
 import {nativeAppearance} from '../composer/runtime/historyBridge.ts';
@@ -230,7 +229,6 @@ export function createSpatialPaintDiscovery(){
  function flush(){
   queued=false;
   if(!enabled)return;
-  const started=questWorkStart();try{
   const rootStyle=getComputedStyle(root);
   standardFillAlpha=parseSpatialInk(rootStyle.webkitTextFillColor)?.[3]??1;
   standardShadow=rootStyle.textShadow;
@@ -250,7 +248,6 @@ export function createSpatialPaintDiscovery(){
    const batch=[...changes.values()];changes.clear();
    for(const listener of listeners)listener(batch);
   }
-  }finally{questWorkEnd('UI discovery',started);}
  }
  function schedule(){
   if(enabled&&!queued){queued=true;queueMicrotask(flush);}

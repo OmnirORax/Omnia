@@ -1,4 +1,3 @@
-import {questWorkStart,questWorkEnd} from '../../../ui/questTiming.ts';
 import { sameValue } from "../valueEquality.ts";
 import { createTransientStore } from "./transientStore.ts";
 import {createStateComparison,type ComparisonAdapter,type StateComparison} from "./stateComparison.ts";
@@ -144,7 +143,6 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     entries=entries.filter(e=>e.changes?.length||e.patches.length).slice(-100);
   }
   function route(entry:Entry){
-    const started=questWorkStart();try{
     if(scope===null||!branches.boundary)append(entry);
     else{
       const changes=entry.changes??[entry],local:Entry[]=[],shared:Entry[]=[];
@@ -164,7 +162,6 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
     }
     api.message='';const previousOwners=publishedOwners;publishedOwners=(entry.changes??[entry]).map(change=>change.owner);
     try{store.set(store.getSnapshot()+1);}finally{publishedOwners=previousOwners;}
-    }finally{questWorkEnd('History commit',started);}
   }
   function flushPending(){
     if(!pending.length)return;

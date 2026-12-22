@@ -159,30 +159,6 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     private var mouseTap = false
     private var mouseX = 0f
     private var mouseY = 0f
-    // Release-only timing at the Android boundary, independent of web rendering.
-    private var lastReleaseAt = -1L
-    private var lastReleaseDuration = 0L
-    private var lastReleaseAge = 0L
-    private var lastReleaseKind = ""
-    private var nextMotionGap = -1L
-    private var nextMotionAge = -1L
-    private fun noteRelease(event: MotionEvent, started: Long, kind: String) {
-        lastReleaseDuration = SystemClock.uptimeMillis() - started
-        lastReleaseAge = (started - event.eventTime).coerceAtLeast(0L)
-        lastReleaseAt = SystemClock.uptimeMillis()
-        lastReleaseKind = kind
-        nextMotionGap = -1L
-        nextMotionAge = -1L
-    }
-    private fun noteFirstMotion(event: MotionEvent) {
-        if (lastReleaseAt < 0 || nextMotionGap >= 0) return
-        val now = SystemClock.uptimeMillis()
-        nextMotionGap = now - lastReleaseAt
-        nextMotionAge = (now - event.eventTime).coerceAtLeast(0L)
-    }
-    fun releaseDiagnostics(): String = if (lastReleaseAt < 0) "Native release: none" else
-        "Native $lastReleaseKind release: ${lastReleaseDuration}ms · delivery ${lastReleaseAge}ms · next move ${nextMotionGap}ms · move age ${nextMotionAge}ms"
-
     private fun noteMouseDrag(event: MotionEvent) {
         if (mousePressed && (kotlin.math.abs(event.x - mouseX) > slop ||
                 kotlin.math.abs(event.y - mouseY) > slop)) mouseTap = false
@@ -204,9 +180,6 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (panelInputMode) return true
-        val release = event.actionMasked == MotionEvent.ACTION_UP
-        val started = if (release) SystemClock.uptimeMillis() else 0L
-        if (event.actionMasked == MotionEvent.ACTION_MOVE) noteFirstMotion(event)
         noteMouseDrag(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; tapCandidate = true; pendingTap?.let { removeCallbacks(it) } }
@@ -218,23 +191,18 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
             val tap = tapCandidate && kotlin.math.abs(event.x - downX) <= slop && kotlin.math.abs(event.y - downY) <= slop
             if (tap && handled) scheduleEditorTap(event.x, event.y)
             tapCandidate = false
-            noteRelease(event, started, "touch")
         }
         return handled
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
         if (panelInputMode) return true
-        if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE) noteFirstMotion(event)
         noteMouseDrag(event)
         return super.onHoverEvent(event)
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (panelInputMode) return true
-        val release = event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE && event.actionButton == MotionEvent.BUTTON_PRIMARY
-        val started = if (release) SystemClock.uptimeMillis() else 0L
-        if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE || event.actionMasked == MotionEvent.ACTION_MOVE) noteFirstMotion(event)
         if (event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && event.actionButton == MotionEvent.BUTTON_PRIMARY) {
             mousePressed = true
             mouseTap = true
@@ -248,7 +216,6 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
             if (mousePressed && mouseTap) scheduleEditorTap(event.x, event.y)
             mousePressed = false
             mouseTap = false
-            noteRelease(event, started, "mouse")
         } else if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
             mousePressed = false
             mouseTap = false

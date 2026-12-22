@@ -111,7 +111,6 @@ class QuestProbeActivity : AppSystemActivity() {
     private val panelChord = PanelModeChord()
     @Volatile private var panelPlacement: QuestPanelPlacement? = null
     @Volatile private var panelModeHint: View? = null
-    private var panelReport = ""
     @Volatile private var voiceInput: QuestVoiceInput? = null
 
     private fun onRawControllerState(bits: Int, leftController: Entity?, rightController: Entity?, recenterPair: Int) {
@@ -129,14 +128,6 @@ class QuestProbeActivity : AppSystemActivity() {
             panelWeb?.let { web -> web.post {
                 web.setPanelInputMode(active)
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
-                panelReport = ""
-                if (active) web.evaluateJavascript("window.__omniumQuestMouse?.diagnostics()", { raw ->
-                    val report = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() as? String }.getOrNull()
-                    if (panelChord.active) {
-                        panelReport = "\n" + web.releaseDiagnostics() + "\n" + (report ?: "Timing report unavailable — return to Omnium and retry")
-                        (panelModeHint as? TextView)?.append(panelReport)
-                    }
-                })
             } }
         } else if (panelChord.active && !panelChord.latched) {
             placement.update(bits, now, leftController, rightController, recenterPair)
@@ -222,7 +213,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.41 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
@@ -237,7 +228,7 @@ class QuestProbeActivity : AppSystemActivity() {
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
                 panelModeHint = hint
                 panelPlacement = QuestPanelPlacement(entity, panel, { scene.getViewerPose() }) { status ->
-                    hint.post { hint.text = panelModeControls + "\n" + status + panelReport }
+                    hint.post { hint.text = panelModeControls + "\n" + status }
                 }
                 panel.addInputListener(object : InputListener {
                     private val acceptedStickClicks = mutableMapOf<String, Int>()

@@ -41,14 +41,6 @@
   let last = null, active = null, capture = null, flipY = true;
   let pendingGrip = null;
   const keyboardGrips = new Set();
-  // Bounded diagnostics, only records actual browser long tasks, never frame polling.
-  const longTasks = [];
-  if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
-    new PerformanceObserver(list => {
-      for (const e of list.getEntries()) longTasks.push({at:e.startTime,duration:e.duration});
-      if (longTasks.length > 16) longTasks.splice(0,longTasks.length-16);
-    }).observe({entryTypes:['longtask']});
-  }
   const held = new Set();
   const native = {
     set: Element.prototype.setPointerCapture,
@@ -136,13 +128,6 @@
   window.addEventListener('blur', () => cancel());
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });
   window.__omniumQuestMouse = {
-    diagnostics() {
-      const v = window.visualViewport, recent = longTasks.filter(t => performance.now()-t.at < 60000);
-      return 'Viewport '+innerWidth+'×'+innerHeight+' · visible '+Math.round(v?.width||innerWidth)+'×'+Math.round(v?.height||innerHeight)+
-        ' · zoom '+(v?.scale||1).toFixed(2)+' · DPR '+devicePixelRatio.toFixed(2)+
-        ' · longest JS task (60s): '+(recent.length ? Math.round(Math.max(...recent.map(t=>t.duration)))+' ms' : 'none')+
-        (window.__omniumQuestTiming?.() || '');
-    },
     keyboardChord(source, x, y, flippedY, open) {
       const el = editorFrom(hit(point(x,y,flippedY)));
       if (!el || el.type === 'number' || active || (pendingGrip && pendingGrip.source !== source)) return false;
