@@ -271,10 +271,16 @@ function pickScreenColor(){
  };
  if(!view.session.pickColor(point.x,point.y)){feedback('Select a wallpaper first.');return;}
  const overlay=document.createElement('div');
- overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;cursor:url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2725%27 height=%2725%27 viewBox=%270 0 25 25%27%3E%3Crect x=%273.5%27 y=%273.5%27 width=%2717%27 height=%2717%27 fill=%27none%27 stroke=%27black%27 stroke-width=%273%27/%3E%3Crect x=%273.5%27 y=%273.5%27 width=%2717%27 height=%2717%27 fill=%27none%27 stroke=%27white%27/%3E%3Ccircle cx=%2712%27 cy=%2712%27 r=%272%27 fill=%27black%27/%3E%3Ccircle cx=%2712%27 cy=%2712%27 r=%271%27 fill=%27white%27/%3E%3C/svg%3E") 12 12,crosshair;touch-action:none;background:transparent;';
+ overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;cursor:none;touch-action:none;background:transparent;';
  overlay.setAttribute('data-spatial-exclude','');
- document.body.append(overlay);
+ const reticle=document.createElement('div'),dot=document.createElement('div');
+ reticle.style.cssText='position:fixed;width:28px;height:28px;box-sizing:border-box;border:1px solid white;box-shadow:0 0 0 1px black;pointer-events:none;transform:translate(-50%,-50%);';
+ dot.style.cssText='position:absolute;width:4px;height:4px;background:white;border-radius:50%;box-shadow:0 0 0 1px black;transform:translate(-50%,-50%);';
+ reticle.append(dot);overlay.append(reticle);document.body.append(overlay);
  let frame=0,x=point.x,y=point.y,last:string|undefined;
+ const moveReticle=()=>{reticle.style.left=x+'px';reticle.style.top=y+'px';};
+ const sampledPosition=(u:number,v:number)=>{dot.style.left=(u*100)+'%';dot.style.top=(v*100)+'%';};
+ moveReticle();
  const finish=(color?:string)=>{
   if(!cancelWallpaperPicker)return;
   cancelWallpaperPicker=undefined;
@@ -288,11 +294,11 @@ function pickScreenColor(){
   frame=0;
   if(store.world!==base||store.presentationWorld!==store.world){finish();return;}
   try{
-   const color=view.session.pickColor(x,y);
+   const color=view.session.pickColor(x,y,sampledPosition);
    if(color&&color!==last){last=color;showAppearancePreview(view.previewAppearance(edit(base,color)));}
   }catch(error){finish();feedback(String(error));}
  };
- overlay.onpointermove=event=>{x=event.clientX;y=event.clientY;if(!frame)frame=requestAnimationFrame(preview);};
+ overlay.onpointermove=event=>{x=event.clientX;y=event.clientY;moveReticle();if(!frame)frame=requestAnimationFrame(preview);};
  // Keep the shield mounted through pointerup and click, so the
  // confirmation gesture cannot focus or activate the document underneath.
  overlay.onpointerdown=event=>{
