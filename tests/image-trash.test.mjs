@@ -32,7 +32,7 @@ test('overflow finalizes oldest deletions without cancelling cloud deletion or b
  store.change(w=>w.settings.latticeScale=2);store.change(w=>w.scene.image=a);f.trash.remove(a,60*MiB,()=>store.change(w=>w.scene.image=null));
  f.trash.remove(b,30*MiB);assert.deepEqual(f.trash.remove(c,50*MiB),[a]);
  assert.equal(f.trash.bytes,80*MiB);assert.equal(f.trash.has(a),true);assert.equal(f.trash.isFinalized(a),true);assert.equal(f.pending.has(a),true);
- assert.equal(JSON.parse(f.saved())[a],60*MiB);f.trash.cleaned([a]);assert.equal(f.trash.has(a),false);assert.equal(f.pending.has(a),true);assert.equal(JSON.parse(f.saved())[a],undefined);
+ assert.equal(JSON.parse(f.saved())[a],60*MiB);f.trash.cleaned([a]);assert.equal(f.trash.has(a),true);assert.equal(f.pending.has(a),true);assert.equal(JSON.parse(f.saved())[a],undefined);
  assert.equal(f.history.travel('undo'),1);assert.equal(f.trash.has(c),false);assert.equal(f.history.travel('undo'),1);assert.equal(f.trash.has(b),false);assert.equal(f.history.candidates('undo').length,1);assert.equal(store.world.scene.image,null);assert.equal(store.world.settings.latticeScale,2);
  assert.equal(f.history.travel('redo'),1);assert.equal(f.trash.has(b),true);assert.equal(f.history.travel('redo'),1);assert.equal(f.trash.has(c),true);assert.equal(f.history.travel('undo'),1);assert.equal(f.history.travel('undo'),1);assert.equal(f.history.travel('undo'),1);assert.equal(store.world.settings.latticeScale,1);assert.equal(store.world.scene.image,null);
 });
@@ -46,4 +46,14 @@ test('reimport cancels a finalized tombstone before disk cleanup and starts a fr
  f.trash.remove(a,60*MiB);assert.deepEqual(f.trash.remove(b,50*MiB),[a]);
  f.trash.restore([a]);assert.equal(f.trash.isFinalized(a),false);assert.equal(f.trash.has(a),false);assert.equal(f.pending.has(a),false);
  assert.deepEqual(f.trash.remove(a,40*MiB),[]);assert.equal(f.trash.bytes,90*MiB);assert.equal(f.history.travel('undo'),1);assert.equal(f.trash.has(a),false);
+});
+
+test('FIFO disk cleanup never brings a deleted image back in a stale library listing',()=>{
+ const f=fixture(),MiB=1024*1024,ids=Array.from({length:5},(_,i)=>'sha256:'+(i+1).toString().repeat(64));
+ const staleMetadata=ids.map(id=>({id}));
+ for(const [index,id] of ids.entries()){
+  const expired=f.trash.remove(id,60*MiB);f.trash.cleaned(expired);
+  assert.deepEqual(staleMetadata.filter(item=>!f.trash.has(item.id)).map(item=>item.id),ids.slice(index+1));
+ }
+ f.trash.restore([ids[0]]);assert.equal(f.trash.has(ids[0]),false);assert.equal(f.pending.has(ids[0]),false);
 });

@@ -21,7 +21,7 @@ function expiredPatch(target:string,patch:StatePatch,ids:ReadonlySet<string>){
 export function createImageTrash(storage:Pick<Storage,'getItem'|'setItem'>,history:typeof universalHistory,onRestore:(ids:string[])=>void,onDelete:(id:string)=>void){
  let state:ImageTrashState=JSON.parse(storage.getItem(slot)??'{}');const previous=Object.keys(state);state={};storage.setItem(slot,'{}');
  // Expired IDs remain hidden and persisted until their disk cleanup succeeds.
- const finalized:ImageTrashState={};
+ const finalized:ImageTrashState={},purged=new Set<string>();
  const listeners=new Set<()=>void>();
  const persist=(next:ImageTrashState)=>storage.setItem(slot,JSON.stringify({...finalized,...next}));
  const notify=()=>{for(const fn of listeners)fn();};
@@ -30,12 +30,14 @@ export function createImageTrash(storage:Pick<Storage,'getItem'|'setItem'>,histo
  // The physical image library is shared across branches, not a branchable value.
  history.register(owner,{read:()=>state,write,branch:false});
  return {
-  previous,has:(id:string)=>id in state||id in finalized,isFinalized:(id:string)=>id in finalized,get bytes(){return bytes(state);},
+  previous,has:(id:string)=>id in state||id in finalized||purged.has(id),isFinalized:(id:string)=>id in finalized,get bytes(){return bytes(state);},
   subscribe(fn:()=>void){listeners.add(fn);return()=>{listeners.delete(fn);};},
-  restore(ids:readonly string[]){if(!ids.some(id=>id in state||id in finalized))return;const next={...state},reimported=ids.filter(id=>id in finalized);for(const id of ids){delete next[id];delete finalized[id];}write(next);if(reimported.length)onRestore(reimported);},
-  cleaned(ids:readonly string[]){for(const id of ids)delete finalized[id];persist(state);},
+  restore(ids:readonly string[]){if(!ids.some(id=>id in state||id in finalized||purged.has(id)))return;const next={...state},reimported=ids.filter(id=>id in finalized||purged.has(id));for(const id of ids){delete next[id];delete finalized[id];purged.delete(id);}write(next);if(reimported.length)onRestore(reimported);},
+  // A list request may still hold metadata from before the disk transaction.
+  // Finalizing must never turn a deletion into visibility; only reimport can.
+  cleaned(ids:readonly string[]){for(const id of ids)if(id in finalized){purged.add(id);delete finalized[id];}persist(state);},
   remove(id:string,size:number,after?:()=>void){
-   if(id in state||id in finalized)return [];
+   if(id in state||id in finalized||purged.has(id))return [];
    if(size>limit)throw Error('Image exceeds undo storage limit.');
    const before=state;
    history.transaction(()=>{try{write({...state,[id]:size});history.record(owner,before,state,['settings'],['omnium']);after?.();}catch(error){write(before);throw error;}});
