@@ -525,7 +525,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  colorRow.append('Color',colorInput,autoColorControl,excludeNeutralControl,sourceButton,resetButton);body.append(colorRow);
  const rawHueRow=document.createElement('label'),rawHueInput=document.createElement('input');
  rawHueInput.type='checkbox';rawHueInput.setAttribute('aria-label','Background raw hue');
- rawHueRow.append('Raw hue',rawHueInput);rawHueRow.title='Remove the gray component of the selected Auto or manual color, preserving its peak brightness.';
+ rawHueRow.append('Raw hue',rawHueInput);rawHueRow.title='Use only the selected hue at 100% saturation and brightness, before other material settings.';
  rawHueInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundRawHue:rawHueInput.checked});sync();});
  body.append(rawHueRow);
  const pickerAutoState=()=>selectedValueState(materialValues('backgroundAutoColor').map(Boolean));
@@ -533,7 +533,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const manual=selectedValueState(materialValues('color')).value;
   const auto=pickerAutoState();
   const palette=host.read().appearance?.text?.palette;
-  const value=backgroundMaterialColor(palette,{color:manual,backgroundAutoColor:!!auto.value,backgroundAutoExcludeNeutral:!!selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean)).value,bwCutoff:material().bwCutoff,backgroundRawHue:!!selectedValueState(materialValues('backgroundRawHue').map(Boolean)).value});
+  const value=backgroundMaterialColor(palette,{color:typeof manual==='string'?manual:null,backgroundAutoColor:!!auto.value,backgroundAutoExcludeNeutral:!!selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean)).value,bwCutoff:material().bwCutoff,backgroundRawHue:!!selectedValueState(materialValues('backgroundRawHue').map(Boolean)).value});
   return typeof value==='string'?value:'#ffffff';
  };
  const colorDelta=(value:string)=>carrierPickerColorEdit(value,materialValues('backgroundAutoColor').some(Boolean));

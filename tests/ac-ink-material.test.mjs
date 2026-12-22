@@ -261,24 +261,24 @@ test('Auto ◐ filters the full raw family ranking by the live B/W cutoff, inclu
  assert.ok(validTextPalette(palette));
 });
 
-test('Auto background Raw hue uses AC hue extraction after filtering and retains the authored manual color',()=>{
+test('Auto background Raw hue uses full saturation and brightness after filtering and retains the authored manual color',()=>{
  const settings={inkFilters:{shared:{},components:{background:{local:{color:'#123456',backgroundAutoColor:true}}}}};
  const palette={...settings,version:2,mode:'text',colors:['#302020'],dominantColor:'#302020',backgroundColorCandidates:['#302020','#284044','#75ccdf']};
  const edit=(base,delta)=>({...base,...editInkResponses(base,['ordinary:background'],delta)});
  const raw=edit(palette,{backgroundRawHue:true});
- assert.equal(backgroundInkMaterial(raw).color,'#300000');
+ assert.equal(backgroundInkMaterial(raw).color,'#ff0000');
  assert.ok(validTextPalette(raw));
  const excluded=edit(raw,{backgroundAutoExcludeNeutral:true});
- assert.equal(backgroundInkMaterial(excluded).color,'#003a44');
- assert.equal(backgroundMaterialColor(excluded,paintLeafMaterial(excluded,'ordinary','background')),'#003a44');
- assert.equal(backgroundInkMaterial(edit(excluded,{bwCutoff:.5})).color,'#002b56');
+ assert.equal(backgroundInkMaterial(excluded).color,'#00dbff');
+ assert.equal(backgroundMaterialColor(excluded,paintLeafMaterial(excluded,'ordinary','background')),'#00dbff');
+ assert.equal(backgroundInkMaterial(edit(excluded,{bwCutoff:.5})).color,'#0080ff');
  assert.equal(backgroundInkMaterial(edit(excluded,{backgroundRawHue:false})).color,'#284044');
  const manual=edit(excluded,carrierPickerColorEdit('#abcdef',true));
- assert.equal(backgroundInkMaterial(manual).color,'#0078ef');
+ assert.equal(backgroundInkMaterial(manual).color,'#0080ff');
  assert.equal(paintLeafMaterial(manual,'ordinary','background').color,'#abcdef');
  assert.equal(backgroundInkMaterial(edit(manual,{backgroundRawHue:false})).color,'#abcdef');
  assert.equal(paintLeafMaterial(manual,'ordinary','background').backgroundRawHue,true);
- assert.equal(backgroundInkMaterial(edit(manual,{backgroundAutoColor:true})).color,'#003a44');
+ assert.equal(backgroundInkMaterial(edit(manual,{backgroundAutoColor:true})).color,'#00dbff');
  assert.equal(paintLeafMaterial(excluded,'ordinary','background').color,'#123456');
  assert.equal(backgroundMaterialColor({...palette,dominantColor:'#888888'},paintLeafMaterial(raw,'ordinary','background')),'#888888');
 });

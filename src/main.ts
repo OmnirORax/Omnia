@@ -2,9 +2,12 @@ import {functionalDegree,hasFunctionalDegree,exposeACIntensity,acIntensityOrigin
 import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
 import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
-import {createAutoColors} from './scene/autoColors.ts';
+import {createAutoColors,paintCarrierActive} from './scene/autoColors.ts';
+import {acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acApplyAppearance} from './scene/acIntensity.ts';
+import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
+import {createScreenColorPicker} from './ui/screenColorPicker.ts';
 import {selectedDocumentText} from './text/export.ts';
-import {bindColorSession} from './ui/colorSession.ts';
+import {bindColorSession,focusedColorPickerTarget} from './ui/colorSession.ts';
 import {SYSTEM_MESSAGE} from './ui/systemMessage.ts';
 import {DEFAULT_ORIGIN_DIRECTIONS,planarOriginDirections,originSides,sideAxes,toggleOriginSide,type OriginDirections} from './core/originDirections.ts';
 import {ARROW_NUDGES} from './world/axisNudge.ts';
@@ -99,6 +102,19 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
 // An active numeric session gets its inputs before scene and shortcut routing.
 installValueDrag();
 installUIArrowNavigation(capturingShortcut);
+const SCREEN_COLOR_PICKER_ID='world:screen-color';
+const screenColorPicker=createScreenColorPicker();
+// Native sampling must start on the trusted keydown, before release replay.
+window.addEventListener('keydown',event=>{
+ if(event.defaultPrevented||capturingShortcut()||event.isComposing)return;
+ const target=event.target instanceof Element?event.target:undefined;
+ if(target?.closest('.cm-editor,textarea,select,[role=combobox],[role=textbox],[contenteditable]:not([contenteditable="false"]),input:not([type=color],[type=checkbox],[type=radio],[type=button],[type=range],[type=submit],[type=reset])'))return;
+ if(target&&['Omnic','Document'].includes(shortcutContextFor(target)??''))return;
+ const binding=shortcuts.get({category:'Omnium',id:SCREEN_COLOR_PICKER_ID,label:'Pick screen color',defaultKey:'G'});
+ if(!matchesShortcut(event,binding))return;
+ event.preventDefault();event.stopImmediatePropagation();
+ if(!event.repeat)pickScreenColor();
+},true);
 const questGripShortcut=new URLSearchParams(location.search).has('questGrip');
 const worldDegreeSession=createHoverPreview(()=>!document.documentElement.classList.contains('value-dragging'));
 installHoverPreviewDriver(worldDegreeSession);
@@ -211,6 +227,25 @@ reloadModuleButton.onclick=()=>{flushLiveForms();location.reload();};status.repl
 const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadForModule=true;});
 const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
+function backgroundPickerKeys(world:World){
+ return paintCarrierActive(world.appearance?.imageColors?.default,'background')
+  ?acEditableMaterialCarrierKeys(world).filter(key=>key==='ordinary:background'):[];
+}
+function pickScreenColor(){
+ if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
+ const focused=focusedColorPickerTarget();
+ if(focused){void screenColorPicker(color=>{if(store.presentationWorld===store.world)focused(color);},feedback);return;}
+ if(!backgroundPickerKeys(store.world).length){feedback('Enable and unlock AC window backgrounds to pick their color.');return;}
+ void screenColorPicker(color=>{
+  if(store.presentationWorld!==store.world)return;
+  attempt(()=>store.change(world=>{
+   const keys=backgroundPickerKeys(world);
+   if(!keys.length)throw Error('AC window backgrounds are no longer editable.');
+   const material=acReadMaterial(world,undefined,keys);
+   acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,carrierPickerColorEdit(color,!!material.backgroundAutoColor)));
+  }));
+ },feedback);
+}
 window.addEventListener(SYSTEM_MESSAGE,event=>feedback((event as CustomEvent<string>).detail));
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
 function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
@@ -590,6 +625,7 @@ function searchActions():SearchAction[]{return [
  {label:'Account / Cloud',keywords:'account login sign in sign out cloud permissions members',run:openAccount},
  ...['Score tracker','Questboard','Leaderboard'].map(tab=>({label:`♾️ · ${tab}`,keywords:`infinity ∞ metrics timer score quests stars leaderboard ${tab}`,run:()=>{void import('./metrics/panel.ts').then(module=>module.openInfinityPanel(tab,openAccount)).catch(error=>feedback(String(error)));}})),
  {label:'Shortcuts',keywords:'keyboard shortcuts hotkeys keybindings controls bindings',run:openShortcuts},
+ {label:'Pick screen color',keywords:'eyedropper color picker window background sample pixel',run:pickScreenColor},
  immersiveAction(),xrAction(),
  ...spaceActions(),
  ...SCENE_TABS.map(([tab,label])=>({label:`Scene · ${label}`,keywords:`scene ${tab} ${tab==='audio'?'system audio sound connect code import':tab==='image'?'ui text images wallpaper background import paste download library private cloud files upload pixels color field glow palette theme colors':tab==='font'?'font size bold embolden typography import font':tab==='normalization'?'normalization correction thresholds':tab==='prompt'?'cloud generate generation history':''}`,run:()=>openScene(tab)})),
@@ -910,6 +946,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  ...((includeUnavailable||selectedOrigins().length||view?.hoveredOrigin)?[{label:'Document',key:'D',run:()=>openDocument()}]:[]),
  ...((includeUnavailable||selection.values.length)?[{label:'Remove',key:'Delete',run:remove}]:[]),
  {label:'Label',key:'L',run:editLabel},
+ {id:SCREEN_COLOR_PICKER_ID,label:'Pick screen color',key:'G',run:pickScreenColor},
  ].map(action=>{const defaultKey=action.key&&normalizeShortcut(action.key),id=('id' in action?action.id:undefined)??worldShortcutId(defaultKey??action.key??action.label);return {...action,id,scope:'scope' in action?String(action.scope):undefined,defaultKey:defaultKey??'',execute:action.run,run:()=>runWorldAction(id),key:shortcuts.get({category:'Omnium',id,label:action.label,defaultKey:defaultKey??''})};});}
 installContextActions();
 registerControlShortcutCatalog(()=>[...COMPARISON_SHORTCUTS,...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope}))]);
@@ -934,7 +971,7 @@ document.addEventListener('keydown', event => {
   if(selection.requesting&&selection.values.some(target=>!isNode(target))&&(matchesShortcut(event,worldBinding('Delete'))||matchesShortcut(event,worldBinding('L')))){event.preventDefault();selection.cancel();attempt(()=>matchesShortcut(event,worldBinding('Delete'))?remove():editLabel());return;}
   if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&!matchesShortcut(event,worldBinding('5'))&&view?.userPositionKey(event.key)){event.preventDefault();return;}
   if(!event.defaultPrevented&&!event.repeat&&!selection.requesting){
-    const action=worldShortcutActions(true).find(action=>action.key&&matchesShortcut(event,action.key));
+    const action=worldShortcutActions(true).find(action=>action.id!==SCREEN_COLOR_PICKER_ID&&action.key&&matchesShortcut(event,action.key));
     if(action){event.preventDefault();action.run();return;}
   }
 
@@ -956,8 +993,14 @@ element('empty').querySelector('span')!.textContent=worldBinding('W')||'Create n
 refresh();
 
 // The catalog reads the renderer reference; reserve new defaults only after refresh.
+function reserveScreenColorShortcut(catalog:readonly ShortcutDefinition[]){
+ const definition=catalog.find(item=>item.id===SCREEN_COLOR_PICKER_ID);
+ if(definition&&shortcuts.getSnapshot().Omnium?.[definition.id]===undefined)
+  assignAvailableDefault(shortcuts,definition,['G','C'],catalog);
+}
 function reserveWebsiteShortcuts(){const actions=worldShortcutActions(true),catalog=[...actions.map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...COMPARISON_SHORTCUTS,...controlShortcutDefinitions()];
  reserveComparisonShortcuts(catalog);
+ reserveScreenColorShortcut(catalog);
  for(const [key,candidates,message] of [
  ['U',['U'],'U is already assigned; bind Scene · UI in Shortcuts.'],
  ['Ctrl+X',['Ctrl+X'],'Ctrl+X is already assigned; bind Aim origin in Shortcuts.'],
@@ -1011,6 +1054,7 @@ function restoreWorkspaceSession(){
  navigationState.restore(session.details);shortcuts.restore(session.shortcuts);
  const catalog=[...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope})),...WORLD_GESTURES,...COMPARISON_SHORTCUTS,...controlShortcutDefinitions()];
  reserveComparisonShortcuts(catalog);
+ reserveScreenColorShortcut(catalog);
  const sceneUi=catalog.find(item=>item.id===worldShortcutId('U'));
  if(sceneUi)assignAvailableDefault(shortcuts,sceneUi,['U'],catalog);
  selection.set(session.selection as Target[]);viewHistory.restore(session.views);refresh();

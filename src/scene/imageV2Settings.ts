@@ -1,5 +1,5 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,uiVisibleChromatic,acHueRGB,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,uiVisibleChromatic,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
@@ -145,11 +145,13 @@ export function backgroundPaletteColor(palette:TextPalette|undefined,excludeNeut
  }
  return color;
 }
-/** Filter the original wallpaper swatches before applying the same raw hue
- * operation used by AC glow. A neutral source has no hue to reconstruct. */
+/** Filter the original wallpaper swatches before extracting pure HSV hue
+ * (100% saturation and value). A neutral source has no hue to reconstruct. */
 export function backgroundMaterialColor(palette:TextPalette|undefined,material:Pick<ACInkMaterial,'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'bwCutoff'|'backgroundRawHue'>){
  const color=(material.backgroundAutoColor?backgroundPaletteColor(palette,material.backgroundAutoExcludeNeutral,material.bwCutoff):undefined)??material.color;
- return color&&material.backgroundRawHue?paletteHex(acHueRGB(paletteRGB(color))):color;
+ if(!color||!material.backgroundRawHue)return color;
+ const rgb=paletteRGB(color),lo=Math.min(...rgb),span=Math.max(...rgb)-lo;
+ return span?paletteHex(rgb.map(v=>(v-lo)*255/span)):color;
 }
 /** An explicit picker edit takes ownership from Auto in the same transaction. */
 export function carrierPickerColorEdit(color:string,autoBackground:boolean):Partial<ACInkMaterial>{
