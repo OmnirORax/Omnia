@@ -95,20 +95,11 @@ export function createWallpaper(scene: THREE.Scene, requestPaint: () => void, re
   document.addEventListener('visibilitychange',visibility);reduced.addEventListener('change',motion);
   return {
     get visible(){return mesh.visible;},
-    pickColor(clientX:number,clientY:number,position?:(x:number,y:number)=>void){
+    pickColor(clientX:number,clientY:number){
       if(!mesh.visible||!texture)return;
       const rect=renderer.domElement.getBoundingClientRect();
       if(!rect.width||!rect.height)return;
       pickUV.value.set(THREE.MathUtils.clamp((clientX-rect.left)/rect.width,0,1),THREE.MathUtils.clamp(1-(clientY-rect.top)/rect.height,0,1));
-      if(position){
-        const value=(key:string)=>Number((uniforms as Record<string,{value:unknown}>)[key].value);
-        const bounce=value('bounce'),wave=value('waves')*value('waveAudio'),time=value('time');
-        let x=(pickUV.value.x-.5)/bounce+.5,y=(pickUV.value.y-.5)/bounce+.5;
-        x+=wave*value('waveAmplitudeX')*.01*Math.sin(y*2*Math.PI*value('waveFrequencyX')+time*value('waveSpeedX'));
-        y+=wave*value('waveAmplitudeY')*.01*Math.sin(x*2*Math.PI*value('waveFrequencyY')+time*value('waveSpeedY'));
-        const ratio=value('viewportAspect')/value('imageAspect');
-        position(THREE.MathUtils.clamp((x-.5)*Math.min(1,ratio)+.5,.001,.999),1-THREE.MathUtils.clamp((y-.5)*Math.min(1,1/ratio)+.5,.001,.999));
-      }
       const previous=renderer.getRenderTarget();
       try{
         renderer.setRenderTarget(pickTarget);pickQuad.render(renderer);
