@@ -70,6 +70,7 @@ internal class QuestPanelPlacement(
     private var scale = 1f
     private var curve = 0
     private var cylinderRadius = 0f
+    private var initialized = false
     private var previousBits = 0
     private var lastTime = 0L
     private var pendingFace = 0
@@ -79,9 +80,9 @@ internal class QuestPanelPlacement(
     private var draftSnap = 0
     private var editOperation = Operation.MOVE
     private var suppressStickUntilNeutral = false
-    private var moveSnapCm = 15
-    private var resizeSnapPercent = 10
-    private var curveSnapDegrees = 15
+    private var moveSnapCm = DEFAULT_MOVE_SNAP_CM
+    private var resizeSnapPercent = DEFAULT_RESIZE_SNAP_PERCENT
+    private var curveSnapDegrees = DEFAULT_CURVE_SNAP_DEGREES
     private var recenterButtons = 0
     private var stickHand = 0
     private var lastStickX = 0f
@@ -94,6 +95,13 @@ internal class QuestPanelPlacement(
 
     private enum class Operation { MOVE, RESIZE, CURVE }
     private var operation = Operation.MOVE
+
+    // Called on the SDK thread once the panel exists, even before panel mode.
+    fun initialize() {
+        if (initialized) return
+        initialized = true
+        recenter()
+    }
 
     fun begin() {
         previousBits = 0
@@ -213,10 +221,23 @@ internal class QuestPanelPlacement(
         (if (bits and positive != 0) 1f else 0f) - (if (bits and negative != 0) 1f else 0f)
 
     private fun recenter() {
-        pose = viewerPose().removePitchAndRoll() * Pose(Vector3(0f, 0f, 2.6f))
+        // Restore the captured visible-center pose relative to the current
+        // level head pose, not to the previous room or cylinder origin.
+        pose = viewerPose().removePitchAndRoll() *
+            Pose(Vector3(.203f, .086f, 2.519f), Quaternion(0f, -2f, 0f))
+        if (scale != DEFAULT_SCALE) {
+            scale = DEFAULT_SCALE
+            entity.setComponent(Scale(Vector3(scale, scale, scale)))
+        }
+        operation = Operation.MOVE
+        snap = false
+        moveSnapCm = DEFAULT_MOVE_SNAP_CM
+        resizeSnapPercent = DEFAULT_RESIZE_SNAP_PERCENT
+        curveSnapDegrees = DEFAULT_CURVE_SNAP_DEGREES
+        changeCurve(DEFAULT_CURVE)
         writePose()
         resetStick()
-        recenterStatus = " · Recentered"
+        recenterStatus = " · Defaults restored"
         publishStatus()
     }
 
@@ -457,4 +478,11 @@ internal class QuestPanelPlacement(
         ), pose.q))
     }
 
+    private companion object {
+        const val DEFAULT_SCALE = 3f
+        const val DEFAULT_CURVE = 90
+        const val DEFAULT_MOVE_SNAP_CM = 15
+        const val DEFAULT_RESIZE_SNAP_PERCENT = 10
+        const val DEFAULT_CURVE_SNAP_DEGREES = 15
+    }
 }
