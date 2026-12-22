@@ -29,3 +29,10 @@ test('dial move handle translates its relative surface at the displayed scale an
   dispose();assert.equal(handle.onpointerdown,null);
  }finally{Object.assign(globalThis,previous);}
 });
+
+test('drag clamps against the visible viewport rather than a larger layout viewport',()=>{
+ const previous={Element:globalThis.Element,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight,visualViewport:globalThis.visualViewport};
+ class Element{closest(){return null;}}
+ Object.assign(globalThis,{Element,innerWidth:1200,innerHeight:800,visualViewport:{offsetLeft:100,offsetTop:50,width:600,height:400}});
+ try{const root={style:{cssText:''},getBoundingClientRect:()=>({left:140,top:80})},heading={style:{},setPointerCapture(){}};windowDrag(root,heading);heading.onpointerdown({button:0,target:new Element(),pointerId:1,clientX:150,clientY:90,preventDefault(){}});heading.onpointermove({clientX:9999,clientY:9999});assert.equal(root.style.left,'660px');assert.equal(root.style.top,'420px');}finally{Object.assign(globalThis,previous);}
+});

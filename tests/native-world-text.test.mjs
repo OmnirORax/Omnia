@@ -6,7 +6,7 @@ import {acCoreSettings} from '../src/text/uiEmissionACComposite.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 import {wallpaperSampleGLSL} from '../src/scene/wallpaperSample.ts';
 import {emptyWorld,addStructure} from '../src/core/model.ts';import {writePaint,readPaint,nodeTextPaint} from '../src/core/appearance.ts';
-import {sceneOutputPixelRatio,budgetPixelRatio,RENDER_BUDGET} from '../src/renderBudget.ts';
+import {sceneOutputPixelRatio,budgetPixelRatio,RENDER_BUDGET,sceneSampleCount} from '../src/renderBudget.ts';
 test('native text pass uses output pixels, graph depth and restores renderer state after rendering or failure',()=>{
  const scene=new T.Scene(),camera=new T.PerspectiveCamera();scene.background=new T.Color('red');camera.layers.enable(WORLD_TEXT_LAYER);const mask=camera.layers.mask,background=scene.background,depth=new T.DepthTexture(),material=new T.MeshBasicMaterial();nativeTextMaterial(material);const shader={uniforms:{},fragmentShader:T.ShaderLib.basic.fragmentShader};material.onBeforeCompile(shader,{});
  let draws=0;const renderer={autoClear:true,setRenderTarget:target=>assert.equal(target,null),clearDepth(){},getDrawingBufferSize:size=>size.set(3840,2160),render(s,c){draws++;assert.equal(s,scene);assert.equal(c.layers.mask,1<<WORLD_TEXT_LAYER);assert.equal(s.background,null);assert.equal(renderer.autoClear,false);assert.equal(shader.uniforms.worldTextDepth.value,depth);assert.deepEqual(shader.uniforms.worldTextViewport.value.toArray(),[3840,2160]);assert.equal(shader.uniforms.worldTextDepthEnabled.value,1);}};
@@ -78,3 +78,5 @@ test('world material and native text use shared AC core parameters without chang
   assert.equal(b.uniforms.worldACEnabled.value,false);assert.equal(l.uniforms.textACEnabled.value,false);
  }finally{spatial.update(undefined);body.dispose();label.dispose();}
 });
+
+test('direct mobile depth skips multisample resolution without changing desktop sample budget',()=>{assert.equal(sceneSampleCount(8,true),0);assert.equal(sceneSampleCount(8),RENDER_BUDGET.sceneSamples);assert.equal(sceneSampleCount(2),2);});

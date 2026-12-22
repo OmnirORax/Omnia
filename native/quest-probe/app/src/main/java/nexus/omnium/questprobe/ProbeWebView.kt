@@ -1,6 +1,7 @@
 package nexus.omnium.questprobe
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -56,6 +57,8 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
         cancelControllerMouse()
         pendingTap?.let { removeCallbacks(it) }
         tapCandidate = false
+        mousePressed = false
+        mouseTap = false
     }
 
     fun noteControllerModifiers(event: KeyEvent) {
@@ -94,6 +97,16 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     private var tapCandidate = false
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var pendingTap: Runnable? = null
+    private var mousePressed = false
+    private var mouseTap = false
+    private var mouseX = 0f
+    private var mouseY = 0f
+    private var lastTouchDragAt = -1000L
+
+    private fun noteMouseDrag(event: MotionEvent) {
+        if (mousePressed && (kotlin.math.abs(event.x - mouseX) > slop ||
+                kotlin.math.abs(event.y - mouseY) > slop)) mouseTap = false
+    }
 
     private fun scheduleEditorTap(x: Float, y: Float) {
         if (!nativeIme || width == 0 || height == 0) return
@@ -110,6 +123,7 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (panelInputMode) return true
+        noteMouseDrag(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; tapCandidate = true; pendingTap?.let { removeCallbacks(it) } }
             MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) tapCandidate = false
@@ -117,7 +131,9 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
         }
         val handled = super.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP) {
-            if (tapCandidate && handled && kotlin.math.abs(event.x - downX) <= slop && kotlin.math.abs(event.y - downY) <= slop) scheduleEditorTap(event.x, event.y)
+            val tap = tapCandidate && kotlin.math.abs(event.x - downX) <= slop && kotlin.math.abs(event.y - downY) <= slop
+            if (tap && handled) scheduleEditorTap(event.x, event.y)
+            if (!tap) lastTouchDragAt = SystemClock.uptimeMillis()
             tapCandidate = false
         }
         return handled
@@ -125,14 +141,28 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
         if (panelInputMode) return true
+        noteMouseDrag(event)
         return super.onHoverEvent(event)
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (panelInputMode) return true
+        if (event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && event.actionButton == MotionEvent.BUTTON_PRIMARY) {
+            mousePressed = true
+            mouseTap = true
+            mouseX = event.x
+            mouseY = event.y
+            pendingTap?.let { removeCallbacks(it) }
+        } else noteMouseDrag(event)
         val handled = super.onGenericMotionEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE && event.actionButton == MotionEvent.BUTTON_PRIMARY) {
-            scheduleEditorTap(event.x, event.y)
+            // A completed mouse drag must not restart text entry/focus.
+            if ((mousePressed && mouseTap) || (!mousePressed && SystemClock.uptimeMillis() - lastTouchDragAt > 200)) scheduleEditorTap(event.x, event.y)
+            mousePressed = false
+            mouseTap = false
+        } else if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            mousePressed = false
+            mouseTap = false
         }
         return handled
     }

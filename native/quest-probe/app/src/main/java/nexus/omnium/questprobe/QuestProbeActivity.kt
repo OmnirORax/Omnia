@@ -126,6 +126,10 @@ class QuestProbeActivity : AppSystemActivity() {
             panelWeb?.let { web -> web.post {
                 web.setPanelInputMode(active)
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
+                if (active) web.evaluateJavascript("window.__omniumQuestMouse?.diagnostics()", { raw ->
+                    val report = runCatching { org.json.JSONTokener(raw ?: "null").nextValue() as? String }.getOrNull()
+                    if (panelChord.active && report != null) (panelModeHint as? TextView)?.append("\n" + report)
+                })
             } }
         } else if (panelChord.active && !panelChord.latched) {
             placement.update(bits, now, leftController, rightController, recenterPair)
@@ -201,7 +205,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.35 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE v0.36 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
@@ -357,7 +361,11 @@ class QuestProbeActivity : AppSystemActivity() {
                     allowFileAccess = false
                     allowContentAccess = false
                     useWideViewPort = true
-                    loadWithOverviewMode = true
+                    // Honor the site's own viewport rather than WebView's overview zoom.
+                    loadWithOverviewMode = false
+                    textZoom = 100
+                    setSupportZoom(false)
+                    userAgentString = "${userAgentString} OmniumQuest/1"
                 }
                 web.webChromeClient = WebChromeClient()
                 web.webViewClient = object : WebViewClient() {

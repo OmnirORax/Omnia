@@ -71,7 +71,8 @@ internal class PanelModeChord {
 internal fun questPanelSettings(curveDegrees: Int = 0) = UIPanelSettings(
     shape = if (curveDegrees == 0) QuadShapeOptions(width = 2.4f, height = 1.35f)
         else CylinderShapeOptions(radius = (2.4 / (curveDegrees * PI / 180)).toFloat(), width = 2.4f, height = 1.35f),
-    display = DpDisplayOptions(width = 1280f, height = 720f, dpi = 240),
+    // 1600×900 logical pixels at 1.6× density = 2560×1440 panel texture.
+    display = DpDisplayOptions(width = 1600f, height = 900f, dpi = 256),
     input = PanelInputOptions(clickButtons = triggerMask),
 )
 

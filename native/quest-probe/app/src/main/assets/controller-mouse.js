@@ -7,6 +7,14 @@
   document.documentElement.dataset.omniumQuest = 'true';
   const POINTER_ID = 920121, masks = [1, 4, 2, 8, 16];
   let last = null, active = null, capture = null, flipY = true;
+  // Bounded diagnostics, only records actual browser long tasks, never frame polling.
+  const longTasks = [];
+  if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+    new PerformanceObserver(list => {
+      for (const e of list.getEntries()) longTasks.push({at:e.startTime,duration:e.duration});
+      if (longTasks.length > 16) longTasks.splice(0,longTasks.length-16);
+    }).observe({entryTypes:['longtask']});
+  }
   const held = new Set();
   const native = {
     set: Element.prototype.setPointerCapture,
@@ -79,6 +87,12 @@
   window.addEventListener('blur', () => cancel());
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });
   window.__omniumQuestMouse = {
+    diagnostics() {
+      const v = window.visualViewport, recent = longTasks.filter(t => performance.now()-t.at < 60000);
+      return 'Viewport '+innerWidth+'×'+innerHeight+' · visible '+Math.round(v?.width||innerWidth)+'×'+Math.round(v?.height||innerHeight)+
+        ' · zoom '+(v?.scale||1).toFixed(2)+' · DPR '+devicePixelRatio.toFixed(2)+
+        ' · longest JS task (60s): '+(recent.length ? Math.round(Math.max(...recent.map(t=>t.duration)))+' ms' : 'none');
+    },
     edge(source, bit, button, down, x, y, flippedY, ctrlKey, shiftKey, altKey, metaKey) {
       const p = point(x,y,flippedY);
       const mods = {ctrlKey,shiftKey,altKey,metaKey};
