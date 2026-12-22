@@ -192,7 +192,8 @@ export function captureInkResponse(settings:PaletteSettings|undefined,source:Pai
   config.backgroundAutoColor=material.backgroundAutoColor??false;
   config.backgroundAutoExcludeNeutral=material.backgroundAutoExcludeNeutral??false;
   config.backgroundRawHue=material.backgroundRawHue??false;
- }else{delete config.backgroundAutoColor;delete config.backgroundAutoExcludeNeutral;delete config.backgroundRawHue;}
+  config.backgroundHueCouple=material.backgroundHueCouple??false;
+ }else{delete config.backgroundAutoColor;delete config.backgroundAutoExcludeNeutral;delete config.backgroundRawHue;delete config.backgroundHueCouple;}
  if(supportsInkTuning(leaf,'contourWidth'))config.contourWidth=paintLeafContourWidth(settings,source);
  if(!keys)return config;
  return Object.fromEntries(Object.entries(config).filter(([key])=>keys.includes(key as keyof InkFilterEdit))) as InkFilterEdit;
