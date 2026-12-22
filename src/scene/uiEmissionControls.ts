@@ -566,7 +566,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   autoColorInput.disabled=!autoAvailable;autoColorInput.setAttribute('aria-checked',autoColorInput.indeterminate?'mixed':String(autoColorInput.checked));
   const autoActive=autoAvailable&&(!!auto.value||auto.mixed)&&!previewingManual;
   const exclude=selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean));
-  excludeNeutralControl.hidden=!autoAvailable;excludeNeutralInput.disabled=!autoActive;
+  excludeNeutralControl.hidden=!autoAvailable;excludeNeutralInput.disabled=!!draft||!materialEditable()||!autoAvailable;
   excludeNeutralInput.checked=!!exclude.value&&!exclude.mixed;excludeNeutralInput.indeterminate=exclude.mixed;
   excludeNeutralInput.setAttribute('aria-checked',exclude.mixed?'mixed':String(excludeNeutralInput.checked));
   const rawHue=selectedValueState(materialValues('backgroundRawHue').map(Boolean));
