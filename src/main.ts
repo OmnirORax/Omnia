@@ -5,7 +5,7 @@ import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
 import {createAutoColors} from './scene/autoColors.ts';
 import {selectedDocumentText} from './text/export.ts';
 import {bindColorSession} from './ui/colorSession.ts';
-import {SYSTEM_MESSAGE} from './ui/systemMessage.ts';
+import {SYSTEM_MESSAGE,reportSystemMessage} from './ui/systemMessage.ts';
 import {DEFAULT_ORIGIN_DIRECTIONS,planarOriginDirections,originSides,sideAxes,toggleOriginSide,type OriginDirections} from './core/originDirections.ts';
 import {ARROW_NUDGES} from './world/axisNudge.ts';
 import {selectionLatch} from './ui/selectionLatch.ts';
@@ -38,7 +38,7 @@ import {searchMatches,searchIndex,searchNodeNames} from './ui/search.ts';
 import type {Property,Value} from './properties/pool.ts';
 import {watchFields,requestFormSync,syncLiveForms} from './ui/formState.ts';
 import {installCursorTracking,cursorPosition} from './composer/runtime/ui/cursorPosition.ts';
-import {installQuestPointer} from './ui/questPointer.ts';
+import {installQuestPointer,questPanelInput} from './ui/questPointer.ts';
 import {installValueDrag} from './ui/valueDrag.ts';
 import {closeActiveWindow} from './ui/windowDismissal.ts';
 import {uiPointerHeld} from './composer/runtime/ui/pointerOwnership.ts';
@@ -175,6 +175,21 @@ const enableSpatialPaint=()=>{
   if(import.meta.env.DEV)void import('./ui/spatialPaintAudit.ts').then(({installSpatialPaintAudit})=>
    installSpatialPaintAudit(discovery,chrome?[ink.report,chrome.report]:[ink.report],()=>({glyph:ink.metrics,box:chrome?.metrics})));
   let inkInputs:ReturnType<typeof inputs>|undefined,committedInputs:ReturnType<typeof inputs>|undefined;
+  // Quest-only A/B isolation of actual window geometry and compositing. No saved
+  // settings, input mapping, history, world renderer or mouse trail are changed.
+  let bypassUiPaint=false;
+  const syncDiscovery=()=>{
+   if(!bypassUiPaint&&(import.meta.env.DEV||store.presentationWorld.appearance?.imageColors?.default?.enabled))discovery.start();
+   else discovery.stop();
+  };
+  if(questPanelInput())window.addEventListener('keydown',event=>{
+   if(!(event.ctrlKey&&event.shiftKey&&!event.altKey&&!event.metaKey&&(event.code==='F9'||event.key==='F9')))return;
+   event.preventDefault();event.stopImmediatePropagation();
+   if(event.repeat)return;
+   bypassUiPaint=!bypassUiPaint;
+   syncDiscovery();
+   reportSystemMessage(bypassUiPaint?'Quest test: UI compositor OFF (Ctrl+Shift+F9 to restore)':'Quest test: UI compositor ON');
+  },true);
   updateSpatialInk=world=>{
    const next=inputs(world);
    if(sameValue(next,inkInputs))return;
@@ -186,7 +201,7 @@ const enableSpatialPaint=()=>{
    chrome?.update(next[0],next[1]?.palette,paint);
   };
   const update=()=>{
-   const world=store.presentationWorld,next=inputs(world),[rule]=next;
+   const world=store.presentationWorld,next=inputs(world);
    if(sameValue(next,committedInputs)){
     if(inkInputs!==committedInputs)updateSpatialInk?.(world);
     inkInputs=committedInputs;
@@ -194,8 +209,7 @@ const enableSpatialPaint=()=>{
    }
    updateSpatialInk?.(world);
    inkInputs=committedInputs=next;
-   if(import.meta.env.DEV||rule?.enabled)discovery.start();
-   else discovery.stop();
+   syncDiscovery();
   };
   store.subscribe(update);store.subscribePresentation(update);update();
  });
