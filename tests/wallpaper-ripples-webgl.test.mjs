@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,writeFileSync,rmSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {build} from 'esbuild';
+
+const chrome=[process.env.CHROME_BIN,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>p&&existsSync(p));
+
+test('wallpaper click and movement ripples compile and change pixels with sampled and fixed ink',{skip:!chrome,timeout:60000},async()=>{
+ const folder=mkdtempSync(join(tmpdir(),'omnium-ripple-'));
+ try{
+  const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`
+   import * as T from 'three';
+   import {createWallpaper} from './src/scene/wallpaper.ts';
+   import {normalizeSceneVfx} from './src/scene/vfx.ts';
+   import {acInkMaterial} from './src/properties/acSourceInk.ts';
+   try{
+    let now=1000;
+    Object.defineProperty(performance,'now',{configurable:true,value:()=>now});
+    const renderer=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});
+    renderer.debug.onShaderError=(gl,program,vs,fs)=>{throw Error([gl.getProgramInfoLog(program),gl.getShaderInfoLog(vs),gl.getShaderInfoLog(fs)].join(' '));};
+    renderer.setPixelRatio(1);renderer.setSize(64,64);document.body.append(renderer.domElement);
+    const wallpaper=createWallpaper(new T.Scene(),()=>{},renderer,()=>{});
+    const source=document.createElement('canvas');source.width=source.height=64;
+    const context=source.getContext('2d');context.fillStyle='#802020';context.fillRect(0,0,64,64);
+    void wallpaper.setSource(source);wallpaper.resize(64,64);
+    if(!wallpaper.visible)throw Error('Wallpaper fixture did not load');
+    const transparent=new T.DataTexture(new Uint8Array([0,0,0,0]),1,1);transparent.needsUpdate=true;
+    const settings=(movement,click)=>{
+     const shape={speed:100,life:1,width:10,waves:1,spread:0,stops:2,velocity:0,spacing:8,refraction:false,emission:true};
+     wallpaper.configure(normalizeSceneVfx({waves:false,ripples:{movement:{...shape,enabled:movement},click:{...shape,enabled:click}}}));
+    };
+    const draw=()=>{
+     wallpaper.renderComposite(transparent);
+     const gl=renderer.getContext(),pixels=new Uint8Array(64*64*4);
+     gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,pixels);return pixels;
+    };
+    const pointer=(type,x,y)=>{
+     const rect=renderer.domElement.getBoundingClientRect();
+     window.dispatchEvent(new PointerEvent(type,{pointerType:'mouse',clientX:rect.left+x,clientY:rect.top+y}));
+    };
+    const changed=(a,b)=>a.some((v,i)=>i%4!==3&&Math.abs(v-b[i])>3);
+    const material={...acInkMaterial(),color:null,fillGain:1,fillOffset:0,saturation:1,bwCutoff:0,paleAmount:0,edgeSaturationGap:0,edgeHueGap:0};
+    wallpaper.configureRippleInk({brightness:1,transparency:0,material});
+    settings(false,true);
+    const baseline=draw();
+    pointer('pointerdown',32,32);now+=200;
+    const clicked=draw(),click=wallpaper.rippleMetrics();
+    if(click.clicks!==1||click.activeWaves!==1||!changed(clicked,baseline))throw Error('Click ripple did not render: '+JSON.stringify(click));
+    // A material color overrides motif ink and is evaluated only once; it must
+    // change the actual emission to green rather than using the sampled red.
+    wallpaper.configureRippleInk({color:'#0000ff',brightness:1,transparency:0,material:{...material,color:'#00ff00'}});
+    const fixed=draw();
+    if(!fixed.some((v,i)=>i%4===1&&v>baseline[i]+30&&v>fixed[i+1]+30))throw Error('Fixed ripple material color was not applied');
+    settings(false,false);settings(true,false);
+    wallpaper.configureRippleInk({brightness:1,transparency:0,material});
+    now+=100;pointer('pointermove',8,32);now+=100;pointer('pointermove',48,32);now+=100;
+    const moved=draw(),movement=wallpaper.rippleMetrics();
+    if(!movement.activeWaves||!changed(moved,baseline))throw Error('Movement ripple did not render: '+JSON.stringify(movement));
+    wallpaper.dispose();transparent.dispose();renderer.dispose();renderer.domElement.remove();
+    document.body.textContent=JSON.stringify({clicks:click.clicks,movementWaves:movement.activeWaves});
+   }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
+  `},bundle:true,write:false,platform:'browser',format:'iife',logLevel:'silent'});
+  const html=join(folder,'test.html');
+  writeFileSync(html,'<!doctype html><body>pending<script>'+bundle.outputFiles[0].text.replaceAll('</script>','<\\/script>')+'</script>');
+  const dom=execFileSync(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--dump-dom','--user-data-dir='+join(folder,'profile'),'file://'+html],{encoding:'utf8',timeout:45000,maxBuffer:16*1024*1024,stdio:['ignore','pipe','pipe']});
+  const result=JSON.parse(dom.match(/<body>(\{[^<]*\})/)[1]);
+  assert.equal(result.error,undefined,result.stack??result.error);
+  assert.equal(result.clicks,1);
+  assert.ok(result.movementWaves>0);
+ }finally{rmSync(folder,{recursive:true,force:true});}
+});

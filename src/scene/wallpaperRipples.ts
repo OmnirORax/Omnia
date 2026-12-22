@@ -45,13 +45,13 @@ export const rippleFragmentDeclarations=`
   if(abs(offset)<.00001&&weight<.00001)discard;
   vec3 warped=abs(offset)>.00001?sampleWallpaper(uv+direction*offset/rippleSize):base;
   if(weight<=0.0)return warped;
-  // M uses uniform motif ink; ordinary ink samples the undistorted source.
+  // Uniform motif/fixed material ink is baked; other ink samples the undistorted source.
   vec3 sourceInk=rippleInk.rgb;
   if(rippleInk.a<.5){
    vec2 emitter=(rippleEventV.xy+direction*clamp(d,max(0.0,rippleEventV.z-halfWidth),rippleEventV.z+halfWidth))/rippleSize;
    sourceInk=ripplePatternEnabled?texture2D(ripplePattern,emitter).rgb:sampleStaticWallpaperDisplay(emitter,1.0/rippleSize);
   }
-  vec3 displayInk=rippleMaterialEnabled?acMaterialInk(sourceInk,rippleSourceMaterial,rippleMaterial,rippleInkTuning.x):sourceInk*rippleInkTuning.x;
+  vec3 displayInk=rippleMaterialEnabled?acMaterialInk(sourceInk,rippleSourceMaterial,rippleMaterial,vec3(0.0),false,rippleInkTuning.x):sourceInk*rippleInkTuning.x;
   vec3 ink=linearColour(displayInk);
   vec4 emission=acEmissionLayer(displayColour(acResponse(ink*weight,rippleHighlight[kind])),0.0);
   emission*=rippleInkTuning.y;
@@ -187,10 +187,12 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
     patternFrame?.release();patternFrame=nextPattern?acquireTextWallpaper(nextPattern,true,true):undefined;patternKey=nextPatternKey;
     syncPattern();
    }
-   const raw=value.color?paletteRGB(value.color).map(v=>v/255):[0,0,0],material=value.material;
-   // Motif ink is uniform: evaluate once on a material edit, not per wave pixel.
-   const baked=!!value.color&&!!material,rgb=baked?acMaterialDisplayRGB(raw,material!,value.brightness):raw;
-   ink.set(rgb[0],rgb[1],rgb[2],value.color?1:0);
+   const material=value.material,color=material?.color??value.color;
+   const raw=color?paletteRGB(color).map(v=>v/255):[0,0,0];
+   // Both motif and explicit carrier colors are uniform: evaluate once on edit.
+   // Only sampled material ink reaches acMaterialInk in the fragment shader.
+   const baked=!!color&&!!material,rgb=baked?acMaterialDisplayRGB(raw,material!,value.brightness):raw;
+   ink.set(rgb[0],rgb[1],rgb[2],color?1:0);
    materialEnabled.value=!!material&&!baked;
    if(material){const uniforms=acMaterialUniforms(material,material);sourceMaterial.set(...uniforms.source);materialTuning.set(...uniforms.ink);}
    inkTuning.set(baked?1:value.brightness,1-value.transparency);if(count)request();
