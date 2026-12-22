@@ -73,7 +73,10 @@ internal class QuestPanelPlacement(
     private var cornerDepth = 0f
     private var previousBits = 0
     private var lastTime = 0L
-    private var previousCurveDirection = 0f
+    private var curveStart = 0
+    private var curveStartHandX = 0f
+    private var curveRight = Vector3(1f, 0f, 0f)
+    private var curveTravel = 1f
 
     private enum class Gesture { NONE, MOVE, RESIZE, CURVE }
     private var gesture = Gesture.NONE
@@ -87,7 +90,6 @@ internal class QuestPanelPlacement(
     fun begin() {
         previousBits = 0
         lastTime = 0L
-        previousCurveDirection = 0f
         endGesture()
     }
 
@@ -148,9 +150,7 @@ internal class QuestPanelPlacement(
         writePose()
     }
 
-    private fun changeCurve(direction: Float) {
-        if (direction == 0f || direction == previousCurveDirection) return
-        val nextCurve = (curve + (direction * 15).toInt()).coerceIn(0, 90)
+    private fun changeCurve(nextCurve: Int) {
         if (nextCurve == curve) return
         try {
             panel.reshape(questPanelSettings(nextCurve).toPanelConfigOptions())
@@ -188,7 +188,6 @@ internal class QuestPanelPlacement(
         if (bits and (gripMask or triggerMask or directionMask) == 0 &&
             lastBits and directionMask == 0 && bits and lastBits.inv() and clicks != 0) {
             endGesture()
-            previousCurveDirection = 0f
             pose = viewerPose().removePitchAndRoll() * Pose(Vector3(0f, 0f, 2.6f))
             writePose()
             return
@@ -198,11 +197,10 @@ internal class QuestPanelPlacement(
             ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbLR) != 0
         val rightStick = bits and (ButtonBits.ButtonThumbRU or ButtonBits.ButtonThumbRD or
             ButtonBits.ButtonThumbRL or ButtonBits.ButtonThumbRR) != 0
-        val leftActive = (leftGrip && leftTrigger) || (leftStick && !leftGrip && !leftTrigger)
-        val rightActive = (rightGrip && rightTrigger) || (rightStick && !rightGrip && !rightTrigger)
+        val leftActive = (leftGrip != leftTrigger) || (leftStick && !leftGrip && !leftTrigger)
+        val rightActive = (rightGrip != rightTrigger) || (rightStick && !rightGrip && !rightTrigger)
         if (!leftActive && !rightActive) {
             endGesture()
-            previousCurveDirection = 0f
             return
         }
         // Select a single controller. Preserve ownership until its gesture ends.
@@ -216,24 +214,11 @@ internal class QuestPanelPlacement(
             else axis(bits, ButtonBits.ButtonThumbRR, ButtonBits.ButtonThumbRL)
         val y = if (left) axis(bits, ButtonBits.ButtonThumbLU, ButtonBits.ButtonThumbLD)
             else axis(bits, ButtonBits.ButtonThumbRU, ButtonBits.ButtonThumbRD)
-        val direction = if (y != 0f) y else x
         val next = when {
-            grip && trigger && direction != 0f -> Gesture.CURVE
-            grip && trigger -> Gesture.RESIZE
+            grip -> Gesture.RESIZE
+            trigger -> Gesture.CURVE
             else -> Gesture.MOVE
         }
-        if (next == Gesture.CURVE) {
-            if (gesture != next || gestureHand != hand) {
-                endGesture()
-                previousCurveDirection = 0f
-            }
-            gesture = next
-            gestureHand = hand
-            changeCurve(direction)
-            previousCurveDirection = direction
-            return
-        }
-        previousCurveDirection = 0f
         val controller = if (left) leftController else rightController
         val handPose = controller?.tryGetComponent<Transform>()?.transform
         if (handPose == null) {
@@ -247,22 +232,43 @@ internal class QuestPanelPlacement(
             gestureHand = hand
             startPose = pose
             startScale = scale
+            if (next == Gesture.CURVE) {
+                curveStart = curve
+                curveRight = startPose.right()
+                val t = handPose.t
+                curveStartHandX = t.x * curveRight.x + t.y * curveRight.y + t.z * curveRight.z
+                curveTravel = (2.4f / (PI.toFloat() / 2f)) * (1f - kotlin.math.cos(PI.toFloat() / 4f)) * startScale
+            }
+        }
+        if (next == Gesture.CURVE) {
+            // Physical left/right displacement controls the existing horizontal cylinder.
+            // Full travel equals the maximum 90° arc's sagitta at the current size.
+            val t = handPose.t
+            val localX = t.x * curveRight.x + t.y * curveRight.y + t.z * curveRight.z
+            val target = (curveStart + (localX - curveStartHandX) / curveTravel * 90f).coerceIn(0f, 90f)
+            // Hysteresis with the existing 15° steps avoids reshaping at every
+            // tracked frame or when jittering around a threshold.
+            val steps = ((target - curve) / 15f).toInt()
+            if (steps != 0) changeCurve((curve + steps * 15).coerceIn(0, 90))
+            return
         }
         if (next == Gesture.RESIZE) {
             resizeFromCorner(handPose)
             return
         }
         if (dt <= 0f || (x == 0f && y == 0f)) return
-        // The controller's forward and right axes define the stick's movement plane.
-        // Only orientation matters; controller translation cannot move the panel.
-        val forward = handPose.forward()
-        val right = handPose.right()
+        // Only pitch changes the stick's up/down direction. The panel's horizontal
+        // right vector stays fixed even if the controller rolls or turns sideways.
+        val pitchY = handPose.forward().y.coerceIn(-1f, 1f)
+        val pitchZ = kotlin.math.sqrt((1f - pitchY * pitchY).coerceAtLeast(0f))
+        val right = pose.right()
+        val forward = pose.forward()
         val distance = 1.5f * dt / kotlin.math.sqrt(x * x + y * y).coerceAtLeast(1f)
         val t = pose.t
         applyPose(Pose(Vector3(
-            t.x + (right.x * x + forward.x * y) * distance,
-            t.y + (right.y * x + forward.y * y) * distance,
-            t.z + (right.z * x + forward.z * y) * distance,
+            t.x + (right.x * x + forward.x * y * pitchZ) * distance,
+            t.y + y * pitchY * distance,
+            t.z + (right.z * x + forward.z * y * pitchZ) * distance,
         ), pose.q))
     }
 }

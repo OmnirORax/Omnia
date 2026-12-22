@@ -186,7 +186,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE  ·  Stick: move in controller plane  ·  Both: corner resize\nBoth + stick: curve  ·  Stick click: recenter  ·  A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE  ·  Stick: position (pitch selects Y/Z)  ·  Grip: corner resize\nIndex + hand left/right: curve  ·  Stick click: recenter  ·  A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nCurve: 0°"
