@@ -27,6 +27,7 @@ import {createImmersiveMode,handleImmersiveShortcut,type KeyboardLock} from './u
 import {createSettingsCatalog} from './ui/settingsCatalog.ts';
 import {createPerformanceOverlay} from './ui/performanceOverlay.ts';
 import {installBrowserShortcutGuard,browserShortcutsEnabled,enableBrowserShortcuts} from './ui/browserShortcuts.ts';
+import {installUIArrowNavigation} from './ui/arrowNavigation.ts';
 import {viewHistory,VIEW_CLOSE,type ViewSpec} from './ui/viewHistory.ts';
 import {loadEditorModule} from './ui/moduleLoader.ts';
 import {sameValue} from './core/equality.ts';
@@ -97,6 +98,7 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
 },feedback);
 // An active numeric session gets its inputs before scene and shortcut routing.
 installValueDrag();
+installUIArrowNavigation(capturingShortcut);
 const questGripShortcut=new URLSearchParams(location.search).has('questGrip');
 const worldDegreeSession=createHoverPreview(()=>!document.documentElement.classList.contains('value-dragging'));
 installHoverPreviewDriver(worldDegreeSession);

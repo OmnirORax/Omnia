@@ -106,6 +106,7 @@ const xyz = (v: T.Vector3): Vec3 => [v.x, v.y, v.z];
 export function createWorld(host: HTMLElement, input: Input) {
   const renderer = new T.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true }); renderer.setClearColor('#101927');
   const canvas = renderer.domElement; canvas.tabIndex = 0; canvas.setAttribute('aria-label', 'Omnium lattice world');canvas.setAttribute('data-context-menu-owner',''); host.append(canvas);
+  canvas.addEventListener('pointerdown',()=>{if(document.activeElement!==canvas)canvas.focus({preventScroll:true});},true);
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(DEFAULT_CAMERA_FOV, 1, .05, 100000);
   camera.position.copy(DEFAULT_CAMERA_POSITION);camera.near=.001;
   let controls = new OrbitControls(camera, canvas); controls.enableDamping = false; controls.minDistance = .2; controls.maxDistance = 100000;

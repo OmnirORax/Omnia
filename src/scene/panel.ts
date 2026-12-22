@@ -60,9 +60,9 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     if ((captured === undefined && target === undefined || captured && target && sameOrigin(captured, target)) && currentImage() === previous && (!captured || locate(host.read(), captured))) assign(id);
     else host.feedback('Image saved in the library; its destination changed. Apply it when ready.');
   }
-  async function receive(file: File, captured: Origin | undefined, previous: string | null) {
+  async function receive(file: File, captured: Origin | undefined, previous: string | null,refresh:()=>Promise<void>) {
     const input = captured ? (() => { try { return promptSnapshot(); } catch { return null; } })() : null;
-    const library=storage,image=await library.upload(file,input);await applyImage(library,image,captured,previous,input);if(live&&currentTab==='prompt')await images();
+    const library=storage,image=await library.upload(file,input);await applyImage(library,image,captured,previous,input);if(live&&currentTab==='prompt')await refresh();
   }
   function destination(refresh:()=>void|Promise<void>){
     const scope = document.createElement('select'); scope.setAttribute('aria-label', 'Scene destination');
@@ -93,7 +93,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       if(!picker.context.state.id)return;
     }
     const library=storage;
-    const folderList=document.createElement('div');let folderRequest=0;
+    const folderList=document.createElement('div');folderList.dataset.uiArrowScope='';let folderRequest=0;
     const showFolder=async()=>{
       const request=++folderRequest;folderList.replaceChildren();
       const files=await sceneImageFolder.images();
@@ -103,10 +103,13 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       const rows=document.createElement('div');folderList.append(rows);
       let shown=0;const more=button('Show more',()=>appendPage(),folderList);
       function appendPage(){
-        for(const entry of files.slice(shown,shown+50))button(entry.name,async()=>{
-          const captured=target,previous=currentImage(),file=await entry.getFile();
-          if(live&&library===storage&&library.current())await receive(file,captured,previous);
-        },rows);
+        for(const entry of files.slice(shown,shown+50)){
+          const row=document.createElement('div');row.className='scene-image-row';rows.append(row);
+          button(entry.name,async()=>{
+            const captured=target,previous=currentImage(),file=await entry.getFile();
+            if(live&&library===storage&&library.current())await receive(file,captured,previous,refreshLibrary);
+          },row);
+        }
         shown+=50;more.hidden=shown>=files.length;
       }
       appendPage();
@@ -117,7 +120,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
         return showFolder();
       }
       const file=document.createElement('input');file.type='file';file.accept='image/png,image/jpeg,image/webp';
-      const captured=target,previous=currentImage();file.onchange=()=>{if(file.files?.[0]&&library===storage)attempt(()=>receive(file.files![0],captured,previous));};file.click();
+      const captured=target,previous=currentImage();file.onchange=()=>{if(file.files?.[0]&&library===storage)attempt(()=>receive(file.files![0],captured,previous,refreshLibrary));};file.click();
     });
     importButton.disabled=!library.writable();
     const chooseFolder=sceneImageFolder.supported?button('Choose image folder (before F11)',async()=>{if(await sceneImageFolder.choose()&&live&&version===imageVersion)await showFolder();}):undefined;
@@ -130,33 +133,51 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     const dropImage=(event:DragEvent)=>{
       if(!library.writable()||library!==storage||!event.dataTransfer?.types.includes('Files'))return;
       event.preventDefault();event.stopPropagation();
-      if(event.type==='drop'){const file=event.dataTransfer.files[0];if(file)attempt(()=>receive(file,target,currentImage()));}
+      if(event.type==='drop'){const file=event.dataTransfer.files[0];if(file)attempt(()=>receive(file,target,currentImage(),refreshLibrary));}
       else event.dataTransfer.dropEffect='copy';
     };
     importButton.addEventListener('dragover',dropImage);importButton.addEventListener('drop',dropImage);
     body.append(folderList);
     button('Paste image', async () => {
       const captured = target, previous = currentImage(), clipboard = await navigator.clipboard.read();
-      for (const item of clipboard) { const type = item.types.find(type => ['image/png','image/jpeg','image/webp'].includes(type)); if (type) { if(library===storage)await receive(new File([await item.getType(type)], 'Pasted scene', { type }), captured, previous); return; } }
+      for (const item of clipboard) { const type = item.types.find(type => ['image/png','image/jpeg','image/webp'].includes(type)); if (type) { if(library===storage)await receive(new File([await item.getType(type)], 'Pasted scene', { type }), captured, previous,refreshLibrary); return; } }
       throw Error('No image found on the clipboard.');
     }).disabled=!library.writable();
     button('Clear background', () => assign(null));
     if (target) button('Use default background', () => host.change(world => { const node = locate(world, target!); if (node) delete node.scene; }));
-    const list = document.createElement('div'); body.append(list);
-    if(library===localSceneStorage)subscriptions.push(imageTrash().subscribe(()=>{if(live)queueMicrotask(()=>attempt(images));}));
-    const items = await library.list(); if (!live || !list.isConnected||version!==imageVersion||!library.current()) return;
-    for (const item of items) {
-      const row = document.createElement('div'); row.className = 'scene-image-row';
-      const localId=library===localSceneStorage?item.id:materialized.get(`${library.key}:${item.id}`);
-      button(`${currentImage() === localId ? '✓ ' : ''}${item.name}${item.state&&item.state!=='ready'?` · ${item.state}`:''}`,async()=>{await applyImage(library,item,target,currentImage(),null);if(live)await images();},row).disabled=!!item.state&&item.state!=='ready';
-      button('↓', async () => {const blob=await library.download(item);if(live&&library.current())downloadScene(blob,item.name);}, row).disabled=!!item.state&&item.state!=='ready';
-      if(library.finalize&&item.state==='pending')button('Finish upload',async()=>{await library.finalize!(item);if(live)await images();},row).disabled=!library.canFinalize?.(item);
-      if(item.id!==DEFAULT_BACKGROUND.id)button('×', async () => {
-        if(!library.current())return;
-        await library.remove(item,library===localSceneStorage?()=>host.change(world=>{if(world.scene?.image===item.id)world.scene.image=null;for(const node of world.nodes)if(node.scene===item.id)delete node.scene;}):undefined);
-        if(live)await images();
-      }, row).disabled=!library.writable();list.append(row);
+    const list = document.createElement('div');list.dataset.uiArrowScope='';body.append(list);
+    let listVersion=0,syncImageLabels=()=>{};
+    if(library===localSceneStorage)subscriptions.push(imageTrash().subscribe(()=>{if(live)queueMicrotask(()=>attempt(refreshLibrary));}));
+    async function refreshLibrary(){
+      if(!live||version!==imageVersion||!list.isConnected||!library.current())return;
+      const request=++listVersion;
+      const items = await library.list(); if (!live || !list.isConnected||version!==imageVersion||request!==listVersion||!library.current()) return;
+      const focused=document.activeElement instanceof HTMLElement&&list.contains(document.activeElement)?document.activeElement:undefined;
+      const oldRow=focused?.closest<HTMLElement>('[data-scene-image-id]'),imageId=oldRow?.dataset.sceneImageId,action=focused?.dataset.sceneImageAction,index=oldRow?[...list.children].indexOf(oldRow):0;
+      list.replaceChildren();
+      const imageLabels:(()=>void)[]=[];syncImageLabels=()=>{for(const sync of imageLabels)sync();};
+      for (const item of items) {
+        const row = document.createElement('div'); row.className = 'scene-image-row';row.dataset.sceneImageId=item.id;
+        const imageButton=(label:string,action:string,run:()=>void|Promise<void>)=>{const control=button(label,run,row);control.dataset.sceneImageAction=action;return control;};
+        const selected=()=>currentImage()===(library===localSceneStorage?item.id:materialized.get(`${library.key}:${item.id}`));
+        const apply=imageButton('','apply',async()=>{await applyImage(library,item,target,currentImage(),null);if(live&&version===imageVersion)syncImageLabels();});
+        apply.disabled=!!item.state&&item.state!=='ready';
+        const sync=()=>{apply.textContent=`${selected()?'✓ ':''}${item.name}${item.state&&item.state!=='ready'?` · ${item.state}`:''}`;};imageLabels.push(sync);sync();
+        imageButton('↓','download',async () => {const blob=await library.download(item);if(live&&library.current())downloadScene(blob,item.name);}).disabled=!!item.state&&item.state!=='ready';
+        if(library.finalize&&item.state==='pending')imageButton('Finish upload','finalize',async()=>{await library.finalize!(item);if(live)await refreshLibrary();}).disabled=!library.canFinalize?.(item);
+        if(item.id!==DEFAULT_BACKGROUND.id)imageButton('×','remove',async () => {
+          if(!library.current())return;
+          await library.remove(item,library===localSceneStorage?()=>host.change(world=>{if(world.scene?.image===item.id)world.scene.image=null;for(const node of world.nodes)if(node.scene===item.id)delete node.scene;}):undefined);
+          if(live)await refreshLibrary();
+        }).disabled=!library.writable();list.append(row);
+      }
+      if(imageId&&action){
+        const row=[...list.children].find(child=>(child as HTMLElement).dataset.sceneImageId===imageId)??list.children[Math.min(index,list.children.length-1)];
+        const control=row&&[...row.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.dataset.sceneImageAction===action&&!button.disabled);
+        (control??row?.querySelector<HTMLButtonElement>('button:not(:disabled)')??list.querySelector<HTMLButtonElement>('button:not(:disabled)')??importButton).focus({preventScroll:true});
+      }
     }
+    await refreshLibrary();
   }
   function controls(group: 'waves' | 'pulse' | 'normalization' | 'prompt',reset=true) {
     if(reset)clear();
