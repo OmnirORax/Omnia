@@ -285,7 +285,7 @@ function pickScreenColor(){
  center.style.cssText='position:absolute;left:50%;top:50%;width:2px;height:2px;background:white;box-shadow:0 0 0 1px black;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;';
  reticle.append(hueStrip,center,dot);overlay.append(reticle);document.body.append(overlay);
  let frame=0,x=point.x,y=point.y,mouseX=x,mouseY=y,last:string|undefined;
- let manual=false,hue=0,saturation=0,value=0,manualColor='#000000',drag:'sv'|'hue'|undefined,editingClick=false;
+ let manual=false,hue=0,saturation=0,value=0,manualColor='#000000',drag:'sv'|'hue'|undefined,editingClick=false,dragMoved=false;
  const clamp=(n:number)=>Math.max(0,Math.min(1,n));
  const hsv=(color:string)=>{
   const [r,g,b]=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255),hi=Math.max(r,g,b),lo=Math.min(r,g,b),d=hi-lo;
@@ -327,7 +327,7 @@ function pickScreenColor(){
   if(!frame)frame=requestAnimationFrame(preview);
  };
  cycleWallpaperPicker=()=>{
-  cancelAnimationFrame(frame);frame=0;drag=undefined;editingClick=false;
+  cancelAnimationFrame(frame);frame=0;drag=undefined;editingClick=false;dragMoved=false;
   if(!manual){
    try{
     const color=last;if(!color)return;
@@ -352,7 +352,7 @@ function pickScreenColor(){
   refreshManual();
  };
  overlay.onpointermove=event=>{
-  if(manual){mouseX=event.clientX;mouseY=event.clientY;if(drag)adjustManual(event);return;}
+  if(manual){mouseX=event.clientX;mouseY=event.clientY;if(drag){dragMoved=true;adjustManual(event);}return;}
   const speed=event.shiftKey ? 0.2 : 1;
   x=Math.max(0,Math.min(innerWidth-1,x+(event.clientX-mouseX)*speed));
   y=Math.max(0,Math.min(innerHeight-1,y+(event.clientY-mouseY)*speed));
@@ -367,7 +367,7 @@ function pickScreenColor(){
    overlay.setPointerCapture(event.pointerId);
    if(manual){
     const contains=(element:HTMLElement)=>{const box=element.getBoundingClientRect();return event.clientX>=box.left&&event.clientX<=box.right&&event.clientY>=box.top&&event.clientY<=box.bottom;};
-    drag=contains(hueStrip)?'hue':contains(reticle)?'sv':undefined;editingClick=!!drag;
+    drag=contains(hueStrip)?'hue':contains(reticle)?'sv':undefined;editingClick=!!drag;dragMoved=false;
     if(drag)adjustManual(event);
    }
   }
@@ -376,7 +376,8 @@ function pickScreenColor(){
  overlay.onpointercancel=()=>finish();
  overlay.onclick=event=>{
   event.preventDefault();event.stopImmediatePropagation();
-  if(manual&&editingClick){editingClick=false;return;}
+  if(manual&&editingClick&&dragMoved){editingClick=false;return;}
+  if(manual){finish(manualColor);return;}
   acceptWallpaperPicker?.();
  };
  overlay.oncontextmenu=event=>{event.preventDefault();finish();};
