@@ -816,7 +816,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const hueCouple=hueCoupleRow.querySelector('input')!;
  hueCoupleRow.title='Also apply WB hue offset to Spatial AC window contour glow';
  hueCouple.setAttribute('aria-label',hueCoupleRow.title);
- hueCouple.style.cssText='appearance:auto;-webkit-appearance:checkbox;opacity:1;position:static;width:14px;height:14px;cursor:pointer;';
  hueOffsetRow.after(hueCoupleRow);
  syncs.push(()=>{hueCoupleRow.hidden=!supportsSelectedDof('backgroundHueCouple');});
 
