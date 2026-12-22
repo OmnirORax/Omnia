@@ -73,6 +73,14 @@ internal class QuestPanelPlacement(
     private var lastTime = 0L
     private var pendingFace = 0
     private var pendingTrigger = 0
+    private var triggerStartedAt = 0L
+    private var editingSnap = false
+    private var draftSnap = 0
+    private var editOperation = Operation.MOVE
+    private var suppressStickUntilNeutral = false
+    private var moveSnapCm = 15
+    private var resizeSnapPercent = 10
+    private var curveSnapDegrees = 15
     private var recenterButtons = 0
     private var stickHand = 0
     private var lastStickX = 0f
@@ -90,6 +98,8 @@ internal class QuestPanelPlacement(
         previousBits = 0
         pendingFace = 0
         pendingTrigger = 0
+        editingSnap = false
+        suppressStickUntilNeutral = false
         recenterButtons = 0
         lastTime = 0L
         stickHand = 0
@@ -100,13 +110,40 @@ internal class QuestPanelPlacement(
         publishStatus()
     }
 
+    private fun snapValue(op: Operation): Int = when (op) {
+        Operation.MOVE -> moveSnapCm
+        Operation.RESIZE -> resizeSnapPercent
+        Operation.CURVE -> curveSnapDegrees
+    }
+
+    private fun snapLimit(op: Operation): Int = if (op == Operation.CURVE) 90 else 100
+
+    private fun snapLabel(op: Operation, value: Int): String = when (op) {
+        Operation.MOVE -> "${value} cm"
+        Operation.RESIZE -> "${value}%"
+        Operation.CURVE -> "${value}°"
+    }
+
+    private fun commitSnapValue(op: Operation, value: Int) {
+        val bounded = value.coerceIn(1, snapLimit(op))
+        when (op) {
+            Operation.MOVE -> moveSnapCm = bounded
+            Operation.RESIZE -> resizeSnapPercent = bounded
+            Operation.CURVE -> curveSnapDegrees = bounded
+        }
+    }
+
     private fun publishStatus() {
         val mode = when (operation) {
             Operation.MOVE -> "Position"
             Operation.RESIZE -> "Resize"
             Operation.CURVE -> "Curvature"
         }
-        onCurveStatus("Joystick: $mode · Snap ${if (snap) "ON" else "OFF"} · $curveStatus$recenterStatus$chordStatus")
+        if (editingSnap) {
+            onCurveStatus("Snap step: ${snapLabel(editOperation, draftSnap)} · Max: ${snapLabel(editOperation, snapLimit(editOperation))}\nStick up/down: adjust · Release index: confirm")
+        } else {
+            onCurveStatus("Joystick: $mode · Snap ${if (snap) "ON" else "OFF"} · $curveStatus$recenterStatus$chordStatus")
+        }
     }
 
     private fun resetStick() {
@@ -184,7 +221,7 @@ internal class QuestPanelPlacement(
 
     // An index-only tap toggles snap on release. A same-hand grip+index chord
     // consumes both buttons until release, never accidentally toggling snap.
-    private fun updateTriggerMode(bits: Int, lastBits: Int, recenterPair: Int): Boolean {
+    private fun updateTriggerMode(bits: Int, lastBits: Int, recenterPair: Int, now: Long): Boolean {
         val leftPair = ButtonBits.ButtonTriggerL or ButtonBits.ButtonSqueezeL
         val rightPair = ButtonBits.ButtonTriggerR or ButtonBits.ButtonSqueezeR
         // Show raw button reception even if a chord has not been recognized.
@@ -207,6 +244,8 @@ internal class QuestPanelPlacement(
             }
             if (recenterButtons != 0) {
                 pendingTrigger = 0
+                editingSnap = false
+                suppressStickUntilNeutral = true
                 recenter()
             }
         }
@@ -214,16 +253,48 @@ internal class QuestPanelPlacement(
             if (bits and recenterButtons == 0) recenterButtons = 0
             return true
         }
-        pendingTrigger = pendingTrigger or (bits and lastBits.inv() and triggerMask)
-        val released = pendingTrigger and bits.inv()
-        if (released != 0) {
-            pendingTrigger = pendingTrigger and released.inv()
-            snap = !snap
+        val pressed = bits and lastBits.inv() and triggerMask
+        if (pendingTrigger == 0 && pressed != 0) {
+            pendingTrigger = pressed
+            triggerStartedAt = now
+            resetStick()
+        }
+        if (pendingTrigger == 0) return false
+        if (bits and pendingTrigger == 0) {
+            // A long press commits the preview without toggling snap.
+            val wasEditing = editingSnap
+            if (wasEditing) commitSnapValue(editOperation, draftSnap)
+            else if (now - triggerStartedAt < 350L) snap = !snap
+            pendingTrigger = 0
+            editingSnap = false
+            suppressStickUntilNeutral = wasEditing && bits and directionMask != 0
             resetStick()
             recenterStatus = ""
             publishStatus()
+            return true
         }
-        return false
+        if (!editingSnap && now - triggerStartedAt >= 350L) {
+            editingSnap = true
+            editOperation = operation
+            draftSnap = snapValue(operation)
+            resetStick()
+            publishStatus()
+        }
+        if (editingSnap) {
+            val left = pendingTrigger and ButtonBits.ButtonTriggerL != 0
+            val y = if (left) axis(bits, ButtonBits.ButtonThumbLU, ButtonBits.ButtonThumbLD)
+                else axis(bits, ButtonBits.ButtonThumbRU, ButtonBits.ButtonThumbRD)
+            if (y == 0f) resetStick()
+            else if (stepReady(0f, y, now, 100L)) {
+                val next = (draftSnap + y.toInt()).coerceIn(1, snapLimit(editOperation))
+                if (next != draftSnap) {
+                    draftSnap = next
+                    publishStatus()
+                }
+            }
+        }
+        // While the index is held the stick belongs exclusively to the editor.
+        return true
     }
 
     private fun resize(amount: Float) {
@@ -262,10 +333,13 @@ internal class QuestPanelPlacement(
         lastTime = now
         val lastBits = previousBits
         previousBits = bits
-        updateFaceMode(bits, lastBits)
-        if (updateTriggerMode(bits, lastBits, recenterPair)) {
-            resetStick()
-            return
+        // Track face releases, but do not switch the edited operation mid-gesture.
+        if (pendingTrigger == 0 && bits and triggerMask == 0) updateFaceMode(bits, lastBits)
+        else pendingFace = 0
+        if (updateTriggerMode(bits, lastBits, recenterPair, now)) return
+        if (suppressStickUntilNeutral) {
+            if (bits and directionMask == 0) suppressStickUntilNeutral = false
+            else return
         }
         val clicks = ButtonBits.ButtonThumbLClick or ButtonBits.ButtonThumbRClick
         if (bits and (gripMask or triggerMask or directionMask) == 0 &&
@@ -303,7 +377,7 @@ internal class QuestPanelPlacement(
         when (operation) {
             Operation.RESIZE -> {
                 if (snap) {
-                    if (stepReady(0f, direction, now, 167L)) resize(direction * .1f)
+                    if (stepReady(0f, direction, now, 167L)) resize(direction * resizeSnapPercent / 100f)
                 } else resize(direction * .6f * dt)
                 return
             }
@@ -311,7 +385,7 @@ internal class QuestPanelPlacement(
                 // reshape recreates SDK geometry. Fine-grained repeated steps
                 // approximate continuous curvature without rebuilding every frame.
                 val interval = if (snap) 250L else 100L
-                val increment = if (snap) 15 else 3
+                val increment = if (snap) curveSnapDegrees else 3
                 if (stepReady(0f, direction, now, interval)) {
                     changeCurve((curve + (direction * increment).toInt()).coerceIn(0, 90))
                 }
@@ -339,7 +413,7 @@ internal class QuestPanelPlacement(
         val forward = pose.forward()
         val amount = if (snap) {
             if (!stepReady(x, y, now, 100L)) return
-            .15f
+            moveSnapCm / 100f
         } else 1.5f * dt
         if (amount <= 0f) return
         val distance = amount / kotlin.math.sqrt(x * x + y * y).coerceAtLeast(1f)
