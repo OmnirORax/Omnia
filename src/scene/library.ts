@@ -50,7 +50,22 @@ export async function localSceneBlob(id: string): Promise<Blob> {
 }
 export const deleteLocalScene = async (id: string,shared=false,after?:()=>void) => {
   if(id===DEFAULT_BACKGROUND.id)return;
-  if(shared){const image=await store<StoredScene|undefined>('readonly',tx=>tx.objectStore('images').get(id));if(!image)throw Error('Image no longer available.');imageTrash().remove(id,image.size,after);return;}
+  if(shared){
+    const image=await store<StoredScene|undefined>('readonly',tx=>tx.objectStore('images').get(id));if(!image)throw Error('Image no longer available.');
+    const trash=imageTrash(),expired=trash.remove(id,image.size,after);
+    if(expired.length){
+      const cleaned:string[]=[];
+      await store('readwrite',tx=>{
+        const metadata=tx.objectStore('metadata'),images=tx.objectStore('images');
+        // Check inside the transaction, after earlier imports have settled.
+        const request=metadata.count();
+        request.onsuccess=()=>{for(const old of expired)if(trash.isFinalized(old)){images.delete(old);metadata.delete(old);cleaned.push(old);}};
+        return request;
+      });
+      trash.cleaned(cleaned);
+    }
+    return;
+  }
 
   await forgetNormalizedScene(await localSceneBlob(id));
   return await store('readwrite', transaction => {
