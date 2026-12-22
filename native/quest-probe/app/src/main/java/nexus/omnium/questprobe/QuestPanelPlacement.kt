@@ -71,14 +71,14 @@ internal class QuestPanelPlacement(
     private var grabHand = 0
     private var grabOffset: Vector3? = null
     private var previousCurveDirection = 0f
-    private var recenterLatched = false
+    private var recenterButtons = 0
 
     fun begin() {
         lastTime = SystemClock.uptimeMillis()
         grabHand = 0
         grabOffset = null
         previousCurveDirection = 0f
-        recenterLatched = false
+        recenterButtons = 0
     }
 
     private fun applyPose(next: Pose) {
@@ -103,8 +103,11 @@ internal class QuestPanelPlacement(
 
         val leftTrigger = bits and ButtonBits.ButtonTriggerL != 0
         val rightTrigger = bits and ButtonBits.ButtonTriggerR != 0
-        if (leftTrigger && rightTrigger && !recenterLatched) {
-            recenterLatched = true
+        // Both triggers means index + middle finger on ONE controller.
+        if (recenterButtons == 0 && ((leftTrigger && leftGrip) || (rightTrigger && rightGrip))) {
+            recenterButtons = if (leftTrigger && leftGrip)
+                ButtonBits.ButtonTriggerL or ButtonBits.ButtonSqueezeL
+            else ButtonBits.ButtonTriggerR or ButtonBits.ButtonSqueezeR
             grabHand = 0
             grabOffset = null
             previousCurveDirection = 0f
@@ -112,9 +115,10 @@ internal class QuestPanelPlacement(
             pose = viewerPose().removePitchAndRoll() * Pose(Vector3(0f, 0f, 2.6f), Quaternion(0f, 0f, 0f))
             entity.setComponent(Transform(pose))
         }
-        // Releasing either trigger must not accidentally change curvature.
-        if (recenterLatched) {
-            if (!leftTrigger && !rightTrigger) recenterLatched = false
+        // Wait for both buttons on the initiating controller to release,
+        // preventing an accidental grab or curvature change during release.
+        if (recenterButtons != 0) {
+            if (bits and recenterButtons == 0) recenterButtons = 0
             return
         }
 
