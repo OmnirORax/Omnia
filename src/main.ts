@@ -278,8 +278,10 @@ function pickScreenColor(){
  dot.style.cssText='position:absolute;width:4px;height:4px;background:white;border-radius:50%;box-shadow:0 0 0 1px black;transform:translate(-50%,-50%);';
  const hueStrip=document.createElement('div');
  hueStrip.style.cssText='position:absolute;left:-1px;right:-1px;bottom:-1px;height:2px;background:linear-gradient(to right,red,yellow,lime,cyan,blue,magenta,red);';
- reticle.append(hueStrip,dot);overlay.append(reticle);document.body.append(overlay);
- let frame=0,x=point.x,y=point.y,last:string|undefined;
+ const center=document.createElement('div');
+ center.style.cssText='position:absolute;left:50%;top:50%;width:2px;height:2px;background:white;box-shadow:0 0 0 1px black;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;';
+ reticle.append(hueStrip,center,dot);overlay.append(reticle);document.body.append(overlay);
+ let frame=0,x=point.x,y=point.y,mouseX=x,mouseY=y,last:string|undefined;
  const moveReticle=()=>{reticle.style.left=x+'px';reticle.style.top=y+'px';};
  const sampledPosition=(u:number,v:number)=>{dot.style.left=(u*100)+'%';dot.style.top=(v*100)+'%';};
  moveReticle();
@@ -305,7 +307,13 @@ function pickScreenColor(){
    if(color&&color!==last){last=color;showAppearancePreview(view.previewAppearance(edit(base,color)));}
   }catch(error){finish();feedback(String(error));}
  };
- overlay.onpointermove=event=>{x=event.clientX;y=event.clientY;moveReticle();if(!frame)frame=requestAnimationFrame(preview);};
+ overlay.onpointermove=event=>{
+  const speed=event.shiftKey ? 0.2 : 1;
+  x=Math.max(0,Math.min(innerWidth-1,x+(event.clientX-mouseX)*speed));
+  y=Math.max(0,Math.min(innerHeight-1,y+(event.clientY-mouseY)*speed));
+  mouseX=event.clientX;mouseY=event.clientY;
+  moveReticle();if(!frame)frame=requestAnimationFrame(preview);
+ };
  // Keep the shield mounted through pointerup and click, so the
  // confirmation gesture cannot focus or activate the document underneath.
  overlay.onpointerdown=event=>{
@@ -316,7 +324,7 @@ function pickScreenColor(){
  overlay.onpointercancel=()=>finish();
  overlay.onclick=event=>{
   event.preventDefault();event.stopImmediatePropagation();
-  try{finish(view.session.pickColor(event.clientX,event.clientY));}catch(error){finish();feedback(String(error));}
+  try{finish(view.session.pickColor(x,y));}catch(error){finish();feedback(String(error));}
  };
  overlay.oncontextmenu=event=>{event.preventDefault();finish();};
  preview();
