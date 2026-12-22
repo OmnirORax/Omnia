@@ -216,10 +216,14 @@ export const acHueSourceGLSL=`
 `;
 /** Actual normalized peak and relative chroma thresholds, independent of V2.
  * Input is original display RGB before saturation, lift or gain. */
+export function uiVisibleChromatic(rgb:readonly number[],threshold:number){
+ const peak=Math.max(...rgb),low=Math.min(...rgb);
+ return threshold<1&&peak>=threshold&&peak-low>=peak*threshold;
+}
 export function uiVisibleColorSource(rgb:readonly number[],enabled:boolean,threshold=AC_BW_DEFAULT,blackOnly=false){
  if(!enabled||threshold<=0)return rgb.slice();
- const peak=Math.max(...rgb),low=Math.min(...rgb);
- if(peak>=threshold&&(blackOnly||(threshold<1&&peak-low>=peak*threshold)))return rgb.slice();
+ const peak=Math.max(...rgb);
+ if(blackOnly?peak>=threshold:uiVisibleChromatic(rgb,threshold))return rgb.slice();
  return [peak,peak,peak];
 }
 export const uiVisibleChromaticGLSL=`

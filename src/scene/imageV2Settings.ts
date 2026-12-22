@@ -1,9 +1,9 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,uiVisibleChromatic,type UiEmissionSettings,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
-import {isChromaticPixel,paletteRGB} from './palette.ts';
+import {paletteRGB} from './palette.ts';
 import {sameValue} from '../core/equality.ts';
 import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
@@ -124,18 +124,26 @@ export function paintLeafMaterial(settings:PaletteSettings|undefined,source:Pain
  const material=paintLeafTuning(settings,source,leaf).material;
  return material?{...material,color:material.color??null,adaptiveContrastRestore:material.adaptiveContrastRestore??false,adaptiveContrastThreshold:material.adaptiveContrastThreshold??.5}:acInkMaterial(settings?.uiEmission);
 }
-export function backgroundPaletteColor(palette:TextPalette|undefined,excludeNeutral=false){
+/** Match AC's brightness/chroma classifier, not the motif family's fixed label.
+ * A zero B/W setting uses a stronger default for this whole-window selection. */
+export const BACKGROUND_AUTO_BW_DEFAULT=.25;
+export function backgroundPaletteColor(palette:TextPalette|undefined,excludeNeutral=false,bwCutoff=0){
  const dominant=palette?.dominantColor??palette?.colors[0];
  if(!excludeNeutral||!palette)return dominant;
- if(palette.dominantChromaticColor)return palette.dominantChromaticColor;
- // Older cached palettes lack the complete source-family ranking. Prefer the strongest chromatic source swatch rather than a neutral-dominated average.
+ const threshold=bwCutoff||BACKGROUND_AUTO_BW_DEFAULT;
+ const eligible=(color:string|undefined):color is string=>!!color&&uiVisibleChromatic(paletteRGB(color).map(v=>v/255),threshold);
+ if(palette.backgroundColorCandidates)return palette.backgroundColorCandidates.find(eligible);
+ // Old caches have only the dominant and the selected swatches. Until the
+ // source is reanalysed, apply the same classifier to those ranked candidates.
+ if(eligible(dominant))return dominant;
+ if(eligible(palette.dominantChromaticColor))return palette.dominantChromaticColor;
  const colors=palette.pixelSources??palette.colors;
  let color:string|undefined,weight=-1;
  for(const [index,candidate] of colors.entries()){
   const w=palette.weights?.[index]??1;
-  if(w>weight&&isChromaticPixel(paletteRGB(candidate))){color=candidate;weight=w;}
+  if(w>weight&&eligible(candidate)){color=candidate;weight=w;}
  }
- return color??dominant;
+ return color;
 }
 /** An explicit picker edit takes ownership from Auto in the same transaction. */
 export function carrierPickerColorEdit(color:string,autoBackground:boolean):Partial<ACInkMaterial>{
@@ -146,7 +154,7 @@ export function carrierPickerColorEdit(color:string,autoBackground:boolean):Part
 export function backgroundInkMaterial(palette:TextPalette|undefined):ACInkMaterial|undefined{
  const material=effectivePaintTuning(palette,'background').material;
  if(!material?.backgroundAutoColor)return material;
- const color=backgroundPaletteColor(palette,material.backgroundAutoExcludeNeutral);
+ const color=backgroundPaletteColor(palette,material.backgroundAutoExcludeNeutral,material.bwCutoff);
  return color?{...material,color}:material;
 }
 export function paintLeafContourWidth(settings:PaletteSettings|undefined,source:PaintSource){

@@ -10,7 +10,7 @@ import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContras
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintCarrierActive,paintCarrierLocked,unlockedPaintCarrierKeys,setPaintCarrierActive,togglePaintCarrierEditing} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
-import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundPaletteColor,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
+import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundPaletteColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
@@ -217,7 +217,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,[...selectedInkKeys(),...neutralGlowKeys()]);
   }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
- function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
   const row=slider(label,min,max,()=>Math.round((material()[property]??.5)*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
@@ -528,7 +528,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const manual=selectedValueState(materialValues('color')).value;
   const auto=pickerAutoState();
   const palette=host.read().appearance?.text?.palette;
-  const value=auto.value?backgroundPaletteColor(palette,!!selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean)).value)??manual:manual;
+  const value=auto.value?backgroundPaletteColor(palette,!!selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean)).value,material().bwCutoff)??manual:manual;
   return typeof value==='string'?value:'#ffffff';
  };
  const colorDelta=(value:string)=>carrierPickerColorEdit(value,materialValues('backgroundAutoColor').some(Boolean));
@@ -558,7 +558,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   sourceButton.textContent=!autoActive&&!state.mixed&&state.value===null?'Source ✓':'Source';
   sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||autoActive||state.value===null&&!state.mixed;
   resetButton.disabled=!!draft||!!sharedId()||!selectedCarrierKeys().length;
-  colorRow.title=autoActive?'Background-derived color; adjusting it switches to manual.':state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
+  colorRow.title=autoActive?(exclude.value?'Background-derived color outside the B/W cutoff; uses your manual color if none qualifies. Adjusting it switches to manual.':'Background-derived color; adjusting it switches to manual.'):state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
  }
  syncs.push(syncColor);
  const paleRow=materialSlider('paleAmount','Pale %',0,99);
@@ -579,7 +579,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    else if(draft)preview();else {const world=host.read();previewEditedPaint(world,world,[]);}
   },
  });
- bwRow.title='Minimum brightness and relative saturation for unlocked ink and supported emission profiles; 0% disables neutralization, using the default cutoff for exclusion.';
+ bwRow.title='Minimum brightness and relative saturation for unlocked ink and supported emission profiles. 0% disables neutralization; Auto background ◐ uses '+Math.round(BACKGROUND_AUTO_BW_DEFAULT*100)+'% when the cutoff is zero.';
  syncs.push(()=>{const available=supportsSelectedNeutralDof();bwRow.querySelector('input')!.disabled=!neutralEditable()||!available;bwRow.style.opacity=available?'':'.42';});
  const hueShiftRow=slider('Hue shift %',AC_HUE_SHIFT.min*100,AC_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??AC_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
   step:1,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',mixed:()=>mixedGlow(g=>g.hueShift??AC_HUE_SHIFT.initial,'hueShift'),preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),

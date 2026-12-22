@@ -223,7 +223,9 @@ test('Auto background neutral exclusion uses chromatic source colors, without ch
  assert.equal(backgroundInkMaterial({...palette,...edits}).color,'#00cc00');
  assert.equal(backgroundInkMaterial({...palette,...edits,dominantChromaticColor:'#ddaa11'}).color,'#ddaa11');
  assert.equal(paintLeafMaterial(next,'ordinary','background').color,'#123456');
- assert.equal(backgroundPaletteColor({...palette,colors:['#ffffff','#333333'],pixelSources:undefined,weights:undefined},true),'#aaaaaa');
+ const gray={...palette,...edits,colors:['#ffffff','#333333'],pixelSources:undefined,weights:undefined};
+ assert.equal(backgroundPaletteColor(gray,true),undefined);
+ assert.equal(backgroundInkMaterial(gray).color,'#123456');
  const manual=editInkResponses(next,['ordinary:background'],{backgroundAutoColor:false});
  assert.equal(backgroundInkMaterial({...palette,...manual}).color,'#123456');
  assert.equal(paintLeafMaterial({...next,...manual},'ordinary','background').backgroundAutoExcludeNeutral,true);
@@ -235,6 +237,26 @@ test('the source-family chromatic dominant survives motif filtering and palette 
  const palette=comboPalette(combo);
  assert.equal(palette.dominantColor,'#ffffff');
  assert.equal(palette.dominantChromaticColor,'#aa2200');
+ assert.deepEqual(palette.backgroundColorCandidates,['#ffffff','#aa2200','#00aa00']);
  assert.equal(backgroundPaletteColor(palette,true),'#aa2200');
  assert.equal(validTextPalette(palette),true);
+});
+
+test('Auto ◐ filters the full raw family ranking by the live B/W cutoff, including tinted dark and white colors',()=>{
+ const source={accents:[{color:'#341b14',weight:.55},{color:'#ffe9db',weight:.25},{color:'#3366aa',weight:.1},{color:'#c02030',weight:.05}],neutrals:[{color:'#eeeeee',weight:.05}]};
+ const combo={source,text:'',textGlow:'',textPalette:['#ffffff'],textPixelSources:['#ffffff'],textWeights:[1],textStrength:1};
+ const settings={inkFilters:{shared:{},components:{background:{local:{color:'#123456',backgroundAutoColor:true,backgroundAutoExcludeNeutral:true}}}}};
+ const palette=comboPalette(combo,settings);
+ // Previously selected the dark saturated dominant. The 25% default rejects
+ // that family and the nearly white tint without changing the motif palette.
+ assert.equal(palette.dominantChromaticColor,'#341b14');
+ assert.equal(backgroundInkMaterial(palette).color,'#3366aa');
+ assert.deepEqual(palette.colors,['#ffffff']);
+ const withCutoff=cutoff=>({...palette,...editInkResponses(settings,['ordinary:background'],{bwCutoff:cutoff})});
+ assert.equal(backgroundInkMaterial(withCutoff(.15)).color,'#341b14');
+ assert.equal(backgroundInkMaterial(withCutoff(.75)).color,'#c02030');
+ assert.equal(backgroundInkMaterial(withCutoff(1)).color,'#123456');
+ const disabled={...palette,...editInkResponses(settings,['ordinary:background'],{backgroundAutoExcludeNeutral:false})};
+ assert.equal(backgroundInkMaterial(disabled).color,'#341b14');
+ assert.ok(validTextPalette(palette));
 });
