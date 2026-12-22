@@ -62,22 +62,23 @@ internal class QuestPanelPlacement(
     private val entity: Entity,
     private val panel: PanelSceneObject,
     private val viewerPose: () -> Pose,
+    private val onCurveStatus: (String) -> Unit,
 ) {
     private var pose = Pose(Vector3(0f, 1.55f, 2.6f), Quaternion(0f, 0f, 0f))
     private var scale = 1f
     private var curve = 0
-    private var previous = 0
     private var lastTime = 0L
     private var grabHand = 0
     private var grabOffset: Vector3? = null
     private var previousCurveDirection = 0f
+    private var recenterLatched = false
 
-    fun begin(buttons: Int) {
-        previous = buttons
+    fun begin() {
         lastTime = SystemClock.uptimeMillis()
         grabHand = 0
         grabOffset = null
         previousCurveDirection = 0f
+        recenterLatched = false
     }
 
     private fun applyPose(next: Pose) {
@@ -93,8 +94,6 @@ internal class QuestPanelPlacement(
     fun update(bits: Int, now: Long, leftController: Entity?, rightController: Entity?) {
         val dt = ((now - lastTime).coerceIn(0L, 50L)).toFloat() / 1000f
         lastTime = now
-        val down = bits and previous.inv()
-        previous = bits
         val leftGrip = bits and ButtonBits.ButtonSqueezeL != 0
         val rightGrip = bits and ButtonBits.ButtonSqueezeR != 0
         val lx = axis(bits, ButtonBits.ButtonThumbLR, ButtonBits.ButtonThumbLL)
@@ -102,13 +101,27 @@ internal class QuestPanelPlacement(
         val rx = axis(bits, ButtonBits.ButtonThumbRR, ButtonBits.ButtonThumbRL)
         val ry = axis(bits, ButtonBits.ButtonThumbRU, ButtonBits.ButtonThumbRD)
 
+        val leftTrigger = bits and ButtonBits.ButtonTriggerL != 0
+        val rightTrigger = bits and ButtonBits.ButtonTriggerR != 0
+        if (leftTrigger && rightTrigger && !recenterLatched) {
+            recenterLatched = true
+            grabHand = 0
+            grabOffset = null
+            previousCurveDirection = 0f
+            // Recenter at eye height with viewer yaw only. Never copy head tilt or roll.
+            pose = viewerPose().removePitchAndRoll() * Pose(Vector3(0f, 0f, 2.6f), Quaternion(0f, 0f, 0f))
+            entity.setComponent(Transform(pose))
+        }
+        // Releasing either trigger must not accidentally change curvature.
+        if (recenterLatched) {
+            if (!leftTrigger && !rightTrigger) recenterLatched = false
+            return
+        }
+
         if (leftGrip && rightGrip) {
             grabHand = 0
             grabOffset = null
             previousCurveDirection = 0f
-            if (down and gripMask != 0) {
-                applyPose(viewerPose() * Pose(Vector3(0f, 0f, 2.6f), Quaternion(0f, 0f, 0f)))
-            }
             return
         }
 
@@ -152,17 +165,27 @@ internal class QuestPanelPlacement(
 
         grabHand = 0
         grabOffset = null
-        val leftTrigger = bits and ButtonBits.ButtonTriggerL != 0
-        val rightTrigger = bits and ButtonBits.ButtonTriggerR != 0
         if (leftTrigger || rightTrigger) {
-            // One existing 15-degree reshape step per stick tilt. No shape rebuild
-            // every frame; holding a direction won't continuously recreate the panel.
-            val direction = ((if (leftTrigger) ly else 0f) + (if (rightTrigger) ry else 0f)).coerceIn(-1f, 1f)
+            // Either stick works with either index trigger. Up/right curves;
+            // down/left flattens. Vertical wins on a diagonal.
+            val vertical = (ly + ry).coerceIn(-1f, 1f)
+            val direction = if (vertical != 0f) vertical else (lx + rx).coerceIn(-1f, 1f)
             if (direction != 0f && direction != previousCurveDirection) {
                 val nextCurve = (curve + (direction * 15).toInt()).coerceIn(0, 90)
                 if (nextCurve != curve) {
-                    panel.reshape(questPanelSettings(nextCurve).toPanelConfigOptions())
-                    curve = nextCurve
+                    try {
+                        val config = questPanelSettings(nextCurve).toPanelConfigOptions()
+                        panel.reshape(config)
+                        curve = nextCurve
+                        val applied = panel.panelShapeConfig
+                        val actualAngle = if (applied != null && applied.panelShapeType == PanelShapeType.CYLINDER &&
+                            applied.radiusForCylinderOrSphere > 0f) {
+                            kotlin.math.round(applied.width / applied.radiusForCylinderOrSphere * 180.0 / PI).toInt()
+                        } else 0
+                        onCurveStatus("Curve: ${curve}° · SDK: ${applied?.panelShapeType ?: "unknown"} ${actualAngle}°")
+                    } catch (e: Exception) {
+                        onCurveStatus("Curve ${nextCurve}° failed: ${e.javaClass.simpleName}")
+                    }
                 }
             }
             previousCurveDirection = direction

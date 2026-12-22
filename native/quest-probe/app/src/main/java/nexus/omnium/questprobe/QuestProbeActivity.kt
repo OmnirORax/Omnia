@@ -113,7 +113,7 @@ class QuestProbeActivity : AppSystemActivity() {
         val now = SystemClock.uptimeMillis()
         if (panelChord.update(bits, now)) {
             val active = panelChord.active
-            placement.begin(bits)
+            placement.begin()
             panelWeb?.let { web -> web.post {
                 web.setPanelInputMode(active)
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
@@ -186,10 +186,10 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                panelPlacement = QuestPanelPlacement(entity, panel) { scene.getViewerPose() }
+                val panelModeControls = "PANEL MODE  ·  Stick ↑↓: size  ·  Grip: grab  ·  Grip + stick: move / distance\nTrigger + stick: curve  ·  Both triggers: recenter  ·  A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
-                    text = "PANEL MODE  ·  Stick ↑↓: size  ·  Grip: grab  ·  Grip + stick: move / distance\nTrigger + stick ↑↓: curve  ·  Both grips: recenter  ·  A+B / X+Y: return"
+                    text = panelModeControls + "\nCurve: 0°"
                     setTextColor(android.graphics.Color.WHITE)
                     setBackgroundColor(0xE6101622.toInt())
                     textSize = 18f
@@ -200,6 +200,9 @@ class QuestProbeActivity : AppSystemActivity() {
                 (web.parent as FrameLayout).addView(hint, FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP))
                 panelModeHint = hint
+                panelPlacement = QuestPanelPlacement(entity, panel, { scene.getViewerPose() }) { status ->
+                    hint.post { hint.text = panelModeControls + "\n" + status }
+                }
                 panel.addInputListener(object : InputListener {
                     private val acceptedStickClicks = mutableMapOf<String, Int>()
                     private var observedEpoch = 0
