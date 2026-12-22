@@ -549,8 +549,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const colorDelta=(value:string)=>carrierPickerColorEdit(value,materialValues('backgroundAutoColor').some(Boolean));
  const colorSession=bindColorSession(colorInput,{
   read:readPickerColor,
-  preview:value=>{previewMaterial(colorDelta(value));syncColor();},
-  commit:value=>attempt(()=>{updateMaterial(colorDelta(value));previewMaterial();syncColor();}),
+  preview:value=>{if(nativeContourColor())return;previewMaterial(colorDelta(value));syncColor();},
+  commit:value=>attempt(()=>{if(!nativeContourColor())updateMaterial(colorDelta(value));previewMaterial();syncColor();}),
   cancel:()=>{previewMaterial();syncColor();},
  });
  sourceButton.onclick=()=>attempt(()=>{cancelEdits();updateMaterial({color:null});sync();});
@@ -573,7 +573,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   rawHueRow.hidden=!autoAvailable;rawHueInput.disabled=!autoAvailable;
   rawHueInput.checked=!!rawHue.value&&!rawHue.mixed;rawHueInput.indeterminate=rawHue.mixed;
   rawHueInput.setAttribute('aria-checked',rawHue.mixed?'mixed':String(rawHueInput.checked));
-  colorInput.disabled=!!nativeContourColor()||!!draft||!materialEditable()||!colorAvailable;colorRow.style.opacity=colorAvailable?'':'.42';
+  colorInput.disabled=!nativeContourColor()&&(!!draft||!materialEditable()||!colorAvailable);colorRow.style.opacity=colorAvailable?'':'.42';
   sourceButton.textContent=!autoActive&&!state.mixed&&state.value===null?'Source ✓':'Source';
   sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||autoActive||state.value===null&&!state.mixed;
   resetButton.disabled=!!draft||!!sharedId()||!selectedCarrierKeys().length;
