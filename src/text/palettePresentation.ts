@@ -1,3 +1,4 @@
+import {questWorkStart,questWorkEnd} from '../ui/questTiming.ts';
 import {documentEmojiPattern as emojiPattern} from './paintRuns.ts';
 import {createDocumentPixelPainter} from './imagePixelPresentation.ts';
 import {createDocumentGpuGlow} from './documentGpuGlow.ts';
@@ -26,7 +27,7 @@ export const documentPalette=ViewPlugin.fromClass(class{
   this.queued=true;
   this.pixels.watch(view,()=>{if(!this.queued)this.gpuGlow?.requestPosition();});
   view.requestMeasure({key:this,read:view=>{
-   if(this.closed)return;const layout=this.pixels.read(view);return this.gpuGlow?.read(layout);
+   if(this.closed)return;const started=questWorkStart();try{const layout=this.pixels.read(view);return this.gpuGlow?.read(layout);}finally{questWorkEnd('Doc layout',started);}
   },write:measured=>{this.queued=false;if(!this.closed&&this.enabled)this.gpuGlow?.update(measured);}});
  }
  update(update:ViewUpdate){

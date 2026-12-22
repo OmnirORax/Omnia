@@ -154,8 +154,9 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'>,journa
     history=retainVersion(startHistory(restored));publish();
   }});
   function commitCandidate(candidate:World,group?:string,reason?:'document'){
+    const started=questWorkStart();
     const next=journal?sameValue(history.present,candidate)?history:startHistory(candidate):group==='derived:auto-palette'?{...history,present:candidate}:recordHistory(history,candidate,group);
-    if(next!==history){const previous=history.present;history=retainVersion(next);record(previous,history.present,group);publish(false,reason);}
+    if(next!==history){const previous=history.present;history=retainVersion(next);record(previous,history.present,group);questWorkEnd('Workspace history',started);publish(false,reason);}
   }
   return {
     replace,
