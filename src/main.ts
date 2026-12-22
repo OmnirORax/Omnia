@@ -238,6 +238,14 @@ function toggleNativeWindowContourGlow(){
   acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInteriorMode:native?'spatial':'native'},true));
  }));
 }
+function toggleBackgroundRawHue(){
+ if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
+ attempt(()=>store.change(world=>{
+  const keys=backgroundPickerKeys(world);
+  const material=acReadMaterial(world,undefined,keys);
+  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundRawHue:!material.backgroundRawHue},true));
+ }));
+}
 function toggleBackgroundAutoColor(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
  if(!backgroundPickerKeys(store.world).length){feedback('Enable and unlock AC window backgrounds to use Auto.');return;}
@@ -963,6 +971,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {label:'Label',key:'L',run:editLabel},
  {id:SCREEN_COLOR_PICKER_ID,label:'Pick screen color',key:'G',run:pickScreenColor},
  {label:'Toggle window background Auto',key:'Shift+G',run:toggleBackgroundAutoColor},
+ {label:'Toggle window background Raw hue',key:'Alt+G',run:toggleBackgroundRawHue},
  {label:'Toggle native window contour glow',key:'Ctrl+G',run:toggleNativeWindowContourGlow},
  ].map(action=>{const defaultKey=action.key&&normalizeShortcut(action.key),id=('id' in action?action.id:undefined)??worldShortcutId(defaultKey??action.key??action.label);return {...action,id,scope:'scope' in action?String(action.scope):undefined,defaultKey:defaultKey??'',execute:action.run,run:()=>runWorldAction(id),key:shortcuts.get({category:'Omnium',id,label:action.label,defaultKey:defaultKey??''})};});}
 installContextActions();
