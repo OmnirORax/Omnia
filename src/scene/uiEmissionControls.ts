@@ -217,7 +217,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,[...selectedInkKeys(),...neutralGlowKeys()]);
   }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
- function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'backgroundRawHue'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'backgroundRawHue'|'backgroundHueCouple'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
   const row=slider(label,min,max,()=>Math.round((material()[property]??.5)*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
@@ -811,7 +811,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const restoreContrast=checkbox('Minimal contrast correction',()=>!!contrastMaterial().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore'));
  restoreContrast.title='Automatically correct contrast using the smallest sufficient change in either direction. Takes precedence over slider-controlled adaptive contrast when both are on.';
  materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!contrastMaterial().edgeSaturationGapConditional||!!contrastMaterial().adaptiveContrastRestore);
- materialSlider('edgeHueGap','Hue offset %',-50,50);
+ const hueOffsetRow=materialSlider('edgeHueGap','Hue offset %',-50,50);
+ const hueCouple=document.createElement('input');hueCouple.type='checkbox';
+ hueCouple.title='Also apply WB hue offset to Spatial AC window contour glow';
+ hueCouple.setAttribute('aria-label',hueCouple.title);
+ hueOffsetRow.append(hueCouple);
+ hueCouple.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundHueCouple:hueCouple.checked});sync();});
+ syncs.push(()=>{const state=selectedValueState(materialValues('backgroundHueCouple').map(Boolean));hueCouple.hidden=!supportsSelectedDof('backgroundHueCouple');hueCouple.disabled=!materialEditable();hueCouple.checked=!!state.value&&!state.mixed;hueCouple.indeterminate=state.mixed;});
  if(section==='ac'){
   const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
   details.className='ac-pattern-selector';summary.textContent='Pattern selector';content.className='ac-pattern-selector-controls';
