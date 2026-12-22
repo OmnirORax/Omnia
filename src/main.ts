@@ -2,12 +2,12 @@ import {functionalDegree,hasFunctionalDegree,exposeACIntensity,acIntensityOrigin
 import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
 import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
-import {createAutoColors,paintCarrierActive} from './scene/autoColors.ts';
-import {acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acApplyAppearance,acEditableGlowCarrierKeys,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
+import {createAutoColors} from './scene/autoColors.ts';
+import {acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
 import {createScreenColorPicker} from './ui/screenColorPicker.ts';
 import {selectedDocumentText} from './text/export.ts';
-import {bindColorSession,focusedColorPickerTarget} from './ui/colorSession.ts';
+import {bindColorSession} from './ui/colorSession.ts';
 import {SYSTEM_MESSAGE} from './ui/systemMessage.ts';
 import {DEFAULT_ORIGIN_DIRECTIONS,planarOriginDirections,originSides,sideAxes,toggleOriginSide,type OriginDirections} from './core/originDirections.ts';
 import {ARROW_NUDGES} from './world/axisNudge.ts';
@@ -227,18 +227,15 @@ reloadModuleButton.onclick=()=>{flushLiveForms();location.reload();};status.repl
 const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadForModule=true;});
 const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
-function backgroundPickerKeys(world:World){
- return paintCarrierActive(world.appearance?.imageColors?.default,'background')
-  ?acEditableMaterialCarrierKeys(world).filter(key=>key==='ordinary:background'):[];
-}
+function backgroundPickerKeys(_world:World){return ['ordinary:background'] as const;}
 function toggleNativeWindowContourGlow(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit glow.');return;}
- const keys=acEditableGlowCarrierKeys(store.world).filter(key=>key==='ordinary:borderGlow');
+ const keys=['ordinary:borderGlow'] as const;
  if(!keys.length){feedback('Enable and unlock AC window contour glow first.');return;}
  attempt(()=>store.change(world=>{
   const glow=acReadGlow(world,undefined,keys);
   const native=(glow.clipInteriorMode??'native')==='native';
-  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInteriorMode:native?'spatial':'native'}));
+  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInteriorMode:native?'spatial':'native'},true));
  }));
 }
 function toggleBackgroundAutoColor(){
@@ -248,13 +245,11 @@ function toggleBackgroundAutoColor(){
   const keys=backgroundPickerKeys(world);
   if(!keys.length)return;
   const material=acReadMaterial(world,undefined,keys);
-  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:!material.backgroundAutoColor}));
+  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:!material.backgroundAutoColor},true));
  }));
 }
 function pickScreenColor(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
- const focused=focusedColorPickerTarget();
- if(focused){void screenColorPicker(color=>{if(store.presentationWorld===store.world)focused(color);},feedback);return;}
  if(!backgroundPickerKeys(store.world).length){feedback('Enable and unlock AC window backgrounds to pick their color.');return;}
  void screenColorPicker(color=>{
   if(store.presentationWorld!==store.world)return;
@@ -262,7 +257,7 @@ function pickScreenColor(){
    const keys=backgroundPickerKeys(world);
    if(!keys.length)throw Error('AC window backgrounds are no longer editable.');
    const material=acReadMaterial(world,undefined,keys);
-   acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,carrierPickerColorEdit(color,!!material.backgroundAutoColor)));
+   acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,carrierPickerColorEdit(color,!!material.backgroundAutoColor),true));
   }));
  },feedback);
 }
