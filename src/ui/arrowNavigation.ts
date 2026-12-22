@@ -29,7 +29,9 @@ export function routeUIArrowKey(event:Pick<KeyboardEvent,'key'|'defaultPrevented
  // forwarding it to a world movement binding.
  event.preventDefault();event.stopImmediatePropagation();
  const target=directionalTarget(context.current,context.choices,event.key as Direction);
- if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'nearest',inline:'nearest'});}
+ if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'nearest',inline:'nearest'});
+  if((event.key==='ArrowUp'||event.key==='ArrowDown')&&target.matches('[data-scene-image-action="apply"]'))target.click();
+ }
  return true;
 }
 export function installUIArrowNavigation(blocked:()=>boolean){
