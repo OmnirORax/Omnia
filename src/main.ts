@@ -97,6 +97,7 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
 },feedback);
 // An active numeric session gets its inputs before scene and shortcut routing.
 installValueDrag();
+const questGripShortcut=new URLSearchParams(location.search).has('questGrip');
 const worldDegreeSession=createHoverPreview(()=>!document.documentElement.classList.contains('value-dragging'));
 installHoverPreviewDriver(worldDegreeSession);
 installPointerBindings(()=>view?.inputContext==='rotate'?'world':view?.inputContext??'world');
@@ -506,10 +507,14 @@ const immersive=createImmersiveMode({
 });
 function immersiveLabel(){return immersive.phase==='entering'?'Starting immersive mode…':`${immersive.phase==='active'?'Exit':'Enter'} immersive mode · ${worldBinding('F11')||'—'}`;}
 function immersiveAction():SearchAction{return {label:immersiveLabel(),keywords:'world immersive fullscreen keyboard lock chrome ctrl f4 f11',available:immersive.supported,run:()=>{if(immersive.phase==='off')enableBrowserShortcuts(false);void (immersive.phase==='active'?immersive.leave():immersive.enter()).catch(error=>feedback(error.message));}};}
+function xrAction():SearchAction{return {label:'Enter VR · controller preview',keywords:'webxr quest controller mouse immersive virtual reality',available:!!view?.xrSupported,run:()=>{close();void view?.enterXR()?.catch(error=>feedback(error instanceof Error?error.message:String(error)));}};}
 document.addEventListener('fullscreenchange',()=>immersive.fullscreenChanged());
-window.addEventListener('pagehide',()=>{void immersive.leave().catch(()=>{});});
-// Capture F11 before local handlers; locked Escape keeps its normal app handlers.
-window.addEventListener('keydown',event=>{if(immersive.supported&&!browserShortcutsEnabled())handleImmersiveShortcut(event,()=>immersiveAction().run(),worldBinding('F11'));},true);
+window.addEventListener('pagehide',()=>{void immersive.leave().catch(()=>{});void view?.leaveXR()?.catch(()=>{});});
+// Probe once before the key gesture: requestSession must run on that gesture, not after an awaited support check.
+let xrShortcutSupported=false;
+if(view?.xrSupported)void navigator.xr?.isSessionSupported('immersive-vr').then(supported=>{xrShortcutSupported=supported;}).catch(()=>{});
+// Capture F11 before local handlers; prefer real VR where supported, otherwise keep desktop fullscreen and keyboard lock.
+window.addEventListener('keydown',event=>{if((xrShortcutSupported||immersive.supported)&&!browserShortcutsEnabled())handleImmersiveShortcut(event,()=>{if(xrShortcutSupported)xrAction().run();else immersiveAction().run();},worldBinding('F11'));},true);
 const settingsCatalog=createSettingsCatalog<SearchSetting>();
 const worldSettings=settingsCatalog.define('world',()=>[
     {label:'Lattice scale',keywords:'world lattice',definition:{key:'latticeScale',label:'Lattice scale',kind:'number' as const,min:1e-9},read:()=>store.world.settings?.latticeScale??1,write:(world:World,value:string|number|boolean)=>{world.settings??={latticeScale:1,names:'expanded'};world.settings.latticeScale=Number(value);}},
@@ -583,7 +588,7 @@ function searchActions():SearchAction[]{return [
  {label:'Account / Cloud',keywords:'account login sign in sign out cloud permissions members',run:openAccount},
  ...['Score tracker','Questboard','Leaderboard'].map(tab=>({label:`♾️ · ${tab}`,keywords:`infinity ∞ metrics timer score quests stars leaderboard ${tab}`,run:()=>{void import('./metrics/panel.ts').then(module=>module.openInfinityPanel(tab,openAccount)).catch(error=>feedback(String(error)));}})),
  {label:'Shortcuts',keywords:'keyboard shortcuts hotkeys keybindings controls bindings',run:openShortcuts},
- immersiveAction(),
+ immersiveAction(),xrAction(),
  ...spaceActions(),
  ...SCENE_TABS.map(([tab,label])=>({label:`Scene · ${label}`,keywords:`scene ${tab} ${tab==='audio'?'system audio sound connect code import':tab==='image'?'ui text images wallpaper background import paste download library private cloud files upload pixels color field glow palette theme colors':tab==='font'?'font size bold embolden typography import font':tab==='normalization'?'normalization correction thresholds':tab==='prompt'?'cloud generate generation history':''}`,run:()=>openScene(tab)})),
  ...VISUAL_TARGETS.map(([target,label])=>({label:`Visuals · ${label}`,keywords:`eye appearance visuals ${target==='nodeDefaults'?'global node sphere body':target==='text'?'font import typeface':target==='background'?'background ui surfaces':''}`,run:()=>openVisualSettings(target,[...selectedOrigins()],label),available:(target!=='nodes'&&target!=='nodeText')||!!selectedOrigins().length})),
@@ -795,6 +800,7 @@ const worldControls=defineMenu('world',()=>{
   open('World');for(const action of spaceActions())if(action.available!==false)button(action.label,action.run,tools,action.key);
   for(const item of worldSettings())appendSetting(tools,item);
   const immersion=immersiveAction(),immersiveButton=button(immersion.label,immersion.run);immersiveButton.disabled=immersion.available===false;immersiveButton.dataset.immersiveMode='';
+  const xr=xrAction();if(xr.available)button(xr.label,xr.run);
   button('History',openHistory);
   button('Camera & rotation',openNavigation);
   button('Show all nodes', () => { store.change(world => { for (const node of world.nodes) {node.hidden=false;node.collapsed=false;} });clearNodeSearch();close();refresh(); });
@@ -884,6 +890,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  {label:'Toggle contents facing camera',key:'F',run:()=>view?.toggleContentsFacing()},
  {id:worldShortcutId('R'),label:'Rotate node / orbit camera',gesture:'MB3, then move mouse',key:'',run:()=>view?.rotateHovered()},
  {id:worldShortcutId('move'),label:'Move selection / hovered',gesture:'Left click',key:'',run:()=>view?.moveHovered()},
+ ...(questGripShortcut&&includeUnavailable?[{id:'world:quest-grip-menu',label:'Quest grip · context menu',gesture:'MB2',key:'F8',run:()=>view?.menuHovered()}]:[]),
  {label:'Mount hovered / dismount',key:'M',run:()=>view?.mountTarget()},
  {label:'Save workspace state',key:'5',run:()=>{
   flushLiveForms();view?.saveCamera();

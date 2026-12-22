@@ -5,9 +5,10 @@ import { auditAccessHosts } from './cloudflare-access-probes.mjs';
 
 const branch = process.argv[2];
 const uploaded = process.argv[3] === '--uploaded';
-if (!/^pr-[1-9][0-9]*$/.test(branch ?? '') ||
+const quest = branch === 'quest' || /^quest-pr-[1-9][0-9]*$/.test(branch ?? '');
+if ((!/^pr-[1-9][0-9]*$/.test(branch ?? '') && !quest) ||
     process.argv.length !== (uploaded ? 4 : 3)) {
-  throw new Error('Usage: node scripts/cloudflare-preview-check.mjs pr-<number> [--uploaded]');
+  throw new Error('Usage: node scripts/cloudflare-preview-check.mjs pr-<number>|quest|quest-pr-<number> [--uploaded]');
 }
 const account = process.env.CLOUDFLARE_ACCOUNT_ID;
 const token = process.env.CLOUDFLARE_API_TOKEN;
@@ -52,7 +53,14 @@ if (uploaded) {
 const asset = (await readdir('dist/assets')).find(file => file.endsWith('.js'));
 if (!asset) throw new Error('Build before checking preview protection.');
 const paths = ['/api/draft', '/api/draft?asset=sha256:0000000000000000000000000000000000000000000000000000000000000000', '/', '/index.html', '/source.json', '/favicon.svg', `/assets/${encodeURIComponent(asset)}`];
-const failures = await auditAccessHosts(hosts, paths, { timeoutMs: 20000,
+if (quest) {
+  const files = await readdir('dist');
+  if (!files.includes('manifest.json')) throw new Error('Missing Quest download manifest.');
+  paths.push('/manifest.json');
+  for (const name of await readdir('dist/assets')) paths.push('/assets/' + encodeURIComponent(name));
+  if (files.includes('omnium-quest.apk')) paths.push('/omnium-quest.apk');
+}
+const failures = await auditAccessHosts(hosts, [...new Set(paths)], { timeoutMs: 20000,
   onResult({ host, path, protectedHost, status }) {
     if (!protectedHost) console.error(`Access check failed: ${host}${path} (${status ?? 'request failed'}).`);
   },

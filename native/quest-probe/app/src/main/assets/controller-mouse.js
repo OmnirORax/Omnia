@@ -1,0 +1,125 @@
+/* Native Quest controller mouse bridge.
+ * Only non-primary controller edges are injected. The SDK's real trigger,
+ * cursor hover, scrolling, and physical mouse events remain untouched.
+ */
+(() => {
+  if (window.__omniumQuestMouse) return;
+  const POINTER_ID = 920121, masks = [1, 4, 2, 8, 16];
+  let last = null, active = null, capture = null, flipY = true;
+  const held = new Set();
+  const native = {
+    set: Element.prototype.setPointerCapture,
+    release: Element.prototype.releasePointerCapture,
+    has: Element.prototype.hasPointerCapture
+  };
+  // Match the existing WebXR pointer-capture shim, scoped to only our reserved id.
+  Element.prototype.setPointerCapture = function(id) {
+    if (id === POINTER_ID && active) { capture = this; return; }
+    return native.set.call(this, id);
+  };
+  Element.prototype.releasePointerCapture = function(id) {
+    if (id === POINTER_ID) { if (capture === this) capture = null; return; }
+    return native.release.call(this, id);
+  };
+  Element.prototype.hasPointerCapture = function(id) {
+    return id === POINTER_ID ? capture === this : native.has.call(this, id);
+  };
+  const emit = (target, type, p, button, buttons, mods, pointer = true) => {
+    const init = {clientX:p.x, clientY:p.y, button, buttons, bubbles:true,
+      cancelable:true, composed:true, ...mods};
+    return target.dispatchEvent(pointer
+      ? new PointerEvent(type,{...init,pointerId:POINTER_ID,pointerType:'mouse',isPrimary:true})
+      : new MouseEvent(type,init));
+  };
+  const point = (x, y, flippedY) => {
+    const v = window.visualViewport;
+    const w = v?.width || innerWidth, h = v?.height || innerHeight;
+    const ox = v?.offsetLeft || 0, oy = v?.offsetTop || 0;
+    const a = {x:x*w+ox,y:y*h+oy}, b = {x:x*w+ox,y:flippedY*h+oy};
+    // Calibrate the SDK's UV orientation against its own trusted browser hover.
+    // Use the ray corresponding to this button, not another controller's old cursor.
+    if (last) {
+      const da = Math.hypot(last.x-a.x,last.y-a.y), db = Math.hypot(last.x-b.x,last.y-b.y);
+      if (Math.min(da,db) < 60) flipY = db < da;
+      if (Math.min(da,db) < 12) return {x:last.x,y:last.y};
+    }
+    return flipY ? b : a;
+  };
+  const hit = p => document.elementFromPoint(p.x,p.y);
+  const targetFor = (p) => capture?.isConnected ? capture :
+    active?.target?.isConnected ? active.target : hit(p);
+  const cancel = (source = null) => {
+    if (active && (source === null || source === active.source)) {
+      const gesture = active;
+      const target = targetFor(gesture.last);
+      if (target) emit(target,'pointercancel',gesture.last,gesture.button,0,gesture.mods);
+      active = null; capture = null;
+    }
+    if (source === null) held.clear();
+  };
+  window.addEventListener('pointermove', event => {
+    if (!event.isTrusted) return;
+    last = {x:event.clientX,y:event.clientY};
+    if (!active) return;
+    const p = last;
+    // Small ray jitter must not turn a stationary right click into a camera drag.
+    if (active.button === 2 && !active.moved && Math.hypot(p.x-active.start.x,p.y-active.start.y) < 5) return;
+    if (p.x === active.last.x && p.y === active.last.y) return;
+    const target = targetFor(p);
+    if (!target) { cancel(); return; }
+    active.moved ||= Math.hypot(p.x-active.start.x,p.y-active.start.y) >= 5;
+    active.last = p;
+    // Reuse Chromium's hover stream. No JS injection or Android callback per frame.
+    event.stopImmediatePropagation();
+    const gesture = active;
+    emit(target,'pointermove',p,-1,masks[gesture.button],gesture.mods);
+    if (active === gesture && gesture.compat) emit(target,'mousemove',p,0,masks[gesture.button],gesture.mods,false);
+  },true);
+  window.addEventListener('blur', () => cancel());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); });
+  window.__omniumQuestMouse = {
+    edge(source, bit, button, down, x, y, flippedY, ctrlKey, shiftKey, altKey, metaKey) {
+      const p = point(x,y,flippedY);
+      const mods = {ctrlKey,shiftKey,altKey,metaKey};
+      const identity = source + ':' + bit;
+      if (down) {
+        if (held.has(identity)) return;
+        held.add(identity);
+        // Omnium already owns one mouse drag at a time; don't reinterpret a held
+        // controller button after a different gesture releases.
+        if (active || ![1,2,3,4].includes(button)) return;
+        const target = hit(p);
+        if (!target) return;
+        const gesture = {source,identity,button,target,start:p,last:p,mods,moved:false,compat:false};
+        active = gesture;
+        gesture.compat = emit(target,'pointerdown',p,button,masks[button],mods);
+        if (active !== gesture) return;
+        if (gesture.compat) emit(target,'mousedown',p,button,masks[button],mods,false);
+        if (button === 2 && active === gesture) emit(target,'contextmenu',p,button,masks[button],mods,false);
+      } else {
+        held.delete(identity);
+        if (!active || active.identity !== identity) return;
+        const gesture = active;
+        const end = gesture.button === 2 && !gesture.moved &&
+          Math.hypot(p.x-gesture.start.x,p.y-gesture.start.y) < 5 ? gesture.start : p;
+        const target = targetFor(end);
+        if (target) {
+          emit(target,'pointerup',end,button,0,mods);
+          if (gesture.compat) emit(target,'mouseup',end,button,0,mods,false);
+          if (!gesture.moved && Math.hypot(end.x-gesture.start.x,end.y-gesture.start.y)<5)
+            emit(target,'auxclick',end,button,0,mods,false);
+        }
+        active = null; capture = null;
+      }
+    },
+    cancelButton(source, bit) {
+      const identity = source + ':' + bit;
+      if (active?.identity === identity) cancel(source);
+      held.delete(identity);
+    },
+    cancel(source = null) {
+      cancel(source);
+      if (source !== null) for (const id of held) if (id.startsWith(source+':')) held.delete(id);
+    }
+  };
+})();

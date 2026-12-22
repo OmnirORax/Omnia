@@ -12,6 +12,11 @@ async function preflight(script, scenario, args = []) {
   try {
     await mkdir(join(directory, 'dist/assets'), { recursive: true });
     await writeFile(join(directory, 'dist/assets/app.js'), '');
+    if (args[0] === 'quest' || args[0]?.startsWith('quest-pr-')) {
+      await writeFile(join(directory, 'dist/manifest.json'), '{}');
+      await writeFile(join(directory, 'dist/assets/apk-part.bin'), 'chunk');
+      await writeFile(join(directory, 'dist/omnium-quest.apk'), 'apk');
+    }
     const source = `
       import childProcess from 'node:child_process';
       import { syncBuiltinESMExports } from 'node:module';
@@ -51,7 +56,10 @@ async function preflight(script, scenario, args = []) {
         if (scenario === 'lookalike') location = 'https://team.cloudflareaccess.com.evil.example/cdn-cgi/access/login';
         if (scenario === 'wrong-path') location = 'https://team.cloudflareaccess.com/other';
         if (scenario === 'http-login') location = 'http://team.cloudflareaccess.com/cdn-cgi/access/login';
-        return new Response('', { status: scenario === 'public' ? 200 : 302, headers: { location } });
+        const exposed = scenario === 'public-apk' && url.pathname === '/omnium-quest.apk' ||
+          scenario === 'public-part' && url.pathname === '/assets/apk-part.bin' ||
+          scenario === 'public-manifest' && url.pathname === '/manifest.json';
+        return new Response('', { status: scenario === 'public' || exposed ? 200 : 302, headers: { location } });
       };
       process.argv = ['node', ${JSON.stringify(script)}, ...${JSON.stringify(args)}];
       await import(${JSON.stringify(new URL(`../scripts/${script}`, import.meta.url).href)});
@@ -85,6 +93,16 @@ for (const scenario of ['public', 'lookalike', 'network-error', 'api-error', 'wr
   test(`preview preflight blocks ${scenario}`, async () => {
     const result = await preflight('cloudflare-preview-check.mjs', scenario, ['pr-64']);
     assert.equal(result.status, 1, result.stderr);
+  });
+}
+for (const branch of ['quest', 'quest-pr-121']) {
+  test(`Quest portal ${branch} requires Access for all download files`, async () => {
+    const result = await preflight('cloudflare-preview-check.mjs', 'protected', [branch]);
+    assert.equal(result.status, 0, result.stderr);
+    for (const scenario of ['public-apk', 'public-part', 'public-manifest']) {
+      const result = await preflight('cloudflare-preview-check.mjs', scenario, [branch]);
+      assert.equal(result.status, 1, result.stderr);
+    }
   });
 }
 test('preview verifier rejects production branch input', async () => {

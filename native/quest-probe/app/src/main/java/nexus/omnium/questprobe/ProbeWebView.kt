@@ -1,0 +1,216 @@
+package nexus.omnium.questprobe
+
+import android.content.Context
+import android.util.AttributeSet
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
+import android.view.inputmethod.TextAttribute
+import android.webkit.WebView
+
+// Observe callbacks, never store the text or key values. Keep Chromium as the editor.
+class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, attrs) {
+    var diagnostics = false
+    var directIme = false
+    var nativeIme = true
+    var onHardwareKey: ((KeyEvent) -> Boolean)? = null
+    var onEditorTap: ((Float, Float) -> Unit)? = null
+    @Volatile private var controllerModifiers = 0
+    private var panelInputMode = false
+    private data class FacePress(val task: Runnable, val emit: () -> Unit)
+    private val pendingFace = mutableMapOf<Pair<String, Int>, FacePress>()
+
+    // Only the initial face-button press waits for its possible chord partner.
+    // A normal short tap is dispatched immediately at release, not after a timer.
+    fun deferredFaceEdge(source: String, bit: Int, button: Int, down: Boolean,
+        u: Float, v: Float, root: View, allowed: () -> Boolean) {
+        val key = source to bit
+        if (panelInputMode || !allowed()) return
+        if (!down) {
+            pendingFace.remove(key)?.let { pending ->
+                removeCallbacks(pending.task)
+                pending.emit()
+            }
+            controllerMouseEdge(source, bit, button, false, u, v, root)
+            return
+        }
+        if (pendingFace.containsKey(key)) return
+        val emit: () -> Unit = {
+            if (!panelInputMode && allowed()) controllerMouseEdge(source, bit, button, true, u, v, root)
+        }
+        val task = Runnable {
+            pendingFace.remove(key)
+            emit()
+        }
+        pendingFace[key] = FacePress(task, emit)
+        postDelayed(task, FACE_DISPATCH_DELAY_MS)
+    }
+
+    fun setPanelInputMode(active: Boolean) {
+        panelInputMode = active
+        cancelControllerMouse()
+        pendingTap?.let { removeCallbacks(it) }
+        tapCandidate = false
+    }
+
+    fun noteControllerModifiers(event: KeyEvent) {
+        controllerModifiers = event.metaState
+    }
+
+    fun controllerMouseEdge(source: String, bit: Int, button: Int, down: Boolean, u: Float, v: Float, root: View) {
+        if (width <= 0 || height <= 0 || root.width <= 0 || root.height <= 0) return
+        val rootLocation = IntArray(2)
+        val webLocation = IntArray(2)
+        root.getLocationInWindow(rootLocation)
+        getLocationInWindow(webLocation)
+        val x = (u * root.width + rootLocation[0] - webLocation[0]) / width
+        val y = (v * root.height + rootLocation[1] - webLocation[1]) / height
+        val flippedY = ((1f - v) * root.height + rootLocation[1] - webLocation[1]) / height
+        val mods = controllerModifiers
+        val ctrl = mods and KeyEvent.META_CTRL_ON != 0
+        val shift = mods and KeyEvent.META_SHIFT_ON != 0
+        val alt = mods and KeyEvent.META_ALT_ON != 0
+        val meta = mods and KeyEvent.META_META_ON != 0
+        evaluateJavascript("window.__omniumQuestMouse?.edge('$source',$bit,$button,$down,$x,$y,$flippedY,$ctrl,$shift,$alt,$meta)", null)
+    }
+
+    fun cancelControllerMouseButton(source: String, bit: Int) {
+        evaluateJavascript("window.__omniumQuestMouse?.cancelButton('$source',$bit)", null)
+    }
+
+    fun cancelControllerMouse(source: String? = null) {
+        val keys = pendingFace.keys.filter { source == null || it.first == source }
+        keys.forEach { key -> pendingFace.remove(key)?.let { removeCallbacks(it.task) } }
+        val arg = if (source == null) "null" else "'$source'"
+        evaluateJavascript("window.__omniumQuestMouse?.cancel($arg)", null)
+    }
+    private var downX = 0f
+    private var downY = 0f
+    private var tapCandidate = false
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var pendingTap: Runnable? = null
+
+    private fun scheduleEditorTap(x: Float, y: Float) {
+        if (!nativeIme || width == 0 || height == 0) return
+        pendingTap?.let { removeCallbacks(it) }
+        val rx = x / width
+        val ry = y / height
+        val task = Runnable {
+            pendingTap = null
+            if (nativeIme && hasFocus()) onEditorTap?.invoke(rx, ry)
+        }
+        pendingTap = task
+        postDelayed(task, 100)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (panelInputMode) return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; tapCandidate = true; pendingTap?.let { removeCallbacks(it) } }
+            MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) tapCandidate = false
+            MotionEvent.ACTION_CANCEL -> tapCandidate = false
+        }
+        val handled = super.onTouchEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            if (tapCandidate && handled && kotlin.math.abs(event.x - downX) <= slop && kotlin.math.abs(event.y - downY) <= slop) scheduleEditorTap(event.x, event.y)
+            tapCandidate = false
+        }
+        return handled
+    }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (panelInputMode) return true
+        return super.onHoverEvent(event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (panelInputMode) return true
+        val handled = super.onGenericMotionEvent(event)
+        if (event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE && event.actionButton == MotionEvent.BUTTON_PRIMARY) {
+            scheduleEditorTap(event.x, event.y)
+        }
+        return handled
+    }
+    var onImeStatus: ((String) -> Unit)? = null
+    private var connections = 0
+    private var commits = 0
+    private var compositions = 0
+    private var keys = 0
+    private var closed = 0
+    private var rejected = 0
+
+    fun resetImeCounts() {
+        connections = 0
+        commits = 0
+        compositions = 0
+        keys = 0
+        closed = 0
+        rejected = 0
+        publish()
+    }
+
+    private fun publish() {
+        onImeStatus?.invoke("Web IME: sessions $connections | commits $commits | composing $compositions | keys $keys | closed $closed | rejected $rejected")
+    }
+
+    private fun record(kind: Int, accepted: Boolean = true) {
+        post {
+            if (diagnostics) {
+                when (kind) {
+                    0 -> connections++
+                    1 -> commits++
+                    2 -> compositions++
+                    3 -> keys++
+                    4 -> closed++
+                }
+                if (!accepted) rejected++
+                publish()
+            }
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        noteControllerModifiers(event)
+        if (onHardwareKey?.invoke(event) == true) return true
+        val handled = super.dispatchKeyEvent(event)
+        // Do not allow the Android Escape -> Back fallback to leave this panel.
+        return handled || event.keyCode == KeyEvent.KEYCODE_ESCAPE
+    }
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        // In native mode the WebView still owns DOM focus/caret, but must not
+        // compete with the proven Android EditText for the system keyboard.
+        if (nativeIme) return null
+        val connection = super.onCreateInputConnection(outAttrs) ?: return null
+        // Explicit A/B: request non-fullscreen editing without changing text type,
+        // selection, composition, or the underlying Chromium InputConnection.
+        if (directIme) outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_NO_FULLSCREEN
+        if (!diagnostics) return connection
+        record(0)
+        return object : InputConnectionWrapper(connection, false) {
+            override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean =
+                super.commitText(text, newCursorPosition).also { record(1, it) }
+
+            override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean =
+                super.commitText(text, newCursorPosition, textAttribute).also { record(1, it) }
+
+            override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean =
+                super.setComposingText(text, newCursorPosition).also { record(2, it) }
+
+            override fun setComposingText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean =
+                super.setComposingText(text, newCursorPosition, textAttribute).also { record(2, it) }
+
+            override fun sendKeyEvent(event: KeyEvent): Boolean =
+                super.sendKeyEvent(event).also { record(3, it) }
+
+            override fun closeConnection() {
+                super.closeConnection()
+                record(4)
+            }
+        }
+    }
+}
