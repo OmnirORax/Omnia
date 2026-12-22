@@ -1,3 +1,4 @@
+import {effectiveInkMaterial} from '../scene/imageV2Settings.ts';
 import {sameValue} from '../core/equality.ts';
 import {createRootPaintRevision} from './spatialPresentationStyle.ts';
 import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
@@ -63,10 +64,10 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const mappedGlow=preview?.leaf==='borderGlow'?windowContourRenderGlow(palette,profile):profile;
  const backgroundColor=preview?.leaf==='borderGlow'&&windowContourUsesNativeShadow(palette,true)?backgroundInkMaterial(palette)?.color:undefined;
  const rgb=backgroundColor?paletteRGB(backgroundColor).map(v=>v/255):source(preview?.channel??'textGlow');
- const hue=acRotateHueRGB(mappedGlow.sourceMode==='hue'?acHueRGB(rgb):rgb,acHueShift(mappedGlow));
+ const hue=acRotateHueRGB(!backgroundColor&&mappedGlow.sourceMode==='hue'?acHueRGB(rgb):rgb,backgroundColor?effectiveInkMaterial(palette,'background').edgeHueGap:acHueShift(mappedGlow));
  const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
  const alpha=acTextEmissionEnabled(mappedGlow)?peak(light):0;
- return {...base,color,opacity:1-tuning.transparency,glowColor:hex(setPeak(light,alpha>0?1:0)),glow:alpha*(preview?1:1-tuning.transparency),glowSpread:mappedGlow.spread};
+ return {...base,color,opacity:1-tuning.transparency,glowColor:hex(backgroundColor?hue:setPeak(light,alpha>0?1:0)),glow:alpha*(preview?1:1-tuning.transparency),glowSpread:mappedGlow.spread};
 }
 export function textBorderStyle(paint:Paint={}){const value=renderedTextPaint(paint),halo=textGlowShadow(value.glow,value.glowColor,value.glowSpread);return {borderColor:value.color,boxShadow:halo==='none'?'var(--omnium-custom-shadow,0 0 0 transparent)':`var(--omnium-custom-shadow,0 0 0 transparent),${halo}`};}
 const scrollbarCSS=`
