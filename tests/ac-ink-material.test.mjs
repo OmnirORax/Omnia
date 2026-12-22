@@ -143,3 +143,16 @@ test('reset selected responses preserves chosen colors, locked carrier values an
  assert.deepEqual(after.paintLocks,before.paintLocks);assert.deepEqual(after.acChannels,before.acChannels);
  assert.ok(validImageV2Settings(settings));
 });
+
+test('reset preserves the Auto background color choice and its saved manual color',()=>{
+ const world=emptyWorld(),keys=paintHierarchyKeys('ordinary',['background']);
+ configureImageColorRule(world,undefined,{uiEmission:{...DEFAULT_UI_EMISSION,saturation:.7}},true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const colored=acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:true,color:'#234567',brightness:.4,transparency:.5,saturation:1.6});
+ const next=acResetCarrierResponses(colored),settings=next.appearance.imageColors.default.imageV2;
+ assert.deepEqual(paintLeafMaterial(settings,'ordinary','background'),{...acInkMaterial(),color:'#234567',backgroundAutoColor:true});
+ const tuning=paintLeafTuning(settings,'ordinary','background');assert.equal(tuning.brightness,1);assert.equal(tuning.transparency,0);
+ const manual=acEditMaterialWorld(next,undefined,keys,{backgroundAutoColor:false}).appearance.imageColors.default.imageV2;
+ assert.deepEqual(paintLeafMaterial(manual,'ordinary','background'),{...acInkMaterial(),color:'#234567'});
+ assert.ok(validImageV2Settings(manual));
+});

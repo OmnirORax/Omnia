@@ -121,9 +121,7 @@ export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:Ink
 /** Resolve the linked material, or the legacy snapshot/default when unbound. */
 export function paintLeafMaterial(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):ACInkMaterial{
  const material=paintLeafTuning(settings,source,leaf).material;
- const resolved=material?{...material,color:material.color??null,adaptiveContrastRestore:material.adaptiveContrastRestore??false,adaptiveContrastThreshold:material.adaptiveContrastThreshold??.5}:acInkMaterial(settings?.uiEmission);
- if(leaf==='background')return {...resolved,backgroundAutoColor:resolved.backgroundAutoColor??false};
- return resolved;
+ return material?{...material,color:material.color??null,adaptiveContrastRestore:material.adaptiveContrastRestore??false,adaptiveContrastThreshold:material.adaptiveContrastThreshold??.5}:acInkMaterial(settings?.uiEmission);
 }
 /** Auto backgrounds reuse a solid, background-derived palette color. Resolve it
  * at the presentation boundary, never overwrite the authored manual input. */
@@ -156,7 +154,8 @@ export function editInkMaterials(settings:PaletteSettings|undefined,keys:readonl
 export function captureInkResponse(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf,keys?:readonly (keyof InkFilterEdit)[]):InkFilterEdit{
  const tuning=paintLeafTuning(settings,source,leaf),material=paintLeafMaterial(settings,source,leaf);
  const config:InkFilterEdit={...material,brightness:tuning.brightness,transparency:tuning.transparency};
- if(leaf!=='background')delete config.backgroundAutoColor;
+ if(leaf==='background')config.backgroundAutoColor=material.backgroundAutoColor??false;
+ else delete config.backgroundAutoColor;
  if(supportsInkTuning(leaf,'contourWidth'))config.contourWidth=paintLeafContourWidth(settings,source);
  if(!keys)return config;
  return Object.fromEntries(Object.entries(config).filter(([key])=>keys.includes(key as keyof InkFilterEdit))) as InkFilterEdit;
