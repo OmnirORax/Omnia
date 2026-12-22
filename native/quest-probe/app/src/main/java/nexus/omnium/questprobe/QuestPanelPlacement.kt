@@ -7,7 +7,8 @@ import kotlin.math.PI
 import java.util.Locale
 
 internal const val FACE_CHORD_WINDOW_MS = 100L
-internal const val FACE_DISPATCH_DELAY_MS = 130L
+private const val FACE_CHORD_HOLD_MS = 120L
+internal const val FACE_DISPATCH_DELAY_MS = FACE_CHORD_WINDOW_MS + FACE_CHORD_HOLD_MS + 20L
 internal val faceButtonMask = ButtonBits.ButtonA or ButtonBits.ButtonB or ButtonBits.ButtonX or ButtonBits.ButtonY
 private val rightChord = ButtonBits.ButtonA or ButtonBits.ButtonB
 private val leftChord = ButtonBits.ButtonX or ButtonBits.ButtonY
@@ -21,6 +22,8 @@ private val directionMask = ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbLD
 // One chord per complete press/release cycle. A late second press is not a chord.
 internal class PanelModeChord {
     private var firstAt = 0L
+    private var bothAt = -1L
+    private var blocked = false
     private var previous = 0
     @Volatile var epoch = 0
         private set
@@ -35,17 +38,33 @@ internal class PanelModeChord {
         previous = faces
         if (faces == 0) {
             latched = false
+            blocked = false
+            bothAt = -1L
             return false
         }
-        // Never take ownership of an ongoing mouse or stick gesture.
-        if (latched || buttons and (gripMask or triggerMask or directionMask) != 0) return false
-        if ((faces == rightChord || faces == leftChord) && now - firstAt <= FACE_CHORD_WINDOW_MS) {
-            latched = true
-            active = !active
-            epoch++
-            return true
+        if (latched || blocked) return false
+        // Once other input joins the gesture, require a fresh face-button cycle.
+        if (buttons and (gripMask or triggerMask or directionMask) != 0) {
+            blocked = true
+            return false
         }
-        return false
+        val both = faces == rightChord || faces == leftChord
+        if (!both) {
+            if (bothAt >= 0L) blocked = true
+            return false
+        }
+        if (bothAt < 0L) {
+            if (now - firstAt > FACE_CHORD_WINDOW_MS) {
+                blocked = true
+                return false
+            }
+            bothAt = now
+        }
+        if (now - bothAt < FACE_CHORD_HOLD_MS) return false
+        latched = true
+        active = !active
+        epoch++
+        return true
     }
 }
 
@@ -71,6 +90,10 @@ internal class QuestPanelPlacement(
     private var curve = 0
     private var cylinderRadius = 0f
     private var initialized = false
+    private var awaitNeutral = false
+    private var depthAnchor = Vector3(0f, 0f, 0f)
+    private var depthX = 0f
+    private var depthZ = 1f
     private var previousBits = 0
     private var lastTime = 0L
     private var pendingFace = 0
@@ -104,6 +127,7 @@ internal class QuestPanelPlacement(
     }
 
     fun begin() {
+        awaitNeutral = true
         previousBits = 0
         pendingFace = 0
         pendingTrigger = 0
@@ -211,8 +235,16 @@ internal class QuestPanelPlacement(
     }
 
     private fun applyPose(next: Pose) {
-        if (next != pose) {
-            pose = next
+        // Clamp the visible panel center in the fixed level reference frame,
+        // never the cylinder origin. Project only the excess depth out of
+        // the intended movement; sideways and vertical motion stay continuous.
+        val t = next.t
+        val depth = (t.x - depthAnchor.x) * depthX + (t.z - depthAnchor.z) * depthZ
+        val excess = depth - depth.coerceIn(MIN_WINDOW_DEPTH, MAX_WINDOW_DEPTH)
+        val bounded = if (excess == 0f) next else Pose(Vector3(
+            t.x - depthX * excess, t.y, t.z - depthZ * excess), next.q)
+        if (bounded != pose) {
+            pose = bounded
             writePose()
         }
     }
@@ -223,8 +255,12 @@ internal class QuestPanelPlacement(
     private fun recenter() {
         // Restore the captured visible-center pose relative to the current
         // level head pose, not to the previous room or cylinder origin.
-        pose = viewerPose().removePitchAndRoll() *
-            Pose(Vector3(.203f, .086f, 2.519f), Quaternion(0f, -2f, 0f))
+        val reference = viewerPose().removePitchAndRoll()
+        depthAnchor = reference.t
+        val front = (reference * Pose(Vector3(0f, 0f, 1f))).t
+        depthX = front.x - depthAnchor.x
+        depthZ = front.z - depthAnchor.z
+        pose = reference * Pose(Vector3(.203f, .086f, 2.519f), Quaternion(0f, -2f, 0f))
         if (scale != DEFAULT_SCALE) {
             scale = DEFAULT_SCALE
             entity.setComponent(Scale(Vector3(scale, scale, scale)))
@@ -383,6 +419,13 @@ internal class QuestPanelPlacement(
         lastTime = now
         val lastBits = previousBits
         previousBits = bits
+        if (awaitNeutral) {
+            val neutralMask = faceButtonMask or gripMask or triggerMask or directionMask or
+                ButtonBits.ButtonThumbLClick or ButtonBits.ButtonThumbRClick
+            if (bits and neutralMask != 0) return
+            awaitNeutral = false
+            return
+        }
         // Track face releases, but do not switch the edited operation mid-gesture.
         if (pendingTrigger == 0 && bits and triggerMask == 0) updateFaceMode(bits, lastBits)
         else pendingFace = 0
@@ -391,12 +434,8 @@ internal class QuestPanelPlacement(
             if (bits and directionMask == 0) suppressStickUntilNeutral = false
             else return
         }
-        val clicks = ButtonBits.ButtonThumbLClick or ButtonBits.ButtonThumbRClick
-        if (bits and (gripMask or triggerMask or directionMask) == 0 &&
-            lastBits and directionMask == 0 && bits and lastBits.inv() and clicks != 0) {
-            recenter()
-            return
-        }
+        // Thumb-click bits can be synthesized by the SDK during stick tilt.
+        // Recenter only via the deliberate same-controller index+grip chord.
         val leftStick = bits and (ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbLD or
             ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbLR) != 0
         val rightStick = bits and (ButtonBits.ButtonThumbRU or ButtonBits.ButtonThumbRD or
@@ -479,6 +518,8 @@ internal class QuestPanelPlacement(
     }
 
     private companion object {
+        const val MIN_WINDOW_DEPTH = .6f
+        const val MAX_WINDOW_DEPTH = 4f
         const val DEFAULT_SCALE = 3f
         const val DEFAULT_CURVE = 90
         const val DEFAULT_MOVE_SNAP_CM = 15
