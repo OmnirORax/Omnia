@@ -303,9 +303,9 @@ function pickScreenColor(){
   if(!cancelWallpaperPicker)return;
   cancelWallpaperPicker=cycleWallpaperPicker=acceptWallpaperPicker=undefined;
   cancelAnimationFrame(frame);overlay.remove();
-  showAppearancePreview(view.previewAppearance(store.world));
   if(color&&store.world===base&&store.presentationWorld===store.world)
    attempt(()=>store.change(world=>acApplyAppearance(world,edit(world,color))));
+  showAppearancePreview(view.previewAppearance(store.world));
  };
  cancelWallpaperPicker=()=>finish();
  const preview=()=>{
@@ -330,7 +330,7 @@ function pickScreenColor(){
   cancelAnimationFrame(frame);frame=0;drag=undefined;editingClick=false;
   if(!manual){
    try{
-    const color=view.session.pickColor(x,y);if(!color)return;
+    const color=last;if(!color)return;
     const sample=hsv(color);hue=sample.h;saturation=sample.s;value=sample.v;manual=true;
     x=Math.max(86,Math.min(innerWidth-86,x));y=Math.max(86,Math.min(innerHeight-106,y));moveReticle();
     Object.assign(reticle.style,{width:'164px',height:'164px'});Object.assign(hueStrip.style,{bottom:'-18px',height:'12px'});
@@ -343,7 +343,8 @@ function pickScreenColor(){
   }
  };
  acceptWallpaperPicker=()=>{
-  try{finish(manual?manualColor:view.session.pickColor(x,y));}catch(error){finish();feedback(String(error));}
+  // Commit the displayed sample, not a new read of a potentially animated wallpaper.
+  try{finish(last);}catch(error){finish();feedback(String(error));}
  };
  const adjustManual=(event:PointerEvent)=>{
   if(drag==='sv'){const box=reticle.getBoundingClientRect();saturation=clamp((event.clientX-box.left)/box.width);value=1-clamp((event.clientY-box.top)/box.height);}
