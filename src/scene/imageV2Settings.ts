@@ -117,7 +117,10 @@ export function paintLeafTuning(settings:PaletteSettings|undefined,source:PaintS
  return material?{...stored,...resolveInkFilterTuning(settings?.inkFilters,leaf),material}:stored;
 }
 export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:InkLeaf,automatic=true){
- return automatic?paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf):DEFAULT_PAINT_TUNING;
+ if(!automatic)return DEFAULT_PAINT_TUNING;
+ const tuning=paintLeafTuning(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf),material=tuning.material;
+ if((leaf==='background'||leaf==='border')&&material?.color&&!material.backgroundAutoColor)return {...tuning,material:{...material,bwCutoff:0,neutralBlackOnly:false,edgeExcludeBW:false}};
+ return tuning;
 }
 /** Resolve the linked material, or the legacy snapshot/default when unbound. */
 export function paintLeafMaterial(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):ACInkMaterial{
