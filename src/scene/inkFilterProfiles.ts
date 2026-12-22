@@ -35,6 +35,7 @@ export const GLOW_VALUE_DOFS={
  sourceMode:{kind:'enum',values:['rgb','hue','hueShift'],supports:ALL_GLOW_LEAVES},
  hueShiftReverse:{kind:'boolean',supports:ALL_GLOW_LEAVES},
  sharp:{kind:'boolean',supports:ALL_GLOW_LEAVES},
+ clipInterior:{kind:'boolean',supports:['borderGlow'] as const},
  textEmissionEnabled:{kind:'boolean',supports:ALL_GLOW_LEAVES},
  textureGlowEnabled:{kind:'boolean',supports:TEXT_GLOW_LEAVES},
  patternIntensityCoupled:{kind:'boolean',supports:TEXT_GLOW_LEAVES},

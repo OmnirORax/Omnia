@@ -202,6 +202,11 @@ export function effectiveMotifGlow(settings:PaletteSettings|undefined,channel:'t
  const leaf=channel==='textGlow'?'glyphGlow':channel,source=motifMapped(settings,channel)?'motif':'ordinary';
  return glowLeafProfile(settings,source,leaf);
 }
+/** Outer-only window contours use the existing native uniform ink/shadow route.
+ * AC remains enabled; only its spatial window contour presentation is bypassed. */
+export function windowContourUsesNativeShadow(settings:PaletteSettings|undefined,automatic:boolean){
+ return automatic&&effectiveMotifGlow(settings,'borderGlow')?.clipInterior===true;
+}
 export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
  const emission={...DEFAULT_UI_EMISSION,...settings.uiEmission,enabled:true};
  return {...motifSourceSettings(settings),...uiEmissionPalette(emission),...(settings.inkFilters?{inkFilters:settings.inkFilters}:{}),...(settings.paintTuning?{paintTuning:settings.paintTuning}:{}),...(settings.motifGlow?{motifGlow:settings.motifGlow}:{}),...(settings.glowProfiles?{glowProfiles:settings.glowProfiles}:{})};

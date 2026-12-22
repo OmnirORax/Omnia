@@ -690,6 +690,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ()=>mixedGlow(g=>!!g.colorLimit?.enabled,'colorLimit'));
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
  const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
+ const clipInteriorRow=checkbox('Outer glow only (native)',()=>!!glow().clipInterior,on=>updateGlow({clipInterior:on}),()=>!numericGlowEditable()||!supportsSelectedDof('clipInterior'),()=>mixedGlow(g=>!!g.clipInterior,'clipInterior'));
+ syncs.push(()=>{clipInteriorRow.style.display=draft||!selectedDofSupport().leaves.includes('borderGlow')||!supportsSelectedDof('clipInterior')?'none':'';});
  const sharpRow=checkbox('Sharp ink',()=>sharedId()?glow().sharp:selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!numericGlowEditable()||!supportsSelectedDof('sharp'));
  const sharpInput=sharpRow.querySelector('input')!;
  syncs.push(()=>{const values=sharedId()?[]:selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=!sharedId()&&values.some(Boolean)&&!values.every(Boolean);sharpInput.setAttribute('aria-checked',sharpInput.indeterminate?'mixed':String(sharpInput.checked));});
@@ -728,7 +730,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
+ paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,clipInteriorRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
  effectRow.append('Text effect',dropdown(effect));body.append(effectRow);

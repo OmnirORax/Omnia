@@ -5,7 +5,7 @@ import {activeUiEmission,activeACGlow,acCoreRadiance,acCoreHighlight,acHueRGB,ac
 import {acSourceInkRGB,acSourceTuning,acAdjustInkRGB,acMaterialDisplayRGB} from '../properties/acSourceInk.ts';
 import {acEmissionResponse,limitACEmissionColor} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
-import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning,backgroundInkMaterial} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,glowLeafProfile,paintLeafTuning,effectivePaintTuning,backgroundInkMaterial,windowContourUsesNativeShadow} from '../scene/imageV2Settings.ts';
 import {isInkLeaf,type MotifColorChannel,type PaintSource,type GlowLeaf,type PaintLeaf} from '../scene/autoColorChannels.ts';
 import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
 import type {TextPalette} from '../properties/textPalette.ts';
@@ -127,7 +127,7 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   const border=textBorderStyle({...nativeText,color:ruleAuto(rule,'border')?(dominant??nativeText.color):appearance?.text?.color,glow:borderHalo.glow,glowColor:borderHalo.glowColor,glowSpread:borderHalo.glowSpread});const borderTuning=effectivePaintTuning(palette,'border',ruleAuto(rule,'border'));
   const borderColor=ruleAuto(rule,'border')&&motifMapped(palette,'border')?palette?.colors[0]??border.borderColor:border.borderColor;
   const tunedBorder=borderTuning.material?paletteHex(acMaterialDisplayRGB(paletteRGB(borderColor).map(v=>v/255),borderTuning.material,borderTuning.brightness).map(v=>v*255)):borderTuning.brightness===1?borderColor:paletteHex(paletteRGB(borderColor).map(c=>Math.min(255,c*borderTuning.brightness)));
-  document.documentElement.toggleAttribute('data-spatial-auto-window-contour-glow',borderGlow);
+  document.documentElement.toggleAttribute('data-spatial-auto-window-contour-glow',borderGlow&&!windowContourUsesNativeShadow(palette,borderGlow));
   root.setProperty('--visual-text-border-base-color',borderColor);
   root.setProperty('--visual-text-border-color',borderTuning.transparency===0?tunedBorder:paintColor({color:tunedBorder,opacity:1-borderTuning.transparency}));root.setProperty('--visual-text-border-shadow',border.boxShadow);
   const buttonBorderAuto=ruleAuto(rule,'buttonBorder'),buttonBorderGlow=ruleAutoGlow(rule,'buttonBorderGlow');

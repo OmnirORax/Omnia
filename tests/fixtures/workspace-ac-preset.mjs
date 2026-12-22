@@ -8,7 +8,7 @@ import {writePaint} from '../../src/core/appearance.ts';
 export function editHierarchicalPreset(world){
  configureImageColorRule(world,undefined,{
   motifCustomColor:'#123456',
-  inkFilters:{shared:{},components:{background:{local:{color:'#345678'}}}},
+  inkFilters:{shared:{},components:{background:{local:{color:'#345678'}},borderGlow:{local:{clipInterior:true}}}},
   motifGlow:{...DEFAULT_AC_GLOW,stops:5},
   glowProfiles:{'ordinary:glyphGlow':{...DEFAULT_AC_GLOW,stops:4,propagation:'separate'},'motif:borderGlow':{...DEFAULT_AC_GLOW,stops:7}},
   paintTuning:{'ordinary:text':{brightness:.6,transparency:.3,material:{...acInkMaterial(),edgeSaturationGap:.25,edgeSaturationGapConditional:true}}},

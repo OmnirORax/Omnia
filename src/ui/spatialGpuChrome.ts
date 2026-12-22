@@ -1,5 +1,5 @@
 import {acSourceTuning,type ACInkMaterial} from '../properties/acSourceInk.ts';
-import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha,backgroundInkMaterial} from '../scene/imageV2Settings.ts';
+import {motifMapped,effectiveMotifGlow,effectivePaintTuning,automaticSurfaceAlpha,backgroundInkMaterial,windowContourUsesNativeShadow} from '../scene/imageV2Settings.ts';
 import './spatialGpuChrome.css';
 import {sameValue} from '../core/equality.ts';
 import {acquireSpatialRenderer} from './spatialRenderer.ts';
@@ -53,9 +53,9 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  let patternTargets=new Set<PaintLeaf>();
  let fill={background:false,button:false,border:false,buttonBorder:false};
  let checkboxActive=false,backgroundMaterial:ACInkMaterial|undefined;
- const contourConfig=(p:TextPalette|undefined,r:AutoColorRule|undefined,channel:ContourChannel)=>{
-  const leaf=glowChannel(channel),enabled=ruleAutoGlow(r,leaf),ac=effectiveMotifGlow(p,leaf,enabled);
-  return {enabled,ac,mappedFill:motifMapped(p,channel),mappedGlow:motifMapped(p,leaf),tuning:effectivePaintTuning(p,channel,ruleAuto(r,channel))};
+ const contourConfig=(p:TextPalette|undefined,r:AutoColorRule|undefined,channel:ContourChannel,native=false)=>{
+  const leaf=glowChannel(channel),enabled=ruleAutoGlow(r,leaf)&&!native,ac=effectiveMotifGlow(p,leaf,enabled);
+  return {enabled,ac,native,mappedFill:motifMapped(p,channel),mappedGlow:motifMapped(p,leaf),tuning:effectivePaintTuning(p,channel,ruleAuto(r,channel))};
  };
  let contours={border:contourConfig(undefined,undefined,'border'),buttonBorder:contourConfig(undefined,undefined,'buttonBorder')};
  const elementPaint=new Map<HTMLElement,{background?:'background'|'button';contour?:ContourChannel;managedGlow:boolean;sharedEmitter:boolean}>();
@@ -410,14 +410,16 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
  }
  function updateAppearance(nextRule:AutoColorRule|undefined,value:TextPalette|undefined,_paint:ResolvedPaint){
   rule=nextRule;
+  const nativeWindow=windowContourUsesNativeShadow(value,ruleAutoGlow(rule,'borderGlow'));
   const nextPatternTargets=patternSourceTargets(rule,value,['background','button','border','buttonBorder','borderGlow','buttonBorderGlow','checkbox']);
+  if(nativeWindow){nextPatternTargets.delete('border');nextPatternTargets.delete('borderGlow');}
   const nextPattern=nextPatternTargets.size?value:undefined;
   const next=rule?.enabled?screenSpatialPalette(value,!!nextPattern):undefined;
   const patternChanged=!sameValue([patternSettings(nextPattern),[...nextPatternTargets]],[patternSettings(patternPalette),[...patternTargets]]);
   const before=activeUiEmission(palette),emission=activeUiEmission(next);
-  const nextContours={border:contourConfig(next,rule,'border'),buttonBorder:contourConfig(next,rule,'buttonBorder')};
+  const nextContours={border:contourConfig(next,rule,'border',nativeWindow),buttonBorder:contourConfig(next,rule,'buttonBorder')};
   const nextBackgroundMaterial=backgroundInkMaterial(next);
-   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border'),buttonBorder:ruleAuto(rule,'buttonBorder')};
+   const nextFill={background:ruleAuto(rule,'background'),button:ruleAuto(rule,'button'),border:ruleAuto(rule,'border')&&!nativeWindow,buttonBorder:ruleAuto(rule,'buttonBorder')};
   const changed=new Set<LocalBox['channel']>();
   for(const channel of ['background','button','border','buttonBorder'] as const){
    const on=nextFill[channel],was=fill[channel];
@@ -519,6 +521,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   if(!['background-color','border','box-shadow'].includes(part.source))return;
   const channel=part.source==='background-color'?background??'background':contour;
   if(!(part.source==='box-shadow'?ruleAutoGlow(rule,glowChannel(contour)):ruleAuto(rule,channel)))return {status:'manual',reason:`Auto ${channel} is off.`};
+  if(contour==='border'&&contours.border.native&&part.source!=='background-color')return {status:'automatic',reason:'Native uniform window contour and outer shadow.'};
   const marker=part.source==='background-color'?'data-spatial-gpu-background':part.source==='border'?'data-spatial-gpu-border':'data-spatial-glow-replaced';
   if(element.hasAttribute(marker))return {status:'automatic',reason:'Shared AC coverage compositor.'};
   if(part.source==='background-color'&&element.hasAttribute('data-spatial-native-surface')&&document.documentElement.hasAttribute('data-spatial-auto-'+channel))return {status:'automatic',reason:'Native solid-fill fallback preserves paint order.'};

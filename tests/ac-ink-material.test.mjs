@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS,acEdgeThickness,acGlowNeutralFilter,validACGlow} from '../src/properties/uiEmission.ts';
 import {acInkMaterial,validACInkMaterial} from '../src/properties/acSourceInk.ts';
-import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
+import {paintLeafMaterial,paintLeafTuning,paintLeafContourWidth,glowLeafProfile,editGlowResponses,windowContourUsesNativeShadow,editInkMaterials,editInkResponses,editPaintTuning,validImageV2Settings} from '../src/scene/imageV2Settings.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
 import {acEditableMaterialKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acEditNeutralWorld,acResetCarrierResponses} from '../src/scene/acIntensity.ts';
@@ -155,4 +155,19 @@ test('reset preserves the Auto background color choice and its saved manual colo
  const manual=acEditMaterialWorld(next,undefined,keys,{backgroundAutoColor:false}).appearance.imageColors.default.imageV2;
  assert.deepEqual(paintLeafMaterial(manual,'ordinary','background'),{...acInkMaterial(),color:'#234567'});
  assert.ok(validImageV2Settings(manual));
+});
+
+test('window contour clipping switches only its native presentation and round-trips the setting',()=>{
+ const previous={uiEmission:{...DEFAULT_UI_EMISSION,enabled:true}};
+ const {profiles,filters}=editGlowResponses(previous,['ordinary:borderGlow'],{clipInterior:true});
+ const next={...previous,glowProfiles:profiles,inkFilters:filters};
+ assert.ok(validImageV2Settings(next));
+ assert.equal(windowContourUsesNativeShadow(previous,true),false);
+ assert.equal(windowContourUsesNativeShadow(next,true),true);
+ assert.equal(windowContourUsesNativeShadow(next,false),false);
+ assert.equal(glowLeafProfile(next,'motif','borderGlow').clipInterior,true);
+ assert.equal(glowLeafProfile(next,'ordinary','buttonBorderGlow').clipInterior,undefined);
+ assert.equal(validACGlow({...glowLeafProfile(next,'ordinary','borderGlow'),clipInterior:1}),false);
+ const off=editGlowResponses(next,['ordinary:borderGlow'],{clipInterior:false});
+ assert.equal(windowContourUsesNativeShadow({...next,glowProfiles:off.profiles,inkFilters:off.filters},true),false);
 });
