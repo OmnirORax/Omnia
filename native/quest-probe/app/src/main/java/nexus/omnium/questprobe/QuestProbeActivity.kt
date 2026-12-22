@@ -68,20 +68,20 @@ private class RawControllerProbe(private val report: (String) -> Unit, private v
     private var last = ""
     override fun execute() {
         var current = 0
-        var leftGrip: Entity? = null
-        var rightGrip: Entity? = null
+        var leftController: Entity? = null
+        var rightController: Entity? = null
         Query.where { has(Controller.id) }.eval().forEach { entity ->
             if (entity.isLocal()) {
                 val controller = entity.getComponent<Controller>()
                 if (controller.isActive) {
                     current = current or controller.buttonState
-                    if (controller.buttonState and ButtonBits.ButtonSqueezeL != 0) leftGrip = entity
-                    if (controller.buttonState and ButtonBits.ButtonSqueezeR != 0) rightGrip = entity
+                    if (controller.buttonState and (ButtonBits.ButtonSqueezeL or ButtonBits.ButtonTriggerL) != 0) leftController = entity
+                    if (controller.buttonState and (ButtonBits.ButtonSqueezeR or ButtonBits.ButtonTriggerR) != 0) rightController = entity
                 }
             }
         }
         current = current and mask
-        input(current, leftGrip, rightGrip)
+        input(current, leftController, rightController)
         if (previous != current) {
             val changed = previous xor current
             seen = seen or current
@@ -104,7 +104,7 @@ class QuestProbeActivity : AppSystemActivity() {
     @Volatile private var panelPlacement: QuestPanelPlacement? = null
     @Volatile private var panelModeHint: View? = null
 
-    private fun onRawControllerState(bits: Int, leftGrip: Entity?, rightGrip: Entity?) {
+    private fun onRawControllerState(bits: Int, leftController: Entity?, rightController: Entity?) {
         val placement = panelPlacement ?: return
         if (!panelChord.active && !panelChord.latched && bits and faceButtonMask == 0) {
             panelChord.update(bits, 0L)
@@ -119,7 +119,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
             } }
         } else if (panelChord.active && !panelChord.latched) {
-            placement.update(bits, now, leftGrip, rightGrip)
+            placement.update(bits, leftController, rightController)
         }
     }
 
@@ -186,7 +186,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE  ·  Stick ↑↓: size  ·  Grip: grab  ·  Grip + stick: move / distance\nTrigger + stick: curve  ·  Trigger + grip: recenter  ·  A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE  ·  Grip: XY  ·  Index: XYZ  ·  Both: corner resize\nBoth + stick: curve  ·  Stick click: recenter  ·  A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nCurve: 0°"

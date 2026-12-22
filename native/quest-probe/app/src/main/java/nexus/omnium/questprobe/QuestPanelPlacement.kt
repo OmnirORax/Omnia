@@ -1,6 +1,5 @@
 package nexus.omnium.questprobe
 
-import android.os.SystemClock
 import com.meta.spatial.core.*
 import com.meta.spatial.runtime.*
 import com.meta.spatial.toolkit.*
@@ -64,146 +63,200 @@ internal class QuestPanelPlacement(
     private val viewerPose: () -> Pose,
     private val onCurveStatus: (String) -> Unit,
 ) {
+    // pose always represents the visible panel center, independent of the
+    // SDK cylinder origin (which is at the center of the cylinder).
     private var pose = Pose(Vector3(0f, 1.55f, 2.6f), Quaternion(0f, 0f, 0f))
     private var scale = 1f
     private var curve = 0
-    private var lastTime = 0L
-    private var grabHand = 0
-    private var grabOffset: Vector3? = null
+    private var cylinderRadius = 0f
+    private var cornerWidth = 2.4f
+    private var cornerDepth = 0f
+    private var previousBits = 0
     private var previousCurveDirection = 0f
-    private var recenterButtons = 0
+
+    private enum class Gesture { NONE, XY, XYZ, RESIZE, CURVE }
+    private var gesture = Gesture.NONE
+    private var gestureHand = 0
+    private var startPose = pose
+    private var grabOffset: Vector3? = null
+    private var startPointer: Vector3? = null
+    private var startScale = 1f
+    private var cornerX = 1f
+    private var cornerY = 1f
 
     fun begin() {
-        lastTime = SystemClock.uptimeMillis()
-        grabHand = 0
-        grabOffset = null
+        previousBits = 0
         previousCurveDirection = 0f
-        recenterButtons = 0
+        endGesture()
+    }
+
+    private fun endGesture() {
+        gesture = Gesture.NONE
+        gestureHand = 0
+        grabOffset = null
+        startPointer = null
+    }
+
+    private fun writePose() {
+        val origin = pose * Pose(Vector3(0f, 0f, -cylinderRadius * scale))
+        entity.setComponent(Transform(origin))
     }
 
     private fun applyPose(next: Pose) {
         if (next != pose) {
             pose = next
-            entity.setComponent(Transform(pose))
+            writePose()
         }
     }
 
     private fun axis(bits: Int, positive: Int, negative: Int): Float =
         (if (bits and positive != 0) 1f else 0f) - (if (bits and negative != 0) 1f else 0f)
 
-    fun update(bits: Int, now: Long, leftController: Entity?, rightController: Entity?) {
-        val dt = ((now - lastTime).coerceIn(0L, 50L)).toFloat() / 1000f
-        lastTime = now
+    // Intersect the controller ray with the fixed starting panel plane.
+    // Avoid a divergent intersection if the ray is parallel or pointing away.
+    private fun planePointer(handPose: Pose, frame: Pose): Vector3? {
+        val local = frame.inverse() * handPose
+        val ray = local.forward()
+        if (kotlin.math.abs(ray.z) < 0.02f) return null
+        val distance = -local.t.z / ray.z
+        if (distance < 0f || distance > 8f) return null
+        return Vector3(local.t.x + ray.x * distance, local.t.y + ray.y * distance, 0f)
+    }
+
+    private fun resizeFromCorner(handPose: Pose) {
+        val cornerPlane = startPose * Pose(Vector3(0f, 0f, cornerDepth * startScale))
+        val pointer = planePointer(handPose, cornerPlane) ?: return
+        val initial = startPointer
+        if (initial == null) {
+            startPointer = pointer
+            // Nearest corner of the current window, with the opposite corner fixed.
+            cornerX = if (pointer.x >= 0f) 1f else -1f
+            cornerY = if (pointer.y >= 0f) 1f else -1f
+            return
+        }
+        // Project displacement onto the corner diagonal to retain aspect ratio.
+        val w = cornerWidth
+        val h = 1.35f
+        val delta = ((pointer.x - initial.x) * cornerX * w +
+            (pointer.y - initial.y) * cornerY * h) / (w * w + h * h)
+        val nextScale = (startScale + delta).coerceIn(.45f, 3f)
+        if (nextScale == scale) return
+        scale = nextScale
+        val ds = scale - startScale
+        pose = startPose * Pose(Vector3(cornerX * w * ds / 2f, cornerY * h * ds / 2f, -cornerDepth * ds))
+        entity.setComponent(Scale(Vector3(scale, scale, scale)))
+        writePose()
+    }
+
+    private fun changeCurve(direction: Float) {
+        if (direction == 0f || direction == previousCurveDirection) return
+        val nextCurve = (curve + (direction * 15).toInt()).coerceIn(0, 90)
+        if (nextCurve == curve) return
+        try {
+            panel.reshape(questPanelSettings(nextCurve).toPanelConfigOptions())
+            curve = nextCurve
+            val applied = panel.panelShapeConfig
+            cylinderRadius = if (applied != null && applied.panelShapeType == PanelShapeType.CYLINDER &&
+                applied.radiusForCylinderOrSphere > 0f) applied.radiusForCylinderOrSphere else 0f
+            val actualAngle = if (cylinderRadius > 0f && applied != null) {
+                kotlin.math.round(applied.width / cylinderRadius * 180.0 / PI).toInt()
+            } else 0
+            val halfAngle = if (cylinderRadius > 0f && applied != null) applied.width / (2f * cylinderRadius) else 0f
+            cornerWidth = if (cylinderRadius > 0f) 2f * cylinderRadius * kotlin.math.sin(halfAngle) else 2.4f
+            cornerDepth = if (cylinderRadius > 0f) cylinderRadius * (kotlin.math.cos(halfAngle) - 1f) else 0f
+            // Reshaping may move the geometry by a full cylinder radius.
+            // Keep the content's center fixed rather than the cylinder origin.
+            writePose()
+            onCurveStatus("Curve: ${curve}° · SDK: ${applied?.panelShapeType ?: "unknown"} ${actualAngle}°")
+        } catch (e: Exception) {
+            onCurveStatus("Curve ${nextCurve}° failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    fun update(bits: Int, leftController: Entity?, rightController: Entity?) {
+        val lastBits = previousBits
+        previousBits = bits
         val leftGrip = bits and ButtonBits.ButtonSqueezeL != 0
         val rightGrip = bits and ButtonBits.ButtonSqueezeR != 0
-        val lx = axis(bits, ButtonBits.ButtonThumbLR, ButtonBits.ButtonThumbLL)
-        val ly = axis(bits, ButtonBits.ButtonThumbLU, ButtonBits.ButtonThumbLD)
-        val rx = axis(bits, ButtonBits.ButtonThumbRR, ButtonBits.ButtonThumbRL)
-        val ry = axis(bits, ButtonBits.ButtonThumbRU, ButtonBits.ButtonThumbRD)
-
         val leftTrigger = bits and ButtonBits.ButtonTriggerL != 0
         val rightTrigger = bits and ButtonBits.ButtonTriggerR != 0
-        // Both triggers means index + middle finger on ONE controller.
-        if (recenterButtons == 0 && ((leftTrigger && leftGrip) || (rightTrigger && rightGrip))) {
-            recenterButtons = if (leftTrigger && leftGrip)
-                ButtonBits.ButtonTriggerL or ButtonBits.ButtonSqueezeL
-            else ButtonBits.ButtonTriggerR or ButtonBits.ButtonSqueezeR
-            grabHand = 0
-            grabOffset = null
+        val clicks = ButtonBits.ButtonThumbLClick or ButtonBits.ButtonThumbRClick
+        // The SDK may also emit a click bit on stick tilts. Only accept a fresh
+        // centered click without trigger/grip, never a click generated by a tilt.
+        if (bits and (gripMask or triggerMask or directionMask) == 0 &&
+            lastBits and directionMask == 0 && bits and lastBits.inv() and clicks != 0) {
+            endGesture()
             previousCurveDirection = 0f
-            // Recenter at eye height with viewer yaw only. Never copy head tilt or roll.
-            pose = viewerPose().removePitchAndRoll() * Pose(Vector3(0f, 0f, 2.6f), Quaternion(0f, 0f, 0f))
-            entity.setComponent(Transform(pose))
-        }
-        // Wait for both buttons on the initiating controller to release,
-        // preventing an accidental grab or curvature change during release.
-        if (recenterButtons != 0) {
-            if (bits and recenterButtons == 0) recenterButtons = 0
+            pose = viewerPose().removePitchAndRoll() * Pose(Vector3(0f, 0f, 2.6f))
+            writePose()
             return
         }
 
-        if (leftGrip && rightGrip) {
-            grabHand = 0
-            grabOffset = null
+        val leftActive = leftGrip || leftTrigger
+        val rightActive = rightGrip || rightTrigger
+        if (!leftActive && !rightActive) {
+            endGesture()
             previousCurveDirection = 0f
             return
         }
-
-        if (leftGrip || rightGrip) {
-            previousCurveDirection = 0f
-            val hand = if (leftGrip) ButtonBits.ButtonSqueezeL else ButtonBits.ButtonSqueezeR
-            val controller = if (leftGrip) leftController else rightController
-            val handPose = controller?.tryGetComponent<Transform>()?.transform
-            if (handPose == null) {
-                grabHand = 0
-                grabOffset = null
-                return
-            }
-            // Capture the current panel center relative to the hand, so grabbing never
-            // snaps the window to the controller. Moving/aiming the hand moves the center.
-            if (grabHand != hand || grabOffset == null) {
-                grabHand = hand
-                grabOffset = handPose.inverse() * pose.t
-            }
-            var offset = grabOffset ?: return
-            val x = if (leftGrip) lx else rx
-            val y = if (leftGrip) ly else ry
-            // Up pushes away, down pulls closer along the grab ray.
-            // Left/right shifts along the controller's horizontal axis.
-            if (y != 0f && dt > 0f) {
-                val length = kotlin.math.sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z)
-                if (length > 0f) {
-                    val target = (length + y * 1.5f * dt).coerceIn(minOf(length, 1f), maxOf(length, 8f))
-                    val ratio = target / length
-                    offset = Vector3(offset.x * ratio, offset.y * ratio, offset.z * ratio)
-                }
-            }
-            if (x != 0f && dt > 0f) {
-                offset = Vector3(offset.x - x * dt, offset.y, offset.z)
-            }
-            grabOffset = offset
-            // Keep the window orientation unchanged while moving its center.
-            applyPose(Pose(handPose * offset, pose.q))
-            return
+        // Select a single controller. Preserve ownership until its gesture ends.
+        val left = if (gestureHand == 1 && leftActive) true
+            else if (gestureHand == 2 && rightActive) false
+            else leftActive
+        val hand = if (left) 1 else 2
+        val grip = if (left) leftGrip else rightGrip
+        val trigger = if (left) leftTrigger else rightTrigger
+        val x = if (left) axis(bits, ButtonBits.ButtonThumbLR, ButtonBits.ButtonThumbLL)
+            else axis(bits, ButtonBits.ButtonThumbRR, ButtonBits.ButtonThumbRL)
+        val y = if (left) axis(bits, ButtonBits.ButtonThumbLU, ButtonBits.ButtonThumbLD)
+            else axis(bits, ButtonBits.ButtonThumbRU, ButtonBits.ButtonThumbRD)
+        val direction = if (y != 0f) y else x
+        val next = when {
+            grip && trigger && direction != 0f -> Gesture.CURVE
+            grip && trigger -> Gesture.RESIZE
+            grip -> Gesture.XY
+            else -> Gesture.XYZ
         }
-
-        grabHand = 0
-        grabOffset = null
-        if (leftTrigger || rightTrigger) {
-            // Either stick works with either index trigger. Up/right curves;
-            // down/left flattens. Vertical wins on a diagonal.
-            val vertical = (ly + ry).coerceIn(-1f, 1f)
-            val direction = if (vertical != 0f) vertical else (lx + rx).coerceIn(-1f, 1f)
-            if (direction != 0f && direction != previousCurveDirection) {
-                val nextCurve = (curve + (direction * 15).toInt()).coerceIn(0, 90)
-                if (nextCurve != curve) {
-                    try {
-                        val config = questPanelSettings(nextCurve).toPanelConfigOptions()
-                        panel.reshape(config)
-                        curve = nextCurve
-                        val applied = panel.panelShapeConfig
-                        val actualAngle = if (applied != null && applied.panelShapeType == PanelShapeType.CYLINDER &&
-                            applied.radiusForCylinderOrSphere > 0f) {
-                            kotlin.math.round(applied.width / applied.radiusForCylinderOrSphere * 180.0 / PI).toInt()
-                        } else 0
-                        onCurveStatus("Curve: ${curve}° · SDK: ${applied?.panelShapeType ?: "unknown"} ${actualAngle}°")
-                    } catch (e: Exception) {
-                        onCurveStatus("Curve ${nextCurve}° failed: ${e.javaClass.simpleName}")
-                    }
-                }
+        if (next == Gesture.CURVE) {
+            if (gesture != next || gestureHand != hand) {
+                endGesture()
+                previousCurveDirection = 0f
             }
+            gesture = next
+            gestureHand = hand
+            changeCurve(direction)
             previousCurveDirection = direction
             return
         }
-
         previousCurveDirection = 0f
-        val resizeDirection = (ly + ry).coerceIn(-1f, 1f)
-        if (resizeDirection != 0f && dt > 0f) {
-            val nextScale = (scale + resizeDirection * .6f * dt).coerceIn(.45f, 3f)
-            if (nextScale != scale) {
-                scale = nextScale
-                entity.setComponent(Scale(Vector3(scale, scale, scale)))
-            }
+        val controller = if (left) leftController else rightController
+        val handPose = controller?.tryGetComponent<Transform>()?.transform
+        if (handPose == null) {
+            endGesture()
+            return
+        }
+        // Changing the modifier combination reanchors at the current pose, so
+        // moving between XY, XYZ, resize and curve cannot jump at the transition.
+        if (gesture != next || gestureHand != hand) {
+            endGesture()
+            gesture = next
+            gestureHand = hand
+            startPose = pose
+            startScale = scale
+            grabOffset = handPose.inverse() * pose.t
+            return
+        }
+        if (next == Gesture.RESIZE) {
+            resizeFromCorner(handPose)
+            return
+        }
+        val offset = grabOffset ?: return
+        val center = handPose * offset
+        if (next == Gesture.XY) {
+            val local = startPose.inverse() * center
+            applyPose(Pose(startPose * Vector3(local.x, local.y, 0f), startPose.q))
+        } else {
+            applyPose(Pose(center, startPose.q))
         }
     }
 }
