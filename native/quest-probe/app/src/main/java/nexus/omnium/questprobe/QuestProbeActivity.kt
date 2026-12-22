@@ -75,8 +75,8 @@ private class RawControllerProbe(private val report: (String) -> Unit, private v
                 val controller = entity.getComponent<Controller>()
                 if (controller.isActive) {
                     current = current or controller.buttonState
-                    if (controller.buttonState and (ButtonBits.ButtonSqueezeL or ButtonBits.ButtonTriggerL) != 0) leftController = entity
-                    if (controller.buttonState and (ButtonBits.ButtonSqueezeR or ButtonBits.ButtonTriggerR) != 0) rightController = entity
+                    if (controller.buttonState and (ButtonBits.ButtonSqueezeL or ButtonBits.ButtonTriggerL or stickDirections.getValue(ButtonBits.ButtonThumbLClick)) != 0) leftController = entity
+                    if (controller.buttonState and (ButtonBits.ButtonSqueezeR or ButtonBits.ButtonTriggerR or stickDirections.getValue(ButtonBits.ButtonThumbRClick)) != 0) rightController = entity
                 }
             }
         }
@@ -119,7 +119,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 panelModeHint?.visibility = if (active) View.VISIBLE else View.GONE
             } }
         } else if (panelChord.active && !panelChord.latched) {
-            placement.update(bits, leftController, rightController)
+            placement.update(bits, now, leftController, rightController)
         }
     }
 
@@ -186,7 +186,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE  ·  Grip: XY  ·  Index: XYZ  ·  Both: corner resize\nBoth + stick: curve  ·  Stick click: recenter  ·  A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE  ·  Stick: move in controller plane  ·  Both: corner resize\nBoth + stick: curve  ·  Stick click: recenter  ·  A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nCurve: 0°"

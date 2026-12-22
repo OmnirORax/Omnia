@@ -72,13 +72,13 @@ internal class QuestPanelPlacement(
     private var cornerWidth = 2.4f
     private var cornerDepth = 0f
     private var previousBits = 0
+    private var lastTime = 0L
     private var previousCurveDirection = 0f
 
-    private enum class Gesture { NONE, XY, XYZ, RESIZE, CURVE }
+    private enum class Gesture { NONE, MOVE, RESIZE, CURVE }
     private var gesture = Gesture.NONE
     private var gestureHand = 0
     private var startPose = pose
-    private var grabOffset: Vector3? = null
     private var startPointer: Vector3? = null
     private var startScale = 1f
     private var cornerX = 1f
@@ -86,6 +86,7 @@ internal class QuestPanelPlacement(
 
     fun begin() {
         previousBits = 0
+        lastTime = 0L
         previousCurveDirection = 0f
         endGesture()
     }
@@ -93,7 +94,6 @@ internal class QuestPanelPlacement(
     private fun endGesture() {
         gesture = Gesture.NONE
         gestureHand = 0
-        grabOffset = null
         startPointer = null
     }
 
@@ -173,7 +173,9 @@ internal class QuestPanelPlacement(
         }
     }
 
-    fun update(bits: Int, leftController: Entity?, rightController: Entity?) {
+    fun update(bits: Int, now: Long, leftController: Entity?, rightController: Entity?) {
+        val dt = if (lastTime == 0L) 0f else (now - lastTime).coerceIn(0L, 50L).toFloat() / 1000f
+        lastTime = now
         val lastBits = previousBits
         previousBits = bits
         val leftGrip = bits and ButtonBits.ButtonSqueezeL != 0
@@ -192,8 +194,12 @@ internal class QuestPanelPlacement(
             return
         }
 
-        val leftActive = leftGrip || leftTrigger
-        val rightActive = rightGrip || rightTrigger
+        val leftStick = bits and (ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbLD or
+            ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbLR) != 0
+        val rightStick = bits and (ButtonBits.ButtonThumbRU or ButtonBits.ButtonThumbRD or
+            ButtonBits.ButtonThumbRL or ButtonBits.ButtonThumbRR) != 0
+        val leftActive = (leftGrip && leftTrigger) || (leftStick && !leftGrip && !leftTrigger)
+        val rightActive = (rightGrip && rightTrigger) || (rightStick && !rightGrip && !rightTrigger)
         if (!leftActive && !rightActive) {
             endGesture()
             previousCurveDirection = 0f
@@ -214,8 +220,7 @@ internal class QuestPanelPlacement(
         val next = when {
             grip && trigger && direction != 0f -> Gesture.CURVE
             grip && trigger -> Gesture.RESIZE
-            grip -> Gesture.XY
-            else -> Gesture.XYZ
+            else -> Gesture.MOVE
         }
         if (next == Gesture.CURVE) {
             if (gesture != next || gestureHand != hand) {
@@ -235,28 +240,29 @@ internal class QuestPanelPlacement(
             endGesture()
             return
         }
-        // Changing the modifier combination reanchors at the current pose, so
-        // moving between XY, XYZ, resize and curve cannot jump at the transition.
+        // Changing modes reanchors resizing, but movement is entirely stick-driven.
         if (gesture != next || gestureHand != hand) {
             endGesture()
             gesture = next
             gestureHand = hand
             startPose = pose
             startScale = scale
-            grabOffset = handPose.inverse() * pose.t
-            return
         }
         if (next == Gesture.RESIZE) {
             resizeFromCorner(handPose)
             return
         }
-        val offset = grabOffset ?: return
-        val center = handPose * offset
-        if (next == Gesture.XY) {
-            val local = startPose.inverse() * center
-            applyPose(Pose(startPose * Vector3(local.x, local.y, 0f), startPose.q))
-        } else {
-            applyPose(Pose(center, startPose.q))
-        }
+        if (dt <= 0f || (x == 0f && y == 0f)) return
+        // The controller's forward and right axes define the stick's movement plane.
+        // Only orientation matters; controller translation cannot move the panel.
+        val forward = handPose.forward()
+        val right = handPose.right()
+        val distance = 1.5f * dt / kotlin.math.sqrt(x * x + y * y).coerceAtLeast(1f)
+        val t = pose.t
+        applyPose(Pose(Vector3(
+            t.x + (right.x * x + forward.x * y) * distance,
+            t.y + (right.y * x + forward.y * y) * distance,
+            t.z + (right.z * x + forward.z * y) * distance,
+        ), pose.q))
     }
 }
