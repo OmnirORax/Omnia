@@ -231,6 +231,15 @@ function backgroundPickerKeys(world:World){
  return paintCarrierActive(world.appearance?.imageColors?.default,'background')
   ?acEditableMaterialCarrierKeys(world).filter(key=>key==='ordinary:background'):[];
 }
+function enableBackgroundAutoColor(){
+ if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
+ if(!backgroundPickerKeys(store.world).length){feedback('Enable and unlock AC window backgrounds to use Auto.');return;}
+ attempt(()=>store.change(world=>{
+  const keys=backgroundPickerKeys(world);
+  if(!keys.length||acReadMaterial(world,undefined,keys).backgroundAutoColor)return;
+  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:true}));
+ }));
+}
 function pickScreenColor(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
  const focused=focusedColorPickerTarget();
@@ -947,6 +956,7 @@ function worldShortcutActions(includeUnavailable=false){return [
  ...((includeUnavailable||selection.values.length)?[{label:'Remove',key:'Delete',run:remove}]:[]),
  {label:'Label',key:'L',run:editLabel},
  {id:SCREEN_COLOR_PICKER_ID,label:'Pick screen color',key:'G',run:pickScreenColor},
+ {label:'Enable window background Auto',key:'Shift+G',run:enableBackgroundAutoColor},
  ].map(action=>{const defaultKey=action.key&&normalizeShortcut(action.key),id=('id' in action?action.id:undefined)??worldShortcutId(defaultKey??action.key??action.label);return {...action,id,scope:'scope' in action?String(action.scope):undefined,defaultKey:defaultKey??'',execute:action.run,run:()=>runWorldAction(id),key:shortcuts.get({category:'Omnium',id,label:action.label,defaultKey:defaultKey??''})};});}
 installContextActions();
 registerControlShortcutCatalog(()=>[...COMPARISON_SHORTCUTS,...worldShortcutActions(true).map(action=>({category:'Omnium' as const,id:action.id,label:action.label,defaultKey:action.defaultKey,scope:action.scope}))]);
