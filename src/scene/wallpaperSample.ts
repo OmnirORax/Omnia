@@ -32,7 +32,7 @@ export const wallpaperSampleGLSL=`
  ${REFERENCE_PULSE_GLSL}
  ${SCENE_COLOR_SPACE_GLSL}
  vec2 wallpaperCover(){
-  return min(vec2(1.0),vec2(viewportAspect/imageAspect,imageAspect/viewportAspect));
+  return vec2(1.0);
  }
  vec3 displayWallpaperPixel(vec3 source){
   vec3 visible=displayColour(correctSceneImage(source));
