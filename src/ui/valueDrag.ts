@@ -50,7 +50,7 @@ export function installValueDrag(){
   let drag:Drag|undefined,suppressClick=false,enterHeld=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0};
   window.addEventListener('pointermove',event=>{if(drag&&!relative.locked)lastPoint={x:event.clientX,y:event.clientY};},true);
-  let multiplier=2,multiplierEdit:{baseline:number;x:number;text?:string}|undefined,middleHeld=false,consumeMiddle=false;
+  let multiplier=2,multiplierEdit:{baseline:number;original:number;x:number;text?:string}|undefined,middleHeld=false,consumeMiddle=false;
   let multiplierReadout:HTMLOutputElement|undefined;
   const multiplierConfig={min:.1,max:100,step:.1,pixelsPerStep:9};
   const showMultiplier=()=>{
@@ -69,7 +69,7 @@ export function installValueDrag(){
   const relative=createRelativePointer(()=>{if(multiplierEdit)endMultiplier(true);else finish(true);});
   const endMultiplier=(cancel=false)=>{
     if(!multiplierEdit)return;
-    if(cancel)multiplier=multiplierEdit.baseline;
+    if(cancel)multiplier=multiplierEdit.original;
     multiplierEdit=undefined;relative.stop();multiplierReadout?.remove();multiplierReadout=undefined;
     document.documentElement.classList.remove('value-dragging');
   };
@@ -106,7 +106,7 @@ export function installValueDrag(){
     stop(event);consumeMiddle=true;
     if(middleHeld)return;middleHeld=true;
     if(multiplierEdit){acceptMultiplier();return;}
-    multiplierEdit={baseline:multiplier,x:event.clientX};
+    multiplierEdit={baseline:multiplier,original:multiplier,x:event.clientX};
     if('pointerId' in event){const pointer=event as PointerEvent;claimUIPress(pointer.pointerId,pointer.pointerType,pointer.buttons);}
     document.documentElement.classList.add('value-dragging');
     showMultiplier();
@@ -162,7 +162,11 @@ export function installValueDrag(){
   scaleActiveValueDrag=factor=>{
    const current=drag;if(!current?.active||current.configuring)return false;
    if(!current.root.isConnected){finish(true);return false;}
-   if(multiplierEdit)return true;
+   if(multiplierEdit){
+    multiplier=Math.max(multiplierConfig.min,Math.min(multiplierConfig.max,Number((multiplier*factor).toPrecision(12))));
+    multiplierEdit.text=undefined;multiplierEdit.baseline=multiplier;multiplierEdit.x=relative.locked?relative.sample({clientX:0,clientY:0}).x:lastPoint.x;
+    showMultiplier();return true;
+   }
    if(current.selected)factor=factor>1?multiplier:1/multiplier;
    const point=relative.sample({clientX:0,clientY:0});
    if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
