@@ -323,7 +323,7 @@ function launcherPlugin(registry,group,archives,{revision,root,onSwitch}){
   transformIndexHtml:{order:'pre',handler(html,context){return context.path==='/'||context.path==='/index.html'?replaceEntry(html,revision):html;}},
   configureServer(server){
    server.middlewares.use(async(req,res,next)=>{
-    res.setHeader('Content-Security-Policy',"connect-src 'self'; form-action 'none'");
+    res.setHeader('Content-Security-Policy',"connect-src 'self' ws://127.0.0.1:8986/omnium/audio-v1; form-action 'none'");
     const reply=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(data));};
     const url=new URL(req.url,'http://localhost');
     if(url.pathname===PREFIX+'ready'&&req.method==='GET'){reply(200,{revision,instance});return;}
