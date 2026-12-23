@@ -115,7 +115,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
     drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;delete current.root.dataset.mathActive;relative.stop();
     if(current.root.hasPointerCapture(current.id))current.root.releasePointerCapture(current.id);
-    if(current.active&&!current.selected)suppressClick=!cancel||!current.released;
+    if(current.active)suppressClick=!cancel||!current.released;
     try{if(current.active){if(cancel)current.adapter.cancel(current.baseline);else current.adapter.commit(current.next);}}
     finally{current.adapter.configure?.close(false);if(!drag?.active||drag.configuring||drag===amountOwner)document.documentElement.classList.remove('value-dragging');}
   };
@@ -146,7 +146,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(amountDial&&drag===amountOwner){const target=event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null;if(event.button!==0||!target||!amountDial.contains(target))return;suspended.push(drag!);drag=undefined;}
     if(multiplierEdit&&event.button===0){stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);acceptMultiplier();suppressClick=true;return;}
     if(event.button!==0||event.pointerType==='touch')return;
-    if(drag?.selected&&relative.active){stop(event);if(drag.released){relative.stop();document.documentElement.classList.remove('value-dragging');suppressClick=true;}return;}
+    if(drag?.selected&&relative.active){stop(event);if(drag.released){finish();suppressClick=true;}return;}
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
     const mode:SelectionMode|undefined=event.ctrlKey&&!event.altKey?'multiply':undefined;
     if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;lastPoint={x:event.clientX,y:event.clientY};drag.root.dataset.valueDragSelected=mode;startSliding(drag);}suppressClick=true;return;}else if(!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
@@ -186,7 +186,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   relative.observeMove(move);
   window.addEventListener('pointerup',event=>{if(amountDial&&drag===amountOwner||drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);},true);
   window.addEventListener('mouseup',event=>{if((!amountDial||drag!==amountOwner)&&drag?.active&&!drag.selected&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
-  window.addEventListener('mousedown',event=>{if(amountDial&&drag===amountOwner)return;if(event.button===0&&multiplierEdit){stop(event);acceptMultiplier();suppressClick=true;return;}if(relative.locked&&drag?.active&&!drag.selected&&!drag.configuring&&event.button===0){stop(event);if(drag.released)finish();}},true);
+  window.addEventListener('mousedown',event=>{if(amountDial&&drag===amountOwner)return;if(event.button===0&&multiplierEdit){stop(event);acceptMultiplier();suppressClick=true;return;}if(relative.locked&&drag?.active&&!drag.configuring&&event.button===0){stop(event);if(drag.released)finish();}},true);
   window.addEventListener('dragstart',event=>{if(!amountDial&&drag&&!drag.selected)stop(event);},true);
   window.addEventListener('pointercancel',event=>{if(!amountDial&&drag?.id===event.pointerId&&!drag.selected&&!drag.configuring&&!relative.active)finish(true);},true);
   window.addEventListener('lostpointercapture',event=>{if(!amountDial&&drag?.id===event.pointerId&&!drag.active)finish(true);},true);
