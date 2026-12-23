@@ -22,7 +22,7 @@ export function horizontalValue(config:NumberDrag,delta:number){
   return Number.isFinite(next)?Number(next.toPrecision(12)):value;
 }
 export function valueDragDistance(config:NumberDrag,dx:number,dy:number){const axis=config.axis;if(!axis)return dx;const length=Math.hypot(axis.x,axis.y);return length>0?(dx*axis.x+(Number.isFinite(dy)?dy:0)*axis.y)/length:dx;}
-type Adapter={subdivide?:(value:number)=>void;increment?:(delta:number)=>NumberDrag|undefined;scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;checkpoint?:(value:number)=>NumberDrag|undefined;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
+type Adapter={subdivide?:(value:number)=>boolean;actual?:()=>number;increment?:(delta:number)=>NumberDrag|undefined;scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;checkpoint?:(value:number)=>NumberDrag|undefined;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
 const adapters=new WeakMap<HTMLElement,Adapter>(),activeOwners=new WeakMap<HTMLElement,()=>void>();
 export const cancelValueDrag=(root:HTMLElement)=>activeOwners.get(root)?.();
 export function registerValueDrag(root:HTMLElement,adapter:Adapter){
@@ -52,8 +52,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   type SelectionMode='multiply'|'increment';
   type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   const recent=new WeakMap<HTMLElement,[number,number]>();
-  const rememberValue=(current:Drag,before:number)=>{if(before!==current.next)recent.set(current.root,[before,current.next]);};
-  let subdivision:{root:HTMLElement;low:number;high:number;origin:number;index:number;entrySide:number}|undefined;
+  const rememberValue=(current:Drag,before:number)=>{if(Number.isFinite(before)&&Number.isFinite(current.next)&&before!==current.next)recent.set(current.root,[before,current.next]);};
+  let subdivision:{root:HTMLElement;low:number;high:number;index:number;entrySide:number}|undefined;
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0},pointerKnown=false;
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
@@ -195,7 +195,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.button!==0||event.pointerType==='touch')return;
     if(operationLocked&&drag?.active&&!relative.active){stop(event);exitLocked();suppressClick=true;return;}
     if(drag?.selected&&relative.active){stop(event);if(drag.released){confirmSliding();suppressClick=true;}return;}
-    const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
+    const field=numericInput(event.target),root=(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null)??field;
     const mode:SelectionMode|undefined=event.ctrlKey&&!event.altKey?'multiply':undefined;
     if(drag?.selected&&!(operationLocked&&!relative.active)){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;lastPoint={x:event.clientX,y:event.clientY};drag.root.dataset.valueDragSelected=mode;startSliding(drag);}suppressClick=true;return;}else if(!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
     const paused=drag?.configuring?drag:undefined;
@@ -229,7 +229,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     // and fractional steps so reversing at either limit responds immediately.
     const overflow=distance-bounded;
     if(overflow)shiftOrigin(current,overflow);
-    const next=horizontalValue(config,bounded);if(next!==current.next){const before=current.next;current.next=next;current.adapter.input(next);rememberValue(current,before);}
+    const next=horizontalValue(config,bounded);if(next!==current.next){const before=current.adapter.actual?.()??current.next;current.next=next;current.adapter.input(next);const actual=current.adapter.actual?.()??next;if(before!==actual)recent.set(current.root,[before,actual]);}
   };
   relative.observeMove(move);
   window.addEventListener('pointerup',event=>{if(amountDial&&drag===amountOwner||operationLocked&&!relative.active||drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);},true);
@@ -248,17 +248,20 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     showMultiplier();return true;
    }
    if(subdivision?.root===current.root){
-    const bounds=subdivision;
+    const axis=subdivision;
     for(let i=0;i<count;i++){
-      bounds.index+=factor>1?1:-1;
-      const before=current.next,offset=bounds.index+bounds.entrySide,endpoint=offset>=0?bounds.high:bounds.low,mid=offset*bounds.entrySide>=1?(bounds.entrySide>0?bounds.high:bounds.low):endpoint+(bounds.origin-endpoint)*2**(-Math.abs(offset));
-      const config={...current.config,value:before},next=Number(Math.max(config.min??-Infinity,Math.min(config.max??Infinity,mid)).toPrecision(12));
-      if(next!==before){current.next=next;current.config={...config,value:next};(current.adapter.subdivide??current.adapter.input)(next);rememberValue(current,before);}
+      const index=axis.index+(factor>1?1:-1),offset=index+axis.entrySide;
+      const endpoint=offset>=0?axis.high:axis.low;
+      const next=offset*axis.entrySide>=1?(axis.entrySide>0?axis.high:axis.low):Number((endpoint+((axis.low+axis.high)/2-endpoint)*2**(-Math.abs(offset))).toPrecision(12));
+      const before=current.adapter.actual?.()??current.next;
+      if(current.adapter.subdivide){if(!current.adapter.subdivide(next))break;}else current.adapter.input(next);
+      axis.index=index;current.next=next;
+      if(before!==next)recent.set(current.root,[before,next]);
     }
     if(operationLocked&&!relative.active)checkpoint(current);
     if(rebase){const point=relative.position;current.x=point.x;current.y=point.y;}return true;
    }
-   const before=current.next;
+   const before=current.adapter.actual?.()??current.next;
    const delta=current.selected!=='multiply'?(factor>1?1:-1)*amounts.increment*count:undefined;
    if(current.selected==='multiply')factor=(factor>1?amounts.multiply:1/amounts.multiply)**count;
    const point=relative.position;
@@ -270,7 +273,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const config={...current.config,value:current.next},next=horizontalValue(config,(delta??(config.value*factor-config.value))/valueDragUnit(config));
     current.next=next;current.config={...config,value:next};current.adapter.input(next);
    }
-   rememberValue(current,before);
+   const actual=current.adapter.actual?.()??current.next;if(before!==actual)recent.set(current.root,[before,actual]);
    if(operationLocked&&!relative.active)checkpoint(current);
    if(rebase){current.x=point.x;current.y=point.y;}return true;
   };
@@ -282,7 +285,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(candidate&&drag===candidate.drag&&event.key===candidate.key){
         if(!multiplierEdit&&pointerKnown&&!relative.active){
           const mode:SelectionMode='multiply';
-          const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=field??target?.closest<HTMLElement>('[data-value-drag]');
+          const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
           if(root&&!root.closest('[data-range-control]')&&(!drag||drag.selected)){
             if(drag?.root===root){stop(event);const wasSubdivision=subdivision?.root===drag.root;subdivision=undefined;drag.selected=wasSubdivision?'multiply':drag.selected==='multiply'?undefined:'multiply';if(drag.selected)root.dataset.valueDragSelected=drag.selected;else delete root.dataset.valueDragSelected;drag.config={...drag.config,value:drag.next};startSliding(drag);return;}
             const adapter=adapters.get(root)??(field?inputAdapter(field):undefined);
@@ -299,7 +302,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if((event.key==='Control'||event.key==='Shift'&&event.ctrlKey)&&!event.repeat&&!event.metaKey&&!event.altKey&&!multiplierEdit&&!amountDial&&!drag?.configuring){
     const divide=event.shiftKey||event.key==='Shift';
     if(!drag?.active&&pointerKnown){
-      const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=field??target?.closest<HTMLElement>('[data-value-drag]');
+      const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
       const adapter=root&&!root.closest('[data-range-control]')?(adapters.get(root)??(field?inputAdapter(field):undefined)):undefined;
       if(root&&adapter&&(!divide||recent.has(root))){finish();const config=adapter.read();if(config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:divide?undefined:'multiply',configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);if(!divide){stop(event);return;}}}
     }else if(drag?.active&&!divide){
@@ -329,7 +332,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if((event.key==='Shift'&&event.ctrlKey||event.key==='Control'&&event.shiftKey)&&!event.repeat&&!event.metaKey&&!event.altKey&&!current.configuring){
     stop(event);modifierTap=undefined;selectionLatch.use();
     const pair=recent.get(current.root);if(!pair)return;
-    current.selected=undefined;subdivision={root:current.root,low:Math.min(...pair),high:Math.max(...pair),origin:(pair[0]+pair[1])/2,index:0,entrySide:current.next>= (pair[0]+pair[1])/2?1:-1};
+    current.selected=undefined;subdivision={root:current.root,low:Math.min(...pair),high:Math.max(...pair),index:0,entrySide:(current.adapter.actual?.()??current.next)>= (pair[0]+pair[1])/2?1:-1};
     delete current.root.dataset.valueDragSelected;
     const point=relative.position;current.x=point.x;current.y=point.y;return;
    }
