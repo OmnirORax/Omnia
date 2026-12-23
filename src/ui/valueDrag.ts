@@ -118,7 +118,7 @@ export function installValueDrag(){
     if(event.button!==0||event.pointerType==='touch')return;
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
     const mode:SelectionMode|undefined=event.ctrlKey&&!event.altKey?'multiply':event.altKey&&!event.ctrlKey?'increment':undefined;
-    if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;drag.root.dataset.valueDragSelected=mode;}suppressClick=true;return;}else if(!mode||!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
+    if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;drag.root.dataset.valueDragSelected=mode;}suppressClick=true;return;}else if(!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
     const paused=drag?.configuring?drag:undefined;
     if(paused){if(!root||root===paused.root||!paused.adapter.configure?.owns?.(root))return;}else{if(drag?.active){stop(event);finish();return;}finish(true);}
     suppressClick=false;if(!root||root.closest('[data-range-control]'))return;const adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();if(!adapter||!config)return;
@@ -180,12 +180,13 @@ export function installValueDrag(){
     if(event.key==='Control'||event.key==='Alt'){
       const candidate=modifierTap;modifierTap=undefined;
       if(candidate&&drag===candidate.drag&&event.key===candidate.key){
-        if(event.key==='Control'&&!multiplierEdit&&pointerKnown){
+        if(!multiplierEdit&&pointerKnown){
+          const mode:SelectionMode=event.key==='Alt'?'increment':'multiply';
           const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=field??target?.closest<HTMLElement>('[data-value-drag]');
           if(root&&!root.closest('[data-range-control]')&&(!drag||drag.selected)){
-            if(drag?.root===root){stop(event);if(drag.selected==='multiply')finish();else{drag.selected='multiply';root.dataset.valueDragSelected='multiply';}return;}
+            if(drag?.root===root){stop(event);if(drag.selected===mode)finish();else{drag.selected=mode;root.dataset.valueDragSelected=mode;}return;}
             const adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();
-            if(adapter&&config){finish();stop(event);adapter.start?.();const current:Drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:true,selected:'multiply',configuring:false,baseline:config.value,released:true,next:config.value};drag=current;activeOwners.set(root,()=>{if(drag===current)finish(true);});root.dataset.valueDragSelected='multiply';selectionLatch.use();return;}
+            if(adapter&&config){finish();stop(event);adapter.start?.();const current:Drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:true,selected:mode,configuring:false,baseline:config.value,released:true,next:config.value};drag=current;activeOwners.set(root,()=>{if(drag===current)finish(true);});root.dataset.valueDragSelected=mode;selectionLatch.use();return;}
           }
         }
         if(drag?.selected){stop(event);toggleMultiplier(event.key==='Alt'?'increment':'multiply');return;}
@@ -194,7 +195,7 @@ export function installValueDrag(){
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   },true);
   window.addEventListener('keydown',event=>{
-   if((event.key==='Control'||event.key==='Alt')&&(drag?.selected||event.key==='Control'&&!drag)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&(event.key==='Control'?!event.altKey:!event.ctrlKey)){modifierTap={drag,key:event.key};stop(event);return;}
+   if((event.key==='Control'||event.key==='Alt')&&(drag?.selected||!drag)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&(event.key==='Control'?!event.altKey:!event.ctrlKey)){modifierTap={drag,key:event.key};stop(event);return;}
    if(event.key!==modifierTap?.key)modifierTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
    if(multiplierEdit){
