@@ -43,6 +43,7 @@ function inputAdapter(field:HTMLInputElement):Adapter{
   const typed=(text:string,report=false)=>{const value=text.trim()?Number(text):NaN,reason=mathematicalValueRejection(value,{min:number(field.min)??-Number.MAX_SAFE_INTEGER,max:number(field.max)??Number.MAX_SAFE_INTEGER,integer:field.step!=='any'&&(number(field.step)??1)===1});if(reason){if(report){field.setCustomValidity(reason);field.reportValidity();}return false;}field.setCustomValidity('');write(value);return true;};
   return {read,text:{input:text=>{typed(text);field.value=text;},accept:text=>typed(text,true)},input:write,commit:value=>{if(field.value!==String(value))write(value);field.dispatchEvent(new Event('change',{bubbles:true}));field.blur();},cancel:value=>{field.setCustomValidity('');write(value);field.dispatchEvent(new Event('change',{bubbles:true}));}};
 }
+export let scaleActiveValueDrag=(_factor:number):boolean=>false;
 export function installValueDrag(){
   type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   let drag:Drag|undefined,suppressClick=false,enterHeld=false;const suspended:Drag[]=[];
@@ -98,6 +99,19 @@ export function installValueDrag(){
   window.addEventListener('pointercancel',event=>{if(drag?.id===event.pointerId&&!drag.configuring&&!relative.active)finish(true);},true);
   window.addEventListener('lostpointercapture',event=>{if(drag?.id===event.pointerId&&!drag.active)finish(true);},true);
   const resume=(accept=true)=>{const current=drag;if(!current?.configuring)return;current.configuring=false;current.adapter.configure?.close(accept);const config=current.adapter.read();if(!config){finish(true);return;}current.config=config;current.next=config.value;current.released=true;current.x=lastPoint.x;current.y=lastPoint.y;suppressClick=false;document.documentElement.classList.add('value-dragging');relative.start(current.root,lastPoint,{requireLock:true});};
+  scaleActiveValueDrag=factor=>{
+   const current=drag;if(!current?.active||current.configuring)return false;
+   const point=relative.sample({clientX:0,clientY:0});
+   if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
+   if(current.adapter.scale){
+    const config=current.adapter.scale(factor);if(!config)return true;
+    current.config=config;current.next=config.value;
+   }else{
+    const config={...current.config,value:current.next},next=horizontalValue(config,(config.value*factor-config.value)/valueDragUnit(config));
+    current.next=next;current.config={...config,value:next};current.adapter.input(next);
+   }
+   current.x=point.x;current.y=point.y;return true;
+  };
   window.addEventListener('keyup',event=>{if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}},true);
   window.addEventListener('keydown',event=>{
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
@@ -113,17 +127,6 @@ export function installValueDrag(){
     // must continue from this step instead of restoring the previous sample.
     shiftOrigin(current,valueDragDistance(current.config,point.x-current.x,point.y-current.y)-(next-current.config.value)/valueDragUnit(current.config));
     if(next!==current.next){current.next=next;current.adapter.input(next);}return;
-   }
-   if(!current.configuring&&current.text===undefined&&(event.key==='+'||event.key==='-')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
-    stop(event);const factor=event.key==='+'?2:.5,point=relative.sample({clientX:0,clientY:0});
-    if(current.adapter.scale){
-     const config=current.adapter.scale(factor);if(!config)return;
-     current.config=config;current.next=config.value;
-    }else{
-     const config={...current.config,value:current.next},next=horizontalValue(config,(config.value*factor-config.value)/valueDragUnit(config));
-     current.next=next;current.config={...config,value:next};current.adapter.input(next);
-    }
-    current.x=point.x;current.y=point.y;return;
    }
    if(!current.configuring&&current.adapter.text&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
     const key=event.key;if(/^[\d.,+-]$/.test(key)||key==='Backspace'||key==='Delete'||current.text!==undefined&&/^[eE]$/.test(key)){
