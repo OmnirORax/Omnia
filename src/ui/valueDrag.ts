@@ -51,6 +51,9 @@ export let scaleActiveValueDrag=(_factor:number):boolean=>false;
 export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./operationMathDial.tsx')>){
   type SelectionMode='multiply'|'increment';
   type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
+  const recent=new WeakMap<HTMLElement,[number,number]>();
+  const rememberValue=(current:Drag,before:number)=>{if(before!==current.next)recent.set(current.root,[before,current.next]);};
+  let subdivision:{root:HTMLElement;low:number;high:number}|undefined;
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0},pointerKnown=false;
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
@@ -114,7 +117,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.next=Number(current.text);}
     const editing=current===amountOwner||!amountDial?multiplierEdit??pausedMultiplierEdit:undefined;if(editing)pausedMultiplierEdit=undefined; if(editing){closeAmountDial();if(!cancel)amounts[editing.mode]=multiplier;multiplierEdit=undefined;multiplierReadout?.remove();multiplierReadout=undefined;}
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
-    operationLocked=false;drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;delete current.root.dataset.mathActive;relative.stop();
+    operationLocked=false;subdivision=undefined;drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;delete current.root.dataset.mathActive;relative.stop();
     if(current.root.hasPointerCapture(current.id))current.root.releasePointerCapture(current.id);
     if(current.active)suppressClick=!cancel||!current.released;
     try{if(current.active){if(cancel)current.adapter.cancel(current.baseline);else current.adapter.commit(current.next);}}
@@ -217,7 +220,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(!current.active){if(Math.abs(valueDragDistance(current.config,event.clientX-current.x,event.clientY-current.y))<4)return;activate(current,event);if(!relative.locked)return;}
     stop(event);const point=relative.sample(event);lastPoint={x:event.clientX,y:event.clientY};
     const config=current.config,unit=valueDragUnit(config),distance=valueDragDistance(config,point.x-current.x,point.y-current.y);
-    if(current.selected||amounts.increment!==1){
+    if(subdivision?.root===current.root||current.selected||amounts.increment!==1){
       const step=config.pixelsPerStep??9,count=Math.trunc(distance/step);if(!count)return;
       shiftOrigin(current,count*step);adjustActiveValueDrag(count>0?2:.5,Math.min(Math.abs(count),100),false);return;
     }
@@ -226,7 +229,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     // and fractional steps so reversing at either limit responds immediately.
     const overflow=distance-bounded;
     if(overflow)shiftOrigin(current,overflow);
-    const next=horizontalValue(config,bounded);if(next!==current.next){current.next=next;current.adapter.input(next);}
+    const next=horizontalValue(config,bounded);if(next!==current.next){const before=current.next;current.next=next;current.adapter.input(next);rememberValue(current,before);}
   };
   relative.observeMove(move);
   window.addEventListener('pointerup',event=>{if(amountDial&&drag===amountOwner||operationLocked&&!relative.active||drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);},true);
@@ -244,6 +247,18 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     multiplierEdit.text=undefined;multiplierEdit.baseline=multiplier;multiplierEdit.x=relative.locked?relative.sample({clientX:0,clientY:0}).x:lastPoint.x;
     showMultiplier();return true;
    }
+   if(subdivision?.root===current.root){
+    const bounds=subdivision;
+    for(let i=0;i<count;i++){
+      const before=current.next,mid=(bounds.low+bounds.high)/2;
+      if(factor>1)bounds.low=mid;else bounds.high=mid;
+      const config={...current.config,value:before},next=horizontalValue(config,(mid-before)/valueDragUnit(config));
+      if(next!==before){current.next=next;current.config={...config,value:next};current.adapter.input(next);rememberValue(current,before);}
+    }
+    if(operationLocked&&!relative.active)checkpoint(current);
+    if(rebase){const point=relative.position;current.x=point.x;current.y=point.y;}return true;
+   }
+   const before=current.next;
    const delta=current.selected!=='multiply'?(factor>1?1:-1)*amounts.increment*count:undefined;
    if(current.selected==='multiply')factor=(factor>1?amounts.multiply:1/amounts.multiply)**count;
    const point=relative.position;
@@ -255,6 +270,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const config={...current.config,value:current.next},next=horizontalValue(config,(delta??(config.value*factor-config.value))/valueDragUnit(config));
     current.next=next;current.config={...config,value:next};current.adapter.input(next);
    }
+   rememberValue(current,before);
    if(operationLocked&&!relative.active)checkpoint(current);
    if(rebase){current.x=point.x;current.y=point.y;}return true;
   };
@@ -301,12 +317,20 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    }
    if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&suspended.length){stop(event);selectionLatch.use();finish();resume();return;}
    const current=drag;if(!current?.active)return;
+   if(event.key==='Shift'&&event.ctrlKey&&!event.repeat&&!event.metaKey&&!event.altKey&&!current.configuring){
+    stop(event);modifierTap=undefined;selectionLatch.use();
+    if(subdivision?.root===current.root){subdivision=undefined;current.root.dataset.valueDragSelected=current.selected??'increment';return;}
+    const pair=recent.get(current.root);if(!pair)return;
+    subdivision={root:current.root,low:Math.min(...pair),high:Math.max(...pair)};
+    current.root.dataset.valueDragSelected='multiply';
+    const point=relative.position;current.x=point.x;current.y=point.y;return;
+   }
    if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!current.configuring&&loadAmountDial){stop(event);selectionLatch.use();toggleMultiplier(current.selected??'increment');return;}
    if(event.key==='Shift'&&!event.ctrlKey&&!event.metaKey&&(event.altKey||current.configuring)&&current.adapter.configure){stop(event);selectionLatch.use();if(event.repeat)return;if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.text=undefined;}if(current.configuring){resume();}else{current.configuring=true;relative.stop();suppressClick=false;document.documentElement.classList.remove('value-dragging');current.adapter.configure.open(resume);}return;}
    if(!current.configuring&&(event.key==='ArrowLeft'||event.key==='ArrowRight')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.isComposing){
     stop(event);const point=relative.position;
     if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;const config=current.adapter.read();if(!config){finish(true);return;}current.text=undefined;current.config=config;current.next=config.value;current.x=point.x;current.y=point.y;}
-    if(current.selected||amounts.increment!==1){adjustActiveValueDrag(event.key==='ArrowRight'?2:.5);return;}
+    if(subdivision?.root===current.root||current.selected||amounts.increment!==1){adjustActiveValueDrag(event.key==='ArrowRight'?2:.5);return;}
     const config={...current.config,value:current.next},step=config.step&&config.step>0?config.step:1;
     const next=horizontalValue(config,(event.key==='ArrowRight'?1:-1)*step/valueDragUnit(config));
     // Keyboard and mouse share one parameter and origin: returning to the mouse
