@@ -1,4 +1,4 @@
-import {showMathCursorReadout,clearMathCursorReadout} from './mathCursorReadout.ts';
+import {positionCursorReadout} from './cursorReadout.ts';
 import {selectionLatch} from './selectionLatch.ts';
 import {createRelativePointer} from './relativePointer.ts';
 import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
@@ -51,14 +51,26 @@ export function installValueDrag(){
   let lastPoint={x:0,y:0};
   window.addEventListener('pointermove',event=>{if(drag&&!relative.locked)lastPoint={x:event.clientX,y:event.clientY};},true);
   let multiplier=2,multiplierEdit:{baseline:number;x:number;text?:string}|undefined,middleHeld=false,consumeMiddle=false;
-  const multiplierOwner='selected-slider-multiplier';
+  let multiplierReadout:HTMLOutputElement|undefined;
   const multiplierConfig={min:.1,max:100,step:.1,pixelsPerStep:9};
-  const showMultiplier=()=>showMathCursorReadout(multiplierOwner,'MB4 / MB5 factor',{mode:'value',anchor:multiplier,count:0,value:multiplier});
+  const showMultiplier=()=>{
+    if(!drag?.root.isConnected)return;
+    if(!multiplierReadout?.isConnected){
+      multiplierReadout=document.createElement('output');multiplierReadout.className='axis-coordinate';
+      multiplierReadout.style.cssText='z-index:2147483647;pointer-events:none;';
+      multiplierReadout.setAttribute('data-ui-paint-owner','');
+      (document.fullscreenElement??document.body).append(multiplierReadout);
+    }
+    const value=multiplierEdit?.text??String(Number(multiplier.toPrecision(8)));
+    multiplierReadout.textContent='MB5 × / MB4 ÷ '+value;
+    const rect=drag.root.getBoundingClientRect();
+    positionCursorReadout(multiplierReadout,{x:rect.right,y:rect.top},0);
+  };
   const relative=createRelativePointer(()=>{if(multiplierEdit)endMultiplier(true);else finish(true);});
   const endMultiplier=(cancel=false)=>{
     if(!multiplierEdit)return;
     if(cancel)multiplier=multiplierEdit.baseline;
-    multiplierEdit=undefined;relative.stop();clearMathCursorReadout(multiplierOwner);
+    multiplierEdit=undefined;relative.stop();multiplierReadout?.remove();multiplierReadout=undefined;
     document.documentElement.classList.remove('value-dragging');
   };
   const acceptMultiplier=()=>{
@@ -98,7 +110,7 @@ export function installValueDrag(){
     if('pointerId' in event){const pointer=event as PointerEvent;claimUIPress(pointer.pointerId,pointer.pointerType,pointer.buttons);}
     document.documentElement.classList.add('value-dragging');
     showMultiplier();
-    relative.start(drag.root,{x:event.clientX,y:event.clientY},{requireLock:true});
+    relative.start(drag.root,{x:event.clientX,y:event.clientY});
   };
   window.addEventListener('pointerdown',middlePress,true);
   window.addEventListener('mousedown',middlePress,true);
@@ -121,8 +133,8 @@ export function installValueDrag(){
   const move=(event:MouseEvent|PointerEvent)=>{
     if(multiplierEdit){
       if(!drag?.root.isConnected){finish(true);return;}
-      stop(event);if(!relative.locked||multiplierEdit.text!==undefined)return;
-      const point=relative.sample(event),config={...multiplierConfig,value:multiplierEdit.baseline};
+      stop(event);if(multiplierEdit.text!==undefined)return;
+      const point=relative.locked?relative.sample(event):{x:event.clientX,y:event.clientY},config={...multiplierConfig,value:multiplierEdit.baseline};
       const next=horizontalValue(config,point.x-multiplierEdit.x);
       if(multiplier!==next){multiplier=next;showMultiplier();}return;
     }
@@ -173,7 +185,7 @@ export function installValueDrag(){
      const key=event.key;
      if(/^[\d.,+-]$/.test(key)||key==='Backspace'||key==='Delete'||multiplierEdit.text!==undefined&&/^[eE]$/.test(key)){
       stop(event);const before=multiplierEdit.text??'';multiplierEdit.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);
-      const value=Number(multiplierEdit.text);if(multiplierEdit.text.trim()&&Number.isFinite(value)){multiplier=Math.max(multiplierConfig.min,Math.min(multiplierConfig.max,value));showMultiplier();}return;
+      const value=Number(multiplierEdit.text);if(multiplierEdit.text.trim()&&Number.isFinite(value))multiplier=Math.max(multiplierConfig.min,Math.min(multiplierConfig.max,value));showMultiplier();return;
      }
      if(key==='ArrowLeft'||key==='ArrowRight'){stop(event);multiplier=horizontalValue({...multiplierConfig,value:multiplier},key==='ArrowRight'?9:-9);multiplierEdit.text=String(multiplier);showMultiplier();return;}
     }
