@@ -64,7 +64,10 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const inherited=preview?.leaf==='borderGlow'&&windowContourUsesNativeShadow(palette,true)?nativeWindowContourColor(palette,mappedGlow):undefined;
  const rgb=source(preview?.channel??'textGlow');
  const hue=inherited??acRotateHueRGB(mappedGlow.sourceMode==='hue'?acHueRGB(rgb):rgb,acHueShift(mappedGlow));
- const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
+ const emitted=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
+ // The native text fallback must honor the same glyph emission limit as the GPU.
+ const limit=!preview&&fillChannel==='text'?mappedGlow.colorLimit:undefined;
+ const light=limit?.enabled?limitACEmissionColor(emitted,emitted,limit):emitted;
  const alpha=acTextEmissionEnabled(mappedGlow)?peak(light):0;
  return {...base,color,opacity:1-tuning.transparency,glowColor:hex(inherited?hue:setPeak(light,alpha>0?1:0)),glow:alpha*(preview?1:1-tuning.transparency),glowSpread:mappedGlow.spread};
 }
