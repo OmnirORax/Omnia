@@ -53,7 +53,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   const recent=new WeakMap<HTMLElement,[number,number]>();
   const rememberValue=(current:Drag,before:number)=>{if(subdivision?.root!==current.root&&before!==current.next)recent.set(current.root,[before,current.next]);};
-  let subdivision:{root:HTMLElement;low:number;high:number;origin:number;index:number;entered:number}|undefined;
+  let subdivision:{root:HTMLElement;low:number;high:number;origin:number;index:number;pending:boolean}|undefined;
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0},pointerKnown=false;
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
@@ -250,8 +250,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(subdivision?.root===current.root){
     const bounds=subdivision;
     for(let i=0;i<count;i++){
-      bounds.index+=factor>1?1:-1;
-      const before=current.next,endpoint=bounds.index>=0?bounds.high:bounds.low,mid=endpoint+(bounds.entered-endpoint)*2**(-Math.abs(bounds.index));
+      if(bounds.pending){bounds.pending=false;bounds.index=0;}else bounds.index+=factor>1?1:-1;
+      const before=current.next,endpoint=bounds.index>=0?bounds.high:bounds.low,mid=endpoint+(bounds.origin-endpoint)*2**(-Math.abs(bounds.index));
       const config={...current.config,value:before},next=Number(Math.max(config.min??-Infinity,Math.min(config.max??Infinity,mid)).toPrecision(12));
       if(next!==before){current.next=next;current.config={...config,value:next};current.adapter.input(next);rememberValue(current,before);}
     }
@@ -321,7 +321,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     stop(event);modifierTap=undefined;selectionLatch.use();
     if(subdivision?.root===current.root){subdivision=undefined;current.selected=undefined;delete current.root.dataset.valueDragSelected;return;}
     const pair=recent.get(current.root);if(!pair)return;
-    current.selected=undefined;subdivision={root:current.root,low:Math.min(...pair),high:Math.max(...pair),origin:(pair[0]+pair[1])/2,index:0,entered:current.next};
+    current.selected=undefined;subdivision={root:current.root,low:Math.min(...pair),high:Math.max(...pair),origin:(pair[0]+pair[1])/2,index:0,pending:true};
     delete current.root.dataset.valueDragSelected;
     const point=relative.position;current.x=point.x;current.y=point.y;return;
    }
