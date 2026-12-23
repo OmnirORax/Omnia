@@ -17,11 +17,11 @@ export function placeDocumentPanel(root:HTMLElement){
   let left=margin+Math.max(0,(available-(total*scale+width))/2);
   for(const {panel,box} of existing){
     const before=panel.style.cssText,nextWidth=box.width*scale;
-    Object.assign(panel.style,{left:`${left}px`,top:`${margin}px`,right:'auto',width:`${nextWidth}px`,minWidth:'0px'});
+    Object.assign(panel.style,{left:`${left}px`,top:'0px',height:'100dvh',right:'auto',width:`${nextWidth}px`,minWidth:'0px'});
     left+=nextWidth;
     if(before!==panel.style.cssText)panel.dispatchEvent(new Event(VIEW_GEOMETRY));
   }
-  Object.assign(root.style,{width:`${width}px`,minWidth:'0px',left:`${left}px`,top:`${margin}px`,right:'auto'});
+  Object.assign(root.style,{width:`${width}px`,minWidth:'0px',left:`${left}px`,top:'0px',height:'100dvh',right:'auto'});
 
 }
 
