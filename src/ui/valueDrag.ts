@@ -338,12 +338,15 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(event.key==='Alt'&&!event.repeat&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey&&drag?.active&&!drag.configuring&&!multiplierEdit&&!amountDial){stop(event);if(operationLocked){exitLocked();}else{operationLocked=true;confirmSliding();}return;}
    if((event.key==='Control'||event.key==='Shift'&&event.ctrlKey)&&!event.repeat&&!event.metaKey&&!event.altKey&&!multiplierEdit&&!amountDial&&!drag?.configuring){
     const divide=event.shiftKey||event.key==='Shift';
+    if(!divide&&cursorRoot&&(!drag?.active||drag.root!==cursorRoot)&&!operationLocked){
+      const root=cursorRoot;if(drag)finish();if(buttonModes.get(root)==='multiply')buttonModes.delete(root);else buttonModes.set(root,'multiply');refreshCursor();stop(event);return;
+    }
     if(!drag?.active&&pointerKnown){
       const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
       const adapter=root&&!root.closest('[data-range-control]')?(adapters.get(root)??(field?inputAdapter(field):undefined)):undefined;
-      if(root&&adapter&&(!divide||recent.has(root))){finish();const config=adapter.read();if(config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:divide?undefined:buttonModes.get(root)==='multiply'?undefined:'multiply',configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);if(!divide){if(buttonDriven(drag)){if(drag.selected)buttonModes.set(root,drag.selected);else buttonModes.delete(root);}stop(event);return;}}}
+      if(root&&adapter&&(!divide||recent.has(root))){finish();const config=adapter.read();if(config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:divide?undefined:buttonModes.get(root)==='multiply'?undefined:'multiply',configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);if(!divide){if(buttonDriven(drag)){if(drag.selected)buttonModes.set(root,drag.selected);else buttonModes.delete(root);}refreshCursor();stop(event);return;}}}
     }else if(drag?.active&&!divide){
-      const current=drag,wasSubdivision=subdivision?.root===current.root;subdivision=undefined;current.selected=wasSubdivision?'multiply':current.selected==='multiply'?undefined:'multiply';if(current.selected)current.root.dataset.valueDragSelected=current.selected;else delete current.root.dataset.valueDragSelected;current.config={...current.config,value:current.next};const point=relative.position;current.x=point.x;current.y=point.y;if(!relative.active)startSliding(current);stop(event);return;
+      const current=drag,wasSubdivision=subdivision?.root===current.root;subdivision=undefined;current.selected=wasSubdivision?'multiply':current.selected==='multiply'?undefined:'multiply';if(buttonDriven(current)){if(current.selected)buttonModes.set(current.root,current.selected);else buttonModes.delete(current.root);refreshCursor();}if(current.selected)current.root.dataset.valueDragSelected=current.selected;else delete current.root.dataset.valueDragSelected;current.config={...current.config,value:current.next};const point=relative.position;current.x=point.x;current.y=point.y;if(!relative.active)startSliding(current);stop(event);return;
     }
    }
    if(event.key!==modifierTap?.key)modifierTap=undefined;
