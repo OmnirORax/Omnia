@@ -69,8 +69,9 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let iterationRate=25,previewRate:number|undefined;
   const holdInterval=()=>1000/(previewRate??iterationRate);
   let speedLabel:HTMLElement|undefined;
+  let amountSetting=false,cancelSettingDial:(()=>void)|undefined;
   let speedReadout:HTMLInputElement|undefined,speedDispose:(()=>void)|undefined;
-  const closeSpeed=()=>{speedDispose?.();speedDispose=undefined;speedReadout?.remove();speedReadout=undefined;speedLabel?.remove();speedLabel=undefined;};
+  const closeSpeed=()=>{amountSetting=false;cancelSettingDial=undefined;speedDispose?.();speedDispose=undefined;speedReadout?.remove();speedReadout=undefined;speedLabel?.remove();speedLabel=undefined;};
   let held:{owner:Drag;button:number;timer:ReturnType<typeof setTimeout>}|undefined;
   const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;}};
   let lastPoint={x:0,y:0},pointerKnown=false;
@@ -97,7 +98,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.className=root.className;input.setAttribute('aria-label',name);input.title=name;input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:'+Math.max(60,root.getBoundingClientRect().width)+'px;';input.dataset.uiPaintOwner='';
     (document.fullscreenElement??document.body).append(input);speedReadout=input;
     const label=document.createElement('span');label.textContent=name;label.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;text-align:center;';(document.fullscreenElement??document.body).append(label);speedLabel=label;
-    speedDispose=bindOperationValueControl(input,{label:name,min:kind==='rate'?1:Math.min(.1,base),max:kind==='rate'?1000:Math.max(100,base,amounts[kind]??base),step:kind==='rate'?1:Math.min(.1,base),read:()=>kind==='rate'?iterationRate:amounts[kind]??base,preview:n=>{if(kind==='rate')previewRate=n;},commit:n=>{if(kind==='rate')iterationRate=n;else amounts[kind]=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
+    const binding=bindOperationValueControl(input,{label:name,min:kind==='rate'?1:Math.min(.1,base),max:kind==='rate'?1000:Math.max(100,base,amounts[kind]??base),step:kind==='rate'?1:Math.min(.1,base),read:()=>kind==='rate'?iterationRate:amounts[kind]??base,preview:n=>{if(kind==='rate')previewRate=n;},commit:n=>{if(kind==='rate')iterationRate=n;else amounts[kind]=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
+    speedDispose=binding;amountSetting=kind!=='rate';cancelSettingDial=binding.cancel;
     const rect=root.getBoundingClientRect();
     const targetBounds=kind==='rate'?popupControlTarget(root):{x:rect.left,y:rect.top,width:rect.width,height:rect.height};
     const fit=()=>{const child=input.getBoundingClientRect(),viewport={x:8,y:24,width:Math.max(0,innerWidth-16),height:Math.max(0,innerHeight-32)};
@@ -114,7 +116,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     stop(event);
     openSetting(root,'rate',{x:event.clientX,y:event.clientY});
   },true);
-  window.addEventListener('pointerdown',event=>{if(speedReadout&&event.button!==1&&event.target!==speedReadout&&!amountDial){if(drag?.root===speedReadout)finish();closeSpeed();}},true);
+  window.addEventListener('pointerdown',event=>{if(speedReadout&&event.button!==1&&event.target!==speedReadout&&!amountDial&&!(event.target instanceof Element&&adapters.get(speedReadout)?.configure?.owns(event.target))){if(drag?.root===speedReadout)finish();closeSpeed();}},true);
   window.addEventListener('auxclick',event=>{if(event.button===1&&(speedReadout||numericInput(event.target)||(event.target instanceof Element&&event.target.closest('[data-value-drag]'))))stop(event);},true);
   const interactionEvent=<K extends keyof WindowEventMap>(type:K,handler:(event:WindowEventMap[K])=>void)=>window.addEventListener(type,event=>{try{handler(event);}finally{refreshCursor();}},true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});
@@ -417,6 +419,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    }
    if(event.key!==modifierTap?.key)modifierTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
+   if(amountSetting&&speedReadout&&event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.altKey&&!event.metaKey){stop(event);selectionLatch.use();stopHold();if(speedReadout.dataset.mathActive!==undefined){cancelSettingDial?.();}else{if(drag)finish();speedReadout.click();}return;}
    if(amountDial&&drag===amountOwner){if(event.key==='Shift'&&!event.repeat){stop(event);void toggleAmountDial();}else if(event.key==='Escape'){stop(event);endMultiplier(true);}return;}
    if(multiplierEdit){
     if(event.key==='Shift'&&!event.repeat){stopHold();stop(event);void toggleAmountDial();return;}
