@@ -275,4 +275,4 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 }
 
 /* Active numeric adjustment, including stationary modifier selections. */
-[data-value-drag-active], [data-value-drag-selected] { outline: 1px solid currentColor !important; box-shadow: 0 0 8px currentColor !important; }
+[data-value-drag-active], [data-value-drag-selected] { outline: 2px solid currentColor !important; box-shadow: 0 0 4px 2px currentColor, 0 0 12px 4px currentColor, 0 0 24px 6px currentColor !important; }
