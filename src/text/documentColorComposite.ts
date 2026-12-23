@@ -32,14 +32,14 @@ uniform sampler2D glyphs;
 uniform sampler2D nativeGlyphs;
 uniform vec2 axis;
 uniform float radius;
-uniform float boldWidth;
+uniform float boldWidth;uniform bool useBoldCoverage;
 in vec2 vUv;
 out vec4 outColor;
 void main(){
  float coverage=textureLod(glyphs,vUv,0.0).r;
  if(coverage<=0.0){outColor=vec4(0.0);return;}
  vec2 nativeInk=textureLod(nativeGlyphs,vUv,0.0).rg;
- float localRadius=radius+boldWidth*clamp(nativeInk.g/max(nativeInk.r,.00001),0.0,1.0);
+ float localRadius=radius+(useBoldCoverage?boldWidth*clamp(nativeInk.g/max(nativeInk.r,.00001),0.0,1.0):0.0);
  for(int i=1;i<=${MAX_CONTOUR_STEPS};i++){
   float amount=clamp(localRadius-float(i)+1.0,0.0,1.0);
   if(amount<=0.0)break;
@@ -55,16 +55,16 @@ void main(){
 
 export function createDocumentContour(renderer:THREE.WebGLRenderer){
  const targets=[0,1].map(()=>new THREE.WebGLRenderTarget(1,1,{format:THREE.RedFormat,depthBuffer:false}));
- const uniforms={glyphs:{value:null as THREE.Texture|null},nativeGlyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},boldWidth:{value:0}};
+ const uniforms={glyphs:{value:null as THREE.Texture|null},nativeGlyphs:{value:null as THREE.Texture|null},axis:{value:new THREE.Vector2()},radius:{value:1},boldWidth:{value:0},useBoldCoverage:{value:true}};
  const material=new THREE.RawShaderMaterial({...common,uniforms,fragmentShader:contourFragment});
  const quad=new FullScreenQuad(material);
- return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1){
+ return {texture:targets[1].texture,bake(mask:THREE.CanvasTexture,widthCss:number,pixelRatio=1,useBoldCoverage=true){
   const {width,height}=mask.image,geometry=documentContourGeometry(widthCss);
   const previous=renderer.getRenderTarget();
   try{
    uniforms.nativeGlyphs.value=mask;
    uniforms.radius.value=geometry.radius*pixelRatio;
-   uniforms.boldWidth.value=geometry.boldWidth*pixelRatio;
+   uniforms.boldWidth.value=geometry.boldWidth*pixelRatio;uniforms.useBoldCoverage.value=useBoldCoverage;
    for(let index=0;index<2;index++){
     targets[index].setSize(width,height);
     uniforms.glyphs.value=index===0?mask:targets[0].texture;
@@ -81,7 +81,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   baseFill:{value:null as THREE.Texture|null},emissionFill:{value:null as THREE.Texture|null},baseContour:{value:null as THREE.Texture|null},
   surface:{value:new THREE.Vector4()},maskBounds:{value:new THREE.Vector4()},
   backdropSize:{value:new THREE.Vector2()},padding:{value:new THREE.Vector2()},fixedColor:{value:new THREE.Vector3()},
-  exactCoverage:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},
+  exactCoverage:{value:false},fixedGlow:{value:false},hasGlow:{value:false},hasFilledMask:{value:false},documentBoldStroke:{value:false},clipWindowGlow:{value:false},
   uiBackgroundTuning:{value:new THREE.Vector3(1,0,0)},acLocalRadius:{value:0},acLocalMask:{value:null as THREE.Texture|null},
   acMode:{value:0},acReady:{value:false},acPreview:{value:false},acPreviewLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acAnchorLevels:{value:Array.from({length:AC_PREVIEW_LEVELS},()=>new THREE.Vector2())},acSharp:{value:true},acCoreLock:{value:true},acContourRevision:{value:0},acCap:{value:false},acHueOnly:{value:false},acHueShift:{value:0},acVisibleColorOnly:{value:0},acNeutralThreshold:{value:.5},acNeutralEdges:{value:false},acNeutralBlackOnly:{value:false},acNeutralNoGlow:{value:false},acGlowBWCutoff:{value:-1},acGlowBlackOnly:{value:false},acEdgeExcludeBW:{value:false},
   acPaintBrightness:{value:1},acPaintOpacity:{value:1},acGain:{value:1},acUniformIntensity:{value:0},acCoreGain:{value:1},acCoreUniform:{value:0},acCoreHighlight:{value:0},acHighlight:{value:0},acPale:{value:0},acTextEffect:{value:0},acEdgeRadius:{value:1},acContrastRadius:{value:1},acEdgeContrast:{value:0},acEdgeStrength:{value:1},acCoreOffsets:{value:new THREE.Vector2()},acCoreSaturationConditional:{value:false},
@@ -105,7 +105,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   uniform bool acTextEdge,acRawSource,acFillHasColor,acFillBlackOnly,acFillIndependent,acTextEdgeHasColor,acTextEdgeBlackOnly,acTextEdgeExcludeBW;
   uniform vec2 acTextEdgeTuning,acTextEdgeOffsets;
   uniform vec4 acFillMaterial,acTextEdgeMaterial;uniform float acTextEdgePale,acTextEdgeRadius;
-  uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke;
+  uniform bool exactCoverage,fixedGlow,hasGlow,hasFilledMask,manualFill,documentBoldStroke,clipWindowGlow;
   uniform int acMode,acTextEffect,acEdgeContrast;
   uniform bool acReady,acPreview,acAnchorPreview,acPatternIntensityCoupled,acTextEmissionEnabled,acTextureGlowEnabled,acSharp,acCoreLock,acCap,acHueOnly,acNeutralEdges,acNeutralBlackOnly,acGlowBlackOnly,acEdgeExcludeBW;
   uniform vec2 acPreviewLevels[${AC_PREVIEW_LEVELS}],acAnchorLevels[${AC_PREVIEW_LEVELS}];
@@ -326,8 +326,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
   }
   vec4 encodeRegionDelta(float delta){
    // RGBA8 target: exact zero, signed range [-2,2], 16-bit precision.
-   float packed=floor(clamp(delta/4.0+.5,0.0,1.0)*65534.0+.5);
-   return vec4(floor(packed/256.0)/255.0,mod(packed,256.0)/255.0,0.0,1.0);
+   float encoded=floor(clamp(delta/4.0+.5,0.0,1.0)*65534.0+.5);
+   return vec4(floor(encoded/256.0)/255.0,mod(encoded,256.0)/255.0,0.0,1.0);
   }
   vec4 evaluateRegionContrast(){
    vec2 range=texelFetch(acRegionRanges,ivec2(gl_FragCoord.xy),0).rg;
@@ -380,6 +380,7 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
    // One source texel per physical pixel preserves the antialiasing already baked into the mask.
    vec4 glyphMask=exactCoverage?texelFetch(mask,texel,0):textureLod(mask,geometry,0.0);
    float nativeCover=glyphMask.r;
+    float glowExterior=clipWindowGlow?1.0-clamp(glyphMask.g,0.0,1.0):1.0;
    float extraBold=(1.0-nativeCover)*min(glyphMask.b,${MAX_EMBOLDEN_STROKE_OPACITY});
    // The document stroke uses one mask for both the filled letter and its softer contour.
    float fillCoverage=documentBoldStroke?nativeCover+extraBold*${MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY}:nativeCover;
@@ -452,8 +453,8 @@ export function createDocumentColorComposite(mask:THREE.CanvasTexture,halo:THREE
     float emissionMass;
     vec3 light=sampleEmission(geometry,backdrop,emissionMass);
     vec3 lit=independent?acResponse(light,acHighlight):base;
-    if(independent)lit=limitEmissionColor(lit,light,emissionMass);
-    vec3 auraDelta=sampleTextureAura(geometry,original,base,patternExterior);
+    if(independent)lit=limitEmissionColor(lit,light,emissionMass)*glowExterior;
+    vec3 auraDelta=sampleTextureAura(geometry,original,base,patternExterior*glowExterior);
     if(!strokeEdge&&uiPeak(light)<=0.0&&uiPeak(abs(auraDelta))<=0.0&&fillCoverage<=0.0&&neighborhood<=0.0)return;
     if(!independent)lit+=auraDelta;
     float effectCoverage=0.0;

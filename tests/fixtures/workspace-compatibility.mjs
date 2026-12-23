@@ -181,3 +181,9 @@ workspaceFixtures.push({id:'workspace-session',edit:world=>{
 
 // Synthetic startup-preference boundary: non-neutral global settings survive a round trip.
 workspaceFixtures.push({id:'website-startup-preferences-shape',edit:world=>{world.settings={latticeScale:2,names:'all',mouseTrail:{enabled:true,fade:2,taper:.5,opacity:.75,lifetime:200,thickness:12}};world.scene??=defaultScene();world.scene.source='label';configureImageColorRule(world,undefined,{paleAmount:.25},true);}});
+
+workspaceFixtures.push({id:'automatic-background-color',edit:world=>{
+ const inkFilters={shared:{},components:{background:{local:{color:'#123456',backgroundAutoColor:true,brightness:-.2,transparency:.25}}}};
+ configureImageColorRule(world,undefined,{inkFilters},true);
+ writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#fedcba'],dominantColor:'#abcdef'}},'automatic');
+}});

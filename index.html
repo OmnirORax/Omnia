@@ -13,6 +13,12 @@
     <header>
       <button id="workspace" class="wordmark" aria-label="Workspace">omnium <small>v2</small></button>
     </header>
+      <span id="workspace-clock" style="position:fixed;display:inline-flex;flex-direction:column;align-items:center;gap:2px;transform:translateX(-50%);color:var(--visual-text-color,inherit);text-shadow:var(--visual-text-textShadow,none);white-space:nowrap;pointer-events:auto;cursor:grab;touch-action:none;user-select:none;z-index:10">
+        <time id="clock-date" data-ui-paint-owner="clock-date" style="display:block;text-align:center;line-height:1;color:inherit;text-shadow:none;filter:drop-shadow(0 0 2px currentColor)"></time>
+        <svg width="26.8" height="26.8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" style="filter:drop-shadow(0 0 2px currentColor)" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"/><g stroke-width=".65"><path d="M12 3.2V4.4" transform="rotate(0 12 12)"/><path d="M12 3.2V4.4" transform="rotate(30 12 12)"/><path d="M12 3.2V4.4" transform="rotate(60 12 12)"/><path d="M12 3.2V4.4" transform="rotate(90 12 12)"/><path d="M12 3.2V4.4" transform="rotate(120 12 12)"/><path d="M12 3.2V4.4" transform="rotate(150 12 12)"/><path d="M12 3.2V4.4" transform="rotate(180 12 12)"/><path d="M12 3.2V4.4" transform="rotate(210 12 12)"/><path d="M12 3.2V4.4" transform="rotate(240 12 12)"/><path d="M12 3.2V4.4" transform="rotate(270 12 12)"/><path d="M12 3.2V4.4" transform="rotate(300 12 12)"/><path d="M12 3.2V4.4" transform="rotate(330 12 12)"/></g><path id="clock-hour" d="M12 12V8"/><path id="clock-minute" d="M12 12V3"/><circle cx="12" cy="12" r="1.28" fill="none" stroke="currentColor" stroke-width=".6"/>
+        </svg>
+      </span>
     <div id="empty">Create nodes with <span>W</span></div>
     <output id="status" aria-live="polite"></output>
     <div id="tools" role="dialog" aria-label="Contextual operations" hidden></div>
@@ -33,6 +39,56 @@
       </dl>
       <canvas width="360" height="64" aria-hidden="true"></canvas>
     </aside>
+    <script>
+      (() => {
+        const hour = document.getElementById('clock-hour'), minute = document.getElementById('clock-minute'), date = document.getElementById('clock-date');
+        function tick() {
+          const now = new Date();
+          hour.setAttribute('transform', 'rotate(' + ((now.getHours() % 12 + now.getMinutes()/60)*30) + ' 12 12)');
+          minute.setAttribute('transform', 'rotate(' + (now.getMinutes()*6) + ' 12 12)');
+          date.textContent = now.getDate() + '/' + (now.getMonth()+1) + '/' + String(now.getFullYear()).slice(-2);
+          date.dateTime = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0') + '-' + String(now.getDate()).padStart(2,'0');
+          document.getElementById('workspace-clock').title = now.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+        }
+        const header = document.getElementById('workspace').closest('header');
+        const clock = document.getElementById('workspace-clock');
+        let moved = false;
+        function place() {
+          if (moved) return;
+          const rect = header.getBoundingClientRect();
+          clock.style.left = (rect.left + rect.width/2) + 'px';
+          clock.style.top = (rect.bottom + 8) + 'px';
+        }
+        clock.addEventListener('pointerdown', e => {
+          if (e.button !== 0 && e.button !== 2) return;
+          e.preventDefault(); e.stopPropagation();
+          clock.setPointerCapture(e.pointerId);
+          if (e.button === 2) {
+            const svg = clock.querySelector('svg'), size = svg.getBoundingClientRect().width, startX = e.clientX;
+            clock.style.cursor = 'ew-resize';
+            clock.onpointermove = event => {
+              event.stopPropagation();
+              const next = Math.max(12, Math.min(240, size + event.clientX - startX));
+              svg.setAttribute('width', String(next)); svg.setAttribute('height', String(next));
+            };
+            return;
+          }
+          clock.style.cursor = 'grabbing';
+          const x = e.clientX - parseFloat(clock.style.left), y = e.clientY - parseFloat(clock.style.top);
+          clock.onpointermove = event => {
+            event.stopPropagation(); moved = true;
+            clock.style.left = (event.clientX - x) + 'px'; clock.style.top = (event.clientY - y) + 'px';
+          };
+        });
+        clock.addEventListener('lostpointercapture', () => { clock.onpointermove = null; clock.style.cursor = 'grab'; });
+        clock.addEventListener('pointerup', e => e.stopPropagation());
+        clock.addEventListener('click', e => e.stopPropagation());
+        clock.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); });
+        new ResizeObserver(place).observe(header);
+        window.addEventListener('resize', place);
+        place(); tick(); setInterval(tick, 1000);
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

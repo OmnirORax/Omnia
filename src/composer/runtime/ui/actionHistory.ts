@@ -20,6 +20,7 @@ export type ActionHistory = {
   transaction: (action:()=>void,actionId?:string) => void;
   configure: (patch: Partial<HistoryOptions>) => void;
   record: (owner: string, before: unknown, after: unknown, categories: HistoryCategory[], contexts: string[], group?: string,branchAfter?:unknown) => void;
+  discard: (matches: (owner: string, patch: Patch) => boolean) => void;
   candidates: (direction: "undo" | "redo", options?: HistoryOptions) => Entry[];
   travel: (direction: "undo" | "redo", options?: HistoryOptions) => number;
 };
@@ -85,6 +86,15 @@ export function createActionHistory(initial?: Partial<HistoryOptions>): ActionHi
         return;
       }
       route({id:++sequence,owner,categories,contexts,patches,undone:false,group,at:Date.now(),actionId:api.currentActionId});
+    },
+    discard(matches){
+      flushPending();
+      // An expired resource invalidates its whole action, including coupled owners.
+      const keep=(entry:Entry)=>!(entry.changes??[entry]).some(change=>change.patches.some(p=>matches(change.owner,p)));
+      const retained=(list:Entry[],redo:number[])=>{const next=list.filter(keep),ids=new Set(next.map(e=>e.id));return {entries:next,redoOrder:redo.filter(id=>ids.has(id))};};
+      ({entries,redoOrder}=retained(entries,redoOrder));
+      for(const [id,value] of scopes)scopes.set(id,retained(value.entries,value.redoOrder));
+      store.set(store.getSnapshot()+1);
     },
     candidates(direction: "undo" | "redo", options = api.options) {
       const shared=scope!==null&&branches.boundary?scopes.get(null):undefined;

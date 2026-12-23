@@ -7,6 +7,7 @@ import {DEFAULT_BACKGROUND} from '../src/scene/defaultBackground.ts';
 import {configureImageColorRule} from '../src/scene/autoColors.ts';
 import {emptyUILayout} from '../src/composer/runtime/ui/layout.ts';
 import {appendWavePreset} from '../src/scene/wavePresets.ts';
+import {glowLeafProfile} from '../src/scene/imageV2Settings.ts';
 import {DEFAULT_TEXT_FONT} from '../src/properties/defaultFont.ts';
 const storage=(saved=null)=>({getItem:key=>key==='omnium.v2.world.2'?saved:null,setItem(){}});
 test('new workspace starts with the website profile and no personal content',()=>{
@@ -14,9 +15,17 @@ test('new workspace starts with the website profile and no personal content',()=
  assert.equal(world.settings.names,'all');assert.equal(world.settings.mouseTrail.thickness,36);
  assert.equal(world.scene.source,'label');assert.equal(world.scene.image,DEFAULT_BACKGROUND.id);assert.equal(world.scene.autoColorPresets,undefined);
  assert.equal(world.appearance.imageColors.default.enabled,true);assert.equal(world.appearance.text.font,DEFAULT_TEXT_FONT);
+ assert.equal(world.appearance.text.fontSize,16);
+ const appearance=world.appearance.imageColors.default.imageV2,components=appearance.inkFilters.components;
+ assert.equal(components.background.local.color,'#9900ff');
+ assert.deepEqual(components.text.local.textColorLimit,{enabled:true,saturation:.55,brightness:1});
+ assert.equal(glowLeafProfile(appearance,'ordinary','borderGlow').spread,120);
+ assert.equal(components.ripple.local,undefined);
+ assert.equal(world.appearance.text.gradient,undefined);
  assert.equal(world.appearance.text.palette,undefined);assert.deepEqual(world.nodes,[]);assert.deepEqual(world.assets,[]);assert.deepEqual(world.relationships,[]);assert.equal(world.session,undefined);assert.equal(world.camera,undefined);
  assert.deepEqual(validateWorld(JSON.parse(JSON.stringify(world))),world);
  const second=newWebsiteWorld();world.settings.mouseTrail.thickness=1;assert.equal(second.settings.mouseTrail.thickness,36);
+ components.background.local.color='#123456';assert.equal(second.appearance.imageColors.default.imageV2.inkFilters.components.background.local.color,'#9900ff');
 });
 test('loaded worlds keep their own explicit settings rather than the website profile',()=>{
  const original=emptyWorld();original.scene.source='notes';original.settings.names='selection';original.appearance.text.color='#112233';

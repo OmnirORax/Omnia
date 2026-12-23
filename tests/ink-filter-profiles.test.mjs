@@ -83,7 +83,7 @@ import {emptyWorld} from '../src/core/model.ts';
 import {checkedWorld} from '../src/core/transfer.ts';
 import {writePaint} from '../src/core/appearance.ts';
 import {configureImageColorRule,paintHierarchyKeys,setPaintHierarchyActive,togglePaintHierarchyEditing} from '../src/scene/autoColors.ts';
-import {imageV2Palette,effectivePaintTuning,captureInkResponse,captureGlowResponse,glowLeafProfile,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
+import {imageV2Palette,backgroundInkMaterial,editInkResponses,effectivePaintTuning,captureInkResponse,captureGlowResponse,glowLeafProfile,paintLeafMaterial,editPaintTuning,validImageV2Settings,paintConsumerInputs} from '../src/scene/imageV2Settings.ts';
 import {acEditMaterialWorld,acEditGlowWorld,acEditContourWidthWorld,acEditedPaintVisible,acGlowWorld,acSetInkFiltersWorld,acAssignInkFilterWorld,acEditSharedInkFilterWorld} from '../src/scene/acIntensity.ts';
 import {DEFAULT_UI_EMISSION,AC_EDGE_THICKNESS} from '../src/properties/uiEmission.ts';
 import {validTextPalette} from '../src/properties/textPalette.ts';
@@ -369,4 +369,23 @@ test('carrier DOF availability is the intersection of selected carrier capabilit
  assert.ok(!supportedInkDofs(['border','borderGlow','background']).includes('spread'));
 
  assert.deepEqual(supportedInkDofs([]),[]);
+});
+
+test('Auto background ink follows the uniform background color without changing manual color or other DOFs',()=>{
+ const settings={inkFilters:{shared:{},components:{background:{local:{color:'#123456',brightness:-.4,transparency:.25,saturation:.25}},button:{local:{color:'#654321'}}}}};
+ const palette=(s,dominantColor)=>({...s,version:2,mode:'text',colors:['#ffffff'],dominantColor,motifMapping:true,motifChannels:['background']});
+ assert.equal(backgroundInkMaterial(palette(settings,'#abcdef')).color,'#123456');
+ const enabled={...settings,...editInkResponses(settings,['ordinary:background'],{backgroundAutoColor:true})};
+ assert.equal(validImageV2Settings(enabled),true);
+ assert.equal(backgroundInkMaterial(palette(enabled,'#abcdef')).color,'#abcdef');
+ assert.equal(backgroundInkMaterial(palette(enabled,'#fedcba')).color,'#fedcba');
+ assert.equal(paintLeafMaterial(enabled,'ordinary','background').color,'#123456');
+ assert.deepEqual(effectivePaintTuning(palette(enabled,'#abcdef'),'background'),{...effectivePaintTuning(palette(settings,'#abcdef'),'background'),material:{...effectivePaintTuning(palette(settings,'#abcdef'),'background').material,backgroundAutoColor:true}});
+ const disabled={...enabled,...editInkResponses(enabled,['motif:background'],{backgroundAutoColor:false})};
+ assert.equal(backgroundInkMaterial(palette(disabled,'#abcdef')).color,'#123456');
+ assert.deepEqual(disabled.inkFilters.components.background,settings.inkFilters.components.background);
+ assert.deepEqual(disabled.inkFilters.components.button,settings.inkFilters.components.button);
+ assert.equal(supportsInkDof('button','backgroundAutoColor'),false);
+ assert.equal(validInkFilterDelta({backgroundAutoColor:true},'background'),true);
+ assert.equal(validInkFilterDelta({backgroundAutoColor:true},'button'),false);
 });

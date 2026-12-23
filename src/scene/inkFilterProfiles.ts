@@ -35,6 +35,8 @@ export const GLOW_VALUE_DOFS={
  sourceMode:{kind:'enum',values:['rgb','hue','hueShift'],supports:ALL_GLOW_LEAVES},
  hueShiftReverse:{kind:'boolean',supports:ALL_GLOW_LEAVES},
  sharp:{kind:'boolean',supports:ALL_GLOW_LEAVES},
+ clipInterior:{kind:'boolean',supports:['borderGlow'] as const},
+ clipInteriorMode:{kind:'enum',values:['native','spatial'],supports:['borderGlow'] as const},
  textEmissionEnabled:{kind:'boolean',supports:ALL_GLOW_LEAVES},
  textureGlowEnabled:{kind:'boolean',supports:TEXT_GLOW_LEAVES},
  patternIntensityCoupled:{kind:'boolean',supports:TEXT_GLOW_LEAVES},
@@ -90,8 +92,9 @@ export type InkFilterEdit=Partial<ACInkMaterial&InkTuning&GlowTuning>;
 export type InkFilterDelta=ACInkDelta&Partial<InkTuning&GlowTuning>;
 export type InkDof=keyof InkFilterEdit;
 export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string>>;local?:InkFilterDelta};
-const materialDofs={...acInkMaterial(),textColorLimit:undefined};
+const materialDofs={...acInkMaterial(),textColorLimit:undefined,backgroundAutoColor:undefined,backgroundAutoExcludeNeutral:undefined,backgroundRawHue:undefined,backgroundHueCouple:undefined};
 export function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
+ if(key==='backgroundAutoColor'||key==='backgroundAutoExcludeNeutral'||key==='backgroundRawHue'||key==='backgroundHueCouple')return leaf==='background';
  if(key==='textColorLimit'||key==='edgeSaturationGapConditional'||key==='adaptiveContrastRestore'||key==='adaptiveContrastThreshold')return leaf==='text';
  return isGlowLeaf(leaf)
   ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&(GLOW_VALUE_DOFS[key as GlowValueKey].supports as readonly GlowLeaf[]).includes(leaf)

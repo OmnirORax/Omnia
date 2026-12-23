@@ -61,9 +61,9 @@ export function acReadMaterial(world:World,origin:Origin|undefined,keys:readonly
  if(!selected)return acInkMaterial(settings?.uiEmission);
  const [,l]=paintKeyParts(selected);return paintLeafMaterial(settings,motifMapped(settings,l)?'motif':'ordinary',l as InkLeaf);
 }
-export function acEditMaterialWorld(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],delta:InkFilterEdit){
+export function acEditMaterialWorld(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],delta:InkFilterEdit,direct=false){
  const previous=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2);
- const rule=world.appearance?.imageColors?.[autoColorKey(origin)],unlocked=new Set([...unlockedPaintKeys(rule),...unlockedPaintCarrierKeys(rule)]),selected=keys.filter(k=>unlocked.has(k));
+ const rule=world.appearance?.imageColors?.[autoColorKey(origin)],unlocked=new Set([...unlockedPaintKeys(rule),...unlockedPaintCarrierKeys(rule)]),selected=keys.filter(k=>direct||unlocked.has(k));
  if(!previous||!selected.length)return world;
  const edits=editInkResponses(previous,selected,delta);
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),undefined,edits.paintTuning,edits.inkFilters);
@@ -150,10 +150,10 @@ export function acAssignInkFilterWorld(world:World,origin:Origin|undefined,keys:
 export function acApplyAppearance(world:World,next:World,origin?:Origin){
  world.appearance=next.appearance;if(origin||world.nodes!==next.nodes)world.nodes=next.nodes;if(world.scene!==next.scene)world.scene=next.scene;
 }
-export function acEditGlowWorld(world:World,origin:Origin|undefined,keys:readonly GlowLeafKey[],delta:GlowEdit){
+export function acEditGlowWorld(world:World,origin:Origin|undefined,keys:readonly GlowLeafKey[],delta:GlowEdit,direct=false){
  const rule=world.appearance?.imageColors?.[autoColorKey(origin)],previous=resolvedInkSettings(world,rule?.imageV2);
  if(!rule||!keys.length)return world;
- const unlocked=new Set([...unlockedPaintKeys(rule),...unlockedPaintCarrierKeys(rule)]),selected=keys.filter(k=>unlocked.has(k));
+ const unlocked=new Set([...unlockedPaintKeys(rule),...unlockedPaintCarrierKeys(rule)]),selected=keys.filter(k=>direct||unlocked.has(k));
  if(!selected.length)return world;
  const response=editGlowResponses(previous,selected,delta);
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous?.uiEmission??DEFAULT_UI_EMISSION),response.profiles,undefined,response.filters);

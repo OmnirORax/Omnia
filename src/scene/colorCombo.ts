@@ -123,7 +123,11 @@ export function imageColorCombo(pixels:SceneSignal):ImageColorCombo{
  const source=extractScenePalette(pixels);if(!source.accents.length&&!source.neutrals.length)throw Error('Image has no visible colours.');
  return matchedImageColors({source,text:'',textGlow:'',textPalette:[],textWeights:[],textStrength:1});
 }
-export function dominantSceneColor(source:ScenePalette){
- return [...source.accents,...source.neutrals].reduce<{color:string;weight:number}|undefined>((best,color)=>!best||color.weight>best.weight?color:best,undefined)?.color;
+export function dominantSceneColor(source:ScenePalette,excludeNeutral=false){
+ return (excludeNeutral?source.accents:[...source.accents,...source.neutrals]).reduce<{color:string;weight:number}|undefined>((best,color)=>!best||color.weight>best.weight?color:best,undefined)?.color;
 }
-export const comboPalette=(combo:ImageColorCombo,settings?:PaletteSettings)=>({...Object.fromEntries(Object.entries(settings??{}).filter(([,value])=>value!==undefined)) as PaletteSettings,...(settings?.excludeNeutralMotifs&&!combo.source.accents.length&&!activeCustomMotifColor(settings)?{motifMapping:false}:{}),version:2 as const,mode:'text' as const,colors:combo.textPalette,pixelSources:combo.textPixelSources,pixelMotifs:combo.textPixelMotifs,weights:combo.textWeights,strength:combo.textStrength,dominantColor:dominantSceneColor(combo.source)});
+/** Retain the small raw family hierarchy for independent background filtering. */
+function rankedBackgroundColors(source:ScenePalette){
+ return [...source.accents,...source.neutrals].sort((a,b)=>b.weight-a.weight).map(c=>c.color);
+}
+export const comboPalette=(combo:ImageColorCombo,settings?:PaletteSettings)=>({...Object.fromEntries(Object.entries(settings??{}).filter(([,value])=>value!==undefined)) as PaletteSettings,...(settings?.excludeNeutralMotifs&&!combo.source.accents.length&&!activeCustomMotifColor(settings)?{motifMapping:false}:{}),version:2 as const,mode:'text' as const,colors:combo.textPalette,pixelSources:combo.textPixelSources,pixelMotifs:combo.textPixelMotifs,weights:combo.textWeights,strength:combo.textStrength,dominantColor:dominantSceneColor(combo.source),dominantChromaticColor:dominantSceneColor(combo.source,true),backgroundColorCandidates:rankedBackgroundColors(combo.source)});

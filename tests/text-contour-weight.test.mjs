@@ -126,7 +126,7 @@ test('Text Edge uses the base glyph mask and a proportional shader radius, witho
  assert.doesNotMatch(shader,/textContourInk|acSeparateContour|acContourCore/);
  assert.doesNotMatch(gpu,/alternateContour|acSeparateContour|acContourCore/);
  assert.match(gpu,/u\.acTextEdgeRadius\.value=edge\?edgeWidth\*textFontScale\*pixelRatio:0/);
- assert.match(gpu,/contourMask\.bake\(mask,contourWidth,pixelRatio\)/);
+ assert.match(gpu,/contourMask\.bake\(mask,contourWidth,pixelRatio,!u\.clipWindowGlow\.value\)/);
  assert.match(gpu,/documentFontScale\(parseFloat\(getComputedStyle\(frameHost\)\.fontSize\)\)/);
  assert.match(ui,/fontSizeScale\(paint\)/);
  assert.match(gpu,/if\(legacy&&\(/);

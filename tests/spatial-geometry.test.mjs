@@ -195,3 +195,17 @@ test('selected carriers of different geometries sample one shared centered patte
  ],[wide,tall]));
  batch.render(300,200);
 });
+
+
+test('shared spatial clipping packs only window interiors into the existing coverage raster',()=>{
+ const calls=[],ctx={scale(){},translate(){},beginPath(){calls.push([]);},roundRect(x,y,w,h){calls.at(-1).push([x,y,w,h]);},fill(){calls.at(-1).push([ctx.fillStyle,ctx.globalCompositeOperation,ctx.globalAlpha]);}};
+ const window={shape:{width:100,height:40,border:2,radii:[6,6,6,6]},x:10,y:15,ring:true,alpha:1,brightness:1};
+ const button={shape:{width:20,height:10,border:1,radii:[2,2,2,2]},x:30,y:25,ring:true,alpha:1,brightness:1};
+ rasterBoxCoverage(ctx,[window,button],0,0,1,[window]);
+ assert.deepEqual(calls,[
+  [[10,15,100,40],[12,17,96,36],['#f00',undefined,1]],
+  [[30,25,20,10],[31,26,18,8],['#f00',undefined,1]],
+  [[12,17,96,36],['#0f0','lighter',1]]
+ ]);
+ assert.equal(ctx.globalCompositeOperation,'source-over');
+});

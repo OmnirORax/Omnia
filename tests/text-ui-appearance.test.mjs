@@ -53,6 +53,24 @@ test('text and UI decoration switch together even when a legacy background has a
  assert.equal(properties.get('--visual-button-border-shadow'),'var(--omnium-custom-shadow,0 0 0 transparent)');
  updateUIAppearance({text:{...paint,palette:{...palette,glowProfiles:{borderGlow:{...resolveACGlow(palette.uiEmission.glow),stops:4,spread:20}}}},imageColors:{default:rule}});
  assert.notEqual(properties.get('--visual-text-border-shadow'),windowGlow);
+ // Clipping uses the existing native CSS shadow, not a second GPU layer.
+ const both={...rule,acChannels:[...rule.acChannels,'buttonBorder','buttonBorderGlow']};
+ const clipProfile={...resolveACGlow(palette.uiEmission.glow),stops:4,spread:120};
+ const withClip=(clipInterior,clipInteriorMode)=>({...paint,palette:{...palette,glowProfiles:{borderGlow:{...clipProfile,clipInterior,clipInteriorMode}}}});
+ updateUIAppearance({text:withClip(false),imageColors:{default:both}});
+ const nativeShadow=properties.get('--visual-text-border-shadow'),buttonShadow=properties.get('--visual-button-border-shadow');
+ assert.equal(attributes.get('data-spatial-auto-window-contour-glow'),true);
+ updateUIAppearance({text:withClip(true),imageColors:{default:both}});
+ assert.equal(attributes.get('data-spatial-auto-window-contour-glow'),false);
+ assert.equal(attributes.get('data-spatial-auto-button-contour-glow'),true);
+ assert.equal(properties.get('--visual-text-border-shadow'),nativeShadow);
+ assert.equal(properties.get('--visual-button-border-shadow'),buttonShadow);
+ assert.match(nativeShadow,/color-mix/);
+ updateUIAppearance({text:withClip(true,'spatial'),imageColors:{default:both}});
+ assert.equal(attributes.get('data-spatial-auto-window-contour-glow'),true);
+ assert.equal(attributes.get('data-spatial-auto-button-contour-glow'),true);
+ updateUIAppearance({text:withClip(false),imageColors:{default:both}});
+ assert.equal(attributes.get('data-spatial-auto-window-contour-glow'),true);
  updateUIAppearance({text:paint,imageColors:{default:{...rule,acChannels:['glyphGlow','border']}}});
  assert.equal(properties.get('--visual-text-border-shadow'),'var(--omnium-custom-shadow,0 0 0 transparent)');
  assert.equal(attributes.get('data-spatial-auto-window-contour-glow'),false);
@@ -131,4 +149,19 @@ test('checkbox ink uses its own AC and motif brightness and transparency, indepe
  const mapped=nativeACTextPaint(paint,{...rule,acChannels:['button'],imageV2:{uiEmission,motifMapping:true,motifChannels:['checkbox']}},motif,'checkbox');
  assert.ok(['#7f0000','#800000'].includes(mapped.color));assert.equal(mapped.opacity,.8);
  assert.equal(nativeACTextPaint(paint,{...rule,acChannels:['button']},palette,'checkbox').color,'#abcdef');
+});
+
+test('native AC background Auto uses the same fixed input as its manual picker',()=>{
+ const uiEmission={...DEFAULT_UI_EMISSION,enabled:true};
+ const rule={enabled:true,manual:[],imageV2:{uiEmission}};
+ const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission,motifMapping:true,motifChannels:['background']};
+ const preview={channel:'background',source:'motif'};
+ const local={color:'#123456',brightness:-.3,transparency:.25,saturation:.15};
+ const withMaterial=local=>({...palette,inkFilters:{shared:{},components:{background:{local}}}});
+ const paint={color:'#abcdef'};
+ const automatic=nativeACTextPaint(paint,rule,withMaterial({...local,backgroundAutoColor:true}),'text',preview);
+ const manual=nativeACTextPaint(paint,rule,withMaterial({...local,color:palette.dominantColor}),'text',preview);
+ assert.equal(automatic.color,manual.color);
+ assert.equal(automatic.opacity,manual.opacity);
+ assert.notEqual(automatic.color,nativeACTextPaint(paint,rule,withMaterial(local),'text',preview).color);
 });

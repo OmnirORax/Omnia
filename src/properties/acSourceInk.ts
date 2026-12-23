@@ -13,7 +13,7 @@ export function acSourceTuning(settings:UiEmissionSettings=DEFAULT_UI_EMISSION):
   bwCutoff:acBWThreshold(settings),neutralBlackOnly:acBlackOnly(settings)};
 }
 /** Full ink response snapshot. It inherits the old global settings until the first material edit. */
-export type ACInkMaterial=ACSourceTuning&{color?:string|null;paleAmount:number;edgeSaturationGap:number;edgeHueGap:number;edgeExcludeBW:boolean;edgeSaturationGapConditional?:boolean;adaptiveContrastRestore?:boolean;adaptiveContrastThreshold?:number;textColorLimit?:ACGlowColorLimit};
+export type ACInkMaterial=ACSourceTuning&{color?:string|null;backgroundAutoColor?:boolean;backgroundAutoExcludeNeutral?:boolean;backgroundRawHue?:boolean;backgroundHueCouple?:boolean;paleAmount:number;edgeSaturationGap:number;edgeHueGap:number;edgeExcludeBW:boolean;edgeSaturationGapConditional?:boolean;adaptiveContrastRestore?:boolean;adaptiveContrastThreshold?:number;textColorLimit?:ACGlowColorLimit};
 export function acInkMaterial(settings:UiEmissionSettings&Pick<ACInkMaterial,'adaptiveContrastThreshold'>=DEFAULT_UI_EMISSION):ACInkMaterial{
  const [edgeSaturationGap,edgeHueGap]=coreColorGaps(settings);
  return {...acSourceTuning(settings),color:null,paleAmount:settings.paleAmount,edgeSaturationGap,edgeHueGap,edgeExcludeBW:!!settings.edgeExcludeBW,edgeSaturationGapConditional:false,adaptiveContrastRestore:false,adaptiveContrastThreshold:settings.adaptiveContrastThreshold??.5};
@@ -21,10 +21,10 @@ export function acInkMaterial(settings:UiEmissionSettings&Pick<ACInkMaterial,'ad
 /** One domain per numeric DOF, for both absolute values and relative offsets. */
 export const AC_INK_NUMERIC_RANGES={
  fillGain:[0,2],fillOffset:[0,1],saturation:[0,2],bwCutoff:[0,1],paleAmount:[0,.99],edgeSaturationGap:[-1,1],edgeHueGap:[-.5,.5],adaptiveContrastThreshold:[0,1],
-} as const satisfies Record<Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'textColorLimit'>,readonly [number,number]>;
+} as const satisfies Record<Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'backgroundRawHue'|'backgroundHueCouple'|'textColorLimit'>,readonly [number,number]>;
 const numericKeys=Object.keys(AC_INK_NUMERIC_RANGES) as (keyof typeof AC_INK_NUMERIC_RANGES)[];
 const booleanKeys=['neutralBlackOnly','edgeExcludeBW'] as const;
-const optionalBooleanKeys=['edgeSaturationGapConditional','adaptiveContrastRestore'] as const;
+const optionalBooleanKeys=['edgeSaturationGapConditional','adaptiveContrastRestore','backgroundAutoColor','backgroundAutoExcludeNeutral','backgroundRawHue','backgroundHueCouple'] as const;
 export function validACInkMaterial(value:unknown):value is ACInkMaterial{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as ACInkMaterial,keys=Object.keys(value),allowed=new Set<string>([...numericKeys,...booleanKeys,...optionalBooleanKeys,'color','textColorLimit']);
@@ -67,7 +67,8 @@ export function editACInkDelta(base:ACInkMaterial,previous:ACInkDelta,edit:Parti
  }
  for(const key of [...booleanKeys,...optionalBooleanKeys]){
   const value=edit[key];if(value===undefined)continue;
-  if(value===base[key]&&!retainDefaults)delete next[key];else next[key]=value;
+  const baseline=(key==='backgroundAutoColor'||key==='backgroundAutoExcludeNeutral'||key==='backgroundRawHue'||key==='backgroundHueCouple')?base[key]??false:base[key];
+  if(value===baseline&&!retainDefaults)delete next[key];else next[key]=value;
  }
  if(validACColorLimit(edit.textColorLimit))next.textColorLimit={...edit.textColorLimit};
  if(edit.color!==undefined){if(edit.color===base.color&&!retainDefaults)delete next.color;else next.color=edit.color;}

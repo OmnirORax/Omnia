@@ -1,3 +1,4 @@
+import {paletteHex} from './palette.ts';
 import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_GLOW_COLOR_LIMIT,type ACGlowColorLimit} from '../properties/uiEmission.ts';
@@ -5,11 +6,12 @@ import {sameValue} from '../core/equality.ts';
 import {intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
+import {bindColorSession} from '../ui/colorSession.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintCarrierActive,paintCarrierLocked,unlockedPaintCarrierKeys,setPaintCarrierActive,togglePaintCarrierEditing} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
-import {imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
+import {nativeWindowContourColor,windowContourUsesNativeShadow,effectiveMotifGlow,imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundMaterialColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
@@ -216,7 +218,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,[...selectedInkKeys(),...neutralGlowKeys()]);
   }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
- function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'backgroundRawHue'|'backgroundHueCouple'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
   const row=slider(label,min,max,()=>Math.round((material()[property]??.5)*100),n=>updateMaterial({[property]:n/100}),{
    step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
   });
@@ -513,20 +515,70 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceButton.type='button';sourceButton.textContent='Source';sourceButton.title='Use the image or backdrop colors again.';sourceButton.setAttribute('aria-label','Use image or backdrop color');
  const resetButton=document.createElement('button');resetButton.type='button';resetButton.textContent='Reset DOFs';resetButton.title='Restore the default response of all underlined carriers, keeping their chosen colors.';
  resetButton.onclick=()=>attempt(()=>{cancelEdits();host.change(world=>applyAppearance(world,acResetCarrierResponses(world,origin)));sync();});
- colorRow.append('Color',colorInput,sourceButton,resetButton);body.append(colorRow);
- colorInput.oninput=()=>previewMaterial({color:colorInput.value});
- colorInput.onchange=()=>attempt(()=>updateMaterial({color:colorInput.value}));
- sourceButton.onclick=()=>attempt(()=>{cancelEdits();updateMaterial({color:null});sync();});
- syncs.push(()=>{
-  const state=selectedValueState(materialValues('color'));
-  if(document.activeElement!==colorInput)colorInput.value=typeof state.value==='string'?state.value:'#ffffff';
-  const colorAvailable=supportsSelectedDof('color');
-  colorInput.disabled=!!draft||!materialEditable()||!colorAvailable;colorRow.style.opacity=colorAvailable?'':'.42';
-  sourceButton.textContent=!state.mixed&&state.value===null?'Source ✓':'Source';
-  sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||state.value===null&&!state.mixed;
-  resetButton.disabled=!!draft||!!sharedId()||!selectedCarrierKeys().length;
-  colorRow.title=state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
+ const autoColorControl=document.createElement('span'),autoColorInput=document.createElement('input');
+ autoColorInput.type='checkbox';autoColorInput.setAttribute('aria-label','Auto background color');
+ autoColorControl.append('Auto ',autoColorInput);
+ autoColorInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundAutoColor:autoColorInput.checked});sync();});
+ const excludeNeutralControl=document.createElement('span'),excludeNeutralInput=document.createElement('input');
+ excludeNeutralInput.type='checkbox';excludeNeutralInput.setAttribute('aria-label','Exclude white-black spectrum from Auto background color');
+ excludeNeutralControl.append('◐ ',excludeNeutralInput);
+ excludeNeutralInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundAutoExcludeNeutral:excludeNeutralInput.checked});sync();});
+ colorRow.append('Color',colorInput,autoColorControl,excludeNeutralControl,sourceButton,resetButton);body.append(colorRow);
+ const rawHueRow=document.createElement('label'),rawHueInput=document.createElement('input');
+ rawHueInput.type='checkbox';rawHueInput.setAttribute('aria-label','Background raw hue');
+ rawHueRow.append('Raw hue',rawHueInput);rawHueRow.title='Use only the selected hue at 100% saturation and brightness, before other material settings.';
+ rawHueInput.onchange=()=>attempt(()=>{cancelEdits();updateMaterial({backgroundRawHue:rawHueInput.checked});sync();});
+ body.append(rawHueRow);
+ const pickerAutoState=()=>selectedValueState(materialValues('backgroundAutoColor').map(Boolean));
+ const nativeContourColor=()=>{
+  const keys=selectedCarrierKeys(),palette=host.read().appearance?.text?.palette;
+  if(!keys.length||!keys.every(key=>key.endsWith(':border')||key.endsWith(':borderGlow'))||!windowContourUsesNativeShadow(palette,true))return;
+  const profile=effectiveMotifGlow(palette,'borderGlow');
+  const rgb=profile&&nativeWindowContourColor(palette,profile);
+  return rgb?paletteHex(rgb.map(v=>v*255)):undefined;
+ };
+ const readPickerColor=()=>{
+  const inherited=nativeContourColor();if(inherited)return inherited;
+  const manual=selectedValueState(materialValues('color')).value;
+  const auto=pickerAutoState();
+  const palette=host.read().appearance?.text?.palette;
+  const value=backgroundMaterialColor(palette,{color:typeof manual==='string'?manual:null,backgroundAutoColor:!!auto.value,backgroundAutoExcludeNeutral:!!selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean)).value,bwCutoff:material().bwCutoff,backgroundRawHue:!!selectedValueState(materialValues('backgroundRawHue').map(Boolean)).value});
+  return typeof value==='string'?value:'#ffffff';
+ };
+ const colorDelta=(value:string)=>carrierPickerColorEdit(value,materialValues('backgroundAutoColor').some(Boolean));
+ const colorSession=bindColorSession(colorInput,{
+  read:readPickerColor,
+  preview:value=>{if(nativeContourColor())return;previewMaterial(colorDelta(value));syncColor();},
+  commit:value=>attempt(()=>{if(!nativeContourColor())updateMaterial(colorDelta(value));previewMaterial();syncColor();}),
+  cancel:()=>{previewMaterial();syncColor();},
  });
+ sourceButton.onclick=()=>attempt(()=>{cancelEdits();updateMaterial({color:null});sync();});
+ function syncColor(){
+  const state=selectedValueState(materialValues('color'));
+  colorSession.sync(readPickerColor());
+  if(!colorSession.editing)colorInput.value=colorSession.value;
+  const colorAvailable=supportsSelectedDof('color');
+  const autoAvailable=!draft&&materialEditable()&&supportsSelectedDof('backgroundAutoColor');
+  const auto=pickerAutoState(),previewingManual=colorSession.editing;
+  autoColorControl.hidden=!autoAvailable;
+  autoColorInput.checked=!!auto.value&&!auto.mixed&&!previewingManual;autoColorInput.indeterminate=auto.mixed&&!previewingManual;
+  autoColorInput.disabled=!autoAvailable;autoColorInput.setAttribute('aria-checked',autoColorInput.indeterminate?'mixed':String(autoColorInput.checked));
+  const autoActive=autoAvailable&&(!!auto.value||auto.mixed)&&!previewingManual;
+  const exclude=selectedValueState(materialValues('backgroundAutoExcludeNeutral').map(Boolean));
+  excludeNeutralControl.hidden=!autoAvailable;excludeNeutralInput.disabled=!!draft||!materialEditable()||!autoAvailable;
+  excludeNeutralInput.checked=!!exclude.value&&!exclude.mixed;excludeNeutralInput.indeterminate=exclude.mixed;
+  excludeNeutralInput.setAttribute('aria-checked',exclude.mixed?'mixed':String(excludeNeutralInput.checked));
+  const rawHue=selectedValueState(materialValues('backgroundRawHue').map(Boolean));
+  rawHueRow.hidden=!autoAvailable;rawHueInput.disabled=!autoAvailable;
+  rawHueInput.checked=!!rawHue.value&&!rawHue.mixed;rawHueInput.indeterminate=rawHue.mixed;
+  rawHueInput.setAttribute('aria-checked',rawHue.mixed?'mixed':String(rawHueInput.checked));
+  colorInput.disabled=!nativeContourColor()&&(!!draft||!materialEditable()||!colorAvailable);colorRow.style.opacity=colorAvailable?'':'.42';
+  sourceButton.textContent=!autoActive&&!state.mixed&&state.value===null?'Source ✓':'Source';
+  sourceButton.disabled=!!draft||!materialEditable()||!colorAvailable||autoActive||state.value===null&&!state.mixed;
+  resetButton.disabled=!!draft||!!sharedId()||!selectedCarrierKeys().length;
+  colorRow.title=nativeContourColor()?'Native WC glow color inherited from WB, including glow source and hue offset.':autoActive?(exclude.value?'Background-derived color outside the B/W cutoff; uses your manual color if none qualifies. Adjusting it switches to manual.':'Background-derived color; adjusting it switches to manual.'):state.mixed?'Selected carriers have different colors; choosing a color applies it to all unlocked carriers.':state.value?'Custom carrier color.':'Using image/backdrop colors.';
+ }
+ syncs.push(syncColor);
  const paleRow=materialSlider('paleAmount','Pale %',0,99);
  balls.add(paleRow,'Pale %',()=>[{paleAmount:0},{paleAmount:.99}]);
  const backgroundRow=numeric('backgroundBrightness','Background brightness %',100,false);
@@ -545,7 +597,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    else if(draft)preview();else {const world=host.read();previewEditedPaint(world,world,[]);}
   },
  });
- bwRow.title='Minimum brightness and relative saturation for unlocked ink and supported emission profiles; 0% disables neutralization, using the default cutoff for exclusion.';
+ bwRow.title='Minimum brightness and relative saturation for unlocked ink and supported emission profiles. 0% disables neutralization; Auto background ◐ uses '+Math.round(BACKGROUND_AUTO_BW_DEFAULT*100)+'% when the cutoff is zero.';
  syncs.push(()=>{const available=supportsSelectedNeutralDof();bwRow.querySelector('input')!.disabled=!neutralEditable()||!available;bwRow.style.opacity=available?'':'.42';});
  const hueShiftRow=slider('Hue shift %',AC_HUE_SHIFT.min*100,AC_HUE_SHIFT.max*100,()=>Math.round((glow().hueShift??AC_HUE_SHIFT.initial)*100),n=>updateGlow({hueShift:n/100}),{
   step:1,format:n=>(glow().hueShiftReverse?'−':'+')+Math.round(n)+'%',mixed:()=>mixedGlow(g=>g.hueShift??AC_HUE_SHIFT.initial,'hueShift'),preview:n=>previewGlow(n===undefined?undefined:{hueShift:n/100}),
@@ -681,6 +733,18 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   ()=>mixedGlow(g=>!!g.colorLimit?.enabled,'colorLimit'));
  const fillIntensityRow=materialSlider('fillGain','Fill intensity %',0,200);
  const fillBlackLiftRow=materialSlider('fillOffset','Fill black lift %',0,100);
+ const clipInteriorRow=checkbox('Outer glow only',()=>!!glow().clipInterior,on=>updateGlow({clipInterior:on}),()=>!numericGlowEditable()||!supportsSelectedDof('clipInterior'),()=>mixedGlow(g=>!!g.clipInterior,'clipInterior'));
+ const clipModeRow=document.createElement('label'),clipMode=document.createElement('select');
+ clipMode.add(new Option('Native shadow','native'));clipMode.add(new Option('Shared AC','spatial'));
+ clipModeRow.append('Outer glow mode',dropdown(clipMode));body.append(clipModeRow);
+ clipMode.onchange=()=>attempt(()=>updateGlow({clipInteriorMode:clipMode.value==='spatial'?'spatial':'native'}));
+ syncs.push(()=>{
+  const visible=!draft&&selectedDofSupport().leaves.includes('borderGlow')&&supportsSelectedDof('clipInterior');
+  clipInteriorRow.style.display=visible?'':'none';clipModeRow.style.display=visible?'':'none';
+  const values=selectedGlowDofProfiles('clipInteriorMode').map(g=>g.clipInteriorMode??'native'),state=selectedValueState(values);
+  selectReadback(clipMode,state.value??glow().clipInteriorMode??'native',state.mixed);
+  clipMode.disabled=!numericGlowEditable()||!supportsSelectedDof('clipInteriorMode')||!glow().clipInterior;
+ });
  const sharpRow=checkbox('Sharp ink',()=>sharedId()?glow().sharp:selectedGlowProfiles().length>0&&selectedGlowProfiles().every(g=>g.sharp),on=>updateGlow({sharp:on}),()=>!numericGlowEditable()||!supportsSelectedDof('sharp'));
  const sharpInput=sharpRow.querySelector('input')!;
  syncs.push(()=>{const values=sharedId()?[]:selectedGlowProfiles().map(g=>g.sharp);sharpInput.indeterminate=!sharedId()&&values.some(Boolean)&&!values.every(Boolean);sharpInput.setAttribute('aria-checked',sharpInput.indeterminate?'mixed':String(sharpInput.checked));});
@@ -719,7 +783,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
+ paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,clipInteriorRow,clipModeRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
  effectRow.append('Text effect',dropdown(effect));body.append(effectRow);
@@ -756,7 +820,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const restoreContrast=checkbox('Minimal contrast correction',()=>!!contrastMaterial().adaptiveContrastRestore,on=>updateMaterial({adaptiveContrastRestore:on}),()=>!materialEditable()||!supportsSelectedDof('adaptiveContrastRestore'));
  restoreContrast.title='Automatically correct contrast using the smallest sufficient change in either direction. Takes precedence over slider-controlled adaptive contrast when both are on.';
  materialSlider('adaptiveContrastThreshold','Boundary threshold',0,100,()=>!!contrastMaterial().edgeSaturationGapConditional||!!contrastMaterial().adaptiveContrastRestore);
- materialSlider('edgeHueGap','Hue offset %',-50,50);
+ const hueOffsetRow=materialSlider('edgeHueGap','Hue offset %',-50,50);
+ const hueCoupleRow=checkbox('',()=>!!selectedValueState(materialValues('backgroundHueCouple').map(Boolean)).value,on=>{cancelEdits();updateMaterial({backgroundHueCouple:on});sync();},()=>!materialEditable(),()=>selectedValueState(materialValues('backgroundHueCouple').map(Boolean)).mixed);
+ const hueCouple=hueCoupleRow.querySelector('input')!;
+ hueCoupleRow.title='Also apply WB hue offset to Spatial AC window contour glow';
+ hueCouple.setAttribute('aria-label',hueCoupleRow.title);
+ hueOffsetRow.after(hueCoupleRow);
+ syncs.push(()=>{hueCoupleRow.hidden=!supportsSelectedDof('backgroundHueCouple');});
+
  if(section==='ac'){
   const details=document.createElement('details'),summary=document.createElement('summary'),content=document.createElement('div');
   details.className='ac-pattern-selector';summary.textContent='Pattern selector';content.className='ac-pattern-selector-controls';

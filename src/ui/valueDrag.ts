@@ -1,3 +1,4 @@
+import {positionCursorReadout} from './cursorReadout.ts';
 import {selectionLatch} from './selectionLatch.ts';
 import {createRelativePointer} from './relativePointer.ts';
 import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
@@ -18,7 +19,7 @@ export function horizontalValue(config:NumberDrag,delta:number){
   return Number.isFinite(next)?Number(next.toPrecision(12)):value;
 }
 export function valueDragDistance(config:NumberDrag,dx:number,dy:number){const axis=config.axis;if(!axis)return dx;const length=Math.hypot(axis.x,axis.y);return length>0?(dx*axis.x+(Number.isFinite(dy)?dy:0)*axis.y)/length:dx;}
-type Adapter={text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
+type Adapter={increment?:(delta:number)=>NumberDrag|undefined;scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
 const adapters=new WeakMap<HTMLElement,Adapter>(),activeOwners=new WeakMap<HTMLElement,()=>void>();
 export const cancelValueDrag=(root:HTMLElement)=>activeOwners.get(root)?.();
 export function registerValueDrag(root:HTMLElement,adapter:Adapter){
@@ -43,41 +44,97 @@ function inputAdapter(field:HTMLInputElement):Adapter{
   const typed=(text:string,report=false)=>{const value=text.trim()?Number(text):NaN,reason=mathematicalValueRejection(value,{min:number(field.min)??-Number.MAX_SAFE_INTEGER,max:number(field.max)??Number.MAX_SAFE_INTEGER,integer:field.step!=='any'&&(number(field.step)??1)===1});if(reason){if(report){field.setCustomValidity(reason);field.reportValidity();}return false;}field.setCustomValidity('');write(value);return true;};
   return {read,text:{input:text=>{typed(text);field.value=text;},accept:text=>typed(text,true)},input:write,commit:value=>{if(field.value!==String(value))write(value);field.dispatchEvent(new Event('change',{bubbles:true}));field.blur();},cancel:value=>{field.setCustomValidity('');write(value);field.dispatchEvent(new Event('change',{bubbles:true}));}};
 }
+export let scaleActiveValueDrag=(_factor:number):boolean=>false;
 export function installValueDrag(){
-  type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
+  type SelectionMode='multiply'|'increment';
+  type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   let drag:Drag|undefined,suppressClick=false,enterHeld=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0};
   window.addEventListener('pointermove',event=>{if(drag&&!relative.locked)lastPoint={x:event.clientX,y:event.clientY};},true);
-  const relative=createRelativePointer(()=>finish(true));
+  const amounts={multiply:2,increment:1};
+  let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined,modifierTap:{drag:Drag;key:'Control'|'Alt'}|undefined;
+  let multiplierReadout:HTMLOutputElement|undefined;
+  const multiplierConfig={min:.1,max:100,step:.1,pixelsPerStep:9};
+  const showMultiplier=()=>{
+    if(!drag?.root.isConnected)return;
+    if(!multiplierReadout?.isConnected){
+      multiplierReadout=document.createElement('output');multiplierReadout.className='axis-coordinate';
+      multiplierReadout.style.cssText='z-index:2147483647;pointer-events:none;';
+      multiplierReadout.setAttribute('data-ui-paint-owner','');
+      (document.fullscreenElement??document.body).append(multiplierReadout);
+    }
+    const value=multiplierEdit?.text??String(Number(multiplier.toPrecision(8)));
+    multiplierReadout.textContent=(multiplierEdit?.mode==='increment'?'MB5 + / MB4 − ':'MB5 × / MB4 ÷ ')+value;
+    const rect=drag.root.getBoundingClientRect();
+    positionCursorReadout(multiplierReadout,{x:rect.right,y:rect.top},0);
+  };
+  const relative=createRelativePointer(()=>{if(multiplierEdit)endMultiplier(true);else finish(true);});
+  const endMultiplier=(cancel=false)=>{
+    if(!multiplierEdit)return;
+    if(cancel)multiplier=multiplierEdit.original;else amounts[multiplierEdit.mode]=multiplier;
+    multiplierEdit=undefined;relative.stop();multiplierReadout?.remove();multiplierReadout=undefined;
+    document.documentElement.classList.remove('value-dragging');
+  };
+  const acceptMultiplier=()=>{
+    if(multiplierEdit?.text!==undefined){
+      const value=Number(multiplierEdit.text);
+      if(!multiplierEdit.text.trim()||!Number.isFinite(value))return false;
+      multiplier=Math.max(multiplierConfig.min,Math.min(multiplierConfig.max,value));
+    }
+    endMultiplier();return true;
+  };
   const stop=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
   const shiftOrigin=(current:Drag,distance:number)=>{const axis=current.config.axis&&Math.hypot(current.config.axis.x,current.config.axis.y)>0?current.config.axis:{x:1,y:0},length=Math.hypot(axis.x,axis.y);current.x+=distance*axis.x/length;current.y+=distance*axis.y/length;};
   const finish=(cancel=false)=>{
     const current=drag;if(!current)return;
     if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.next=Number(current.text);}
+    endMultiplier(cancel);
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
-    drag=suspended.pop();activeOwners.delete(current.root);relative.stop();
+    drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;relative.stop();
     if(current.root.hasPointerCapture(current.id))current.root.releasePointerCapture(current.id);
-    if(current.active)suppressClick=!cancel||!current.released;
+    if(current.active&&!current.selected)suppressClick=!cancel||!current.released;
     try{if(current.active){if(cancel)current.adapter.cancel(current.baseline);else current.adapter.commit(current.next);}}
     finally{current.adapter.configure?.close(false);if(!drag?.active||drag.configuring)document.documentElement.classList.remove('value-dragging');}
   };
   const activate=(current:NonNullable<typeof drag>,event:MouseEvent|PointerEvent)=>{
     current.adapter.start?.();activeOwners.set(current.root,()=>{while(drag&&drag!==current&&suspended.includes(current))finish(true);if(drag===current)finish(true);});current.active=true;stop(event);claimUIPress(current.id,'pointerType' in event?event.pointerType:'mouse',event.buttons);
     selectionLatch.use();
+    if(current.selected){current.root.dataset.valueDragSelected=current.selected;return;}
     document.documentElement.classList.add('value-dragging');relative.start(current.root,{x:current.x,y:current.y},{requireLock:true});
   };
+  const toggleMultiplier=(mode:SelectionMode)=>{
+    if(!drag?.selected||!drag.root.isConnected)return;
+    if(multiplierEdit){const same=multiplierEdit.mode===mode;if(!acceptMultiplier()||same)return;}
+    drag.selected=mode;drag.root.dataset.valueDragSelected=mode;
+    multiplier=amounts[mode];
+    multiplierEdit={mode,baseline:multiplier,original:multiplier,x:lastPoint.x};
+    document.documentElement.classList.add('value-dragging');
+    showMultiplier();
+    relative.start(drag.root,lastPoint);
+  };
   window.addEventListener('pointerdown',event=>{
+    modifierTap=undefined;
+    if(multiplierEdit&&event.button===0){stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);acceptMultiplier();suppressClick=true;return;}
     if(event.button!==0||event.pointerType==='touch')return;
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
+    const mode:SelectionMode|undefined=event.ctrlKey&&!event.altKey?'multiply':event.altKey&&!event.ctrlKey?'increment':undefined;
+    if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;drag.root.dataset.valueDragSelected=mode;}suppressClick=true;return;}else if(!mode||!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
     const paused=drag?.configuring?drag:undefined;
     if(paused){if(!root||root===paused.root||!paused.adapter.configure?.owns?.(root))return;}else{if(drag?.active){stop(event);finish();return;}finish(true);}
     suppressClick=false;if(!root||root.closest('[data-range-control]'))return;const adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();if(!adapter||!config)return;
     if(paused){suspended.push(paused);drag=undefined;}
-    lastPoint={x:event.clientX,y:event.clientY};drag={id:event.pointerId,root,adapter,config,x:event.clientX,y:event.clientY,active:false,configuring:false,baseline:config.value,released:false,next:config.value};
-    if(config.activation!=='drag')activate(drag,event);
+    lastPoint={x:event.clientX,y:event.clientY};drag={id:event.pointerId,root,adapter,config,x:event.clientX,y:event.clientY,active:false,selected:mode,configuring:false,baseline:config.value,released:false,next:config.value};
+    if(drag.selected||config.activation!=='drag')activate(drag,event);
   },true);
   const move=(event:MouseEvent|PointerEvent)=>{
-    const current=drag;if(!current||current.configuring)return;
+    if(multiplierEdit){
+      if(!drag?.root.isConnected){finish(true);return;}
+      stop(event);if(multiplierEdit.text!==undefined)return;
+      const point=relative.locked?relative.sample(event):{x:event.clientX,y:event.clientY},config={...multiplierConfig,value:multiplierEdit.baseline};
+      const next=horizontalValue(config,point.x-multiplierEdit.x);
+      if(multiplier!==next){multiplier=next;showMultiplier();}return;
+    }
+    const current=drag;if(!current||current.configuring||current.selected)return;
     if(current.active){stop(event);if(current.text!==undefined||!relative.locked)return;}
     if(!current.root.isConnected){finish(true);return;}
     if(!current.active){if(Math.abs(valueDragDistance(current.config,event.clientX-current.x,event.clientY-current.y))<4)return;activate(current,event);if(!relative.locked)return;}
@@ -91,19 +148,61 @@ export function installValueDrag(){
     const next=horizontalValue(config,bounded);if(next!==current.next){current.next=next;current.adapter.input(next);}
   };
   relative.observeMove(move);
-  window.addEventListener('pointerup',event=>{if(drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);},true);
-  window.addEventListener('mouseup',event=>{if(drag?.active&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
-  window.addEventListener('mousedown',event=>{if(relative.locked&&drag?.active&&!drag.configuring&&event.button===0){stop(event);if(drag.released)finish();}},true);
-  window.addEventListener('dragstart',event=>{if(drag)stop(event);},true);
-  window.addEventListener('pointercancel',event=>{if(drag?.id===event.pointerId&&!drag.configuring&&!relative.active)finish(true);},true);
+  window.addEventListener('pointerup',event=>{if(drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);},true);
+  window.addEventListener('mouseup',event=>{if(drag?.active&&!drag.selected&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
+  window.addEventListener('mousedown',event=>{if(event.button===0&&multiplierEdit){stop(event);acceptMultiplier();suppressClick=true;return;}if(relative.locked&&drag?.active&&!drag.selected&&!drag.configuring&&event.button===0){stop(event);if(drag.released)finish();}},true);
+  window.addEventListener('dragstart',event=>{if(drag&&!drag.selected)stop(event);},true);
+  window.addEventListener('pointercancel',event=>{if(drag?.id===event.pointerId&&!drag.selected&&!drag.configuring&&!relative.active)finish(true);},true);
   window.addEventListener('lostpointercapture',event=>{if(drag?.id===event.pointerId&&!drag.active)finish(true);},true);
   const resume=(accept=true)=>{const current=drag;if(!current?.configuring)return;current.configuring=false;current.adapter.configure?.close(accept);const config=current.adapter.read();if(!config){finish(true);return;}current.config=config;current.next=config.value;current.released=true;current.x=lastPoint.x;current.y=lastPoint.y;suppressClick=false;document.documentElement.classList.add('value-dragging');relative.start(current.root,lastPoint,{requireLock:true});};
-  window.addEventListener('keyup',event=>{if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}},true);
+  scaleActiveValueDrag=factor=>{
+   const current=drag;if(!current?.active||current.configuring)return false;
+   if(!current.root.isConnected){finish(true);return false;}
+   if(multiplierEdit){
+    multiplier=Math.max(multiplierConfig.min,Math.min(multiplierConfig.max,Number((multiplier*factor).toPrecision(12))));
+    multiplierEdit.text=undefined;multiplierEdit.baseline=multiplier;multiplierEdit.x=relative.locked?relative.sample({clientX:0,clientY:0}).x:lastPoint.x;
+    showMultiplier();return true;
+   }
+   const delta=current.selected==='increment'?(factor>1?1:-1)*amounts.increment:undefined;
+   if(current.selected==='multiply')factor=factor>1?amounts.multiply:1/amounts.multiply;
+   const point=relative.sample({clientX:0,clientY:0});
+   if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
+   if(delta!==undefined?current.adapter.increment:current.adapter.scale){
+    const config=delta!==undefined?current.adapter.increment!(delta):current.adapter.scale!(factor);if(!config)return true;
+    current.config=config;current.next=config.value;
+   }else{
+    const config={...current.config,value:current.next},next=horizontalValue(config,(delta??(config.value*factor-config.value))/valueDragUnit(config));
+    current.next=next;current.config={...config,value:next};current.adapter.input(next);
+   }
+   current.x=point.x;current.y=point.y;return true;
+  };
+  window.addEventListener('keyup',event=>{
+    if(event.key==='Control'||event.key==='Alt'){
+      const candidate=modifierTap;modifierTap=undefined;
+      if(candidate&&drag===candidate.drag&&event.key===candidate.key){stop(event);toggleMultiplier(event.key==='Alt'?'increment':'multiply');return;}
+    }
+    if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
+  },true);
   window.addEventListener('keydown',event=>{
+   if((event.key==='Control'||event.key==='Alt')&&drag?.selected&&!event.repeat&&!event.shiftKey&&!event.metaKey&&(event.key==='Control'?!event.altKey:!event.ctrlKey)){modifierTap={drag,key:event.key};stop(event);return;}
+   if(event.key!==modifierTap?.key)modifierTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
+   if(multiplierEdit){
+    if(event.key==='Escape'){stop(event);endMultiplier(true);return;}
+    if(event.key==='Enter'){stop(event);enterHeld=true;if(!event.repeat)acceptMultiplier();return;}
+    if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
+     const key=event.key;
+     if(/^[\d.,+-]$/.test(key)||key==='Backspace'||key==='Delete'||multiplierEdit.text!==undefined&&/^[eE]$/.test(key)){
+      stop(event);const before=multiplierEdit.text??'';multiplierEdit.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);
+      const value=Number(multiplierEdit.text);if(multiplierEdit.text.trim()&&Number.isFinite(value))multiplier=Math.max(multiplierConfig.min,Math.min(multiplierConfig.max,value));showMultiplier();return;
+     }
+     if(key==='ArrowLeft'||key==='ArrowRight'){stop(event);multiplier=horizontalValue({...multiplierConfig,value:multiplier},key==='ArrowRight'?9:-9);multiplierEdit.text=String(multiplier);showMultiplier();return;}
+    }
+    return;
+   }
    if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&suspended.length){stop(event);selectionLatch.use();finish();resume();return;}
    const current=drag;if(!current?.active)return;
-   if(event.key==='Shift'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&current.adapter.configure){stop(event);selectionLatch.use();if(event.repeat)return;if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.text=undefined;}if(current.configuring){resume();}else{current.configuring=true;relative.stop();suppressClick=false;document.documentElement.classList.remove('value-dragging');current.adapter.configure.open(resume);}return;}
+   if(!current.selected&&event.key==='Shift'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&current.adapter.configure){stop(event);selectionLatch.use();if(event.repeat)return;if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.text=undefined;}if(current.configuring){resume();}else{current.configuring=true;relative.stop();suppressClick=false;document.documentElement.classList.remove('value-dragging');current.adapter.configure.open(resume);}return;}
    if(!current.configuring&&(event.key==='ArrowLeft'||event.key==='ArrowRight')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.isComposing){
     stop(event);const point=relative.position;
     if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;const config=current.adapter.read();if(!config){finish(true);return;}current.text=undefined;current.config=config;current.next=config.value;current.x=point.x;current.y=point.y;}
@@ -124,7 +223,7 @@ export function installValueDrag(){
    if(event.key==='Escape'){stop(event);finish(true);}
   },true);
   window.addEventListener('click',event=>{if(suppressClick&&event.detail>0){suppressClick=false;stop(event);}},true);
-  const cancelAll=()=>{enterHeld=false;while(drag)finish(true);};
+  const cancelAll=()=>{enterHeld=false;modifierTap=undefined;endMultiplier(true);while(drag)finish(true);};
   window.addEventListener('blur',cancelAll);window.addEventListener(PAGE_INPUT_SUSPEND,cancelAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});
 }
