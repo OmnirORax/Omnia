@@ -1,3 +1,4 @@
+import {bindOperationValueControl} from './operationValueControl.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 import {positionCursorReadout} from './cursorReadout.ts';
 import {selectionLatch} from './selectionLatch.ts';
@@ -60,9 +61,10 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const buttonDriven=(current:Drag|undefined)=>!!current&&(!!current.adapter.actual||!!current.adapter.buttonStep);
   let typingTimer:ReturnType<typeof setTimeout>|undefined;
   const clearTyping=()=>{if(typingTimer!==undefined){clearTimeout(typingTimer);typingTimer=undefined;}};
-  let iterationRate=25;
-  const holdInterval=()=>1000/iterationRate;
-  let speedReadout:HTMLInputElement|undefined;
+  let iterationRate=25,previewRate:number|undefined;
+  const holdInterval=()=>1000/(previewRate??iterationRate);
+  let speedReadout:HTMLInputElement|undefined,speedDispose:(()=>void)|undefined;
+  const closeSpeed=()=>{speedDispose?.();speedDispose=undefined;speedReadout?.remove();speedReadout=undefined;};
   let held:{owner:Drag;button:number;timer:ReturnType<typeof setTimeout>}|undefined;
   const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;}};
   let lastPoint={x:0,y:0},pointerKnown=false;
@@ -85,15 +87,16 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const adapter=root?adapters.get(root):undefined;
     if(!root||root.closest('[data-range-control]')||!(adapter?.actual||adapter?.buttonStep||field&&!adapter))return;
     stop(event);
-    if(speedReadout?.isConnected){if(drag?.root===speedReadout)finish();speedReadout.remove();speedReadout=undefined;return;}
+    if(speedReadout?.isConnected){if(drag?.root===speedReadout)finish();closeSpeed();return;}
     if(drag)finish();
-    const input=document.createElement('input');input.type='number';input.min='1';input.max='1000';input.step='any';input.inputMode='decimal';input.value=String(iterationRate);input.className='axis-coordinate';input.title='Iteration rate (steps/s)';input.setAttribute('aria-label','Iteration rate (steps per second)');input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:8ch;';input.dataset.uiPaintOwner='';
-    input.addEventListener('input',()=>{const n=Number(input.value);if(Number.isFinite(n)&&n>=1&&n<=1000)iterationRate=n;});
+    if(!loadAmountDial)return;
+    const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.className=root.className;input.setAttribute('aria-label','Iteration rate (steps per second)');input.title='Iteration rate (steps/s)';input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:'+Math.max(60,root.getBoundingClientRect().width)+'px;';input.dataset.uiPaintOwner='';
     (document.fullscreenElement??document.body).append(input);speedReadout=input;
+    speedDispose=bindOperationValueControl(input,{label:'Iteration rate',min:1,max:1000,step:1,read:()=>iterationRate,preview:n=>{previewRate=n;},commit:n=>{iterationRate=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
     const rect=input.getBoundingClientRect();input.style.left=Math.max(0,Math.min(window.innerWidth-rect.width,event.clientX-rect.width/2))+'px';input.style.top=Math.max(0,Math.min(window.innerHeight-rect.height,event.clientY-rect.height/2))+'px';
     lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;refreshCursor();
   },true);
-  window.addEventListener('pointerdown',event=>{if(speedReadout&&event.button!==1&&event.target!==speedReadout&&!amountDial){if(drag?.root===speedReadout)finish();speedReadout.remove();speedReadout=undefined;}},true);
+  window.addEventListener('pointerdown',event=>{if(speedReadout&&event.button!==1&&event.target!==speedReadout&&!amountDial){if(drag?.root===speedReadout)finish();closeSpeed();}},true);
   window.addEventListener('auxclick',event=>{if(event.button===1&&(speedReadout||numericInput(event.target)||(event.target instanceof Element&&event.target.closest('[data-value-drag]'))))stop(event);},true);
   const interactionEvent=<K extends keyof WindowEventMap>(type:K,handler:(event:WindowEventMap[K])=>void)=>window.addEventListener(type,event=>{try{handler(event);}finally{refreshCursor();}},true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});
