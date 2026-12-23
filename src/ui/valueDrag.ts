@@ -92,7 +92,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const toggleAmountDial=async()=>{
     const edit=multiplierEdit;if(!edit||!drag||!loadAmountDial)return;
     if(amountDial){const value=multiplier;closeAmountDial();multiplier=value;edit.baseline=value;edit.x=lastPoint.x;edit.text=undefined;showMultiplier();relative.start(drag.root,lastPoint,{requireLock:true});return;}
-    relative.stop();document.documentElement.classList.remove('value-dragging');
+    relative.stop();suppressClick=false;document.documentElement.classList.remove('value-dragging');
     const host=document.createElement('div');amountDial=host;host.dataset.inputOwner='';host.style.cssText='position:fixed;z-index:2147483647;';(document.fullscreenElement??document.body).append(host);
     const rect=drag.root.getBoundingClientRect();host.style.left=`${rect.right}px`;host.style.top=`${rect.top}px`;
     try{
@@ -180,15 +180,15 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const next=horizontalValue(config,bounded);if(next!==current.next){current.next=next;current.adapter.input(next);}
   };
   relative.observeMove(move);
-  window.addEventListener('pointerup',event=>{if(drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);},true);
-  window.addEventListener('mouseup',event=>{if(drag?.active&&!drag.selected&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
+  window.addEventListener('pointerup',event=>{if(amountDial||drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);},true);
+  window.addEventListener('mouseup',event=>{if(!amountDial&&drag?.active&&!drag.selected&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
   window.addEventListener('mousedown',event=>{if(amountDial)return;if(event.button===0&&multiplierEdit){stop(event);acceptMultiplier();suppressClick=true;return;}if(relative.locked&&drag?.active&&!drag.selected&&!drag.configuring&&event.button===0){stop(event);if(drag.released)finish();}},true);
-  window.addEventListener('dragstart',event=>{if(drag&&!drag.selected)stop(event);},true);
-  window.addEventListener('pointercancel',event=>{if(drag?.id===event.pointerId&&!drag.selected&&!drag.configuring&&!relative.active)finish(true);},true);
-  window.addEventListener('lostpointercapture',event=>{if(drag?.id===event.pointerId&&!drag.active)finish(true);},true);
+  window.addEventListener('dragstart',event=>{if(!amountDial&&drag&&!drag.selected)stop(event);},true);
+  window.addEventListener('pointercancel',event=>{if(!amountDial&&drag?.id===event.pointerId&&!drag.selected&&!drag.configuring&&!relative.active)finish(true);},true);
+  window.addEventListener('lostpointercapture',event=>{if(!amountDial&&drag?.id===event.pointerId&&!drag.active)finish(true);},true);
   const resume=(accept=true)=>{const current=drag;if(!current?.configuring)return;current.configuring=false;current.adapter.configure?.close(accept);const config=current.adapter.read();if(!config){finish(true);return;}current.config=config;current.next=config.value;current.released=true;suppressClick=false;current.root.dataset.mathActive='';startSliding(current);};
   const adjustActiveValueDrag=(factor:number,count=1,rebase=true)=>{
-   const current=drag;if(!current?.active||current.configuring)return false;
+   const current=drag;if(amountDial||!current?.active||current.configuring)return false;
    if(!current.root.isConnected){finish(true);return false;}
    if(multiplierEdit){
     multiplier=Math.max(multiplierConfig.min,Math.min(multiplierConfig.max,Number((multiplier*factor).toPrecision(12))));
@@ -270,7 +270,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(event.key==='Enter'&&!current.configuring&&!event.ctrlKey&&!event.metaKey&&!event.altKey){stop(event);enterHeld=true;if(!event.repeat)finish();return;}
    if(event.key==='Escape'){stop(event);finish(true);}
   },true);
-  window.addEventListener('click',event=>{if(suppressClick&&event.detail>0){suppressClick=false;stop(event);}},true);
+  window.addEventListener('click',event=>{if(!amountDial&&suppressClick&&event.detail>0){suppressClick=false;stop(event);}},true);
   const cancelAll=()=>{enterHeld=false;modifierTap=undefined;endMultiplier(true);while(drag)finish(true);};
   window.addEventListener('blur',cancelAll);window.addEventListener(PAGE_INPUT_SUSPEND,cancelAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});

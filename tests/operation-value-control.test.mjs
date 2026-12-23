@@ -57,6 +57,14 @@ test('a value box slides first; Alt+Shift toggles free value configuration; Shif
   send('keydown',{key:'Shift'});assert.equal(doc.pointerLockElement,amountBox);assert.equal(doc.body.children.length,1,'first Shift shows amount readout without releasing lock');
   send('keydown',{key:'3'});assert.match(doc.body.children[0].textContent,/3$/);assert.equal(amountValue,10);
   send('keydown',{key:'Shift'});await Promise.resolve();assert.equal(doc.pointerLockElement,null);assert.equal(amountNumber.value,3);assert.equal(doc.body.children.length,2);
+  const amountPanel=doc.body.children[1];
+  for(const type of ['pointerdown','mousedown','pointermove','pointerup','mouseup','click','dragstart','pointercancel','lostpointercapture']){
+   const event=send(type,{target:amountPanel,buttons:0,movementX:90});
+   assert.equal(event.prevented,undefined,`free math dial owns ${type}`);
+   assert.equal(event.stopped,undefined);
+  }
+  assert.equal(scaleActiveValueDrag(2),false,'free math dial does not retain slider side-button adjustment');
+  assert.equal(amountValue,10);assert.equal(doc.pointerLockElement,null);
   amountNumber.preview(4);send('keydown',{key:'Shift'});assert.equal(doc.pointerLockElement,amountBox);assert.equal(doc.body.children.length,1);
   send('keydown',{key:'Enter'});send('keyup',{key:'Enter'});assert.equal(doc.pointerLockElement,amountBox);assert.equal(doc.body.children.length,0);
   send('mousemove',{target:amountBox,movementX:9});assert.equal(amountValue,14,'accepted increment applies to original slider');
