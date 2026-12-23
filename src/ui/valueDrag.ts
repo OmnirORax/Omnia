@@ -21,7 +21,7 @@ export function horizontalValue(config:NumberDrag,delta:number){
   return Number.isFinite(next)?Number(next.toPrecision(12)):value;
 }
 export function valueDragDistance(config:NumberDrag,dx:number,dy:number){const axis=config.axis;if(!axis)return dx;const length=Math.hypot(axis.x,axis.y);return length>0?(dx*axis.x+(Number.isFinite(dy)?dy:0)*axis.y)/length:dx;}
-type Adapter={increment?:(delta:number)=>NumberDrag|undefined;scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
+type Adapter={increment?:(delta:number)=>NumberDrag|undefined;scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;checkpoint?:(value:number)=>NumberDrag|undefined;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
 const adapters=new WeakMap<HTMLElement,Adapter>(),activeOwners=new WeakMap<HTMLElement,()=>void>();
 export const cancelValueDrag=(root:HTMLElement)=>activeOwners.get(root)?.();
 export function registerValueDrag(root:HTMLElement,adapter:Adapter){
@@ -119,10 +119,18 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     try{if(current.active){if(cancel)current.adapter.cancel(current.baseline);else current.adapter.commit(current.next);}}
     finally{current.adapter.configure?.close(false);if(!drag?.active||drag.configuring||drag===amountOwner)document.documentElement.classList.remove('value-dragging');}
   };
+  const checkpoint=(current:Drag)=>{
+    const config=current.adapter.checkpoint?.(current.next);
+    if(config&&drag===current){current.config=config;current.next=current.baseline=config.value;}
+  };
   const confirmSliding=()=>{
     if(operationLocked&&drag?.active&&!drag.configuring){
       if(drag.text!==undefined){if(!drag.adapter.text?.accept(drag.text))return;drag.next=Number(drag.text);drag.text=undefined;}
       const current=drag,adapter=current.adapter,root=current.root,selected=current.selected;
+      if(adapter.checkpoint){
+        relative.stop();checkpoint(current);current.released=true;
+        document.documentElement.classList.remove('value-dragging');suppressClick=true;return;
+      }
       finish();
       const config=adapter.read();if(!config)return;
       drag={id:current.id,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:true,selected,configuring:false,baseline:config.value,released:true,next:config.value};
@@ -223,6 +231,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const config={...current.config,value:current.next},next=horizontalValue(config,(delta??(config.value*factor-config.value))/valueDragUnit(config));
     current.next=next;current.config={...config,value:next};current.adapter.input(next);
    }
+   if(operationLocked&&!relative.active)checkpoint(current);
    if(rebase){current.x=point.x;current.y=point.y;}return true;
   };
   scaleActiveValueDrag=factor=>adjustActiveValueDrag(factor);
@@ -279,7 +288,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     // Keyboard and mouse share one parameter and origin: returning to the mouse
     // must continue from this step instead of restoring the previous sample.
     shiftOrigin(current,valueDragDistance(current.config,point.x-current.x,point.y-current.y)-(next-current.config.value)/valueDragUnit(current.config));
-    if(next!==current.next){current.next=next;current.adapter.input(next);}return;
+    if(next!==current.next){current.next=next;current.adapter.input(next);if(operationLocked&&!relative.active)checkpoint(current);}return;
    }
    if(!current.configuring&&current.adapter.text&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
     const key=event.key;if(/^[\d.,+-]$/.test(key)||key==='Backspace'||key==='Delete'||current.text!==undefined&&/^[eE]$/.test(key)){

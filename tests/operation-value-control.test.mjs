@@ -55,6 +55,19 @@ test('a value box slides first; Alt+Shift toggles free value configuration; Shif
 
   send('keydown',{key:'Enter'});send('keyup',{key:'Enter'});assert.equal(doc.pointerLockElement,null);assert.equal(modifierBox.dataset.mathActive,undefined);
   stopModifier();
+  const lockedBox=new Element(),history=[];let lockedValue=12;
+  const locked=bindOperationValueControl(lockedBox,{label:'Size',min:0,max:100,step:1,integer:true,read:()=>lockedValue,preview(){},commit:n=>{history.push(lockedValue);lockedValue=n;},feedback:message=>assert.fail(message),loadDial:async()=>assert.fail('no dial')});
+  doc.elementFromPoint=()=>lockedBox;
+  send('pointerdown',{target:lockedBox});send('pointerup',{target:lockedBox,buttons:0});send('mousemove',{target:lockedBox,movementX:18});
+  send('keydown',{key:'Alt',altKey:true});send('keyup',{key:'Alt'});locked.sync();
+  assert.equal(lockedValue,14);assert.equal(doc.pointerLockElement,null);assert.equal(lockedBox.dataset.mathActive,'');
+  assert.equal(scaleActiveValueDrag(2),true);locked.sync();assert.equal(lockedValue,15);
+  assert.equal(scaleActiveValueDrag(2),true);locked.sync();assert.equal(lockedValue,16);
+  send('keydown',{key:'ArrowLeft',target:lockedBox});locked.sync();assert.equal(lockedValue,15);
+  send('pointerdown',{target:lockedBox});assert.equal(scaleActiveValueDrag(2),false);assert.equal(lockedBox.dataset.mathActive,undefined);
+  assert.deepEqual(history,[12,14,15,16],'every locked edit uses the authored history path without redundant exit commits');
+  lockedValue=history.pop();locked.sync();assert.equal(lockedBox.value,'16','normal undo after exit restores the previous locked edit');
+  locked();
   const amountBox=new Element();let amountValue=10;
   const stopAmount=registerValueDrag(amountBox,{read:()=>({value:amountValue,min:0,max:100,step:1,pixelsPerStep:9}),input:n=>{amountValue=n;},commit:n=>{amountValue=n;},cancel:n=>{amountValue=n;}});
   send('pointerdown',{target:amountBox});send('pointerup',{target:amountBox,buttons:0});

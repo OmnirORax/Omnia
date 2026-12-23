@@ -20,7 +20,7 @@ function rangeProjection(input:HTMLInputElement,row:HTMLElement){
 }
 /** A value box lends one scratch parameter to shared sliding and dial configuration. */
 export function bindOperationValueControl(button:HTMLInputElement,options:ValueBoxOptions){
- type Session={number:OperationNumber;baseline:number;maximum:number;mixed:boolean;sliding:boolean;panel?:HTMLElement;unmount?:()=>void;epoch:number;scrub?:ReturnType<OperationNumber['scrub']>;resume?:(accept?:boolean)=>void};
+ type Session={number:OperationNumber;baseline:number;maximum:number;mixed:boolean;sliding:boolean;checkpointed?:boolean;panel?:HTMLElement;unmount?:()=>void;epoch:number;scrub?:ReturnType<OperationNumber['scrub']>;resume?:(accept?:boolean)=>void};
  let session:Session|undefined,disposed=false,committing=false,retained:{configuration:ConfirmedMathValue;snap?:number;min:number;max:number;maximum:number}|undefined;
  const maximum=()=>typeof options.max==='number'?options.max:options.max();
  const projection=options.range?rangeProjection(button,options.range):undefined;
@@ -45,11 +45,20 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  };
  const readDrag=()=>{if(disposed||button.disabled)return;const active=session??start(true),scrub=active.number.scrub();active.scrub=scrub;const current=scrub.toValue(scrub.value);if(current!==active.number.current&&Number.isFinite(current))active.number.preview(current,scrub.configuration(scrub.value));return {...scrub,pixelsPerStep:9,axis:{x:1,y:0}};};
  const adjustValue=(transform:(value:number)=>number)=>{const number=session?.number;if(!number)return;let value=transform(number.current);if(number.integer)value=Math.round(value);value=Math.max(number.min,Math.min(number.max,value));if(!number.type(String(value),true))return;return readDrag();};
- const stop=registerValueDrag(button,{read:readDrag,
+ const checkpoint=()=>{const active=session;if(!active)return;
+  const value=active.number.current;
+  // Publish through the same authored commit path without closing the numeric owner.
+  active.number.commit(value,active.number.currentConfiguration);
+  if(value!==active.baseline||active.mixed)commit(value);
+  active.baseline=options.read();active.mixed=options.mixed?.()===true;active.checkpointed=true;
+  remember(active);options.preview();
+  return readDrag();
+ };
+ const stop=registerValueDrag(button,{read:readDrag,checkpoint,
   scale:factor=>adjustValue(value=>value*factor),
   increment:delta=>adjustValue(value=>value+delta),
   text:{input:text=>{session?.number.type(text);button.value=text;},accept:text=>session?.number.type(text,true)??false},
-  input:n=>{const active=session;if(active?.scrub)active.number.preview(active.scrub.toValue(n),active.scrub.configuration(n));},commit:()=>{const active=session;if(!active)return;remember(active);commit(active.number.current);end();},cancel:()=>end(),configure:{owns:target=>!!session?.panel?.contains(target),open:resume=>{void openPanel(resume);},close:accept=>closePanel(accept)},
+  input:n=>{const active=session;if(active?.scrub)active.number.preview(active.scrub.toValue(n),active.scrub.configuration(n));},commit:()=>{const active=session;if(!active)return;remember(active);if(!active.checkpointed||active.number.current!==active.baseline||active.mixed)commit(active.number.current);end();},cancel:()=>end(),configure:{owns:target=>!!session?.panel?.contains(target),open:resume=>{void openPanel(resume);},close:accept=>closePanel(accept)},
  });
  button.onclick=()=>{if(disposed||button.disabled||session?.panel)return Promise.resolve();return openPanel();};
  const sync=()=>{if(disposed||committing)return;if(session&&(button.disabled||session.maximum!==maximum()||session.baseline!==options.read()||session.mixed!==(options.mixed?.()===true)))end();if(!session)display(options.read());};
