@@ -72,7 +72,7 @@ export function installValueDrag(){
   const endMultiplier=(cancel=false)=>{
     if(!multiplierEdit)return;
     if(cancel)multiplier=multiplierEdit.original;else amounts[multiplierEdit.mode]=multiplier;
-    multiplierEdit=undefined;relative.stop();multiplierReadout?.remove();multiplierReadout=undefined;
+    multiplierEdit=undefined;relative.stop();if(drag?.selected){drag.x=lastPoint.x;drag.y=lastPoint.y;}multiplierReadout?.remove();multiplierReadout=undefined;
     document.documentElement.classList.remove('value-dragging');
   };
   const acceptMultiplier=()=>{
@@ -118,7 +118,7 @@ export function installValueDrag(){
     if(event.button!==0||event.pointerType==='touch')return;
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
     const mode:SelectionMode|undefined=event.ctrlKey&&!event.altKey?'multiply':event.altKey&&!event.ctrlKey?'increment':undefined;
-    if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;drag.root.dataset.valueDragSelected=mode;}suppressClick=true;return;}else if(!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
+    if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;drag.x=event.clientX;drag.y=event.clientY;drag.root.dataset.valueDragSelected=mode;}suppressClick=true;return;}else if(!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
     const paused=drag?.configuring?drag:undefined;
     if(paused){if(!root||root===paused.root||!paused.adapter.configure?.owns?.(root))return;}else{if(drag?.active){stop(event);finish();return;}finish(true);}
     suppressClick=false;if(!root||root.closest('[data-range-control]'))return;const adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();if(!adapter||!config)return;
@@ -134,7 +134,15 @@ export function installValueDrag(){
       const next=horizontalValue(config,point.x-multiplierEdit.x);
       if(multiplier!==next){multiplier=next;showMultiplier();}return;
     }
-    const current=drag;if(!current||current.configuring||current.selected)return;
+    const current=drag;if(!current||current.configuring)return;
+    if(current.selected){
+      if(!current.root.isConnected){finish(true);return;}
+      const distance=event.clientX-current.x,step=current.config.pixelsPerStep??9;
+      const count=Math.trunc(distance/step);if(!count)return;
+      const anchor=current.x+count*step;
+      for(let i=0;i<Math.min(Math.abs(count),100);i++)scaleActiveValueDrag(count>0?2:.5);
+      if(drag===current){current.x=anchor;current.y=event.clientY;}return;
+    }
     if(current.active){stop(event);if(current.text!==undefined||!relative.locked)return;}
     if(!current.root.isConnected){finish(true);return;}
     if(!current.active){if(Math.abs(valueDragDistance(current.config,event.clientX-current.x,event.clientY-current.y))<4)return;activate(current,event);if(!relative.locked)return;}
@@ -184,7 +192,7 @@ export function installValueDrag(){
           const mode:SelectionMode=event.key==='Alt'?'increment':'multiply';
           const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=field??target?.closest<HTMLElement>('[data-value-drag]');
           if(root&&!root.closest('[data-range-control]')&&(!drag||drag.selected)){
-            if(drag?.root===root){stop(event);if(drag.selected===mode)finish();else{drag.selected=mode;root.dataset.valueDragSelected=mode;}return;}
+            if(drag?.root===root){stop(event);if(drag.selected===mode)finish();else{drag.selected=mode;drag.x=lastPoint.x;drag.y=lastPoint.y;root.dataset.valueDragSelected=mode;}return;}
             const adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();
             if(adapter&&config){finish();stop(event);adapter.start?.();const current:Drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:true,selected:mode,configuring:false,baseline:config.value,released:true,next:config.value};drag=current;activeOwners.set(root,()=>{if(drag===current)finish(true);});root.dataset.valueDragSelected=mode;selectionLatch.use();return;}
           }
