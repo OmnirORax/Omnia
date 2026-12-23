@@ -59,6 +59,18 @@ test('wallpaper click and movement ripples compile and change pixels with sample
     now+=100;pointer('pointermove',8,32);now+=100;pointer('pointermove',48,32);now+=100;
     const moved=draw(),movement=wallpaper.rippleMetrics();
     if(!movement.activeWaves||!changed(moved,baseline))throw Error('Movement ripple did not render: '+JSON.stringify(movement));
+    // Refraction must actually resample a patterned wallpaper without emission.
+    settings(false,false);
+    for(let i=0;i<64;i+=8){context.fillStyle=i%16===0?'#ffffff':'#111111';context.fillRect(i,0,8,64);}
+    void wallpaper.setSource(source);
+    const patterned=draw();
+    for(const mode of ['linked','independent']){
+     settings(false,false);
+     const refractionConfig={mode,width:28,timing:{speed:100,life:1,waves:1,wavelength:32,dissipation:1}};
+     wallpaper.configure(normalizeSceneVfx({waves:false,ripples:{movement:{enabled:false},click:{enabled:true,emission:false,refraction:true,speed:100,life:1,waves:1,distortion:50,refractionConfig}}}));
+     pointer('pointerdown',32,32);now+=200;
+     if(!changed(draw(),patterned))throw Error('Refraction did not distort wallpaper in '+mode+' mode');
+    }
     wallpaper.dispose();transparent.dispose();renderer.dispose();renderer.domElement.remove();
     document.body.textContent=JSON.stringify({clicks:click.clicks,movementWaves:movement.activeWaves});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}

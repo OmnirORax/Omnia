@@ -5,10 +5,11 @@ import {acTrailProfile} from './uiEmissionPropagationMath.mjs';
 import {paletteRGB} from './palette.ts';
 import type {ripplePaint} from './ripplePaint.ts';
 import {AC_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
-import {normalizeRipples,type RippleSettings,type RipplePreset} from './rippleSettings.ts';
+import {normalizeRipples,refractionShape,type RippleSettings,type RipplePreset} from './rippleSettings.ts';
+import {writeRippleBands,rippleLifetime,RIPPLE_INSTANCE_STRIDE,RIPPLE_MAX_WAVES} from './rippleBands.ts';
 import {acquireTextWallpaper} from './documentWallpaper.ts';
 
-const CAP=128,MAX_WAVES=5,STRIDE=5,SAMPLES=2*AC_GLOW_MAX_SPREAD+1;
+const CAP=128,STRIDE=5,INSTANCE_STRIDE=RIPPLE_INSTANCE_STRIDE,SAMPLES=2*AC_GLOW_MAX_SPREAD+1;
 // 192 sides keep the chord error below half a CSS pixel even at the maximum authored radius.
 const SEGMENTS=192;
 export const rippleFragmentDeclarations=`
@@ -20,13 +21,14 @@ export const rippleFragmentDeclarations=`
  uniform vec4 rippleSourceMaterial,rippleMaterial;
  uniform vec2 rippleSize;
  uniform vec4 rippleLook[2];
- uniform vec2 rippleHighlight;
+ uniform vec2 rippleHighlight,rippleRefractionWidth;
  uniform vec4 rippleInk;
  uniform vec2 rippleInkTuning;
  uniform sampler2D ripplePattern;
  uniform bool ripplePatternEnabled;
  uniform sampler2D rippleProfile;
  varying vec4 rippleEventV;
+ varying vec2 rippleRefractionV;
  varying float rippleKindV;
  vec3 rippleWallpaper(vec2 uv,vec3 base){
   int kind=int(rippleKindV+.5);
@@ -34,14 +36,14 @@ export const rippleFragmentDeclarations=`
   vec2 p=uv*rippleSize,delta=p-rippleEventV.xy;
   float d=length(delta),q=d-rippleEventV.z,fade=rippleEventV.w;
   vec2 direction=delta/max(d,.00001);
-  float halfWidth=look.x*.5,t=q/max(.001,halfWidth);
+  float halfWidth=look.x*.5,t=(d-rippleRefractionV.x)/max(.001,rippleRefractionWidth[kind]*.5);
   float envelope=1.0-smoothstep(0.0,1.0,abs(t));
-  float offset=sin(t*3.14159265)*envelope*look.z*fade;
+  float offset=sin(t*3.14159265)*envelope*look.z*rippleRefractionV.y;
   float core=1.0-smoothstep(max(0.0,halfWidth-.75),halfWidth+.75,abs(q));
   float outside=max(0.0,abs(q)-halfWidth);
   float x=clamp(outside/max(look.y,.001),0.0,1.0)*float(${SAMPLES-1});
   float halo=look.y>0.0?texture2D(rippleProfile,vec2((floor(x+.5)+.5)/float(${SAMPLES}),(float(kind)+.5)*.5)).r:core;
-  float weight=max(core,halo)*fade*look.w;
+  float weight=abs(q)<=halfWidth+look.y+2.0?max(core,halo)*fade*look.w:0.0;
   if(abs(offset)<.00001&&weight<.00001)discard;
   vec3 warped=abs(offset)>.00001?sampleWallpaper(uv+direction*offset/rippleSize):base;
   if(weight<=0.0)return warped;
@@ -62,25 +64,26 @@ export const rippleFragmentDeclarations=`
 const vertex=`
 attribute vec4 rippleEvent;
 attribute float rippleKind;
+attribute vec2 rippleRefraction,rippleBounds;
 uniform vec2 rippleSize;
 uniform vec4 rippleLook[2];
 varying vec2 imageUV;
 varying vec4 rippleEventV;
+varying vec2 rippleRefractionV;
 varying float rippleKindV;
 void main(){
- rippleEventV=rippleEvent;rippleKindV=rippleKind;
- vec4 look=rippleLook[int(rippleKind+.5)];
- float extent=look.x*.5+look.y+2.0;
- float r=max(0.0,rippleEvent.z+position.z*extent);
+ rippleEventV=rippleEvent;rippleKindV=rippleKind;rippleRefractionV=rippleRefraction;
+ float r=mix(rippleBounds.x,rippleBounds.y,(position.z+1.0)*.5);
  vec2 p=rippleEvent.xy+position.xy*r;
  imageUV=p/rippleSize;gl_Position=vec4(imageUV*2.0-1.0,0.0,1.0);
 }
 `;
 export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMaterial,request:()=>void){
  let settings=normalizeRipples(undefined),listening=false,closed=false;
+ let refractions=[refractionShape(settings.movement),refractionShape(settings.click)];
  let head=0,count=0,lastX=NaN,lastY=NaN,lastTime=0,carry=0;
  let width=1,height=1,left=0,top=0;
- const events=new Float64Array(CAP*STRIDE),data=new Float32Array(CAP*MAX_WAVES*STRIDE);
+ const events=new Float64Array(CAP*STRIDE),data=new Float32Array(CAP*RIPPLE_MAX_WAVES*2*INSTANCE_STRIDE);
  const size=new T.Vector2(1,1),ink=new T.Vector4(),inkTuning=new T.Vector2(1,1);
  const sourceMaterial=new T.Vector4(1,0,1,0),materialTuning=new T.Vector4(),materialEnabled={value:false};
  let inkKey='',patternKey='';
@@ -143,7 +146,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  function createRuntime(){
   const profileData=new Float32Array(SAMPLES*2);
   const profile=new T.DataTexture(profileData,SAMPLES,2,T.RedFormat,T.FloatType);profile.generateMipmaps=false;profile.minFilter=profile.magFilter=T.NearestFilter;
-  const look=[new T.Vector4(),new T.Vector4()],highlight=new T.Vector2(),distribution=[NaN,NaN];
+  const look=[new T.Vector4(),new T.Vector4()],highlight=new T.Vector2(),refractionWidth=new T.Vector2(),distribution=[NaN,NaN];
   const geometry=new T.InstancedBufferGeometry();
   const positions=new Float32Array((SEGMENTS+1)*6),indices=new Uint16Array(SEGMENTS*6);
   for(let i=0;i<=SEGMENTS;i++){
@@ -152,10 +155,10 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    if(i<SEGMENTS){const k=i*2;indices.set([k,k+1,k+2,k+1,k+3,k+2],j);}
   }
   geometry.setAttribute('position',new T.BufferAttribute(positions,3));geometry.setIndex(new T.BufferAttribute(indices,1));
-  const instances=new T.InstancedInterleavedBuffer(data,STRIDE,1).setUsage(T.DynamicDrawUsage);
-  geometry.setAttribute('rippleEvent',new T.InterleavedBufferAttribute(instances,4,0));geometry.setAttribute('rippleKind',new T.InterleavedBufferAttribute(instances,1,4));geometry.instanceCount=0;
+  const instances=new T.InstancedInterleavedBuffer(data,INSTANCE_STRIDE,1).setUsage(T.DynamicDrawUsage);
+  geometry.setAttribute('rippleEvent',new T.InterleavedBufferAttribute(instances,4,0));geometry.setAttribute('rippleRefraction',new T.InterleavedBufferAttribute(instances,2,4));geometry.setAttribute('rippleBounds',new T.InterleavedBufferAttribute(instances,2,6));geometry.setAttribute('rippleKind',new T.InterleavedBufferAttribute(instances,1,8));geometry.instanceCount=0;
   const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:base.fragmentShader,
-   uniforms:{...base.uniforms,rippleSize:{value:size},rippleLook:{value:look},rippleHighlight:{value:highlight},rippleInk:{value:ink},rippleInkTuning:{value:inkTuning},
+   uniforms:{...base.uniforms,rippleSize:{value:size},rippleLook:{value:look},rippleHighlight:{value:highlight},rippleRefractionWidth:{value:refractionWidth},rippleInk:{value:ink},rippleInkTuning:{value:inkTuning},
     ripplePattern:{value:patternFrame?.colorTextures?.[0]??base.uniforms.image.value},ripplePatternEnabled:{value:!!patternFrame},
     rippleSourceMaterial:{value:sourceMaterial},rippleMaterial:{value:materialTuning},rippleMaterialEnabled:materialEnabled,rippleProfile:{value:profile}},
    defines:{WALLPAPER_RIPPLE:1},depthTest:false,depthWrite:false,toneMapped:false,side:T.DoubleSide,blending:T.NoBlending});
@@ -163,7 +166,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   function configure(){
    for(let k=0;k<2;k++){
     const p=preset(k);look[k].set(p.width,p.emission?p.spread:0,p.refraction?p.distortion:0,p.emission?2**p.stops:0);
-    highlight.setComponent(k,p.highlight);
+    highlight.setComponent(k,p.highlight);refractionWidth.setComponent(k,refractions[k].width);
     if(distribution[k]!==p.distribution){distribution[k]=p.distribution;profileData.set(acTrailProfile(p.distribution,SAMPLES),k*SAMPLES);profile.needsUpdate=true;metrics.profileBuilds++;}
    }
   }
@@ -173,7 +176,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    if(ac!==Boolean(material.defines.WORLD_AC)){material.defines=ac?{WALLPAPER_RIPPLE:1,WORLD_AC:1}:{WALLPAPER_RIPPLE:1};material.needsUpdate=true;}
    // World textures can be replaced by a real graph render, but are never rebuilt here.
    Object.assign(material.uniforms,base.uniforms);
-   geometry.instanceCount=n;instances.clearUpdateRanges();instances.addUpdateRange(0,n*STRIDE);instances.needsUpdate=true;
+   geometry.instanceCount=n;instances.clearUpdateRanges();instances.addUpdateRange(0,n*INSTANCE_STRIDE);instances.needsUpdate=true;
    const auto=renderer.autoClear;renderer.autoClear=false;
    try{renderer.render(scene,camera);metrics.draws++;}finally{renderer.autoClear=auto;}
   },configurePattern(texture:T.Texture|undefined,enabled:boolean){material.uniforms.ripplePattern.value=texture??base.uniforms.image.value;material.uniforms.ripplePatternEnabled.value=enabled;},
@@ -200,7 +203,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   configure(value?:RippleSettings){
    const next=normalizeRipples(value);
    const spacingChanged=next.movement.spacing!==settings.movement.spacing;
-   settings=next;if(spacingChanged)resetMotion();
+   settings=next;refractions=[refractionShape(next.movement),refractionShape(next.click)];if(spacingChanged)resetMotion();
    const enabled=active(settings.movement)||active(settings.click);
    listen(enabled);if(!enabled){reset();runtime?.dispose();runtime=undefined;return;}
    runtime?.configure();if(count)request();
@@ -209,18 +212,15 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   reset,
   render(){
    if(!count||closed||!base.uniforms.image.value)return;
-   const now=performance.now()/1000;let kept=0,n=0;
+   const now=performance.now()/1000;let kept=0,offset=0;
    for(let j=0;j<count;j++){
-    const i=((head+j)%CAP)*STRIDE,k=events[i+3],p=preset(k),birth=events[i+2];
-    if(!active(p)||now-birth>=p.life+(p.waves-1)*p.wavelength/p.speed)continue;
+    const i=((head+j)%CAP)*STRIDE,k=events[i+3],p=preset(k),birth=events[i+2],ref=refractions[k],age=now-birth;
+    if(!active(p)||age>=rippleLifetime(p,ref))continue;
     const target=((head+kept++)%CAP)*STRIDE;
     for(let a=0;a<STRIDE;a++)events[target+a]=events[i+a];
-    for(let r=0;r<p.waves;r++){
-     const age=now-birth-r*p.wavelength/p.speed;
-     if(age<0||age>=p.life)continue;
-     const o=n++*STRIDE;data[o]=events[target];data[o+1]=events[target+1];data[o+2]=age*p.speed;data[o+3]=(1-age/p.life)**p.dissipation*events[target+4];data[o+4]=k;
-    }
+    offset=writeRippleBands(data,offset,events[target],events[target+1],k,age,events[target+4],p,ref);
    }
+   const n=offset/INSTANCE_STRIDE;
    count=kept;metrics.activeEvents=count;metrics.activeWaves=n;
    if(n){runtime??=createRuntime();syncPattern();runtime.draw(n);}
    if(count)request();

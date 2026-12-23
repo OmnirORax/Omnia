@@ -15,7 +15,11 @@ export const RIPPLE_CONTROLS=[
  {key:'velocity',label:'Velocity influence',min:0,max:1,step:.05},
 ] as const;
 export type RippleKey=typeof RIPPLE_CONTROLS[number]['key'];
-export type RipplePreset=Record<RippleKey,number>&{enabled:boolean;refraction:boolean;emission:boolean};
+export const REFRACTION_TIMING_KEYS=['speed','life','waves','wavelength','dissipation'] as const;
+export type RefractionTimingKey=typeof REFRACTION_TIMING_KEYS[number];
+export type RippleShape=Pick<Record<RippleKey,number>,RefractionTimingKey|'width'>;
+export type RefractionConfig={mode:'linked'|'independent';width?:number;timing?:Record<RefractionTimingKey,number>};
+export type RipplePreset=Record<RippleKey,number>&{enabled:boolean;refraction:boolean;emission:boolean;refractionConfig?:RefractionConfig};
 export type RippleSettings={movement:RipplePreset;click:RipplePreset};
 const movement:RipplePreset={enabled:false,refraction:true,emission:true,speed:260,life:.85,width:17,waves:1,wavelength:32,dissipation:1.3,distortion:10,spread:22,stops:-.5,distribution:-.6,highlight:.15,spacing:45,velocity:.45};
 const click:RipplePreset={...movement,enabled:true,speed:340,life:1.1,width:24,waves:3,wavelength:35,distortion:19,spread:32,stops:.4,highlight:.2,velocity:0};
@@ -23,9 +27,41 @@ function normalizePreset(raw:unknown,defaults:RipplePreset):RipplePreset{
  const result={...defaults},r=raw&&typeof raw==='object'?raw as Partial<RipplePreset>:{};
  for(const {key,min,max} of RIPPLE_CONTROLS){const n=r[key];if(typeof n==='number'&&Number.isFinite(n))result[key]=key==='waves'?Math.round(Math.max(min,Math.min(max,n))):Math.max(min,Math.min(max,n));}
  for(const key of ['enabled','refraction','emission'] as const)if(typeof r[key]==='boolean')result[key]=r[key];
+ const config=r.refractionConfig;
+ if(config&&typeof config==='object'){
+  const mode=config.mode==='independent'?'independent':'linked';
+  const bounded=(key:RefractionTimingKey|'width',n:unknown)=>{
+   const {min,max}=RIPPLE_CONTROLS.find(control=>control.key===key)!;
+   return typeof n==='number'&&Number.isFinite(n)?key==='waves'?Math.round(Math.max(min,Math.min(max,n))):Math.max(min,Math.min(max,n)):result[key];
+  };
+  const width=typeof config.width==='number'&&Number.isFinite(config.width)?bounded('width',config.width):mode==='independent'?result.width:undefined;
+  const timing=mode==='independent'||config.timing?Object.fromEntries(REFRACTION_TIMING_KEYS.map(key=>[key,bounded(key,config.timing?.[key])])) as Record<RefractionTimingKey,number>:undefined;
+  result.refractionConfig={mode,...(width===undefined?{}:{width}),...(timing?{timing}:{})};
+ }
  return result;
 }
 export function normalizeRipples(raw:unknown):RippleSettings{
  const r=raw&&typeof raw==='object'?raw as Partial<RippleSettings>:{};
  return {movement:normalizePreset(r.movement,movement),click:normalizePreset(r.click,click)};
+}
+
+export function refractionShape(p:RipplePreset):RippleShape{
+ const config=p.refractionConfig;
+ return {speed:p.speed,life:p.life,waves:p.waves,wavelength:p.wavelength,dissipation:p.dissipation,...(config?.mode==='independent'?config.timing:undefined),width:config?.width??p.width};
+}
+export function setRefractionMode(p:RipplePreset,mode:RefractionConfig['mode']){
+ const previous=p.refractionConfig;
+ if(mode==='linked'&&!previous)return;
+ const timing=previous?.timing??(mode==='independent'?Object.fromEntries(REFRACTION_TIMING_KEYS.map(key=>[key,p[key]])) as Record<RefractionTimingKey,number>:undefined);
+ p.refractionConfig={...previous,mode,...(mode==='independent'&&previous?.width===undefined?{width:p.width}:{}),...(timing?{timing}:{})};
+}
+export function setRefractionValue(p:RipplePreset,key:RefractionTimingKey|'width'|'distortion',value:number){
+ if(key==='distortion'){p.distortion=value;return;}
+ if(key==='width'){p.refractionConfig={mode:'linked',...p.refractionConfig,width:value};return;}
+ setRefractionMode(p,'independent');p.refractionConfig!.timing![key]=value;
+}
+export function setRippleEffectEnabled(p:RipplePreset,effect:'emission'|'refraction',enabled:boolean){
+ if(enabled&&!p.enabled){p[effect==='emission'?'refraction':'emission']=false;p.enabled=true;}
+ p[effect]=enabled;
+ if(!p.refraction&&!p.emission)p.enabled=false;
 }
