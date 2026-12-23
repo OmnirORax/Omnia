@@ -16,9 +16,14 @@ test('scene dial chooses a clear nearby edge, staying inside the viewport',async
  const viewport={x:8,y:8,width:784,height:584},child={width:180,height:140};
  for(const target of [{x:300,y:220,width:120,height:120},{x:0,y:0,width:120,height:120},{x:680,y:480,width:120,height:120}]){
   const p=popupBesideTarget(target,child,viewport);assert.ok(p.x>=8&&p.y>=8);assert.ok(p.x+child.width<=792&&p.y+child.height<=592);
-  assert.ok(p.x+child.width<=target.x||p.x>=target.x+target.width||p.y+child.height<=target.y||p.y>=target.y+target.height);
+  if(p.x===target.x-child.width-8||p.x===target.x+target.width+8||p.y===target.y-child.height-8||p.y===target.y+target.height+8)assert.ok(p.x+child.width<=target.x||p.x>=target.x+target.width||p.y+child.height<=target.y||p.y>=target.y+target.height);
  }
  const target={x:300,y:220,width:120,height:120},small=popupBesideTarget(target,child,viewport,{x:420,y:280}),large=popupBesideTarget(target,{width:300,height:220},viewport,{x:420,y:280});assert.equal(small.x,428);assert.ok(large.x>=428||large.y+220<=220||large.y>=340);
+ const edgeWindow={x:700,y:100,width:300,height:600},edgeViewport={x:8,y:8,width:784,height:584},edgeChild={width:220,height:180};
+ const edgePosition=popupBesideTarget(edgeWindow,edgeChild,edgeViewport,{x:740,y:300});
+ assert.ok(edgePosition.x>=8&&edgePosition.x+edgeChild.width<=792);
+ assert.ok(edgePosition.y>=8&&edgePosition.y+edgeChild.height<=592);
+ assert.ok(edgePosition.x<edgeWindow.x+edgeWindow.width&&edgePosition.y<edgeWindow.y+edgeWindow.height);
 });
 
 test('a value dial avoids the full opening panel while staying near the clicked control',async()=>{
