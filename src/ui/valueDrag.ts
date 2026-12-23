@@ -60,8 +60,11 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const buttonDriven=(current:Drag|undefined)=>!!current&&(!!current.adapter.actual||!!current.adapter.buttonStep);
   let typingTimer:ReturnType<typeof setTimeout>|undefined;
   const clearTyping=()=>{if(typingTimer!==undefined){clearTimeout(typingTimer);typingTimer=undefined;}};
+  let holdSpeed=0,holdSample:{x:number;y:number;t:number}|undefined;
+  const holdInterval=()=>Math.max(12,40/(1+holdSpeed*Math.exp(-Math.max(0,performance.now()-(holdSample?.t??0))/120)/350));
+  window.addEventListener('pointermove',event=>{if(!held)return;const t=performance.now(),p=holdSample;if(p){const dt=Math.max(1,t-p.t);holdSpeed=.5*holdSpeed+.5*Math.hypot(event.clientX-p.x,event.clientY-p.y)*1000/dt;}holdSample={x:event.clientX,y:event.clientY,t};},true);
   let held:{owner:Drag;button:number;timer:ReturnType<typeof setTimeout>}|undefined;
-  const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;}};
+  const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;holdSpeed=0;holdSample=undefined;}};
   let lastPoint={x:0,y:0},pointerKnown=false;
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
   // Compact cursor glyphs share the same mode state as the arithmetic owner.
@@ -222,7 +225,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         const current=drag!;if(!subdivision)subdivision=buttonAxes.get(root);stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();current.released=false;
         const factor=event.button===2?2:.5;
         const tick=()=>{if(drag!==current||!current.root.isConnected){stopHold();return;}adjustActiveValueDrag(factor);};
-        tick();if(drag===current){const repeat=()=>{if(!held||held.owner!==current)return;tick();if(held?.owner===current)held.timer=setTimeout(repeat,40);};held={owner:current,button:event.button,timer:setTimeout(repeat,180)};}return;
+        tick();if(drag===current){const repeat=()=>{if(!held||held.owner!==current)return;tick();if(held?.owner===current)held.timer=setTimeout(repeat,holdInterval());};holdSample={x:event.clientX,y:event.clientY,t:performance.now()};held={owner:current,button:event.button,timer:setTimeout(repeat,180)};}return;
       }
       if(buttonDriven(drag)&&drag?.active&&!drag.configuring){if(operationLocked)exitLocked();else finish();}
     }
