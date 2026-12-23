@@ -346,6 +346,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     return;
    }
    if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&suspended.length){stop(event);selectionLatch.use();finish();resume();return;}
+   if(!drag?.active&&pointerKnown&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.isComposing&&/^[\d.,+-]$/.test(event.key)){
+    const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
+    const adapter=root&&!root.closest('[data-range-control]')?(adapters.get(root)??(field?inputAdapter(field):undefined)):undefined;
+    if(root&&adapter?.text&&(adapter.actual||adapter.buttonStep)){
+      finish();const config=adapter.read();if(config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonModes.get(root),configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}
+    }
+   }
    const current=drag;if(!current?.active)return;
    if((event.key==='Shift'&&event.ctrlKey||event.key==='Control'&&event.shiftKey)&&!event.repeat&&!event.metaKey&&!event.altKey&&!current.configuring){
     stop(event);modifierTap=undefined;selectionLatch.use();
