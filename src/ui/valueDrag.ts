@@ -87,23 +87,29 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(next)next.style.setProperty('cursor',drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)?cursors.amount:(buttonMode!=='multiply'&&(subdivision?.root===next||buttonAxes.has(next)))?cursors.subdivide:(drag?.root===next&&!buttonDriven(drag)?drag.selected:buttonMode)==='multiply'?cursors.multiply:cursors.increment,'important');
   };
   window.addEventListener('pointermove',()=>{refreshCursor();if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root)confirmSliding();},true);
+  const openSetting=(root:HTMLElement,kind:'rate'|SelectionMode,requested:{x:number;y:number})=>{
+    if(speedReadout?.isConnected){if(drag?.root===speedReadout)finish();closeSpeed();return;}
+    if(drag)finish();
+    if(!loadAmountDial)return;
+    const adapter=adapters.get(root)??(numericInput(root)?inputAdapter(root as HTMLInputElement):undefined),config=kind==='increment'?adapter?.read():undefined,base=config?defaultValueIncrement(config):1;
+    if(config&&adapter?.actual)adapter.cancel(config.value);
+    const name=kind==='rate'?'↔rate':kind==='multiply'?'× multiplier':'± increment';
+    const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.className=root.className;input.setAttribute('aria-label',name);input.title=name;input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:'+Math.max(60,root.getBoundingClientRect().width)+'px;';input.dataset.uiPaintOwner='';
+    (document.fullscreenElement??document.body).append(input);speedReadout=input;
+    const label=document.createElement('span');label.textContent=name;label.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;text-align:center;';(document.fullscreenElement??document.body).append(label);speedLabel=label;
+    speedDispose=bindOperationValueControl(input,{label:name,min:kind==='rate'?1:Math.min(.1,base),max:kind==='rate'?1000:Math.max(100,base,amounts[kind]??base),step:kind==='rate'?1:Math.min(.1,base),read:()=>kind==='rate'?iterationRate:amounts[kind]??base,preview:n=>{if(kind==='rate')previewRate=n;},commit:n=>{if(kind==='rate')iterationRate=n;else amounts[kind]=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
+    const targetBounds=popupControlTarget(root);
+    const fit=()=>{const point=popupBesideTarget(targetBounds,input.getBoundingClientRect(),{x:8,y:24,width:Math.max(0,innerWidth-16),height:Math.max(0,innerHeight-32)},requested);input.style.left=point.x+'px';input.style.top=point.y+'px';label.style.left=point.x+'px';label.style.width=input.getBoundingClientRect().width+'px';label.style.top=(point.y-label.getBoundingClientRect().height)+'px';};
+    const dispose=speedDispose,observer=new ResizeObserver(fit);observer.observe(input);window.addEventListener('resize',fit);speedDispose=()=>{observer.disconnect();window.removeEventListener('resize',fit);dispose?.();};fit();
+    lastPoint=requested;pointerKnown=true;refreshCursor();
+  };
   window.addEventListener('pointerdown',event=>{
     if(event.button!==1||amountDial)return;
     const target=event.target instanceof Element?event.target:null,field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
     const adapter=root?adapters.get(root):undefined;
     if(!root||root.closest('[data-range-control]')||!(adapter?.actual||adapter?.buttonStep||field&&!adapter))return;
     stop(event);
-    if(speedReadout?.isConnected){if(drag?.root===speedReadout)finish();closeSpeed();return;}
-    if(drag)finish();
-    if(!loadAmountDial)return;
-    const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.className=root.className;input.setAttribute('aria-label','↔rate');input.title='↔rate (steps/s)';input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:'+Math.max(60,root.getBoundingClientRect().width)+'px;';input.dataset.uiPaintOwner='';
-    (document.fullscreenElement??document.body).append(input);speedReadout=input;
-    const label=document.createElement('span');label.textContent='↔rate';label.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;text-align:center;';(document.fullscreenElement??document.body).append(label);speedLabel=label;
-    speedDispose=bindOperationValueControl(input,{label:'↔rate',min:1,max:1000,step:1,read:()=>iterationRate,preview:n=>{previewRate=n;},commit:n=>{iterationRate=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
-    const targetBounds=popupControlTarget(root),requested={x:event.clientX,y:event.clientY};
-    const fit=()=>{const point=popupBesideTarget(targetBounds,input.getBoundingClientRect(),{x:8,y:24,width:Math.max(0,innerWidth-16),height:Math.max(0,innerHeight-32)},requested);input.style.left=point.x+'px';input.style.top=point.y+'px';label.style.left=point.x+'px';label.style.width=input.getBoundingClientRect().width+'px';label.style.top=(point.y-label.getBoundingClientRect().height)+'px';};
-    const dispose=speedDispose,observer=new ResizeObserver(fit);observer.observe(input);window.addEventListener('resize',fit);speedDispose=()=>{observer.disconnect();window.removeEventListener('resize',fit);dispose?.();};fit();
-    lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;refreshCursor();
+    openSetting(root,'rate',{x:event.clientX,y:event.clientY});
   },true);
   window.addEventListener('pointerdown',event=>{if(speedReadout&&event.button!==1&&event.target!==speedReadout&&!amountDial){if(drag?.root===speedReadout)finish();closeSpeed();}},true);
   window.addEventListener('auxclick',event=>{if(event.button===1&&(speedReadout||numericInput(event.target)||(event.target instanceof Element&&event.target.closest('[data-value-drag]'))))stop(event);},true);
@@ -411,7 +417,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       finish();const config=adapter.read();if(config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonMode,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}
     }
    }
-   if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!drag?.active&&cursorRoot){const root=cursorRoot,field=numericInput(root),adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();if(adapter&&config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonMode,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}}
+   if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!drag?.configuring&&cursorRoot&&cursorRoot!==speedReadout){stop(event);selectionLatch.use();stopHold();openSetting(cursorRoot,buttonMode??'increment',lastPoint);return;}
    const current=drag;if(!current?.active)return;
    if((event.key==='Shift'&&event.ctrlKey||event.key==='Control'&&event.shiftKey)&&!event.repeat&&!event.metaKey&&!event.altKey&&!current.configuring){
     stop(event);modifierTap=undefined;selectionLatch.use();
