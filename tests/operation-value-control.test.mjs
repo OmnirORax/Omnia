@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {bindOperationValueControl} from '../src/ui/operationValueControl.ts';
-import {installValueDrag,registerValueDrag,scaleActiveValueDrag} from '../src/ui/valueDrag.ts';
+import {installValueDrag,registerValueDrag,scaleActiveValueDrag,defaultValueIncrement} from '../src/ui/valueDrag.ts';
 import {registerWindow} from '../src/ui/windowDismissal.ts';
 
 test('a value box slides first; Alt+Shift toggles free value configuration; Shift cycles amount editing and resumes with accepted value, bounds and snap',async()=>{
@@ -87,4 +87,10 @@ test('a value box slides first; Alt+Shift toggles free value configuration; Shif
   send('mousemove',{target:amountBox,movementX:9});assert.equal(amountValue,14,'accepted increment applies to original slider');
   send('keydown',{key:'Escape'});assert.equal(amountValue,10);stopAmount();
  }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
+});
+
+test('default increment uses one percent of actual maximum, not scrub coordinates',()=>{
+ for(const [max,expected] of [[1,.01],[10,.1],[100,1],[250,2.5],[1000,10]])assert.equal(defaultValueIncrement({value:0,max}),expected);
+ assert.equal(defaultValueIncrement({value:0,max:20,incrementMaximum:250}),2.5);
+ assert.equal(defaultValueIncrement({value:0}),1);
 });
