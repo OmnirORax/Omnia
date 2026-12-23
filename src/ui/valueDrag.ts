@@ -52,7 +52,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   type SelectionMode='multiply'|'increment';
   type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   const recent=new WeakMap<HTMLElement,[number,number]>();
-  const rememberValue=(current:Drag,before:number)=>{if(subdivision?.root!==current.root&&before!==current.next)recent.set(current.root,[before,current.next]);};
+  const rememberValue=(current:Drag,before:number)=>{if(before!==current.next)recent.set(current.root,[before,current.next]);};
   let subdivision:{root:HTMLElement;low:number;high:number;origin:number;index:number;entrySide:number}|undefined;
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0},pointerKnown=false;
@@ -319,7 +319,6 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    const current=drag;if(!current?.active)return;
    if(event.key==='Shift'&&event.ctrlKey&&!event.repeat&&!event.metaKey&&!event.altKey&&!current.configuring){
     stop(event);modifierTap=undefined;selectionLatch.use();
-    if(subdivision?.root===current.root){subdivision=undefined;current.selected=undefined;delete current.root.dataset.valueDragSelected;return;}
     const pair=recent.get(current.root);if(!pair)return;
     current.selected=undefined;subdivision={root:current.root,low:Math.min(...pair),high:Math.max(...pair),origin:(pair[0]+pair[1])/2,index:0,entrySide:current.next>= (pair[0]+pair[1])/2?1:-1};
     delete current.root.dataset.valueDragSelected;
