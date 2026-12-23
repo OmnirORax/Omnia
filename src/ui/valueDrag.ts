@@ -90,14 +90,14 @@ export function installValueDrag(){
     if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.next=Number(current.text);}
     endMultiplier(cancel);
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
-    drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;relative.stop();
+    drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;delete current.root.dataset.valueDragActive;relative.stop();
     if(current.root.hasPointerCapture(current.id))current.root.releasePointerCapture(current.id);
     if(current.active&&!current.selected)suppressClick=!cancel||!current.released;
     try{if(current.active){if(cancel)current.adapter.cancel(current.baseline);else current.adapter.commit(current.next);}}
     finally{current.adapter.configure?.close(false);if(!drag?.active||drag.configuring)document.documentElement.classList.remove('value-dragging');}
   };
   const activate=(current:NonNullable<typeof drag>,event:MouseEvent|PointerEvent)=>{
-    current.adapter.start?.();activeOwners.set(current.root,()=>{while(drag&&drag!==current&&suspended.includes(current))finish(true);if(drag===current)finish(true);});current.active=true;stop(event);claimUIPress(current.id,'pointerType' in event?event.pointerType:'mouse',event.buttons);
+    current.adapter.start?.();activeOwners.set(current.root,()=>{while(drag&&drag!==current&&suspended.includes(current))finish(true);if(drag===current)finish(true);});current.active=true;current.root.dataset.valueDragActive='';stop(event);claimUIPress(current.id,'pointerType' in event?event.pointerType:'mouse',event.buttons);
     selectionLatch.use();
     if(current.selected){current.root.dataset.valueDragSelected=current.selected;return;}
     document.documentElement.classList.add('value-dragging');relative.start(current.root,{x:current.x,y:current.y},{requireLock:true});
