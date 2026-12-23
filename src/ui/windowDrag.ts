@@ -11,9 +11,9 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   if(cancel)root.style.cssText=current.before;
   else if(root.isConnected&&root.style.cssText!==current.before)record?.(current.before);
  }
- function limits(axis:'x'|'y'){
+ function limits(axis:'x'|'y',current=active){
   const v=windowViewport(),min=axis==='x'?v.left:v.top;
-  return {min,max:Math.max(min,min+(axis==='x'?v.width-40:v.height-30))};
+  return {min,max:Math.max(min,min+(axis==='x'?v.width-(current?.adjusting?current.box.width:40):v.height-(current?.adjusting?current.box.height:30)))};
  }
  function position(current:Active,x:number,y:number){
   const horizontal=limits('x'),vertical=limits('y');
@@ -35,7 +35,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
    const accept=(text:string)=>{const value=Number(text);if(!text.trim()||!Number.isFinite(value))return false;write(value);return true;};
    current.releaseSlider=activateSpatialValueDrag({
     root:heading,get adjusting(){return current.adjusting;},
-    beginAdjustment:()=>{current.adjusting=true;},
+    beginAdjustment:()=>{if(!current.adjusting){current.adjusting=true;position(current,current.x,current.y);}},
     selectAxis:axis=>{const changed=current.axis!==axis;current.axis=axis;return changed;},
     finish,
     adapter:{buttonStep:true,read,bounds:()=>limits(current.axis),actual:()=>current[current.axis],
