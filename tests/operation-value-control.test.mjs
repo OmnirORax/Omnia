@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {bindOperationValueControl} from '../src/ui/operationValueControl.ts';
-import {installValueDrag,registerValueDrag} from '../src/ui/valueDrag.ts';
+import {installValueDrag,registerValueDrag,scaleActiveValueDrag} from '../src/ui/valueDrag.ts';
 import {registerWindow} from '../src/ui/windowDismissal.ts';
 
 test('a value box slides first; Shift toggles free configuration and resumes with accepted value, bounds and snap',async()=>{
@@ -21,7 +21,7 @@ test('a value box slides first; Shift toggles free configuration and resumes wit
   const panel=doc.body.children[0];assert.equal(send('pointerdown',{target:panel}).prevented,undefined,'configuration can receive ordinary clicks');
   const scaler=new Element();panel.append(scaler);let scale=1;const stopScale=registerValueDrag(scaler,{read:()=>({value:scale,min:.1,max:4,step:.1,pixelsPerStep:6}),input:n=>scale=n,commit:n=>scale=n,cancel:n=>scale=n});send('pointerdown',{target:scaler});send('pointerup',{target:scaler,buttons:0});send('mousemove',{target:scaler,movementX:6,buttons:0});send('pointerdown',{target:scaler});assert.equal(scale,1.1);assert.equal(doc.pointerLockElement,null);assert.equal(doc.body.children.length,1,'nested dial controls return to the paused outer operation');stopScale();
   send('pointermove',{target:panel,clientX:500,clientY:350,buttons:0});assert.equal(previews.at(-1),14,'free pointer movement cannot slide the value');
-  send('keydown',{key:'Shift'});await Promise.resolve();assert.equal(doc.pointerLockElement,box);assert.equal(doc.body.children.length,0);assert.equal(box.dataset.mathActive,undefined,'resuming adjustment removes the configuration indicator');assert.equal(authored,12);assert.equal(previews.at(-1),20);
+  send('keydown',{key:'Shift'});await Promise.resolve();assert.equal(doc.pointerLockElement,box);assert.equal(doc.body.children.length,0);assert.equal(box.dataset.mathActive,'','resuming adjustment retains the shared active indicator');assert.equal(authored,12);assert.equal(previews.at(-1),20);
   send('mousemove',{clientX:500,clientY:350,buttons:0});assert.equal(previews.at(-1),20,'resume rebases without a jump');
   send('mousemove',{clientX:500,clientY:350,movementX:9,buttons:0});assert.equal(previews.at(-1),22,'new snap is used');
   send('mousemove',{clientX:500,clientY:350,movementX:1000,buttons:0});assert.equal(previews.at(-1),30,'new maximum is used');
@@ -31,5 +31,21 @@ test('a value box slides first; Shift toggles free configuration and resumes wit
   manual=12;arithmetic={mode:'halving',base:1,anchor:24,count:1,value:12};send('pointerdown');send('pointerup',{buttons:0});send('keydown',{key:'Shift'});await Promise.resolve();send('keydown',{key:'Shift'});await Promise.resolve();send('mousemove',{movementX:9,buttons:0});assert.equal(previews.at(-1),6,'halving advances its exponent instead of reverting to +1');send('pointerdown');assert.deepEqual(writes,[30,24,6]);
   send('pointerdown');send('pointerup',{buttons:0});send('mousemove',{movementX:-9,buttons:0});assert.equal(previews.at(-1),12,'a later click retains the accepted arithmetic rule');send('keydown',{key:'Shift'});await Promise.resolve();assert.equal(number.configuration.mode,'halving');assert.equal(number.configuration.count,1,'opening configuration preserves the current arithmetic count');send('keydown',{key:'Shift'});await Promise.resolve();send('keydown',{key:'Escape'});assert.equal(authored,6);
   send('pointerdown');send('pointerup',{buttons:0});send('keydown',{key:'Shift'});await Promise.resolve();const nested=new Element();doc.body.children[0].append(nested);let nestedCancelled=false;const stopNested=registerValueDrag(nested,{read:()=>({value:1,step:1}),input(){},commit(){},cancel(){nestedCancelled=true;}});send('pointerdown',{target:nested});dispose();stopNested();assert.equal(nestedCancelled,true,'owner disposal also cancels an active nested dial adjustment');assert.equal(doc.body.children.length,0);assert.equal(box.dataset.mathActive,undefined,'disposing an active dial clears its source indicator');assert.equal(doc.pointerLockElement,null);assert.equal(previews.at(-1),undefined);number.commit(28);assert.deepEqual(writes,[30,24,6],'closing the owner cancels both modes and stale callbacks');
+  const modifierBox=new Element();let value=8;
+  const stopModifier=registerValueDrag(modifierBox,{read:()=>({value,min:1,max:100,step:1,pixelsPerStep:9}),input:n=>{value=n;},commit:n=>{value=n;},cancel:n=>{value=n;}});
+  doc.elementFromPoint=()=>modifierBox;
+  send('pointermove',{target:modifierBox});send('keydown',{key:'Control',ctrlKey:true});send('keyup',{key:'Control'});
+  assert.equal(doc.pointerLockElement,modifierBox);assert.equal(modifierBox.dataset.mathActive,'');
+  send('mousemove',{target:modifierBox,movementX:18});assert.equal(value,32);
+  send('mousemove',{target:modifierBox,movementX:-9});assert.equal(value,16);
+  scaleActiveValueDrag(.5);assert.equal(value,8);
+  send('pointerdown',{target:modifierBox});assert.equal(doc.pointerLockElement,null);
+  send('pointermove',{target:modifierBox,clientX:500});assert.equal(value,8,'moving unlocked does not edit the selected value');
+  scaleActiveValueDrag(2);assert.equal(value,16,'selection retains mouse buttons without lock');
+  send('keydown',{key:'Alt',altKey:true});send('keyup',{key:'Alt'});assert.equal(doc.pointerLockElement,modifierBox);
+  send('mousemove',{target:modifierBox,movementX:18});assert.equal(value,18);
+  send('mousemove',{target:modifierBox,movementX:-9});assert.equal(value,17);
+  send('keydown',{key:'Enter'});send('keyup',{key:'Enter'});assert.equal(doc.pointerLockElement,null);assert.equal(modifierBox.dataset.mathActive,undefined);
+  stopModifier();
  }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });

@@ -90,17 +90,22 @@ export function installValueDrag(){
     if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.next=Number(current.text);}
     endMultiplier(cancel);
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
-    drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;delete current.root.dataset.valueDragActive;relative.stop();
+    drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;delete current.root.dataset.mathActive;relative.stop();
     if(current.root.hasPointerCapture(current.id))current.root.releasePointerCapture(current.id);
     if(current.active&&!current.selected)suppressClick=!cancel||!current.released;
     try{if(current.active){if(cancel)current.adapter.cancel(current.baseline);else current.adapter.commit(current.next);}}
     finally{current.adapter.configure?.close(false);if(!drag?.active||drag.configuring)document.documentElement.classList.remove('value-dragging');}
   };
-  const activate=(current:NonNullable<typeof drag>,event:MouseEvent|PointerEvent)=>{
-    current.adapter.start?.();activeOwners.set(current.root,()=>{while(drag&&drag!==current&&suspended.includes(current))finish(true);if(drag===current)finish(true);});current.active=true;current.root.dataset.valueDragActive='';stop(event);claimUIPress(current.id,'pointerType' in event?event.pointerType:'mouse',event.buttons);
+  const startSliding=(current:Drag,origin=lastPoint)=>{
+    current.x=origin.x;current.y=origin.y;
+    document.documentElement.classList.add('value-dragging');
+    relative.start(current.root,origin,{requireLock:true});
+  };
+  const activate=(current:NonNullable<typeof drag>,event?:MouseEvent|PointerEvent)=>{
+    current.adapter.start?.();activeOwners.set(current.root,()=>{while(drag&&drag!==current&&suspended.includes(current))finish(true);if(drag===current)finish(true);});current.active=true;current.root.dataset.mathActive='';if(event){stop(event);claimUIPress(current.id,'pointerType' in event?event.pointerType:'mouse',event.buttons);}
     selectionLatch.use();
-    if(current.selected){current.root.dataset.valueDragSelected=current.selected;return;}
-    document.documentElement.classList.add('value-dragging');relative.start(current.root,{x:current.x,y:current.y},{requireLock:true});
+    if(current.selected)current.root.dataset.valueDragSelected=current.selected;
+    startSliding(current,{x:current.x,y:current.y});
   };
   const toggleMultiplier=(mode:SelectionMode)=>{
     if(!drag?.selected||!drag.root.isConnected)return;
@@ -116,14 +121,15 @@ export function installValueDrag(){
     modifierTap=undefined;
     if(multiplierEdit&&event.button===0){stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);acceptMultiplier();suppressClick=true;return;}
     if(event.button!==0||event.pointerType==='touch')return;
+    if(drag?.selected&&relative.active){stop(event);if(drag.released){relative.stop();document.documentElement.classList.remove('value-dragging');suppressClick=true;}return;}
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
     const mode:SelectionMode|undefined=event.ctrlKey&&!event.altKey?'multiply':event.altKey&&!event.ctrlKey?'increment':undefined;
-    if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;drag.x=event.clientX;drag.y=event.clientY;drag.root.dataset.valueDragSelected=mode;}suppressClick=true;return;}else if(!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
+    if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;lastPoint={x:event.clientX,y:event.clientY};drag.root.dataset.valueDragSelected=mode;startSliding(drag);}suppressClick=true;return;}else if(root===drag.root){stop(event);lastPoint={x:event.clientX,y:event.clientY};startSliding(drag);suppressClick=true;return;}else if(!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
     const paused=drag?.configuring?drag:undefined;
     if(paused){if(!root||root===paused.root||!paused.adapter.configure?.owns?.(root))return;}else{if(drag?.active){stop(event);finish();return;}finish(true);}
     suppressClick=false;if(!root||root.closest('[data-range-control]'))return;const adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();if(!adapter||!config)return;
     if(paused){suspended.push(paused);drag=undefined;}
-    lastPoint={x:event.clientX,y:event.clientY};drag={id:event.pointerId,root,adapter,config,x:event.clientX,y:event.clientY,active:false,selected:mode,configuring:false,baseline:config.value,released:false,next:config.value};
+    lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;drag={id:event.pointerId,root,adapter,config,x:event.clientX,y:event.clientY,active:false,selected:mode,configuring:false,baseline:config.value,released:false,next:config.value};
     if(drag.selected||config.activation!=='drag')activate(drag,event);
   },true);
   const move=(event:MouseEvent|PointerEvent)=>{
@@ -135,19 +141,15 @@ export function installValueDrag(){
       if(multiplier!==next){multiplier=next;showMultiplier();}return;
     }
     const current=drag;if(!current||current.configuring)return;
-    if(current.selected){
-      if(!current.root.isConnected){finish(true);return;}
-      const distance=event.clientX-current.x,step=current.config.pixelsPerStep??9;
-      const count=Math.trunc(distance/step);if(!count)return;
-      const anchor=current.x+count*step;
-      for(let i=0;i<Math.min(Math.abs(count),100);i++)scaleActiveValueDrag(count>0?2:.5);
-      if(drag===current){current.x=anchor;current.y=event.clientY;}return;
-    }
-    if(current.active){stop(event);if(current.text!==undefined||!relative.locked)return;}
+    if(current.active){if(current.selected&&!relative.active)return;stop(event);if(current.text!==undefined||!relative.locked)return;}
     if(!current.root.isConnected){finish(true);return;}
     if(!current.active){if(Math.abs(valueDragDistance(current.config,event.clientX-current.x,event.clientY-current.y))<4)return;activate(current,event);if(!relative.locked)return;}
     stop(event);const point=relative.sample(event);lastPoint={x:event.clientX,y:event.clientY};
     const config=current.config,unit=valueDragUnit(config),distance=valueDragDistance(config,point.x-current.x,point.y-current.y);
+    if(current.selected){
+      const step=config.pixelsPerStep??9,count=Math.trunc(distance/step);if(!count)return;
+      shiftOrigin(current,count*step);adjustActiveValueDrag(count>0?2:.5,Math.min(Math.abs(count),100),false);return;
+    }
     const bounded=Math.max(config.min===undefined?-Infinity:(config.min-config.value)/unit,Math.min(config.max===undefined?Infinity:(config.max-config.value)/unit,distance));
     // Shift the origin by discarded movement, keeping the original sensitivity
     // and fractional steps so reversing at either limit responds immediately.
@@ -162,8 +164,8 @@ export function installValueDrag(){
   window.addEventListener('dragstart',event=>{if(drag&&!drag.selected)stop(event);},true);
   window.addEventListener('pointercancel',event=>{if(drag?.id===event.pointerId&&!drag.selected&&!drag.configuring&&!relative.active)finish(true);},true);
   window.addEventListener('lostpointercapture',event=>{if(drag?.id===event.pointerId&&!drag.active)finish(true);},true);
-  const resume=(accept=true)=>{const current=drag;if(!current?.configuring)return;current.configuring=false;current.adapter.configure?.close(accept);const config=current.adapter.read();if(!config){finish(true);return;}current.config=config;current.next=config.value;current.released=true;current.x=lastPoint.x;current.y=lastPoint.y;suppressClick=false;document.documentElement.classList.add('value-dragging');relative.start(current.root,lastPoint,{requireLock:true});};
-  scaleActiveValueDrag=factor=>{
+  const resume=(accept=true)=>{const current=drag;if(!current?.configuring)return;current.configuring=false;current.adapter.configure?.close(accept);const config=current.adapter.read();if(!config){finish(true);return;}current.config=config;current.next=config.value;current.released=true;suppressClick=false;current.root.dataset.mathActive='';startSliding(current);};
+  const adjustActiveValueDrag=(factor:number,count=1,rebase=true)=>{
    const current=drag;if(!current?.active||current.configuring)return false;
    if(!current.root.isConnected){finish(true);return false;}
    if(multiplierEdit){
@@ -171,9 +173,9 @@ export function installValueDrag(){
     multiplierEdit.text=undefined;multiplierEdit.baseline=multiplier;multiplierEdit.x=relative.locked?relative.sample({clientX:0,clientY:0}).x:lastPoint.x;
     showMultiplier();return true;
    }
-   const delta=current.selected==='increment'?(factor>1?1:-1)*amounts.increment:undefined;
-   if(current.selected==='multiply')factor=factor>1?amounts.multiply:1/amounts.multiply;
-   const point=relative.sample({clientX:0,clientY:0});
+   const delta=current.selected==='increment'?(factor>1?1:-1)*amounts.increment*count:undefined;
+   if(current.selected==='multiply')factor=(factor>1?amounts.multiply:1/amounts.multiply)**count;
+   const point=relative.position;
    if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
    if(delta!==undefined?current.adapter.increment:current.adapter.scale){
     const config=delta!==undefined?current.adapter.increment!(delta):current.adapter.scale!(factor);if(!config)return true;
@@ -182,19 +184,20 @@ export function installValueDrag(){
     const config={...current.config,value:current.next},next=horizontalValue(config,(delta??(config.value*factor-config.value))/valueDragUnit(config));
     current.next=next;current.config={...config,value:next};current.adapter.input(next);
    }
-   current.x=point.x;current.y=point.y;return true;
+   if(rebase){current.x=point.x;current.y=point.y;}return true;
   };
+  scaleActiveValueDrag=factor=>adjustActiveValueDrag(factor);
   window.addEventListener('keyup',event=>{
     if(event.key==='Control'||event.key==='Alt'){
       const candidate=modifierTap;modifierTap=undefined;
       if(candidate&&drag===candidate.drag&&event.key===candidate.key){
-        if(!multiplierEdit&&pointerKnown){
+        if(!multiplierEdit&&pointerKnown&&!relative.active){
           const mode:SelectionMode=event.key==='Alt'?'increment':'multiply';
           const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=field??target?.closest<HTMLElement>('[data-value-drag]');
           if(root&&!root.closest('[data-range-control]')&&(!drag||drag.selected)){
-            if(drag?.root===root){stop(event);if(drag.selected===mode)finish();else{drag.selected=mode;drag.x=lastPoint.x;drag.y=lastPoint.y;root.dataset.valueDragSelected=mode;}return;}
-            const adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();
-            if(adapter&&config){finish();stop(event);adapter.start?.();const current:Drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:true,selected:mode,configuring:false,baseline:config.value,released:true,next:config.value};drag=current;activeOwners.set(root,()=>{if(drag===current)finish(true);});root.dataset.valueDragSelected=mode;selectionLatch.use();return;}
+            if(drag?.root===root){stop(event);if(drag.selected===mode)finish();else{drag.selected=mode;root.dataset.valueDragSelected=mode;startSliding(drag);}return;}
+            const adapter=adapters.get(root)??(field?inputAdapter(field):undefined);
+            if(adapter){finish();const config=adapter.read();if(!config)return;stop(event);drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:mode,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);return;}
           }
         }
         if(drag?.selected){stop(event);toggleMultiplier(event.key==='Alt'?'increment':'multiply');return;}
@@ -225,6 +228,7 @@ export function installValueDrag(){
    if(!current.configuring&&(event.key==='ArrowLeft'||event.key==='ArrowRight')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.isComposing){
     stop(event);const point=relative.position;
     if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;const config=current.adapter.read();if(!config){finish(true);return;}current.text=undefined;current.config=config;current.next=config.value;current.x=point.x;current.y=point.y;}
+    if(current.selected){adjustActiveValueDrag(event.key==='ArrowRight'?2:.5);return;}
     const config={...current.config,value:current.next},step=config.step&&config.step>0?config.step:1;
     const next=horizontalValue(config,(event.key==='ArrowRight'?1:-1)*step/valueDragUnit(config));
     // Keyboard and mouse share one parameter and origin: returning to the mouse

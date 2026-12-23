@@ -274,5 +274,3 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
  box-shadow:0 0 0 1px black;transform:translate(-50%,-50%);pointer-events:none;
 }
 
-/* Active numeric adjustment, including stationary modifier selections. */
-[data-value-drag-active], [data-value-drag-selected] { outline: 2px solid currentColor !important; box-shadow: 0 0 4px 2px currentColor, 0 0 12px 4px currentColor, 0 0 24px 6px currentColor !important; }
