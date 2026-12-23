@@ -1,3 +1,4 @@
+import {scaleActiveValueDrag} from './valueDrag.ts';
 import {pointerCommandGate} from '../composer/runtime/ui/pointerCommandGate.ts';
 import {featureActionRuntime} from '../composer/runtime/featureActions.ts';
 import {matchesShortcut,worldBinding} from './shortcuts.ts';
@@ -28,7 +29,7 @@ export function installHistoryBindings(actions:{undo:()=>void;redo:()=>void;conf
 
  const run=(event:MouseEvent)=>{
    const action=sideButtonAction(event.button,event.shiftKey);if(!action)return;
-   if(!event.defaultPrevented){actions.flush?.();if(actions.sideButton?.(event)){event.preventDefault();event.stopImmediatePropagation();return;}const context=event.button===3?'context.previous':'context.next';if(event.altKey&&featureActionRuntime.available(context))featureActionRuntime.invoke(context);else actions[action]();}
+   if(!event.defaultPrevented){if(scaleActiveValueDrag(event.button===4?2:.5)){event.preventDefault();event.stopImmediatePropagation();return;}actions.flush?.();if(actions.sideButton?.(event)){event.preventDefault();event.stopImmediatePropagation();return;}const context=event.button===3?'context.previous':'context.next';if(event.altKey&&featureActionRuntime.available(context))featureActionRuntime.invoke(context);else actions[action]();}
    event.preventDefault();event.stopImmediatePropagation();
  };
  window.addEventListener('pointerdown',event=>{if(sideButtonAction(event.button,event.shiftKey)){gate.pointer(event.button);run(event);}},true);
