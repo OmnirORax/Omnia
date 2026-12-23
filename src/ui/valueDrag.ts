@@ -22,7 +22,7 @@ export function horizontalValue(config:NumberDrag,delta:number){
   return Number.isFinite(next)?Number(next.toPrecision(12)):value;
 }
 export function valueDragDistance(config:NumberDrag,dx:number,dy:number){const axis=config.axis;if(!axis)return dx;const length=Math.hypot(axis.x,axis.y);return length>0?(dx*axis.x+(Number.isFinite(dy)?dy:0)*axis.y)/length:dx;}
-type Adapter={increment?:(delta:number)=>NumberDrag|undefined;scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;checkpoint?:(value:number)=>NumberDrag|undefined;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
+type Adapter={subdivide?:(value:number)=>void;increment?:(delta:number)=>NumberDrag|undefined;scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;checkpoint?:(value:number)=>NumberDrag|undefined;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
 const adapters=new WeakMap<HTMLElement,Adapter>(),activeOwners=new WeakMap<HTMLElement,()=>void>();
 export const cancelValueDrag=(root:HTMLElement)=>activeOwners.get(root)?.();
 export function registerValueDrag(root:HTMLElement,adapter:Adapter){
@@ -253,7 +253,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(bounds.pending){bounds.pending=false;bounds.index=0;}else bounds.index+=factor>1?1:-1;
       const before=current.next,endpoint=bounds.index>=0?bounds.high:bounds.low,mid=endpoint+(bounds.origin-endpoint)*2**(-Math.abs(bounds.index));
       const config={...current.config,value:before},next=Number(Math.max(config.min??-Infinity,Math.min(config.max??Infinity,mid)).toPrecision(12));
-      if(next!==before){current.next=next;current.config={...config,value:next};current.adapter.input(next);rememberValue(current,before);}
+      if(next!==before){current.next=next;current.config={...config,value:next};(current.adapter.subdivide??current.adapter.input)(next);rememberValue(current,before);}
     }
     if(operationLocked&&!relative.active)checkpoint(current);
     if(rebase){const point=relative.position;current.x=point.x;current.y=point.y;}return true;
