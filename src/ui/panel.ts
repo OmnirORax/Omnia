@@ -8,13 +8,20 @@ let panelSequence=0;
 function retainedGeometry(initial:string){let value=initial;return {read:()=>value,write:(next:string)=>{value=next;}};}
 
 export function placeDocumentPanel(root:HTMLElement){
-  const margin=8,limit=window.innerWidth-margin,width=Math.max(1,(window.innerWidth-2*margin)/4);
-  const existing=Array.from(document.querySelectorAll<HTMLElement>('.node-document-panel')).filter(panel=>panel!==root&&panel.isConnected).map(panel=>panel.getBoundingClientRect()).filter(box=>box.width>0&&box.right>margin&&box.left<limit).sort((a,b)=>a.left-b.left);
-  let left=margin,top=margin;
-  const last=existing[existing.length-1];
-  if(last&&last.right+width<=limit+0.5){left=last.right;top=last.top;}
-  else if(last){let edge=margin;for(const box of existing){if(box.left-edge>=width-0.5)break;edge=Math.max(edge,box.right);}left=Math.min(edge,Math.max(margin,limit-width));}
-  Object.assign(root.style,{width:`${width}px`,left:`${left}px`,top:`${Math.max(margin,Math.min(top,window.innerHeight-40))}px`,right:'auto'});
+  if(!root.isConnected||root.dataset.historyPlacement)return;
+  const margin=8,available=Math.max(1,window.innerWidth-2*margin);
+  const existing=Array.from(document.querySelectorAll<HTMLElement>('.node-document-panel')).filter(panel=>panel!==root&&panel.isConnected).map(panel=>({panel,box:panel.getBoundingClientRect()})).sort((a,b)=>a.box.left-b.box.left);
+  const width=Math.min(available/4,available/(existing.length+1));
+  const total=existing.reduce((sum,item)=>sum+item.box.width,0);
+  const scale=total>0?Math.min(1,(available-width)/total):1;
+  let left=margin;
+  for(const {panel,box} of existing){
+    const before=panel.style.cssText,nextWidth=box.width*scale;
+    Object.assign(panel.style,{left:`${left}px`,top:`${margin}px`,right:'auto',width:`${nextWidth}px`,minWidth:'0px'});
+    left+=nextWidth;
+    if(before!==panel.style.cssText)panel.dispatchEvent(new Event(VIEW_GEOMETRY));
+  }
+  Object.assign(root.style,{width:`${width}px`,minWidth:'0px',left:`${left}px`,top:`${margin}px`,right:'auto'});
 
 }
 

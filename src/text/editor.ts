@@ -51,7 +51,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     releaseActions?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
-  placeDocumentPanel(view.root);
+  requestAnimationFrame(()=>placeDocumentPanel(view.root));
   function save() {
     if (!editor||syncing) return;
     try {
