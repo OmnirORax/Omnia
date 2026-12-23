@@ -20,7 +20,7 @@ function rangeProjection(input:HTMLInputElement,row:HTMLElement){
 }
 /** A value box lends one scratch parameter to shared sliding and dial configuration. */
 export function bindOperationValueControl(button:HTMLInputElement,options:ValueBoxOptions){
- type Session={number:OperationNumber;baseline:number;maximum:number;mixed:boolean;sliding:boolean;checkpointed?:boolean;panel?:HTMLElement;unmount?:()=>void;epoch:number;scrub?:ReturnType<OperationNumber['scrub']>;resume?:(accept?:boolean)=>void};
+ type Session={number:OperationNumber;baseline:number;maximum:number;mixed:boolean;sliding:boolean;checkpointed?:boolean;subdivided?:boolean;panel?:HTMLElement;unmount?:()=>void;epoch:number;scrub?:ReturnType<OperationNumber['scrub']>;resume?:(accept?:boolean)=>void};
  let session:Session|undefined,disposed=false,committing=false,retained:{configuration:ConfirmedMathValue;snap?:number;min:number;max:number;maximum:number}|undefined;
  const maximum=()=>typeof options.max==='number'?options.max:options.max();
  const projection=options.range?rangeProjection(button,options.range):undefined;
@@ -36,7 +36,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   }});if(retained){if(retained.min!==options.min)active.number.setLimit('min',retained.min);if(retained.max!==max)active.number.setLimit('max',retained.max);}session=active;closeActive=end;if(active.number.current!==options.read())active.number.preview(active.number.current,active.number.currentConfiguration);return active;
  };
  const openPanel=async(resume?:(accept?:boolean)=>void)=>{const active=session??start(false);if(active.panel)return;active.resume=resume;
-  if(active.sliding)active.number.commit(active.number.current,active.number.currentConfiguration);
+  if(active.sliding)active.number.commit(active.number.current,active.number.currentConfiguration,active.subdivided);
   // A keyboard-only opener starts directly in configuration, without saving its baseline.
   const bounds=button.getBoundingClientRect(),placement={target:popupControlTarget(button),requested:{x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2}};
   const panel=document.createElement('div');panel.className='operation-number-dial';panel.dataset.inputOwner='';Object.assign(panel.style,{position:'fixed',left:`${placement.requested.x}px`,top:`${placement.requested.y}px`,zIndex:'10000'});document.body.append(panel);active.panel=panel;button.dataset.mathActive='';const epoch=++active.epoch;panel.tabIndex=-1;panel.focus();
@@ -48,7 +48,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  const checkpoint=()=>{const active=session;if(!active)return;
   const value=active.number.current;
   // Publish through the same authored commit path without closing the numeric owner.
-  active.number.commit(value,active.number.currentConfiguration);
+  active.number.commit(value,active.number.currentConfiguration,active.subdivided);
   if(value!==active.baseline||active.mixed)commit(value);
   active.baseline=options.read();active.mixed=options.mixed?.()===true;active.checkpointed=true;
   remember(active);options.preview();
@@ -58,7 +58,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   scale:factor=>adjustValue(value=>value*factor),
   increment:delta=>adjustValue(value=>value+delta),
   text:{input:text=>{session?.number.type(text);button.value=text;},accept:text=>session?.number.type(text,true)??false},
-  subdivide:n=>{session?.number.subdivide(n);},input:n=>{const active=session;if(active?.scrub)active.number.preview(active.scrub.toValue(n),active.scrub.configuration(n));},commit:()=>{const active=session;if(!active)return;remember(active);if(!active.checkpointed||active.number.current!==active.baseline||active.mixed)commit(active.number.current);end();},cancel:()=>end(),configure:{owns:target=>!!session?.panel?.contains(target),open:resume=>{void openPanel(resume);},close:accept=>closePanel(accept)},
+  actual:()=>session?.number.current??options.read(),subdivide:n=>{const active=session;if(!active||!active.number.subdivide(n))return false;active.subdivided=true;return true;},input:n=>{const active=session;if(active?.scrub)active.number.preview(active.scrub.toValue(n),active.scrub.configuration(n));},commit:()=>{const active=session;if(!active)return;remember(active);if(!active.checkpointed||active.number.current!==active.baseline||active.mixed)commit(active.number.current);end();},cancel:()=>end(),configure:{owns:target=>!!session?.panel?.contains(target),open:resume=>{void openPanel(resume);},close:accept=>closePanel(accept)},
  });
  button.onclick=()=>{if(disposed||button.disabled||session?.panel)return Promise.resolve();return openPanel();};
  const sync=()=>{if(disposed||committing)return;if(session&&(button.disabled||session.maximum!==maximum()||session.baseline!==options.read()||session.mixed!==(options.mixed?.()===true)))end();if(!session)display(options.read());};
