@@ -31,9 +31,10 @@ const [command, arg] = process.argv.slice(2);
 if (command === 'list') {
   for (const [id, system] of Object.entries(registry)) console.log(id+'\t#'+system.issue+'\t'+system.description);
 } else if (command === 'history' && known(arg)) {
+  const excluded = new Set(JSON.parse(readFileSync(new URL('../.agents/systems/active-history-exclusions.json', import.meta.url), 'utf8')));
   const records = new Map(seed);
   for (const record of gitRecords(['--all'])) if (record.systems.length) records.set(record.sha,record);
-  for (const record of [...records.values()].filter(r=>r.systems.includes(arg)).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date)||a.sha.localeCompare(b.sha))) {
+  for (const record of [...records.values()].filter(r=>r.systems.includes(arg)&&!excluded.has(r.sha)).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date)||a.sha.localeCompare(b.sha))) {
     console.log([record.date,record.sha,record.pr?'#'+record.pr:'',record.systems.join(','),record.subject].join('\t'));
   }
 } else if (command === 'check' && arg && !arg.startsWith('-')) {
