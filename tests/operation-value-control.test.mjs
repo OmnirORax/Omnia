@@ -45,6 +45,10 @@ test('a value box slides first; Shift toggles free configuration and resumes wit
   send('keydown',{key:'Alt',altKey:true});send('keyup',{key:'Alt'});assert.equal(doc.pointerLockElement,modifierBox);
   send('mousemove',{target:modifierBox,movementX:18});assert.equal(value,18);
   send('mousemove',{target:modifierBox,movementX:-9});assert.equal(value,17);
+  send('pointerdown',{target:modifierBox});assert.equal(doc.pointerLockElement,null);
+  send('pointerdown',{target:modifierBox});assert.equal(doc.pointerLockElement,modifierBox);assert.equal(modifierBox.dataset.valueDragSelected,undefined,'plain click resets modifier mode even on the same slider');
+  send('pointerup',{target:modifierBox,buttons:0});send('mousemove',{target:modifierBox,movementX:9});assert.equal(value,18);
+
   send('keydown',{key:'Enter'});send('keyup',{key:'Enter'});assert.equal(doc.pointerLockElement,null);assert.equal(modifierBox.dataset.mathActive,undefined);
   stopModifier();
  }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
