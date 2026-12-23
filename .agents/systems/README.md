@@ -2,6 +2,9 @@
 
 One persistent GitHub parent per system. Open a parent to browse its chronological commit history and PR links. The issue stays open across all development cycles.
 
+- [System parents](https://github.com/OmnirORax/Omnia/issues?q=is%3Aissue+label%3Asystem-parent)
+- [Conventional issues](https://github.com/OmnirORax/Omnia/issues?q=is%3Aissue+-label%3Asystem-parent)
+
 | System | Commit history |
 |---|---|
 | auto-colorer | [#132](https://github.com/OmnirORax/Omnia/issues/132) |
