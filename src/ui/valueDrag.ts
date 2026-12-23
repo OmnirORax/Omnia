@@ -402,9 +402,10 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     let axis=fractionAxes.get(current.root);
     if(!axis||Math.abs(axis.last-before)>1e-9*Math.max(1,Math.abs(before))){const bounds=current.adapter.bounds?.();const low=bounds?.min??current.config.min??0,high=bounds?.max??current.config.incrementMaximum??current.config.max;if(high===undefined||!Number.isFinite(high)||!Number.isFinite(low)||high<=low){reportSystemMessage('Fractional search requires a finite slider range.');return true;}axis={low,high,last:before,started:false};fractionAxes.set(current.root,axis);}
     for(let i=0;i<count;i++){
-      if(axis.started){if(factor>1)axis.low=axis.last;else axis.high=axis.last;}
       const divisor=Math.max(1.1,amounts.fraction);
-      const next=Number((factor>1?axis.low+(axis.high-axis.low)/divisor:axis.high-(axis.high-axis.low)/divisor).toPrecision(12));
+      const origin=axis.started?axis.last:(factor>1?axis.low:axis.high);
+      const endpoint=factor>1?axis.high:axis.low;
+      const next=Number((origin+(endpoint-origin)/divisor).toPrecision(12));
       if(current.adapter.subdivide){if(!current.adapter.subdivide(next))break;}
       else if(current.adapter.text){if(!current.adapter.text.accept(String(next)))break;}
       else current.adapter.input(next);
