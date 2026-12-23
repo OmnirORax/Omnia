@@ -11,8 +11,8 @@ test('shared window drag moves from blank title space, clamps and restores on ca
   const root={isConnected:true,style:{cssText:'original',left:'',top:'',right:'auto'},getBoundingClientRect:()=>({left:100,top:80})},heading={style:{},setPointerCapture:id=>{assert.equal(id,1);}};let committed;
   windowDrag(root,heading,before=>{committed=before;});
   const press={button:0,target:new Element(),pointerId:1,clientX:150,clientY:90,preventDefault(){}};
-  heading.onpointerdown(press);fire('pointermove',{clientX:250,clientY:140});assert.equal(root.style.left,'200px');assert.equal(root.style.top,'130px');fire('pointerup');fire('pointerdown');assert.equal(committed,'original');
-  heading.onpointerdown(press);fire('pointermove',{clientX:9999,clientY:-999});assert.equal(root.style.left,'760px');assert.equal(root.style.top,'0px');fire('pointercancel');assert.equal(root.style.cssText,'original');
+  heading.onpointerdown(press);fire('pointermove',{clientX:250,clientY:140});assert.equal(root.style.left,'200px');assert.equal(root.style.top,'130px');root.style.cssText='moved';fire('pointerup');fire('pointerdown');assert.equal(committed,'original');
+  heading.onpointerdown(press);fire('pointermove',{clientX:9999,clientY:-999});assert.equal(root.style.left,'760px');assert.equal(root.style.top,'0px');fire('pointercancel');assert.equal(root.style.cssText,'moved');
  }finally{Object.assign(globalThis,previous);}
 });
 
