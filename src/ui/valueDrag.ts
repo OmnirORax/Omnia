@@ -50,7 +50,7 @@ export function installValueDrag(){
   let drag:Drag|undefined,suppressClick=false,enterHeld=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0};
   window.addEventListener('pointermove',event=>{if(drag&&!relative.locked)lastPoint={x:event.clientX,y:event.clientY};},true);
-  let multiplier=2,multiplierEdit:{baseline:number;original:number;x:number;text?:string}|undefined,middleHeld=false,consumeMiddle=false;
+  let multiplier=2,multiplierEdit:{baseline:number;original:number;x:number;text?:string}|undefined,controlTap:Drag|undefined;
   let multiplierReadout:HTMLOutputElement|undefined;
   const multiplierConfig={min:.1,max:100,step:.1,pixelsPerStep:9};
   const showMultiplier=()=>{
@@ -100,25 +100,16 @@ export function installValueDrag(){
     if(current.selected){current.root.dataset.valueDragSelected='';return;}
     document.documentElement.classList.add('value-dragging');relative.start(current.root,{x:current.x,y:current.y},{requireLock:true});
   };
-  const middlePress=(event:MouseEvent)=>{
-    if(event.button!==1)return;
-    if(!drag?.selected||!drag.root.isConnected){consumeMiddle=false;return;}
-    stop(event);consumeMiddle=true;
-    if(middleHeld)return;middleHeld=true;
+  const toggleMultiplier=()=>{
+    if(!drag?.selected||!drag.root.isConnected)return;
     if(multiplierEdit){acceptMultiplier();return;}
-    multiplierEdit={baseline:multiplier,original:multiplier,x:event.clientX};
-    if('pointerId' in event){const pointer=event as PointerEvent;claimUIPress(pointer.pointerId,pointer.pointerType,pointer.buttons);}
+    multiplierEdit={baseline:multiplier,original:multiplier,x:lastPoint.x};
     document.documentElement.classList.add('value-dragging');
     showMultiplier();
-    relative.start(drag.root,{x:event.clientX,y:event.clientY});
+    relative.start(drag.root,lastPoint);
   };
-  window.addEventListener('pointerdown',middlePress,true);
-  window.addEventListener('mousedown',middlePress,true);
-  const middleEnd=(event:MouseEvent)=>{if(event.button===1){middleHeld=false;if(consumeMiddle)stop(event);}};
-  window.addEventListener('pointerup',middleEnd,true);
-  window.addEventListener('mouseup',middleEnd,true);
-  window.addEventListener('auxclick',event=>{if(event.button===1&&consumeMiddle){stop(event);consumeMiddle=middleHeld=false;}},true);
   window.addEventListener('pointerdown',event=>{
+    controlTap=undefined;
     if(multiplierEdit&&event.button===0){stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);acceptMultiplier();suppressClick=true;return;}
     if(event.button!==0||event.pointerType==='touch')return;
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
@@ -179,8 +170,16 @@ export function installValueDrag(){
    }
    current.x=point.x;current.y=point.y;return true;
   };
-  window.addEventListener('keyup',event=>{if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}},true);
+  window.addEventListener('keyup',event=>{
+    if(event.key==='Control'){
+      const candidate=controlTap;controlTap=undefined;
+      if(candidate&&drag===candidate){stop(event);toggleMultiplier();return;}
+    }
+    if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
+  },true);
   window.addEventListener('keydown',event=>{
+   if(event.key==='Control'&&drag?.selected&&!event.repeat&&!event.altKey&&!event.shiftKey&&!event.metaKey){controlTap=drag;stop(event);return;}
+   if(event.key!=='Control')controlTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
    if(multiplierEdit){
     if(event.key==='Escape'){stop(event);endMultiplier(true);return;}
@@ -218,7 +217,7 @@ export function installValueDrag(){
    if(event.key==='Escape'){stop(event);finish(true);}
   },true);
   window.addEventListener('click',event=>{if(suppressClick&&event.detail>0){suppressClick=false;stop(event);}},true);
-  const cancelAll=()=>{enterHeld=false;middleHeld=consumeMiddle=false;endMultiplier(true);while(drag)finish(true);};
+  const cancelAll=()=>{enterHeld=false;controlTap=undefined;endMultiplier(true);while(drag)finish(true);};
   window.addEventListener('blur',cancelAll);window.addEventListener(PAGE_INPUT_SUSPEND,cancelAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});
 }
