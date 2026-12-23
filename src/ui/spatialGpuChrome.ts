@@ -61,7 +61,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
   return {enabled,ac,native,mappedFill:motifMapped(p,channel),mappedGlow:motifMapped(p,leaf),tuning:effectivePaintTuning(p,channel,ruleAuto(r,channel))};
  };
  let contours={border:contourConfig(undefined,undefined,'border'),buttonBorder:contourConfig(undefined,undefined,'buttonBorder')};
- const elementPaint=new Map<HTMLElement,{background?:'background'|'button';contour?:ContourChannel;managedGlow:boolean;sharedEmitter:boolean}>();
+ const elementPaint=new Map<HTMLElement,{background?:'background'|'button';contour:ContourChannel;hasBorder:boolean;managedGlow:boolean;sharedEmitter:boolean}>();
  const geometryReason=new WeakMap<Element,string>();
  let failureReason='The spatial field is unavailable.';
  let field:ReturnType<ReturnType<typeof createDocumentColorFields>['update']>;
@@ -184,10 +184,10 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
    const first=insets.findIndex(n=>n>0),outline=first>=0?parseInk(native.borderColors[first]):undefined;
    const solid=['top','right','bottom','left'].every((side,i)=>!insets[i]||
     style.getPropertyValue(`border-${side}-style`)==='solid'&&native.borderColors[i]===native.borderColors[first]);
-   const nativeBorder=parts.contour&&first>=0&&solid&&insetCompatible&&outline&&style.borderImageSource==='none'&&
+   const nativeBorder=parts.hasBorder&&first>=0&&solid&&insetCompatible&&outline&&style.borderImageSource==='none'&&
     !['border','border-color','border-top-color','border-left-color','border-bottom-color','border-right-color'].some(key=>element.style.getPropertyPriority(key)==='important');
    if(nativeBorder||parts.managedGlow)
-    boxes.push({element,ancestors,shape:coverage,x,y,channel:parts.contour??'border',alpha:nativeBorder?outline[3]:0,ring:true,
+    boxes.push({element,ancestors,shape:coverage,x,y,channel:parts.contour,alpha:nativeBorder?outline[3]:0,ring:true,
      brightness:native.borderBrightness});
    if(!boxes.length)geometryReason.set(element,'No compatible solid fill or single-ink solid border mask could be generated.');
   };
@@ -482,7 +482,7 @@ function createLayer(discovery:ReturnType<typeof createSpatialPaintDiscovery>){
     continue;
    }
    const old=elementPaint.get(element);
-   elementPaint.set(element,{background:fill?paint!.background:undefined,contour,managedGlow:glow,sharedEmitter});
+   elementPaint.set(element,{background:fill?paint!.background:undefined,contour:paint!.contour,hasBorder:!!contour,managedGlow:glow,sharedEmitter});
    let group=entries.get(next);
    if(!group){
     group={root:next,elements:new Set(),ordered:[],orderDirty:true,rects:new Map(),boxes:new Map(),paintDirty:new Set(),
