@@ -1,4 +1,5 @@
 import {VIEW_CLOSE,VIEW_GEOMETRY} from './viewHistory.ts';
+import {windowViewport} from './windowViewport.ts';
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
@@ -43,8 +44,9 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   requestAnimationFrame(() => {
     if (!root.isConnected || !point || root.dataset.historyPlacement) return;
     const box = root.getBoundingClientRect();
-    const left = Math.max(8, Math.min(point.x, innerWidth - box.width - 8));
-    const top = Math.max(8, Math.min(point.y, innerHeight - box.height - 8));
+    const v=windowViewport();
+    const left = Math.max(v.left, Math.min(point.x-box.width/2, v.left+v.width-box.width));
+    const top = Math.max(v.top, Math.min(point.y-box.height/2, v.top+v.height-box.height));
     root.style.left = `${left}px`; root.style.top = `${top}px`; root.style.right = 'auto';
 
   });
