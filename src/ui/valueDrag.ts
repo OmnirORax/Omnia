@@ -354,7 +354,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(current.selected==='fraction'||buttonDriven(current)&&buttonMode==='fraction'){
     const before=current.adapter.actual?.()??current.next;
     let axis=fractionAxes.get(current.root);
-    if(!axis||Math.abs(axis.last-before)>1e-9*Math.max(1,Math.abs(before))){const low=current.adapter.bounds?.().min??current.config.min??0;axis={low:Math.min(low,before),high:Math.max(low,before),last:before,started:false};fractionAxes.set(current.root,axis);}
+    if(!axis||Math.abs(axis.last-before)>1e-9*Math.max(1,Math.abs(before))){const bounds=current.adapter.bounds?.();const low=bounds?.min??current.config.min??0,high=bounds?.max??current.config.incrementMaximum??current.config.max;if(high===undefined||!Number.isFinite(high)||!Number.isFinite(low)||high<=low){reportSystemMessage('Fractional search requires a finite slider range.');return true;}axis={low,high,last:before,started:false};fractionAxes.set(current.root,axis);}
     for(let i=0;i<count;i++){
       if(axis.started){if(factor>1)axis.low=axis.last;else axis.high=axis.last;}
       const divisor=Math.max(1.1,amounts.fraction);
