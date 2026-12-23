@@ -62,7 +62,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let lastPoint={x:0,y:0},pointerKnown=false;
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
   // Compact cursor glyphs share the same mode state as the arithmetic owner.
-  const cursorGlyph=(glyph:string)=>'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="28" viewBox="0 0 32 28"><path d="M2 2L2 17L6 13L10 21L13 19L9 11L15 11Z" fill="white" stroke="#222" stroke-width="1.2"/><rect x="14" y="12" width="17" height="15" rx="3" fill="#222" stroke="white"/><text x="22.5" y="23" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="white">'+glyph+'</text></svg>')+'") 2 2, auto';
+  const cursorGlyph=(glyph:string)=>'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><text x="10" y="15" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="bold" fill="white" stroke="#222" stroke-width="1.5" paint-order="stroke">'+glyph+'</text></svg>')+'") 10 10, auto';
   const cursors={increment:cursorGlyph('±'),multiply:cursorGlyph('×'),subdivide:cursorGlyph('½'),amount:cursorGlyph('↕')};
   let cursorRoot:HTMLElement|undefined,previousCursor='';
   const refreshCursor=()=>{
