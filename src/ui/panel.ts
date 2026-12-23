@@ -7,6 +7,18 @@ import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
 function retainedGeometry(initial:string){let value=initial;return {read:()=>value,write:(next:string)=>{value=next;}};}
 
+export function placeDocumentPanel(root:HTMLElement){
+  const margin=8,limit=innerWidth-margin,width=root.getBoundingClientRect().width;
+  const existing=Array.from(document.querySelectorAll<HTMLElement>('.node-document-panel')).filter(panel=>panel!==root&&panel.getClientRects().length).map(panel=>panel.getBoundingClientRect()).sort((a,b)=>a.left-b.left);
+  let left=margin;
+  if(existing.length){
+    const last=existing[existing.length-1];
+    if(last.right+width<=limit)left=last.right;
+    else {let edge=margin;let found=false;for(const box of existing){if(box.left-edge>=width){left=edge;found=true;break;}edge=Math.max(edge,box.right);}if(!found)left=Math.max(margin,limit-width);}
+  }
+  root.style.left=`${left}px`;root.style.right='auto';
+}
+
 export function panel(title: string, onClose?: () => void | boolean, placement:'cursor'|'default'='cursor',chrome:'standard'|'edge'='standard') {
   const owner=`panel:${++panelSequence}`;
   const point = placement==='cursor'?cursorPosition():undefined;
