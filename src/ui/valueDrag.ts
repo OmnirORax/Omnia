@@ -52,7 +52,7 @@ export function installValueDrag(){
   let lastPoint={x:0,y:0},pointerKnown=false;
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
   const amounts={multiply:2,increment:1};
-  let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined,modifierTap:{drag?:Drag;key:'Control'|'Alt'}|undefined;
+  let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined,modifierTap:{drag?:Drag;key:'Control'}|undefined;
   let multiplierReadout:HTMLOutputElement|undefined;
   const multiplierConfig={min:.1,max:100,step:.1,pixelsPerStep:9};
   const showMultiplier=()=>{
@@ -74,6 +74,7 @@ export function installValueDrag(){
     if(cancel)multiplier=multiplierEdit.original;else amounts[multiplierEdit.mode]=multiplier;
     multiplierEdit=undefined;relative.stop();if(drag?.selected){drag.x=lastPoint.x;drag.y=lastPoint.y;}multiplierReadout?.remove();multiplierReadout=undefined;
     document.documentElement.classList.remove('value-dragging');
+    if(drag?.active&&!drag.configuring)startSliding(drag);
   };
   const acceptMultiplier=()=>{
     if(multiplierEdit?.text!==undefined){
@@ -88,7 +89,7 @@ export function installValueDrag(){
   const finish=(cancel=false)=>{
     const current=drag;if(!current)return;
     if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.next=Number(current.text);}
-    endMultiplier(cancel);
+    const editing=multiplierEdit; if(editing){if(!cancel)amounts[editing.mode]=multiplier;multiplierEdit=undefined;multiplierReadout?.remove();multiplierReadout=undefined;}
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
     drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;delete current.root.dataset.mathActive;relative.stop();
     if(current.root.hasPointerCapture(current.id))current.root.releasePointerCapture(current.id);
@@ -108,9 +109,8 @@ export function installValueDrag(){
     startSliding(current,{x:current.x,y:current.y});
   };
   const toggleMultiplier=(mode:SelectionMode)=>{
-    if(!drag?.selected||!drag.root.isConnected)return;
+    if(!drag?.active||!drag.root.isConnected)return;
     if(multiplierEdit){const same=multiplierEdit.mode===mode;if(!acceptMultiplier()||same)return;}
-    drag.selected=mode;drag.root.dataset.valueDragSelected=mode;
     multiplier=amounts[mode];
     multiplierEdit={mode,baseline:multiplier,original:multiplier,x:lastPoint.x};
     document.documentElement.classList.add('value-dragging');
@@ -123,7 +123,7 @@ export function installValueDrag(){
     if(event.button!==0||event.pointerType==='touch')return;
     if(drag?.selected&&relative.active){stop(event);if(drag.released){relative.stop();document.documentElement.classList.remove('value-dragging');suppressClick=true;}return;}
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
-    const mode:SelectionMode|undefined=event.ctrlKey&&!event.altKey?'multiply':event.altKey&&!event.ctrlKey?'increment':undefined;
+    const mode:SelectionMode|undefined=event.ctrlKey&&!event.altKey?'multiply':undefined;
     if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;lastPoint={x:event.clientX,y:event.clientY};drag.root.dataset.valueDragSelected=mode;startSliding(drag);}suppressClick=true;return;}else if(!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
     const paused=drag?.configuring?drag:undefined;
     if(paused){if(!root||root===paused.root||!paused.adapter.configure?.owns?.(root))return;}else{if(drag?.active){stop(event);finish();return;}finish(true);}
@@ -146,7 +146,7 @@ export function installValueDrag(){
     if(!current.active){if(Math.abs(valueDragDistance(current.config,event.clientX-current.x,event.clientY-current.y))<4)return;activate(current,event);if(!relative.locked)return;}
     stop(event);const point=relative.sample(event);lastPoint={x:event.clientX,y:event.clientY};
     const config=current.config,unit=valueDragUnit(config),distance=valueDragDistance(config,point.x-current.x,point.y-current.y);
-    if(current.selected){
+    if(current.selected||amounts.increment!==1){
       const step=config.pixelsPerStep??9,count=Math.trunc(distance/step);if(!count)return;
       shiftOrigin(current,count*step);adjustActiveValueDrag(count>0?2:.5,Math.min(Math.abs(count),100),false);return;
     }
@@ -173,7 +173,7 @@ export function installValueDrag(){
     multiplierEdit.text=undefined;multiplierEdit.baseline=multiplier;multiplierEdit.x=relative.locked?relative.sample({clientX:0,clientY:0}).x:lastPoint.x;
     showMultiplier();return true;
    }
-   const delta=current.selected==='increment'?(factor>1?1:-1)*amounts.increment*count:undefined;
+   const delta=current.selected!=='multiply'?(factor>1?1:-1)*amounts.increment*count:undefined;
    if(current.selected==='multiply')factor=(factor>1?amounts.multiply:1/amounts.multiply)**count;
    const point=relative.position;
    if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
@@ -188,11 +188,11 @@ export function installValueDrag(){
   };
   scaleActiveValueDrag=factor=>adjustActiveValueDrag(factor);
   window.addEventListener('keyup',event=>{
-    if(event.key==='Control'||event.key==='Alt'){
+    if(event.key==='Control'){
       const candidate=modifierTap;modifierTap=undefined;
       if(candidate&&drag===candidate.drag&&event.key===candidate.key){
         if(!multiplierEdit&&pointerKnown&&!relative.active){
-          const mode:SelectionMode=event.key==='Alt'?'increment':'multiply';
+          const mode:SelectionMode='multiply';
           const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=field??target?.closest<HTMLElement>('[data-value-drag]');
           if(root&&!root.closest('[data-range-control]')&&(!drag||drag.selected)){
             if(drag?.root===root){stop(event);if(drag.selected===mode)finish();else{drag.selected=mode;root.dataset.valueDragSelected=mode;startSliding(drag);}return;}
@@ -200,16 +200,17 @@ export function installValueDrag(){
             if(adapter){finish();const config=adapter.read();if(!config)return;stop(event);drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:mode,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);return;}
           }
         }
-        if(drag?.selected){stop(event);toggleMultiplier(event.key==='Alt'?'increment':'multiply');return;}
+        if(drag?.selected){stop(event);finish();return;}
       }
     }
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   },true);
   window.addEventListener('keydown',event=>{
-   if((event.key==='Control'||event.key==='Alt')&&(drag?.selected||!drag)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&(event.key==='Control'?!event.altKey:!event.ctrlKey)){modifierTap={drag,key:event.key};stop(event);return;}
+   if(event.key==='Control'&&(drag?.selected||!drag)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&!event.altKey){modifierTap={drag,key:event.key};stop(event);return;}
    if(event.key!==modifierTap?.key)modifierTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
    if(multiplierEdit){
+    if(event.key==='Shift'&&!event.repeat){stop(event);acceptMultiplier();return;}
     if(event.key==='Escape'){stop(event);endMultiplier(true);return;}
     if(event.key==='Enter'){stop(event);enterHeld=true;if(!event.repeat)acceptMultiplier();return;}
     if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
@@ -224,11 +225,12 @@ export function installValueDrag(){
    }
    if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&suspended.length){stop(event);selectionLatch.use();finish();resume();return;}
    const current=drag;if(!current?.active)return;
+   if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!current.configuring){stop(event);selectionLatch.use();toggleMultiplier(current.selected??'increment');return;}
    if(!current.selected&&event.key==='Shift'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&current.adapter.configure){stop(event);selectionLatch.use();if(event.repeat)return;if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.text=undefined;}if(current.configuring){resume();}else{current.configuring=true;relative.stop();suppressClick=false;document.documentElement.classList.remove('value-dragging');current.adapter.configure.open(resume);}return;}
    if(!current.configuring&&(event.key==='ArrowLeft'||event.key==='ArrowRight')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.isComposing){
     stop(event);const point=relative.position;
     if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;const config=current.adapter.read();if(!config){finish(true);return;}current.text=undefined;current.config=config;current.next=config.value;current.x=point.x;current.y=point.y;}
-    if(current.selected){adjustActiveValueDrag(event.key==='ArrowRight'?2:.5);return;}
+    if(current.selected||amounts.increment!==1){adjustActiveValueDrag(event.key==='ArrowRight'?2:.5);return;}
     const config={...current.config,value:current.next},step=config.step&&config.step>0?config.step:1;
     const next=horizontalValue(config,(event.key==='ArrowRight'?1:-1)*step/valueDragUnit(config));
     // Keyboard and mouse share one parameter and origin: returning to the mouse
