@@ -211,18 +211,18 @@ export function installValueDrag(){
           const mode:SelectionMode='multiply';
           const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=field??target?.closest<HTMLElement>('[data-value-drag]');
           if(root&&!root.closest('[data-range-control]')&&(!drag||drag.selected)){
-            if(drag?.root===root){stop(event);if(drag.selected===mode)finish();else{drag.selected=mode;root.dataset.valueDragSelected=mode;startSliding(drag);}return;}
+            if(drag?.root===root){stop(event);drag.selected=drag.selected==='multiply'?undefined:'multiply';if(drag.selected)root.dataset.valueDragSelected=drag.selected;else delete root.dataset.valueDragSelected;drag.config={...drag.config,value:drag.next};startSliding(drag);return;}
             const adapter=adapters.get(root)??(field?inputAdapter(field):undefined);
             if(adapter){finish();const config=adapter.read();if(!config)return;stop(event);drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:mode,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);return;}
           }
         }
-        if(drag?.selected){stop(event);finish();return;}
+        if(drag?.active&&!drag.configuring&&!multiplierEdit){stop(event);const current=drag;current.selected=current.selected==='multiply'?undefined:'multiply';if(current.selected)current.root.dataset.valueDragSelected=current.selected;else delete current.root.dataset.valueDragSelected;current.config={...current.config,value:current.next};const point=relative.position;current.x=point.x;current.y=point.y;if(!relative.active)startSliding(current);return;}
       }
     }
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   },true);
   window.addEventListener('keydown',event=>{
-   if(event.key==='Control'&&(drag?.selected||!drag)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&!event.altKey){modifierTap={drag,key:event.key};stop(event);return;}
+   if(event.key==='Control'&&(!drag||drag.active&&!drag.configuring&&!multiplierEdit)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&!event.altKey){modifierTap={drag,key:event.key};stop(event);return;}
    if(event.key!==modifierTap?.key)modifierTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
    if(multiplierEdit){
