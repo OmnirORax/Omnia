@@ -12,12 +12,12 @@
     <main id="world" data-ui-paint-owner="world" aria-label="3D structural workbench"></main>
     <header>
       <button id="workspace" class="wordmark" aria-label="Workspace">omnium <small>v2</small></button>
-      <span id="workspace-clock" style="display:inline-flex;align-items:center;gap:.4em;color:inherit;text-shadow:inherit;white-space:nowrap;vertical-align:middle">
+    </header>
+      <span id="workspace-clock" style="position:fixed;display:inline-flex;align-items:center;gap:.4em;color:var(--visual-text-color,inherit);text-shadow:var(--visual-text-textShadow,none);white-space:nowrap;pointer-events:none;z-index:10">
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" style="filter:drop-shadow(0 0 2px currentColor)" aria-hidden="true">
           <circle cx="12" cy="12" r="10"/><path id="clock-hour" d="M12 12V8"/><path id="clock-minute" d="M12 12V3"/>
         </svg><time id="clock-date"></time>
       </span>
-    </header>
     <div id="empty">Create nodes with <span>W</span></div>
     <output id="status" aria-live="polite"></output>
     <div id="tools" role="dialog" aria-label="Contextual operations" hidden></div>
@@ -49,7 +49,16 @@
           date.dateTime = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0') + '-' + String(now.getDate()).padStart(2,'0');
           document.getElementById('workspace-clock').title = now.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
         }
-        tick(); setInterval(tick, 1000);
+        const header = document.getElementById('workspace').closest('header');
+        const clock = document.getElementById('workspace-clock');
+        function place() {
+          const rect = header.getBoundingClientRect();
+          clock.style.left = (rect.right + 8) + 'px';
+          clock.style.top = (rect.top + (rect.height - 40)/2) + 'px';
+        }
+        new ResizeObserver(place).observe(header);
+        window.addEventListener('resize', place);
+        place(); tick(); setInterval(tick, 1000);
       })();
     </script>
     <script type="module" src="/src/main.ts"></script>
