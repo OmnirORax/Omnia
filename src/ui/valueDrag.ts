@@ -222,7 +222,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         const current=drag!;if(!subdivision)subdivision=buttonAxes.get(root);stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();current.released=false;
         const factor=event.button===2?2:.5;
         const tick=()=>{if(drag!==current||!current.root.isConnected){stopHold();return;}adjustActiveValueDrag(factor);};
-        tick();if(drag===current){const repeat=()=>{if(!held||held.owner!==current)return;tick();if(held?.owner===current)held.timer=setTimeout(repeat,90);};held={owner:current,button:event.button,timer:setTimeout(repeat,300)};}return;
+        tick();if(drag===current){const repeat=()=>{if(!held||held.owner!==current)return;tick();if(held?.owner===current)held.timer=setTimeout(repeat,40);};held={owner:current,button:event.button,timer:setTimeout(repeat,180)};}return;
       }
       if(buttonDriven(drag)&&drag?.active&&!drag.configuring){if(operationLocked)exitLocked();else finish();}
     }
