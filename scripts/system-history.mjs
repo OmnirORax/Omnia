@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const registry = JSON.parse(readFileSync(new URL('../.agents/systems/registry.json', import.meta.url), 'utf8'));
 const idPattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
-const known = id => Object.hasOwn(registry, id);
+const known = id => Object.hasOwn(registry, id) && Number.isInteger(registry[id]?.issue) && registry[id].issue > 0;
 const seed = new Map(readFileSync(new URL('../.agents/systems/pr-126.tsv', import.meta.url), 'utf8')
   .trimEnd().split('\n').slice(1).map(line => {
     const [sha, date, systems, pr, ...subject] = line.split('\t');
@@ -29,7 +29,7 @@ function validate(record) {
 
 const [command, arg] = process.argv.slice(2);
 if (command === 'list') {
-  for (const [id, description] of Object.entries(registry)) console.log(id+'\t'+description);
+  for (const [id, system] of Object.entries(registry)) console.log(id+'\t#'+system.issue+'\t'+system.description);
 } else if (command === 'history' && known(arg)) {
   const records = new Map(seed);
   for (const record of gitRecords(['--all'])) if (record.systems.length) records.set(record.sha,record);
