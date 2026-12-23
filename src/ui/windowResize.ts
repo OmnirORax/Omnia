@@ -1,4 +1,3 @@
-import {createRelativePointer} from './relativePointer.ts';
 /** Corner resize uses one pickup rectangle. Opposite edges remain fixed even at size limits. */
 type Rect=Pick<DOMRect,'left'|'top'|'width'|'height'>;
 type Corner='nw'|'ne'|'sw'|'se';
@@ -26,7 +25,6 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   root.append(handle);
  }
  let active:{pointer:number;corner:Corner;before:string;box:Rect;x:number;y:number;limits:Limits;released:boolean}|undefined;
- const relative=createRelativePointer(()=>finish(true));
  const cursor=(corner?:Corner)=>{
   const value=corner?(corner==='nw'||corner==='se'?'nwse':'nesw'):null;
   if(root.getAttribute('data-spatial-resize-cursor')===value)return;
@@ -48,20 +46,20 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
    maxWidth:size(style.maxWidth,innerWidth-16),maxHeight:size(style.maxHeight,innerHeight-16)
   }};
   event.preventDefault();event.stopImmediatePropagation();
-  cursor(corner);relative.start(root,{x:event.clientX,y:event.clientY},{requireLock:true});
+  cursor(corner);
  },true);
  root.addEventListener('pointermove',event=>{if(!active)cursor(event.buttons?undefined:hit(event));},true);
- relative.observeMove(event=>{
-  if(!active||!relative.locked)return;
+ window.addEventListener('pointermove',event=>{
+  if(!active)return;
   if(!root.isConnected){finish(true);return;}
-  const point=relative.sample(event);
+  const point={x:event.clientX,y:event.clientY};
   const next=resizeFromCorner(active.box,active.corner,point.x-active.x,point.y-active.y,active.limits);
   event.preventDefault();event.stopImmediatePropagation();
   Object.assign(root.style,{left:`${next.left}px`,top:`${next.top}px`,right:'auto',width:`${next.width}px`,height:`${next.height}px`});
- });
+ },true);
  function finish(cancel:boolean){
   if(!active)return;
-  const before=active.before;active=undefined;relative.stop();cursor();
+  const before=active.before;active=undefined;cursor();
   if(cancel)root.style.cssText=before;
   else if(root.isConnected&&root.style.cssText!==before)record(before);
  }
