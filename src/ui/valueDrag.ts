@@ -274,7 +274,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(operationLocked&&!relative.active)checkpoint(current);
    if(rebase){current.x=point.x;current.y=point.y;}return true;
   };
-  scaleActiveValueDrag=factor=>adjustActiveValueDrag(factor);
+  scaleActiveValueDrag=factor=>subdivision?.root===drag?.root&&!!subdivision?true:adjustActiveValueDrag(factor);
   window.addEventListener('keyup',event=>{
     if(event.key==='Alt'&&drag?.active&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey){stop(event);return;}
     if(event.key==='Control'){
@@ -322,7 +322,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(subdivision?.root===current.root){subdivision=undefined;current.selected=undefined;delete current.root.dataset.valueDragSelected;return;}
     const pair=recent.get(current.root);if(!pair)return;
     current.selected=undefined;subdivision={root:current.root,low:Math.min(...pair),high:Math.max(...pair)};
-    current.root.dataset.valueDragSelected='multiply';
+    delete current.root.dataset.valueDragSelected;
     const point=relative.position;current.x=point.x;current.y=point.y;return;
    }
    if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!current.configuring&&loadAmountDial){stop(event);selectionLatch.use();toggleMultiplier(current.selected??'increment');return;}
