@@ -97,3 +97,4 @@ a14038334cf1d7b49cc70294984f9d66855aeb7b	2026-12-23T15:04:34+01:00	undo-history,
 5e4f760d4dec5fcbcae2319999f36bee5dacf707	2026-12-23T16:23:25+01:00	sliders	126	Anchor value dial placement to slider control
 643d7eeae06fe64d79db3e64ec396fe3eaf89b4b	2026-12-23T16:24:44+01:00	sliders	126	Use window bounds for dial placement fallback
 0145a06e01520dd73f0dc61b0fcc5a47d04f9159	2026-12-23T16:26:48+01:00	sliders,development-workflow	126	Restore PR 126 to a140383
+d0263d84dc912e20b7856a3b04a82ba6cec31573	2026-12-23T16:44:24+01:00	sliders	126	Anchor Shift amount editor beside its value field
