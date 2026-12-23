@@ -1,6 +1,17 @@
 # Omnium V2
 
-Work from the current active, open/unmerged PR's latest head, not stale `master`. Check existing PRs before choosing a branch; if multiple are plausible, resolve which is active with the user. If none is active, use current `master` as the baseline. V1 is obsolete; retrieve specific useful implementations from `archive/v1` or `v1-final`, not its architecture or instructions wholesale. Consult README.md for relevant intent/setup; verify current behavior and commands against code, package.json and workflows.
+Identify the task's system and check its active open/unmerged PR before choosing a branch. Work from that PR's latest head, not stale `master`. Never use an unrelated active PR merely because it is open; if multiple system PRs are plausible, resolve which is active with the user. If none is active, use current `master` as the baseline. V1 is obsolete; retrieve specific useful implementations from `archive/v1` or `v1-final`, not its architecture or instructions wholesale. Consult README.md for relevant intent/setup; verify current behavior and commands against code, package.json and workflows.
+
+## System-based development
+
+Every newly authored commit has a permanent system home; PRs are temporary development cycles for that system. Start with `.agents/systems/registry.json` and `node scripts/system-history.mjs list`.
+
+- Before implementing, identify the requested or canonical owning system by intent and responsibility, not just file paths. Read its chronological history with `node scripts/system-history.mjs history <system-id>` (fetch relevant refs first), and find open/closed PRs labeled `system:<system-id>`. Read relevant predecessor diffs, decisions and instructions, not unrelated history.
+- Reuse an existing system ID; if no existing system owns the change, add a stable lowercase kebab-case ID and concise scope/owner description to the registry in the first commit for that system. Do not invent a category per feature, PR, or bug. Avoid duplicate/overlapping categories.
+- Every new authored commit, including tests/docs/reverts, must have a Git message trailer `System: <system-id>` after a blank line. The first trailer is primary; repeat the trailer for genuinely affected secondary systems. Split unrelated changes into distinct commits. Never leave a commit unclassified. For generated PR merge commits, the merged PR's system labels and original classified commits supply their association.
+- Add matching GitHub `system:<system-id>` labels to the PR (create missing labels as needed). Normally one primary system per PR; cross-system integration and already-open mixed PRs may carry multiple labels. Retain the same system ID and label for successor PRs, but branch independent successor work from latest master after merge. Existing PR authorization and delivery rules still apply. Preserve individual classified commits when merging (merge commit, not squash/rebase); do not rewrite existing SHAs merely to classify.
+- Before pushing, run `node scripts/system-history.mjs check <new-commit-range>` against the authored commits being delivered; resolve any unknown or missing classifications. The history command dynamically groups commit trailers from local reachable refs, including merged work. PR #126's existing commits are seeded by original SHA in `.agents/systems/pr-126.tsv`; do not backfill older commits or manually append future commits to that seed.
+- If a change establishes a consequential invariant or ownership rule not evident in code, update the relevant system scope or existing conditional instructions. Do not duplicate the chronological Git history into narrative documents.
 
 ## Working principles
 
@@ -44,6 +55,6 @@ Use Node 24 and `npm ci` when installing dependencies. For substantive code, def
 
 The user owns interactive/visual acceptance: target and fix suspects, no unsolicited browser suites, no ongoing permission inferred from a one-off check, no browser acceptance inferred from builds. The user owns project documentation; edit it or agent instructions only when requested.
 
-Push completed work once to the active PR's existing branch; update that PR rather than creating another. Open a new PR only when the user explicitly requests one. If none is active and a new PR has not been authorized, prepare the change and ask before opening one. Report actual working scope, verification and private Cloudflare preview status. 
+Push completed work once to the active relevant system PR's existing branch; update that PR rather than creating another. Open a new PR only when the user explicitly requests one. If none is active and a new PR has not been authorized, prepare the change and ask before opening one. Report actual working scope, verification and private Cloudflare preview status.
 
 When explicitly instructed to open a new PR, branch from the latest master. Never inherit changes from an unmerged PR unless explicitly instructed to do so.
