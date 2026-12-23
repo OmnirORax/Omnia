@@ -68,7 +68,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
  window.addEventListener('pointerup',event=>{if(active&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}},{capture:true,signal});
  window.addEventListener('pointerdown',event=>{if(active&&active.released&&event.button===0){consume(event);finish(false);}},{capture:true,signal});
- window.addEventListener('keydown',event=>{if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}},{capture:true,signal});
+ window.addEventListener('keydown',event=>{if(active&&(event.code==='CapsLock'||event.key==='CapsLock')){finish(true);return;}if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}},{capture:true,signal});
  window.addEventListener('pointercancel',()=>finish(true),{capture:true,signal});
  window.addEventListener('blur',()=>finish(true),{signal});
  root.addEventListener('pointerleave',()=>{if(!active)cursor();},{signal});

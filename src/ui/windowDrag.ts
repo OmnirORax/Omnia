@@ -27,7 +27,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  };
  const up=(event:PointerEvent)=>{if(active&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}};
  const down=(event:PointerEvent)=>{if(active?.released&&event.button===0){consume(event);finish(false);}};
- const key=(event:KeyboardEvent)=>{if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}};
+ const key=(event:KeyboardEvent)=>{if(active&&(event.code==='CapsLock'||event.key==='CapsLock')){finish(true);return;}if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}};
  const cancel=()=>finish(true);
  window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',up,true);window.addEventListener('pointerdown',down,true);
  window.addEventListener('keydown',key,true);window.addEventListener('pointercancel',cancel,true);window.addEventListener('blur',cancel);
