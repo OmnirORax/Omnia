@@ -28,7 +28,7 @@ export function horizontalValue(config:NumberDrag,delta:number){
   return Number.isFinite(next)?Number(next.toPrecision(12)):value;
 }
 export function valueDragDistance(config:NumberDrag,dx:number,dy:number){const axis=config.axis;if(!axis)return dx;const length=Math.hypot(axis.x,axis.y);return length>0?(dx*axis.x+(Number.isFinite(dy)?dy:0)*axis.y)/length:dx;}
-type Adapter={buttonStep?:boolean;subdivide?:(value:number)=>boolean;actual?:()=>number;increment?:(delta:number)=>NumberDrag|undefined;scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;checkpoint?:(value:number)=>NumberDrag|undefined;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
+type Adapter={buttonStep?:boolean;bounds?:()=>{min:number;max:number};subdivide?:(value:number)=>boolean;actual?:()=>number;increment?:(delta:number)=>NumberDrag|undefined;scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;checkpoint?:(value:number)=>NumberDrag|undefined;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
 const adapters=new WeakMap<HTMLElement,Adapter>(),activeOwners=new WeakMap<HTMLElement,()=>void>();
 export const cancelValueDrag=(root:HTMLElement)=>activeOwners.get(root)?.();
 export function registerValueDrag(root:HTMLElement,adapter:Adapter){
@@ -256,6 +256,21 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   };
   interactionEvent('pointerdown',event=>{
     modifierTap=undefined;
+    if(event.pointerType!=='touch'&&(event.button===3||event.button===4)&&!amountDial){
+      const field=numericInput(event.target),root=(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null)??field;
+      const adapter=root&&!root.closest('[data-range-control]')?(adapters.get(root)??(field?inputAdapter(field):undefined)):undefined;
+      if(root&&adapter&&(adapter.actual||adapter.buttonStep)&&!drag?.configuring){
+        stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();
+        if(drag)finish();if(drag)return;
+        const config=adapter.read();if(!config)return;
+        const bounds=adapter.bounds?.()??config,target=event.button===3?bounds.min:bounds.max;
+        if(target===undefined||!Number.isFinite(target)){if(adapter.actual)adapter.cancel(config.value);return;}
+        const before=adapter.actual?.()??config.value;
+        if(adapter.text){if(!adapter.text.accept(String(target))){adapter.cancel(config.value);return;}}
+        else adapter.input(target);
+        adapter.commit(target);const after=adapter.actual?.()??target;if(before!==after)recent.set(root,[before,after]);return;
+      }
+    }
     if(event.pointerType!=='touch'&&(event.button===0||event.button===2)&&!amountDial){
       const field=numericInput(event.target),root=(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null)??field;
       const adapter=root&&!root.closest('[data-range-control]')?(adapters.get(root)??(field?inputAdapter(field):undefined)):undefined;
