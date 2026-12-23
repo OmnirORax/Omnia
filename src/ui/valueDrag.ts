@@ -52,7 +52,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   type SelectionMode='multiply'|'increment';
   type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   const recent=new WeakMap<HTMLElement,[number,number]>();
-  const rememberValue=(current:Drag,before:number)=>{if(before!==current.next)recent.set(current.root,[before,current.next]);};
+  const rememberValue=(current:Drag,before:number)=>{if(subdivision?.root!==current.root&&before!==current.next)recent.set(current.root,[before,current.next]);};
   let subdivision:{root:HTMLElement;low:number;high:number}|undefined;
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0},pointerKnown=false;
@@ -250,8 +250,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(subdivision?.root===current.root){
     const bounds=subdivision;
     for(let i=0;i<count;i++){
-      const before=current.next,mid=(bounds.low+bounds.high)/2;
-      if(factor>1)bounds.low=mid;else bounds.high=mid;
+      const before=current.next,endpoint=factor>1?bounds.high:bounds.low,mid=(before+endpoint)/2;
       const config={...current.config,value:before},next=horizontalValue(config,(mid-before)/valueDragUnit(config));
       if(next!==before){current.next=next;current.config={...config,value:next};current.adapter.input(next);rememberValue(current,before);}
     }
