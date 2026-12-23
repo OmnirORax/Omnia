@@ -1,6 +1,7 @@
 import {clearMathCursorReadout} from './mathCursorReadout.ts';
 import {registerValueDrag,cancelValueDrag} from './valueDrag.ts';
 import {createOperationNumber,type OperationNumber,type ConfirmedMathValue} from './operationNumber.ts';
+import {popupControlTarget} from '../composer/runtime/ui/popupPlacement.ts';
 import {confirmWindowWithin} from './windowDismissal.ts';
 let closeActive:(()=>void)|undefined;
 type ValueBoxOptions={label:string;min:number;max:number|(()=>number);integer?:boolean;step:number;read:()=>number;preview:(n?:number)=>void;commit:(n:number)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};

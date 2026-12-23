@@ -46,12 +46,9 @@ export function popupBelowButton(button:PopupRect,child:{width:number;height:num
 export function popupBesideTarget(target:PopupRect,child:{width:number;height:number},viewport:PopupRect,requested={x:target.x+target.width/2,y:target.y+target.height/2},gap=8){
  const clamp=(n:number,start:number,size:number,available:number)=>Math.max(start,Math.min(n,start+Math.max(0,available-size)));
  const candidates=[{x:target.x-child.width-gap,y:requested.y-child.height/2},{x:target.x+target.width+gap,y:requested.y-child.height/2},{x:requested.x-child.width/2,y:target.y-child.height-gap},{x:requested.x-child.width/2,y:target.y+target.height+gap}];
- const fits=(point:{x:number;y:number})=>point.x>=viewport.x&&point.y>=viewport.y&&point.x+child.width<=viewport.x+viewport.width&&point.y+child.height<=viewport.y+viewport.height;
- const side=candidates.slice(0,2).filter(fits).sort((a,b)=>Math.hypot(a.x+child.width/2-requested.x,a.y+child.height/2-requested.y)-Math.hypot(b.x+child.width/2-requested.x,b.y+child.height/2-requested.y))[0];
- if(side)return side;
- // When neither side fits, keep the full editor visible and place it near the
- // invoking control, even if it overlaps the containing window.
- return {x:clamp(requested.x-child.width/2,viewport.x,child.width,viewport.width),y:clamp(requested.y-child.height/2,viewport.y,child.height,viewport.height)};
+ let best={x:viewport.x,y:viewport.y},score=Infinity;
+ for(const point of candidates){const x=clamp(point.x,viewport.x,child.width,viewport.width),y=clamp(point.y,viewport.y,child.height,viewport.height),overlap=Math.max(0,Math.min(x+child.width,target.x+target.width+gap)-Math.max(x,target.x-gap))*Math.max(0,Math.min(y+child.height,target.y+target.height+gap)-Math.max(y,target.y-gap)),distance=(x+child.width/2-requested.x)**2+(y+child.height/2-requested.y)**2,next=overlap*1e9+distance;if(next<score){best={x,y};score=next;}}
+ return best;
 }
 
 /** A control editor avoids its opening panel, rather than just the small input. */
