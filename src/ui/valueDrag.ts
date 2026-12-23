@@ -1,3 +1,4 @@
+import {showMathCursorReadout,clearMathCursorReadout} from './mathCursorReadout.ts';
 import {selectionLatch} from './selectionLatch.ts';
 import {createRelativePointer} from './relativePointer.ts';
 import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
@@ -49,12 +50,31 @@ export function installValueDrag(){
   let drag:Drag|undefined,suppressClick=false,enterHeld=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0};
   window.addEventListener('pointermove',event=>{if(drag&&!relative.locked)lastPoint={x:event.clientX,y:event.clientY};},true);
-  const relative=createRelativePointer(()=>finish(true));
+  let multiplier=2,multiplierEdit:{baseline:number;x:number;text?:string}|undefined,middleHeld=false,consumeMiddle=false;
+  const multiplierOwner='selected-slider-multiplier';
+  const multiplierConfig={min:.1,max:100,step:.1,pixelsPerStep:9};
+  const showMultiplier=()=>showMathCursorReadout(multiplierOwner,'MB4 / MB5 factor',{mode:'value',anchor:multiplier,count:0,value:multiplier});
+  const relative=createRelativePointer(()=>{if(multiplierEdit)endMultiplier(true);else finish(true);});
+  const endMultiplier=(cancel=false)=>{
+    if(!multiplierEdit)return;
+    if(cancel)multiplier=multiplierEdit.baseline;
+    multiplierEdit=undefined;relative.stop();clearMathCursorReadout(multiplierOwner);
+    document.documentElement.classList.remove('value-dragging');
+  };
+  const acceptMultiplier=()=>{
+    if(multiplierEdit?.text!==undefined){
+      const value=Number(multiplierEdit.text);
+      if(!multiplierEdit.text.trim()||!Number.isFinite(value))return false;
+      multiplier=Math.max(multiplierConfig.min,Math.min(multiplierConfig.max,value));
+    }
+    endMultiplier();return true;
+  };
   const stop=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
   const shiftOrigin=(current:Drag,distance:number)=>{const axis=current.config.axis&&Math.hypot(current.config.axis.x,current.config.axis.y)>0?current.config.axis:{x:1,y:0},length=Math.hypot(axis.x,axis.y);current.x+=distance*axis.x/length;current.y+=distance*axis.y/length;};
   const finish=(cancel=false)=>{
     const current=drag;if(!current)return;
     if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.next=Number(current.text);}
+    endMultiplier(cancel);
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
     drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;relative.stop();
     if(current.root.hasPointerCapture(current.id))current.root.releasePointerCapture(current.id);
@@ -68,7 +88,26 @@ export function installValueDrag(){
     if(current.selected){current.root.dataset.valueDragSelected='';return;}
     document.documentElement.classList.add('value-dragging');relative.start(current.root,{x:current.x,y:current.y},{requireLock:true});
   };
+  const middlePress=(event:MouseEvent)=>{
+    if(event.button!==1)return;
+    if(!drag?.selected||!drag.root.isConnected){consumeMiddle=false;return;}
+    stop(event);consumeMiddle=true;
+    if(middleHeld)return;middleHeld=true;
+    if(multiplierEdit){acceptMultiplier();return;}
+    multiplierEdit={baseline:multiplier,x:event.clientX};
+    if('pointerId' in event){const pointer=event as PointerEvent;claimUIPress(pointer.pointerId,pointer.pointerType,pointer.buttons);}
+    document.documentElement.classList.add('value-dragging');
+    showMultiplier();
+    relative.start(drag.root,{x:event.clientX,y:event.clientY},{requireLock:true});
+  };
+  window.addEventListener('pointerdown',middlePress,true);
+  window.addEventListener('mousedown',middlePress,true);
+  const middleEnd=(event:MouseEvent)=>{if(event.button===1){middleHeld=false;if(consumeMiddle)stop(event);}};
+  window.addEventListener('pointerup',middleEnd,true);
+  window.addEventListener('mouseup',middleEnd,true);
+  window.addEventListener('auxclick',event=>{if(event.button===1&&consumeMiddle){stop(event);consumeMiddle=middleHeld=false;}},true);
   window.addEventListener('pointerdown',event=>{
+    if(multiplierEdit&&event.button===0){stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);acceptMultiplier();suppressClick=true;return;}
     if(event.button!==0||event.pointerType==='touch')return;
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
     if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(event.ctrlKey&&root===drag.root){stop(event);finish();suppressClick=true;return;}else if(!event.ctrlKey||!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
@@ -80,6 +119,13 @@ export function installValueDrag(){
     if(drag.selected||config.activation!=='drag')activate(drag,event);
   },true);
   const move=(event:MouseEvent|PointerEvent)=>{
+    if(multiplierEdit){
+      if(!drag?.root.isConnected){finish(true);return;}
+      stop(event);if(!relative.locked||multiplierEdit.text!==undefined)return;
+      const point=relative.sample(event),config={...multiplierConfig,value:multiplierEdit.baseline};
+      const next=horizontalValue(config,point.x-multiplierEdit.x);
+      if(multiplier!==next){multiplier=next;showMultiplier();}return;
+    }
     const current=drag;if(!current||current.configuring||current.selected)return;
     if(current.active){stop(event);if(current.text!==undefined||!relative.locked)return;}
     if(!current.root.isConnected){finish(true);return;}
@@ -96,7 +142,7 @@ export function installValueDrag(){
   relative.observeMove(move);
   window.addEventListener('pointerup',event=>{if(drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);},true);
   window.addEventListener('mouseup',event=>{if(drag?.active&&!drag.selected&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
-  window.addEventListener('mousedown',event=>{if(relative.locked&&drag?.active&&!drag.configuring&&event.button===0){stop(event);if(drag.released)finish();}},true);
+  window.addEventListener('mousedown',event=>{if(event.button===0&&multiplierEdit){stop(event);acceptMultiplier();suppressClick=true;return;}if(relative.locked&&drag?.active&&!drag.selected&&!drag.configuring&&event.button===0){stop(event);if(drag.released)finish();}},true);
   window.addEventListener('dragstart',event=>{if(drag&&!drag.selected)stop(event);},true);
   window.addEventListener('pointercancel',event=>{if(drag?.id===event.pointerId&&!drag.selected&&!drag.configuring&&!relative.active)finish(true);},true);
   window.addEventListener('lostpointercapture',event=>{if(drag?.id===event.pointerId&&!drag.active)finish(true);},true);
@@ -104,6 +150,8 @@ export function installValueDrag(){
   scaleActiveValueDrag=factor=>{
    const current=drag;if(!current?.active||current.configuring)return false;
    if(!current.root.isConnected){finish(true);return false;}
+   if(multiplierEdit)return true;
+   if(current.selected)factor=factor>1?multiplier:1/multiplier;
    const point=relative.sample({clientX:0,clientY:0});
    if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
    if(current.adapter.scale){
@@ -118,6 +166,19 @@ export function installValueDrag(){
   window.addEventListener('keyup',event=>{if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}},true);
   window.addEventListener('keydown',event=>{
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
+   if(multiplierEdit){
+    if(event.key==='Escape'){stop(event);endMultiplier(true);return;}
+    if(event.key==='Enter'){stop(event);enterHeld=true;if(!event.repeat)acceptMultiplier();return;}
+    if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
+     const key=event.key;
+     if(/^[\d.,+-]$/.test(key)||key==='Backspace'||key==='Delete'||multiplierEdit.text!==undefined&&/^[eE]$/.test(key)){
+      stop(event);const before=multiplierEdit.text??'';multiplierEdit.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);
+      const value=Number(multiplierEdit.text);if(multiplierEdit.text.trim()&&Number.isFinite(value)){multiplier=Math.max(multiplierConfig.min,Math.min(multiplierConfig.max,value));showMultiplier();}return;
+     }
+     if(key==='ArrowLeft'||key==='ArrowRight'){stop(event);multiplier=horizontalValue({...multiplierConfig,value:multiplier},key==='ArrowRight'?9:-9);multiplierEdit.text=String(multiplier);showMultiplier();return;}
+    }
+    return;
+   }
    if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&suspended.length){stop(event);selectionLatch.use();finish();resume();return;}
    const current=drag;if(!current?.active)return;
    if(!current.selected&&event.key==='Shift'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&current.adapter.configure){stop(event);selectionLatch.use();if(event.repeat)return;if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.text=undefined;}if(current.configuring){resume();}else{current.configuring=true;relative.stop();suppressClick=false;document.documentElement.classList.remove('value-dragging');current.adapter.configure.open(resume);}return;}
@@ -141,7 +202,7 @@ export function installValueDrag(){
    if(event.key==='Escape'){stop(event);finish(true);}
   },true);
   window.addEventListener('click',event=>{if(suppressClick&&event.detail>0){suppressClick=false;stop(event);}},true);
-  const cancelAll=()=>{enterHeld=false;while(drag)finish(true);};
+  const cancelAll=()=>{enterHeld=false;middleHeld=consumeMiddle=false;endMultiplier(true);while(drag)finish(true);};
   window.addEventListener('blur',cancelAll);window.addEventListener(PAGE_INPUT_SUSPEND,cancelAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});
 }
