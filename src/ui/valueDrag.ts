@@ -231,11 +231,12 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   },true);
   window.addEventListener('keydown',event=>{
-   if(event.key==='Control'&&(!drag||drag.active&&!drag.configuring&&!multiplierEdit)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&!event.altKey){modifierTap={drag,key:event.key};stop(event);return;}
+   if(event.key==='Control'&&(!drag||drag.active&&!drag.configuring&&!multiplierEdit&&!amountDial)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&!event.altKey){modifierTap={drag,key:event.key};stop(event);return;}
    if(event.key!==modifierTap?.key)modifierTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
    if(amountDial){if(event.key==='Shift'&&!event.repeat){stop(event);void toggleAmountDial();}else if(event.key==='Escape'){stop(event);endMultiplier(true);}return;}
-   if(multiplierEdit){&&!event.repeat){stop(event);void toggleAmountDial();return;}
+   if(multiplierEdit){
+    if(event.key==='Shift'&&!event.repeat){stop(event);void toggleAmountDial();return;}
     if(amountDial&&event.key!=='Escape')return;
     if(event.key==='Escape'){stop(event);endMultiplier(true);return;}
     if(event.key==='Enter'){stop(event);enterHeld=true;if(!event.repeat)acceptMultiplier();return;}
