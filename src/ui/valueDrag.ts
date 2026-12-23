@@ -287,7 +287,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         if(drag?.root!==root){if(drag)finish();const config=adapter.read();if(!config)return;lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;drag={id:event.pointerId,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonMode,configuring:false,baseline:config.value,released:false,next:config.value};activate(drag,event);}
         const current=drag!;if(buttonMode==='multiply')subdivision=undefined;else if(!subdivision)subdivision=buttonAxes.get(root);stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();current.released=false;
         const factor=event.button===2?2:.5;
-        if(buttonMode==='fraction'){adjustActiveValueDrag(factor,fractionCount);return;}
+        if(buttonMode==='fraction'){current.selected='fraction';adjustActiveValueDrag(factor,fractionCount);const axis=fractionAxes.get(root);confirmSliding();if(axis)axis.last=adapter.actual?.()??axis.last;suppressClick=true;return;}
         const tick=()=>{if(drag!==current||!current.root.isConnected){stopHold();return;}adjustActiveValueDrag(factor);};
         tick();if(drag===current){const repeat=()=>{if(!held||held.owner!==current)return;tick();if(held?.owner===current)held.timer=setTimeout(repeat,holdInterval());};held={owner:current,button:event.button,timer:setTimeout(repeat,180)};}return;
       }
@@ -336,7 +336,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const next=horizontalValue(config,bounded);if(next!==current.next){const before=current.adapter.actual?.()??current.next;current.next=next;current.adapter.input(next);const actual=current.adapter.actual?.()??next;if(before!==actual)recent.set(current.root,[before,actual]);}
   };
   relative.observeMove(move);
-  interactionEvent('pointerup',event=>{if(buttonDriven(drag)&&drag?.selected==='fraction'&&(event.button===0||event.button===2)&&!held){stop(event);suppressClick=true;confirmSliding();return;}if(held&&event.button===held.button){const current=held.owner;stopHold();stop(event);suppressClick=true;current.released=true;if(drag===current&&!multiplierEdit)confirmSliding();return;}if(buttonDriven(drag))return;if(amountDial&&drag===amountOwner||operationLocked&&!relative.active||drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);});
+  interactionEvent('pointerup',event=>{if(held&&event.button===held.button){const current=held.owner;stopHold();stop(event);suppressClick=true;current.released=true;if(drag===current&&!multiplierEdit)confirmSliding();return;}if(buttonDriven(drag))return;if(amountDial&&drag===amountOwner||operationLocked&&!relative.active||drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);});
   window.addEventListener('mouseup',event=>{if(buttonDriven(drag))return;if((!amountDial||drag!==amountOwner)&&drag?.active&&relative.active&&!drag.selected&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
   window.addEventListener('mousedown',event=>{if(buttonDriven(drag))return;if(amountDial&&drag===amountOwner)return;if(event.button===0&&multiplierEdit){stop(event);acceptMultiplier();suppressClick=true;return;}if(relative.locked&&drag?.active&&!drag.configuring&&event.button===0){stop(event);if(drag.released)confirmSliding();}},true);
   window.addEventListener('dragstart',event=>{if(!amountDial&&drag&&!drag.selected)stop(event);},true);
@@ -354,7 +354,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(current.selected==='fraction'||buttonDriven(current)&&buttonMode==='fraction'){
     const before=current.adapter.actual?.()??current.next;
     let axis=fractionAxes.get(current.root);
-    if(!axis||axis.last!==before){const low=current.config.min??0;axis={low:Math.min(low,before),high:Math.max(low,before),last:before,started:false};fractionAxes.set(current.root,axis);}
+    if(!axis||Math.abs(axis.last-before)>1e-9*Math.max(1,Math.abs(before))){const low=current.adapter.bounds?.().min??current.config.min??0;axis={low:Math.min(low,before),high:Math.max(low,before),last:before,started:false};fractionAxes.set(current.root,axis);}
     for(let i=0;i<count;i++){
       if(axis.started){if(factor>1)axis.low=axis.last;else axis.high=axis.last;}
       const divisor=Math.max(1.1,amounts.fraction);
