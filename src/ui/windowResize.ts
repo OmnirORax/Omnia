@@ -24,7 +24,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   handle.style.cssText=`position:absolute;bottom:0;${side}:0;width:20px;height:20px;z-index:10;touch-action:none;cursor:${side==='left'?'nesw':'nwse'}-resize;`;
   root.append(handle);
  }
- let active:{pointer:number;corner:Corner;before:string;box:Rect;x:number;y:number;limits:Limits;released:boolean}|undefined;
+ let active:{pointer:number;corner:Corner;before:string;box:Rect;x:number;y:number;limits:Limits;released:boolean;pressedAt:number}|undefined;
  const cursor=(corner?:Corner)=>{
   const value=corner?(corner==='nw'||corner==='se'?'nwse':'nesw'):null;
   if(root.getAttribute('data-spatial-resize-cursor')===value)return;
@@ -41,7 +41,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   if(active||event.button!==0)return;
   const corner=hit(event);if(!corner)return;
   const box=root.getBoundingClientRect(),style=getComputedStyle(root);
-  active={released:false,pointer:event.pointerId,corner,before:root.style.cssText,box,x:event.clientX,y:event.clientY,limits:{
+  active={released:false,pressedAt:performance.now(),pointer:event.pointerId,corner,before:root.style.cssText,box,x:event.clientX,y:event.clientY,limits:{
    minWidth:size(style.minWidth,1),minHeight:size(style.minHeight,1),
    maxWidth:size(style.maxWidth,innerWidth-16),maxHeight:size(style.maxHeight,innerHeight-16)
   }};
@@ -64,7 +64,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   else if(root.isConnected&&root.style.cssText!==before)record(before);
  }
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
- window.addEventListener('pointerup',event=>{if(active&&event.button===0){active.released=true;consume(event);}},true);
+ window.addEventListener('pointerup',event=>{if(active&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}},true);
  window.addEventListener('pointerdown',event=>{if(active&&active.released&&event.button===0){consume(event);finish(false);}},true);
  window.addEventListener('keydown',event=>{if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}},true);
  window.addEventListener('pointercancel',()=>finish(true),true);
