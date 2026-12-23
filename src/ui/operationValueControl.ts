@@ -43,7 +43,9 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   const done=()=>{if(session!==active||active.epoch!==epoch)return;if(active.sliding)active.resume?.(false);else end();};
   try{const module=await options.loadDial();if(!disposed&&session===active&&active.epoch===epoch&&active.panel===panel)active.unmount=module.mountOperationMathDial(panel,active.number,done,undefined,placement);}catch(error){if(session===active&&active.epoch===epoch){options.feedback(String(error));if(active.sliding)active.resume?.(false);else end();}}
  };
- const stop=registerValueDrag(button,{read:()=>{if(disposed||button.disabled)return;const active=session??start(true),scrub=active.number.scrub();active.scrub=scrub;const current=scrub.toValue(scrub.value);if(current!==active.number.current&&Number.isFinite(current))active.number.preview(current,scrub.configuration(scrub.value));return {...scrub,pixelsPerStep:9,axis:{x:1,y:0}};},
+ const readDrag=()=>{if(disposed||button.disabled)return;const active=session??start(true),scrub=active.number.scrub();active.scrub=scrub;const current=scrub.toValue(scrub.value);if(current!==active.number.current&&Number.isFinite(current))active.number.preview(current,scrub.configuration(scrub.value));return {...scrub,pixelsPerStep:9,axis:{x:1,y:0}};};
+ const stop=registerValueDrag(button,{read:readDrag,
+  scale:factor=>{const number=session?.number;if(!number)return;let value=number.current*factor;if(number.integer)value=Math.round(value);value=Math.max(number.min,Math.min(number.max,value));if(!number.type(String(value),true))return;return readDrag();},
   text:{input:text=>{session?.number.type(text);button.value=text;},accept:text=>session?.number.type(text,true)??false},
   input:n=>{const active=session;if(active?.scrub)active.number.preview(active.scrub.toValue(n),active.scrub.configuration(n));},commit:()=>{const active=session;if(!active)return;remember(active);commit(active.number.current);end();},cancel:()=>end(),configure:{owns:target=>!!session?.panel?.contains(target),open:resume=>{void openPanel(resume);},close:accept=>closePanel(accept)},
  });
