@@ -16,13 +16,15 @@ export function resizeFromCorner(box:Rect,corner:Corner,dx:number,dy:number,limi
  return {left:west?box.left+box.width-width:box.left,top:north?box.top+box.height-height:box.top,width,height};
 }
 export function windowResize(root:HTMLElement,record:(before:string)=>void){
+ const controller=new AbortController(),signal=controller.signal;
+ const handles:HTMLElement[]=[];
  // The frame owns corner hits; scrolling belongs to its inner content.
  root.setAttribute('data-window-resize','');
  for(const side of ['left','right'] as const){
   const handle=document.createElement('div');
   handle.setAttribute('aria-hidden','true');
   handle.style.cssText=`position:absolute;bottom:0;${side}:0;width:20px;height:20px;z-index:10;touch-action:none;cursor:${side==='left'?'nesw':'nwse'}-resize;`;
-  root.append(handle);
+  root.append(handle);handles.push(handle);
  }
  let active:{pointer:number;corner:Corner;before:string;box:Rect;x:number;y:number;limits:Limits;released:boolean;pressedAt:number}|undefined;
  const cursor=(corner?:Corner)=>{
@@ -47,8 +49,8 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   }};
   event.preventDefault();event.stopImmediatePropagation();
   cursor(corner);
- },true);
- root.addEventListener('pointermove',event=>{if(!active)cursor(event.buttons?undefined:hit(event));},true);
+ },{capture:true,signal});
+ root.addEventListener('pointermove',event=>{if(!active)cursor(event.buttons?undefined:hit(event));},{capture:true,signal});
  window.addEventListener('pointermove',event=>{
   if(!active)return;
   if(!root.isConnected){finish(true);return;}
@@ -56,7 +58,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   const next=resizeFromCorner(active.box,active.corner,point.x-active.x,point.y-active.y,active.limits);
   event.preventDefault();event.stopImmediatePropagation();
   Object.assign(root.style,{left:`${next.left}px`,top:`${next.top}px`,right:'auto',width:`${next.width}px`,height:`${next.height}px`});
- },true);
+ },{capture:true,signal});
  function finish(cancel:boolean){
   if(!active)return;
   const before=active.before;active=undefined;cursor();
@@ -64,10 +66,11 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   else if(root.isConnected&&root.style.cssText!==before)record(before);
  }
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
- window.addEventListener('pointerup',event=>{if(active&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}},true);
- window.addEventListener('pointerdown',event=>{if(active&&active.released&&event.button===0){consume(event);finish(false);}},true);
- window.addEventListener('keydown',event=>{if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}},true);
- window.addEventListener('pointercancel',()=>finish(true),true);
- window.addEventListener('blur',()=>finish(true));
- root.addEventListener('pointerleave',()=>{if(!active)cursor();});
+ window.addEventListener('pointerup',event=>{if(active&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}},{capture:true,signal});
+ window.addEventListener('pointerdown',event=>{if(active&&active.released&&event.button===0){consume(event);finish(false);}},{capture:true,signal});
+ window.addEventListener('keydown',event=>{if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}},{capture:true,signal});
+ window.addEventListener('pointercancel',()=>finish(true),{capture:true,signal});
+ window.addEventListener('blur',()=>finish(true),{signal});
+ root.addEventListener('pointerleave',()=>{if(!active)cursor();},{signal});
+ return()=>{finish(true);controller.abort();cursor();root.removeAttribute('data-window-resize');for(const handle of handles)handle.remove();};
 }

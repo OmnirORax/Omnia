@@ -17,8 +17,9 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   const titleText=document.createTextNode(title),titleDetail=document.createTextNode('');caption.append(titleText,titleDetail); body.className = 'panel-body';
   let stopHistory:(()=>void)|undefined;
   const recordGeometry=(before:string)=>{if(root.dataset.historyWindow){root.dispatchEvent(new Event(VIEW_GEOMETRY));return;}stopHistory??=universalHistory.register(owner,{read:()=>root.style.cssText,write:value=>{root.style.cssText=value;}});universalHistory.record(owner,before,root.style.cssText,['ui'],['omnium',owner]);};
-  let stopWindow=()=>{};
-  const dispose = () => { if (onClose?.() === false) return;root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
+  let stopWindow=()=>{},stopGeometry:(()=>void)|undefined;
+  const attachGeometry=()=>{if(stopGeometry)return;const stopResize=windowResize(root,recordGeometry),stopDrag=windowDrag(root,heading,recordGeometry);stopGeometry=()=>{stopDrag();stopResize();stopGeometry=undefined;};};
+  const dispose = () => { if (onClose?.() === false) return;stopGeometry?.();root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
   stopWindow=registerWindow(root,dispose);
   heading.append(caption); root.append(heading, body); document.body.append(root);
   requestAnimationFrame(() => {
@@ -45,8 +46,7 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
     if(event.target!==root||event.button!==0)return;
     if(chrome==='edge'&&event.clientY<=root.getBoundingClientRect().top+10)heading.onpointerdown?.call(heading,event);
   });
-  windowResize(root,recordGeometry);
-  windowDrag(root,heading,recordGeometry);
+  attachGeometry();
 
-  return { root, body, close: dispose, setTitle(next:string){if(next===title)return;title=next;titleText.data=next;root.setAttribute('aria-label',next);}, setTitleDetail(text:string){const next=text?` ${text}`:'';if(titleDetail.data!==next)titleDetail.data=next;}, show(){if(!root.isConnected){document.body.append(root);stopWindow=registerWindow(root,dispose);}} };
+  return { root, body, close: dispose, setTitle(next:string){if(next===title)return;title=next;titleText.data=next;root.setAttribute('aria-label',next);}, setTitleDetail(text:string){const next=text?` ${text}`:'';if(titleDetail.data!==next)titleDetail.data=next;}, show(){if(!root.isConnected){document.body.append(root);stopWindow=registerWindow(root,dispose);attachGeometry();}} };
 }
