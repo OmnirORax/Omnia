@@ -54,7 +54,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   remember(active);options.preview();
   return readDrag();
  };
- const stop=registerValueDrag(button,{read:readDrag,checkpoint,
+ const stop=registerValueDrag(button,{read:readDrag,checkpoint,bounds:()=>({min:session?.number.min??options.min,max:session?.number.max??maximum()}),
   scale:factor=>adjustValue(value=>value*factor),
   increment:delta=>adjustValue(value=>value+delta),
   text:{input:text=>{session?.number.type(text);button.value=text;},accept:text=>session?.number.type(text,true)??false},
