@@ -41,11 +41,15 @@ test('a value box slides first; Alt+Shift toggles free value configuration; Shif
   scaleActiveValueDrag(.5);assert.equal(value,8);
   send('pointerdown',{target:modifierBox});assert.equal(doc.pointerLockElement,null);
   send('pointermove',{target:modifierBox,clientX:500});assert.equal(value,8,'moving unlocked does not edit the selected value');
-  scaleActiveValueDrag(2);assert.equal(value,16,'selection retains mouse buttons without lock');
+  assert.equal(scaleActiveValueDrag(2),false,'plain confirmation exits multiplication mode');
+  send('keydown',{key:'Control',ctrlKey:true});send('keyup',{key:'Control'});
+  send('keydown',{key:'Alt',altKey:true});send('keyup',{key:'Alt'});assert.equal(doc.pointerLockElement,null);
+  scaleActiveValueDrag(2);assert.equal(value,16,'Alt retains mouse buttons without pointer lock');
   send('keydown',{key:'Control',ctrlKey:true});send('keyup',{key:'Control'});assert.equal(doc.pointerLockElement,modifierBox);
   send('mousemove',{target:modifierBox,movementX:18});assert.equal(value,18);
   send('mousemove',{target:modifierBox,movementX:-9});assert.equal(value,17);
   send('pointerdown',{target:modifierBox});assert.equal(doc.pointerLockElement,null);
+  send('pointerdown',{target:modifierBox});assert.equal(scaleActiveValueDrag(2),false,'left click exits Alt latch');
   send('pointerdown',{target:modifierBox});assert.equal(doc.pointerLockElement,modifierBox);assert.equal(modifierBox.dataset.valueDragSelected,undefined,'plain click resets modifier mode even on the same slider');
   send('pointerup',{target:modifierBox,buttons:0});send('mousemove',{target:modifierBox,movementX:9});assert.equal(value,18);
 
