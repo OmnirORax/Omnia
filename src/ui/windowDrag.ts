@@ -2,7 +2,7 @@ import {windowViewport} from './windowViewport.ts';
 /** Shared floating-surface pickup: click to move, click to place. */
 export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:string)=>void,options?:{translateScale:()=>number}){
  heading.style.cursor='move';heading.style.touchAction='none';
- let active:{before:string;box:DOMRect;start:{x:number;y:number};initial:number[];scale:number;released:boolean}|undefined;
+ let active:{before:string;box:DOMRect;start:{x:number;y:number};initial:number[];scale:number;released:boolean;pressedAt:number}|undefined;
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
  function finish(cancel:boolean){
   const current=active;if(!current)return;active=undefined;
@@ -12,7 +12,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  heading.onpointerdown=event=>{
   if(active||event.button!==0||event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role="button"]')&&!(options&&event.target===heading))return;
   const start={x:event.clientX,y:event.clientY};
-  active={before:root.style.cssText,box:root.getBoundingClientRect(),start,initial:(root.style.translate||'0 0').split(' ').map(Number.parseFloat),scale:options?.translateScale()??1,released:false};
+  active={before:root.style.cssText,box:root.getBoundingClientRect(),start,initial:(root.style.translate||'0 0').split(' ').map(Number.parseFloat),scale:options?.translateScale()??1,released:false,pressedAt:performance.now()};
   event.preventDefault();if(options)event.stopPropagation();
   
  };
@@ -25,7 +25,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   if(options)root.style.translate=`${(initial[0]||0)+(x-box.left)/scale}px ${(initial[1]||0)+(y-box.top)/scale}px`;
   else{root.style.left=`${x}px`;root.style.top=`${y}px`;root.style.right='auto';}
  };
- const up=(event:PointerEvent)=>{if(active&&event.button===0){active.released=true;consume(event);}};
+ const up=(event:PointerEvent)=>{if(active&&event.button===0){consume(event);if(performance.now()-active.pressedAt>=200)finish(false);else active.released=true;}};
  const down=(event:PointerEvent)=>{if(active?.released&&event.button===0){consume(event);finish(false);}};
  const key=(event:KeyboardEvent)=>{if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}};
  const cancel=()=>finish(true);
