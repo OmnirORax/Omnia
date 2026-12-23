@@ -6,7 +6,7 @@ export function nativeTextUndo(type:string){return ['text','search','url','tel',
 export function sideButtonAction(button:number,shift:boolean){return button===3||button===4?shift?'configure':button===3?'undo':'redo':undefined;}
 /** V1 mouse defaults: MB4 undo, MB5 redo, Shift+either configures history.
  * Consume press, release and auxclick so Chrome never navigates the tab. */
-export function installHistoryBindings(actions:{undo:()=>void;redo:()=>void;configure:()=>void;flush?:()=>void;sideButton?:(event:MouseEvent)=>boolean}){
+export function installHistoryBindings(actions:{undo:()=>void;redo:()=>void;configure:()=>void;toggleGrouping?:()=>void;flush?:()=>void;sideButton?:(event:MouseEvent)=>boolean}){
  const gate=pointerCommandGate();
  // Native color popups can consume side-button events before the DOM sees them.
  // Keep a same-document back entry as a safety net, armed by a trusted picker click.
@@ -29,6 +29,10 @@ export function installHistoryBindings(actions:{undo:()=>void;redo:()=>void;conf
 
  const run=(event:MouseEvent)=>{
    const action=sideButtonAction(event.button,event.shiftKey);if(!action)return;
+   if(!event.defaultPrevented&&event.ctrlKey&&!event.altKey&&!event.shiftKey&&!event.metaKey&&actions.toggleGrouping){
+     event.preventDefault();event.stopImmediatePropagation();
+     actions.flush?.();actions.toggleGrouping();return;
+   }
    if(!event.defaultPrevented){if(scaleActiveValueDrag(event.button===4?2:.5)){event.preventDefault();event.stopImmediatePropagation();return;}actions.flush?.();if(actions.sideButton?.(event)){event.preventDefault();event.stopImmediatePropagation();return;}const context=event.button===3?'context.previous':'context.next';if(event.altKey&&featureActionRuntime.available(context))featureActionRuntime.invoke(context);else actions[action]();}
    event.preventDefault();event.stopImmediatePropagation();
  };

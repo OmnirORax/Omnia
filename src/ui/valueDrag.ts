@@ -256,7 +256,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   };
   interactionEvent('pointerdown',event=>{
     modifierTap=undefined;
-    if(event.pointerType!=='touch'&&(event.button===3||event.button===4)&&!amountDial){
+    if(event.pointerType!=='touch'&&(event.button===3||event.button===4)&&!amountDial&&
+      !(event.ctrlKey&&!event.altKey&&!event.shiftKey&&!event.metaKey)){
       const field=numericInput(event.target),root=(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null)??field;
       const adapter=root&&!root.closest('[data-range-control]')?(adapters.get(root)??(field?inputAdapter(field):undefined)):undefined;
       if(root&&adapter&&(adapter.actual||adapter.buttonStep)&&!drag?.configuring){
