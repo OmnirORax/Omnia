@@ -55,6 +55,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
   const amounts={multiply:2,increment:1};
   let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined,modifierTap:{drag?:Drag;key:'Control'}|undefined;
+  let pausedMultiplierEdit:typeof multiplierEdit;
   let multiplierReadout:HTMLOutputElement|undefined;
   let amountDial:HTMLElement|undefined,disposeAmountDial:(()=>void)|undefined;
   const closeAmountDial=()=>{const dispose=disposeAmountDial,host=amountDial;disposeAmountDial=undefined;amountDial=undefined;dispose?.();host?.remove();};
@@ -72,8 +73,9 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const rect=drag.root.getBoundingClientRect();
     positionCursorReadout(multiplierReadout,{x:rect.right,y:rect.top},0);
   };
-  const relative=createRelativePointer(()=>{if(multiplierEdit)endMultiplier(true);else finish(true);});
+  const relative=createRelativePointer(()=>{if(multiplierEdit||pausedMultiplierEdit)endMultiplier(true);else finish(true);});
   const endMultiplier=(cancel=false)=>{
+    multiplierEdit??=pausedMultiplierEdit;pausedMultiplierEdit=undefined;
     if(!multiplierEdit)return;
     closeAmountDial();
     if(cancel)multiplier=multiplierEdit.original;else amounts[multiplierEdit.mode]=multiplier;
@@ -90,24 +92,25 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     endMultiplier();return true;
   };
   const toggleAmountDial=async()=>{
-    const edit=multiplierEdit;if(!edit||!drag||!loadAmountDial)return;
-    if(amountDial){const value=multiplier;closeAmountDial();multiplier=value;edit.baseline=value;edit.x=lastPoint.x;edit.text=undefined;showMultiplier();relative.start(drag.root,lastPoint,{requireLock:true});return;}
+    const edit=multiplierEdit??pausedMultiplierEdit;if(!edit||!drag||!loadAmountDial)return;
+    if(amountDial){const value=multiplier;closeAmountDial();pausedMultiplierEdit=undefined;multiplierEdit=edit;multiplier=value;edit.baseline=value;edit.x=lastPoint.x;edit.text=undefined;showMultiplier();relative.start(drag.root,lastPoint,{requireLock:true});return;}
+    pausedMultiplierEdit=edit;multiplierEdit=undefined;multiplierReadout?.remove();multiplierReadout=undefined;
     relative.stop();suppressClick=false;document.documentElement.classList.remove('value-dragging');
     const host=document.createElement('div');amountDial=host;host.dataset.inputOwner='';host.style.cssText='position:fixed;z-index:2147483647;';(document.fullscreenElement??document.body).append(host);
     const rect=drag.root.getBoundingClientRect();host.style.left=`${rect.right}px`;host.style.top=`${rect.top}px`;
     try{
     const {mountOperationMathDial}=await loadAmountDial();
-    if(amountDial!==host||multiplierEdit!==edit)return;
-    const number=createOperationNumber({min:multiplierConfig.min,max:multiplierConfig.max,label:edit.mode==='multiply'?'Multiplier':'Increment',value:multiplier,apply:(value,phase)=>{if(phase!=='restore'){multiplier=value;edit.text=undefined;showMultiplier();}},reject:()=>{}});
-    disposeAmountDial=mountOperationMathDial(host,number,()=>{if(multiplierEdit===edit&&amountDial===host)endMultiplier();},undefined,{target:rect,requested:{x:rect.right,y:rect.top}});
-    }catch(error){if(amountDial===host&&multiplierEdit===edit){closeAmountDial();reportSystemMessage(String(error));endMultiplier(true);}}
+    if(amountDial!==host||pausedMultiplierEdit!==edit)return;
+    const number=createOperationNumber({min:multiplierConfig.min,max:multiplierConfig.max,label:edit.mode==='multiply'?'Multiplier':'Increment',value:multiplier,apply:(value,phase)=>{if(phase!=='restore'){multiplier=value;edit.text=undefined;}},reject:()=>{}});
+    disposeAmountDial=mountOperationMathDial(host,number,()=>{if(pausedMultiplierEdit===edit&&amountDial===host)endMultiplier();},undefined,{target:rect,requested:{x:rect.right,y:rect.top}});
+    }catch(error){if(amountDial===host&&pausedMultiplierEdit===edit){closeAmountDial();reportSystemMessage(String(error));endMultiplier(true);}}
   };
   const stop=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
   const shiftOrigin=(current:Drag,distance:number)=>{const axis=current.config.axis&&Math.hypot(current.config.axis.x,current.config.axis.y)>0?current.config.axis:{x:1,y:0},length=Math.hypot(axis.x,axis.y);current.x+=distance*axis.x/length;current.y+=distance*axis.y/length;};
   const finish=(cancel=false)=>{
     const current=drag;if(!current)return;
     if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.next=Number(current.text);}
-    const editing=multiplierEdit; if(editing){closeAmountDial();if(!cancel)amounts[editing.mode]=multiplier;multiplierEdit=undefined;multiplierReadout?.remove();multiplierReadout=undefined;}
+    const editing=multiplierEdit??pausedMultiplierEdit;pausedMultiplierEdit=undefined; if(editing){closeAmountDial();if(!cancel)amounts[editing.mode]=multiplier;multiplierEdit=undefined;multiplierReadout?.remove();multiplierReadout=undefined;}
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
     drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;delete current.root.dataset.mathActive;relative.stop();
     if(current.root.hasPointerCapture(current.id))current.root.releasePointerCapture(current.id);
@@ -154,8 +157,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(drag.selected||config.activation!=='drag')activate(drag,event);
   },true);
   const move=(event:MouseEvent|PointerEvent)=>{
+    if(amountDial)return;
     if(multiplierEdit){
-      if(amountDial)return;
       if(!drag?.root.isConnected){finish(true);return;}
       stop(event);if(multiplierEdit.text!==undefined||!relative.locked)return;
       const point=relative.locked?relative.sample(event):{x:event.clientX,y:event.clientY},config={...multiplierConfig,value:multiplierEdit.baseline};
@@ -231,8 +234,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(event.key==='Control'&&(!drag||drag.active&&!drag.configuring&&!multiplierEdit)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&!event.altKey){modifierTap={drag,key:event.key};stop(event);return;}
    if(event.key!==modifierTap?.key)modifierTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
-   if(multiplierEdit){
-    if(event.key==='Shift'&&!event.repeat){stop(event);void toggleAmountDial();return;}
+   if(amountDial){if(event.key==='Shift'&&!event.repeat){stop(event);void toggleAmountDial();}else if(event.key==='Escape'){stop(event);endMultiplier(true);}return;}
+   if(multiplierEdit){&&!event.repeat){stop(event);void toggleAmountDial();return;}
     if(amountDial&&event.key!=='Escape')return;
     if(event.key==='Escape'){stop(event);endMultiplier(true);return;}
     if(event.key==='Enter'){stop(event);enterHeld=true;if(!event.repeat)acceptMultiplier();return;}
