@@ -66,18 +66,18 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   // Compact cursor glyphs share the same mode state as the arithmetic owner.
   const cursorGlyph=(glyph:string)=>'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><text x="10" y="15" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="bold" fill="white" stroke="#222" stroke-width="1.5" paint-order="stroke">'+glyph+'</text></svg>')+'") 10 10, auto';
   const cursors={increment:cursorGlyph('±'),multiply:cursorGlyph('×'),subdivide:cursorGlyph('½'),amount:cursorGlyph('↕')};
-  let cursorRoot:HTMLElement|undefined,previousCursor='';
+  let cursorRoot:HTMLElement|undefined,previousCursor='',previousPriority='';
   const refreshCursor=()=>{
     const target=pointerKnown?document.elementFromPoint(lastPoint.x,lastPoint.y):null,field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
     const adapter=root?adapters.get(root):undefined;
     const next=root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter)?root:undefined;
-    if(cursorRoot!==next){if(cursorRoot)cursorRoot.style.cursor=previousCursor;cursorRoot=next;if(next)previousCursor=next.style.cursor;}
-    if(next)next.style.cursor=drag?.root===next&&multiplierEdit?cursors.amount:subdivision?.root===next?cursors.subdivide:(drag?.root===next?drag.selected:buttonModes.get(next))==='multiply'?cursors.multiply:cursors.increment;
+    if(cursorRoot!==next){if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=next;if(next){previousCursor=next.style.cursor;previousPriority=next.style.getPropertyPriority('cursor');}}
+    if(next)next.style.setProperty('cursor',drag?.root===next&&multiplierEdit?cursors.amount:subdivision?.root===next?cursors.subdivide:(drag?.root===next?drag.selected:buttonModes.get(next))==='multiply'?cursors.multiply:cursors.increment,'important');
   };
   window.addEventListener('pointermove',()=>{refreshCursor();if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root)confirmSliding();},true);
   window.addEventListener('keydown',()=>queueMicrotask(refreshCursor),true);
   window.addEventListener('pointerup',()=>queueMicrotask(refreshCursor),true);
-  window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.cursor=previousCursor;cursorRoot=undefined;});
+  window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});
   const amounts={multiply:2,increment:1};
   let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined,modifierTap:{drag?:Drag;key:'Control'}|undefined;
   let pausedMultiplierEdit:typeof multiplierEdit;
@@ -191,8 +191,9 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   };
   const startSliding=(current:Drag,origin=lastPoint)=>{
     current.x=origin.x;current.y=origin.y;
+    if(buttonDriven(current)){document.documentElement.classList.remove('value-dragging');return;}
     document.documentElement.classList.add('value-dragging');
-    if(!buttonDriven(current))relative.start(current.root,origin,{requireLock:true});
+    relative.start(current.root,origin,{requireLock:true});
   };
   const activate=(current:NonNullable<typeof drag>,event?:MouseEvent|PointerEvent)=>{
     current.adapter.start?.();activeOwners.set(current.root,()=>{while(drag&&drag!==current&&suspended.includes(current))finish(true);if(drag===current)finish(true);});current.active=true;current.root.dataset.mathActive='';if(event){stop(event);claimUIPress(current.id,'pointerType' in event?event.pointerType:'mouse',event.buttons);}
@@ -207,7 +208,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(!loadAmountDial)return;
     multiplier=amounts[mode];
     multiplierEdit={mode,baseline:multiplier,original:multiplier,x:lastPoint.x};
-    document.documentElement.classList.add('value-dragging');
+    if(!buttonDriven(drag))document.documentElement.classList.add('value-dragging');
     showMultiplier();
     if(!buttonDriven(drag))relative.start(drag.root,lastPoint,{requireLock:true});
   };
