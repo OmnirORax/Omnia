@@ -60,9 +60,20 @@
           clock.style.top = (rect.bottom + 8) + 'px';
         }
         clock.addEventListener('pointerdown', e => {
-          if (e.button !== 0) return;
+          if (e.button !== 0 && e.button !== 2) return;
           e.preventDefault(); e.stopPropagation();
-          clock.setPointerCapture(e.pointerId); clock.style.cursor = 'grabbing';
+          clock.setPointerCapture(e.pointerId);
+          if (e.button === 2) {
+            const svg = clock.querySelector('svg'), size = svg.getBoundingClientRect().width, startX = e.clientX;
+            clock.style.cursor = 'ew-resize';
+            clock.onpointermove = event => {
+              event.stopPropagation();
+              const next = Math.max(12, Math.min(240, size + event.clientX - startX));
+              svg.setAttribute('width', String(next)); svg.setAttribute('height', String(next));
+            };
+            return;
+          }
+          clock.style.cursor = 'grabbing';
           const x = e.clientX - parseFloat(clock.style.left), y = e.clientY - parseFloat(clock.style.top);
           clock.onpointermove = event => {
             event.stopPropagation(); moved = true;
@@ -72,6 +83,7 @@
         clock.addEventListener('lostpointercapture', () => { clock.onpointermove = null; clock.style.cursor = 'grab'; });
         clock.addEventListener('pointerup', e => e.stopPropagation());
         clock.addEventListener('click', e => e.stopPropagation());
+        clock.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); });
         new ResizeObserver(place).observe(header);
         window.addEventListener('resize', place);
         place(); tick(); setInterval(tick, 1000);
