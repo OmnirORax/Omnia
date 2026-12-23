@@ -74,7 +74,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const rect=drag.root.getBoundingClientRect();
     positionCursorReadout(multiplierReadout,{x:rect.right,y:rect.top},0);
   };
-  const relative=createRelativePointer(()=>{if(multiplierEdit||pausedMultiplierEdit)endMultiplier(true);else if(operationLocked)finish();else finish(true);});
+  const relative=createRelativePointer(()=>{if(multiplierEdit||pausedMultiplierEdit)endMultiplier(true);else finish(true);});
   const endMultiplier=(cancel=false)=>{
     multiplierEdit??=pausedMultiplierEdit;pausedMultiplierEdit=undefined;
     if(!multiplierEdit)return;
@@ -122,7 +122,11 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const confirmSliding=()=>{
     if(operationLocked&&drag?.active&&!drag.configuring){
       if(drag.text!==undefined){if(!drag.adapter.text?.accept(drag.text))return;drag.next=Number(drag.text);drag.text=undefined;}
-      relative.stop();drag.config={...drag.config,value:drag.next};drag.released=true;
+      const current=drag,adapter=current.adapter,root=current.root,selected=current.selected;
+      finish();
+      const config=adapter.read();if(!config)return;
+      drag={id:current.id,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:true,selected,configuring:false,baseline:config.value,released:true,next:config.value};
+      operationLocked=true;activeOwners.set(root,()=>{if(drag?.root===root)finish(true);});root.dataset.mathActive='';if(selected)root.dataset.valueDragSelected=selected;
       document.documentElement.classList.remove('value-dragging');suppressClick=true;return;
     }
     finish();
@@ -287,7 +291,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(event.key==='Escape'){stop(event);finish(true);}
   },true);
   window.addEventListener('click',event=>{if((!amountDial||drag!==amountOwner)&&suppressClick&&event.detail>0){suppressClick=false;stop(event);}},true);
-  const cancelAll=()=>{enterHeld=false;modifierTap=undefined;endMultiplier(true);while(drag)finish(!operationLocked);};
+  const cancelAll=()=>{enterHeld=false;modifierTap=undefined;endMultiplier(true);while(drag)finish(true);};
   window.addEventListener('blur',cancelAll);window.addEventListener(PAGE_INPUT_SUSPEND,cancelAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});
 }
