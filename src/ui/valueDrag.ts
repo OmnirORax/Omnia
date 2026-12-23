@@ -57,6 +57,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
   const buttonModes=new WeakMap<HTMLElement,SelectionMode>();
   const buttonDriven=(current:Drag|undefined)=>!!current&&(!!current.adapter.actual||!!current.adapter.buttonStep);
+  let typingTimer:ReturnType<typeof setTimeout>|undefined;
+  const clearTyping=()=>{if(typingTimer!==undefined){clearTimeout(typingTimer);typingTimer=undefined;}};
   let held:{owner:Drag;button:number;timer:ReturnType<typeof setTimeout>}|undefined;
   const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;}};
   let lastPoint={x:0,y:0},pointerKnown=false;
@@ -72,7 +74,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(cursorRoot!==next){if(cursorRoot)cursorRoot.style.cursor=previousCursor;cursorRoot=next;if(next)previousCursor=next.style.cursor;}
     if(next)next.style.cursor=drag?.root===next&&multiplierEdit?cursors.amount:subdivision?.root===next?cursors.subdivide:(drag?.root===next?drag.selected:buttonModes.get(next))==='multiply'?cursors.multiply:cursors.increment;
   };
-  window.addEventListener('pointermove',refreshCursor,true);
+  window.addEventListener('pointermove',()=>{refreshCursor();if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root)confirmSliding();},true);
   window.addEventListener('keydown',()=>queueMicrotask(refreshCursor),true);
   window.addEventListener('pointerup',()=>queueMicrotask(refreshCursor),true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.cursor=previousCursor;cursorRoot=undefined;});
@@ -133,7 +135,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const shiftOrigin=(current:Drag,distance:number)=>{const axis=current.config.axis&&Math.hypot(current.config.axis.x,current.config.axis.y)>0?current.config.axis:{x:1,y:0},length=Math.hypot(axis.x,axis.y);current.x+=distance*axis.x/length;current.y+=distance*axis.y/length;};
   const finish=(cancel=false)=>{
     const current=drag;if(!current)return;
-    stopHold();
+    stopHold();clearTyping();
     if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;const before=current.next;current.next=Number(current.text);rememberValue(current,before);}
     const editing=current===amountOwner||!amountDial?multiplierEdit??pausedMultiplierEdit:undefined;if(editing)pausedMultiplierEdit=undefined; if(editing){closeAmountDial();if(!cancel)amounts[editing.mode]=multiplier;multiplierEdit=undefined;multiplierReadout?.remove();multiplierReadout=undefined;}
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
@@ -171,6 +173,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(config&&drag===current){current.config=config;current.next=current.baseline=config.value;}
   };
   const confirmSliding=()=>{
+    clearTyping();
     if(operationLocked&&drag?.active&&!drag.configuring){
       if(drag.text!==undefined){if(!drag.adapter.text?.accept(drag.text))return;drag.next=Number(drag.text);drag.text=undefined;}
       const current=drag,adapter=current.adapter,root=current.root,selected=current.selected;
@@ -391,7 +394,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    }
    if(!current.configuring&&current.adapter.text&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
     const key=event.key;if(/^[\d.,+-]$/.test(key)||key==='Backspace'||key==='Delete'||current.text!==undefined&&/^[eE]$/.test(key)){
-     stop(event);const before=current.text??'';current.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);current.adapter.text.input(current.text);return;
+     stop(event);if(event.repeat&&/^[\d.,+-]$/.test(key))return;const before=current.text??'';current.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);current.adapter.text.input(current.text);if(buttonDriven(current)){clearTyping();typingTimer=setTimeout(()=>{typingTimer=undefined;if(drag===current&&current.text!==undefined)confirmSliding();},800);}return;
     }
     if(current.text!==undefined&&key.length===1){stop(event);return;}
    }
