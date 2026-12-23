@@ -15,15 +15,15 @@ test('all four corners keep the opposite corner anchored',()=>{
 });
 
 test('corner pointer capture commits once, preserves ordinary controls and restores on cancel',()=>{
- const previous={Element:globalThis.Element,getComputedStyle:globalThis.getComputedStyle,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
+ const previous={document:globalThis.document,Element:globalThis.Element,getComputedStyle:globalThis.getComputedStyle,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
  class Element{closest(){return null;}}
- Object.assign(globalThis,{Element,getComputedStyle:()=>({minWidth:'240px',maxWidth:'600px',minHeight:'40px',maxHeight:'500px'}),innerWidth:800,innerHeight:600});
+ Object.assign(globalThis,{document:{createElement:()=>({style:{},setAttribute(){}})},Element,getComputedStyle:()=>({minWidth:'240px',maxWidth:'600px',minHeight:'40px',maxHeight:'500px'}),innerWidth:800,innerHeight:600});
  try{
-  const handlers=new Map(),attributes=new Map(),records=[];
-  const root={style:{cssText:'baseline'},isConnected:true,getBoundingClientRect:()=>box,
+  const handlers=new Map(),attributes=new Map(),records=[],handles=[];
+  const root={append:handle=>handles.push(handle),style:{cssText:'baseline'},isConnected:true,getBoundingClientRect:()=>box,
    addEventListener:(type,fn)=>handlers.set(type,fn),getAttribute:key=>attributes.get(key)??null,setAttribute:(k,v)=>attributes.set(k,v),removeAttribute:k=>attributes.delete(k),
    setPointerCapture:id=>assert.equal(id,1),hasPointerCapture:()=>true,releasePointerCapture(){}};
-  windowResize(root,before=>records.push(before));
+  windowResize(root,before=>records.push(before));assert.equal(handles.length,2);
   const event={target:new Element(),button:0,buttons:1,pointerId:1,clientX:101,clientY:81,preventDefault(){},stopImmediatePropagation(){}};
   handlers.get('pointerdown')(event);
   handlers.get('pointermove')({...event,clientX:131,clientY:101});
@@ -32,5 +32,9 @@ test('corner pointer capture commits once, preserves ordinary controls and resto
   handlers.get('pointerdown')(event);root.style.cssText='another';handlers.get('pointercancel')(event);assert.equal(root.style.cssText,'changed');assert.equal(records.length,1);
   handlers.get('pointerdown')({...event,target:Object.assign(new Element(),{closest:()=>true})});
   root.style.cssText='control';handlers.get('pointerup')(event);assert.equal(records.length,1);
+  const lower={...event,clientX:439,clientY:279,target:handles[1]};
+  handlers.get('pointerdown')(lower);handlers.get('pointermove')({...lower,clientX:459,clientY:299});
+  assert.equal(root.style.width,'360px');assert.equal(root.style.height,'220px');
+  root.style.cssText='lower resized';handlers.get('pointerup')(lower);assert.deepEqual(records,['baseline','control']);
  }finally{Object.assign(globalThis,previous);}
 });

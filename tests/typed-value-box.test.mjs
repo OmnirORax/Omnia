@@ -30,18 +30,20 @@ test('clicked value boxes preview typed numbers, ignore movement while typing an
  const f=environment(),writes=[],previews=[],errors=[];let value=12,dispose;
  try{
   dispose=bindOperationValueControl(f.input,{label:'Size',min:6,max:72,integer:true,step:1,read:()=>value,preview:n=>previews.push(n),commit:n=>{value=n;writes.push(n);},feedback:error=>errors.push(error),loadDial:async()=>assert.fail('typing must not open a dial')});
-  f.send('pointerdown');f.send('pointerup');f.send('mousemove',{movementY:-600});assert.equal(previews.at(-1),undefined,'vertical motion does not adjust a value box');f.send('mousemove',{movementX:12});assert.equal(previews.at(-1),14);
+  f.send('pointerdown');f.send('pointerup');f.send('mousemove',{movementY:-600});assert.equal(previews.at(-1),undefined,'vertical motion does not adjust a value box');f.send('mousemove',{movementX:18});assert.equal(previews.at(-1),14);
   f.type('18');assert.equal(f.input.value,'18');assert.equal(previews.at(-1),18);assert.equal(value,12);assert.deepEqual(errors,[]);
   f.send('mousemove',{movementX:600});assert.equal(previews.at(-1),18);f.send('keydown',{key:'Enter'});assert.deepEqual(writes,[18]);assert.equal(f.doc.pointerLockElement,null);
   f.send('pointerdown');f.type('25');f.send('pointerdown');assert.deepEqual(writes,[18,25]);
   f.send('pointerdown');f.type('30');f.send('keydown',{key:'Escape'});assert.equal(value,25);assert.equal(f.input.value,'25');assert.equal(previews.at(-1),undefined);
  }finally{dispose?.();f.restore();}
 });
-test('invalid or fractional integer text stays editable; backspace and Delete can correct it',()=>{
+test('out-of-range typed integers clamp; invalid or fractional numbers remain editable',()=>{
  const f=environment(),errors=[];let value=12,dispose;
  try{
   dispose=bindOperationValueControl(f.input,{label:'Size',min:6,max:72,integer:true,step:1,read:()=>value,preview(){},commit:n=>value=n,feedback:error=>errors.push(error),loadDial:async()=>assert.fail('no dial')});
-  f.send('pointerdown');f.type('99');f.send('keydown',{key:'Enter'});assert.equal(value,12);assert.equal(f.doc.pointerLockElement,f.input);assert.match(errors.at(-1),/Maximum/);
+  f.send('pointerdown');f.type('99');f.send('keydown',{key:'Enter'});assert.equal(value,72);assert.equal(f.doc.pointerLockElement,null);
+  f.send('pointerdown');f.type('0');f.send('keydown',{key:'Enter'});assert.equal(value,6);
+  f.send('pointerdown');f.type('9.5');f.send('keydown',{key:'Enter'});assert.equal(value,6);assert.equal(f.doc.pointerLockElement,f.input);assert.match(errors.at(-1),/whole number/);
   f.send('keydown',{key:'Backspace'});f.send('keydown',{key:'Enter'});assert.equal(value,9);
   f.send('pointerdown');f.type('6.5');f.send('keydown',{key:'Enter'});assert.equal(value,9);assert.match(errors.at(-1),/whole number/);
   f.send('keydown',{key:'Delete'});f.type('8');f.send('pointerdown');assert.equal(value,8);
@@ -67,7 +69,7 @@ test('typed values hand off through Shift configuration and resume sliding witho
   dispose=bindOperationValueControl(f.input,{label:'Size',min:6,max:72,integer:true,step:1,read:()=>value,preview:n=>previews.push(n),commit:n=>value=n,feedback:error=>assert.fail(error),loadDial:async()=>({mountOperationMathDial(_host,parameter){number=parameter;return()=>parameter.restore();}})});
   f.send('pointerdown');f.send('pointerup');f.type('18');f.send('keydown',{key:'Shift'});await Promise.resolve();assert.equal(number.value,18);assert.equal(value,12);assert.equal(f.doc.pointerLockElement,null);
   f.send('keydown',{key:'Shift'});assert.equal(f.doc.pointerLockElement,f.input);assert.equal(previews.at(-1),18);
-  f.send('mousemove',{movementX:6});assert.equal(previews.at(-1),19);f.send('keydown',{key:'Enter'});assert.equal(value,19);
+  f.send('mousemove',{movementX:9});assert.equal(previews.at(-1),19);f.send('keydown',{key:'Enter'});assert.equal(value,19);
  }finally{dispose?.();f.restore();}
 });
 test('slide confirmation is accepted outside the box before world activation bindings can reject it',()=>{
@@ -75,7 +77,7 @@ test('slide confirmation is accepted outside the box before world activation bin
  try{
   shortcuts.initialize({getItem:()=>null,setItem(){}});shortcuts.assign(POINTER_BINDINGS.find(item=>item.id==='gesture:move'),'',POINTER_BINDINGS);
   dispose=bindOperationValueControl(f.input,{label:'Size',min:6,max:72,integer:true,step:1,read:()=>value,preview(){},commit:n=>value=n,feedback:error=>assert.fail(error),loadDial:async()=>assert.fail('no dial')});
-  f.send('pointerdown');f.send('pointerup');f.send('mousemove',{movementX:12});
+  f.send('pointerdown');f.send('pointerup');f.send('mousemove',{movementX:18});
   const outside=new Element();outside.closest=selector=>selector==='#world,.cm-content'?outside:null;
   const click=f.send('pointerdown',{target:outside,clientX:5000,clientY:-1000});assert.equal(click.prevented,true);assert.equal(value,14);assert.equal(f.doc.pointerLockElement,null);
  }finally{dispose?.();f.restore();shortcuts.restore(saved);}
@@ -86,7 +88,7 @@ test('sliding ignores unlocked cursor drift while waiting for the browser lock',
   f.input.requestPointerLock=()=>new Promise(resolve=>{grant=()=>{f.doc.pointerLockElement=f.input;f.doc.dispatchEvent(new Event('pointerlockchange'));resolve();};});
   dispose=bindOperationValueControl(f.input,{label:'Size',min:6,max:72,integer:true,step:1,read:()=>value,preview:n=>previews.push(n),commit:n=>value=n,feedback:error=>assert.fail(error),loadDial:async()=>assert.fail('no dial')});
   f.send('pointerdown');f.send('pointermove',{clientX:5000,clientY:2000,movementX:1000});assert.equal(previews.at(-1),undefined);
-  grant();await Promise.resolve();f.send('pointerup');f.send('mousemove',{clientX:5000,clientY:2000,movementX:6,movementY:1000});assert.equal(previews.at(-1),13,'only relative horizontal movement contributes after lock');
+  grant();await Promise.resolve();f.send('pointerup');f.send('mousemove',{clientX:5000,clientY:2000,movementX:9,movementY:1000});assert.equal(previews.at(-1),13,'only relative horizontal movement contributes after lock');
   f.send('pointerdown');assert.equal(value,13);assert.equal(f.doc.pointerLockElement,null);
  }finally{dispose?.();f.restore();}
 });
@@ -113,7 +115,7 @@ test('the numeric session owns the whole Enter press before general context hand
  try{
   window.addEventListener('keydown',e=>{if(e.key==='Enter')leaked.push(e.type);});window.addEventListener('keyup',e=>{if(e.key==='Enter')leaked.push(e.type);});
   dispose=bindOperationValueControl(f.input,{label:'Size',min:0,max:100,step:1,read:()=>value,preview(){},commit:n=>value=n,feedback:message=>assert.fail(message),loadDial:async()=>assert.fail('no dial')});
-  f.send('pointerdown');f.send('pointerup');f.send('mousemove',{movementX:12});f.send('keydown',{key:'Enter'});assert.equal(value,14);assert.deepEqual(leaked,[]);
+  f.send('pointerdown');f.send('pointerup');f.send('mousemove',{movementX:18});f.send('keydown',{key:'Enter'});assert.equal(value,14);assert.deepEqual(leaked,[]);
  }finally{dispose?.();f.restore();}
 });
 
@@ -165,7 +167,7 @@ test('arrow keys step the active parameter and hand back to mouse movement witho
   dispose=bindOperationValueControl(f.input,{label:'Size',min:6,max:72,integer:true,step:1,read:()=>value,preview:n=>previews.push(n),commit:n=>{value=n;writes.push(n);},feedback:message=>assert.fail(message),loadDial:async()=>assert.fail('no dial')});
   assert.equal(f.send('keydown',{key:'ArrowRight'}).prevented,undefined,'inactive arrows remain available to their context');
   f.send('pointerdown');f.send('pointerup');assert.equal(f.send('keydown',{key:'ArrowRight'}).prevented,true);assert.equal(previews.at(-1),13);f.send('keydown',{key:'ArrowLeft'});assert.equal(previews.at(-1),12);assert.deepEqual(writes,[]);
-  f.send('mousemove',{movementX:12});assert.equal(previews.at(-1),14);f.send('keydown',{key:'ArrowRight'});assert.equal(previews.at(-1),15);f.send('mousemove',{movementY:100});assert.equal(previews.at(-1),15);f.send('mousemove',{movementX:-6});assert.equal(previews.at(-1),14);f.send('keydown',{key:'Enter'});assert.deepEqual(writes,[14]);
+  f.send('mousemove',{movementX:18});assert.equal(previews.at(-1),14);f.send('keydown',{key:'ArrowRight'});assert.equal(previews.at(-1),15);f.send('mousemove',{movementY:100});assert.equal(previews.at(-1),15);f.send('mousemove',{movementX:-9});assert.equal(previews.at(-1),14);f.send('keydown',{key:'Enter'});assert.deepEqual(writes,[14]);
  }finally{dispose?.();f.restore();}
 });
 test('arrow stepping respects fractional increments, limits, typing and cancellation',()=>{

@@ -16,9 +16,15 @@ test('up and down follow the same image action column, while left and right reac
 });
 test('UI arrows focus and reveal a target and consume the press without activating it',()=>{
  const calls=[];const event={key:'ArrowDown',preventDefault:()=>calls.push('prevent'),stopImmediatePropagation:()=>calls.push('stop')};
- const target={focus:options=>calls.push(['focus',options]),scrollIntoView:options=>calls.push(['scroll',options])};
+ const target={focus:options=>calls.push(['focus',options]),scrollIntoView:options=>calls.push(['scroll',options]),matches:()=>false,click:()=>assert.fail('ordinary controls must not be activated')};
  assert.equal(routeUIArrowKey(event,()=>({current:rect(0,0),choices:[{target,rect:rect(0,30)}]})),true);
  assert.deepEqual(calls,['prevent','stop',['focus',{preventScroll:true}],['scroll',{block:'nearest',inline:'nearest'}]]);
+});
+test('vertical arrows immediately apply an image, but horizontal arrows only focus it',()=>{
+ const calls=[],target={focus:()=>calls.push('focus'),scrollIntoView:()=>calls.push('scroll'),matches:selector=>selector==='[data-scene-image-action="apply"]',click:()=>calls.push('apply')};
+ const resolve=()=>({current:rect(0,0),choices:[{target,rect:rect(120,30)}]});
+ for(const key of ['ArrowDown','ArrowRight'])assert.equal(routeUIArrowKey({key,preventDefault(){},stopImmediatePropagation(){}},resolve),true);
+ assert.deepEqual(calls,['focus','scroll','apply','focus','scroll']);
 });
 test('list boundary still owns the arrow, but native or world input and modified arrows are untouched',()=>{
  let consumed=0,resolved=0;
