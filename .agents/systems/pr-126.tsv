@@ -1,0 +1,99 @@
+sha	authored-at	systems	pr	subject
+3dd173d2860b28cd3d2901a348776a68b25e0928	2026-12-23T09:02:25+01:00	sliders,ui-navigation,windows	126	Align interaction regression tests with approved slider and UI behavior
+9fcf3a49e919f4549db1f5b6c2971824d7124905	2026-12-23T09:08:15+01:00	windows,wallpaper-color-picker	126	Anchor lower resize handles outside scrolling and guard wallpaper picker view
+dcd80189e51f4211d42bc97701c10c8257033336	2026-12-23T09:20:01+01:00	scene-refraction	126	Separate ripple refraction controls and add linked versus independent wave timing
+294974def6f0637667ef9f7c5aee470e4722274c	2026-12-23T09:27:47+01:00	sliders	126	Allow standalone Ctrl tap to select hovered slider
+739644e062fe4836047bad7df37cfad4c7a21ef1	2026-12-23T09:28:06+01:00	sliders	126	Switch directly between hovered slider modes and normal slider drag
+4e5962ba62ed969eda46c637429f9cdac2f37f0a	2026-12-23T09:29:06+01:00	sliders	126	Mark active normal slider adjustments for visual feedback
+d90974dd502b729630064424945c9aac8a91c395	2026-12-23T09:29:10+01:00	sliders	126	Glow the active slider using its current theme color
+3ac15d141af5553d37f94b69bcbf4e048f9e67ab	2026-12-23T09:30:05+01:00	sliders	126	Intensify active slider glow with layered shadows
+9369a8c0e3ce1f1ccea2ea0ba6d3480cb53a2631	2026-12-23T09:32:59+01:00	sliders	126	Apply selected multiplier or increment to horizontal slider movement
+3ffba7af851f66112f2b9e13c1ab37243d90a5e0	2026-12-23T09:38:27+01:00	sliders	126	Reuse locked slider input and shared math highlight for modifier adjustments
+f57080e8bf88c6ab4d172c845f0caa1bab694494	2026-12-23T09:41:19+01:00	sliders	126	Release simulated Enter before subsequent slider interactions
+b7ad4a91d3674dfe8e361798627518a77f9c033d	2026-12-23T09:44:14+01:00	sliders	126	Reset modifier mode on ordinary click of a selected slider
+b45415ffd5552de7e2441192658fb43d68e8321f	2026-12-23T09:46:06+01:00	sliders	126	Load existing mathematical active highlight before opening the dial
+cf1414ff19025859fbc106c5dc2129a4787224dd	2026-12-23T10:07:06+01:00	sliders	126	Simplify slider arithmetic to normal and Ctrl modes with Shift amount editing
+49a10cd2dcd3aaf661cd675543fd58cf473a3e00	2026-12-23T10:07:56+01:00	sliders	126	Toggle amount sliding and canonical math dial with Shift
+26735db16e83c1cce6e571ba19c93d4124f2df0a	2026-12-23T10:09:02+01:00	sliders	126	Toggle active slider arithmetic mode on Ctrl tap
+048631c88c3ab10b36f4d6af8384c3965a85b8f9	2026-12-23T10:33:38+01:00	sliders	126	Isolate math dial loading and preserve existing slider configuration; test Shift cycle
+c7c25707ea9726c864738a09106c727974856986	2026-12-23T10:41:08+01:00	sliders	126	Suspend slider input ownership while Shift amount dial has free cursor
+584b9ae85746cfbc2cf285bcad25c9354f7abbe4	2026-12-23T10:54:01+01:00	sliders	126	Deactivate amount slider state while math dial owns input
+b5c28f172e47542257c68a17cd7a7f4deb52b291	2026-12-23T10:54:09+01:00	sliders	126	Assert exclusive Shift amount slider and dial activation
+08b0e2dd2b0c560073966608801383ef10a53cf3	2026-12-23T10:54:57+01:00	sliders	126	Repair malformed Shift key condition
+c64263a7ea7b7a13c9b28912fc356b48365be425	2026-12-23T11:00:17+01:00	sliders	126	Allow nested dial resize slider while outer amount slider is suspended
+1e07547890fa11442b2ba171bcb571ac76bc36f5	2026-12-23T11:01:52+01:00	windows	126	Use shared relative pointer for window corner resizing
+5ce4730dfb521f657a84de07418387b4d16f220b	2026-12-23T11:03:06+01:00	windows	126	Use click-to-pick-up relative pointer for shared window repositioning
+2f98ace6c4de30d9c4cba0c63e4a94ff0d8d642a	2026-12-23T11:05:00+01:00	windows	126	Keep native cursor visible during click-to-place window manipulation
+12ac8218122685c9e6e68fc4257dbf3bf0024072	2026-12-23T11:05:02+01:00	windows	126	Keep native cursor visible during click-to-place window manipulation
+d394b13b90a6259d721d5c543c2db99d27da4af4	2026-12-23T11:05:10+01:00	windows	126	Test visible cursor click-to-place window interactions
+bc5700d725192d3950a4f40fd9d06645d63171f5	2026-12-23T11:05:12+01:00	windows	126	Test visible cursor click-to-place window interactions
+6135601e0a0fe712cc4ed2644da5f87f9d18a770	2026-12-23T11:05:15+01:00	windows	126	Test visible cursor click-to-place window interactions
+0bad06126cb8cd202cf8398e83c67ea81f594a40	2026-12-23T11:06:49+01:00	windows	126	Distinguish quick pickup taps from held window drags
+02e61e4b7ccb19f5487eea871162a78f77d5ec55	2026-12-23T11:06:51+01:00	windows	126	Distinguish quick pickup taps from held window drags
+b514d7461ccac23bf9c13d83784a15046547d1f6	2026-12-23T11:07:28+01:00	windows	126	Reflect browser cssText changes in window drag test fixture
+ca15010a0a6755191b68bc5143918f8b2fe45d51	2026-12-23T11:17:46+01:00	sliders	126	Commit and exit Ctrl slider on confirmation click
+9113600680a0596ecfebd0798f531a6cffcd007f	2026-12-23T11:19:53+01:00	sliders	126	Latch active slider operation with Alt after pointer release
+755a188660f8c396749853f10e14df98c4d59f0f	2026-12-23T11:21:06+01:00	sliders	126	Release pointer immediately on Alt and retain latched operation across outside clicks
+4bd3bf02070b0a1de6017e1870fe76146e3782d1	2026-12-23T11:23:01+01:00	sliders	126	Exit latched slider on left click
+b0a6e16bf0226e17db113e53b1f3cbe67282dbf1	2026-12-23T11:23:04+01:00	sliders	126	Test explicit Alt latch instead of obsolete implicit Ctrl selection
+69737a78126a62093400cdcc8cb3dc327d4811dc	2026-12-23T11:31:16+01:00	sliders	126	Preserve locked slider edits in history on input boundary and pointer cancellation
+0f410b7c4fc14626da714eb1f67a316c75defdac	2026-12-23T11:32:29+01:00	sliders	126	Commit slider then re-own field for Alt latch using existing adapter session
+4e98cb331140e2ac601ff443fa233786bb6a0217	2026-12-23T11:36:03+01:00	sliders	126	Commit Alt-locked value edits without releasing numeric ownership
+a892530e34b7adf820d349f163c63c7943b5e801	2026-12-23T11:39:35+01:00	sliders,undo-history	126	Record Alt slider exit in universal history and restore field ownership on undo
+759b0085786d8f310f5469207eb5b6eeb85f69aa	2026-12-23T11:40:30+01:00	sliders	126	Add Ctrl Shift midpoint subdivision using last two distinct slider values
+e5e3e8b59f166d4be6cda7f06afa4c9d9229cefd	2026-12-23T11:42:40+01:00	sliders	126	Make Ctrl multiplication and Ctrl Shift subdivision mutually exclusive
+e8dfec363b77a67e56abd703dc28501e6e395aaf	2026-12-23T11:46:10+01:00	sliders	126	Remove multiplication button hints and side-button adjustment from subdivision mode
+1fa9d53efee8113141b621dd3d2a7263c201d745	2026-12-23T11:47:56+01:00	sliders	126	Keep subdivision endpoints fixed and halve distance toward chosen endpoint
+38545e92390aaa4933f3329930e4b747a83f5894	2026-12-23T11:50:22+01:00	sliders	126	Anchor subdivision to a reversible signed axis around the fixed midpoint
+4870ee9c95c877d9199d5cd34ec60897d2e4d641	2026-12-23T11:53:12+01:00	sliders	126	Fix reversible subdivision axis using signed displacement from entry value without rounding feedback
+da31018802b423a2354430da65fb8aff2a8245df	2026-12-23T11:54:32+01:00	sliders	126	Center subdivision axis on original midpoint so reversals can cross it freely
+55c5a587145d35c27eab7f4990383d441c75814b	2026-12-23T11:55:58+01:00	sliders	126	Allow exact fractional subdivision through numeric control valueDrag.ts
+8d3192e2d58176540a7f1ebb78abf1babb69a22b	2026-12-23T11:56:02+01:00	sliders	126	Allow exact fractional subdivision through numeric control operationNumber.ts
+a795083ad2e1f4bbd382b6213237f3fbd4bf066d	2026-12-23T11:56:04+01:00	sliders	126	Allow exact fractional subdivision through numeric control operationValueControl.ts
+5569edd66dcb0da347c5b1dab99ffbaa9c352f63	2026-12-23T11:58:12+01:00	sliders	126	Include original entry endpoint in reversible subdivision axis
+f757053d222de7bd0cdef8024051b96e5403f9a8	2026-12-23T11:59:05+01:00	sliders	126	Keep normal scrub integer domain independent of fractional subdivision validation
+2808fa380a93c7db0c4d10cc79bcc1beed09fffc	2026-12-23T12:01:17+01:00	sliders	126	Refresh subdivision bounds from last two traversed values on Ctrl Shift
+6e1fdee9aba6f258885c63a78146b06e89f01911	2026-12-23T12:02:27+01:00	sliders	126	Do not snap authored value merely by reading slider configuration
+4f1b5e9762031f5e94a24b4b074036c5c63252d6	2026-12-23T12:03:05+01:00	sliders	126	Activate hovered arithmetic slider on modifier keydown including subdivision chord
+ce9823feb9aecd38309f714a53d0df1bbb260363	2026-12-23T12:04:42+01:00	sliders	126	Retain last distinct field values from typed and keyboard edits across slider sessions
+0d45e9bac5e06a7f94490093a902a2482daf914b	2026-12-23T12:06:33+01:00	sliders	126	Rebuild subdivision around authored values and isolated fractional validation
+d31800d9ca5ea006ed4f49470b0e6137bcc46fcb	2026-12-23T12:06:35+01:00	sliders	126	Rebuild subdivision around authored values and isolated fractional validation
+f7b9b671450645a9ec90d800f451c0d81774849d	2026-12-23T12:06:37+01:00	sliders	126	Rebuild subdivision around authored values and isolated fractional validation
+dc2d99672310c54d1dfa9b4666602f34c09be70a	2026-12-23T12:20:52+01:00	sliders	126	Drive numeric field arithmetic by left and right press with timed repeat
+0e67d6673e7f4408b03ef7535a75496e6a695fa4	2026-12-23T12:21:59+01:00	sliders	126	Persist toggled Ctrl arithmetic mode across button releases
+017110238cf16ca356cff19f835ea92ec571b6b7	2026-12-23T12:22:28+01:00	sliders	126	Start existing numeric text editing directly from hovered field
+0974885325535c3c783ffb5905412a35905f23c0	2026-12-23T12:23:26+01:00	sliders	126	Show compact mode-specific cursor glyphs on numeric field hover
+9fb03361c77aa0d803945acb8866d548dbd9c3d3	2026-12-23T12:24:26+01:00	sliders	126	Use standalone arithmetic glyph cursors without pointer or badge
+a3169a3834dec09fab2ad2767d132b36fdc24304	2026-12-23T12:26:10+01:00	sliders	126	Auto-confirm hover typing after idle or leaving field and ignore repeated digits
+127d0bdcaa3b46360d9eaa3c457511facceeace5	2026-12-23T12:27:34+01:00	sliders	126	Prevent legacy drag cursor from overriding arithmetic field cursors
+a1d6ecda1a509d97a00590133f98b1c83062edbe	2026-12-23T12:29:19+01:00	sliders	126	Toggle hovered arithmetic cursor synchronously on Ctrl keydown
+1cdf53d0d46700e63f7aace1d8af5e0caa8fc5d6	2026-12-23T12:30:32+01:00	sliders	126	Synchronize hover cursor and persistent subdivision and amount modes on modifier keys
+cdaa3cab6a929d61934ba9278ddf3ba6269ce84a	2026-12-23T12:31:08+01:00	sliders	126	Centralize cursor projection at shared interaction event boundary
+73b4f9bb300a6b8482e29ad434a34e309ec049a3	2026-12-23T12:31:15+01:00	sliders	126	Keep shared interaction boundary typed and remove remaining manual cursor refresh
+74a0121873c9af55a2bb1f24c4204815b2ad64d8	2026-12-23T12:33:59+01:00	sliders	126	Increase held arithmetic repeat speed
+ff730d051ea662f0939b5e2b72729650cdb4c1a6	2026-12-23T12:35:30+01:00	sliders	126	Modulate held arithmetic repeat rate by mouse velocity
+f5ef5147327f05db5323db88faaa57b5bbb3cb2e	2026-12-23T12:39:25+01:00	sliders	126	Control global arithmetic iteration rate with field wheel and transient readout
+edf7535f3ffb895d5a3cfc6f08627132548924c2	2026-12-23T12:40:44+01:00	sliders	126	Make iteration rate an editable numeric field using shared arithmetic interactions
+1883ae41df81be6a1a6223f4711c2052e6f96587	2026-12-23T12:42:27+01:00	sliders	126	Open iteration rate slider directly beneath cursor on middle click
+63c2e583c8c26e3c0e8364fdfc03321e0b9b0329	2026-12-23T12:43:48+01:00	sliders	126	Use actual Omnium operation value control for iteration rate popup
+b9c8fa3328f2cde5d2f3009d678f7d7cc34c2afd	2026-12-23T12:45:02+01:00	sliders	126	Place iteration slider beside its parent window using shared math dial placement
+329abc747522d66b5a84d333d57db2e15b7755d7	2026-12-23T12:50:45+01:00	sliders	126	Rename iteration rate control to ↔speed
+fd6270a8874acdb1431d9f60291205b5d9621a37	2026-12-23T12:51:27+01:00	sliders	126	Display rate label above iteration slider
+15faf12977c637087e6af7b93f939687b8a0a91a	2026-12-23T12:52:09+01:00	sliders	126	Use ↔rate label consistently
+dd7faccc0b3915f30fa694a6347fb8e63436169c	2026-12-23T13:18:37+01:00	auto-colorer	126	Honor glyph glow color limit in native UI text fallback
+124b1577374924c2f050e9b66454bc12f3451af9	2026-12-23T13:31:40+01:00	auto-colorer,windows	126	Restore spatial UI glyph ownership in resizable panel scroll bodies
+322a242bfb96930e9b62a7dd5f7c0e0e6baa0027	2026-12-23T13:33:56+01:00	workspace-launcher	126	Allow the local audio helper in historical launcher connection policy
+9b0499c8e306a834d58d2e57bfec4c8bda26eca8	2026-12-23T13:58:41+01:00	sliders	126	Default slider increment amount to one percent of maximum
+af4f70b91140279ff8a2975f2f48418dc2db33a8	2026-12-23T13:58:45+01:00	sliders	126	Use actual value bounds for slider increment defaults
+5028f12671302dea777a0d235afe9f10c7c52e96	2026-12-23T13:58:54+01:00	sliders	126	Cover percentage-based default slider increments
+2973f985c99503c705b5ff1bbb1a16b898bbf039	2026-12-23T14:10:32+01:00	sliders	126	Share numeric arithmetic mode globally across value fields
+dd572d973ebc6df60d4763e7558608255a361fd3	2026-12-23T14:12:51+01:00	sliders	126	Reuse rate popup for Shift arithmetic amount editing
+f477174a40a456855f87d03c3a949a4777e84426	2026-12-23T14:14:11+01:00	sliders	126	Set numeric values to bounds with mouse side buttons
+196c436892e82ce450773911fe5884efd7bce558	2026-12-23T14:14:16+01:00	sliders	126	Expose actual numeric bounds for instant minimum and maximum
+fe167060853922c218e612b87546385ea8fbeaac	2026-12-23T14:30:06+01:00	windows	126	Dispose panel drag and resize listeners on close and reattach on reopen
+ce9a3269388603397c0381ac65c84bc40d68a027	2026-12-23T14:50:46+01:00	sliders	126	Toggle fractional slider readouts with Q
+a14038334cf1d7b49cc70294984f9d66855aeb7b	2026-12-23T15:04:34+01:00	undo-history,sliders	126	Group undo history between Ctrl side-button presses
+47d07c8d2adb594b349444c6f3068816d656871d	2026-12-23T16:21:49+01:00	sliders	126	Keep dial visible when window edge blocks side placement
+5e4f760d4dec5fcbcae2319999f36bee5dacf707	2026-12-23T16:23:25+01:00	sliders	126	Anchor value dial placement to slider control
+643d7eeae06fe64d79db3e64ec396fe3eaf89b4b	2026-12-23T16:24:44+01:00	sliders	126	Use window bounds for dial placement fallback
+0145a06e01520dd73f0dc61b0fcc5a47d04f9159	2026-12-23T16:26:48+01:00	sliders,development-workflow	126	Restore PR 126 to a140383
