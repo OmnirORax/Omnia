@@ -98,8 +98,11 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     (document.fullscreenElement??document.body).append(input);speedReadout=input;
     const label=document.createElement('span');label.textContent=name;label.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;text-align:center;';(document.fullscreenElement??document.body).append(label);speedLabel=label;
     speedDispose=bindOperationValueControl(input,{label:name,min:kind==='rate'?1:Math.min(.1,base),max:kind==='rate'?1000:Math.max(100,base,amounts[kind]??base),step:kind==='rate'?1:Math.min(.1,base),read:()=>kind==='rate'?iterationRate:amounts[kind]??base,preview:n=>{if(kind==='rate')previewRate=n;},commit:n=>{if(kind==='rate')iterationRate=n;else amounts[kind]=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
-    const targetBounds=popupControlTarget(root);
-    const fit=()=>{const point=popupBesideTarget(targetBounds,input.getBoundingClientRect(),{x:8,y:24,width:Math.max(0,innerWidth-16),height:Math.max(0,innerHeight-32)},requested);input.style.left=point.x+'px';input.style.top=point.y+'px';label.style.left=point.x+'px';label.style.width=input.getBoundingClientRect().width+'px';label.style.top=(point.y-label.getBoundingClientRect().height)+'px';};
+    const rect=root.getBoundingClientRect();
+    const targetBounds=kind==='rate'?popupControlTarget(root):{x:rect.left,y:rect.top,width:rect.width,height:rect.height};
+    const fit=()=>{const child=input.getBoundingClientRect(),viewport={x:8,y:24,width:Math.max(0,innerWidth-16),height:Math.max(0,innerHeight-32)};
+      const right=targetBounds.x+targetBounds.width+8,left=targetBounds.x-child.width-8;
+      const point=kind==='rate'?popupBesideTarget(targetBounds,child,viewport,requested):right+child.width<=innerWidth-8||left>=8?{x:right+child.width<=innerWidth-8?right:left,y:Math.max(24,Math.min(targetBounds.y+(targetBounds.height-child.height)/2,innerHeight-8-child.height))}:popupBesideTarget(targetBounds,child,viewport,{x:targetBounds.x+targetBounds.width/2,y:targetBounds.y+targetBounds.height/2});input.style.left=point.x+'px';input.style.top=point.y+'px';label.style.left=point.x+'px';label.style.width=input.getBoundingClientRect().width+'px';label.style.top=(point.y-label.getBoundingClientRect().height)+'px';};
     const dispose=speedDispose,observer=new ResizeObserver(fit);observer.observe(input);window.addEventListener('resize',fit);speedDispose=()=>{observer.disconnect();window.removeEventListener('resize',fit);dispose?.();};fit();
     lastPoint=requested;pointerKnown=true;refreshCursor();
   };
