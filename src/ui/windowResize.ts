@@ -20,7 +20,7 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  for(const side of ['left','right'] as const){
   const handle=document.createElement('div');
   handle.setAttribute('aria-hidden','true');
-  handle.style.cssText=`position:absolute;bottom:0;${side}:0;width:16px;height:16px;z-index:10;touch-action:none;cursor:${side==='left'?'nesw':'nwse'}-resize;`;
+  handle.style.cssText=`position:sticky;bottom:0;${side}:0;float:${side};width:20px;height:20px;margin-top:-20px;z-index:10;touch-action:none;cursor:${side==='left'?'nesw':'nwse'}-resize;`;
   root.append(handle);
  }
  let active:{pointer:number;corner:Corner;before:string;box:Rect;x:number;y:number;limits:Limits}|undefined;
