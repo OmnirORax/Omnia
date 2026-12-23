@@ -91,9 +91,9 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(speedReadout?.isConnected){if(drag?.root===speedReadout)finish();closeSpeed();return;}
     if(drag)finish();
     if(!loadAmountDial)return;
-    const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.className=root.className;input.setAttribute('aria-label','Iteration rate (steps per second)');input.title='Iteration rate (steps/s)';input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:'+Math.max(60,root.getBoundingClientRect().width)+'px;';input.dataset.uiPaintOwner='';
+    const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.className=root.className;input.setAttribute('aria-label','↔speed');input.title='↔speed (steps/s)';input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:'+Math.max(60,root.getBoundingClientRect().width)+'px;';input.dataset.uiPaintOwner='';
     (document.fullscreenElement??document.body).append(input);speedReadout=input;
-    speedDispose=bindOperationValueControl(input,{label:'Iteration rate',min:1,max:1000,step:1,read:()=>iterationRate,preview:n=>{previewRate=n;},commit:n=>{iterationRate=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
+    speedDispose=bindOperationValueControl(input,{label:'↔speed',min:1,max:1000,step:1,read:()=>iterationRate,preview:n=>{previewRate=n;},commit:n=>{iterationRate=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
     const targetBounds=popupControlTarget(root),requested={x:event.clientX,y:event.clientY};
     const fit=()=>{const point=popupBesideTarget(targetBounds,input.getBoundingClientRect(),{x:8,y:8,width:Math.max(0,innerWidth-16),height:Math.max(0,innerHeight-16)},requested);input.style.left=point.x+'px';input.style.top=point.y+'px';};
     const dispose=speedDispose,observer=new ResizeObserver(fit);observer.observe(input);window.addEventListener('resize',fit);speedDispose=()=>{observer.disconnect();window.removeEventListener('resize',fit);dispose?.();};fit();
