@@ -63,12 +63,12 @@ test('typing addresses the numeric owner directly and replaces a prior arithmeti
  assert.equal(number.type('18.25'),true);assert.equal(number.current,18.25);assert.equal(number.value,6);assert.equal(number.currentConfiguration.mode,'value');assert.equal(number.type('1e'),false);assert.equal(number.current,18.25);
  number.commit(number.current,number.currentConfiguration);assert.equal(number.value,18.25);assert.equal(number.scrub().toValue(number.scrub().value),18.25);
 });
-test('typed values hand off through Shift configuration and resume sliding without an authored edit or jump',async()=>{
+test('typed values hand off through Alt+Shift configuration and resume sliding without an authored edit or jump',async()=>{
  const f=environment(),previews=[];let value=12,number,dispose;
  try{
   dispose=bindOperationValueControl(f.input,{label:'Size',min:6,max:72,integer:true,step:1,read:()=>value,preview:n=>previews.push(n),commit:n=>value=n,feedback:error=>assert.fail(error),loadDial:async()=>({mountOperationMathDial(_host,parameter){number=parameter;return()=>parameter.restore();}})});
-  f.send('pointerdown');f.send('pointerup');f.type('18');f.send('keydown',{key:'Shift'});await Promise.resolve();assert.equal(number.value,18);assert.equal(value,12);assert.equal(f.doc.pointerLockElement,null);
-  f.send('keydown',{key:'Shift'});assert.equal(f.doc.pointerLockElement,f.input);assert.equal(previews.at(-1),18);
+  f.send('pointerdown');f.send('pointerup');f.type('18');f.send('keydown',{key:'Shift',altKey:true});await Promise.resolve();assert.equal(number.value,18);assert.equal(value,12);assert.equal(f.doc.pointerLockElement,null);
+  f.send('keydown',{key:'Shift',altKey:true});assert.equal(f.doc.pointerLockElement,f.input);assert.equal(previews.at(-1),18);
   f.send('mousemove',{movementX:9});assert.equal(previews.at(-1),19);f.send('keydown',{key:'Enter'});assert.equal(value,19);
  }finally{dispose?.();f.restore();}
 });
@@ -184,7 +184,7 @@ test('arrow steps inherit the configured numeral base and arithmetic',async()=>{
  try{
   for(const config of [{mode:'value',base:2,anchor:10,count:0,value:10},{mode:'halving',base:1,anchor:24,count:1,value:12}]){
    let value=config.value;dispose=bindOperationValueControl(f.input,{label:'Value',min:0,max:100,integer:true,step:1,read:()=>value,preview(){},commit:n=>value=n,feedback:message=>assert.fail(message),loadDial:async()=>({mountOperationMathDial(_host,number){number.commit(config.value,config);return()=>number.restore();}})});
-   f.send('pointerdown');f.send('pointerup');f.send('keydown',{key:'Shift'});await Promise.resolve();f.send('keydown',{key:'Shift'});f.send('keydown',{key:'ArrowRight'});assert.equal(f.input.value,config.mode==='value'?'12':'6');f.send('keydown',{key:'ArrowLeft'});assert.equal(f.input.value,String(config.value));f.send('keydown',{key:'Enter'});assert.equal(value,config.value);dispose();dispose=undefined;
+   f.send('pointerdown');f.send('pointerup');f.send('keydown',{key:'Shift',altKey:true});await Promise.resolve();f.send('keydown',{key:'Shift',altKey:true});f.send('keydown',{key:'ArrowRight'});assert.equal(f.input.value,config.mode==='value'?'12':'6');f.send('keydown',{key:'ArrowLeft'});assert.equal(f.input.value,String(config.value));f.send('keydown',{key:'Enter'});assert.equal(value,config.value);dispose();dispose=undefined;
   }
  }finally{dispose?.();f.restore();}
 });

@@ -101,7 +101,7 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
 },feedback);
 installQuestPointer();
 // An active numeric session gets its inputs before scene and shortcut routing.
-installValueDrag();
+installValueDrag(()=>import('./ui/operationMathDial.tsx'));
 installUIArrowNavigation(capturingShortcut);
 const SCREEN_COLOR_PICKER_ID='world:screen-color';
 // Native sampling must start on the trusted keydown, before release replay.

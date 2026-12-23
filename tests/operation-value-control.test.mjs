@@ -3,7 +3,7 @@ import {bindOperationValueControl} from '../src/ui/operationValueControl.ts';
 import {installValueDrag,registerValueDrag,scaleActiveValueDrag} from '../src/ui/valueDrag.ts';
 import {registerWindow} from '../src/ui/windowDismissal.ts';
 
-test('a value box slides first; Shift toggles free configuration and resumes with accepted value, bounds and snap',async()=>{
+test('a value box slides first; Alt+Shift toggles free value configuration; Shift cycles amount editing and resumes with accepted value, bounds and snap',async()=>{
  const names=['window','document','Element','Node','HTMLInputElement'],saved=Object.fromEntries(names.map(k=>[k,globalThis[k]]));
  const handlers=new Map(),doc=new EventTarget();doc.pointerLockElement=null;doc.hidden=false;doc.documentElement={classList:{add(){},remove(){}}};doc.exitPointerLock=()=>{doc.pointerLockElement=null;doc.dispatchEvent(new Event('pointerlockchange'));};
  class Element{isConnected=true;dataset={};style={};children=[];type='button';ownerDocument=doc;capture=false;value='12';
@@ -11,26 +11,26 @@ test('a value box slides first; Shift toggles free configuration and resumes wit
  doc.body=new Element();doc.createElement=()=>new Element();
  Object.assign(globalThis,{Element,Node:Element,HTMLInputElement:Element,document:doc,window:{addEventListener(type,fn){const list=handlers.get(type)??[];list.push(fn);handlers.set(type,list);},removeEventListener(){}}});
  try{
-  installValueDrag();const box=new Element(),previews=[],writes=[];let authored=12,number,manual=20,arithmetic;
+  let amountNumber; installValueDrag(async()=>({mountOperationMathDial:(_host,parameter)=>{amountNumber=parameter;return()=>parameter.restore();}}));const box=new Element(),previews=[],writes=[];let authored=12,number,manual=20,arithmetic;
   const dispose=bindOperationValueControl(box,{label:'Size',min:6,max:72,integer:true,step:1,read:()=>authored,preview:n=>previews.push(n),commit:n=>{authored=n;writes.push(n);},feedback:message=>assert.fail(message),loadDial:async()=>({mountOperationMathDial:(host,parameter,done)=>{number=parameter;const unregister=registerWindow(host,()=>{},1,true,()=>{parameter.commit(manual,arithmetic);parameter.setLimit('max',30);parameter.setSnap(2);queueMicrotask(done);});return()=>{unregister();parameter.restore();};}})});
   const send=(type,extra={})=>{const event={type,target:box,button:0,buttons:1,pointerType:'mouse',pointerId:1,clientX:120,clientY:110,movementX:0,movementY:0,detail:1,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(event);if(event.stopped)break;}return event;};
   send('pointerdown');assert.equal(doc.pointerLockElement,box);assert.equal(doc.body.children.length,0,'first click starts sliding without opening configuration');
   send('pointerup',{buttons:0});send('mousemove',{buttons:0,movementX:18});assert.equal(previews.at(-1),14);assert.equal(authored,12);
-  send('keydown',{key:'Shift'});await Promise.resolve();assert.equal(doc.pointerLockElement,null);assert.equal(doc.body.children.length,1);assert.equal(box.dataset.mathActive,'','the actual source box identifies the configured DOF');assert.equal(number.value,14);
-  send('keydown',{key:'Shift',repeat:true});assert.equal(doc.pointerLockElement,null);
+  send('keydown',{key:'Shift',altKey:true});await Promise.resolve();assert.equal(doc.pointerLockElement,null);assert.equal(doc.body.children.length,1);assert.equal(box.dataset.mathActive,'','the actual source box identifies the configured DOF');assert.equal(number.value,14);
+  send('keydown',{key:'Shift',altKey:true,repeat:true});assert.equal(doc.pointerLockElement,null);
   const panel=doc.body.children[0];assert.equal(send('pointerdown',{target:panel}).prevented,undefined,'configuration can receive ordinary clicks');
   const scaler=new Element();panel.append(scaler);let scale=1;const stopScale=registerValueDrag(scaler,{read:()=>({value:scale,min:.1,max:4,step:.1,pixelsPerStep:6}),input:n=>scale=n,commit:n=>scale=n,cancel:n=>scale=n});send('pointerdown',{target:scaler});send('pointerup',{target:scaler,buttons:0});send('mousemove',{target:scaler,movementX:6,buttons:0});send('pointerdown',{target:scaler});assert.equal(scale,1.1);assert.equal(doc.pointerLockElement,null);assert.equal(doc.body.children.length,1,'nested dial controls return to the paused outer operation');stopScale();
   send('pointermove',{target:panel,clientX:500,clientY:350,buttons:0});assert.equal(previews.at(-1),14,'free pointer movement cannot slide the value');
-  send('keydown',{key:'Shift'});await Promise.resolve();assert.equal(doc.pointerLockElement,box);assert.equal(doc.body.children.length,0);assert.equal(box.dataset.mathActive,'','resuming adjustment retains the shared active indicator');assert.equal(authored,12);assert.equal(previews.at(-1),20);
+  send('keydown',{key:'Shift',altKey:true});await Promise.resolve();assert.equal(doc.pointerLockElement,box);assert.equal(doc.body.children.length,0);assert.equal(box.dataset.mathActive,'','resuming adjustment retains the shared active indicator');assert.equal(authored,12);assert.equal(previews.at(-1),20);
   send('mousemove',{clientX:500,clientY:350,buttons:0});assert.equal(previews.at(-1),20,'resume rebases without a jump');
   send('mousemove',{clientX:500,clientY:350,movementX:9,buttons:0});assert.equal(previews.at(-1),22,'new snap is used');
   send('mousemove',{clientX:500,clientY:350,movementX:1000,buttons:0});assert.equal(previews.at(-1),30,'new maximum is used');
   send('pointerdown');assert.deepEqual(writes,[30]);assert.equal(doc.pointerLockElement,null);
-  manual=24;send('pointerdown');send('pointerup',{buttons:0});send('keydown',{key:'Shift'});await Promise.resolve();const editor=doc.body.children[0];send('keydown',{key:'Enter',target:editor});send('keyup',{key:'Enter',target:editor});await Promise.resolve();assert.equal(doc.pointerLockElement,box,'Enter accepts configuration and resumes sliding');assert.equal(previews.at(-1),24);assert.equal(authored,30);send('keydown',{key:'Enter'});assert.deepEqual(writes,[30,24],'Enter while sliding applies the final value');send('keyup',{key:'Enter'});
+  manual=24;send('pointerdown');send('pointerup',{buttons:0});send('keydown',{key:'Shift',altKey:true});await Promise.resolve();const editor=doc.body.children[0];send('keydown',{key:'Enter',target:editor});send('keyup',{key:'Enter',target:editor});await Promise.resolve();assert.equal(doc.pointerLockElement,box,'Enter accepts configuration and resumes sliding');assert.equal(previews.at(-1),24);assert.equal(authored,30);send('keydown',{key:'Enter'});assert.deepEqual(writes,[30,24],'Enter while sliding applies the final value');send('keyup',{key:'Enter'});
   send('pointerdown');send('pointerup',{buttons:0});send('mousemove',{movementX:9,buttons:0});send('keydown',{key:'Escape'});assert.equal(authored,24);assert.equal(doc.pointerLockElement,null);assert.equal(previews.at(-1),undefined);
-  manual=12;arithmetic={mode:'halving',base:1,anchor:24,count:1,value:12};send('pointerdown');send('pointerup',{buttons:0});send('keydown',{key:'Shift'});await Promise.resolve();send('keydown',{key:'Shift'});await Promise.resolve();send('mousemove',{movementX:9,buttons:0});assert.equal(previews.at(-1),6,'halving advances its exponent instead of reverting to +1');send('pointerdown');assert.deepEqual(writes,[30,24,6]);
-  send('pointerdown');send('pointerup',{buttons:0});send('mousemove',{movementX:-9,buttons:0});assert.equal(previews.at(-1),12,'a later click retains the accepted arithmetic rule');send('keydown',{key:'Shift'});await Promise.resolve();assert.equal(number.configuration.mode,'halving');assert.equal(number.configuration.count,1,'opening configuration preserves the current arithmetic count');send('keydown',{key:'Shift'});await Promise.resolve();send('keydown',{key:'Escape'});assert.equal(authored,6);
-  send('pointerdown');send('pointerup',{buttons:0});send('keydown',{key:'Shift'});await Promise.resolve();const nested=new Element();doc.body.children[0].append(nested);let nestedCancelled=false;const stopNested=registerValueDrag(nested,{read:()=>({value:1,step:1}),input(){},commit(){},cancel(){nestedCancelled=true;}});send('pointerdown',{target:nested});dispose();stopNested();assert.equal(nestedCancelled,true,'owner disposal also cancels an active nested dial adjustment');assert.equal(doc.body.children.length,0);assert.equal(box.dataset.mathActive,undefined,'disposing an active dial clears its source indicator');assert.equal(doc.pointerLockElement,null);assert.equal(previews.at(-1),undefined);number.commit(28);assert.deepEqual(writes,[30,24,6],'closing the owner cancels both modes and stale callbacks');
+  manual=12;arithmetic={mode:'halving',base:1,anchor:24,count:1,value:12};send('pointerdown');send('pointerup',{buttons:0});send('keydown',{key:'Shift',altKey:true});await Promise.resolve();send('keydown',{key:'Shift',altKey:true});await Promise.resolve();send('mousemove',{movementX:9,buttons:0});assert.equal(previews.at(-1),6,'halving advances its exponent instead of reverting to +1');send('pointerdown');assert.deepEqual(writes,[30,24,6]);
+  send('pointerdown');send('pointerup',{buttons:0});send('mousemove',{movementX:-9,buttons:0});assert.equal(previews.at(-1),12,'a later click retains the accepted arithmetic rule');send('keydown',{key:'Shift',altKey:true});await Promise.resolve();assert.equal(number.configuration.mode,'halving');assert.equal(number.configuration.count,1,'opening configuration preserves the current arithmetic count');send('keydown',{key:'Shift',altKey:true});await Promise.resolve();send('keydown',{key:'Escape'});assert.equal(authored,6);
+  send('pointerdown');send('pointerup',{buttons:0});send('keydown',{key:'Shift',altKey:true});await Promise.resolve();const nested=new Element();doc.body.children[0].append(nested);let nestedCancelled=false;const stopNested=registerValueDrag(nested,{read:()=>({value:1,step:1}),input(){},commit(){},cancel(){nestedCancelled=true;}});send('pointerdown',{target:nested});dispose();stopNested();assert.equal(nestedCancelled,true,'owner disposal also cancels an active nested dial adjustment');assert.equal(doc.body.children.length,0);assert.equal(box.dataset.mathActive,undefined,'disposing an active dial clears its source indicator');assert.equal(doc.pointerLockElement,null);assert.equal(previews.at(-1),undefined);number.commit(28);assert.deepEqual(writes,[30,24,6],'closing the owner cancels both modes and stale callbacks');
   const modifierBox=new Element();let value=8;
   const stopModifier=registerValueDrag(modifierBox,{read:()=>({value,min:1,max:100,step:1,pixelsPerStep:9}),input:n=>{value=n;},commit:n=>{value=n;},cancel:n=>{value=n;}});
   doc.elementFromPoint=()=>modifierBox;
@@ -42,7 +42,7 @@ test('a value box slides first; Shift toggles free configuration and resumes wit
   send('pointerdown',{target:modifierBox});assert.equal(doc.pointerLockElement,null);
   send('pointermove',{target:modifierBox,clientX:500});assert.equal(value,8,'moving unlocked does not edit the selected value');
   scaleActiveValueDrag(2);assert.equal(value,16,'selection retains mouse buttons without lock');
-  send('keydown',{key:'Alt',altKey:true});send('keyup',{key:'Alt'});assert.equal(doc.pointerLockElement,modifierBox);
+  send('keydown',{key:'Control',ctrlKey:true});send('keyup',{key:'Control'});assert.equal(doc.pointerLockElement,modifierBox);
   send('mousemove',{target:modifierBox,movementX:18});assert.equal(value,18);
   send('mousemove',{target:modifierBox,movementX:-9});assert.equal(value,17);
   send('pointerdown',{target:modifierBox});assert.equal(doc.pointerLockElement,null);
@@ -51,5 +51,15 @@ test('a value box slides first; Shift toggles free configuration and resumes wit
 
   send('keydown',{key:'Enter'});send('keyup',{key:'Enter'});assert.equal(doc.pointerLockElement,null);assert.equal(modifierBox.dataset.mathActive,undefined);
   stopModifier();
+  const amountBox=new Element();let amountValue=10;
+  const stopAmount=registerValueDrag(amountBox,{read:()=>({value:amountValue,min:0,max:100,step:1,pixelsPerStep:9}),input:n=>{amountValue=n;},commit:n=>{amountValue=n;},cancel:n=>{amountValue=n;}});
+  send('pointerdown',{target:amountBox});send('pointerup',{target:amountBox,buttons:0});
+  send('keydown',{key:'Shift'});assert.equal(doc.pointerLockElement,amountBox);assert.equal(doc.body.children.length,1,'first Shift shows amount readout without releasing lock');
+  send('keydown',{key:'3'});assert.match(doc.body.children[0].textContent,/3$/);assert.equal(amountValue,10);
+  send('keydown',{key:'Shift'});await Promise.resolve();assert.equal(doc.pointerLockElement,null);assert.equal(amountNumber.value,3);assert.equal(doc.body.children.length,2);
+  amountNumber.preview(4);send('keydown',{key:'Shift'});assert.equal(doc.pointerLockElement,amountBox);assert.equal(doc.body.children.length,1);
+  send('keydown',{key:'Enter'});send('keyup',{key:'Enter'});assert.equal(doc.pointerLockElement,amountBox);assert.equal(doc.body.children.length,0);
+  send('mousemove',{target:amountBox,movementX:9});assert.equal(amountValue,14,'accepted increment applies to original slider');
+  send('keydown',{key:'Escape'});assert.equal(amountValue,10);stopAmount();
  }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });
