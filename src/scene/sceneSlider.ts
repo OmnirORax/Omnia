@@ -7,7 +7,7 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
  return function slider(label:string,min:number,max:number|(()=>number),read:()=>number,commit:(n:number)=>void,options:{
     format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number;previewInterval?:number;mixed?:()=>boolean;
   }={}){
-    const {format=(n:number)=>String(n),preview,bitmap,parent=body,step=1,previewInterval=0,mixed}=options;
+    const {format=(n:number)=>String(Number(n.toPrecision(12))),preview,bitmap,parent=body,step=1,previewInterval=0,mixed}=options;
     const row=document.createElement('label') as SceneNumericRow,input=document.createElement('input'),value=box?undefined:document.createElement('output');
     row.className=box?'scene-slider scene-value-box':'scene-slider';input.type=box?'button':'range';input.min=String(min);input.step=String(step);
     input.setAttribute('aria-label',label);row.append(label,input);if(value)row.append(value);parent.append(row);
