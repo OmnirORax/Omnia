@@ -61,7 +61,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const rememberValue=(current:Drag,before:number)=>{if(Number.isFinite(before)&&Number.isFinite(current.next)&&before!==current.next)recent.set(current.root,[before,current.next]);};
   let subdivision:{root:HTMLElement;low:number;high:number;index:number;entrySide:number}|undefined;
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
-  const buttonModes=new WeakMap<HTMLElement,SelectionMode>();
+  let buttonMode:SelectionMode|undefined;
   const buttonAxes=new WeakMap<HTMLElement,NonNullable<typeof subdivision>>();
   const buttonDriven=(current:Drag|undefined)=>!!current&&(!!current.adapter.actual||!!current.adapter.buttonStep);
   let typingTimer:ReturnType<typeof setTimeout>|undefined;
@@ -84,7 +84,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const adapter=root?adapters.get(root):undefined;
     const next=root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter)?root:undefined;
     if(cursorRoot!==next){if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=next;if(next){previousCursor=next.style.cursor;previousPriority=next.style.getPropertyPriority('cursor');}}
-    if(next)next.style.setProperty('cursor',drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)?cursors.amount:(subdivision?.root===next||buttonAxes.has(next))?cursors.subdivide:(drag?.root===next?drag.selected:buttonModes.get(next))==='multiply'?cursors.multiply:cursors.increment,'important');
+    if(next)next.style.setProperty('cursor',drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)?cursors.amount:(buttonMode!=='multiply'&&(subdivision?.root===next||buttonAxes.has(next)))?cursors.subdivide:(drag?.root===next&&!buttonDriven(drag)?drag.selected:buttonMode)==='multiply'?cursors.multiply:cursors.increment,'important');
   };
   window.addEventListener('pointermove',()=>{refreshCursor();if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root)confirmSliding();},true);
   window.addEventListener('pointerdown',event=>{
@@ -254,8 +254,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       const field=numericInput(event.target),root=(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null)??field;
       const adapter=root&&!root.closest('[data-range-control]')?(adapters.get(root)??(field?inputAdapter(field):undefined)):undefined;
       if(root&&adapter&&(adapter.actual||adapter.buttonStep)&&!drag?.configuring){
-        if(drag?.root!==root){if(drag)finish();const config=adapter.read();if(!config)return;lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;drag={id:event.pointerId,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonModes.get(root)??(event.ctrlKey&&!event.shiftKey?'multiply':undefined),configuring:false,baseline:config.value,released:false,next:config.value};activate(drag,event);}
-        const current=drag!;if(!subdivision)subdivision=buttonAxes.get(root);stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();current.released=false;
+        if(drag?.root!==root){if(drag)finish();const config=adapter.read();if(!config)return;lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;drag={id:event.pointerId,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonMode,configuring:false,baseline:config.value,released:false,next:config.value};activate(drag,event);}
+        const current=drag!;if(buttonMode==='multiply')subdivision=undefined;else if(!subdivision)subdivision=buttonAxes.get(root);stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();current.released=false;
         const factor=event.button===2?2:.5;
         const tick=()=>{if(drag!==current||!current.root.isConnected){stopHold();return;}adjustActiveValueDrag(factor);};
         tick();if(drag===current){const repeat=()=>{if(!held||held.owner!==current)return;tick();if(held?.owner===current)held.timer=setTimeout(repeat,holdInterval());};held={owner:current,button:event.button,timer:setTimeout(repeat,180)};}return;
@@ -365,7 +365,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
             if(adapter){finish();const config=adapter.read();if(!config)return;stop(event);drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:mode,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);return;}
           }
         }
-        if(drag?.active&&!drag.configuring&&!multiplierEdit){stop(event);const current=drag;const wasSubdivision=subdivision?.root===current.root;subdivision=undefined;current.selected=wasSubdivision?'multiply':current.selected==='multiply'?undefined:'multiply';if(buttonDriven(current)){buttonAxes.delete(current.root);if(current.selected)buttonModes.set(current.root,current.selected);else buttonModes.delete(current.root);}if(current.selected)current.root.dataset.valueDragSelected=current.selected;else delete current.root.dataset.valueDragSelected;current.config={...current.config,value:current.next};const point=relative.position;current.x=point.x;current.y=point.y;if(!relative.active)startSliding(current);return;}
+        if(drag?.active&&!drag.configuring&&!multiplierEdit){stop(event);const current=drag;const wasSubdivision=subdivision?.root===current.root;subdivision=undefined;current.selected=wasSubdivision?'multiply':current.selected==='multiply'?undefined:'multiply';if(buttonDriven(current)){buttonAxes.delete(current.root);buttonMode=current.selected;}if(current.selected)current.root.dataset.valueDragSelected=current.selected;else delete current.root.dataset.valueDragSelected;current.config={...current.config,value:current.next};const point=relative.position;current.x=point.x;current.y=point.y;if(!relative.active)startSliding(current);return;}
       }
     }
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
@@ -375,14 +375,14 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if((event.key==='Control'||event.key==='Shift'&&event.ctrlKey)&&!event.repeat&&!event.metaKey&&!event.altKey&&!multiplierEdit&&!amountDial&&!drag?.configuring){
     const divide=event.shiftKey||event.key==='Shift';
     if(!divide&&cursorRoot&&(!drag?.active||drag.root!==cursorRoot)&&!operationLocked){
-      const root=cursorRoot;if(drag)finish();buttonAxes.delete(root);if(buttonModes.get(root)==='multiply')buttonModes.delete(root);else buttonModes.set(root,'multiply');stop(event);return;
+      const root=cursorRoot;if(drag)finish();buttonAxes.delete(root);buttonMode=buttonMode==='multiply'?undefined:'multiply';refreshCursor();stop(event);return;
     }
     if(!drag?.active&&pointerKnown){
       const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
       const adapter=root&&!root.closest('[data-range-control]')?(adapters.get(root)??(field?inputAdapter(field):undefined)):undefined;
-      if(root&&adapter&&(!divide||recent.has(root))){finish();const config=adapter.read();if(config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:divide?undefined:buttonModes.get(root)==='multiply'?undefined:'multiply',configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);if(!divide){if(buttonDriven(drag)){if(drag.selected)buttonModes.set(root,drag.selected);else buttonModes.delete(root);}stop(event);return;}}}
+      if(root&&adapter&&(!divide||recent.has(root))){finish();const config=adapter.read();if(config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:divide?undefined:buttonMode==='multiply'?undefined:'multiply',configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);if(!divide){if(buttonDriven(drag)){buttonMode=drag.selected;}stop(event);return;}}}
     }else if(drag?.active&&!divide){
-      const current=drag,wasSubdivision=subdivision?.root===current.root;subdivision=undefined;current.selected=wasSubdivision?'multiply':current.selected==='multiply'?undefined:'multiply';if(buttonDriven(current)){if(current.selected)buttonModes.set(current.root,current.selected);else buttonModes.delete(current.root);}if(current.selected)current.root.dataset.valueDragSelected=current.selected;else delete current.root.dataset.valueDragSelected;current.config={...current.config,value:current.next};const point=relative.position;current.x=point.x;current.y=point.y;if(!relative.active)startSliding(current);stop(event);return;
+      const current=drag,wasSubdivision=subdivision?.root===current.root;subdivision=undefined;current.selected=wasSubdivision?'multiply':current.selected==='multiply'?undefined:'multiply';if(buttonDriven(current)){buttonMode=current.selected;}if(current.selected)current.root.dataset.valueDragSelected=current.selected;else delete current.root.dataset.valueDragSelected;current.config={...current.config,value:current.next};const point=relative.position;current.x=point.x;current.y=point.y;if(!relative.active)startSliding(current);stop(event);return;
     }
    }
    if(event.key!==modifierTap?.key)modifierTap=undefined;
@@ -408,15 +408,15 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
     const adapter=root&&!root.closest('[data-range-control]')?(adapters.get(root)??(field?inputAdapter(field):undefined)):undefined;
     if(root&&adapter?.text&&(adapter.actual||adapter.buttonStep)){
-      finish();const config=adapter.read();if(config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonModes.get(root),configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}
+      finish();const config=adapter.read();if(config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonMode,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}
     }
    }
-   if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!drag?.active&&cursorRoot){const root=cursorRoot,field=numericInput(root),adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();if(adapter&&config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonModes.get(root),configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}}
+   if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!drag?.active&&cursorRoot){const root=cursorRoot,field=numericInput(root),adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();if(adapter&&config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonMode,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}}
    const current=drag;if(!current?.active)return;
    if((event.key==='Shift'&&event.ctrlKey||event.key==='Control'&&event.shiftKey)&&!event.repeat&&!event.metaKey&&!event.altKey&&!current.configuring){
     stop(event);modifierTap=undefined;selectionLatch.use();
     const pair=recent.get(current.root);if(!pair)return;
-    current.selected=undefined;buttonModes.delete(current.root);subdivision={root:current.root,low:Math.min(...pair),high:Math.max(...pair),index:0,entrySide:(current.adapter.actual?.()??current.next)>= (pair[0]+pair[1])/2?1:-1};
+    current.selected=undefined;buttonMode=undefined;subdivision={root:current.root,low:Math.min(...pair),high:Math.max(...pair),index:0,entrySide:(current.adapter.actual?.()??current.next)>= (pair[0]+pair[1])/2?1:-1};
     delete current.root.dataset.valueDragSelected;
     if(buttonDriven(current)&&subdivision)buttonAxes.set(current.root,subdivision);
     const point=relative.position;current.x=point.x;current.y=point.y;return;
