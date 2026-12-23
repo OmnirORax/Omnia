@@ -14,7 +14,7 @@ export function placeDocumentPanel(root:HTMLElement){
   const width=Math.min(available/4,available/(existing.length+1));
   const total=existing.reduce((sum,item)=>sum+item.box.width,0);
   const scale=total>0?Math.min(1,(available-width)/total):1;
-  let left=margin;
+  let left=margin+Math.max(0,(available-(total*scale+width))/2);
   for(const {panel,box} of existing){
     const before=panel.style.cssText,nextWidth=box.width*scale;
     Object.assign(panel.style,{left:`${left}px`,top:`${margin}px`,right:'auto',width:`${nextWidth}px`,minWidth:'0px'});
