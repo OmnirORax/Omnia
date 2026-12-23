@@ -60,11 +60,11 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const buttonDriven=(current:Drag|undefined)=>!!current&&(!!current.adapter.actual||!!current.adapter.buttonStep);
   let typingTimer:ReturnType<typeof setTimeout>|undefined;
   const clearTyping=()=>{if(typingTimer!==undefined){clearTimeout(typingTimer);typingTimer=undefined;}};
-  let holdSpeed=0,holdSample:{x:number;y:number;t:number}|undefined;
-  const holdInterval=()=>Math.max(12,40/(1+holdSpeed*Math.exp(-Math.max(0,performance.now()-(holdSample?.t??0))/120)/350));
-  window.addEventListener('pointermove',event=>{if(!held)return;const t=performance.now(),p=holdSample;if(p){const dt=Math.max(1,t-p.t);holdSpeed=.5*holdSpeed+.5*Math.hypot(event.clientX-p.x,event.clientY-p.y)*1000/dt;}holdSample={x:event.clientX,y:event.clientY,t};},true);
+  let iterationRate=25;
+  const holdInterval=()=>1000/iterationRate;
+  let speedReadout:HTMLOutputElement|undefined,speedTimer:ReturnType<typeof setTimeout>|undefined;
   let held:{owner:Drag;button:number;timer:ReturnType<typeof setTimeout>}|undefined;
-  const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;holdSpeed=0;holdSample=undefined;}};
+  const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;}};
   let lastPoint={x:0,y:0},pointerKnown=false;
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
   // Compact cursor glyphs share the same mode state as the arithmetic owner.
@@ -79,6 +79,19 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(next)next.style.setProperty('cursor',drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)?cursors.amount:(subdivision?.root===next||buttonAxes.has(next))?cursors.subdivide:(drag?.root===next?drag.selected:buttonModes.get(next))==='multiply'?cursors.multiply:cursors.increment,'important');
   };
   window.addEventListener('pointermove',()=>{refreshCursor();if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root)confirmSliding();},true);
+  window.addEventListener('wheel',event=>{
+    if(amountDial||event.ctrlKey||event.metaKey||!event.deltaY)return;
+    const target=event.target instanceof Element?event.target:null,field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
+    const adapter=root?adapters.get(root):undefined;
+    if(!root||root.closest('[data-range-control]')||!(adapter?.actual||adapter?.buttonStep||field&&!adapter))return;
+    stop(event);
+    iterationRate=Math.max(1,Math.min(100,iterationRate+(event.deltaY<0?5:-5)));
+    if(!speedReadout?.isConnected){speedReadout=document.createElement('output');speedReadout.className='axis-coordinate';speedReadout.style.cssText='z-index:2147483647;pointer-events:none;';speedReadout.dataset.uiPaintOwner='';(document.fullscreenElement??document.body).append(speedReadout);}
+    speedReadout.textContent=iterationRate+' steps/s';
+    positionCursorReadout(speedReadout,{x:event.clientX,y:event.clientY},0);
+    if(speedTimer!==undefined)clearTimeout(speedTimer);
+    speedTimer=setTimeout(()=>{speedReadout?.remove();speedReadout=undefined;speedTimer=undefined;},800);
+  },{capture:true,passive:false});
   const interactionEvent=<K extends keyof WindowEventMap>(type:K,handler:(event:WindowEventMap[K])=>void)=>window.addEventListener(type,event=>{try{handler(event);}finally{refreshCursor();}},true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});
   const amounts={multiply:2,increment:1};
@@ -225,7 +238,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         const current=drag!;if(!subdivision)subdivision=buttonAxes.get(root);stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();current.released=false;
         const factor=event.button===2?2:.5;
         const tick=()=>{if(drag!==current||!current.root.isConnected){stopHold();return;}adjustActiveValueDrag(factor);};
-        tick();if(drag===current){const repeat=()=>{if(!held||held.owner!==current)return;tick();if(held?.owner===current)held.timer=setTimeout(repeat,holdInterval());};holdSample={x:event.clientX,y:event.clientY,t:performance.now()};held={owner:current,button:event.button,timer:setTimeout(repeat,180)};}return;
+        tick();if(drag===current){const repeat=()=>{if(!held||held.owner!==current)return;tick();if(held?.owner===current)held.timer=setTimeout(repeat,holdInterval());};held={owner:current,button:event.button,timer:setTimeout(repeat,180)};}return;
       }
       if(buttonDriven(drag)&&drag?.active&&!drag.configuring){if(operationLocked)exitLocked();else finish();}
     }
