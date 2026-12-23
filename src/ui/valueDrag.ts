@@ -49,10 +49,10 @@ export function installValueDrag(){
   type SelectionMode='multiply'|'increment';
   type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   let drag:Drag|undefined,suppressClick=false,enterHeld=false;const suspended:Drag[]=[];
-  let lastPoint={x:0,y:0};
-  window.addEventListener('pointermove',event=>{if(drag&&!relative.locked)lastPoint={x:event.clientX,y:event.clientY};},true);
+  let lastPoint={x:0,y:0},pointerKnown=false;
+  window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
   const amounts={multiply:2,increment:1};
-  let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined,modifierTap:{drag:Drag;key:'Control'|'Alt'}|undefined;
+  let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined,modifierTap:{drag?:Drag;key:'Control'|'Alt'}|undefined;
   let multiplierReadout:HTMLOutputElement|undefined;
   const multiplierConfig={min:.1,max:100,step:.1,pixelsPerStep:9};
   const showMultiplier=()=>{
@@ -179,12 +179,22 @@ export function installValueDrag(){
   window.addEventListener('keyup',event=>{
     if(event.key==='Control'||event.key==='Alt'){
       const candidate=modifierTap;modifierTap=undefined;
-      if(candidate&&drag===candidate.drag&&event.key===candidate.key){stop(event);toggleMultiplier(event.key==='Alt'?'increment':'multiply');return;}
+      if(candidate&&drag===candidate.drag&&event.key===candidate.key){
+        if(event.key==='Control'&&!multiplierEdit&&pointerKnown){
+          const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=field??target?.closest<HTMLElement>('[data-value-drag]');
+          if(root&&!root.closest('[data-range-control]')&&(!drag||drag.selected)){
+            if(drag?.root===root){stop(event);if(drag.selected==='multiply')finish();else{drag.selected='multiply';root.dataset.valueDragSelected='multiply';}return;}
+            const adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();
+            if(adapter&&config){finish();stop(event);adapter.start?.();const current:Drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:true,selected:'multiply',configuring:false,baseline:config.value,released:true,next:config.value};drag=current;activeOwners.set(root,()=>{if(drag===current)finish(true);});root.dataset.valueDragSelected='multiply';selectionLatch.use();return;}
+          }
+        }
+        if(drag?.selected){stop(event);toggleMultiplier(event.key==='Alt'?'increment':'multiply');return;}
+      }
     }
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   },true);
   window.addEventListener('keydown',event=>{
-   if((event.key==='Control'||event.key==='Alt')&&drag?.selected&&!event.repeat&&!event.shiftKey&&!event.metaKey&&(event.key==='Control'?!event.altKey:!event.ctrlKey)){modifierTap={drag,key:event.key};stop(event);return;}
+   if((event.key==='Control'||event.key==='Alt')&&(drag?.selected||event.key==='Control'&&!drag)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&(event.key==='Control'?!event.altKey:!event.ctrlKey)){modifierTap={drag,key:event.key};stop(event);return;}
    if(event.key!==modifierTap?.key)modifierTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
    if(multiplierEdit){
