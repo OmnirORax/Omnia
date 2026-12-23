@@ -45,7 +45,7 @@ function inputAdapter(field:HTMLInputElement):Adapter{
 }
 export let scaleActiveValueDrag=(_factor:number):boolean=>false;
 export function installValueDrag(){
-  type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
+  type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:boolean;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   let drag:Drag|undefined,suppressClick=false,enterHeld=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0};
   window.addEventListener('pointermove',event=>{if(drag&&!relative.locked)lastPoint={x:event.clientX,y:event.clientY};},true);
@@ -56,29 +56,31 @@ export function installValueDrag(){
     const current=drag;if(!current)return;
     if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.next=Number(current.text);}
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
-    drag=suspended.pop();activeOwners.delete(current.root);relative.stop();
+    drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;relative.stop();
     if(current.root.hasPointerCapture(current.id))current.root.releasePointerCapture(current.id);
-    if(current.active)suppressClick=!cancel||!current.released;
+    if(current.active&&!current.selected)suppressClick=!cancel||!current.released;
     try{if(current.active){if(cancel)current.adapter.cancel(current.baseline);else current.adapter.commit(current.next);}}
     finally{current.adapter.configure?.close(false);if(!drag?.active||drag.configuring)document.documentElement.classList.remove('value-dragging');}
   };
   const activate=(current:NonNullable<typeof drag>,event:MouseEvent|PointerEvent)=>{
     current.adapter.start?.();activeOwners.set(current.root,()=>{while(drag&&drag!==current&&suspended.includes(current))finish(true);if(drag===current)finish(true);});current.active=true;stop(event);claimUIPress(current.id,'pointerType' in event?event.pointerType:'mouse',event.buttons);
     selectionLatch.use();
+    if(current.selected){current.root.dataset.valueDragSelected='';return;}
     document.documentElement.classList.add('value-dragging');relative.start(current.root,{x:current.x,y:current.y},{requireLock:true});
   };
   window.addEventListener('pointerdown',event=>{
     if(event.button!==0||event.pointerType==='touch')return;
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
+    if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(event.ctrlKey&&root===drag.root){stop(event);finish();suppressClick=true;return;}else if(!event.ctrlKey||!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
     const paused=drag?.configuring?drag:undefined;
     if(paused){if(!root||root===paused.root||!paused.adapter.configure?.owns?.(root))return;}else{if(drag?.active){stop(event);finish();return;}finish(true);}
     suppressClick=false;if(!root||root.closest('[data-range-control]'))return;const adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();if(!adapter||!config)return;
     if(paused){suspended.push(paused);drag=undefined;}
-    lastPoint={x:event.clientX,y:event.clientY};drag={id:event.pointerId,root,adapter,config,x:event.clientX,y:event.clientY,active:false,configuring:false,baseline:config.value,released:false,next:config.value};
-    if(config.activation!=='drag')activate(drag,event);
+    lastPoint={x:event.clientX,y:event.clientY};drag={id:event.pointerId,root,adapter,config,x:event.clientX,y:event.clientY,active:false,selected:event.ctrlKey,configuring:false,baseline:config.value,released:false,next:config.value};
+    if(drag.selected||config.activation!=='drag')activate(drag,event);
   },true);
   const move=(event:MouseEvent|PointerEvent)=>{
-    const current=drag;if(!current||current.configuring)return;
+    const current=drag;if(!current||current.configuring||current.selected)return;
     if(current.active){stop(event);if(current.text!==undefined||!relative.locked)return;}
     if(!current.root.isConnected){finish(true);return;}
     if(!current.active){if(Math.abs(valueDragDistance(current.config,event.clientX-current.x,event.clientY-current.y))<4)return;activate(current,event);if(!relative.locked)return;}
@@ -92,15 +94,16 @@ export function installValueDrag(){
     const next=horizontalValue(config,bounded);if(next!==current.next){current.next=next;current.adapter.input(next);}
   };
   relative.observeMove(move);
-  window.addEventListener('pointerup',event=>{if(drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);},true);
-  window.addEventListener('mouseup',event=>{if(drag?.active&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
+  window.addEventListener('pointerup',event=>{if(drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);},true);
+  window.addEventListener('mouseup',event=>{if(drag?.active&&!drag.selected&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
   window.addEventListener('mousedown',event=>{if(relative.locked&&drag?.active&&!drag.configuring&&event.button===0){stop(event);if(drag.released)finish();}},true);
-  window.addEventListener('dragstart',event=>{if(drag)stop(event);},true);
-  window.addEventListener('pointercancel',event=>{if(drag?.id===event.pointerId&&!drag.configuring&&!relative.active)finish(true);},true);
+  window.addEventListener('dragstart',event=>{if(drag&&!drag.selected)stop(event);},true);
+  window.addEventListener('pointercancel',event=>{if(drag?.id===event.pointerId&&!drag.selected&&!drag.configuring&&!relative.active)finish(true);},true);
   window.addEventListener('lostpointercapture',event=>{if(drag?.id===event.pointerId&&!drag.active)finish(true);},true);
   const resume=(accept=true)=>{const current=drag;if(!current?.configuring)return;current.configuring=false;current.adapter.configure?.close(accept);const config=current.adapter.read();if(!config){finish(true);return;}current.config=config;current.next=config.value;current.released=true;current.x=lastPoint.x;current.y=lastPoint.y;suppressClick=false;document.documentElement.classList.add('value-dragging');relative.start(current.root,lastPoint,{requireLock:true});};
   scaleActiveValueDrag=factor=>{
    const current=drag;if(!current?.active||current.configuring)return false;
+   if(!current.root.isConnected){finish(true);return false;}
    const point=relative.sample({clientX:0,clientY:0});
    if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
    if(current.adapter.scale){
@@ -117,7 +120,7 @@ export function installValueDrag(){
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
    if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&suspended.length){stop(event);selectionLatch.use();finish();resume();return;}
    const current=drag;if(!current?.active)return;
-   if(event.key==='Shift'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&current.adapter.configure){stop(event);selectionLatch.use();if(event.repeat)return;if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.text=undefined;}if(current.configuring){resume();}else{current.configuring=true;relative.stop();suppressClick=false;document.documentElement.classList.remove('value-dragging');current.adapter.configure.open(resume);}return;}
+   if(!current.selected&&event.key==='Shift'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&current.adapter.configure){stop(event);selectionLatch.use();if(event.repeat)return;if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.text=undefined;}if(current.configuring){resume();}else{current.configuring=true;relative.stop();suppressClick=false;document.documentElement.classList.remove('value-dragging');current.adapter.configure.open(resume);}return;}
    if(!current.configuring&&(event.key==='ArrowLeft'||event.key==='ArrowRight')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.isComposing){
     stop(event);const point=relative.sample({clientX:0,clientY:0});
     if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;const config=current.adapter.read();if(!config){finish(true);return;}current.text=undefined;current.config=config;current.next=config.value;current.x=point.x;current.y=point.y;}
