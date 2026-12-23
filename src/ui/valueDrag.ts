@@ -114,7 +114,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const shiftOrigin=(current:Drag,distance:number)=>{const axis=current.config.axis&&Math.hypot(current.config.axis.x,current.config.axis.y)>0?current.config.axis:{x:1,y:0},length=Math.hypot(axis.x,axis.y);current.x+=distance*axis.x/length;current.y+=distance*axis.y/length;};
   const finish=(cancel=false)=>{
     const current=drag;if(!current)return;
-    if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.next=Number(current.text);}
+    if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;const before=current.next;current.next=Number(current.text);rememberValue(current,before);}
     const editing=current===amountOwner||!amountDial?multiplierEdit??pausedMultiplierEdit:undefined;if(editing)pausedMultiplierEdit=undefined; if(editing){closeAmountDial();if(!cancel)amounts[editing.mode]=multiplier;multiplierEdit=undefined;multiplierReadout?.remove();multiplierReadout=undefined;}
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
     operationLocked=false;subdivision=undefined;drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;delete current.root.dataset.mathActive;relative.stop();
@@ -344,7 +344,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     // Keyboard and mouse share one parameter and origin: returning to the mouse
     // must continue from this step instead of restoring the previous sample.
     shiftOrigin(current,valueDragDistance(current.config,point.x-current.x,point.y-current.y)-(next-current.config.value)/valueDragUnit(current.config));
-    if(next!==current.next){current.next=next;current.adapter.input(next);if(operationLocked&&!relative.active)checkpoint(current);}return;
+    if(next!==current.next){const before=current.next;current.next=next;current.adapter.input(next);rememberValue(current,before);if(operationLocked&&!relative.active)checkpoint(current);}return;
    }
    if(!current.configuring&&current.adapter.text&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
     const key=event.key;if(/^[\d.,+-]$/.test(key)||key==='Backspace'||key==='Delete'||current.text!==undefined&&/^[eE]$/.test(key)){
