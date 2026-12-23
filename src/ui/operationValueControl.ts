@@ -58,7 +58,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   scale:factor=>adjustValue(value=>value*factor),
   increment:delta=>adjustValue(value=>value+delta),
   text:{input:text=>{session?.number.type(text);button.value=text;},accept:text=>session?.number.type(text,true)??false},
-  input:n=>{const active=session;if(active?.scrub)active.number.preview(active.scrub.toValue(n),active.scrub.configuration(n));},commit:()=>{const active=session;if(!active)return;remember(active);if(!active.checkpointed||active.number.current!==active.baseline||active.mixed)commit(active.number.current);end();},cancel:()=>end(),configure:{owns:target=>!!session?.panel?.contains(target),open:resume=>{void openPanel(resume);},close:accept=>closePanel(accept)},
+  subdivide:n=>{session?.number.subdivide(n);},input:n=>{const active=session;if(active?.scrub)active.number.preview(active.scrub.toValue(n),active.scrub.configuration(n));},commit:()=>{const active=session;if(!active)return;remember(active);if(!active.checkpointed||active.number.current!==active.baseline||active.mixed)commit(active.number.current);end();},cancel:()=>end(),configure:{owns:target=>!!session?.panel?.contains(target),open:resume=>{void openPanel(resume);},close:accept=>closePanel(accept)},
  });
  button.onclick=()=>{if(disposed||button.disabled||session?.panel)return Promise.resolve();return openPanel();};
  const sync=()=>{if(disposed||committing)return;if(session&&(button.disabled||session.maximum!==maximum()||session.baseline!==options.read()||session.mixed!==(options.mixed?.()===true)))end();if(!session)display(options.read());};
