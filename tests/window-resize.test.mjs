@@ -36,5 +36,9 @@ test('corner pointer capture commits once, preserves ordinary controls and resto
   handlers.get('pointerdown')(lower);handlers.get('pointermove')({...lower,clientX:459,clientY:299});
   assert.equal(root.style.width,'360px');assert.equal(root.style.height,'220px');
   root.style.cssText='lower resized';handlers.get('pointerup')(lower);assert.deepEqual(records,['baseline','control']);
+  const lowerLeft={...event,clientX:101,clientY:279,target:handles[0]};
+  handlers.get('pointerdown')(lowerLeft);handlers.get('pointermove')({...lowerLeft,clientX:81,clientY:299});
+  assert.equal(root.style.left,'80px');assert.equal(root.style.width,'360px');assert.equal(root.style.height,'220px');
+  root.style.cssText='lower left resized';handlers.get('pointerup')(lowerLeft);assert.deepEqual(records,['baseline','control','lower resized']);
  }finally{Object.assign(globalThis,previous);}
 });

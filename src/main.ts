@@ -277,12 +277,13 @@ let cycleWallpaperPicker:(()=>void)|undefined,acceptWallpaperPicker:(()=>void)|u
 function pickScreenColor(){
  if(cancelWallpaperPicker){cycleWallpaperPicker?.();return;}
  if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
+ const pickerView=view;if(!pickerView){feedback('Select a wallpaper first.');return;}
  let base=store.world;const point=cursorPosition();
  const edit=(world:World,color:string)=>{
   const keys=backgroundPickerKeys(world),material=acReadMaterial(world,undefined,keys);
   return acEditMaterialWorld(world,undefined,keys,carrierPickerColorEdit(color,!!material.backgroundAutoColor),true);
  };
- if(!view.session.pickColor(point.x,point.y)){feedback('Select a wallpaper first.');return;}
+ if(!pickerView.session.pickColor(point.x,point.y)){feedback('Select a wallpaper first.');return;}
  const overlay=document.createElement('div');
  overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;cursor:none;touch-action:none;background:transparent;';
  overlay.setAttribute('data-spatial-exclude','');
@@ -315,26 +316,26 @@ function pickScreenColor(){
   cancelAnimationFrame(frame);overlay.remove();
   if(color&&store.world===base&&store.presentationWorld===store.world)
    attempt(()=>store.change(world=>acApplyAppearance(world,edit(world,color))));
-  showAppearancePreview(view.previewAppearance(store.world));
+  showAppearancePreview(pickerView.previewAppearance(store.world));
  };
  cancelWallpaperPicker=()=>finish();
  rebaseWallpaperPicker=()=>{
   if(store.presentationWorld!==store.world){finish();return;}
   base=store.world;
   const color=manual?manualColor:last;
-  if(color)showAppearancePreview(view.previewAppearance(edit(base,color)));
+  if(color)showAppearancePreview(pickerView.previewAppearance(edit(base,color)));
  };
  const preview=()=>{
   frame=0;
   if(store.world!==base||store.presentationWorld!==store.world){finish();return;}
   try{
-   const color=manual?manualColor:view.session.pickColor(x,y);
+   const color=manual?manualColor:pickerView.session.pickColor(x,y);
    if(color){
     const sample=hsv(color);
     sampledPosition(manual?saturation:sample.s,1-(manual?value:sample.v));
     dot.style.backgroundColor=color;
    }
-   if(color&&color!==last){last=color;showAppearancePreview(view.previewAppearance(edit(base,color)));}
+   if(color&&color!==last){last=color;showAppearancePreview(pickerView.previewAppearance(edit(base,color)));}
   }catch(error){finish();feedback(String(error));}
  };
  const refreshManual=()=>{
