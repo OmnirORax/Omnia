@@ -1,3 +1,4 @@
+import {createRelativePointer} from './relativePointer.ts';
 /** Corner resize uses one pickup rectangle. Opposite edges remain fixed even at size limits. */
 type Rect=Pick<DOMRect,'left'|'top'|'width'|'height'>;
 type Corner='nw'|'ne'|'sw'|'se';
@@ -24,7 +25,8 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   handle.style.cssText=`position:absolute;bottom:0;${side}:0;width:20px;height:20px;z-index:10;touch-action:none;cursor:${side==='left'?'nesw':'nwse'}-resize;`;
   root.append(handle);
  }
- let active:{pointer:number;corner:Corner;before:string;box:Rect;x:number;y:number;limits:Limits}|undefined;
+ let active:{pointer:number;corner:Corner;before:string;box:Rect;x:number;y:number;limits:Limits;released:boolean}|undefined;
+ const relative=createRelativePointer(()=>finish(true));
  const cursor=(corner?:Corner)=>{
   const value=corner?(corner==='nw'||corner==='se'?'nwse':'nesw'):null;
   if(root.getAttribute('data-spatial-resize-cursor')===value)return;
@@ -41,29 +43,33 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   if(active||event.button!==0)return;
   const corner=hit(event);if(!corner)return;
   const box=root.getBoundingClientRect(),style=getComputedStyle(root);
-  active={pointer:event.pointerId,corner,before:root.style.cssText,box,x:event.clientX,y:event.clientY,limits:{
+  active={released:false,pointer:event.pointerId,corner,before:root.style.cssText,box,x:event.clientX,y:event.clientY,limits:{
    minWidth:size(style.minWidth,1),minHeight:size(style.minHeight,1),
    maxWidth:size(style.maxWidth,innerWidth-16),maxHeight:size(style.maxHeight,innerHeight-16)
   }};
   event.preventDefault();event.stopImmediatePropagation();
-  cursor(corner);root.setPointerCapture(event.pointerId);
+  cursor(corner);relative.start(root,{x:event.clientX,y:event.clientY},{requireLock:true});
  },true);
- root.addEventListener('pointermove',event=>{
-  if(!active){cursor(event.buttons?undefined:hit(event));return;}
-  if(event.pointerId!==active.pointer)return;
-  const next=resizeFromCorner(active.box,active.corner,event.clientX-active.x,event.clientY-active.y,active.limits);
+ root.addEventListener('pointermove',event=>{if(!active)cursor(event.buttons?undefined:hit(event));},true);
+ relative.observeMove(event=>{
+  if(!active||!relative.locked)return;
+  if(!root.isConnected){finish(true);return;}
+  const point=relative.sample(event);
+  const next=resizeFromCorner(active.box,active.corner,point.x-active.x,point.y-active.y,active.limits);
   event.preventDefault();event.stopImmediatePropagation();
   Object.assign(root.style,{left:`${next.left}px`,top:`${next.top}px`,right:'auto',width:`${next.width}px`,height:`${next.height}px`});
- },true);
- const finish=(event:PointerEvent,cancel:boolean)=>{
-  if(!active||active.pointer!==event.pointerId)return;
-  const before=active.before;active=undefined;cursor();
+ });
+ function finish(cancel:boolean){
+  if(!active)return;
+  const before=active.before;active=undefined;relative.stop();cursor();
   if(cancel)root.style.cssText=before;
   else if(root.isConnected&&root.style.cssText!==before)record(before);
-  if(root.hasPointerCapture(event.pointerId))root.releasePointerCapture(event.pointerId);
- };
- root.addEventListener('pointerup',event=>finish(event,false),true);
- root.addEventListener('pointercancel',event=>finish(event,true),true);
- root.addEventListener('lostpointercapture',event=>finish(event,true));
+ }
+ const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
+ window.addEventListener('pointerup',event=>{if(active&&event.button===0){active.released=true;consume(event);}},true);
+ window.addEventListener('pointerdown',event=>{if(active&&active.released&&event.button===0){consume(event);finish(false);}},true);
+ window.addEventListener('keydown',event=>{if(active&&(event.key==='Escape'||event.key==='Enter')){consume(event);finish(event.key==='Escape');}},true);
+ window.addEventListener('pointercancel',()=>finish(true),true);
+ window.addEventListener('blur',()=>finish(true));
  root.addEventListener('pointerleave',()=>{if(!active)cursor();});
 }
