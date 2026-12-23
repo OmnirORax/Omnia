@@ -19,7 +19,7 @@ export function horizontalValue(config:NumberDrag,delta:number){
   return Number.isFinite(next)?Number(next.toPrecision(12)):value;
 }
 export function valueDragDistance(config:NumberDrag,dx:number,dy:number){const axis=config.axis;if(!axis)return dx;const length=Math.hypot(axis.x,axis.y);return length>0?(dx*axis.x+(Number.isFinite(dy)?dy:0)*axis.y)/length:dx;}
-type Adapter={scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
+type Adapter={increment?:(delta:number)=>NumberDrag|undefined;scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
 const adapters=new WeakMap<HTMLElement,Adapter>(),activeOwners=new WeakMap<HTMLElement,()=>void>();
 export const cancelValueDrag=(root:HTMLElement)=>activeOwners.get(root)?.();
 export function registerValueDrag(root:HTMLElement,adapter:Adapter){
@@ -46,11 +46,13 @@ function inputAdapter(field:HTMLInputElement):Adapter{
 }
 export let scaleActiveValueDrag=(_factor:number):boolean=>false;
 export function installValueDrag(){
-  type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:boolean;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
+  type SelectionMode='multiply'|'increment';
+  type Drag={id:number;root:HTMLElement;adapter:Adapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   let drag:Drag|undefined,suppressClick=false,enterHeld=false;const suspended:Drag[]=[];
   let lastPoint={x:0,y:0};
   window.addEventListener('pointermove',event=>{if(drag&&!relative.locked)lastPoint={x:event.clientX,y:event.clientY};},true);
-  let multiplier=2,multiplierEdit:{baseline:number;original:number;x:number;text?:string}|undefined,controlTap:Drag|undefined;
+  const amounts={multiply:2,increment:1};
+  let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined,modifierTap:{drag:Drag;key:'Control'|'Alt'}|undefined;
   let multiplierReadout:HTMLOutputElement|undefined;
   const multiplierConfig={min:.1,max:100,step:.1,pixelsPerStep:9};
   const showMultiplier=()=>{
@@ -62,14 +64,14 @@ export function installValueDrag(){
       (document.fullscreenElement??document.body).append(multiplierReadout);
     }
     const value=multiplierEdit?.text??String(Number(multiplier.toPrecision(8)));
-    multiplierReadout.textContent='MB5 × / MB4 ÷ '+value;
+    multiplierReadout.textContent=(multiplierEdit?.mode==='increment'?'MB5 + / MB4 − ':'MB5 × / MB4 ÷ ')+value;
     const rect=drag.root.getBoundingClientRect();
     positionCursorReadout(multiplierReadout,{x:rect.right,y:rect.top},0);
   };
   const relative=createRelativePointer(()=>{if(multiplierEdit)endMultiplier(true);else finish(true);});
   const endMultiplier=(cancel=false)=>{
     if(!multiplierEdit)return;
-    if(cancel)multiplier=multiplierEdit.original;
+    if(cancel)multiplier=multiplierEdit.original;else amounts[multiplierEdit.mode]=multiplier;
     multiplierEdit=undefined;relative.stop();multiplierReadout?.remove();multiplierReadout=undefined;
     document.documentElement.classList.remove('value-dragging');
   };
@@ -97,28 +99,31 @@ export function installValueDrag(){
   const activate=(current:NonNullable<typeof drag>,event:MouseEvent|PointerEvent)=>{
     current.adapter.start?.();activeOwners.set(current.root,()=>{while(drag&&drag!==current&&suspended.includes(current))finish(true);if(drag===current)finish(true);});current.active=true;stop(event);claimUIPress(current.id,'pointerType' in event?event.pointerType:'mouse',event.buttons);
     selectionLatch.use();
-    if(current.selected){current.root.dataset.valueDragSelected='';return;}
+    if(current.selected){current.root.dataset.valueDragSelected=current.selected;return;}
     document.documentElement.classList.add('value-dragging');relative.start(current.root,{x:current.x,y:current.y},{requireLock:true});
   };
-  const toggleMultiplier=()=>{
+  const toggleMultiplier=(mode:SelectionMode)=>{
     if(!drag?.selected||!drag.root.isConnected)return;
-    if(multiplierEdit){acceptMultiplier();return;}
-    multiplierEdit={baseline:multiplier,original:multiplier,x:lastPoint.x};
+    if(multiplierEdit){const same=multiplierEdit.mode===mode;if(!acceptMultiplier()||same)return;}
+    drag.selected=mode;drag.root.dataset.valueDragSelected=mode;
+    multiplier=amounts[mode];
+    multiplierEdit={mode,baseline:multiplier,original:multiplier,x:lastPoint.x};
     document.documentElement.classList.add('value-dragging');
     showMultiplier();
     relative.start(drag.root,lastPoint);
   };
   window.addEventListener('pointerdown',event=>{
-    controlTap=undefined;
+    modifierTap=undefined;
     if(multiplierEdit&&event.button===0){stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);acceptMultiplier();suppressClick=true;return;}
     if(event.button!==0||event.pointerType==='touch')return;
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
-    if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(event.ctrlKey&&root===drag.root){stop(event);finish();suppressClick=true;return;}else if(!event.ctrlKey||!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
+    const mode:SelectionMode|undefined=event.ctrlKey&&!event.altKey?'multiply':event.altKey&&!event.ctrlKey?'increment':undefined;
+    if(drag?.selected){if(!drag.root.isConnected){finish(true);}else if(mode&&root===drag.root){stop(event);if(mode===drag.selected)finish();else{drag.selected=mode;drag.root.dataset.valueDragSelected=mode;}suppressClick=true;return;}else if(!mode||!root||root.closest('[data-range-control]')){if(root){stop(event);suppressClick=true;}return;}else finish();}
     const paused=drag?.configuring?drag:undefined;
     if(paused){if(!root||root===paused.root||!paused.adapter.configure?.owns?.(root))return;}else{if(drag?.active){stop(event);finish();return;}finish(true);}
     suppressClick=false;if(!root||root.closest('[data-range-control]'))return;const adapter=adapters.get(root)??(field?inputAdapter(field):undefined),config=adapter?.read();if(!adapter||!config)return;
     if(paused){suspended.push(paused);drag=undefined;}
-    lastPoint={x:event.clientX,y:event.clientY};drag={id:event.pointerId,root,adapter,config,x:event.clientX,y:event.clientY,active:false,selected:event.ctrlKey,configuring:false,baseline:config.value,released:false,next:config.value};
+    lastPoint={x:event.clientX,y:event.clientY};drag={id:event.pointerId,root,adapter,config,x:event.clientX,y:event.clientY,active:false,selected:mode,configuring:false,baseline:config.value,released:false,next:config.value};
     if(drag.selected||config.activation!=='drag')activate(drag,event);
   },true);
   const move=(event:MouseEvent|PointerEvent)=>{
@@ -158,28 +163,29 @@ export function installValueDrag(){
     multiplierEdit.text=undefined;multiplierEdit.baseline=multiplier;multiplierEdit.x=relative.locked?relative.sample({clientX:0,clientY:0}).x:lastPoint.x;
     showMultiplier();return true;
    }
-   if(current.selected)factor=factor>1?multiplier:1/multiplier;
+   const delta=current.selected==='increment'?(factor>1?1:-1)*amounts.increment:undefined;
+   if(current.selected==='multiply')factor=factor>1?amounts.multiply:1/amounts.multiply;
    const point=relative.sample({clientX:0,clientY:0});
    if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
-   if(current.adapter.scale){
-    const config=current.adapter.scale(factor);if(!config)return true;
+   if(delta!==undefined?current.adapter.increment:current.adapter.scale){
+    const config=delta!==undefined?current.adapter.increment!(delta):current.adapter.scale!(factor);if(!config)return true;
     current.config=config;current.next=config.value;
    }else{
-    const config={...current.config,value:current.next},next=horizontalValue(config,(config.value*factor-config.value)/valueDragUnit(config));
+    const config={...current.config,value:current.next},next=horizontalValue(config,(delta??(config.value*factor-config.value))/valueDragUnit(config));
     current.next=next;current.config={...config,value:next};current.adapter.input(next);
    }
    current.x=point.x;current.y=point.y;return true;
   };
   window.addEventListener('keyup',event=>{
-    if(event.key==='Control'){
-      const candidate=controlTap;controlTap=undefined;
-      if(candidate&&drag===candidate){stop(event);toggleMultiplier();return;}
+    if(event.key==='Control'||event.key==='Alt'){
+      const candidate=modifierTap;modifierTap=undefined;
+      if(candidate&&drag===candidate.drag&&event.key===candidate.key){stop(event);toggleMultiplier(event.key==='Alt'?'increment':'multiply');return;}
     }
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   },true);
   window.addEventListener('keydown',event=>{
-   if(event.key==='Control'&&drag?.selected&&!event.repeat&&!event.altKey&&!event.shiftKey&&!event.metaKey){controlTap=drag;stop(event);return;}
-   if(event.key!=='Control')controlTap=undefined;
+   if((event.key==='Control'||event.key==='Alt')&&drag?.selected&&!event.repeat&&!event.shiftKey&&!event.metaKey&&(event.key==='Control'?!event.altKey:!event.ctrlKey)){modifierTap={drag,key:event.key};stop(event);return;}
+   if(event.key!==modifierTap?.key)modifierTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
    if(multiplierEdit){
     if(event.key==='Escape'){stop(event);endMultiplier(true);return;}
@@ -217,7 +223,7 @@ export function installValueDrag(){
    if(event.key==='Escape'){stop(event);finish(true);}
   },true);
   window.addEventListener('click',event=>{if(suppressClick&&event.detail>0){suppressClick=false;stop(event);}},true);
-  const cancelAll=()=>{enterHeld=false;controlTap=undefined;endMultiplier(true);while(drag)finish(true);};
+  const cancelAll=()=>{enterHeld=false;modifierTap=undefined;endMultiplier(true);while(drag)finish(true);};
   window.addEventListener('blur',cancelAll);window.addEventListener(PAGE_INPUT_SUSPEND,cancelAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});
 }
