@@ -1,4 +1,4 @@
-import {withoutRootPresentationPaint} from './spatialPresentationStyle.ts';
+import {withoutRootPresentationPaint,spatialStyleChanges} from './spatialPresentationStyle.ts';
 import {BUTTON_CONTOUR_SELECTOR,UI_BORDER_SELECTOR} from '../composer/runtime/appearance/registry.ts';
 import {nativeAppearance} from '../composer/runtime/historyBridge.ts';
 
@@ -32,12 +32,7 @@ function outerSvg(element:SVGElement){
 }
 export type PaintReporter=(entry:PaintElement,part:PaintPart)=>{status:'automatic'|'manual'|'excluded'|'unsupported';reason:string}|undefined;
 
-const positionOnly=/^(left|right|top|bottom):/;
-const translation=/^transform:\s*translate(?:3d|X|Y)?\(\s*[-.\d]+px(?:,\s*[-.\d]+px){0,2}\)$/;
-const translateProperty=/^translate:\s*-?[\d.]+(?:px|%)?(?:\s+-?[\d.]+(?:px|%)?)?(?:\s+0(?:px)?)?$/;
 const withoutOutputStyles=(style:string)=>style.replace(/--omnium-native-spatial-(?:x|y|field|background-ink|button-ink|icon-opacity|icon-brightness):[^;]*;?/g,'').trim();
-const withoutPlacement=(style:string)=>style.split(';').map(part=>part.trim()).filter(part=>part&&!positionOnly.test(part))
- .map(part=>translation.test(part)?'transform:translate':translateProperty.test(part)?'translate:placement':part).join(';');
 export const spatialOutput=(node:Node)=>node instanceof Element&&node.hasAttribute('data-spatial-presentation');
 export const nativeArtwork=/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3\uFE0F]/u;
 
@@ -260,6 +255,7 @@ export function createSpatialPaintDiscovery(){
  }
  const dispatchPlacement=(target:Element)=>{for(const listener of placements)listener(target);};
  const observer=new MutationObserver(records=>{
+  const moved=new Set<Element>();
   for(const record of records){
    const target=record.target instanceof Element?record.target:record.target.parentElement;
    if(!target||spatialOutput(target))continue;
@@ -299,7 +295,9 @@ export function createSpatialPaintDiscovery(){
     let before=withoutOutputStyles(record.oldValue??''),after=withoutOutputStyles(target.style.cssText);
     if(target===root){before=withoutRootPresentationPaint(before);after=withoutRootPresentationPaint(after);}
     if(before===after)continue;
-    if(withoutPlacement(before)===withoutPlacement(after)){dispatchPlacement(target);continue;}
+    const change=spatialStyleChanges(before,after);
+    if(change.placement&&!moved.has(target)){moved.add(target);dispatchPlacement(target);}
+    if(!change.other)continue;
    }
    if(attribute==='data-ui-paint-owner'){
     // A changed ownership boundary can reveal or withdraw a whole previously owned subtree.

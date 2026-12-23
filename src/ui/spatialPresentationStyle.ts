@@ -25,3 +25,23 @@ export function createRootPaintRevision(){
   committed=next;return String(++revision);
  };
 }
+
+/** Placement and other style changes are independent: a mutation batch can move
+ * an owner and also restore its cursor (or alter its size) before delivery. */
+const positionOnly=/^(left|right|top|bottom):/;
+const translation=/^transform:\s*translate(?:3d|X|Y)?\(\s*[-.\d]+px(?:,\s*[-.\d]+px){0,2}\)$/;
+const translateProperty=/^translate:\s*-?[\d.]+(?:px|%)?(?:\s+-?[\d.]+(?:px|%)?)?(?:\s+0(?:px)?)?$/;
+function splitPlacement(css:string){
+ const placement:string[]=[],other:string[]=[];
+ for(const part of css.split(';').map(part=>part.trim())){
+  if(positionOnly.test(part)){placement.push(part);continue;}
+  if(translation.test(part)){placement.push(part);other.push('transform:translate');continue;}
+  if(translateProperty.test(part)){placement.push(part);other.push('translate:placement');continue;}
+  other.push(part);
+ }
+ return {placement:placement.join(';'),other:other.join(';')};
+}
+export function spatialStyleChanges(before:string,after:string){
+ const a=splitPlacement(before),b=splitPlacement(after);
+ return {placement:a.placement!==b.placement,other:a.other!==b.other};
+}
