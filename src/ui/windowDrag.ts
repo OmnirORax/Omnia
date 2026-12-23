@@ -34,7 +34,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
    const write=(value:number)=>{if(active!==current||!Number.isFinite(value))return;current.adjusting=true;position(current,current.axis==='x'?value:current.x,current.axis==='y'?value:current.y);};
    const accept=(text:string)=>{const value=Number(text);if(!text.trim()||!Number.isFinite(value))return false;write(value);return true;};
    current.releaseSlider=activateSpatialValueDrag({
-    root:heading,get adjusting(){return current.adjusting;},
+    root,get adjusting(){return current.adjusting;},
     beginAdjustment:()=>{if(!current.adjusting){current.adjusting=true;position(current,current.x,current.y);}},
     selectAxis:axis=>{const changed=current.axis!==axis;current.axis=axis;return changed;},
     finish,

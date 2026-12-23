@@ -282,7 +282,6 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(spatial&&!amountDial&&!speedReadout&&event.pointerType!=='touch'){
       if(event.button===0&&!gridEdit){
         if(!spatial.adjusting)return;
-        if(!gridSteps.has(spatial.root)&&event.target instanceof Node&&spatial.root.contains(event.target)){stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);spatial.finish(false);suppressClick=true;return;}
       }
       if(event.button===2||event.button===3||event.button===4)spatial.beginAdjustment();
     }

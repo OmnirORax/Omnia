@@ -34,7 +34,7 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   key('ArrowDown');key('ArrowUp');assert.equal(Number.parseFloat(root.style.top),260);key('ArrowLeft');key('ArrowRight');assert.equal(root.style.left,'650px');click(3);assert.equal(root.style.left,'0px');assert.equal(root.style.top,'260px');
   root.style.cssText='changed';key('Enter');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
   send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});click(4);key('Escape');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
-  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});key('ArrowUp');send('pointerdown',{target:heading});assert.equal(getSpatialValueDrag(),undefined,'clicking the title places the adjusted window');
+  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});key('ArrowUp');send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});assert.ok(getSpatialValueDrag(),'clicking the title adjusts without placing');key('Enter');assert.equal(getSpatialValueDrag(),undefined);
   dispose();
   // Ordinary numeric fields use the same persistent fractional steps.
   const field=new Element();let value=32;doc.elementFromPoint=()=>field;
