@@ -61,6 +61,21 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;}};
   let lastPoint={x:0,y:0},pointerKnown=false;
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
+  // Compact cursor glyphs share the same mode state as the arithmetic owner.
+  const cursorGlyph=(glyph:string)=>'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="28" viewBox="0 0 32 28"><path d="M2 2L2 17L6 13L10 21L13 19L9 11L15 11Z" fill="white" stroke="#222" stroke-width="1.2"/><rect x="14" y="12" width="17" height="15" rx="3" fill="#222" stroke="white"/><text x="22.5" y="23" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="bold" fill="white">'+glyph+'</text></svg>')+'") 2 2, auto';
+  const cursors={increment:cursorGlyph('±'),multiply:cursorGlyph('×'),subdivide:cursorGlyph('½'),amount:cursorGlyph('↕')};
+  let cursorRoot:HTMLElement|undefined,previousCursor='';
+  const refreshCursor=()=>{
+    const target=pointerKnown?document.elementFromPoint(lastPoint.x,lastPoint.y):null,field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
+    const adapter=root?adapters.get(root):undefined;
+    const next=root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter)?root:undefined;
+    if(cursorRoot!==next){if(cursorRoot)cursorRoot.style.cursor=previousCursor;cursorRoot=next;if(next)previousCursor=next.style.cursor;}
+    if(next)next.style.cursor=drag?.root===next&&multiplierEdit?cursors.amount:subdivision?.root===next?cursors.subdivide:(drag?.root===next?drag.selected:buttonModes.get(next))==='multiply'?cursors.multiply:cursors.increment;
+  };
+  window.addEventListener('pointermove',refreshCursor,true);
+  window.addEventListener('keydown',()=>queueMicrotask(refreshCursor),true);
+  window.addEventListener('pointerup',()=>queueMicrotask(refreshCursor),true);
+  window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.cursor=previousCursor;cursorRoot=undefined;});
   const amounts={multiply:2,increment:1};
   let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined,modifierTap:{drag?:Drag;key:'Control'}|undefined;
   let pausedMultiplierEdit:typeof multiplierEdit;
