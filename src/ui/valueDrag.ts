@@ -75,7 +75,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const clearGridEdit=()=>{gridEdit=undefined;gridReadout?.remove();gridReadout=undefined;};
   const showGrid=()=>{if(!gridEdit)return;gridReadout??=document.createElement('output');gridReadout.className='axis-coordinate';gridReadout.style.cssText='z-index:2147483647;pointer-events:none;';gridReadout.dataset.uiPaintOwner='';if(!gridReadout.isConnected)(document.fullscreenElement??document.body).append(gridReadout);gridReadout.textContent=gridEdit.stage===0?(gridEdit.digits||'…')+'/…':gridEdit.numerator+'/'+(gridEdit.digits||'…');const rect=gridEdit.root.getBoundingClientRect();positionCursorReadout(gridReadout,{x:rect.right,y:rect.top},0);};
   let fractionCount=1,fractionDigits='',fractionChord=false;
-  let fractionAxes=new WeakMap<HTMLElement,{low:number;high:number;last:number;started:boolean}>();
+  
   const buttonAxes=new WeakMap<HTMLElement,NonNullable<typeof subdivision>>();
   const buttonDriven=(current:Drag|undefined)=>!!current&&(!!current.adapter.actual||!!current.adapter.buttonStep);
   let typingTimer:ReturnType<typeof setTimeout>|undefined;
@@ -110,11 +110,11 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(!loadAmountDial)return;
     const adapter=adapterFor(root)??(numericInput(root)?inputAdapter(root as HTMLInputElement):undefined),config=kind==='increment'?adapter?.read():undefined,base=kind==='fraction'?2:config?defaultValueIncrement(config):1;
     if(config&&adapter?.actual)adapter.cancel(config.value);
-    const name=kind==='rate'?'↔rate':kind==='multiply'?'× multiplier':kind==='fraction'?'÷ divisor':'± increment';
+    const name=kind==='rate'?'↔rate':kind==='multiply'?'× multiplier':kind==='fraction'?'÷ divisions':'± increment';
     const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.className=root.className;input.setAttribute('aria-label',name);input.title=name;input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:'+(getSpatialValueDrag()?.root===root?60:Math.max(60,root.getBoundingClientRect().width))+'px;';input.dataset.uiPaintOwner='';
     (document.fullscreenElement??document.body).append(input);speedReadout=input;
     const label=document.createElement('span');label.textContent=name;label.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;text-align:center;';(document.fullscreenElement??document.body).append(label);speedLabel=label;
-    const binding=bindOperationValueControl(input,{label:name,min:kind==='rate'?1:kind==='fraction'?1.1:Math.min(.1,base),max:kind==='rate'?1000:Math.max(100,base,amounts[kind]??base),step:kind==='rate'?1:Math.min(.1,base),read:()=>kind==='rate'?iterationRate:amounts[kind]??base,preview:n=>{if(kind==='rate')previewRate=n;},commit:n=>{if(kind==='rate')iterationRate=n;else amounts[kind]=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
+    const binding=bindOperationValueControl(input,{label:name,min:kind==='rate'?1:kind==='fraction'?1:Math.min(.1,base),max:kind==='rate'?1000:Math.max(100,base,amounts[kind]??base),step:kind==='rate'||kind==='fraction'?1:Math.min(.1,base),read:()=>kind==='rate'?iterationRate:amounts[kind]??base,preview:n=>{if(kind==='rate')previewRate=n;},commit:n=>{if(kind==='rate')iterationRate=n;else amounts[kind]=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
     speedDispose=binding;amountSetting=kind!=='rate';cancelSettingDial=binding.cancel;
     const rect=root.getBoundingClientRect();
     const targetBounds=kind==='rate'?popupControlTarget(root):{x:rect.left,y:rect.top,width:rect.width,height:rect.height};
@@ -320,8 +320,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         if(drag?.root!==root){if(drag)finish();const config=adapter.read();if(!config)return;lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;drag={id:event.pointerId,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonMode,configuring:false,baseline:config.value,released:false,next:config.value};activate(drag,event);}
         const current=drag!;if(buttonMode==='multiply')subdivision=undefined;else if(!subdivision)subdivision=buttonAxes.get(root);stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();current.released=false;
         const factor=event.button===2?2:.5;
-        if(buttonMode==='fraction'){current.selected='fraction';adjustActiveValueDrag(factor,fractionCount);const axis=fractionAxes.get(root);confirmSliding();if(axis)axis.last=adapter.actual?.()??axis.last;suppressClick=true;return;}
-        const tick=()=>{if(drag!==current||!current.root.isConnected){stopHold();return;}adjustActiveValueDrag(factor);};
+        if(buttonMode==='fraction')current.selected='fraction';
+        const tick=()=>{if(drag!==current||!current.root.isConnected){stopHold();return;}adjustActiveValueDrag(factor,buttonMode==='fraction'?fractionCount:1);};
         tick();if(drag===current){const repeat=()=>{if(!held||held.owner!==current)return;tick();if(held?.owner===current)held.timer=setTimeout(repeat,holdInterval());};held={owner:current,button:event.button,timer:setTimeout(repeat,180)};}return;
       }
       if(buttonDriven(drag)&&drag?.active&&!drag.configuring){if(operationLocked)exitLocked();else finish();}
@@ -396,22 +396,6 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     multiplierEdit.text=undefined;multiplierEdit.baseline=multiplier;multiplierEdit.x=relative.locked?relative.sample({clientX:0,clientY:0}).x:lastPoint.x;
     showMultiplier();return true;
    }
-   if(current.selected==='fraction'||buttonDriven(current)&&buttonMode==='fraction'){
-    const before=current.adapter.actual?.()??current.next;
-    let axis=fractionAxes.get(current.root);
-    if(!axis||Math.abs(axis.last-before)>1e-9*Math.max(1,Math.abs(before))){const bounds=current.adapter.bounds?.();const low=bounds?.min??current.config.min??0,high=bounds?.max??current.config.incrementMaximum??current.config.max;if(high===undefined||!Number.isFinite(high)||!Number.isFinite(low)||high<=low){reportSystemMessage('Fractional search requires a finite slider range.');return true;}axis={low,high,last:before,started:false};fractionAxes.set(current.root,axis);}
-    for(let i=0;i<count;i++){
-      const divisor=Math.max(1.1,amounts.fraction);
-      const origin=axis.started?axis.last:(factor>1?axis.low:axis.high);
-      const endpoint=factor>1?axis.high:axis.low;
-      const next=Number((origin+(endpoint-origin)/divisor).toPrecision(12));
-      if(current.adapter.subdivide){if(!current.adapter.subdivide(next))break;}
-      else if(current.adapter.text){if(!current.adapter.text.accept(String(next)))break;}
-      else current.adapter.input(next);
-      axis.last=current.adapter.actual?.()??next;axis.started=true;current.next=axis.last;
-    }
-    rememberValue(current,before);if(operationLocked&&!relative.active)checkpoint(current);return true;
-   }
    if(subdivision?.root===current.root){
     const axis=subdivision;
     for(let i=0;i<count;i++){
@@ -426,7 +410,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(operationLocked&&!relative.active)checkpoint(current);
     if(rebase){const point=relative.position;current.x=point.x;current.y=point.y;}return true;
    }
-   const denominator=gridSteps.get(current.root);
+   const denominator=current.selected==='fraction'||buttonDriven(current)&&buttonMode==='fraction'?Math.max(1,Math.round(amounts.fraction)):gridSteps.get(current.root);
    if(denominator&&current.selected!=='multiply'){
     if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;current.text=undefined;}
     const bounds=gridBounds(current);if(!bounds)return true;
@@ -466,7 +450,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(gridEdit){stop(event);return;}
       stop(event);if(event.repeat)return;
       if(drag?.root===spatial.root){if(drag.text!==undefined&&!drag.adapter.text?.accept(drag.text))return;drag.text=undefined;finish();}
-      if(spatial.selectAxis(event.key==='ArrowUp'||event.key==='ArrowDown'?'y':'x')){recent.delete(spatial.root);buttonAxes.delete(spatial.root);fractionAxes.delete(spatial.root);gridSteps.delete(spatial.root);subdivision=undefined;}
+      if(spatial.selectAxis(event.key==='ArrowUp'||event.key==='ArrowDown'?'y':'x')){recent.delete(spatial.root);buttonAxes.delete(spatial.root);gridSteps.delete(spatial.root);subdivision=undefined;}
       spatial.beginAdjustment();return;
     }
     if(plain&&!gridEdit&&(event.key==='Escape'||event.key==='Enter'&&drag?.text===undefined)){
@@ -490,7 +474,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(event.ctrlKey&&event.altKey&&!event.metaKey&&!event.shiftKey&&!amountDial&&!multiplierEdit&&!drag?.configuring){
     if((event.key==='Control'||event.key==='Alt')&&!event.repeat&&!fractionChord){
      fractionChord=true;fractionDigits='';stop(event);stopHold();
-     buttonMode=buttonMode==='fraction'?undefined:'fraction';fractionAxes=new WeakMap();subdivision=undefined;
+     buttonMode=buttonMode==='fraction'?undefined:'fraction';subdivision=undefined;
      if(drag){drag.selected=buttonMode;if(buttonMode)drag.root.dataset.valueDragSelected=buttonMode;else delete drag.root.dataset.valueDragSelected;}
      return;
     }
@@ -598,7 +582,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(drag?.root===previous.root){drag.text=undefined;finish();}
       if(cursorRoot===previous.root&&previous.root.isConnected){previous.root.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;}
       if(speedReadout)closeSpeed();
-      recent.delete(previous.root);buttonAxes.delete(previous.root);fractionAxes.delete(previous.root);gridSteps.delete(previous.root);
+      recent.delete(previous.root);buttonAxes.delete(previous.root);gridSteps.delete(previous.root);
     }
     refreshCursor();
   });
