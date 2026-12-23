@@ -62,7 +62,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const clearTyping=()=>{if(typingTimer!==undefined){clearTimeout(typingTimer);typingTimer=undefined;}};
   let iterationRate=25;
   const holdInterval=()=>1000/iterationRate;
-  let speedReadout:HTMLInputElement|undefined,speedTimer:ReturnType<typeof setTimeout>|undefined;
+  let speedReadout:HTMLInputElement|undefined;
   let held:{owner:Drag;button:number;timer:ReturnType<typeof setTimeout>}|undefined;
   const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;}};
   let lastPoint={x:0,y:0},pointerKnown=false;
@@ -79,27 +79,22 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(next)next.style.setProperty('cursor',drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)?cursors.amount:(subdivision?.root===next||buttonAxes.has(next))?cursors.subdivide:(drag?.root===next?drag.selected:buttonModes.get(next))==='multiply'?cursors.multiply:cursors.increment,'important');
   };
   window.addEventListener('pointermove',()=>{refreshCursor();if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root)confirmSliding();},true);
-  window.addEventListener('wheel',event=>{
-    if(amountDial||event.ctrlKey||event.metaKey||!event.deltaY)return;
+  window.addEventListener('pointerdown',event=>{
+    if(event.button!==1||amountDial)return;
     const target=event.target instanceof Element?event.target:null,field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
     const adapter=root?adapters.get(root):undefined;
     if(!root||root.closest('[data-range-control]')||!(adapter?.actual||adapter?.buttonStep||field&&!adapter))return;
     stop(event);
-    if(!speedReadout?.isConnected){
-      const input=document.createElement('input');input.type='number';input.min='1';input.max='1000';input.step='any';input.inputMode='decimal';input.value=String(iterationRate);input.className='axis-coordinate';input.title='Iteration rate (steps/s)';input.setAttribute('aria-label','Iteration rate (steps per second)');input.style.cssText='z-index:2147483647;pointer-events:auto;width:8ch;';input.dataset.uiPaintOwner='';
-      input.addEventListener('input',()=>{const n=Number(input.value);if(Number.isFinite(n)&&n>=1&&n<=1000)iterationRate=n;});
-      (document.fullscreenElement??document.body).append(input);speedReadout=input;
-    }
-    const input=speedReadout;
-    if(root!==input)positionCursorReadout(input,{x:event.clientX,y:event.clientY},0);
-    if(!drag||drag.root===input){
-      if(!drag){const adapter=inputAdapter(input),config=adapter.read();if(config){drag={id:-1,root:input,adapter,config,x:event.clientX,y:event.clientY,active:false,selected:buttonModes.get(input),configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}}
-      if(drag?.root===input){if(!subdivision)subdivision=buttonAxes.get(input);adjustActiveValueDrag(event.deltaY<0?2:.5);finish();}
-    }
-    if(speedTimer!==undefined)clearTimeout(speedTimer);
-    const hide=()=>{if(input.matches(':hover')||drag?.root===input||document.activeElement===input){speedTimer=setTimeout(hide,800);return;}input.remove();if(speedReadout===input)speedReadout=undefined;speedTimer=undefined;};
-    speedTimer=setTimeout(hide,800);
-  },{capture:true,passive:false});
+    if(speedReadout?.isConnected){if(drag?.root===speedReadout)finish();speedReadout.remove();speedReadout=undefined;return;}
+    if(drag)finish();
+    const input=document.createElement('input');input.type='number';input.min='1';input.max='1000';input.step='any';input.inputMode='decimal';input.value=String(iterationRate);input.className='axis-coordinate';input.title='Iteration rate (steps/s)';input.setAttribute('aria-label','Iteration rate (steps per second)');input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:8ch;';input.dataset.uiPaintOwner='';
+    input.addEventListener('input',()=>{const n=Number(input.value);if(Number.isFinite(n)&&n>=1&&n<=1000)iterationRate=n;});
+    (document.fullscreenElement??document.body).append(input);speedReadout=input;
+    const rect=input.getBoundingClientRect();input.style.left=Math.max(0,Math.min(window.innerWidth-rect.width,event.clientX-rect.width/2))+'px';input.style.top=Math.max(0,Math.min(window.innerHeight-rect.height,event.clientY-rect.height/2))+'px';
+    lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;refreshCursor();
+  },true);
+  window.addEventListener('pointerdown',event=>{if(speedReadout&&event.button!==1&&event.target!==speedReadout&&!amountDial){if(drag?.root===speedReadout)finish();speedReadout.remove();speedReadout=undefined;}},true);
+  window.addEventListener('auxclick',event=>{if(event.button===1&&(speedReadout||numericInput(event.target)||(event.target instanceof Element&&event.target.closest('[data-value-drag]'))))stop(event);},true);
   const interactionEvent=<K extends keyof WindowEventMap>(type:K,handler:(event:WindowEventMap[K])=>void)=>window.addEventListener(type,event=>{try{handler(event);}finally{refreshCursor();}},true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});
   const amounts={multiply:2,increment:1};
