@@ -18,7 +18,7 @@ export function horizontalValue(config:NumberDrag,delta:number){
   return Number.isFinite(next)?Number(next.toPrecision(12)):value;
 }
 export function valueDragDistance(config:NumberDrag,dx:number,dy:number){const axis=config.axis;if(!axis)return dx;const length=Math.hypot(axis.x,axis.y);return length>0?(dx*axis.x+(Number.isFinite(dy)?dy:0)*axis.y)/length:dx;}
-type Adapter={text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
+type Adapter={scale?:(factor:number)=>NumberDrag|undefined;text?:{input:(text:string)=>void;accept:(text:string)=>boolean};configure?:{open:(resume:(accept?:boolean)=>void)=>void;close:(accept:boolean)=>void;owns?:(target:HTMLElement)=>boolean};start?:()=>void;read:()=>NumberDrag|undefined;input:(value:number)=>void;commit:(value:number)=>void;cancel:(value:number)=>void};
 const adapters=new WeakMap<HTMLElement,Adapter>(),activeOwners=new WeakMap<HTMLElement,()=>void>();
 export const cancelValueDrag=(root:HTMLElement)=>activeOwners.get(root)?.();
 export function registerValueDrag(root:HTMLElement,adapter:Adapter){
@@ -113,6 +113,17 @@ export function installValueDrag(){
     // must continue from this step instead of restoring the previous sample.
     shiftOrigin(current,valueDragDistance(current.config,point.x-current.x,point.y-current.y)-(next-current.config.value)/valueDragUnit(current.config));
     if(next!==current.next){current.next=next;current.adapter.input(next);}return;
+   }
+   if(!current.configuring&&current.text===undefined&&(event.key==='+'||event.key==='-')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
+    stop(event);const factor=event.key==='+'?2:.5,point=relative.sample({clientX:0,clientY:0});
+    if(current.adapter.scale){
+     const config=current.adapter.scale(factor);if(!config)return;
+     current.config=config;current.next=config.value;
+    }else{
+     const config={...current.config,value:current.next},next=horizontalValue(config,(config.value*factor-config.value)/valueDragUnit(config));
+     current.next=next;current.config={...config,value:next};current.adapter.input(next);
+    }
+    current.x=point.x;current.y=point.y;return;
    }
    if(!current.configuring&&current.adapter.text&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
     const key=event.key;if(/^[\d.,+-]$/.test(key)||key==='Backspace'||key==='Delete'||current.text!==undefined&&/^[eE]$/.test(key)){
