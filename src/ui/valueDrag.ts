@@ -204,7 +204,7 @@ export function installValueDrag(){
    const current=drag;if(!current?.active)return;
    if(!current.selected&&event.key==='Shift'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&current.adapter.configure){stop(event);selectionLatch.use();if(event.repeat)return;if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;current.text=undefined;}if(current.configuring){resume();}else{current.configuring=true;relative.stop();suppressClick=false;document.documentElement.classList.remove('value-dragging');current.adapter.configure.open(resume);}return;}
    if(!current.configuring&&(event.key==='ArrowLeft'||event.key==='ArrowRight')&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.isComposing){
-    stop(event);const point=relative.sample({clientX:0,clientY:0});
+    stop(event);const point=relative.position;
     if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;const config=current.adapter.read();if(!config){finish(true);return;}current.text=undefined;current.config=config;current.next=config.value;current.x=point.x;current.y=point.y;}
     const config={...current.config,value:current.next},step=config.step&&config.step>0?config.step:1;
     const next=horizontalValue(config,(event.key==='ArrowRight'?1:-1)*step/valueDragUnit(config));

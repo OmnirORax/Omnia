@@ -1,6 +1,7 @@
 package nexus.omnium.questprobe
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -17,12 +18,27 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     var diagnostics = false
     var directIme = false
     var nativeIme = true
+    var directHardwareInput = false
+        set(value) {
+            if (field && !value) onVoiceCancel?.invoke()
+            field = value
+        }
+    var onVoiceCancel: (() -> Unit)? = null
+    var voiceAllowed: () -> Boolean = { false }
+    var onVoiceRequest: ((String) -> Unit)? = null
+    var onKeyboardChord: (() -> Unit)? = null
+    private val keyboardChordCandidates = mutableSetOf<String>()
+    private val keyboardChords = mutableSetOf<String>()
+    private var keyboardChordTapUntil = 0L
     var onHardwareKey: ((KeyEvent) -> Boolean)? = null
     var onEditorTap: ((Float, Float) -> Unit)? = null
+    var needsEditorTap: () -> Boolean = { true }
     @Volatile private var controllerModifiers = 0
     private var panelInputMode = false
     private data class FacePress(val task: Runnable, val emit: () -> Unit)
     private val pendingFace = mutableMapOf<Pair<String, Int>, FacePress>()
+    // Only synthetic buttons that actually reached the page need bridge cleanup.
+    private val sentMouse = mutableSetOf<Pair<String, Int>>()
 
     // Only the initial face-button press waits for its possible chord partner.
     // A normal short tap is dispatched immediately at release, not after a timer.
@@ -52,17 +68,51 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
 
     fun setPanelInputMode(active: Boolean) {
         panelInputMode = active
+        keyboardChordCandidates.clear()
+        keyboardChords.clear()
         cancelControllerMouse()
         pendingTap?.let { removeCallbacks(it) }
         tapCandidate = false
+        mousePressed = false
+        mouseTap = false
     }
 
     fun noteControllerModifiers(event: KeyEvent) {
         controllerModifiers = event.metaState
     }
 
+    fun keyboardChord(source: String, u: Float, v: Float, root: View) {
+        if (panelInputMode || diagnostics || width <= 0 || height <= 0 || root.width <= 0 || root.height <= 0) return
+        val rootLocation = IntArray(2)
+        val webLocation = IntArray(2)
+        root.getLocationInWindow(rootLocation)
+        getLocationInWindow(webLocation)
+        val x = (u * root.width + rootLocation[0] - webLocation[0]) / width
+        val y = (v * root.height + rootLocation[1] - webLocation[1]) / height
+        val flippedY = ((1f - v) * root.height + rootLocation[1] - webLocation[1]) / height
+        keyboardChordCandidates.add(source)
+        evaluateJavascript("window.__omniumQuestMouse?.keyboardChord('$source',$x,$y,$flippedY,$directHardwareInput)") { result ->
+            if (result != "true" || panelInputMode || diagnostics) return@evaluateJavascript
+            if (keyboardChordCandidates.contains(source)) keyboardChords.add(source)
+            keyboardChordTapUntil = SystemClock.uptimeMillis() + 250L
+            pendingTap?.let { removeCallbacks(it) }
+            pendingTap = null
+            tapCandidate = false
+            mouseTap = false
+            onKeyboardChord?.invoke()
+        }
+    }
+
+    fun endKeyboardChord(source: String) {
+        keyboardChordCandidates.remove(source)
+        if (keyboardChords.remove(source)) keyboardChordTapUntil = SystemClock.uptimeMillis() + 250L
+    }
+
     fun controllerMouseEdge(source: String, bit: Int, button: Int, down: Boolean, u: Float, v: Float, root: View) {
         if (width <= 0 || height <= 0 || root.width <= 0 || root.height <= 0) return
+        val identity = source to bit
+        if (down) { if (!sentMouse.add(identity)) return }
+        else if (!sentMouse.remove(identity)) return
         val rootLocation = IntArray(2)
         val webLocation = IntArray(2)
         root.getLocationInWindow(rootLocation)
@@ -75,16 +125,28 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
         val shift = mods and KeyEvent.META_SHIFT_ON != 0
         val alt = mods and KeyEvent.META_ALT_ON != 0
         val meta = mods and KeyEvent.META_META_ON != 0
-        evaluateJavascript("window.__omniumQuestMouse?.edge('$source',$bit,$button,$down,$x,$y,$flippedY,$ctrl,$shift,$alt,$meta)", null)
+        val voiceEnabled = !diagnostics && directHardwareInput && voiceAllowed() && onVoiceRequest != null
+        val script = "window.__omniumQuestMouse?.edge('$source',$bit,$button,$down,$x,$y,$flippedY,$ctrl,$shift,$alt,$meta,$voiceEnabled)"
+        if (button == 1 && !down && voiceEnabled) {
+            evaluateJavascript(script) { result ->
+                val id = runCatching { org.json.JSONTokener(result ?: "null").nextValue() as? String }.getOrNull()
+                if (id != null && id.startsWith("voice-") && !panelInputMode && directHardwareInput && voiceAllowed())
+                    onVoiceRequest?.invoke(id)
+            }
+        } else evaluateJavascript(script, null)
     }
 
     fun cancelControllerMouseButton(source: String, bit: Int) {
+        if (!sentMouse.remove(source to bit)) return
         evaluateJavascript("window.__omniumQuestMouse?.cancelButton('$source',$bit)", null)
     }
 
     fun cancelControllerMouse(source: String? = null) {
         val keys = pendingFace.keys.filter { source == null || it.first == source }
         keys.forEach { key -> pendingFace.remove(key)?.let { removeCallbacks(it.task) } }
+        val sent = sentMouse.filter { source == null || it.first == source }
+        if (sent.isEmpty()) return
+        sentMouse.removeAll(sent.toSet())
         val arg = if (source == null) "null" else "'$source'"
         evaluateJavascript("window.__omniumQuestMouse?.cancel($arg)", null)
     }
@@ -93,15 +155,24 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     private var tapCandidate = false
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var pendingTap: Runnable? = null
+    private var mousePressed = false
+    private var mouseTap = false
+    private var mouseX = 0f
+    private var mouseY = 0f
+    private fun noteMouseDrag(event: MotionEvent) {
+        if (mousePressed && (kotlin.math.abs(event.x - mouseX) > slop ||
+                kotlin.math.abs(event.y - mouseY) > slop)) mouseTap = false
+    }
 
     private fun scheduleEditorTap(x: Float, y: Float) {
-        if (!nativeIme || width == 0 || height == 0) return
+        if (keyboardChords.isNotEmpty() || SystemClock.uptimeMillis() < keyboardChordTapUntil) return
+        if (!nativeIme || !needsEditorTap() || width == 0 || height == 0) return
         pendingTap?.let { removeCallbacks(it) }
         val rx = x / width
         val ry = y / height
         val task = Runnable {
             pendingTap = null
-            if (nativeIme && hasFocus()) onEditorTap?.invoke(rx, ry)
+            if (nativeIme && hasFocus() && needsEditorTap()) onEditorTap?.invoke(rx, ry)
         }
         pendingTap = task
         postDelayed(task, 100)
@@ -109,6 +180,7 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (panelInputMode) return true
+        noteMouseDrag(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = event.x; downY = event.y; tapCandidate = true; pendingTap?.let { removeCallbacks(it) } }
             MotionEvent.ACTION_MOVE -> if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) tapCandidate = false
@@ -116,7 +188,8 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
         }
         val handled = super.onTouchEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_UP) {
-            if (tapCandidate && handled && kotlin.math.abs(event.x - downX) <= slop && kotlin.math.abs(event.y - downY) <= slop) scheduleEditorTap(event.x, event.y)
+            val tap = tapCandidate && kotlin.math.abs(event.x - downX) <= slop && kotlin.math.abs(event.y - downY) <= slop
+            if (tap && handled) scheduleEditorTap(event.x, event.y)
             tapCandidate = false
         }
         return handled
@@ -124,14 +197,28 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
         if (panelInputMode) return true
+        noteMouseDrag(event)
         return super.onHoverEvent(event)
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (panelInputMode) return true
+        if (event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && event.actionButton == MotionEvent.BUTTON_PRIMARY) {
+            mousePressed = true
+            mouseTap = true
+            mouseX = event.x
+            mouseY = event.y
+            pendingTap?.let { removeCallbacks(it) }
+        } else noteMouseDrag(event)
         val handled = super.onGenericMotionEvent(event)
         if (event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE && event.actionButton == MotionEvent.BUTTON_PRIMARY) {
-            scheduleEditorTap(event.x, event.y)
+            // A completed mouse drag must not restart text entry/focus.
+            if (mousePressed && mouseTap) scheduleEditorTap(event.x, event.y)
+            mousePressed = false
+            mouseTap = false
+        } else if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            mousePressed = false
+            mouseTap = false
         }
         return handled
     }
@@ -176,15 +263,20 @@ class ProbeWebView(context: Context, attrs: AttributeSet) : WebView(context, att
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         noteControllerModifiers(event)
         if (onHardwareKey?.invoke(event) == true) return true
+        return dispatchBrowserKey(event)
+    }
+
+    // Explicit host-to-panel forwarding, without re-entering our keyboard router.
+    fun dispatchBrowserKey(event: KeyEvent): Boolean {
+        noteControllerModifiers(event)
         val handled = super.dispatchKeyEvent(event)
-        // Do not allow the Android Escape -> Back fallback to leave this panel.
         return handled || event.keyCode == KeyEvent.KEYCODE_ESCAPE
     }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         // In native mode the WebView still owns DOM focus/caret, but must not
         // compete with the proven Android EditText for the system keyboard.
-        if (nativeIme) return null
+        if (nativeIme && !directHardwareInput) return null
         val connection = super.onCreateInputConnection(outAttrs) ?: return null
         // Explicit A/B: request non-fullscreen editing without changing text type,
         // selection, composition, or the underlying Chromium InputConnection.

@@ -34,7 +34,7 @@ Read the applicable files before working on these topics, including changes outs
 ## Delivery
 
 - Local previews: give the exact commit via `http://127.0.0.1:5174/?rev=<sha>` in the running launcher tab; missing commits are fetched automatically. Never switch historical previews with raw checkout/dev commands against shared saves.
-- After pushing code, immediately hand me the commit SHA and local preview instructions. Never wait for CI, tests, builds or deployment. Report pending checks honestly and handle failures afterward.
+- **hand the commit raw SHA (not as link for easy copy)** and local preview instructions. Never wait for CI, tests, builds or deployment. Report pending checks honestly and handle failures afterward.
 
 
 - Add or extend synthetic compatibility fixtures only when a change alters the persisted data contract: adds/removes/renames serialized fields, changes a field's shape, meaning, default or normalization, changes load/save/migration behavior, or introduces a new persistence owner or storage slot. Ordinary UI controls, DOFs or options that use an already-covered generic persisted structure and unchanged serializer do not need a new fixture for each value. Reuse existing representative fixtures; add the smallest boundary case only when the changed contract is not already covered. For browser world JSON, extend `workspaceFixtures` in `tests/fixtures/workspace-compatibility.mjs`; for other storage, exercise that data owner's existing load/save functions. Never use private workspace data.

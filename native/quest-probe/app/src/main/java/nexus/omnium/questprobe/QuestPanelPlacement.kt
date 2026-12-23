@@ -7,7 +7,8 @@ import kotlin.math.PI
 import java.util.Locale
 
 internal const val FACE_CHORD_WINDOW_MS = 100L
-internal const val FACE_DISPATCH_DELAY_MS = 130L
+private const val FACE_CHORD_HOLD_MS = 120L
+internal const val FACE_DISPATCH_DELAY_MS = FACE_CHORD_WINDOW_MS + FACE_CHORD_HOLD_MS + 20L
 internal val faceButtonMask = ButtonBits.ButtonA or ButtonBits.ButtonB or ButtonBits.ButtonX or ButtonBits.ButtonY
 private val rightChord = ButtonBits.ButtonA or ButtonBits.ButtonB
 private val leftChord = ButtonBits.ButtonX or ButtonBits.ButtonY
@@ -21,6 +22,8 @@ private val directionMask = ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbLD
 // One chord per complete press/release cycle. A late second press is not a chord.
 internal class PanelModeChord {
     private var firstAt = 0L
+    private var bothAt = -1L
+    private var blocked = false
     private var previous = 0
     @Volatile var epoch = 0
         private set
@@ -35,24 +38,41 @@ internal class PanelModeChord {
         previous = faces
         if (faces == 0) {
             latched = false
+            blocked = false
+            bothAt = -1L
             return false
         }
-        // Never take ownership of an ongoing mouse or stick gesture.
-        if (latched || buttons and (gripMask or triggerMask or directionMask) != 0) return false
-        if ((faces == rightChord || faces == leftChord) && now - firstAt <= FACE_CHORD_WINDOW_MS) {
-            latched = true
-            active = !active
-            epoch++
-            return true
+        if (latched || blocked) return false
+        // Once other input joins the gesture, require a fresh face-button cycle.
+        if (buttons and (gripMask or triggerMask or directionMask) != 0) {
+            blocked = true
+            return false
         }
-        return false
+        val both = faces == rightChord || faces == leftChord
+        if (!both) {
+            if (bothAt >= 0L) blocked = true
+            return false
+        }
+        if (bothAt < 0L) {
+            if (now - firstAt > FACE_CHORD_WINDOW_MS) {
+                blocked = true
+                return false
+            }
+            bothAt = now
+        }
+        if (now - bothAt < FACE_CHORD_HOLD_MS) return false
+        latched = true
+        active = !active
+        epoch++
+        return true
     }
 }
 
 internal fun questPanelSettings(curveDegrees: Int = 0) = UIPanelSettings(
     shape = if (curveDegrees == 0) QuadShapeOptions(width = 2.4f, height = 1.35f)
         else CylinderShapeOptions(radius = (2.4 / (curveDegrees * PI / 180)).toFloat(), width = 2.4f, height = 1.35f),
-    display = DpDisplayOptions(width = 1280f, height = 720f, dpi = 240),
+    // 1600×900 logical pixels at 1.6× density = 2560×1440 panel texture.
+    display = DpDisplayOptions(width = 1600f, height = 900f, dpi = 256),
     input = PanelInputOptions(clickButtons = triggerMask),
 )
 
@@ -67,9 +87,15 @@ internal class QuestPanelPlacement(
     // pose always represents the visible panel center, independent of the
     // SDK cylinder origin (which is at the center of the cylinder).
     private var pose = Pose(Vector3(0f, 1.55f, 2.6f), Quaternion(0f, 0f, 0f))
+    // Movement uses the level head frame captured at recenter, not the
+    // panel-facing direction or the SDK's implicit forward-vector convention.
+    private var moveRight = Vector3(1f, 0f, 0f)
+    private var moveDepth = Vector3(0f, 0f, 1f)
     private var scale = 1f
     private var curve = 0
     private var cylinderRadius = 0f
+    private var initialized = false
+    private var awaitNeutral = false
     private var previousBits = 0
     private var lastTime = 0L
     private var pendingFace = 0
@@ -79,9 +105,9 @@ internal class QuestPanelPlacement(
     private var draftSnap = 0
     private var editOperation = Operation.MOVE
     private var suppressStickUntilNeutral = false
-    private var moveSnapCm = 15
-    private var resizeSnapPercent = 10
-    private var curveSnapDegrees = 15
+    private var moveSnapCm = DEFAULT_MOVE_SNAP_CM
+    private var resizeSnapPercent = DEFAULT_RESIZE_SNAP_PERCENT
+    private var curveSnapDegrees = DEFAULT_CURVE_SNAP_DEGREES
     private var recenterButtons = 0
     private var stickHand = 0
     private var lastStickX = 0f
@@ -95,7 +121,15 @@ internal class QuestPanelPlacement(
     private enum class Operation { MOVE, RESIZE, CURVE }
     private var operation = Operation.MOVE
 
+    // Called on the SDK thread once the panel exists, even before panel mode.
+    fun initialize() {
+        if (initialized) return
+        initialized = true
+        recenter()
+    }
+
     fun begin() {
+        awaitNeutral = true
         previousBits = 0
         pendingFace = 0
         pendingTrigger = 0
@@ -213,10 +247,28 @@ internal class QuestPanelPlacement(
         (if (bits and positive != 0) 1f else 0f) - (if (bits and negative != 0) 1f else 0f)
 
     private fun recenter() {
-        pose = viewerPose().removePitchAndRoll() * Pose(Vector3(0f, 0f, 2.6f))
+        // Restore the captured visible-center pose relative to the current
+        // level head pose, not to the previous room or cylinder origin.
+        val reference = viewerPose().removePitchAndRoll()
+        val origin = reference.t
+        val rightPoint = (reference * Pose(Vector3(1f, 0f, 0f))).t
+        val depthPoint = (reference * Pose(Vector3(0f, 0f, 1f))).t
+        moveRight = Vector3(rightPoint.x - origin.x, 0f, rightPoint.z - origin.z)
+        moveDepth = Vector3(depthPoint.x - origin.x, 0f, depthPoint.z - origin.z)
+        pose = reference * Pose(Vector3(.443f, .476f, 7.095f), Quaternion(0f, 2.4f, 0f))
+        if (scale != DEFAULT_SCALE) {
+            scale = DEFAULT_SCALE
+            entity.setComponent(Scale(Vector3(scale, scale, scale)))
+        }
+        operation = Operation.MOVE
+        snap = false
+        moveSnapCm = DEFAULT_MOVE_SNAP_CM
+        resizeSnapPercent = DEFAULT_RESIZE_SNAP_PERCENT
+        curveSnapDegrees = DEFAULT_CURVE_SNAP_DEGREES
+        changeCurve(DEFAULT_CURVE)
         writePose()
         resetStick()
-        recenterStatus = " · Recentered"
+        recenterStatus = " · Defaults restored"
         publishStatus()
     }
 
@@ -362,6 +414,13 @@ internal class QuestPanelPlacement(
         lastTime = now
         val lastBits = previousBits
         previousBits = bits
+        if (awaitNeutral) {
+            val neutralMask = faceButtonMask or gripMask or triggerMask or directionMask or
+                ButtonBits.ButtonThumbLClick or ButtonBits.ButtonThumbRClick
+            if (bits and neutralMask != 0) return
+            awaitNeutral = false
+            return
+        }
         // Track face releases, but do not switch the edited operation mid-gesture.
         if (pendingTrigger == 0 && bits and triggerMask == 0) updateFaceMode(bits, lastBits)
         else pendingFace = 0
@@ -370,12 +429,8 @@ internal class QuestPanelPlacement(
             if (bits and directionMask == 0) suppressStickUntilNeutral = false
             else return
         }
-        val clicks = ButtonBits.ButtonThumbLClick or ButtonBits.ButtonThumbRClick
-        if (bits and (gripMask or triggerMask or directionMask) == 0 &&
-            lastBits and directionMask == 0 && bits and lastBits.inv() and clicks != 0) {
-            recenter()
-            return
-        }
+        // Thumb-click bits can be synthesized by the SDK during stick tilt.
+        // Recenter only via the deliberate same-controller index+grip chord.
         val leftStick = bits and (ButtonBits.ButtonThumbLU or ButtonBits.ButtonThumbLD or
             ButtonBits.ButtonThumbLL or ButtonBits.ButtonThumbLR) != 0
         val rightStick = bits and (ButtonBits.ButtonThumbRU or ButtonBits.ButtonThumbRD or
@@ -441,8 +496,9 @@ internal class QuestPanelPlacement(
                 pitchZ = 0f
             }
         }
-        val right = pose.right()
-        val forward = pose.forward()
+        // Stick up increases viewer-relative depth (+Z), regardless of screen yaw.
+        val right = moveRight
+        val forward = moveDepth
         val amount = if (snap) {
             if (!stepReady(x, y, now, 100L)) return
             moveSnapCm / 100f
@@ -457,4 +513,11 @@ internal class QuestPanelPlacement(
         ), pose.q))
     }
 
+    private companion object {
+        const val DEFAULT_SCALE = 3f
+        const val DEFAULT_CURVE = 45
+        const val DEFAULT_MOVE_SNAP_CM = 15
+        const val DEFAULT_RESIZE_SNAP_PERCENT = 10
+        const val DEFAULT_CURVE_SNAP_DEGREES = 15
+    }
 }

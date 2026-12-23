@@ -45,4 +45,4 @@ export function publishUIEffectBudget(sources: number) {
 }
 
 /** Coverage samples stay bounded by both the shared budget and device support. */
-export const sceneSampleCount=(maxSamples:number)=>Math.max(0,Math.min(RENDER_BUDGET.sceneSamples,Math.floor(Number.isFinite(maxSamples)?maxSamples:0)));
+export const sceneSampleCount=(maxSamples:number,directDepth=false)=>directDepth?0:Math.max(0,Math.min(RENDER_BUDGET.sceneSamples,Math.floor(Number.isFinite(maxSamples)?maxSamples:0)));

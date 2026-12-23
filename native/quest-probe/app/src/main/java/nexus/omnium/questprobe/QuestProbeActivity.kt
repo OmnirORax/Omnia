@@ -28,6 +28,8 @@ import com.meta.spatial.core.*
 import com.meta.spatial.runtime.*
 import com.meta.spatial.toolkit.*
 import com.meta.spatial.toolkit.dsl.entityId
+import com.meta.spatial.vr.InputSystem
+import com.meta.spatial.vr.LocomotionSystem
 import com.meta.spatial.vr.VRFeature
 import com.meta.spatial.vr.VrInputSystemType
 
@@ -109,9 +111,11 @@ class QuestProbeActivity : AppSystemActivity() {
     private val panelChord = PanelModeChord()
     @Volatile private var panelPlacement: QuestPanelPlacement? = null
     @Volatile private var panelModeHint: View? = null
+    @Volatile private var voiceInput: QuestVoiceInput? = null
 
     private fun onRawControllerState(bits: Int, leftController: Entity?, rightController: Entity?, recenterPair: Int) {
         val placement = panelPlacement ?: return
+        placement.initialize()
         if (!panelChord.active && !panelChord.latched && bits and faceButtonMask == 0) {
             panelChord.update(bits, 0L)
             return
@@ -119,6 +123,7 @@ class QuestProbeActivity : AppSystemActivity() {
         val now = SystemClock.uptimeMillis()
         if (panelChord.update(bits, now)) {
             val active = panelChord.active
+            if (active) voiceInput?.cancel()
             placement.begin()
             panelWeb?.let { web -> web.post {
                 web.setPanelInputMode(active)
@@ -149,15 +154,15 @@ class QuestProbeActivity : AppSystemActivity() {
                 if (nativeFocused && forwarded.action == KeyEvent.ACTION_DOWN) {
                     panelTextEntry?.cancel()
                     edit?.clearFocus()
-                    web.requestFocus()
+                    panelTextEntry?.restoreDefaultFocus()
                 } else if (!nativeFocused) web.dispatchKeyEvent(forwarded)
             }
             return true
         }
-        // Keep the SDK's existing forwarding for world shortcuts/controller input.
-        // Native editor input, unlike web shortcuts, must reach the actual EditText.
+        // Route physical keys unchanged to the real WebView editor, including
+        // modifier combinations. Virtual IME input continues through its own field.
         val entry = panelTextEntry
-        if ((nativeKeyFocus || entry?.active == true) && entry?.routeHardwareKey(event) == true) return true
+        if (entry?.routeHardwareKey(event) == true) return true
         return super.dispatchKeyEvent(event)
     }
 
@@ -169,12 +174,28 @@ class QuestProbeActivity : AppSystemActivity() {
         // The immersive host itself is not a text editor. Let the panel's IME own input focus.
         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         systemManager.registerSystem(RawControllerProbe({ message ->
-            rawView?.let { view -> view.post { view.text = message } }
+            if (panelWeb?.diagnostics == true) rawView?.let { view -> view.post { view.text = message } }
         }, ::onRawControllerState))
+    }
+
+    override fun onPause() {
+        voiceInput?.cancel()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        voiceInput?.close()
+        super.onDestroy()
     }
 
     override fun onSceneReady() {
         super.onSceneReady()
+        // The SDK's default joystick teleport moves the viewer on stick release,
+        // even outside our panel mode. Omnium owns the stick in both modes.
+        systemManager.findSystem<LocomotionSystem>().enableLocomotion(false)
+        // Keep the native ray available across the full movable, scaled panel.
+        val input = systemManager.findSystem<InputSystem>()
+        input.maxPointerDistance = maxOf(input.maxPointerDistance, 20f)
         scene.setReferenceSpace(ReferenceSpace.LOCAL_FLOOR)
         Entity.createPanelEntity(
             R.layout.probe_panel,
@@ -192,7 +213,7 @@ class QuestProbeActivity : AppSystemActivity() {
                 val ray = root.findViewById<TextView>(R.id.ray)
                 val web = root.findViewById<ProbeWebView>(R.id.web)
                 val mouseScript = assets.open("controller-mouse.js").bufferedReader().use { it.readText() }
-                val panelModeControls = "PANEL MODE v0.29 · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: recenter · A+B / X+Y: return"
+                val panelModeControls = "PANEL MODE · A/X: toggle resize · B/Y: toggle curve\nStick: active operation · Index: tap snap / hold adjust · Index + grip: restore defaults · Hold A+B / X+Y: return"
                 // Visible only while the controller is operating the physical screen.
                 val hint = TextView(root.context).apply {
                     text = panelModeControls + "\nJoystick: Position · Snap OFF · Curve 0°"
@@ -211,19 +232,43 @@ class QuestProbeActivity : AppSystemActivity() {
                 }
                 panel.addInputListener(object : InputListener {
                     private val acceptedStickClicks = mutableMapOf<String, Int>()
+                    private val keyboardChordSources = mutableSetOf<String>()
                     private var observedEpoch = 0
                     override fun onInput(receiver: SceneObject, hitInfo: HitInfo, sourceOfInput: Entity,
                         changed: Int, buttonState: Int, downTime: Long): Boolean {
                         if (observedEpoch != panelChord.epoch) {
                             observedEpoch = panelChord.epoch
                             acceptedStickClicks.clear()
+                            keyboardChordSources.clear()
                         }
                         if (panelChord.active) return true
                         val relevant = changed and mask
-                        if (relevant != 0) {
+                        if (relevant != 0 && web.diagnostics) {
                             val uv = hitInfo.textureCoordinate
                             val message = "Panel ray: ${names(relevant)} | held: ${names(buttonState and mask)} | UV: ${uv.x}, ${uv.y}"
                             ray.post { ray.text = message }
+                        }
+                        // Both triggers must come from this same physical controller.
+                        // Latch until both are released, independent of edge order.
+                        val chordMask = ButtonBits.ButtonTriggerL or ButtonBits.ButtonTriggerR or
+                            ButtonBits.ButtonSqueezeL or ButtonBits.ButtonSqueezeR
+                        if (changed and chordMask != 0 && !web.diagnostics) {
+                            val source = sourceOfInput.entityId.toString()
+                            val raw = runCatching { sourceOfInput.getComponent<Controller>().buttonState }.getOrDefault(0)
+                            val state = buttonState or raw
+                            val leftPair = ButtonBits.ButtonTriggerL or ButtonBits.ButtonSqueezeL
+                            val rightPair = ButtonBits.ButtonTriggerR or ButtonBits.ButtonSqueezeR
+                            if (buttonState and chordMask == 0) {
+                                if (keyboardChordSources.remove(source)) web.post { web.endKeyboardChord(source) }
+                            } else if (changed and buttonState and chordMask != 0 &&
+                                (state and leftPair == leftPair || state and rightPair == rightPair) &&
+                                keyboardChordSources.add(source)) {
+                                val uv = hitInfo.textureCoordinate
+                                val u = uv.x
+                                val v = uv.y
+                                if (u.isFinite() && v.isFinite())
+                                    web.post { if (!panelChord.active) web.keyboardChord(source, u, v, root) }
+                            }
                         }
                         val mapped = changed and controllerMouseMask
                         val directionChanged = changed and stickDirectionMask != 0
@@ -285,7 +330,8 @@ class QuestProbeActivity : AppSystemActivity() {
                         // A button released away from the panel must never leave a stuck drag.
                         val source = sourceOfInput.entityId.toString()
                         acceptedStickClicks.remove(source)
-                        web.post { web.cancelControllerMouse(source) }
+                        keyboardChordSources.remove(source)
+                        web.post { web.endKeyboardChord(source); web.cancelControllerMouse(source) }
                     }
                 })
                 val nativeField = root.findViewById<EditText>(R.id.native_keyboard_test)
@@ -294,6 +340,13 @@ class QuestProbeActivity : AppSystemActivity() {
                     root.findViewById<Button>(R.id.native_transfer),
                     root.findViewById<Button>(R.id.native_cancel), nativeCount,
                     root.findViewById<Button>(R.id.keyboard_mode))
+                val voice = QuestVoiceInput(this@QuestProbeActivity, web) { nativeEntry.openVirtualKeyboard() }
+                voiceInput?.close()
+                voiceInput = voice
+                web.onVoiceRequest = voice::request
+                web.voiceAllowed = { nativeEntry.physicalPreferred }
+                web.onVoiceCancel = voice::cancel
+                web.onKeyboardChord = { voice.cancel(); nativeEntry.toggleFieldKeyboard() }
                 panelWeb = web
                 panelEditor = nativeField
                 panelTextEntry = nativeEntry
@@ -303,12 +356,13 @@ class QuestProbeActivity : AppSystemActivity() {
                 nativeKeyFocus = nativeField.hasFocus()
                 nativeField.setOnKeyListener { _, code, event ->
                     if (nativeEntry.handleShortcut(event)) return@setOnKeyListener true
+                    if (nativeEntry.routeHardwareKey(event, physicalOnly = true)) return@setOnKeyListener true
                     nativeEntry.observeHardwareKey(event)
                     if (code != KeyEvent.KEYCODE_ESCAPE) false else {
                         if (event.action == KeyEvent.ACTION_DOWN) {
                             nativeEntry.cancel()
                             nativeField.clearFocus()
-                            web.requestFocus()
+                            nativeEntry.restoreDefaultFocus()
                         }
                         true
                     }
@@ -347,12 +401,18 @@ class QuestProbeActivity : AppSystemActivity() {
                     allowFileAccess = false
                     allowContentAccess = false
                     useWideViewPort = true
-                    loadWithOverviewMode = true
+                    // Honor the site's own viewport rather than WebView's overview zoom.
+                    loadWithOverviewMode = false
+                    textZoom = 100
+                    setSupportZoom(false)
+                    userAgentString = "${userAgentString} OmniumQuest/1"
                 }
                 web.webChromeClient = WebChromeClient()
                 web.webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                        voice.cancel()
                         nativeEntry.cancel()
+                        web.directHardwareInput = nativeEntry.physicalPreferred
                         web.cancelControllerMouse()
                         super.onPageStarted(view, url, favicon)
                     }
@@ -390,7 +450,7 @@ class QuestProbeActivity : AppSystemActivity() {
                     web.nativeIme = true
                     web.directIme = false
                     mode.text = "IME: native"
-                    web.requestFocus()
+                    nativeEntry.restoreDefaultFocus()
                     web.loadUrl(BuildConfig.OMNIUM_SITE_URL)
                 }
                 nativeEntry.onToggleDiagnostics = { if (web.diagnostics) showOmnium() else showDiagnostics() }

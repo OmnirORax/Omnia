@@ -1,3 +1,4 @@
+import {questPanelInput,observeQuestPointerMove} from './questPointer.ts';
 import * as THREE from 'three';
 import {sameValue} from '../core/equality.ts';
 import {patternSourceActive,ruleAutoGlow,type AutoColorRule} from '../scene/autoColors.ts';
@@ -129,7 +130,8 @@ function createRuntime(){
  function leave(e:PointerEvent){if(e.pointerType==='mouse'&&!e.relatedTarget)reset();}
  function visibility(){if(document.hidden)reset();}
  function resize(){fieldDirty=true;reset();}
- window.addEventListener('pointermove',move,{capture:true,passive:true});
+ const stopQuestMove=questPanelInput()?observeQuestPointerMove(move):undefined;
+ if(!stopQuestMove)window.addEventListener('pointermove',move,{capture:true,passive:true});
  window.addEventListener('pointerout',leave,{capture:true,passive:true});
  window.addEventListener('blur',reset);window.addEventListener('resize',resize);
  document.addEventListener('visibilitychange',visibility);
@@ -207,7 +209,7 @@ function createRuntime(){
   },
   dispose(){
    if(closed)return;closed=true;reset();
-   window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerout',leave,true);
+   stopQuestMove?.();window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerout',leave,true);
    window.removeEventListener('blur',reset);window.removeEventListener('resize',resize);document.removeEventListener('visibilitychange',visibility);
    useDocumentWallpaper(host);colors.dispose();output.remove();geometry.dispose();material.dispose();profile.dispose();release();
   },
