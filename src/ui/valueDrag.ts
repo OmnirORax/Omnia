@@ -69,11 +69,11 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let subdivision:{root:HTMLElement;low:number;high:number;index:number;entrySide:number}|undefined;
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
   let buttonMode:SelectionMode|undefined,altConsumed=false;
-  let gridEdit:{root:HTMLElement;stage:0|1;digits:string;numerator:number}|undefined;
+  let gridEdit:{root:HTMLElement;stage:0|1;digits:string;numerator:number;denominator?:number;divisionFirst?:boolean}|undefined;
   const gridSteps=new WeakMap<HTMLElement,number>();
   let gridReadout:HTMLOutputElement|undefined;
   const clearGridEdit=()=>{gridEdit=undefined;gridReadout?.remove();gridReadout=undefined;};
-  const showGrid=()=>{if(!gridEdit)return;gridReadout??=document.createElement('output');gridReadout.className='axis-coordinate';gridReadout.style.cssText='z-index:2147483647;pointer-events:none;';gridReadout.dataset.uiPaintOwner='';if(!gridReadout.isConnected)(document.fullscreenElement??document.body).append(gridReadout);gridReadout.textContent=gridEdit.stage===0?(gridEdit.digits||'…')+'/…':gridEdit.numerator+'/'+(gridEdit.digits||'…');const rect=gridEdit.root.getBoundingClientRect();positionCursorReadout(gridReadout,{x:rect.right,y:rect.top},0);};
+  const showGrid=()=>{if(!gridEdit)return;gridReadout??=document.createElement('output');gridReadout.className='axis-coordinate';gridReadout.style.cssText='z-index:2147483647;pointer-events:none;';gridReadout.dataset.uiPaintOwner='';if(!gridReadout.isConnected)(document.fullscreenElement??document.body).append(gridReadout);gridReadout.textContent=gridEdit.divisionFirst?(gridEdit.stage===0?'…/'+(gridEdit.digits||'…'):(gridEdit.digits||'…')+'/'+gridEdit.denominator):gridEdit.stage===0?(gridEdit.digits||'…')+'/…':gridEdit.numerator+'/'+(gridEdit.digits||'…');const rect=gridEdit.root.getBoundingClientRect();positionCursorReadout(gridReadout,{x:rect.right,y:rect.top},0);};
   let fractionCount=1,fractionDigits='',fractionChord=false;
   
   const buttonAxes=new WeakMap<HTMLElement,NonNullable<typeof subdivision>>();
@@ -289,13 +289,14 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(gridEdit&&event.pointerType!=='touch'&&event.button===0){
       stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();suppressClick=true;
       const edit=gridEdit,value=Number(edit.digits);
-      if(!edit.digits||!Number.isSafeInteger(value)||value<0||edit.stage===1&&(value===0||value<edit.numerator)){reportSystemMessage('Enter a valid fractional grid count.');return;}
-      if(edit.stage===0){edit.numerator=value;edit.stage=1;edit.digits='';showGrid();return;}
+      if(!edit.digits||!Number.isSafeInteger(value)||value<0||(edit.divisionFirst?(edit.stage===0?value===0:value>edit.denominator!):edit.stage===1&&(value===0||value<edit.numerator))){reportSystemMessage('Enter a valid fractional grid count.');return;}
+      if(edit.stage===0){if(edit.divisionFirst)edit.denominator=value;else edit.numerator=value;edit.stage=1;edit.digits='';showGrid();return;}
       const root=edit.root,adapter=adapterFor(root)??(root instanceof HTMLInputElement?inputAdapter(root):undefined);
       if(!root.isConnected||!adapter){clearGridEdit();return;}
       if(drag)finish();const config=adapter.read();if(!config){clearGridEdit();return;}
       drag={id:event.pointerId,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag,event);
-      if(applyGrid(drag,edit.numerator,value)){gridSteps.set(root,value);subdivision=undefined;buttonMode=undefined;buttonAxes.delete(root);confirmSliding();clearGridEdit();}else finish(true);
+      const denominator=edit.divisionFirst?edit.denominator!:value,numerator=edit.divisionFirst?value:edit.numerator;
+      if(applyGrid(drag,numerator,denominator)){gridSteps.set(root,denominator);subdivision=undefined;buttonMode=undefined;buttonAxes.delete(root);confirmSliding();clearGridEdit();}else finish(true);
       return;
     }
     if(event.pointerType!=='touch'&&(event.button===3||event.button===4)&&!amountDial&&
@@ -475,10 +476,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(event.ctrlKey&&event.altKey&&!event.metaKey&&!event.shiftKey&&!amountDial&&!multiplierEdit&&!drag?.configuring){
     if((event.key==='Control'||event.key==='Alt')&&!event.repeat&&!fractionChord){
      fractionChord=true;fractionDigits='';stop(event);stopHold();
+     const root=spatial?.root??cursorRoot;
+     if(root){if(drag)finish();buttonMode=undefined;subdivision=undefined;gridEdit={root,stage:0,digits:'',numerator:0,divisionFirst:true};showGrid();return;}
      buttonMode=buttonMode==='fraction'?undefined:'fraction';subdivision=undefined;
      if(drag){drag.selected=buttonMode;if(buttonMode)drag.root.dataset.valueDragSelected=buttonMode;else delete drag.root.dataset.valueDragSelected;}
      return;
     }
+    if(gridEdit?.divisionFirst&&/^\d$/.test(event.key)){stop(event);if(!event.repeat){gridEdit.digits=(gridEdit.digits+event.key).slice(0,6);showGrid();}return;}
     if(buttonMode==='fraction'&&/^\d$/.test(event.key)){stop(event);if(!event.repeat){fractionDigits=(fractionDigits+event.key).slice(0,3);fractionCount=Math.max(1,Math.min(100,Number(fractionDigits)));}return;}
    }
    if(event.key==='q'&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey&&!event.altKey&&!event.isComposing&&!multiplierEdit&&!amountDial&&!drag?.configuring){
