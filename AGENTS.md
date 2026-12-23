@@ -2,6 +2,15 @@
 
 Identify the task's system and check its active open/unmerged PR before choosing a branch. Work from that PR's latest head, not stale `master`. Never use an unrelated active PR merely because it is open; if multiple system PRs are plausible, inspect their scope and choose autonomously; ask only when the intended implementation or integration target is genuinely ambiguous and consequential. If none is active, use current `master` as the baseline. V1 is obsolete; retrieve specific useful implementations from `archive/v1` or `v1-final`, not its architecture or instructions wholesale. Consult README.md for relevant intent/setup; verify current behavior and commands against code, package.json and workflows.
 
+## Immediate execution protocol
+
+- Treat "go", "do", "fix", "proceed" and equivalent short confirmations as explicit authorization to execute the previously discussed task.
+- Begin actual tool-based work immediately in the same response, starting with the mandatory system classification and context retrieval below.
+- Do not respond with another plan, confirmation request, promise to act, or workflow-switch button when the necessary tools are already available.
+- Continue through implementation, verification, commit and push without requiring additional messages, subject to the existing system, approval and PR rules.
+- Ask questions only when a consequential ambiguity or genuine blocker prevents execution.
+- Never end a response merely acknowledging an authorized task. Deliver the result or report a concrete blocker.
+
 ## System-based execution protocol (mandatory, in this order)
 
 **Hard gate for every development task, including follow-ups in existing chats:** Refresh and read `AGENTS.md` and the registry from the current relevant PR head before implementation. Do not rely on cached instructions or a stale checkout. Determine the system ID and parent issue first, even for one-line fixes, urgent changes, rollbacks and instructions-only tasks.
