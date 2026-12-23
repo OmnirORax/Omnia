@@ -12,8 +12,7 @@ function rangeProjection(input:HTMLInputElement,row:HTMLElement){
  indicator.setAttribute('aria-hidden','true');
  row.append(wrapper);wrapper.append(input,indicator);indicator.append(fill);
  let last=-1;
- return {element:wrapper,display(value:number,min:number,max:number,mixed=false){
-  const fraction=max>min?Math.max(0,Math.min(1,(value-min)/(max-min))):1;
+ return {element:wrapper,display(fraction:number,mixed=false){
   fill.style.opacity=mixed?'0':'1';
   if(fraction!==last){last=fraction;fill.style.transform=`scaleX(${fraction})`;}
  }};
@@ -24,7 +23,20 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  let session:Session|undefined,disposed=false,committing=false,retained:{configuration:ConfirmedMathValue;snap?:number;min:number;max:number;maximum:number}|undefined;
  const maximum=()=>typeof options.max==='number'?options.max:options.max();
  const projection=options.range?rangeProjection(button,options.range):undefined;
- const display=(n:number,editing=false)=>{const mixed=!editing&&options.mixed?.()===true,formatted=mixed?'Mixed':options.format?.(n)??String(n);if(button.value!==formatted)button.value=formatted;button.setAttribute?.('aria-valuetext',formatted);button.toggleAttribute?.('data-mixed',mixed);projection?.display(n,options.min,maximum(),mixed);};
+ let fractional=false;
+ if(projection)button.setAttribute('aria-keyshortcuts','Q');
+ const display=(n:number,editing=false)=>{
+  const mixed=!editing&&options.mixed?.()===true;
+  const reciprocal=fractional&&n>0&&Number.isFinite(100/n)?1/n:undefined;
+  const formatted=mixed?'Mixed':reciprocal===undefined?(options.format?.(n)??String(n)):`1/${n} = ${Number((100/n).toPrecision(8))}%`;
+  if(button.value!==formatted)button.value=formatted;
+  button.setAttribute?.('aria-valuetext',formatted);button.toggleAttribute?.('data-mixed',mixed);
+  if(projection){
+   const max=maximum(),span=max-options.min;
+   const fraction=reciprocal??(span>0?(n-options.min)/span:1);
+   projection.display(Math.max(0,Math.min(1,fraction)),mixed);
+  }
+ };
  const commit=(n:number)=>{if(button.disabled)return;committing=true;try{options.commit(n);}finally{committing=false;}};
  const remember=(active:Session)=>{retained={configuration:active.number.currentConfiguration,snap:active.number.grid?.snap,min:active.number.min,max:active.number.max,maximum:active.maximum};};
  const closePanel=(accept=false)=>{delete button.dataset.mathActive;const active=session;if(!active)return;if(accept&&active.panel)confirmWindowWithin(active.panel);active.epoch++;active.unmount?.();active.unmount=undefined;active.panel?.remove();active.panel=undefined;};
@@ -54,7 +66,11 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   remember(active);options.preview();
   return readDrag();
  };
- const stop=registerValueDrag(button,{read:readDrag,checkpoint,bounds:()=>({min:session?.number.min??options.min,max:session?.number.max??maximum()}),
+ const stop=registerValueDrag(button,{toggleFraction:projection?()=>{
+  if(button.disabled||session?.panel)return;
+  fractional=!fractional;
+  display(session?.number.current??options.read(),session?.sliding);
+ }:undefined,read:readDrag,checkpoint,bounds:()=>({min:session?.number.min??options.min,max:session?.number.max??maximum()}),
   scale:factor=>adjustValue(value=>value*factor),
   increment:delta=>adjustValue(value=>value+delta),
   text:{input:text=>{session?.number.type(text);button.value=text;},accept:text=>session?.number.type(text,true)??false},
