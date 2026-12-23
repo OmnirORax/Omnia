@@ -1,7 +1,6 @@
 import {clearMathCursorReadout} from './mathCursorReadout.ts';
 import {registerValueDrag,cancelValueDrag} from './valueDrag.ts';
 import {createOperationNumber,type OperationNumber,type ConfirmedMathValue} from './operationNumber.ts';
-import {popupControlTarget} from '../composer/runtime/ui/popupPlacement.ts';
 import {confirmWindowWithin} from './windowDismissal.ts';
 let closeActive:(()=>void)|undefined;
 type ValueBoxOptions={label:string;min:number;max:number|(()=>number);integer?:boolean;step:number;read:()=>number;preview:(n?:number)=>void;commit:(n:number)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};
@@ -50,7 +49,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  const openPanel=async(resume?:(accept?:boolean)=>void)=>{const active=session??start(false);if(active.panel)return;active.resume=resume;
   if(active.sliding)active.number.commit(active.number.current,active.number.currentConfiguration,active.subdivided);
   // A keyboard-only opener starts directly in configuration, without saving its baseline.
-  const bounds=button.getBoundingClientRect(),placement={target:popupControlTarget(button),requested:{x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2}};
+  const bounds=button.getBoundingClientRect(),placement={target:{x:bounds.left,y:bounds.top,width:bounds.width,height:bounds.height},requested:{x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2}};
   const panel=document.createElement('div');panel.className='operation-number-dial';panel.dataset.inputOwner='';Object.assign(panel.style,{position:'fixed',left:`${placement.requested.x}px`,top:`${placement.requested.y}px`,zIndex:'10000'});document.body.append(panel);active.panel=panel;button.dataset.mathActive='';const epoch=++active.epoch;panel.tabIndex=-1;panel.focus();
   const done=()=>{if(session!==active||active.epoch!==epoch)return;if(active.sliding)active.resume?.(false);else end();};
   try{const module=await options.loadDial();if(!disposed&&session===active&&active.epoch===epoch&&active.panel===panel)active.unmount=module.mountOperationMathDial(panel,active.number,done,undefined,placement);}catch(error){if(session===active&&active.epoch===epoch){options.feedback(String(error));if(active.sliding)active.resume?.(false);else end();}}
