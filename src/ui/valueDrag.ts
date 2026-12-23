@@ -277,6 +277,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(!buttonDriven(drag))relative.start(drag.root,lastPoint,{requireLock:true});
   };
   interactionEvent('pointerdown',event=>{
+    if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}
     
     const spatial=getSpatialValueDrag();
     if(spatial&&!amountDial&&!speedReadout&&event.pointerType!=='touch'){

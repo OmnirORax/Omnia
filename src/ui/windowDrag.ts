@@ -7,7 +7,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
  let active:Active|undefined;
  const consume=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
  function finish(cancel:boolean){
-  const current=active;if(!current)return;active=undefined;current.releaseSlider?.();
+  const current=active;if(!current)return;active=undefined;current.releaseSlider?.();heading.style.cursor='move';
   if(cancel)root.style.cssText=current.before;
   else if(root.isConnected&&root.style.cssText!==current.before)record?.(current.before);
  }
@@ -30,6 +30,7 @@ export function windowDrag(root:HTMLElement,heading:HTMLElement,record?:(before:
   // Scaled dial handles retain their existing placement while their own numeric
   // editor owns input; ordinary floating windows lend their position axes.
   if(!options){
+   heading.style.cursor='inherit';
    const read=()=>({value:current[current.axis],...limits(current.axis)});
    const write=(value:number)=>{if(active!==current||!Number.isFinite(value))return;current.adjusting=true;position(current,current.axis==='x'?value:current.x,current.axis==='y'?value:current.y);};
    const accept=(text:string)=>{const value=Number(text);if(!text.trim()||!Number.isFinite(value))return false;write(value);return true;};
