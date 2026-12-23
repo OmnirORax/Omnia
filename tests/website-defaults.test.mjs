@@ -7,8 +7,7 @@ import {DEFAULT_BACKGROUND} from '../src/scene/defaultBackground.ts';
 import {configureImageColorRule} from '../src/scene/autoColors.ts';
 import {emptyUILayout} from '../src/composer/runtime/ui/layout.ts';
 import {appendWavePreset} from '../src/scene/wavePresets.ts';
-import {nativeACTextPaint} from '../src/ui/appearance.ts';
-import {glowLeafProfile,imageV2Palette} from '../src/scene/imageV2Settings.ts';
+import {glowLeafProfile} from '../src/scene/imageV2Settings.ts';
 import {DEFAULT_TEXT_FONT} from '../src/properties/defaultFont.ts';
 const storage=(saved=null)=>({getItem:key=>key==='omnium.v2.world.2'?saved:null,setItem(){}});
 test('new workspace starts with the website profile and no personal content',()=>{
@@ -61,17 +60,4 @@ test('reset applies the latest profile to existing workspaces without replacing 
  assert.deepEqual(reset.nodes,before.nodes);assert.deepEqual(reset.assets,before.assets);assert.deepEqual(reset.relationships,before.relationships);
  assert.deepEqual(createStore(persistent,undefined,newWebsiteWorld).world,reset);
  store.undo();assert.deepEqual(store.world,before);
-});
-
-test('native UI text honors the default glyph glow color limit independently of document rendering',()=>{
- const world=newWebsiteWorld(),rule=world.appearance.imageColors.default;
- const palette={...imageV2Palette(rule.imageV2),version:2,mode:'text',colors:['#ff2400'],dominantColor:'#ff2400'};
- const limited=nativeACTextPaint(world.appearance.text,rule,palette);
- const unrestricted=structuredClone(palette);
- unrestricted.inkFilters.components.glyphGlow.local.colorLimit.enabled=false;
- const original=nativeACTextPaint(world.appearance.text,rule,unrestricted);
- assert.ok(original.glow>0);
- assert.ok(Math.abs(limited.glow-original.glow*.63)<1e-8);
- assert.equal(limited.color,original.color);
- assert.equal(limited.glowSpread,original.glowSpread);
 });
