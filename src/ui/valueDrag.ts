@@ -1,3 +1,4 @@
+import {universalHistory} from '../core/universalHistory.ts';
 import {positionCursorReadout} from './cursorReadout.ts';
 import {selectionLatch} from './selectionLatch.ts';
 import {createRelativePointer} from './relativePointer.ts';
@@ -119,6 +120,29 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     try{if(current.active){if(cancel)current.adapter.cancel(current.baseline);else current.adapter.commit(current.next);}}
     finally{current.adapter.configure?.close(false);if(!drag?.active||drag.configuring||drag===amountOwner)document.documentElement.classList.remove('value-dragging');}
   };
+  // History stores serializable exit identities; live field references stay local.
+  let exitIdentity=0,exitSequence=0;
+  const exited=new Map<number,Pick<Drag,'root'|'adapter'|'selected'>>();
+  universalHistory.register('ui.valueDragExit',{branch:false,read:()=>exitIdentity,write:(id:number)=>{
+    if(id===exitIdentity)return;
+    if(id<exitIdentity){
+      const saved=exited.get(exitIdentity);
+      if(!saved?.root.isConnected)throw Error('Value field is unavailable');
+      if(drag)finish();
+      const config=saved.adapter.read();if(!config)throw Error('Value field is unavailable');
+      drag={...saved,id:-1,config,x:lastPoint.x,y:lastPoint.y,active:true,configuring:false,baseline:config.value,next:config.value,released:true};
+      const current=drag;current.adapter.start?.();activeOwners.set(current.root,()=>{if(drag===current)finish(true);});
+      operationLocked=true;current.root.dataset.mathActive='';if(current.selected)current.root.dataset.valueDragSelected=current.selected;
+    }else if(drag&&operationLocked)finish();
+    exitIdentity=id;
+  }});
+  const exitLocked=()=>{
+    const current=drag;if(!current)return;
+    const before=exitIdentity;
+    finish();if(drag===current)return;
+    const id=++exitSequence;exited.set(id,{root:current.root,adapter:current.adapter,selected:current.selected});exitIdentity=id;
+    universalHistory.record('ui.valueDragExit',before,id,['ui'],universalHistory.contextPath);
+  };
   const checkpoint=(current:Drag)=>{
     const config=current.adapter.checkpoint?.(current.next);
     if(config&&drag===current){current.config=config;current.next=current.baseline=config.value;}
@@ -166,7 +190,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(amountDial&&drag===amountOwner){const target=event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null;if(event.button!==0||!target||!amountDial.contains(target))return;suspended.push(drag!);drag=undefined;}
     if(multiplierEdit&&event.button===0){stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);acceptMultiplier();suppressClick=true;return;}
     if(event.button!==0||event.pointerType==='touch')return;
-    if(operationLocked&&drag?.active&&!relative.active){stop(event);finish();suppressClick=true;return;}
+    if(operationLocked&&drag?.active&&!relative.active){stop(event);exitLocked();suppressClick=true;return;}
     if(drag?.selected&&relative.active){stop(event);if(drag.released){confirmSliding();suppressClick=true;}return;}
     const field=numericInput(event.target),root=field??(event.target instanceof Element?event.target.closest<HTMLElement>('[data-value-drag]'):null);
     const mode:SelectionMode|undefined=event.ctrlKey&&!event.altKey?'multiply':undefined;
@@ -255,7 +279,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   },true);
   window.addEventListener('keydown',event=>{
-   if(event.key==='Alt'&&!event.repeat&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey&&drag?.active&&!drag.configuring&&!multiplierEdit&&!amountDial){stop(event);operationLocked=!operationLocked;if(operationLocked){confirmSliding();}else if(!relative.active)finish();return;}
+   if(event.key==='Alt'&&!event.repeat&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey&&drag?.active&&!drag.configuring&&!multiplierEdit&&!amountDial){stop(event);if(operationLocked){exitLocked();}else{operationLocked=true;confirmSliding();}return;}
    if(event.key==='Control'&&(!drag||drag.active&&!drag.configuring&&!multiplierEdit&&!amountDial)&&!event.repeat&&!event.shiftKey&&!event.metaKey&&!event.altKey){modifierTap={drag,key:event.key};stop(event);return;}
    if(event.key!==modifierTap?.key)modifierTap=undefined;
    if(event.key==='Enter'&&enterHeld){stop(event);return;}
