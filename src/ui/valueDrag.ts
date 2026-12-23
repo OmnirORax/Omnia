@@ -62,7 +62,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const clearTyping=()=>{if(typingTimer!==undefined){clearTimeout(typingTimer);typingTimer=undefined;}};
   let iterationRate=25;
   const holdInterval=()=>1000/iterationRate;
-  let speedReadout:HTMLOutputElement|undefined,speedTimer:ReturnType<typeof setTimeout>|undefined;
+  let speedReadout:HTMLInputElement|undefined,speedTimer:ReturnType<typeof setTimeout>|undefined;
   let held:{owner:Drag;button:number;timer:ReturnType<typeof setTimeout>}|undefined;
   const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;}};
   let lastPoint={x:0,y:0},pointerKnown=false;
@@ -85,12 +85,20 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const adapter=root?adapters.get(root):undefined;
     if(!root||root.closest('[data-range-control]')||!(adapter?.actual||adapter?.buttonStep||field&&!adapter))return;
     stop(event);
-    iterationRate=Math.max(1,Math.min(100,iterationRate+(event.deltaY<0?5:-5)));
-    if(!speedReadout?.isConnected){speedReadout=document.createElement('output');speedReadout.className='axis-coordinate';speedReadout.style.cssText='z-index:2147483647;pointer-events:none;';speedReadout.dataset.uiPaintOwner='';(document.fullscreenElement??document.body).append(speedReadout);}
-    speedReadout.textContent=iterationRate+' steps/s';
-    positionCursorReadout(speedReadout,{x:event.clientX,y:event.clientY},0);
+    if(!speedReadout?.isConnected){
+      const input=document.createElement('input');input.type='number';input.min='1';input.max='1000';input.step='any';input.inputMode='decimal';input.value=String(iterationRate);input.className='axis-coordinate';input.title='Iteration rate (steps/s)';input.setAttribute('aria-label','Iteration rate (steps per second)');input.style.cssText='z-index:2147483647;pointer-events:auto;width:8ch;';input.dataset.uiPaintOwner='';
+      input.addEventListener('input',()=>{const n=Number(input.value);if(Number.isFinite(n)&&n>=1&&n<=1000)iterationRate=n;});
+      (document.fullscreenElement??document.body).append(input);speedReadout=input;
+    }
+    const input=speedReadout;
+    if(root!==input)positionCursorReadout(input,{x:event.clientX,y:event.clientY},0);
+    if(!drag||drag.root===input){
+      if(!drag){const adapter=inputAdapter(input),config=adapter.read();if(config){drag={id:-1,root:input,adapter,config,x:event.clientX,y:event.clientY,active:false,selected:buttonModes.get(input),configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}}
+      if(drag?.root===input){if(!subdivision)subdivision=buttonAxes.get(input);adjustActiveValueDrag(event.deltaY<0?2:.5);finish();}
+    }
     if(speedTimer!==undefined)clearTimeout(speedTimer);
-    speedTimer=setTimeout(()=>{speedReadout?.remove();speedReadout=undefined;speedTimer=undefined;},800);
+    const hide=()=>{if(input.matches(':hover')||drag?.root===input||document.activeElement===input){speedTimer=setTimeout(hide,800);return;}input.remove();if(speedReadout===input)speedReadout=undefined;speedTimer=undefined;};
+    speedTimer=setTimeout(hide,800);
   },{capture:true,passive:false});
   const interactionEvent=<K extends keyof WindowEventMap>(type:K,handler:(event:WindowEventMap[K])=>void)=>window.addEventListener(type,event=>{try{handler(event);}finally{refreshCursor();}},true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});
