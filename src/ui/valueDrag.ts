@@ -80,14 +80,14 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
   // Compact cursor glyphs share the same mode state as the arithmetic owner.
   const cursorGlyph=(glyph:string)=>'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><text x="10" y="15" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="bold" fill="white" stroke="#222" stroke-width="1.5" paint-order="stroke">'+glyph+'</text></svg>')+'") 10 10, auto';
-  const cursors={increment:cursorGlyph('±'),multiply:cursorGlyph('×'),subdivide:cursorGlyph('½'),amount:cursorGlyph('↕')};
+  const cursors={increment:cursorGlyph('±'),multiply:cursorGlyph('×'),subdivide:cursorGlyph('½'),fraction:cursorGlyph('÷'),amount:cursorGlyph('↕')};
   let cursorRoot:HTMLElement|undefined,previousCursor='',previousPriority='';
   const refreshCursor=()=>{
     const target=pointerKnown?document.elementFromPoint(lastPoint.x,lastPoint.y):null,field=numericInput(target),root=target?.closest<HTMLElement>('[data-value-drag]')??field;
     const adapter=root?adapters.get(root):undefined;
     const next=root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter)?root:undefined;
     if(cursorRoot!==next){if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=next;if(next){previousCursor=next.style.cursor;previousPriority=next.style.getPropertyPriority('cursor');}}
-    if(next&&buttonMode==='fraction'){next.style.setProperty('cursor',cursors.subdivide,'important');return;}
+    if(next&&buttonMode==='fraction'){next.style.setProperty('cursor',cursors.fraction,'important');return;}
     if(next)next.style.setProperty('cursor',drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)?cursors.amount:(buttonMode!=='multiply'&&(subdivision?.root===next||buttonAxes.has(next)))?cursors.subdivide:(drag?.root===next&&!buttonDriven(drag)?drag.selected:buttonMode)==='multiply'?cursors.multiply:cursors.increment,'important');
   };
   window.addEventListener('pointermove',()=>{refreshCursor();if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root)confirmSliding();},true);
