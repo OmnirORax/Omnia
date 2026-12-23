@@ -1,6 +1,6 @@
 # System library
 
-One persistent GitHub parent per system. Open a parent to browse its chronological commit history and PR links. The issue stays open across all development cycles.
+One persistent GitHub parent per system. Open a parent to browse its chronological active commit history and PR links in the issue body. Comments are not part of the active library. The issue stays open across all development cycles.
 
 - [System parents](https://github.com/OmnirORax/Omnia/issues?q=is%3Aissue+label%3Asystem-parent)
 - [Conventional issues](https://github.com/OmnirORax/Omnia/issues?q=is%3Aissue+-label%3Asystem-parent)
