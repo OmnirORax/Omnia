@@ -208,7 +208,8 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const bounds=visibleTextCenter.bounds,{width,height,revision,image,uniforms}=current;
    const aspect=Number(Math.max(.0001,(bounds.right-bounds.left)*width/(Math.max(1,(bounds.bottom-bounds.top)*height)*uniforms.imageAspect.value)).toPrecision(4));
    const preview=livePreview(),sameSize=previousWidth===width&&previousHeight===height;
-   const scale=Math.min(1,Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height)),renderer.capabilities.maxTextureSize/Math.max(width,height));
+   // Coarsen the shared raw color field; glyph coverage stays at native resolution.
+   const scale=Math.min(rawSource ? .25 : 1,Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height)),renderer.capabilities.maxTextureSize/Math.max(width,height));
    const target=lease?.entry.frame.fieldTarget;
    const w=preview&&sameSize&&target?target.width:Math.max(1,Math.floor(width*scale));
    const h=preview&&sameSize&&target?target.height:Math.max(1,Math.floor(height*scale));
