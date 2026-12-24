@@ -121,8 +121,10 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let lastPoint={x:0,y:0},pointerKnown=false;
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
   // Compact cursor glyphs share the same mode state as the arithmetic owner.
-  const cursorGlyph=(glyph:string)=>'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><text x="10" y="15" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="bold" fill="white" stroke="#222" stroke-width="1.5" paint-order="stroke">'+glyph+'</text></svg>')+'") 10 10, auto';
-  const cursors={increment:cursorGlyph('±'),multiply:cursorGlyph('×'),subdivide:cursorGlyph('½'),fraction:cursorGlyph('÷'),grid:cursorGlyph('⅟'),amount:cursorGlyph('↕'),flip:cursorGlyph('↔')};
+  const cursorGlyph=(glyph:string,value='')=>'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g text-anchor="middle" font-family="sans-serif" font-weight="bold" fill="white" stroke="#222" paint-order="stroke"><text x="16" y="15" font-size="17" stroke-width="1.5">'+glyph+'</text><text x="16" y="26" font-size="9" stroke-width="1"'+(value.length>6?' textLength="30" lengthAdjust="spacingAndGlyphs"':'')+'>'+value+'</text></g></svg>')+'") 16 10, auto';
+  const compactNumber=(n:number)=>Number(n.toPrecision(5)).toString();
+  let lastCursorKey='',lastCursorImage='';
+  const configuredCursor=(glyph:string,value='')=>{const key=glyph+':'+value;if(key!==lastCursorKey){lastCursorKey=key;lastCursorImage=cursorGlyph(glyph,value);}return lastCursorImage;};
   let cursorRoot:HTMLElement|undefined,previousCursor='',previousPriority='';
   const refreshCursor=(force=true)=>{
     const target=pointerKnown?document.elementFromPoint(lastPoint.x,lastPoint.y):null,field=numericInput(target),root=rootFor(target,field);
@@ -131,12 +133,19 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(!force&&cursorRoot===next)return;
     if(gridEdit&&gridEdit.root!==next&&!getSpatialValueDrag())clearGridEdit();
     if(cursorRoot!==next){if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=next;if(next){previousCursor=next.style.cursor;previousPriority=next.style.getPropertyPriority('cursor');}}
-    if(next&&gridEdit?.root===next){next.style.setProperty('cursor',cursors.grid,'important');return;}
-    if(next&&buttonMode==='fraction'){next.style.setProperty('cursor',cursors.fraction,'important');return;}
     if(next){
-      if(drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)){next.style.setProperty('cursor',cursors.amount,'important');return;}
       const mode=(drag?.root===next&&!buttonDriven(drag)?drag.selected:buttonMode)==='multiply'?'multiply':'increment';
-      next.style.setProperty('cursor',mode==='multiply'?cursors.multiply:gridSteps.has(next)?cursors.fraction:(subdivision?.root===next||buttonAxes.has(next))?cursors.subdivide:cursors.increment,'important');
+      const denominator=gridSteps.get(next),axis=subdivision?.root===next?subdivision:buttonAxes.get(next);
+      let glyph='±',value='';
+      if(gridEdit?.root===next){glyph='⅟';value='1/'+(gridEdit.digits||'…');}
+      else if(buttonMode==='fraction'){glyph='÷';value='1/'+compactNumber(amounts.fraction);}
+      else if(drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)){glyph='↕';value=compactNumber(multiplier);}
+      else if(mode==='multiply'){glyph='×';value=compactNumber(amounts.multiply);}
+      else if(denominator){glyph='÷';value='1/'+denominator;}
+      else if(axis){glyph='½';value='2^'+axis.index;}
+      else {const bounds=referenceBounds.get(next),config=drag?.root===next?drag.config:adapter?.bounds?.()??(field&&!adapter?inputAdapter(field).read():undefined);value=compactNumber(amounts.increment??(bounds?Number(((bounds.high-bounds.low)/100).toPrecision(12)):defaultValueIncrement(config??{value:0})));}
+      const image=configuredCursor(glyph,value);
+      if(next.style.cursor!==image)next.style.setProperty('cursor',image,'important');
     }
   };
   window.addEventListener('pointermove',()=>{refreshCursor(false);if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root&&drag.root!==speedReadout)confirmSliding();},true);
