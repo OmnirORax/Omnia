@@ -504,7 +504,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       stop(event);if(event.repeat&&key!=='Backspace'&&key!=='Delete')return;
       if(drag?.root!==speedReadout){if(drag)finish();if(drag)return;const root=speedReadout,adapter=adapterFor(root),config=adapter?.read();if(!adapter||!config)return;drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}
       const current=drag;if(!current)return;clearTyping();
-      const before=current.text??'';current.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);current.adapter.text?.input(current.text);return;
+      const before=current.text??'';current.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);// Keep the expression draft in the existing drag session; preview only on acceptance.
+      current.root instanceof HTMLInputElement&&(current.root.value=current.text);return;
     }
     if(drag?.root===speedReadout&&drag.text!==undefined&&(key==='Enter'||key==='Escape')){stop(event);if(key==='Escape')finish(true);else if(!event.repeat){enterHeld=true;confirmSliding();}return;}
    }
