@@ -641,7 +641,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;
  const intensityIndex=syncs.length;
- // Keep the original 100% reference and both existing increments.
+ // Keep both existing increments; proportional intensity displays its gain.
  const intensity=()=>intensityDomain(uniformMode?'uniform':'proportional');
  const intensityMax=()=>intensity().max;
  const intensityRead=()=>Math.round(intensity().read(glow()));
@@ -653,7 +653,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const intensityInput=intensityRow.querySelector('input')!;
  const modeLabel=document.createElement('span');
  modeLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
- const modes=([['%',false,'Proportional intensity'],['-',true,'Uniform intensity']] as const).map(([symbol,uniform,title])=>{
+ const modes=([['×',false,'Proportional intensity'],['-',true,'Uniform intensity']] as const).map(([symbol,uniform,title])=>{
   const button=document.createElement('button');
   button.type='button';button.textContent=symbol;button.title=title;button.setAttribute('aria-label',title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';

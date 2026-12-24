@@ -18,7 +18,7 @@ export function intensityDomain(mode:IntensityMode){
  return {min:0,max:Math.round((r.max-r.min)/r.step),step:1,integer:true,
   read:(g:ACGlowSettings)=>((uniform?g.uniform:g.stops)-r.min)/r.step,
   delta:(n:number):Partial<ACGlowSettings>=>uniform?{uniform:Number((r.min+n*r.step).toFixed(2))}:{stops:Number((r.min+n*r.step).toFixed(1))},
-  format:(n:number)=>uniform?String(Number((n*.05).toFixed(2))):(100*n*AC_GLOW_STOPS.step/(AC_GLOW_STOPS.referenceMax-AC_GLOW_STOPS.min)).toFixed(1)+'%',
+  format:(n:number)=>uniform?String(Number((n*.05).toFixed(2))):'×'+Number((2**(r.min+n*r.step)).toPrecision(6)).toString(),
  };
 }
 export function acEditableGlowKeys(world:World,origin?:Origin){
