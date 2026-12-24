@@ -488,6 +488,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   });
   interactionEvent('keydown',event=>{
+   const shortcut=({printscreen:'q',scrolllock:'w',pause:'e',insert:'r',home:'a',pageup:'s',delete:'d'} as Record<string,string>)[event.key.toLowerCase()];
    const spatial=getSpatialValueDrag();
    if(spatial&&!amountDial&&!speedReadout&&!multiplierEdit&&!drag?.configuring){
     const plain=!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&!event.isComposing;
@@ -501,7 +502,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(plain&&!gridEdit&&(event.key==='Escape'||event.key==='Enter'&&drag?.text===undefined)){
       stop(event);spatial.finish(event.key==='Escape');return;
     }
-    if((plain&&/^[\d.,+*/()-]$/.test(event.key))||(!event.altKey&&!event.metaKey&&/^[qwersd]$/i.test(event.key))){
+    if((plain&&/^[\d.,+*/()-]$/.test(event.key))||(!event.altKey&&!event.metaKey&&shortcut!==undefined&&shortcut!=='a')){
       spatial.beginAdjustment();refreshCursor();
     }
    }
@@ -509,8 +510,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.key==='Escape'){stop(event);clearGridEdit();return;}
     if(/^\d$/.test(event.key)||event.key==='Backspace'||event.key==='Delete'){stop(event);if(!event.repeat){gridEdit.digits=event.key==='Backspace'?gridEdit.digits.slice(0,-1):event.key==='Delete'?'':(gridEdit.digits+event.key).slice(0,6);showGrid();}return;}
    }
-   const shortcut=event.key.toLowerCase(),owner=speedReadout??spatial?.root??cursorRoot??drag?.root;
-   if(owner&&!event.altKey&&!event.metaKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!drag?.configuring&&drag?.text===undefined&&/^[qwersda]$/.test(shortcut)&&!(shortcut==='a'&&(event.ctrlKey||event.shiftKey))){
+   const owner=speedReadout??spatial?.root??cursorRoot??drag?.root;
+   if(owner&&!event.altKey&&!event.metaKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!drag?.configuring&&drag?.text===undefined&&shortcut!==undefined&&!(shortcut==='a'&&(event.ctrlKey||event.shiftKey))){
     const adapter=adapterFor(owner)??(numericInput(owner)?inputAdapter(owner as HTMLInputElement):undefined);
     if(adapter&&(adapter.actual||adapter.buttonStep)){
       stop(event);if(event.repeat)return;stopHold();if(drag)finish();if(drag)return;
