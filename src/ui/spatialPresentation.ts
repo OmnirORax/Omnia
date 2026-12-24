@@ -75,16 +75,3 @@ export function clipsVisibleGlyphs(style:Pick<CSSStyleDeclaration,'overflowX'|'o
  return style.overflowX!=='visible'&&box.scrollWidth>box.clientWidth||
   style.overflowY!=='visible'&&box.scrollHeight>box.clientHeight;
 }
-
-/** Keep scroll-owner glyph coverage near its viewport, not its full content.
- * Reuse the same window during small scrolls; padding preserves halo samples. */
-export function scrollGlyphWindow(view:PaintTile,pad:number,previous?:PaintTile):PaintTile{
- const marginX=Math.min(128,Math.ceil(view.width/4));
- const marginY=Math.min(128,Math.ceil(view.height/4));
- const width=Math.ceil(view.width)+2*(pad+marginX)+1;
- const height=Math.ceil(view.height)+2*(pad+marginY)+1;
- if(previous&&previous.width===width&&previous.height===height&&
-  previous.x<=view.x-pad&&previous.y<=view.y-pad&&
-  previous.x+width>=view.x+view.width+pad&&previous.y+height>=view.y+view.height+pad)return previous;
- return {x:Math.floor(view.x)-pad-marginX,y:Math.floor(view.y)-pad-marginY,width,height};
-}

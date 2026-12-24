@@ -17,15 +17,8 @@ export function resizeFromCorner(box:Rect,corner:Corner,dx:number,dy:number,limi
 }
 export function windowResize(root:HTMLElement,record:(before:string)=>void){
  const controller=new AbortController(),signal=controller.signal;
- const handles:HTMLElement[]=[];
- // The frame owns corner hits; scrolling belongs to its inner content.
- root.setAttribute('data-window-resize','');
- for(const side of ['left','right'] as const){
-  const handle=document.createElement('div');
-  handle.setAttribute('aria-hidden','true');
-  handle.style.cssText=`position:absolute;bottom:0;${side}:0;width:20px;height:20px;z-index:10;touch-action:none;cursor:${side==='left'?'nesw':'nwse'}-resize;`;
-  root.append(handle);handles.push(handle);
- }
+ // Resize hits are viewport-relative to the frame, independent of scrolling.
+ // No child handles or separate scroll container are needed.
  let active:{pointer:number;corner:Corner;before:string;box:Rect;x:number;y:number;limits:Limits;released:boolean;pressedAt:number}|undefined;
  const cursor=(corner?:Corner)=>{
   const value=corner?(corner==='nw'||corner==='se'?'nwse':'nesw'):null;
@@ -34,9 +27,12 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
   else root.removeAttribute('data-spatial-resize-cursor');
  };
  const hit=(event:PointerEvent)=>{
-  // Real controls keep their clicks even if the title or contents meet a corner.
-  if(event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role=button],[role=combobox]'))return;
-  return resizeCorner(root.getBoundingClientRect(),event.clientX,event.clientY);
+  const corner=resizeCorner(root.getBoundingClientRect(),event.clientX,event.clientY);
+  if(!corner)return;
+  // The lower frame corners retain their reserved resize area even over
+  // scrolled content. Title-bar controls take precedence at upper corners.
+  if(corner.startsWith('n')&&event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role=button],[role=combobox]'))return;
+  return corner;
  };
  const size=(value:string,fallback:number)=>/^\d+(?:\.\d+)?px$/.test(value)?parseFloat(value):fallback;
  root.addEventListener('pointerdown',event=>{
@@ -72,5 +68,5 @@ export function windowResize(root:HTMLElement,record:(before:string)=>void){
  window.addEventListener('pointercancel',()=>finish(true),{capture:true,signal});
  window.addEventListener('blur',()=>finish(true),{signal});
  root.addEventListener('pointerleave',()=>{if(!active)cursor();},{signal});
- return()=>{finish(true);controller.abort();cursor();root.removeAttribute('data-window-resize');for(const handle of handles)handle.remove();};
+ return()=>{finish(true);controller.abort();cursor();};
 }
