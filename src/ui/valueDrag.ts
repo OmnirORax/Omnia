@@ -1,3 +1,4 @@
+import {parseNumericExpression} from './numericExpression.ts';
 import {popupBesideTarget} from '../composer/runtime/ui/popupPlacement.ts';
 import {bindOperationValueControl} from './operationValueControl.ts';
 import {universalHistory} from '../core/universalHistory.ts';
@@ -79,7 +80,7 @@ function inputAdapter(field:HTMLInputElement):ValueDragAdapter{
     const value=field.value.trim()?Number(field.value):NaN;if(!Number.isFinite(value))return;
     return {value,pixelsPerStep:Number(field.dataset?.valuePixelsPerStep)||undefined,min:number(field.min),max:number(field.max),step:field.step==='any'?undefined:number(field.step)??(field.type==='number'||field.inputMode==='numeric'?1:undefined)};
   };
-  const typed=(text:string,report=false)=>{const value=text.trim()?Number(text):NaN,reason=mathematicalValueRejection(value,{min:number(field.min)??-Number.MAX_SAFE_INTEGER,max:number(field.max)??Number.MAX_SAFE_INTEGER,integer:field.step!=='any'&&(number(field.step)??1)===1});if(reason){if(report){field.setCustomValidity(reason);field.reportValidity();}return false;}field.setCustomValidity('');write(value);return true;};
+  const typed=(text:string,report=false)=>{const value=parseNumericExpression(text),reason=mathematicalValueRejection(value,{min:number(field.min)??-Number.MAX_SAFE_INTEGER,max:number(field.max)??Number.MAX_SAFE_INTEGER,integer:field.step!=='any'&&(number(field.step)??1)===1});if(reason){if(report){field.setCustomValidity(reason);field.reportValidity();}return false;}field.setCustomValidity('');write(value);return true;};
   return {buttonStep:true,read,text:{input:text=>{typed(text);field.value=text;},accept:text=>typed(text,true)},input:write,commit:value=>{if(field.value!==String(value))write(value);field.dispatchEvent(new Event('change',{bubbles:true}));field.blur();},cancel:value=>{field.setCustomValidity('');write(value);field.dispatchEvent(new Event('change',{bubbles:true}));}};
 }
 export let scaleActiveValueDrag=(_factor:number):boolean=>false;
@@ -140,10 +141,10 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(gridEdit?.root===next){glyph='⅟';value=gridEdit.digits||'…';}
       else if(buttonMode==='fraction'){glyph='÷';value=compactNumber(amounts.fraction);}
       else if(drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)){glyph='↕';value=compactNumber(multiplier);}
-      else if(mode==='multiply'){glyph='×';value=compactNumber(amounts.multiply);}
+      else if(mode==='multiply'){glyph='×';value=amountExpressions.multiply??compactNumber(amounts.multiply);}
       else if(denominator){glyph='÷';value=String(denominator);}
       else if(axis){glyph='½';value='2^'+axis.index;}
-      else {const bounds=referenceBounds.get(next),config=drag?.root===next?drag.config:adapter?.bounds?.()??(field&&!adapter?inputAdapter(field).read():undefined);value=compactNumber(amounts.increment??(bounds?Number(((bounds.high-bounds.low)/100).toPrecision(12)):defaultValueIncrement(config??{value:0})));}
+      else {const bounds=referenceBounds.get(next),config=drag?.root===next?drag.config:adapter?.bounds?.()??(field&&!adapter?inputAdapter(field).read():undefined);value=amountExpressions.increment??compactNumber(amounts.increment??(bounds?Number(((bounds.high-bounds.low)/100).toPrecision(12)):defaultValueIncrement(config??{value:0})));}
       const image=configuredCursor(glyph,value);
       if(next.style.cursor!==image)next.style.setProperty('cursor',image,'important');
     }
@@ -159,7 +160,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.className=root.className;input.setAttribute('aria-label',name);input.title=name;input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:'+(getSpatialValueDrag()?.root===root?60:Math.max(60,root.getBoundingClientRect().width))+'px;';input.dataset.uiPaintOwner='';
     (document.fullscreenElement??document.body).append(input);speedReadout=input;
     const label=document.createElement('span');label.textContent=name;label.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;text-align:center;';(document.fullscreenElement??document.body).append(label);speedLabel=label;
-    const binding=bindOperationValueControl(input,{label:name,min:kind==='rate'?1:kind==='fraction'?1:Math.min(.1,base),max:kind==='rate'?1000:Math.max(100,base,amounts[kind]??base),step:kind==='rate'||kind==='fraction'?1:Math.min(.1,base),read:()=>kind==='rate'?iterationRate:amounts[kind]??base,preview:n=>{if(kind==='rate')previewRate=n;},commit:n=>{if(kind==='rate')iterationRate=n;else amounts[kind]=n;},feedback:reportSystemMessage,loadDial:loadAmountDial});
+    const binding=bindOperationValueControl(input,{label:name,min:kind==='rate'?1:kind==='fraction'?1:Math.min(.1,base),max:kind==='rate'?1000:Math.max(100,base,amounts[kind]??base),step:kind==='rate'||kind==='fraction'?1:Math.min(.1,base),read:()=>kind==='rate'?iterationRate:amounts[kind]??base,format:n=>kind!=='rate'&&n===amounts[kind]&&amountExpressions[kind]?amountExpressions[kind]!:String(n),preview:n=>{if(kind==='rate')previewRate=n;},commit:(n,expression)=>{if(kind==='rate')iterationRate=n;else{amounts[kind]=n;amountExpressions[kind]=expression;}},feedback:reportSystemMessage,loadDial:loadAmountDial});
     speedDispose=binding;amountSetting=kind!=='rate';cancelSettingDial=binding.cancel;
     const rect=root.getBoundingClientRect();
     const targetBounds={x:rect.left,y:rect.top,width:rect.width,height:rect.height};
@@ -172,6 +173,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   window.addEventListener('pointerdown',event=>{if(speedReadout&&event.target!==speedReadout&&!amountDial&&!(event.target instanceof Element&&adapters.get(speedReadout)?.configure?.owns(event.target))){if(drag?.root===speedReadout)finish();closeSpeed();}},true);
   const interactionEvent=<K extends keyof WindowEventMap>(type:K,handler:(event:WindowEventMap[K])=>void)=>window.addEventListener(type,event=>{try{handler(event);}finally{refreshCursor();}},true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});
+  const amountExpressions:Partial<Record<SelectionMode,string>>={};
   const amounts:{multiply:number;increment?:number;fraction:number}={multiply:2,fraction:2};
   const incrementAmount=(current:Drag)=>{const bounds=referenceBounds.get(current.root);return amounts.increment??(bounds?Number(((bounds.high-bounds.low)/100).toPrecision(12)):defaultValueIncrement(current.config));};
   let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined;
@@ -210,7 +212,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   };
   const acceptMultiplier=()=>{
     if(multiplierEdit?.text!==undefined){
-      const value=Number(multiplierEdit.text);
+      const value=parseNumericExpression(multiplierEdit.text);
       if(!multiplierEdit.text.trim()||!Number.isFinite(value))return false;
       multiplier=Math.max(amountConfig().min,Math.min(amountConfig().max,value));
     }
@@ -235,7 +237,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const finish=(cancel=false)=>{
     const current=drag;if(!current)return;
     stopHold();clearTyping();
-    if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;const before=current.next;current.next=Number(current.text);rememberValue(current,before);}
+    if(!cancel&&current.text!==undefined){if(!current.adapter.text?.accept(current.text))return;const before=current.next;current.next=parseNumericExpression(current.text);rememberValue(current,before);}
     const editing=current===amountOwner||!amountDial?multiplierEdit??pausedMultiplierEdit:undefined;if(editing)pausedMultiplierEdit=undefined; if(editing){closeAmountDial();if(!cancel)amounts[editing.mode]=multiplier;multiplierEdit=undefined;multiplierReadout?.remove();multiplierReadout=undefined;}
     // Detach ownership before callbacks can synchronously dispose or reopen controls.
     operationLocked=false;subdivision=undefined;drag=suspended.pop();activeOwners.delete(current.root);delete current.root.dataset.valueDragSelected;delete current.root.dataset.mathActive;relative.stop();
@@ -275,7 +277,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const confirmSliding=()=>{
     clearTyping();
     if(operationLocked&&drag?.active&&!drag.configuring){
-      if(drag.text!==undefined){if(!drag.adapter.text?.accept(drag.text))return;drag.next=Number(drag.text);drag.text=undefined;}
+      if(drag.text!==undefined){if(!drag.adapter.text?.accept(drag.text))return;drag.next=parseNumericExpression(drag.text);drag.text=undefined;}
       const current=drag,adapter=current.adapter,root=current.root,selected=current.selected;
       if(adapter.checkpoint){
         relative.stop();checkpoint(current);current.released=true;
@@ -488,7 +490,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(plain&&!gridEdit&&(event.key==='Escape'||event.key==='Enter'&&drag?.text===undefined)){
       stop(event);spatial.finish(event.key==='Escape');return;
     }
-    if((plain&&/^[\d.,+-]$/.test(event.key))||(!event.altKey&&!event.metaKey&&/^[qwersd]$/i.test(event.key))){
+    if((plain&&/^[\d.,+*/()-]$/.test(event.key))||(!event.altKey&&!event.metaKey&&/^[qwersd]$/i.test(event.key))){
       spatial.beginAdjustment();refreshCursor();
     }
    }
@@ -571,16 +573,16 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.key==='Enter'){stop(event);enterHeld=true;if(!event.repeat)acceptMultiplier();return;}
     if(!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
      const key=event.key;
-     if(/^[\d.,+-]$/.test(key)||key==='Backspace'||key==='Delete'||multiplierEdit.text!==undefined&&/^[eE]$/.test(key)){
+     if(/^[\d.,+*/()-]$/.test(key)||key==='Backspace'||key==='Delete'||multiplierEdit.text!==undefined&&/^[eE]$/.test(key)){
       stop(event);const before=multiplierEdit.text??'';multiplierEdit.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);
-      const value=Number(multiplierEdit.text);if(multiplierEdit.text.trim()&&Number.isFinite(value))multiplier=Math.max(amountConfig().min,Math.min(amountConfig().max,value));showMultiplier();return;
+      const value=parseNumericExpression(multiplierEdit.text);if(multiplierEdit.text.trim()&&Number.isFinite(value))multiplier=Math.max(amountConfig().min,Math.min(amountConfig().max,value));showMultiplier();return;
      }
      if(key==='ArrowLeft'||key==='ArrowRight'){stop(event);multiplier=horizontalValue({...amountConfig(),value:multiplier},key==='ArrowRight'?9:-9);multiplierEdit.text=String(multiplier);showMultiplier();return;}
     }
     return;
    }
    if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&suspended.length){stop(event);selectionLatch.use();finish();resume();return;}
-   if(!drag?.active&&(speedReadout||pointerKnown||spatial)&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.isComposing&&/^[\d.,+-]$/.test(event.key)){
+   if(!drag?.active&&(speedReadout||pointerKnown||spatial)&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing&&/^[\d.,+*/()-]$/.test(event.key)){
     const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=speedReadout??rootFor(target,field);
     const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(field?inputAdapter(field):undefined)):undefined;
     if(root&&adapter?.text&&(adapter.actual||adapter.buttonStep)){
@@ -618,8 +620,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(next!==current.next){const before=current.next;current.next=next;current.adapter.input(next);rememberValue(current,before);if(operationLocked&&!relative.active)checkpoint(current);}return;
    }
    if(!current.configuring&&current.adapter.text&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.isComposing){
-    const key=event.key;if(/^[\d.,+-]$/.test(key)||key==='Backspace'||key==='Delete'||current.text!==undefined&&/^[eE]$/.test(key)){
-     stop(event);if(event.repeat&&/^[\d.,+-]$/.test(key))return;const before=current.text??'';current.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);current.adapter.text.input(current.text);if(buttonDriven(current)){clearTyping();typingTimer=setTimeout(()=>{typingTimer=undefined;if(drag===current&&current.text!==undefined)confirmSliding();},800);}return;
+    const key=event.key;if(/^[\d.,+*/()-]$/.test(key)||key==='Backspace'||key==='Delete'||current.text!==undefined&&/^[eE]$/.test(key)){
+     stop(event);if(event.repeat&&/^[\d.,+*/()-]$/.test(key))return;const before=current.text??'';current.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);current.adapter.text.input(current.text);if(buttonDriven(current)){clearTyping();if(/[+*/()]/.test(current.text.slice(1))||current.root===speedReadout)return;typingTimer=setTimeout(()=>{typingTimer=undefined;if(drag===current&&current.text!==undefined)confirmSliding();},800);}return;
     }
     if(current.text!==undefined&&key.length===1){stop(event);return;}
    }
