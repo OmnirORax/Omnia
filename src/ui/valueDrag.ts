@@ -482,13 +482,15 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(rebase){current.x=point.x;current.y=point.y;}return true;
   };
   scaleActiveValueDrag=factor=>buttonDriven(drag)?false:subdivision?.root===drag?.root&&!!subdivision?true:adjustActiveValueDrag(factor);
+  const printScreen=(event:KeyboardEvent)=>event.key==='PrintScreen'||event.code==='PrintScreen';
   interactionEvent('keyup',event=>{
+    if(printScreen(event)){handleSliderKey(event);return;}
     if(event.key==='Alt'&&altConsumed){altConsumed=false;stop(event);return;}
     if(event.key==='Alt'&&drag?.active&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey){stop(event);return;}
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   });
-  interactionEvent('keydown',event=>{
-   const shortcut=({printscreen:'q',scrolllock:'w',pause:'e',insert:'r',home:'a',pageup:'s',delete:'d'} as Record<string,string>)[event.key.toLowerCase()];
+  function handleSliderKey(event:KeyboardEvent){
+   const shortcut=printScreen(event)?'q':({printscreen:'q',scrolllock:'w',pause:'e',insert:'r',home:'a',pageup:'s',delete:'d'} as Record<string,string>)[event.key.toLowerCase()];
    const spatial=getSpatialValueDrag();
    if(spatial&&!amountDial&&!speedReadout&&!multiplierEdit&&!drag?.configuring){
     const plain=!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&!event.isComposing;
@@ -639,7 +641,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    }
    if(event.key==='Enter'&&!current.configuring&&!event.ctrlKey&&!event.metaKey&&!event.altKey){stop(event);enterHeld=true;if(!event.repeat)confirmSliding();return;}
    if(event.key==='Escape'){stop(event);finish(true);}
-  });
+  }
+  interactionEvent('keydown',event=>{if(!printScreen(event))handleSliderKey(event);});
   window.addEventListener('contextmenu',event=>{const target=event.target;const field=numericInput(target),root=rootFor(target,field);const adapter=root?adapterFor(root):undefined;if(root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter))stop(event);},true);
   window.addEventListener('click',event=>{if((!amountDial||drag!==amountOwner)&&suppressClick&&event.detail>0){suppressClick=false;stop(event);}},true);
   const cancelAll=()=>{clearGridEdit();stopHold();enterHeld=false;altConsumed=false;endMultiplier(true);while(drag)finish(true);getSpatialValueDrag()?.finish(true);};
