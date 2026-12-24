@@ -11,7 +11,7 @@ import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
 import {hasTextEmission,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
 import {createNativeSvgCoverage} from './nativeSvgCoverage.ts';
-import {createSpatialPlacementIndex,clipsVisibleGlyphs} from './spatialPresentation.ts';
+import {createSpatialPlacementIndex,clipsVisibleGlyphs,scrollGlyphWindow,type PaintTile} from './spatialPresentation.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import type {PaintLeaf} from '../scene/autoColorChannels.ts';
 import {fontSizeScale,type ResolvedPaint} from '../properties/visual.ts';
@@ -35,7 +35,7 @@ function drawSvgRuns(canvas:HTMLCanvasElement, runs:readonly SvgRun[], mask:Mask
 type Pane={
  owner:HTMLElement;elements:Set<HTMLElement>;clipped:boolean;dirty:boolean;
  surface?:ReturnType<typeof createGlyphPaintSurface>;mask?:MaskLayout;drawn:PaintNode[];symbols?:Set<SVGSVGElement>;svgRuns?:SvgRun[];svgRouting?:number;
- ratio?:number;key?:string;pad?:number;active:PaintNode[];
+ ratio?:number;key?:string;pad?:number;maskWindow?:PaintTile;active:PaintNode[];
 };
 
 function origin(owner:HTMLElement){
@@ -174,9 +174,14 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   pane.pad=pad;
   measurements++;
   const runs:GlyphRun[]=[],svgs=pane.symbols?.size?[] as SvgRun[]:undefined;
+  const bounds=pane.maskWindow;
+  const outside=(rect:Pick<DOMRect,'left'|'top'|'width'|'height'>)=>!!bounds&&
+   (rect.left-x+rect.width<bounds.x||rect.left-x>bounds.x+bounds.width||
+    rect.top-y+rect.height<bounds.y||rect.top-y>bounds.y+bounds.height);
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
   if(includeSvg)for(const element of pane.symbols??[]){
    const rect=element.getBoundingClientRect();
+   if(outside(rect))continue;
    const bitmap=svgCoverage.read(element,rect,Math.min(devicePixelRatio||1,2));
    if(!bitmap)continue;
    const run={element,bitmap,x:rect.left-x,y:rect.top-y,width:rect.width,height:rect.height};
@@ -187,10 +192,16 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   const ordered=includeText?[...pane.elements].sort((a,b)=>a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1):[];
   for(const element of ordered){
    reasons.delete(element);
+   // Ordinary offscreen boxes need no text-range measurements. Overflowing
+   // or display:contents boxes still use their actual text fragment bounds.
+   if(bounds){
+    const rect=element.getBoundingClientRect();
+    if(rect.width&&rect.height&&outside(rect)&&element.scrollWidth<=element.clientWidth&&element.scrollHeight<=element.clientHeight)continue;
+   }
    const style=getComputedStyle(element),parts:GlyphRun[]=[];
    if(style.visibility!=='visible'||style.display==='none')continue;
    for(const {text,rect} of textSlices(element,true)){
-    if(!text.trim()||!rect.width||!rect.height)continue;
+    if(!text.trim()||!rect.width||!rect.height||outside(rect))continue;
     const glyph=measureGlyphRun(element,text,rect,style,x,y,parts.length===0);
     if(!glyph){parts.length=0;reasons.set(element,'Text shaping or transformation cannot be reconstructed by Canvas2D.');break;}
     if(!glyph.stroke&&embolden>0){
@@ -216,7 +227,13 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   pane.svgRuns=svgs;
   if(!runs.length&&!svgs?.length){pane.mask=undefined;pane.ratio=undefined;return;}
   left=Math.floor(left)-pad;top=Math.floor(top)-pad;
-  const mask={x:left,y:top,width:Math.ceil(right)+pad-left,height:Math.ceil(bottom)+pad-top,runs};
+  right=Math.ceil(right)+pad;bottom=Math.ceil(bottom)+pad;
+  if(bounds){
+   left=Math.max(left,bounds.x);top=Math.max(top,bounds.y);
+   right=Math.min(right,bounds.x+bounds.width);bottom=Math.min(bottom,bounds.y+bounds.height);
+  }
+  if(right<=left||bottom<=top){pane.mask=undefined;pane.ratio=undefined;return;}
+  const mask={x:left,y:top,width:right-left,height:bottom-top,runs};
   if(!sameGlyphMask(pane.mask,mask)||pane.mask?.runs.some((run,i)=>run.element!==runs[i].element)){
    pane.mask=mask;pane.ratio=undefined;
   }
@@ -254,7 +271,9 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      if(pane.active.length)show(pane,[]);
      continue;
     }
-    if(pane.dirty||pane.pad!==pad||pane.svgRouting!==svgRouting){
+    const maskWindow=pane.clipped?scrollGlyphWindow({x:scrollX,y:scrollY,width:owner.clientWidth,height:owner.clientHeight},pad,pane.maskWindow):undefined;
+    if(pane.dirty||pane.pad!==pad||pane.svgRouting!==svgRouting||maskWindow!==pane.maskWindow){
+     pane.maskWindow=maskWindow;
      measure(pane,x-scrollX,y-scrollY,paint.embolden??0,pad,includeSvg,includeText);
      pane.svgRouting=svgRouting;
     }
