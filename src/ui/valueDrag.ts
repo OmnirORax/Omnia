@@ -132,7 +132,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const adapter=root?adapterFor(root):undefined;
     const next=root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter)?root:undefined;
     if(!force&&cursorRoot===next)return;
-    if(gridEdit&&gridEdit.root!==next&&!getSpatialValueDrag())clearGridEdit();
+    if(gridEdit&&gridEdit.root!==next&&!getSpatialValueDrag()&&!gridEdit.root.isConnected)clearGridEdit();
     if(cursorRoot!==next){if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=next;if(next){previousCursor=next.style.cursor;previousPriority=next.style.getPropertyPriority('cursor');}}
     if(next){
       const mode=(drag?.root===next&&!buttonDriven(drag)?drag.selected:buttonMode)==='multiply'?'multiply':'increment';
@@ -343,7 +343,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         stop(event);stopHold();
         if(drag)finish();if(drag)return;
         const config=adapter.read();if(!config)return;
-        const bounds=adapter.bounds?.()??config,grid=referenceBounds.get(root)??customGridBounds.get(root),target=event.deltaY<0?Math.max(grid?.low??-Infinity,bounds.min??-Infinity):Math.min(grid?.high??Infinity,bounds.max??Infinity);
+        const bounds=adapter.bounds?.()??config,grid=referenceBounds.get(root)??customGridBounds.get(root),target=event.deltaY>0?Math.max(grid?.low??-Infinity,bounds.min??-Infinity):Math.min(grid?.high??Infinity,bounds.max??Infinity);
         if(target===undefined||!Number.isFinite(target)){if(adapter.actual)adapter.cancel(config.value);return;}
         const before=adapter.actual?.()??config.value;
         if(adapter.subdivide){if(!adapter.subdivide(target)){adapter.cancel(config.value);return;}}else if(adapter.text){if(!adapter.text.accept(String(target))){adapter.cancel(config.value);return;}}
