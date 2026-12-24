@@ -171,6 +171,19 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     lastPoint=requested;pointerKnown=true;refreshCursor();
   };
   window.addEventListener('pointerdown',event=>{if(speedReadout&&event.target!==speedReadout&&!amountDial&&!(event.target instanceof Element&&adapters.get(speedReadout)?.configure?.owns(event.target))){if(drag?.root===speedReadout)finish();closeSpeed();}},true);
+  const flipValue=(owner:HTMLElement,adapter:ValueDragAdapter)=>{
+    const config=adapter.read();if(!config)return;
+    const value=adapter.actual?.()??config.value,bounds=adapter.bounds?.()??config;
+    const selectedBounds=referenceBounds.get(owner),low=selectedBounds?.low??bounds.min??0;
+    const high=selectedBounds?.high??bounds.max??config.incrementMaximum;
+        if(!Number.isFinite(low)||high===undefined||!Number.isFinite(high)){adapter.cancel(config.value);reportSystemMessage('Flip requires a finite slider range.');return;}
+        const next=Number((low+high-value).toPrecision(12));
+        if(adapter.subdivide?adapter.subdivide(next):adapter.text?adapter.text.accept(String(next)):(adapter.input(next),true)){
+          adapter.commit(next);const after=adapter.actual?.()??next;if(after!==value)recent.set(owner,[value,after]);adapter.refreshDisplay?.();
+        }else adapter.cancel(config.value);
+        return;
+
+  };
   const beginGrid=(root:HTMLElement,adapter:ValueDragAdapter)=>{
     const config=adapter.read();if(!config)return;
     const value=adapter.actual?.()??config.value,bounds=adapter.bounds?.()??config,selected=referenceBounds.get(root);
@@ -347,7 +360,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(event.button===0&&!gridEdit){
         if(!spatial.adjusting)return;
       }
-      if(event.button===2||event.button===3||event.button===4)spatial.beginAdjustment();
+      if(event.button===1||event.button===2||event.button===3||event.button===4)spatial.beginAdjustment();
     }
     directDigits=undefined;
     if(gridEdit&&event.pointerType!=='touch'&&event.button===0){
@@ -368,12 +381,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       gridSteps.set(edit.root,value);directGridEntry.add(edit.root);buttonAxes.delete(edit.root);subdivision=undefined;buttonMode=undefined;directDigits=undefined;
       clearGridEdit();adapter.commit(current.next);adapter.refreshDisplay?.();return;
     }
-    if(event.pointerType!=='touch'&&(event.button===3||event.button===4)&&!amountDial){
+    if(event.pointerType!=='touch'&&(event.button===1||event.button===3||event.button===4)&&!amountDial){
       const field=numericInput(event.target),root=rootFor(event.target,field);
       const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(field?inputAdapter(field):undefined)):undefined;
       if(root&&adapter&&(adapter.actual||adapter.buttonStep)&&!drag?.configuring){
         stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();
         if(drag)finish();if(drag)return;
+        if(event.button===1){flipValue(root,adapter);return;}
         if(event.button===4){beginGrid(root,adapter);return;}
         clearGridEdit();buttonMode=buttonMode==='multiply'?undefined:'multiply';subdivision=undefined;buttonAxes.delete(root);directDigits=undefined;
         if(!buttonMode){gridSteps.delete(root);directGridEntry.delete(root);}
@@ -515,7 +529,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   });
   function handleSliderKey(event:KeyboardEvent){
-   const shortcut=({insert:'r',home:'a',pageup:'s',delete:'d'} as Record<string,string>)[event.key.toLowerCase()];
+   const shortcut=({insert:'a',home:'s',pageup:'d'} as Record<string,string>)[event.key.toLowerCase()];
    // The open setting owns keyboard text before hover/grid shortcuts.
    if(speedReadout&&!amountDial&&!multiplierEdit&&!drag?.configuring&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.isComposing){
     const key=event.key,editing=/^[\d.,+*/()-]$/.test(key)||key==='Backspace'||key==='Delete'||drag?.root===speedReadout&&drag.text!==undefined&&/^[eE]$/.test(key);
@@ -577,14 +591,6 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       const value=adapter.actual?.()??config.value,bounds=adapter.bounds?.()??config;
       const selectedBounds=referenceBounds.get(owner),low=selectedBounds?.low??bounds.min??0;
       const high=selectedBounds?.high??(shortcut==='r'?bounds.max??config.incrementMaximum:value);
-      if(shortcut==='r'){
-        if(!Number.isFinite(low)||high===undefined||!Number.isFinite(high)){adapter.cancel(config.value);reportSystemMessage('Flip requires a finite slider range.');return;}
-        const next=Number((low+high-value).toPrecision(12));
-        if(adapter.subdivide?adapter.subdivide(next):adapter.text?adapter.text.accept(String(next)):(adapter.input(next),true)){
-          adapter.commit(next);const after=adapter.actual?.()??next;if(after!==value)recent.set(owner,[value,after]);adapter.refreshDisplay?.();
-        }else adapter.cancel(config.value);
-        return;
-      }
       if(adapter.actual)adapter.cancel(config.value);
       if(shortcut==='q'||shortcut==='w'){
         clearGridEdit();buttonMode=shortcut==='w'?'multiply':undefined;subdivision=undefined;buttonAxes.delete(owner);directDigits=undefined;
