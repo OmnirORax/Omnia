@@ -124,7 +124,6 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const cursorGlyph=(glyph:string)=>'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><text x="10" y="15" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="bold" fill="white" stroke="#222" stroke-width="1.5" paint-order="stroke">'+glyph+'</text></svg>')+'") 10 10, auto';
   const cursors={increment:cursorGlyph('±'),multiply:cursorGlyph('×'),subdivide:cursorGlyph('½'),fraction:cursorGlyph('÷'),grid:cursorGlyph('⅟'),amount:cursorGlyph('↕'),flip:cursorGlyph('↔')};
   let cursorRoot:HTMLElement|undefined,previousCursor='',previousPriority='';
-  let annotatedKey='',annotatedCursor='';
   const refreshCursor=(force=true)=>{
     const target=pointerKnown?document.elementFromPoint(lastPoint.x,lastPoint.y):null,field=numericInput(target),root=rootFor(target,field);
     const adapter=root?adapterFor(root):undefined;
@@ -137,16 +136,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(next){
       if(drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)){next.style.setProperty('cursor',cursors.amount,'important');return;}
       const mode=(drag?.root===next&&!buttonDriven(drag)?drag.selected:buttonMode)==='multiply'?'multiply':'increment';
-      const bounds=adapter?.bounds?.()??(field&&!adapter?{min:Number(field.min),max:Number(field.max)}:undefined);
-      if(bounds&&Number.isFinite(bounds.min)&&Number.isFinite(bounds.max)&&bounds.max>bounds.min){
-        const denominator=gridSteps.get(next);
-        const snap=denominator&&mode!=='multiply'?'1/'+denominator:mode==='multiply'?String(amounts.multiply):String(amounts.increment??(referenceBounds.has(next)?Number(((referenceBounds.get(next)!.high-referenceBounds.get(next)!.low)/100).toPrecision(8)):defaultValueIncrement({value:0,max:bounds.max})));
-        const range=denominator?'0 – '+denominator:bounds.min+' – '+bounds.max;
-        const key=(mode==='multiply'?'×':'±')+' '+snap+' | '+range;
-        if(key!==annotatedKey){annotatedKey=key;annotatedCursor='url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="128" height="34"><text x="10" y="15" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="bold" fill="white" stroke="#222" stroke-width="1.5" paint-order="stroke">'+(mode==='multiply'?'×':'±')+'</text><text x="2" y="30" font-family="sans-serif" font-size="11" fill="white" stroke="#222" stroke-width="2" paint-order="stroke">'+snap+' | '+range+'</text></svg>')+'") 10 10, auto';}
-        next.style.setProperty('cursor',annotatedCursor,'important');return;
-      }
-      next.style.setProperty('cursor',drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)?cursors.amount:mode==='multiply'?cursors.multiply:cursors.increment,'important');
+      next.style.setProperty('cursor',mode==='multiply'?cursors.multiply:gridSteps.has(next)?cursors.fraction:(subdivision?.root===next||buttonAxes.has(next))?cursors.subdivide:cursors.increment,'important');
     }
   };
   window.addEventListener('pointermove',()=>{refreshCursor(false);if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root)confirmSliding();},true);
