@@ -521,10 +521,10 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(shortcut==='s'||shortcut==='d'){openSetting(owner,shortcut==='d'?'rate':buttonMode??'increment',lastPoint);return;}
       const config=adapter.read();if(!config)return;
       const value=adapter.actual?.()??config.value,bounds=adapter.bounds?.()??config;
-      const pair=recent.get(owner),low=event.ctrlKey&&pair?Math.min(...pair):bounds.min??0;
-      const high=event.ctrlKey&&pair?Math.max(...pair):event.shiftKey||shortcut==='r'?bounds.max??config.incrementMaximum:value;
+      const pair=recent.get(owner),low=event.shiftKey&&pair?Math.min(...pair):bounds.min??0;
+      const high=event.shiftKey&&pair?Math.max(...pair):event.ctrlKey||shortcut==='r'?bounds.max??config.incrementMaximum:value;
       if(shortcut==='r'){
-        if(!Number.isFinite(low)||high===undefined||!Number.isFinite(high)||event.ctrlKey&&!pair){adapter.cancel(config.value);reportSystemMessage('Flip requires a finite slider range.');return;}
+        if(!Number.isFinite(low)||high===undefined||!Number.isFinite(high)||event.shiftKey&&!pair){adapter.cancel(config.value);reportSystemMessage('Flip requires a finite slider range.');return;}
         const next=Number((low+high-value).toPrecision(12));
         if(adapter.subdivide?adapter.subdivide(next):adapter.text?adapter.text.accept(String(next)):(adapter.input(next),true)){
           adapter.commit(next);const after=adapter.actual?.()??next;if(after!==value)recent.set(owner,[value,after]);adapter.refreshDisplay?.();
@@ -533,12 +533,12 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       }
       if(adapter.actual)adapter.cancel(config.value);
       if(shortcut==='e'){
-        if(high===undefined||!Number.isFinite(high)||!Number.isFinite(low)||high<=low||event.ctrlKey&&!pair){reportSystemMessage('Set a nonzero finite range before defining a grid.');return;}
+        if(high===undefined||!Number.isFinite(high)||!Number.isFinite(low)||high<=low||event.shiftKey&&!pair){reportSystemMessage('Set a nonzero finite range before defining a grid.');return;}
         clearGridEdit();buttonMode=undefined;subdivision=undefined;gridEdit={root:owner,digits:'',bounded:{low,high}};directDigits=undefined;showGrid();return;
       }
       if(shortcut==='q'||shortcut==='w'){
         clearGridEdit();buttonMode=shortcut==='w'?'multiply':undefined;subdivision=undefined;buttonAxes.delete(owner);directDigits=undefined;
-        if(high!==undefined&&Number.isFinite(high)&&high>low&&(!event.ctrlKey||pair))referenceBounds.set(owner,{low,high});else referenceBounds.delete(owner);
+        if(high!==undefined&&Number.isFinite(high)&&high>low&&(!event.shiftKey||pair))referenceBounds.set(owner,{low,high});else referenceBounds.delete(owner);
         return;
       }
     }
