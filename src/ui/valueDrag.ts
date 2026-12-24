@@ -139,7 +139,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       next.style.setProperty('cursor',mode==='multiply'?cursors.multiply:gridSteps.has(next)?cursors.fraction:(subdivision?.root===next||buttonAxes.has(next))?cursors.subdivide:cursors.increment,'important');
     }
   };
-  window.addEventListener('pointermove',()=>{refreshCursor(false);if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root)confirmSliding();},true);
+  window.addEventListener('pointermove',()=>{refreshCursor(false);if(buttonDriven(drag)&&drag?.text!==undefined&&cursorRoot!==drag.root&&drag.root!==speedReadout)confirmSliding();},true);
   const openSetting=(root:HTMLElement,kind:'rate'|SelectionMode,requested:{x:number;y:number})=>{
     if(speedReadout?.isConnected){if(drag?.root===speedReadout)finish();closeSpeed();return;}
     if(drag)finish();
@@ -487,7 +487,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.key==='Escape'){stop(event);clearGridEdit();return;}
     if(/^\d$/.test(event.key)||event.key==='Backspace'||event.key==='Delete'){stop(event);if(!event.repeat){gridEdit.digits=event.key==='Backspace'?gridEdit.digits.slice(0,-1):event.key==='Delete'?'':(gridEdit.digits+event.key).slice(0,6);showGrid();}return;}
    }
-   const shortcut=event.key.toLowerCase(),owner=spatial?.root??cursorRoot??drag?.root;
+   const shortcut=event.key.toLowerCase(),owner=speedReadout??spatial?.root??cursorRoot??drag?.root;
    if(owner&&!event.altKey&&!event.metaKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!drag?.configuring&&drag?.text===undefined&&/^[qwersda]$/.test(shortcut)&&!(shortcut==='a'&&(event.ctrlKey||event.shiftKey))){
     const adapter=adapterFor(owner)??(numericInput(owner)?inputAdapter(owner as HTMLInputElement):undefined);
     if(adapter&&(adapter.actual||adapter.buttonStep)){
@@ -519,7 +519,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     }
    }
    if(!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!drag?.configuring){
-    const gridRoot=spatial?.root??cursorRoot;
+    const gridRoot=speedReadout??spatial?.root??cursorRoot;
     if(gridRoot&&directGridEntry.has(gridRoot)&&gridSteps.has(gridRoot)&&buttonMode!=='multiply'&&/^\d$/.test(event.key)){
       stop(event);if(event.repeat)return;stopHold();if(drag)finish();
       const adapter=adapterFor(gridRoot)??(gridRoot instanceof HTMLInputElement?inputAdapter(gridRoot):undefined),config=adapter?.read();if(!adapter||!config)return;
@@ -571,8 +571,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     return;
    }
    if(event.key==='Shift'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&suspended.length){stop(event);selectionLatch.use();finish();resume();return;}
-   if(!drag?.active&&(pointerKnown||spatial)&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.isComposing&&/^[\d.,+-]$/.test(event.key)){
-    const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=rootFor(target,field);
+   if(!drag?.active&&(speedReadout||pointerKnown||spatial)&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey&&!event.isComposing&&/^[\d.,+-]$/.test(event.key)){
+    const target=document.elementFromPoint(lastPoint.x,lastPoint.y),field=numericInput(target),root=speedReadout??rootFor(target,field);
     const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(field?inputAdapter(field):undefined)):undefined;
     if(root&&adapter?.text&&(adapter.actual||adapter.buttonStep)){
       finish();const config=adapter.read();if(config){drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonMode,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}
