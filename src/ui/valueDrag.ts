@@ -71,6 +71,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let buttonMode:SelectionMode|undefined,altConsumed=false,flipMode=false;
   let gridEdit:{root:HTMLElement;stage:0|1;digits:string;numerator:number;denominator?:number;divisionFirst?:boolean}|undefined;
   const gridSteps=new WeakMap<HTMLElement,number>();
+  const directGridEntry=new WeakSet<HTMLElement>();
   let gridReadout:HTMLOutputElement|undefined;
   const clearGridEdit=()=>{gridEdit=undefined;gridReadout?.remove();gridReadout=undefined;};
   const showGrid=()=>{if(!gridEdit)return;gridReadout??=document.createElement('output');gridReadout.className='axis-coordinate';gridReadout.style.cssText='z-index:2147483647;pointer-events:none;';gridReadout.dataset.uiPaintOwner='';if(!gridReadout.isConnected)(document.fullscreenElement??document.body).append(gridReadout);gridReadout.textContent=gridEdit.divisionFirst?(gridEdit.stage===0?'…/'+(gridEdit.digits||'…'):(gridEdit.digits||'…')+'/'+gridEdit.denominator):gridEdit.stage===0?(gridEdit.digits||'…')+'/…':gridEdit.numerator+'/'+(gridEdit.digits||'…');const rect=gridEdit.root.getBoundingClientRect();positionCursorReadout(gridReadout,{x:rect.right,y:rect.top},0);};
@@ -291,13 +292,16 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();suppressClick=true;
       const edit=gridEdit,value=Number(edit.digits);
       if(!edit.digits||!Number.isSafeInteger(value)||value<0||(edit.divisionFirst?(edit.stage===0?value===0:value>edit.denominator!):edit.stage===1&&(value===0||value<edit.numerator))){reportSystemMessage('Enter a valid fractional grid count.');return;}
-      if(edit.stage===0){if(edit.divisionFirst)edit.denominator=value;else edit.numerator=value;edit.stage=1;edit.digits='';showGrid();return;}
+      if(edit.stage===0){
+        if(edit.divisionFirst){gridSteps.set(edit.root,value);directGridEntry.add(edit.root);buttonAxes.delete(edit.root);subdivision=undefined;buttonMode=undefined;flipMode=false;clearGridEdit();refreshCursor();return;}
+        edit.numerator=value;edit.stage=1;edit.digits='';showGrid();return;
+      }
       const root=edit.root,adapter=adapterFor(root)??(root instanceof HTMLInputElement?inputAdapter(root):undefined);
       if(!root.isConnected||!adapter){clearGridEdit();return;}
       if(drag)finish();const config=adapter.read();if(!config){clearGridEdit();return;}
       drag={id:event.pointerId,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag,event);
       const denominator=edit.divisionFirst?edit.denominator!:value,numerator=edit.divisionFirst?value:edit.numerator;
-      if(applyGrid(drag,numerator,denominator)){gridSteps.set(root,denominator);subdivision=undefined;buttonMode=undefined;buttonAxes.delete(root);confirmSliding();clearGridEdit();}else finish(true);
+      if(applyGrid(drag,numerator,denominator)){directGridEntry.delete(root);gridSteps.set(root,denominator);subdivision=undefined;buttonMode=undefined;buttonAxes.delete(root);confirmSliding();clearGridEdit();}else finish(true);
       return;
     }
     if(event.pointerType!=='touch'&&(event.button===3||event.button===4)&&!amountDial&&
@@ -473,6 +477,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!drag?.configuring){
     if(gridEdit&&event.key==='Escape'){stop(event);clearGridEdit();return;}
     if(gridEdit&&(/^\d$/.test(event.key)||event.key==='Backspace'||event.key==='Delete')){stop(event);if(!event.repeat){gridEdit.digits=event.key==='Backspace'?gridEdit.digits.slice(0,-1):event.key==='Delete'?'':(gridEdit.digits+event.key).slice(0,6);showGrid();}return;}
+    const gridRoot=spatial?.root??cursorRoot;
+    if(gridRoot&&directGridEntry.has(gridRoot)&&gridSteps.has(gridRoot)&&!flipMode&&buttonMode!=='multiply'&&/^\d$/.test(event.key)){
+      stop(event);if(event.repeat)return;stopHold();if(drag)finish();
+      const adapter=adapterFor(gridRoot)??(gridRoot instanceof HTMLInputElement?inputAdapter(gridRoot):undefined),config=adapter?.read();if(!adapter||!config)return;
+      drag={id:-1,root:gridRoot,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);
+      const denominator=gridSteps.get(gridRoot)!;if(applyGrid(drag,Math.min(denominator,Number(event.key)),denominator))confirmSliding();else finish(true);return;
+    }
     if(event.key.toLowerCase()==='x'&&(gridEdit||cursorRoot)&&cursorRoot!==speedReadout){
       stop(event);if(event.repeat)return;
       if(!gridEdit){if(drag)finish();flipMode=false;buttonMode=undefined;subdivision=undefined;gridEdit={root:cursorRoot!,stage:0,digits:'',numerator:0};showGrid();}
