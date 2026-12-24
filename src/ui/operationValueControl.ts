@@ -4,7 +4,7 @@ import {createOperationNumber,type OperationNumber,type ConfirmedMathValue} from
 import {popupControlTarget} from '../composer/runtime/ui/popupPlacement.ts';
 import {confirmWindowWithin} from './windowDismissal.ts';
 let closeActive:(()=>void)|undefined;
-type ValueBoxOptions={label:string;min:number;max:number|(()=>number);integer?:boolean;step:number;read:()=>number;preview:(n?:number)=>void;commit:(n:number,expression?:string)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};
+type ValueBoxOptions={label:string;min:number|(()=>number);max:number|(()=>number);integer?:boolean;step:number|(()=>number);read:()=>number;preview:(n?:number)=>void;commit:(n:number,expression?:string)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};
 /** Display the same numeric owner as a compact button-fill range; no separate gesture or value. */
 function rangeProjection(input:HTMLInputElement,row:HTMLElement){
  const wrapper=document.createElement('span'),indicator=document.createElement('span'),fill=document.createElement('span');
@@ -21,18 +21,20 @@ function rangeProjection(input:HTMLInputElement,row:HTMLElement){
 export function bindOperationValueControl(button:HTMLInputElement,options:ValueBoxOptions){
  type Session={number:OperationNumber;baseline:number;maximum:number;mixed:boolean;sliding:boolean;checkpointed?:boolean;subdivided?:boolean;expression?:string;panel?:HTMLElement;unmount?:()=>void;epoch:number;scrub?:ReturnType<OperationNumber['scrub']>;resume?:(accept?:boolean)=>void};
  let session:Session|undefined,disposed=false,committing=false,retained:{configuration:ConfirmedMathValue;snap?:number;min:number;max:number;maximum:number}|undefined;
+ const minimum=()=>typeof options.min==='number'?options.min:options.min();
+ const increment=()=>typeof options.step==='number'?options.step:options.step();
  const maximum=()=>typeof options.max==='number'?options.max:options.max();
  const projection=options.range?rangeProjection(button,options.range):undefined;
  if(projection)button.setAttribute('aria-keyshortcuts','Q W E R S D A');
  const display=(n:number,editing=false)=>{
   const mixed=!editing&&options.mixed?.()===true;
-  const metric=sliderMetric(button,n,session?.number.min??options.min,session?.number.max??maximum());
+  const metric=sliderMetric(button,n,session?.number.min??minimum(),session?.number.max??maximum());
   const formatted=mixed?'Mixed':metric?.text??options.format?.(n)??String(n);
   if(button.value!==formatted)button.value=formatted;
   button.setAttribute?.('aria-valuetext',formatted);button.toggleAttribute?.('data-mixed',mixed);
   if(projection){
-   const max=maximum(),span=max-options.min;
-   const fraction=metric?.ratio??(span>0?(n-options.min)/span:1);
+   const max=maximum(),span=max-minimum();
+   const fraction=metric?.ratio??(span>0?(n-minimum())/span:1);
    projection.display(Math.max(0,Math.min(1,fraction)),mixed);
   }
  };
@@ -41,10 +43,10 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  const closePanel=(accept=false)=>{delete button.dataset.mathActive;const active=session;if(!active)return;if(accept&&active.panel)confirmWindowWithin(active.panel);active.epoch++;active.unmount?.();active.unmount=undefined;active.panel?.remove();active.panel=undefined;};
  const end=()=>{if(!session)return;cancelValueDrag(button);if(!session)return;const owner=session.number.readoutOwner;closePanel();session=undefined;clearMathCursorReadout(owner);display(options.read());options.preview();if(closeActive===end)closeActive=undefined;};
  const start=(sliding:boolean)=>{closeActive?.();const max=maximum(),value=options.read();if(retained?.maximum!==max)retained=undefined;const active:Session={sliding,baseline:value,maximum:max,mixed:options.mixed?.()===true,epoch:0,number:undefined!};
-  active.number=createOperationNumber({label:options.label,value,initialConfiguration:retained?.configuration.value===value?retained.configuration:{mode:'value',base:1,anchor:value,count:0,value},gridSnap:retained?.snap??(options.step===1?undefined:options.step),min:options.min,max,integer:options.integer,formatValue:options.format,reject:options.feedback,apply:(n,phase)=>{
+  active.number=createOperationNumber({label:options.label,value,initialConfiguration:retained?.configuration.value===value?retained.configuration:{mode:'value',base:1,anchor:value,count:0,value},gridSnap:retained?.snap??(increment()===1?undefined:increment()),min:minimum(),max,integer:options.integer,formatValue:options.format,reject:options.feedback,apply:(n,phase)=>{
    if(disposed||session!==active||button.disabled)return;display(n,true);
    if(phase==='commit'&&!active.sliding){commit(n);queueMicrotask(()=>{if(session===active){remember(active);end();}});}else options.preview(n);
-  }});if(retained){if(retained.min!==options.min)active.number.setLimit('min',retained.min);if(retained.max!==max)active.number.setLimit('max',retained.max);}session=active;closeActive=end;if(active.number.current!==options.read())active.number.preview(active.number.current,active.number.currentConfiguration);return active;
+  }});if(retained){if(retained.min!==minimum())active.number.setLimit('min',retained.min);if(retained.max!==max)active.number.setLimit('max',retained.max);}session=active;closeActive=end;if(active.number.current!==options.read())active.number.preview(active.number.current,active.number.currentConfiguration);return active;
  };
  const openPanel=async(resume?:(accept?:boolean)=>void)=>{const active=session??start(false);if(active.panel)return;active.resume=resume;
   if(active.sliding)active.number.commit(active.number.current,active.number.currentConfiguration,active.subdivided);
@@ -68,7 +70,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  const stop=registerValueDrag(button,{refreshDisplay:()=>{
   if(button.disabled||session?.panel)return;
   display(session?.number.current??options.read(),session?.sliding);
- },read:readDrag,checkpoint,bounds:()=>({min:session?.number.min??options.min,max:session?.number.max??maximum()}),
+ },read:readDrag,checkpoint,bounds:()=>({min:session?.number.min??minimum(),max:session?.number.max??maximum()}),
   scale:factor=>adjustValue(value=>value*factor),
   increment:delta=>adjustValue(value=>value+delta),
   text:{input:text=>{session?.number.type(text);button.value=text;},accept:text=>{const active=session;if(!active||!active.number.type(text,true))return false;active.expression=/[+*/()]/.test(text.slice(1))?text:undefined;return true;}},

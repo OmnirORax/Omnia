@@ -641,13 +641,13 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  // Preserve the original slider positions and increments, not just endpoints.
  let uniformMode=false;
  const intensityIndex=syncs.length;
- // Keep both existing increments; proportional intensity displays its gain.
+ // Edit the actual intensity values in both modes.
  const intensity=()=>intensityDomain(uniformMode?'uniform':'proportional');
  const intensityMax=()=>intensity().max;
- const intensityRead=()=>Math.round(intensity().read(glow()));
+ const intensityRead=()=>intensity().read(glow());
  const intensityDelta=(n:number)=>intensity().delta(n);
- const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
-  step:1,format:n=>intensity().format(n),mixed:()=>mixedGlow(g=>intensity().read(g),uniformMode?'uniform':'stops'),
+ const intensityRow=slider('Intensity',()=>intensity().min,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
+  step:()=>intensity().step,format:n=>intensity().format(n),mixed:()=>mixedGlow(g=>intensity().read(g),uniformMode?'uniform':'stops'),
   preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
  });
  const intensityInput=intensityRow.querySelector('input')!;
@@ -661,7 +661,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   modeLabel.append(button);
   return {button,uniform};
  });
- balls.add(intensityRow,'Intensity',()=>[{glow:intensityDelta(0)},{glow:intensityDelta(intensityMax())}],modeLabel);
+ balls.add(intensityRow,'Intensity',()=>[{glow:intensityDelta(intensity().min)},{glow:intensityDelta(intensityMax())}],modeLabel);
  function syncIntensityMode(){
   const available=supportsSelectedDof(uniformMode?'uniform':'stops');intensityInput.disabled=!numericGlowEditable()||!available;intensityRow.style.opacity=available?'':'.42';
   intensityInput.setAttribute('aria-label',uniformMode?'Uniform intensity':'Proportional intensity');

@@ -15,10 +15,10 @@ export const intensityModes=['proportional','uniform'] as const;
 export type IntensityMode=typeof intensityModes[number];
 export function intensityDomain(mode:IntensityMode){
  const uniform=mode==='uniform',r=uniform?AC_GLOW_UNIFORM:AC_GLOW_STOPS;
- return {min:0,max:Math.round((r.max-r.min)/r.step),step:1,integer:true,
-  read:(g:ACGlowSettings)=>((uniform?g.uniform:g.stops)-r.min)/r.step,
-  delta:(n:number):Partial<ACGlowSettings>=>uniform?{uniform:Number((r.min+n*r.step).toFixed(2))}:{stops:Number((r.min+n*r.step).toFixed(1))},
-  format:(n:number)=>uniform?String(Number((n*.05).toFixed(2))):'×'+Number((2**(r.min+n*r.step)).toPrecision(6)).toString(),
+ return {min:r.min,max:uniform?r.max:18,step:r.step,integer:false,
+  read:(g:ACGlowSettings)=>uniform?g.uniform:g.stops,
+  delta:(n:number):Partial<ACGlowSettings>=>uniform?{uniform:n}:{stops:n},
+  format:(n:number)=>String(Number(n.toPrecision(12))),
  };
 }
 export function acEditableGlowKeys(world:World,origin?:Origin){
