@@ -68,7 +68,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const rememberValue=(current:Drag,before:number)=>{if(Number.isFinite(before)&&Number.isFinite(current.next)&&before!==current.next)recent.set(current.root,[before,current.next]);};
   let subdivision:{root:HTMLElement;low:number;high:number;index:number;entrySide:number}|undefined;
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
-  let buttonMode:SelectionMode|undefined,altConsumed=false;
+  let buttonMode:SelectionMode|undefined,altConsumed=false,flipMode=false;
   let gridEdit:{root:HTMLElement;stage:0|1;digits:string;numerator:number;denominator?:number;divisionFirst?:boolean}|undefined;
   const gridSteps=new WeakMap<HTMLElement,number>();
   let gridReadout:HTMLOutputElement|undefined;
@@ -86,13 +86,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let amountSetting=false,cancelSettingDial:(()=>void)|undefined;
   let speedReadout:HTMLInputElement|undefined,speedDispose:(()=>void)|undefined;
   const closeSpeed=()=>{amountSetting=false;cancelSettingDial=undefined;speedDispose?.();speedDispose=undefined;speedReadout?.remove();speedReadout=undefined;speedLabel?.remove();speedLabel=undefined;};
-  let held:{owner:Drag;button:number;timer:ReturnType<typeof setTimeout>}|undefined;
+  let held:{owner:Drag;button:number;timer?:ReturnType<typeof setTimeout>}|undefined;
   const stopHold=()=>{if(held){clearTimeout(held.timer);held=undefined;}};
   let lastPoint={x:0,y:0},pointerKnown=false;
   window.addEventListener('pointermove',event=>{if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}},true);
   // Compact cursor glyphs share the same mode state as the arithmetic owner.
   const cursorGlyph=(glyph:string)=>'url("data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><text x="10" y="15" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="bold" fill="white" stroke="#222" stroke-width="1.5" paint-order="stroke">'+glyph+'</text></svg>')+'") 10 10, auto';
-  const cursors={increment:cursorGlyph('±'),multiply:cursorGlyph('×'),subdivide:cursorGlyph('½'),fraction:cursorGlyph('÷'),grid:cursorGlyph('⅟'),amount:cursorGlyph('↕')};
+  const cursors={increment:cursorGlyph('±'),multiply:cursorGlyph('×'),subdivide:cursorGlyph('½'),fraction:cursorGlyph('÷'),grid:cursorGlyph('⅟'),amount:cursorGlyph('↕'),flip:cursorGlyph('↔')};
   let cursorRoot:HTMLElement|undefined,previousCursor='',previousPriority='';
   const refreshCursor=()=>{
     const target=pointerKnown?document.elementFromPoint(lastPoint.x,lastPoint.y):null,field=numericInput(target),root=rootFor(target,field);
@@ -100,6 +100,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const next=root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter)?root:undefined;
     if(cursorRoot!==next){if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=next;if(next){previousCursor=next.style.cursor;previousPriority=next.style.getPropertyPriority('cursor');}}
     if(next&&gridEdit?.root===next){next.style.setProperty('cursor',cursors.grid,'important');return;}
+    if(next&&flipMode){next.style.setProperty('cursor',cursors.flip,'important');return;}
     if(next&&buttonMode==='fraction'){next.style.setProperty('cursor',cursors.fraction,'important');return;}
     if(next)next.style.setProperty('cursor',drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)?cursors.amount:(buttonMode!=='multiply'&&(subdivision?.root===next||buttonAxes.has(next)))?cursors.subdivide:(drag?.root===next&&!buttonDriven(drag)?drag.selected:buttonMode)==='multiply'?cursors.multiply:cursors.increment,'important');
   };
@@ -321,6 +322,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(root&&adapter&&(adapter.actual||adapter.buttonStep)&&!drag?.configuring){
         if(drag?.root!==root){if(drag)finish();const config=adapter.read();if(!config)return;lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;drag={id:event.pointerId,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:buttonMode,configuring:false,baseline:config.value,released:false,next:config.value};activate(drag,event);}
         const current=drag!;if(buttonMode==='multiply')subdivision=undefined;else if(!subdivision)subdivision=buttonAxes.get(root);stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();current.released=false;
+        if(flipMode){
+          const bounds=current.adapter.bounds?.()??current.config,low=bounds.min,high=bounds.max;
+          if(low===undefined||high===undefined||!Number.isFinite(low)||!Number.isFinite(high)){reportSystemMessage('Flip requires a finite slider range.');finish(true);return;}
+          const before=current.adapter.actual?.()??current.next,next=Number((low+(high-before)).toPrecision(12));
+          if(current.adapter.text){if(!current.adapter.text.accept(String(next))){finish(true);return;}}else current.adapter.input(next);
+          current.next=current.adapter.actual?.()??next;rememberValue(current,before);held={owner:current,button:event.button};return;
+        }
         const factor=event.button===2?2:.5;
         if(buttonMode==='fraction')current.selected='fraction';
         const tick=()=>{if(drag!==current||!current.root.isConnected){stopHold();return;}adjustActiveValueDrag(factor,buttonMode==='fraction'?fractionCount:1);};
@@ -458,7 +466,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(plain&&!gridEdit&&(event.key==='Escape'||event.key==='Enter'&&drag?.text===undefined)){
       stop(event);spatial.finish(event.key==='Escape');return;
     }
-    if((plain&&(/^[xX\d.,+-]$/.test(event.key)||event.key==='ArrowLeft'))||event.key==='Control'||event.key==='Alt'||event.key==='Shift'){
+    if((plain&&(/^[xX<\d.,+-]$/.test(event.key)||event.key==='ArrowLeft'))||event.key==='Control'||event.key==='Alt'||event.key==='Shift'){
       spatial.beginAdjustment();refreshCursor();
     }
    }
@@ -467,11 +475,14 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(gridEdit&&(/^\d$/.test(event.key)||event.key==='Backspace'||event.key==='Delete')){stop(event);if(!event.repeat){gridEdit.digits=event.key==='Backspace'?gridEdit.digits.slice(0,-1):event.key==='Delete'?'':(gridEdit.digits+event.key).slice(0,6);showGrid();}return;}
     if(event.key.toLowerCase()==='x'&&(gridEdit||cursorRoot)&&cursorRoot!==speedReadout){
       stop(event);if(event.repeat)return;
-      if(!gridEdit){if(drag)finish();buttonMode=undefined;subdivision=undefined;gridEdit={root:cursorRoot!,stage:0,digits:'',numerator:0};showGrid();}
+      if(!gridEdit){if(drag)finish();flipMode=false;buttonMode=undefined;subdivision=undefined;gridEdit={root:cursorRoot!,stage:0,digits:'',numerator:0};showGrid();}
       return;
     }
    }
-   if(event.key==='Control'||event.key==='Alt'){clearGridEdit();}
+   if(event.key==='<'&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!drag?.configuring&&cursorRoot){
+     stop(event);if(event.repeat)return;stopHold();if(drag)finish();clearGridEdit();flipMode=!flipMode;buttonMode=undefined;subdivision=undefined;return;
+   }
+   if(event.key==='Control'||event.key==='Alt'){clearGridEdit();flipMode=false;}
 
    if(event.ctrlKey&&event.altKey&&!event.metaKey&&!event.shiftKey&&!amountDial&&!multiplierEdit&&!drag?.configuring){
     if((event.key==='Control'||event.key==='Alt')&&!event.repeat&&!fractionChord){
