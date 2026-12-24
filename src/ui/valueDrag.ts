@@ -497,6 +497,17 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   });
   function handleSliderKey(event:KeyboardEvent){
    const shortcut=printScreen(event)?'q':({printscreen:'q',scrolllock:'w',pause:'e',insert:'r',home:'a',pageup:'s',delete:'d'} as Record<string,string>)[event.key.toLowerCase()];
+   // The open setting owns keyboard text before hover/grid shortcuts.
+   if(speedReadout&&!amountDial&&!multiplierEdit&&!drag?.configuring&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.isComposing){
+    const key=event.key,editing=/^[\d.,+*/()-]$/.test(key)||key==='Backspace'||key==='Delete'||drag?.root===speedReadout&&drag.text!==undefined&&/^[eE]$/.test(key);
+    if(editing){
+      stop(event);if(event.repeat&&key!=='Backspace'&&key!=='Delete')return;
+      if(drag?.root!==speedReadout){if(drag)finish();if(drag)return;const root=speedReadout,adapter=adapterFor(root),config=adapter?.read();if(!adapter||!config)return;drag={id:-1,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,configuring:false,baseline:config.value,released:true,next:config.value};activate(drag);}
+      const current=drag;if(!current)return;clearTyping();
+      const before=current.text??'';current.text=key==='Backspace'?before.slice(0,-1):key==='Delete'?'':before+(key===','?'.':key);current.adapter.text?.input(current.text);return;
+    }
+    if(drag?.root===speedReadout&&drag.text!==undefined&&(key==='Enter'||key==='Escape')){stop(event);if(key==='Escape')finish(true);else if(!event.repeat){enterHeld=true;confirmSliding();}return;}
+   }
    const spatial=getSpatialValueDrag();
    if(spatial&&!amountDial&&!speedReadout&&!multiplierEdit&&!drag?.configuring){
     const plain=!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&!event.isComposing;
