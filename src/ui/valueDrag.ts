@@ -187,7 +187,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const beginGrid=(root:HTMLElement,adapter:ValueDragAdapter)=>{
     const config=adapter.read();if(!config)return;
     const value=adapter.actual?.()??config.value,bounds=adapter.bounds?.()??config,selected=referenceBounds.get(root);
-    const low=selected?.low??bounds.min??0,high=selected?.high??value;
+    const low=selected?.low??bounds.min??0,high=selected?.high??(value===low?bounds.max??config.incrementMaximum:value);
     if(adapter.actual)adapter.cancel(config.value);
     if(!Number.isFinite(low)||!Number.isFinite(high)||high<=low){reportSystemMessage('Set a nonzero finite range before defining a grid.');return;}
     clearGridEdit();buttonMode=undefined;subdivision=undefined;gridEdit={root,digits:'',bounded:{low,high}};directDigits=undefined;showGrid();
