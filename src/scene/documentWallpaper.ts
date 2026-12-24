@@ -171,6 +171,19 @@ type ColorFieldSource={uniforms:WallpaperSampleUniforms;width:number;height:numb
 let colorFieldSource:ColorFieldSource|undefined;
 const colorFieldListeners=new Set<(carrierOnly:boolean)=>void>();
 const notifyColorFields=(carrierOnly=false)=>{for(const listener of colorFieldListeners)listener(carrierOnly);};
+// Session-wide diagnostic control.
+let glyphSmoothingEnabled=true,glyphSmoothingAmount=75;
+const glyphSmoothingListeners=new Set<()=>void>();
+export const glyphSmoothing=()=>({enabled:glyphSmoothingEnabled,amount:glyphSmoothingAmount});
+export function subscribeGlyphSmoothing(listener:()=>void){glyphSmoothingListeners.add(listener);return ()=>{glyphSmoothingListeners.delete(listener);};}
+export function setGlyphSmoothing(enabled:boolean,amount=glyphSmoothingAmount){
+ amount=Math.max(0,Math.min(99,Math.round(amount)));
+ if(enabled===glyphSmoothingEnabled&&amount===glyphSmoothingAmount)return;
+ const before=glyphSmoothingEnabled?glyphSmoothingAmount:0;
+ glyphSmoothingEnabled=enabled;glyphSmoothingAmount=amount;
+ if(before!==(enabled?amount:0))notifyColorFields();
+ for(const listener of glyphSmoothingListeners)listener();
+}
 
 type SharedField={frame:Frame;users:number};
 const rendererFields=new WeakMap<THREE.WebGLRenderer,ReturnType<typeof createRendererFields>>();
@@ -209,7 +222,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const aspect=Number(Math.max(.0001,(bounds.right-bounds.left)*width/(Math.max(1,(bounds.bottom-bounds.top)*height)*uniforms.imageAspect.value)).toPrecision(4));
    const preview=livePreview(),sameSize=previousWidth===width&&previousHeight===height;
    // Coarsen the shared raw color field; glyph coverage stays at native resolution.
-   const scale=Math.min(rawSource ? .25 : 1,Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height)),renderer.capabilities.maxTextureSize/Math.max(width,height));
+   const scale=Math.min(rawSource&&glyphSmoothingEnabled ? 1-glyphSmoothingAmount/100 : 1,Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height)),renderer.capabilities.maxTextureSize/Math.max(width,height));
    const target=lease?.entry.frame.fieldTarget;
    const w=preview&&sameSize&&target?target.width:Math.max(1,Math.floor(width*scale));
    const h=preview&&sameSize&&target?target.height:Math.max(1,Math.floor(height*scale));
