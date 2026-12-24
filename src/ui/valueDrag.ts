@@ -329,8 +329,19 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();suppressClick=true;
       const edit=gridEdit,value=Number(edit.digits);
       if(!edit.digits||!Number.isSafeInteger(value)||value<1){reportSystemMessage('Enter a valid fractional grid count.');return;}
-      customGridBounds.set(edit.root,edit.bounded);gridSteps.set(edit.root,value);directGridEntry.add(edit.root);buttonAxes.delete(edit.root);subdivision=undefined;buttonMode=undefined;directDigits=undefined;
-      const adapter=adapterFor(edit.root);clearGridEdit();adapter?.refreshDisplay?.();return;
+      const adapter=adapterFor(edit.root)??(numericInput(edit.root)?inputAdapter(edit.root as HTMLInputElement):undefined);
+      if(!adapter)return;
+      if(drag)finish();if(drag)return;
+      const config=adapter.read();if(!config)return;
+      const previousBounds=customGridBounds.get(edit.root);
+      customGridBounds.set(edit.root,edit.bounded);
+      const current:Drag={id:-1,root:edit.root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,configuring:false,baseline:config.value,released:true,next:config.value};
+      if(!applyGrid(current,1,value)){
+        if(previousBounds)customGridBounds.set(edit.root,previousBounds);else customGridBounds.delete(edit.root);
+        adapter.cancel(config.value);return;
+      }
+      gridSteps.set(edit.root,value);directGridEntry.add(edit.root);buttonAxes.delete(edit.root);subdivision=undefined;buttonMode=undefined;directDigits=undefined;
+      clearGridEdit();adapter.commit(current.next);adapter.refreshDisplay?.();return;
     }
     if(event.pointerType!=='touch'&&(event.button===3||event.button===4)&&!amountDial&&
       !(event.ctrlKey&&!event.altKey&&!event.shiftKey&&!event.metaKey)){
