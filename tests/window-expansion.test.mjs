@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {availableWindowBounds,collapseWindowBounds,createWindowExpansion} from '../src/ui/windowExpansion.ts';
+const box=(left,top,width,height)=>({left,top,width,height});
+const view=box(8,0,984,700);
+test('expands exactly to neighboring document edges and collapses to quarter viewport width in the gap',()=>{
+ const free=availableWindowBounds(view,box(350,0,246,700),[box(8,0,300,700),box(850,0,142,700)]);
+ assert.deepEqual(free,box(308,0,542,700));
+ assert.deepEqual(collapseWindowBounds(free,view),box(456,0,246,700));
+ assert.deepEqual(availableWindowBounds(view,box(350,0,246,700),[]),view);
+});
+test('uses all free space in two dimensions without crossing any obstructing window',()=>{
+ const current=box(400,200,100,100),occupied=[box(8,0,200,700),box(750,0,242,700),box(208,0,542,100),box(208,500,542,200)];
+ assert.deepEqual(availableWindowBounds(view,current,occupied),box(208,100,542,400));
+ assert.deepEqual(availableWindowBounds(view,current,[view]),undefined);
+ assert.deepEqual(availableWindowBounds(view,current,[box(8,0,500,700)]),box(508,0,484,700));
+});
+test('document expansion is repeatable and records each geometry change through its owner',()=>{
+ const previous={document:globalThis.document,getComputedStyle:globalThis.getComputedStyle};
+ let current=box(350,0,246,700),records=[];
+ const root={style:{cssText:'initial'},isConnected:true,contains:()=>false,getBoundingClientRect:()=>current};
+ const neighbor={isConnected:true,contains:()=>false,getBoundingClientRect:()=>box(8,0,300,700)};
+ Object.assign(globalThis,{document:{querySelectorAll:()=>[root,neighbor]},getComputedStyle:()=>({visibility:'visible'})});
+ try{
+  const toggle=createWindowExpansion(root,()=>view,before=>{records.push(before);current=box(...['left','top','width','height'].map(k=>parseFloat(root.style[k])));},()=>true);
+  toggle();assert.deepEqual(current,box(308,0,684,700));
+  toggle();assert.deepEqual(current,box(527,0,246,700));
+  toggle();assert.deepEqual(current,box(308,0,684,700));
+  assert.equal(records.length,3);
+ }finally{Object.assign(globalThis,previous);}
+});

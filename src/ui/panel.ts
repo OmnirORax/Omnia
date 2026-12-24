@@ -3,6 +3,7 @@ import {windowViewport} from './windowViewport.ts';
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
+import {createWindowExpansion} from './windowExpansion.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
@@ -50,17 +51,17 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
     root.style.left = `${left}px`; root.style.top = `${top}px`; root.style.right = 'auto';
 
   });
+  const maximize=document.createElement('button');maximize.textContent='□';maximize.setAttribute('aria-label','Toggle window expansion');
+  const isDocument=()=>root.classList.contains('node-document-panel');
+  maximize.onclick=createWindowExpansion(root,()=>{
+    const v=windowViewport(),verticalMargin=isDocument()?0:8;
+    return {left:v.left+8,top:v.top+verticalMargin,width:Math.max(1,v.width-16),height:Math.max(1,v.height-2*verticalMargin)};
+  },recordGeometry,isDocument);
   if(chrome==='standard'){
     const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Close');close.onclick=dispose;
-    const maximize = document.createElement('button'); maximize.textContent='□'; maximize.setAttribute('aria-label','Maximize');
-    let restored: string | undefined;
-    maximize.onclick=()=>{
-      const before=root.style.cssText;
-      if(root.style.height!=='calc(100svh - 16px)'){restored=root.style.cssText;Object.assign(root.style,{left:'8px',top:'8px',right:'auto',width:'calc(100vw - 16px)',height:'calc(100svh - 16px)'});maximize.setAttribute('aria-label','Restore');}
-      else {root.style.cssText=restored??'';restored=undefined;maximize.setAttribute('aria-label','Maximize');}
-      recordGeometry(before);
-    };
     const actions=document.createElement('div');actions.append(maximize,close);heading.append(actions);
+  }else{
+    maximize.className='panel-edge-expand';heading.append(maximize);
   }
   root.addEventListener('pointerdown',event=>{
     if(event.target!==root||event.button!==0)return;

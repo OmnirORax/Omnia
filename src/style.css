@@ -148,7 +148,8 @@ header button.wordmark { width:auto; font-size:calc(15px * var(--visual-text-sca
 
 .panel.node-document-panel { display:flex; flex-direction:column; top:0; left:max(8px,calc((100vw - 700px)/2)); right:auto; width:calc((100vw - 16px)/4); min-width:min(240px,calc((100vw - 16px)/4)); box-sizing:border-box; height:100dvh; max-height:none; overflow:hidden; }
 .panel.edge-panel > header.panel-edge { position:absolute; top:0; left:0; right:0; height:10px; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; z-index:1; }
-.panel-edge > span { position:absolute; top:0; left:50%; transform:translateX(-50%); max-width:80%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:calc(12px * var(--visual-text-scale, 1)); line-height:14px; }
+.panel.edge-panel > header .panel-edge-expand { position:absolute; top:0; right:3px; width:16px; height:15px; padding:0; line-height:15px; font-size:calc(12px * var(--visual-text-scale, 1)); }
+.panel-edge > span { position:absolute; top:0; left:50%; transform:translateX(-50%); max-width:min(80%,calc(100% - 40px)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:calc(12px * var(--visual-text-scale, 1)); line-height:14px; }
 .node-document-panel.edge-panel > .panel-body { padding-top:16px; }
 .node-document-panel > .panel-body { display:flex; flex-direction:column; flex:1; min-height:0; overflow:hidden; }
 /* Quest's trigger is delivered by Android as touch as well as native hover.
