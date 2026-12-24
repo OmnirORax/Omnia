@@ -178,7 +178,8 @@ const glyphSmoothingListeners=new Set<()=>void>();
 export const glyphSmoothing=()=>({...smoothing});
 export function subscribeGlyphSmoothing(listener:()=>void){glyphSmoothingListeners.add(listener);return ()=>{glyphSmoothingListeners.delete(listener);};}
 const smoothingStrength=()=>smoothing.enabled?(smoothingPreview??smoothing.amount):0;
-const smoothingAmount=(n:number)=>Math.max(0,Math.min(99,Math.round(n)));
+// Preserve exact fractional-grid values; only the displayed percentage is rounded.
+const smoothingAmount=(n:number)=>Math.max(0,Math.min(99,n));
 export function previewGlyphSmoothing(amount?:number){
  const before=smoothingStrength();
  smoothingPreview=amount===undefined?undefined:smoothingAmount(amount);
