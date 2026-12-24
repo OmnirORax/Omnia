@@ -174,7 +174,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const interactionEvent=<K extends keyof WindowEventMap>(type:K,handler:(event:WindowEventMap[K])=>void)=>window.addEventListener(type,event=>{try{handler(event);}finally{refreshCursor();}},true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});
   const amountExpressions:Partial<Record<SelectionMode,string>>={};
-  const amounts:{multiply:number;increment?:number;fraction:number}={multiply:2,fraction:2};
+  const amounts:{multiply:number;increment?:number;fraction:number}={multiply:2,increment:1,fraction:2};
   const incrementAmount=(current:Drag)=>{const bounds=referenceBounds.get(current.root);return amounts.increment??(bounds?Number(((bounds.high-bounds.low)/100).toPrecision(12)):defaultValueIncrement(current.config));};
   let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined;
   let pausedMultiplierEdit:typeof multiplierEdit;
