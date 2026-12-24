@@ -539,7 +539,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(event.key==='Enter'&&enterHeld){enterHeld=false;stop(event);}
   });
   function handleSliderKey(event:KeyboardEvent){
-   const shortcut=({insert:'a',home:'s',pageup:'d'} as Record<string,string>)[event.key.toLowerCase()];
+   const shortcut=({pause:'e',insert:'a',home:'s',pageup:'d'} as Record<string,string>)[event.key.toLowerCase()];
    // The open setting owns keyboard text before hover/grid shortcuts.
    if(speedReadout&&!amountDial&&!multiplierEdit&&!drag?.configuring&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.isComposing){
     const key=event.key,editing=/^[\d.,+*/()-]$/.test(key)||key==='Backspace'||key==='Delete'||drag?.root===speedReadout&&drag.text!==undefined&&/^[eE]$/.test(key);
@@ -597,6 +597,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       stop(event);if(event.repeat)return;stopHold();if(drag)finish();if(drag)return;
       if(shortcut==='a'){const before=compressedDisplay;setCompressedDisplay(!before);universalHistory.record('ui.sliderDisplay',before,!before,['ui'],universalHistory.contextPath);return;}
       if(shortcut==='s'||shortcut==='d'){openSetting(owner,shortcut==='d'?'rate':buttonMode??'increment',lastPoint);return;}
+      if(shortcut==='e'){beginGrid(owner,adapter);return;}
       const config=adapter.read();if(!config)return;
       const value=adapter.actual?.()??config.value,bounds=adapter.bounds?.()??config;
       const selectedBounds=referenceBounds.get(owner),low=selectedBounds?.low??bounds.min??0;
