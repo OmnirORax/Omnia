@@ -42,12 +42,7 @@ let listening = false;
 export function registerWindow(root: HTMLElement, close: () => unknown, priority = 0, escape = true, confirm?:()=>unknown) {
   if (!listening) {
     listening = true;
-    const bypass=(held:boolean)=>document.documentElement.toggleAttribute('data-window-pointer-bypass',held);
-    const caps=(event:KeyboardEvent)=>event.code==='CapsLock'||event.key==='CapsLock';
-    window.addEventListener('keydown',event=>{if(caps(event))bypass(true);},true);
-    window.addEventListener('keyup',event=>{if(caps(event))bypass(false);},true);
-    window.addEventListener('blur',()=>bypass(false));
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)bypass(false);});
+    window.addEventListener('keydown',event=>{if(!event.repeat&&(event.code==='CapsLock'||event.key==='CapsLock'))document.documentElement.toggleAttribute('data-window-pointer-bypass');},true);
     const nativeInput=(target:EventTarget|null)=>target instanceof Element&&!!target.closest('input:not([type="button"]):not([type="submit"]):not([type="reset"]),textarea,select,[role="combobox"],[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
     const activate = (event: Event) => {
       if(!(event.target instanceof Node))return;
