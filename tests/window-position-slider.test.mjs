@@ -35,6 +35,11 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   root.style.cssText='changed';key('Enter');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
   send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});click(4);key('Escape');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
   send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});key('ArrowUp');send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});assert.ok(getSpatialValueDrag(),'clicking the title adjusts without placing');key('Enter');assert.equal(getSpatialValueDrag(),undefined);
+  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});
+  send('pointermove',{clientX:180,clientY:120,buttons:0});root.style.cssText='moved';
+  send('pointerout',{relatedTarget:backdrop,buttons:0});assert.ok(getSpatialValueDrag());
+  send('pointerout',{relatedTarget:null,buttons:0});assert.equal(getSpatialValueDrag(),undefined);
+  const placed=root.style.left;send('pointermove',{clientX:300,buttons:0});assert.equal(root.style.left,placed);assert.deepEqual(records,['baseline','baseline']);
   dispose();
   // Ordinary numeric fields use the same persistent fractional steps.
   const field=new Element();let value=32;doc.elementFromPoint=()=>field;
