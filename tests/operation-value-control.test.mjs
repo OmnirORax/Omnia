@@ -94,3 +94,27 @@ test('default increment uses one percent of actual maximum, not scrub coordinate
  assert.equal(defaultValueIncrement({value:0,max:20,incrementMaximum:250}),2.5);
  assert.equal(defaultValueIncrement({value:0}),1);
 });
+
+test('Home setting accepts 4/3 as one expression and confirms its exact notation',()=>{
+ const names=['window','document','Element','Node','HTMLInputElement','ResizeObserver','innerWidth','innerHeight'],saved=Object.fromEntries(names.map(k=>[k,globalThis[k]]));
+ const handlers=new Map(),doc=new EventTarget();doc.pointerLockElement=null;doc.hidden=false;doc.documentElement={classList:{add(){},remove(){}}};doc.exitPointerLock=()=>{doc.pointerLockElement=null;doc.dispatchEvent(new Event('pointerlockchange'));};
+ const style=()=>({cursor:'',cssText:'',setProperty(name,value){this[name]=value;},getPropertyPriority(){return '';}});
+ class Element{isConnected=true;dataset={};style=style();children=[];type='button';ownerDocument=doc;value='10';className='';closest(selector){return selector==='[data-value-drag]'&&this.dataset.valueDrag!==undefined?this:null;}contains(node){return node===this||this.children.some(child=>child.contains(node));}append(node){this.children.push(node);node.parent=this;}remove(){this.isConnected=false;if(this.parent)this.parent.children=this.parent.children.filter(node=>node!==this);}focus(){doc.activeElement=this;}getBoundingClientRect(){return {left:100,top:100,right:180,bottom:124,width:80,height:24};}hasPointerCapture(){return false;}releasePointerCapture(){}requestPointerLock(){doc.pointerLockElement=this;doc.dispatchEvent(new Event('pointerlockchange'));}setAttribute(){}toggleAttribute(){}getPropertyPriority(){return '';}}
+ doc.body=new Element();const created=[];doc.createElement=()=>{const element=new Element();created.push(element);return element;};
+ Object.assign(globalThis,{Element,Node:Element,HTMLInputElement:Element,document:doc,innerWidth:1000,innerHeight:800,ResizeObserver:class{observe(){}disconnect(){}},window:{addEventListener(type,fn){const list=handlers.get(type)??[];list.push(fn);handlers.set(type,list);},removeEventListener(){}}});
+ try{
+  installValueDrag(async()=>({mountOperationMathDial:()=>()=>{}}));
+  let value=3,expression;const box=new Element(),commits=[];doc.elementFromPoint=()=>box;
+  const dispose=bindOperationValueControl(box,{label:'Value',min:0,max:100,step:1,read:()=>value,preview(){},commit:(next,notation)=>{value=next;expression=notation;commits.push(next);},feedback:message=>assert.fail(message),loadDial:async()=>({mountOperationMathDial:()=>()=>{}})});
+  const send=(type,extra={})=>{const event={type,target:box,button:0,buttons:1,pointerType:'mouse',pointerId:1,clientX:120,clientY:110,movementX:0,movementY:0,detail:0,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(event);if(event.stopped)break;}return event;};
+  send('pointermove');send('pointerdown',{button:3});send('pointerup',{button:3,buttons:0});send('keydown',{key:'Home'});
+  const setting=created.find(element=>element.type==='text');assert.ok(setting,'Home opened the multiplier setting');
+  assert.equal(doc.activeElement,setting,'the opened setting owns keyboard input');
+  for(const [index,key]of ['4','/','3'].entries()){send('keydown',{key,target:setting});assert.equal(setting.value,['4','4/','4/3'][index]);assert.deepEqual(commits,[],'incomplete drafts do not confirm early');}
+  send('keydown',{key:'Enter',target:setting});send('keyup',{key:'Enter',target:setting});
+  assert.match(box.style.cursor,/4%2F3/,'cursor retains the original expression notation');
+  send('pointerdown',{button:2});send('pointerup',{button:2,buttons:0});
+  assert.equal(value,4);assert.deepEqual(commits,[4],'the accepted 4/3 multiplier is applied without decimal rounding');
+  dispose();
+ }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
+});

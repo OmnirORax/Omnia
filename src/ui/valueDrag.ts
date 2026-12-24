@@ -158,7 +158,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(config&&adapter?.actual)adapter.cancel(config.value);
     const name=kind==='rate'?'↔rate':kind==='multiply'?'× multiplier':kind==='fraction'?'÷ divisions':'± increment';
     const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.className=root.className;input.setAttribute('aria-label',name);input.title=name;input.style.cssText='position:fixed;z-index:2147483647;pointer-events:auto;width:'+(getSpatialValueDrag()?.root===root?60:Math.max(60,root.getBoundingClientRect().width))+'px;';input.dataset.uiPaintOwner='';
-    (document.fullscreenElement??document.body).append(input);speedReadout=input;
+    (document.fullscreenElement??document.body).append(input);speedReadout=input;input.focus();
     const label=document.createElement('span');label.textContent=name;label.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;text-align:center;';(document.fullscreenElement??document.body).append(label);speedLabel=label;
     const binding=bindOperationValueControl(input,{label:name,min:kind==='rate'?1:kind==='fraction'?1:Math.min(.1,base),max:kind==='rate'?1000:Math.max(100,base,amounts[kind]??base),step:kind==='rate'||kind==='fraction'?1:Math.min(.1,base),read:()=>kind==='rate'?iterationRate:amounts[kind]??base,format:n=>kind!=='rate'&&n===amounts[kind]&&amountExpressions[kind]?amountExpressions[kind]!:String(n),preview:n=>{if(kind==='rate')previewRate=n;},commit:(n,expression)=>{if(kind==='rate')iterationRate=n;else{amounts[kind]=n;amountExpressions[kind]=expression;}},feedback:reportSystemMessage,loadDial:loadAmountDial});
     speedDispose=binding;amountSetting=kind!=='rate';cancelSettingDial=binding.cancel;
