@@ -103,7 +103,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const directGridEntry=new WeakSet<HTMLElement>();
   let gridReadout:HTMLOutputElement|undefined;
   const clearGridEdit=()=>{gridEdit=undefined;gridReadout?.remove();gridReadout=undefined;};
-  const showGrid=()=>{if(!gridEdit)return;gridReadout??=document.createElement('output');gridReadout.className='axis-coordinate';gridReadout.style.cssText='z-index:2147483647;pointer-events:none;';gridReadout.dataset.uiPaintOwner='';if(!gridReadout.isConnected)(document.fullscreenElement??document.body).append(gridReadout);gridReadout.textContent='…/'+(gridEdit.digits||'…');const rect=gridEdit.root.getBoundingClientRect();positionCursorReadout(gridReadout,{x:rect.right,y:rect.top},0);};
+  const showGrid=()=>{if(!gridEdit)return;gridReadout??=document.createElement('output');gridReadout.className='axis-coordinate';gridReadout.style.cssText='z-index:2147483647;pointer-events:none;';gridReadout.dataset.uiPaintOwner='';if(!gridReadout.isConnected)(document.fullscreenElement??document.body).append(gridReadout);gridReadout.textContent=gridEdit.digits||'…';const rect=gridEdit.root.getBoundingClientRect();positionCursorReadout(gridReadout,{x:rect.right,y:rect.top},0);};
 
   
   const buttonAxes=new WeakMap<HTMLElement,NonNullable<typeof subdivision>>();
@@ -137,11 +137,11 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       const mode=(drag?.root===next&&!buttonDriven(drag)?drag.selected:buttonMode)==='multiply'?'multiply':'increment';
       const denominator=gridSteps.get(next),axis=subdivision?.root===next?subdivision:buttonAxes.get(next);
       let glyph='±',value='';
-      if(gridEdit?.root===next){glyph='⅟';value='1/'+(gridEdit.digits||'…');}
-      else if(buttonMode==='fraction'){glyph='÷';value='1/'+compactNumber(amounts.fraction);}
+      if(gridEdit?.root===next){glyph='⅟';value=gridEdit.digits||'…';}
+      else if(buttonMode==='fraction'){glyph='÷';value=compactNumber(amounts.fraction);}
       else if(drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)){glyph='↕';value=compactNumber(multiplier);}
       else if(mode==='multiply'){glyph='×';value=compactNumber(amounts.multiply);}
-      else if(denominator){glyph='÷';value='1/'+denominator;}
+      else if(denominator){glyph='÷';value=String(denominator);}
       else if(axis){glyph='½';value='2^'+axis.index;}
       else {const bounds=referenceBounds.get(next),config=drag?.root===next?drag.config:adapter?.bounds?.()??(field&&!adapter?inputAdapter(field).read():undefined);value=compactNumber(amounts.increment??(bounds?Number(((bounds.high-bounds.low)/100).toPrecision(12)):defaultValueIncrement(config??{value:0})));}
       const image=configuredCursor(glyph,value);
