@@ -1,6 +1,7 @@
-/** Corner resize uses one pickup rectangle. Opposite edges remain fixed even at size limits. */
+/** Frame resize uses one pickup rectangle. Opposite edges remain fixed even at size limits. */
 type Rect=Pick<DOMRect,'left'|'top'|'width'|'height'>;
 type Corner='nw'|'ne'|'sw'|'se';
+type ResizeDirection=Corner|'n'|'s'|'w'|'e';
 type Limits={minWidth:number;maxWidth:number;minHeight:number;maxHeight:number};
 export function resizeCorner(box:Rect,x:number,y:number,hit=20):Corner|undefined{
  const left=x-box.left,top=y-box.top,right=box.width-left,bottom=box.height-top;
@@ -9,29 +10,36 @@ export function resizeCorner(box:Rect,x:number,y:number,hit=20):Corner|undefined
  const vertical=Math.min(top,bottom)<=hit?(top<=bottom?'n':'s'):undefined;
  return horizontal&&vertical?`${vertical}${horizontal}` as Corner:undefined;
 }
-export function resizeFromCorner(box:Rect,corner:Corner,dx:number,dy:number,limits:Limits):Rect{
+export function resizeEdge(box:Rect,x:number,y:number,hit=5):ResizeDirection|undefined{
+ const corner=resizeCorner(box,x,y);if(corner)return corner;
+ const left=x-box.left,top=y-box.top,right=box.width-left,bottom=box.height-top;
+ const nearest=Math.min(left,top,right,bottom);
+ if(nearest<0||nearest>hit)return;
+ return nearest===left?'w':nearest===right?'e':nearest===top?'n':'s';
+}
+export function resizeFromCorner(box:Rect,corner:ResizeDirection,dx:number,dy:number,limits:Limits):Rect{
  const west=corner.endsWith('w'),north=corner.startsWith('n');
- const width=Math.max(limits.minWidth,Math.min(limits.maxWidth,box.width+(west?-dx:dx)));
- const height=Math.max(limits.minHeight,Math.min(limits.maxHeight,box.height+(north?-dy:dy)));
+ const width=corner.includes('w')||corner.includes('e')?Math.max(limits.minWidth,Math.min(limits.maxWidth,box.width+(west?-dx:dx))):box.width;
+ const height=corner.includes('n')||corner.includes('s')?Math.max(limits.minHeight,Math.min(limits.maxHeight,box.height+(north?-dy:dy))):box.height;
  return {left:west?box.left+box.width-width:box.left,top:north?box.top+box.height-height:box.top,width,height};
 }
 export function windowResize(root:HTMLElement,record:(before:string)=>void){
  const controller=new AbortController(),signal=controller.signal;
  // Resize hits are viewport-relative to the frame, independent of scrolling.
  // No child handles or separate scroll container are needed.
- let active:{pointer:number;corner:Corner;before:string;box:Rect;x:number;y:number;limits:Limits;released:boolean;pressedAt:number}|undefined;
- const cursor=(corner?:Corner)=>{
-  const value=corner?(corner==='nw'||corner==='se'?'nwse':'nesw'):null;
+ let active:{pointer:number;corner:ResizeDirection;before:string;box:Rect;x:number;y:number;limits:Limits;released:boolean;pressedAt:number}|undefined;
+ const cursor=(corner?:ResizeDirection)=>{
+  const value=corner?(corner==='n'||corner==='s'?'ns':corner==='w'||corner==='e'?'ew':corner==='nw'||corner==='se'?'nwse':'nesw'):null;
   if(root.getAttribute('data-spatial-resize-cursor')===value)return;
   if(value)root.setAttribute('data-spatial-resize-cursor',value);
   else root.removeAttribute('data-spatial-resize-cursor');
  };
  const hit=(event:PointerEvent)=>{
-  const corner=resizeCorner(root.getBoundingClientRect(),event.clientX,event.clientY);
+  const corner=resizeEdge(root.getBoundingClientRect(),event.clientX,event.clientY);
   if(!corner)return;
   // The lower frame corners retain their reserved resize area even over
   // scrolled content. Title-bar controls take precedence at upper corners.
-  if(corner.startsWith('n')&&event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role=button],[role=combobox]'))return;
+  if((corner.length===1||corner.startsWith('n'))&&event.target instanceof Element&&event.target.closest('button,input,select,textarea,a,[role=button],[role=combobox]'))return;
   return corner;
  };
  const size=(value:string,fallback:number)=>/^\d+(?:\.\d+)?px$/.test(value)?parseFloat(value):fallback;

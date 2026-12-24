@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resizeCorner,resizeFromCorner,windowResize} from '../src/ui/windowResize.ts';
+import {resizeCorner,resizeEdge,resizeFromCorner,windowResize} from '../src/ui/windowResize.ts';
 
 const box={left:100,top:80,width:340,height:200},limits={minWidth:240,maxWidth:600,minHeight:40,maxHeight:500};
 test('all four corners keep the opposite corner anchored',()=>{
@@ -50,4 +50,14 @@ test('corner pointer capture commits once, preserves ordinary controls and resto
   fire('pointerout',{relatedTarget:null});assert.deepEqual(records,['baseline','control','lower resized','lower left resized']);
   const placed=root.style.width;fire('pointermove',{...lowerLeft,clientX:200,buttons:0});assert.equal(root.style.width,placed);
  }finally{Object.assign(globalThis,previous);}
+});
+
+test('straight frame edges resize only their own axis',()=>{
+ for(const [x,y,edge] of [[101,180,'w'],[439,180,'e'],[270,81,'n'],[270,279,'s'],[101,81,'nw']])assert.equal(resizeEdge(box,x,y),edge);
+ assert.equal(resizeEdge(box,110,180),undefined);assert.equal(resizeEdge(box,99,180),undefined);
+ assert.deepEqual(resizeFromCorner(box,'w',30,20,limits),{left:130,top:80,width:310,height:200});
+ assert.deepEqual(resizeFromCorner(box,'e',30,20,limits),{left:100,top:80,width:370,height:200});
+ assert.deepEqual(resizeFromCorner(box,'n',30,20,limits),{left:100,top:100,width:340,height:180});
+ assert.deepEqual(resizeFromCorner(box,'s',30,20,limits),{left:100,top:80,width:340,height:220});
+ assert.deepEqual(resizeFromCorner(box,'w',999,999,limits),{left:200,top:80,width:240,height:200});
 });
