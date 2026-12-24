@@ -69,13 +69,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let subdivision:{root:HTMLElement;low:number;high:number;index:number;entrySide:number}|undefined;
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
   let buttonMode:SelectionMode|undefined,altConsumed=false,flipMode=false;
-  let gridEdit:{root:HTMLElement;stage:0|1;digits:string;numerator:number;denominator?:number;divisionFirst?:boolean;bounded?:{low?:number;high?:number}}|undefined;
+  let gridEdit:{root:HTMLElement;stage:0|1;digits:string;numerator:number;denominator?:number;divisionFirst?:boolean;bounded?:{low:number;high:number}}|undefined;
   const gridSteps=new WeakMap<HTMLElement,number>();
   const directGridEntry=new WeakSet<HTMLElement>();
   const customGridBounds=new WeakMap<HTMLElement,{low:number;high:number}>();
   let gridReadout:HTMLOutputElement|undefined;
   const clearGridEdit=()=>{gridEdit=undefined;gridReadout?.remove();gridReadout=undefined;};
-  const showGrid=()=>{if(!gridEdit)return;gridReadout??=document.createElement('output');gridReadout.className='axis-coordinate';gridReadout.style.cssText='z-index:2147483647;pointer-events:none;';gridReadout.dataset.uiPaintOwner='';if(!gridReadout.isConnected)(document.fullscreenElement??document.body).append(gridReadout);gridReadout.textContent=gridEdit.bounded&&gridEdit.bounded.high===undefined?`${gridEdit.bounded.low===undefined?'Min':'Max'}: ${gridEdit.digits||'…'}`:gridEdit.divisionFirst?(gridEdit.stage===0?'…/'+(gridEdit.digits||'…'):(gridEdit.digits||'…')+'/'+gridEdit.denominator):gridEdit.stage===0?(gridEdit.digits||'…')+'/…':gridEdit.numerator+'/'+(gridEdit.digits||'…');const rect=gridEdit.root.getBoundingClientRect();positionCursorReadout(gridReadout,{x:rect.right,y:rect.top},0);};
+  const showGrid=()=>{if(!gridEdit)return;gridReadout??=document.createElement('output');gridReadout.className='axis-coordinate';gridReadout.style.cssText='z-index:2147483647;pointer-events:none;';gridReadout.dataset.uiPaintOwner='';if(!gridReadout.isConnected)(document.fullscreenElement??document.body).append(gridReadout);gridReadout.textContent=gridEdit.divisionFirst?(gridEdit.stage===0?'…/'+(gridEdit.digits||'…'):(gridEdit.digits||'…')+'/'+gridEdit.denominator):gridEdit.stage===0?(gridEdit.digits||'…')+'/…':gridEdit.numerator+'/'+(gridEdit.digits||'…');const rect=gridEdit.root.getBoundingClientRect();positionCursorReadout(gridReadout,{x:rect.right,y:rect.top},0);};
   let fractionCount=1,fractionDigits='',fractionChord=false;
   
   const buttonAxes=new WeakMap<HTMLElement,NonNullable<typeof subdivision>>();
@@ -292,11 +292,6 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(gridEdit&&event.pointerType!=='touch'&&event.button===0){
       stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();suppressClick=true;
       const edit=gridEdit,value=Number(edit.digits);
-      if(edit.bounded&&edit.bounded.high===undefined){
-        if(!edit.digits.trim()||!Number.isFinite(value)||edit.bounded.low!==undefined&&value<=edit.bounded.low){reportSystemMessage('Enter valid increasing grid bounds.');return;}
-        if(edit.bounded.low===undefined)edit.bounded.low=value;else edit.bounded.high=value;
-        edit.digits='';showGrid();return;
-      }
       if(!edit.digits||!Number.isSafeInteger(value)||value<0||(edit.divisionFirst?(edit.stage===0?value===0:value>edit.denominator!):edit.stage===1&&(value===0||value<edit.numerator))){reportSystemMessage('Enter a valid fractional grid count.');return;}
       if(edit.stage===0){
         if(edit.divisionFirst){if(edit.bounded){const {low,high}=edit.bounded;if(low===undefined||high===undefined)return;const adapter=adapterFor(edit.root)??(edit.root instanceof HTMLInputElement?inputAdapter(edit.root):undefined);const bounds=adapter?.bounds?.();if(bounds&&(low<(bounds.min??-Infinity)||high>(bounds.max??Infinity))){reportSystemMessage('Grid bounds must be inside the slider range.');clearGridEdit();return;}customGridBounds.set(edit.root,{low,high});}else customGridBounds.delete(edit.root);gridSteps.set(edit.root,value);directGridEntry.add(edit.root);buttonAxes.delete(edit.root);subdivision=undefined;buttonMode=undefined;flipMode=false;clearGridEdit();refreshCursor();return;}
@@ -481,9 +476,9 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     }
    }
    if(event.ctrlKey&&event.shiftKey&&event.altKey&&!event.metaKey&&!amountDial&&!multiplierEdit&&!drag?.configuring&&['Control','Shift','Alt'].includes(event.key)){
-     const root=spatial?.root??cursorRoot;if(root){stop(event);if(event.repeat)return;stopHold();if(drag)finish();flipMode=false;buttonMode=undefined;subdivision=undefined;gridEdit={root,stage:0,digits:'',numerator:0,divisionFirst:true,bounded:{}};showGrid();return;}
+     const root=spatial?.root??cursorRoot;if(root){stop(event);if(event.repeat)return;stopHold();if(drag)finish();const pair=recent.get(root);if(!pair||pair[0]===pair[1]){clearGridEdit();reportSystemMessage('Set two distinct values before defining a bounded grid.');return;}flipMode=false;buttonMode=undefined;subdivision=undefined;gridEdit={root,stage:0,digits:'',numerator:0,divisionFirst:true,bounded:{low:Math.min(...pair),high:Math.max(...pair)}};showGrid();return;}
    }
-   if(gridEdit?.bounded&&!event.metaKey&&!event.isComposing&&(/^[\d.\-]$/.test(event.key)||event.key==='Backspace'||event.key==='Delete')){stop(event);if(!event.repeat){gridEdit.digits=event.key==='Backspace'?gridEdit.digits.slice(0,-1):event.key==='Delete'?'':(gridEdit.digits+event.key).slice(0,16);showGrid();}return;}
+   if(gridEdit?.bounded&&!event.metaKey&&!event.isComposing&&(/^\d$/.test(event.key)||event.key==='Backspace'||event.key==='Delete')){stop(event);if(!event.repeat){gridEdit.digits=event.key==='Backspace'?gridEdit.digits.slice(0,-1):event.key==='Delete'?'':(gridEdit.digits+event.key).slice(0,6);showGrid();}return;}
    if(!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.shiftKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!drag?.configuring){
     if(gridEdit&&event.key==='Escape'){stop(event);clearGridEdit();return;}
     if(gridEdit&&(/^\d$/.test(event.key)||event.key==='Backspace'||event.key==='Delete')){stop(event);if(!event.repeat){gridEdit.digits=event.key==='Backspace'?gridEdit.digits.slice(0,-1):event.key==='Delete'?'':(gridEdit.digits+event.key).slice(0,6);showGrid();}return;}
