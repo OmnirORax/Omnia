@@ -40,6 +40,7 @@ import {NODE_VISUAL_PROPERTIES} from './properties/nodeVisuals.ts';
 import {searchMatches,searchIndex,searchNodeNames} from './ui/search.ts';
 import type {Property,Value} from './properties/pool.ts';
 import {watchFields,requestFormSync,syncLiveForms} from './ui/formState.ts';
+import {showTransientCursorReadout} from './ui/cursorReadout.ts';
 import {installCursorTracking,cursorPosition} from './composer/runtime/ui/cursorPosition.ts';
 import {installQuestPointer} from './ui/questPointer.ts';
 import {installValueDrag} from './ui/valueDrag.ts';
@@ -243,7 +244,9 @@ function toggleNativeWindowContourGlow(){
  const keys=['ordinary:borderGlow'] as const;
  attempt(()=>store.change(world=>{
   const glow=acReadGlow(world,undefined,keys);
-  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInterior:true,clipInteriorMode:glow.clipInterior&&(glow.clipInteriorMode??'native')==='native'?'spatial':'native'},true));
+  const mode=glow.clipInterior&&(glow.clipInteriorMode??'native')==='native'?'spatial':'native';
+  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInterior:true,clipInteriorMode:mode},true));
+  showTransientCursorReadout(`Contour glow · ${mode==='native'?'Native':'Spatial'}`,cursorPosition());
  }));
 }
 function toggleWindowContourRawHue(){
@@ -251,7 +254,9 @@ function toggleWindowContourRawHue(){
  const keys=['ordinary:borderGlow'] as const;
  attempt(()=>store.change(world=>{
   const glow=acReadGlow(world,undefined,keys);
-  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{sourceMode:glow.sourceMode==='hue'?'rgb':'hue'},true));
+  const mode=glow.sourceMode==='hue'?'rgb':'hue';
+  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{sourceMode:mode},true));
+  showTransientCursorReadout(`Contour glow · ${mode==='hue'?'Raw hue':'RGB'}`,cursorPosition());
  }));
 }
 function toggleBackgroundRawHue(){
@@ -259,7 +264,9 @@ function toggleBackgroundRawHue(){
  attempt(()=>store.change(world=>{
   const keys=backgroundPickerKeys(world);
   const material=acReadMaterial(world,undefined,keys);
-  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundRawHue:!material.backgroundRawHue},true));
+  const enabled=!material.backgroundRawHue;
+  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundRawHue:enabled},true));
+  showTransientCursorReadout(`Background raw hue · ${enabled?'On':'Off'}`,cursorPosition());
  }));
 }
 function toggleBackgroundAutoColor(){
@@ -269,7 +276,9 @@ function toggleBackgroundAutoColor(){
   const keys=backgroundPickerKeys(world);
   if(!keys.length)return;
   const material=acReadMaterial(world,undefined,keys);
-  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:!material.backgroundAutoColor},true));
+  const enabled=!material.backgroundAutoColor;
+  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:enabled},true));
+  showTransientCursorReadout(`Background Auto · ${enabled?'On':'Off'}`,cursorPosition());
  }));
 }
 let cancelWallpaperPicker:(()=>void)|undefined,rebaseWallpaperPicker:(()=>void)|undefined;
