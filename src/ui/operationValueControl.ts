@@ -56,7 +56,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   try{const module=await options.loadDial();if(!disposed&&session===active&&active.epoch===epoch&&active.panel===panel)active.unmount=module.mountOperationMathDial(panel,active.number,done,undefined,placement);}catch(error){if(session===active&&active.epoch===epoch){options.feedback(String(error));if(active.sliding)active.resume?.(false);else end();}}
  };
  const readDrag=()=>{if(disposed||button.disabled)return;const active=session??start(true),scrub=active.number.scrub();active.scrub=scrub;return {...scrub,incrementMaximum:active.number.max,pixelsPerStep:9,axis:{x:1,y:0}};};
- const adjustValue=(transform:(value:number)=>number)=>{const number=session?.number;if(!number)return;let value=transform(number.current);if(number.integer)value=Math.round(value);value=Math.max(number.min,Math.min(number.max,value));if(!number.type(String(value),true))return;return readDrag();};
+ const adjustValue=(transform:(value:number)=>number)=>{const number=session?.number;if(!number)return;let value=transform(number.current);if(number.integer)value=transform(number.current)===number.current?number.current:Math.round(value)===number.current?number.current+Math.sign(value-number.current):Math.round(value);value=Math.max(number.min,Math.min(number.max,value));if(!number.type(String(value),true))return;return readDrag();};
  const checkpoint=()=>{const active=session;if(!active)return;
   const value=active.number.current;
   // Publish through the same authored commit path without closing the numeric owner.
