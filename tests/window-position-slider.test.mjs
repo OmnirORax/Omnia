@@ -111,6 +111,16 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   fieldClick(2);assert.equal(value,60);toggleGridView();assert.equal(sliderMetric(field,value,0,100).text,'3/3');
   value=60;send('pointerdown',{target:field,button:3,buttons:8,ctrlKey:true});send('pointerup',{target:field,button:3,buttons:0,ctrlKey:true});
   key('3');fieldClick(0);assert.equal(value,60);fieldClick(2);assert.ok(Math.abs(value-(60+100/3))<1e-8);
+  // Reconfigure from 99: the numeric boundary must not turn a whole numerator into 6.06.
+  value=99;fieldClick(3);key('6');fieldClick(0);
+  assert.equal(sliderMetric(field,value,0,100).text,'6/6');
+  fieldClick(2);assert.equal(value,100);
+  fieldClick(2);assert.equal(value,100);
+  fieldClick(0);assert.equal(value,99);assert.equal(sliderMetric(field,value,0,100).text,'6/6');
+  key('1');assert.equal(value,16.5);assert.equal(sliderMetric(field,value,0,100).text,'1/6');
+  fieldClick(2);assert.equal(value,33);assert.equal(sliderMetric(field,value,0,100).text,'2/6');
+  toggleGridView();fieldClick(2);assert.equal(value,49.5);
+  toggleGridView();assert.equal(sliderMetric(field,value,0,100).text,'3/6');
   release();
  }finally{getSpatialValueDrag()?.finish(true);for(const [key,value] of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
 });
