@@ -105,6 +105,8 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   roundedClick(0);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
   disposeRounded();
   value=60;doc.elementFromPoint=()=>field;send('pointermove',{target:field});
+  fieldClick(3);fieldClick(0);assert.equal(value,60);fieldClick(2);assert.equal(value,70);assert.equal(sliderMetric(field,value,0,100).text,'7/6');
+  value=60;doc.elementFromPoint=()=>field;send('pointermove',{target:field});
   fieldClick(3);key('3');fieldClick(0);assert.equal(value,60);fieldClick(2);assert.equal(value,80);fieldClick(0);assert.equal(value,60);fieldClick(0);assert.equal(value,40);
   const toggleGridView=()=>{send('pointerdown',{target:field,button:3,buttons:8,altKey:true});send('pointerup',{target:field,button:3,buttons:0,altKey:true});};
   toggleGridView();assert.equal(sliderMetric(field,value,0,100),undefined);assert.equal(value,40);
