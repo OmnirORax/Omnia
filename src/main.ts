@@ -994,7 +994,7 @@ const HISTORY_CATEGORIES=['omnium','ui','appearance','settings','camera']as cons
 const openHistory=defineMenu('history',()=>{
   open('History');for(const item of historySettings())appendSetting(tools,item);
   button('Undo',()=>store.undo());button('Redo',()=>store.redo());positionMenu();
-});
+},true);
 const openNavigation=defineMenu('navigation',()=>{
   open('Camera & rotation');for(const item of navigationSettings())appendSetting(tools,item);
   for(const [id,label]of [['zoom100','100%'],['cameraOrigin','Origin'],['front','Front'],['all','Fit all'],['back','Back']]as const)button(label,()=>view?.camera(id));positionMenu();
