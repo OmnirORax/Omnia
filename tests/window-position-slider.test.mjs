@@ -85,6 +85,10 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   lockedClick(0);assert.equal(n,25,'locked division subtracts half the frozen baseline');
   lockedClick(0);assert.equal(n,20);
   key('.');lockedClick(2);assert.equal(n,40);
+  n=10;send('keydown',{key:'.'});lockedClick(2);send('keyup',{key:'.'});assert.equal(n,10);
+  lockedClick(2);assert.equal(n,20);lockedClick(2);assert.equal(n,30);lockedClick(0);assert.equal(n,20);
+  key('.');n=10;send('keydown',{key:'.'});lockedClick(0);send('keyup',{key:'.'});assert.equal(n,10);
+  lockedClick(0);assert.equal(n,5);lockedClick(2);assert.equal(n,10);lockedClick(2);assert.equal(n,15);
   disposeLocked();
   release();
  }finally{getSpatialValueDrag()?.finish(true);for(const [key,value] of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
