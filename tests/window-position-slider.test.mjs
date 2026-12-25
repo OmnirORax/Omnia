@@ -97,17 +97,17 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   const disposeRounded=registerValueDrag(rounded,{read:()=>({value:q,min:0,max:4}),actual:()=>q,bounds:()=>({min:0,max:4}),subdivide:v=>{q=v===0?0:v-.0003;return true;},input:v=>{q=v;},commit:()=>{q=Math.round(q*100)/100-.0004;},cancel:()=>{}});
   send('pointermove',{target:rounded});
   const roundedClick=button=>{send('pointerdown',{target:rounded,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target:rounded,button,buttons:0});};
-  roundedClick(3);key('4');roundedClick(0);assert.equal(q,.9996);
+  roundedClick(3);key('4');roundedClick(0);assert.equal(q,0);roundedClick(2);assert.equal(q,.9996);
   roundedClick(2);assert.equal(q,1.9996);roundedClick(2);assert.equal(q,2.9996);
   roundedClick(0);assert.equal(q,1.9996);assert.equal(sliderMetric(rounded,q,0,4).text,'2/4');
-  roundedClick(3);key('6');roundedClick(0);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
+  q=0;roundedClick(3);key('6');roundedClick(0);roundedClick(2);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
   roundedClick(2);assert.equal(sliderMetric(rounded,q,0,4).text,'2/6');
   roundedClick(0);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
   disposeRounded();
   value=60;doc.elementFromPoint=()=>field;send('pointermove',{target:field});
-  fieldClick(3);key('3');fieldClick(0);assert.equal(value,20);
+  fieldClick(3);key('3');fieldClick(0);assert.equal(value,60);fieldClick(2);assert.equal(value,80);fieldClick(0);assert.equal(value,60);fieldClick(0);assert.equal(value,40);
   value=60;send('pointerdown',{target:field,button:3,buttons:8,ctrlKey:true});send('pointerup',{target:field,button:3,buttons:0,ctrlKey:true});
-  key('3');fieldClick(0);assert.ok(Math.abs(value-100/3)<1e-8);
+  key('3');fieldClick(0);assert.equal(value,60);fieldClick(2);assert.ok(Math.abs(value-(60+100/3))<1e-8);
   release();
  }finally{getSpatialValueDrag()?.finish(true);for(const [key,value] of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
 });
