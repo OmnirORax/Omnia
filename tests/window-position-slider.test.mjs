@@ -99,7 +99,10 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   const roundedClick=button=>{send('pointerdown',{target:rounded,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target:rounded,button,buttons:0});};
   roundedClick(3);key('4');roundedClick(0);assert.equal(q,.9996);
   roundedClick(2);assert.equal(q,1.9996);roundedClick(2);assert.equal(q,2.9996);
-  roundedClick(0);assert.equal(q,1.9996);
+  roundedClick(0);assert.equal(q,1.9996);assert.equal(sliderMetric(rounded,q,0,4).text,'2/4');
+  roundedClick(3);key('6');roundedClick(0);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
+  roundedClick(2);assert.equal(sliderMetric(rounded,q,0,4).text,'2/6');
+  roundedClick(0);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
   disposeRounded();
   release();
  }finally{getSpatialValueDrag()?.finish(true);for(const [key,value] of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
