@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {FractionGrid} from '../src/ui/fractionGrid.ts';
+import {MB4_DENOMINATOR_KEY,readMB4Denominator,saveMB4Denominator} from '../src/ui/fractionGridPreference.ts';
 
 function session(start,denominator,bounds,unit,round=v=>v){
  const grid=new FractionGrid(denominator,unit);
@@ -57,4 +58,24 @@ test('external off-grid values are not misrepresented and rejected or canceled e
  grid.apply(grid.step(99,bounds,-1),()=>true,()=>83);
  grid.complete(83,99,true);
  assert.equal(grid.metric(99,bounds).text,'6/6');
+});
+
+test('MB4 remembers the last confirmed denominator in browser storage across sessions',()=>{
+ const descriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),data=new Map();
+ const installStorage=()=>Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)}});
+ try{
+  installStorage();assert.equal(readMB4Denominator(),undefined);
+  saveMB4Denominator(8);assert.equal(data.get(MB4_DENOMINATOR_KEY),'8');
+  installStorage();assert.equal(readMB4Denominator(),8);
+  saveMB4Denominator(6);assert.equal(readMB4Denominator(),6);
+  for(const invalid of [0,-1,1.5,NaN,Infinity,1000000])saveMB4Denominator(invalid);
+  assert.equal(readMB4Denominator(),6);
+  for(const raw of ['','0','-1','1.5','garbage','1000000']){
+   data.set(MB4_DENOMINATOR_KEY,raw);assert.equal(readMB4Denominator(),undefined);
+  }
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){throw Error('Storage disabled');}});
+  assert.equal(readMB4Denominator(),undefined);assert.doesNotThrow(()=>saveMB4Denominator(8));
+ }finally{
+  if(descriptor)Object.defineProperty(globalThis,'localStorage',descriptor);else delete globalThis.localStorage;
+ }
 });

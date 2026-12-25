@@ -1,4 +1,5 @@
 import {FractionGrid} from './fractionGrid.ts';
+import {readMB4Denominator,saveMB4Denominator} from './fractionGridPreference.ts';
 import {parseNumericExpression} from './numericExpression.ts';
 import {popupBesideTarget} from '../composer/runtime/ui/popupPlacement.ts';
 import {bindOperationValueControl} from './operationValueControl.ts';
@@ -101,7 +102,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let periodPress:{root:HTMLElement;value:number;chosen:boolean}|undefined;
    const referenceBounds=new WeakMap<HTMLElement,{low:number;high:number}>();
   let directDigits:{root:HTMLElement;text:string;time:number}|undefined;
-  let lastGridDenominator:number|undefined;
+  let lastGridDenominator=readMB4Denominator();
   let gridEdit:{root:HTMLElement;digits:string;bounded:{low:number;high:number};mouse?:boolean}|undefined;
   let gridReadout:HTMLOutputElement|undefined;
   const clearGridEdit=()=>{gridEdit=undefined;gridReadout?.remove();gridReadout=undefined;};
@@ -447,7 +448,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       clearGridEdit();
       if(edit.mouse){const before=adapter.actual?.()??config.value;adapter.cancel(config.value);grid.complete(before,adapter.actual?.()??config.value);}
       else{adapter.commit(current.next);grid.complete(current.next,adapter.actual?.()??current.next);}
-      if(edit.mouse)lastGridDenominator=value;
+      if(edit.mouse&&lastGridDenominator!==value){lastGridDenominator=value;saveMB4Denominator(value);}
       adapter.refreshDisplay?.();return;
     }
     if(event.pointerType!=='touch'&&(event.button===0||event.button===2)&&!amountDial){

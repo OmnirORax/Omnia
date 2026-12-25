@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {bindOperationValueControl} from '../src/ui/operationValueControl.ts';
 import {installValueDrag,defaultValueIncrement} from '../src/ui/valueDrag.ts';
+import {MB4_DENOMINATOR_KEY} from '../src/ui/fractionGridPreference.ts';
 
 test('default increment uses one percent of actual maximum, not scrub coordinates',()=>{
  for(const [max,expected] of [[1,.01],[10,.1],[100,1],[250,2.5],[1000,10]])assert.equal(defaultValueIncrement({value:0,max}),expected);
@@ -9,6 +10,8 @@ test('default increment uses one percent of actual maximum, not scrub coordinate
 });
 
 test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notation',async()=>{
+ const storageDescriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),storage=new Map([[MB4_DENOMINATOR_KEY,'6']]);
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)}});
  const names=['window','document','Element','Node','HTMLInputElement','ResizeObserver','innerWidth','innerHeight'],saved=Object.fromEntries(names.map(k=>[k,globalThis[k]]));
  const handlers=new Map(),doc=new EventTarget();doc.pointerLockElement=null;doc.hidden=false;doc.documentElement={classList:{add(){},remove(){}}};doc.exitPointerLock=()=>{doc.pointerLockElement=null;doc.dispatchEvent(new Event('pointerlockchange'));};
  const style=()=>({cursor:'',cssText:'',setProperty(name,value){this[name]=value;},getPropertyPriority(){return '';}});
@@ -67,12 +70,16 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   assert.equal(value,4);assert.deepEqual(commits,[4],'the accepted 4/3 multiplier is applied without decimal rounding');
   value=60;
   const click=button=>{send('pointerdown',{button,buttons:[1,4,2,8,16][button]});send('pointerup',{button,buttons:0});};
-  click(3);send('keydown',{key:'6'});send('keyup',{key:'6'});click(0);
+  click(3);assert.equal(created.findLast(element=>element.className==='axis-coordinate')?.textContent,'6','MB4 loads the saved default');click(0);
   assert.equal(value,60);
   send('pointerdown',{button:3,buttons:8});send('mousedown',{button:4,buttons:24});send('mouseup',{button:3,buttons:16});send('pointerup',{button:4,buttons:0});
   press('2');press('Enter');
   click(0);assert.equal(value,40,'fraction snap moves two numerators left');
   click(2);assert.equal(value,60,'fraction snap moves two numerators right');
+  click(3);send('keydown',{key:'8'});send('keyup',{key:'8'});send('keydown',{key:'Escape'});
+  assert.equal(storage.get(MB4_DENOMINATOR_KEY),'6','canceling does not replace the saved default');
+  click(3);send('keydown',{key:'8'});send('keyup',{key:'8'});click(0);
+  assert.equal(storage.get(MB4_DENOMINATOR_KEY),'8','confirming a new MB4 count replaces the saved default');
   dispose();
- }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
+ }finally{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });
