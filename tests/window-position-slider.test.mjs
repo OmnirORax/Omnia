@@ -106,7 +106,7 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   roundedClick(0);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
   disposeRounded();
   value=60;doc.elementFromPoint=()=>field;send('pointermove',{target:field});
-  fieldClick(3);fieldClick(0);assert.equal(value,60);fieldClick(2);assert.equal(value,70);assert.equal(sliderMetric(field,value,0,100),undefined);toggleGridView();assert.equal(sliderMetric(field,value,0,100).text,'7/6');
+  fieldClick(3);assert.equal(value,60,'first MB4 inherits the latest confirmed count without changing value');fieldClick(0);assert.equal(value,50,'inherited six-part grid steps immediately');fieldClick(2);assert.equal(value,60);fieldClick(2);assert.equal(value,70);assert.equal(sliderMetric(field,value,0,100),undefined);toggleGridView();assert.equal(sliderMetric(field,value,0,100).text,'7/6');
   value=60;doc.elementFromPoint=()=>field;send('pointermove',{target:field});
   fieldClick(3);key('3');fieldClick(0);assert.equal(value,60);fieldClick(2);assert.equal(value,80);fieldClick(0);assert.equal(value,60);fieldClick(0);assert.equal(value,40);
 
