@@ -104,7 +104,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let periodPress:{root:HTMLElement;value:number;chosen:boolean}|undefined;
    const referenceBounds=new WeakMap<HTMLElement,{low:number;high:number}>();
   let directDigits:{root:HTMLElement;text:string;time:number}|undefined;
-  let gridEdit:{root:HTMLElement;digits:string;bounded:{low:number;high:number}}|undefined;
+  let gridEdit:{root:HTMLElement;digits:string;bounded:{low:number;high:number};mouse?:boolean}|undefined;
   const directGridEntry=new WeakSet<HTMLElement>();
   let gridReadout:HTMLOutputElement|undefined;
   const clearGridEdit=()=>{gridEdit=undefined;gridReadout?.remove();gridReadout=undefined;};
@@ -189,13 +189,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         return;
 
   };
-  const beginGrid=(root:HTMLElement,adapter:ValueDragAdapter)=>{
+  const beginGrid=(root:HTMLElement,adapter:ValueDragAdapter,fullRange?:boolean)=>{
     const config=adapter.read();if(!config)return;
     const value=adapter.actual?.()??config.value,bounds=adapter.bounds?.()??config,selected=referenceBounds.get(root);
-    const low=selected?.low??bounds.min??0,high=selected?.high??(value===low?bounds.max??config.incrementMaximum:value);
+    const low=(fullRange===undefined?selected?.low:undefined)??bounds.min??0,high=(fullRange===undefined?selected?.high:undefined)??(fullRange||value===low?bounds.max??config.incrementMaximum:value);
     if(adapter.actual)adapter.cancel(config.value);
     if(high===undefined||!Number.isFinite(low)||!Number.isFinite(high)||high<=low){reportSystemMessage('Set a nonzero finite range before defining a grid.');return;}
-    clearGridEdit();buttonMode=undefined;subdivision=undefined;gridEdit={root,digits:'',bounded:{low,high}};directDigits=undefined;showGrid();
+    clearGridEdit();buttonMode=undefined;subdivision=undefined;gridEdit={root,digits:'',bounded:{low,high},mouse:fullRange!==undefined};directDigits=undefined;showGrid();
   };
   const interactionEvent=<K extends keyof WindowEventMap>(type:K,handler:(event:WindowEventMap[K])=>void)=>window.addEventListener(type,event=>{try{handler(event);}finally{refreshCursor();}},true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});
@@ -360,7 +360,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   }finally{refreshCursor();}},{capture:true,passive:false});
   // Pointer events only report the first press and final release of a mouse
   // chord. Compatibility mouse events supply the intermediate button changes.
-  let sidePress:{root:HTMLElement;adapter:ValueDragAdapter;down:number;seen:number}|undefined;
+  let sidePress:{root:HTMLElement;adapter:ValueDragAdapter;down:number;seen:number;ctrl:boolean}|undefined;
   const sideDown=(event:MouseEvent)=>{
     // Do not cancel pointerdown: that suppresses the compatibility mouse
     // events needed to observe the second button in a chord.
@@ -372,18 +372,18 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(numericInput(root)?inputAdapter(root as HTMLInputElement):undefined)):undefined;
     if(!root||!adapter||!(adapter.actual||adapter.buttonStep)||amountDial||drag?.configuring)return false;
     spatial?.beginAdjustment();
-    sidePress={root,adapter,down:bit,seen:bit};consume();return true;
+    sidePress={root,adapter,down:bit,seen:bit,ctrl:event.ctrlKey};consume();return true;
   };
   const sideUp=(event:MouseEvent)=>{
     if(!sidePress||(event.button!==3&&event.button!==4))return false;
     const bit=event.button===3?8:16;
     stop(event);sidePress.down&=~bit;
     if(sidePress.down)return true;
-    const {root,adapter,seen}=sidePress;sidePress=undefined;
+    const {root,adapter,seen,ctrl}=sidePress;sidePress=undefined;
     if(!root.isConnected||amountDial||drag?.configuring)return true;
     stopHold();if(drag)finish();if(drag)return true;
     if(seen===24){if(!multiplierEdit)openSetting(root,buttonMode??'increment',lastPoint);return true;}
-    if(seen===8){beginGrid(root,adapter);return true;}
+    if(seen===8){beginGrid(root,adapter,ctrl);return true;}
     clearGridEdit();buttonMode=buttonMode==='multiply'?undefined:'multiply';subdivision=undefined;buttonAxes.delete(root);directDigits=undefined;
     if(!buttonMode){gridSteps.delete(root);appliedGrid.delete(root);directGridEntry.delete(root);}
     return true;
@@ -423,11 +423,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(!adapter)return;
       if(drag)finish();if(drag)return;
       const config=adapter.read();if(!config)return;
-      const previousBounds=customGridBounds.get(edit.root);
+      const previousBounds=customGridBounds.get(edit.root),previousReference=referenceBounds.get(edit.root);
+      if(edit.mouse)referenceBounds.delete(edit.root);
       customGridBounds.set(edit.root,edit.bounded);
       const current:Drag={id:-1,root:edit.root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,configuring:false,baseline:config.value,released:true,next:config.value};
       if(!applyGrid(current,1,value)){
         if(previousBounds)customGridBounds.set(edit.root,previousBounds);else customGridBounds.delete(edit.root);
+        if(previousReference)referenceBounds.set(edit.root,previousReference);
         adapter.cancel(config.value);return;
       }
       gridSteps.set(edit.root,value);directGridEntry.add(edit.root);buttonAxes.delete(edit.root);subdivision=undefined;buttonMode=undefined;directDigits=undefined;

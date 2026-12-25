@@ -104,6 +104,10 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   roundedClick(2);assert.equal(sliderMetric(rounded,q,0,4).text,'2/6');
   roundedClick(0);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
   disposeRounded();
+  value=60;doc.elementFromPoint=()=>field;send('pointermove',{target:field});
+  fieldClick(3);key('3');fieldClick(0);assert.equal(value,20);
+  value=60;send('pointerdown',{target:field,button:3,buttons:8,ctrlKey:true});send('pointerup',{target:field,button:3,buttons:0,ctrlKey:true});
+  key('3');fieldClick(0);assert.ok(Math.abs(value-100/3)<1e-8);
   release();
  }finally{getSpatialValueDrag()?.finish(true);for(const [key,value] of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
 });
