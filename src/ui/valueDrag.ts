@@ -142,12 +142,12 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       const denominator=grids.get(next)?.denominator,axis=subdivision?.root===next?subdivision:buttonAxes.get(next);
       let glyph='±',value='';
       if(gridEdit?.root===next){glyph='⅟';value=gridEdit.digits||String(gridEdit.mouse?lastGridDenominator??'…':'…');}
-      else if(buttonMode==='fraction'){glyph='÷';value=compactNumber(amounts.fraction);}
+      else if(buttonMode==='fraction'){glyph='÷';value=compactNumber(amountFor(next,'fraction'));}
       else if(drag?.root===next&&(multiplierEdit||pausedMultiplierEdit)){glyph='↕';value=compactNumber(multiplier);}
-      else if(mode==='multiply'){glyph='×';value=amountExpressions.multiply??compactNumber(amounts.multiply);}
+      else if(mode==='multiply'){glyph='×';value=expressionFor(next,'multiply')??compactNumber(amountFor(next,'multiply'));}
       else if(denominator){glyph='÷';value=String(denominator);}
       else if(axis){glyph='½';value='2^'+axis.index;}
-      else {value=incrementPreferences.read(next)?.expression??compactNumber(incrementPreferences.read(next)?.value??1);}
+      else {value=expressionFor(next,'increment')??compactNumber(amountFor(next,'increment'));}
       const arithmeticLock=arithmeticBases.get(next);if(arithmeticLock)glyph=(arithmeticLock.direction==='multiply'?'·+':arithmeticLock.direction==='divide'?'·−':'·')+glyph;
        const image=configuredCursor(glyph,value);
       if(next.style.cursor!==image)next.style.setProperty('cursor',image,'important');
@@ -199,13 +199,16 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   };
   const interactionEvent=<K extends keyof WindowEventMap>(type:K,handler:(event:WindowEventMap[K])=>void)=>window.addEventListener(type,event=>{try{handler(event);}finally{refreshCursor();}},true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});
-  const incrementPreferences=sliderIncrementPreference(root=>adapterFor(root)?.preferenceLabel);
-  const amountExpressions:Partial<Record<SelectionMode,string>>={};
-  const amounts:{multiply:number;increment?:number;fraction:number}={multiply:2,increment:1,fraction:2};
-  const amountFor=(root:HTMLElement,kind:SelectionMode)=>kind==='increment'?incrementPreferences.read(root)?.value??1:amounts[kind];
-  const expressionFor=(root:HTMLElement,kind:SelectionMode)=>kind==='increment'?incrementPreferences.read(root)?.expression:amountExpressions[kind];
-  const saveAmount=(root:HTMLElement,kind:SelectionMode,n:number,expression?:string)=>{if(kind==='increment')incrementPreferences.save(root,n,expression);else{amounts[kind]=n;amountExpressions[kind]=expression;}};
-  const incrementAmount=(current:Drag)=>{return incrementPreferences.read(current.root)?.value??1;};
+  const labelFor=(root:HTMLElement)=>adapterFor(root)?.preferenceLabel;
+  const amountPreferences={
+    increment:sliderIncrementPreference(labelFor),
+    multiply:sliderIncrementPreference(labelFor,'multiply'),
+    fraction:sliderIncrementPreference(labelFor,'fraction'),
+  };
+  const amountFor=(root:HTMLElement,kind:SelectionMode)=>amountPreferences[kind].read(root)?.value??(kind==='increment'?1:2);
+  const expressionFor=(root:HTMLElement,kind:SelectionMode)=>amountPreferences[kind].read(root)?.expression;
+  const saveAmount=(root:HTMLElement,kind:SelectionMode,n:number,expression?:string)=>amountPreferences[kind].save(root,n,expression);
+  const incrementAmount=(current:Drag)=>amountFor(current.root,'increment');
   let multiplier=2,multiplierEdit:{mode:SelectionMode;baseline:number;original:number;x:number;text?:string}|undefined;
   let pausedMultiplierEdit:typeof multiplierEdit;
   let multiplierReadout:HTMLOutputElement|undefined;
@@ -343,7 +346,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(multiplierEdit){const same=multiplierEdit.mode===mode;if(!acceptMultiplier()||same)return;}
     if(drag.text!==undefined){if(!drag.adapter.text?.accept(drag.text))return;const config=drag.adapter.read();if(!config)return;drag.text=undefined;drag.config=config;drag.next=config.value;}
     if(!loadAmountDial)return;
-    multiplier=mode==='increment'?incrementAmount(drag):amounts[mode];
+    multiplier=amountFor(drag.root,mode);
     multiplierEdit={mode,baseline:multiplier,original:multiplier,x:lastPoint.x};
     if(!buttonDriven(drag))document.documentElement.classList.add('value-dragging');
     showMultiplier();
@@ -557,7 +560,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(rebase){const point=relative.position;current.x=point.x;current.y=point.y;}return true;
    }
    const dynamic=current.selected==='fraction'||buttonDriven(current)&&buttonMode==='fraction';
-   const denominator=dynamic?Math.max(1,Math.round(amounts.fraction)):grids.get(current.root)?.denominator;
+   const denominator=dynamic?Math.max(1,Math.round(amountFor(current.root,'fraction'))):grids.get(current.root)?.denominator;
    if(denominator&&current.selected!=='multiply'){
     if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;current.text=undefined;}
     let grid=grids.get(current.root);
@@ -567,9 +570,9 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    }
    grids.get(current.root)?.forget();
    const before=current.adapter.actual?.()??current.next;
-   const base=arithmeticBases.get(current.root);
-    const delta=current.selected!=='multiply'?(factor>1?1:-1)*incrementAmount(current)*count:base!==undefined?base.value*(base.direction==='multiply'?(factor>1?1:-1)*(amounts.multiply-1):base.direction==='divide'?(factor>1?1:-1)*(1-1/amounts.multiply):(factor>1?amounts.multiply:1/amounts.multiply)-1)*count:undefined;
-   if(current.selected==='multiply')factor=(factor>1?amounts.multiply:1/amounts.multiply)**count;
+   const base=arithmeticBases.get(current.root),multiply=amountFor(current.root,'multiply');
+    const delta=current.selected!=='multiply'?(factor>1?1:-1)*incrementAmount(current)*count:base!==undefined?base.value*(base.direction==='multiply'?(factor>1?1:-1)*(multiply-1):base.direction==='divide'?(factor>1?1:-1)*(1-1/multiply):(factor>1?multiply:1/multiply)-1)*count:undefined;
+   if(current.selected==='multiply')factor=(factor>1?multiply:1/multiply)**count;
    const point=relative.position;
    if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
    const lockedBounds=referenceBounds.get(current.root);

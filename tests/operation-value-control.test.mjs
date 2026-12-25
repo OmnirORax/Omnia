@@ -92,6 +92,26 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   click(2);assert.equal(value,80,'right confirmation also applies a newly typed denominator');
   assert.equal(storage.get(MB4_DENOMINATOR_KEY),'6','right confirmation persists the newly typed count');
 
+  // Exercise the actual MB4+MB5 popup across different owners, in both modes.
+  let otherValue=10,hover=box;
+  const other=new Element(),disposeOther=bindOperationValueControl(other,{label:'Other',min:0,max:100,step:.1,read:()=>otherValue,preview(){},commit:n=>{otherValue=n;},feedback:message=>assert.fail(message),loadDial});
+  doc.elementFromPoint=()=>hover;
+  const settingFor=target=>{
+   hover=target;send('pointermove',{target});
+   send('pointerdown',{target,button:3,buttons:8});send('mousedown',{target,button:4,buttons:24});send('mouseup',{target,button:3,buttons:16});send('pointerup',{target,button:4,buttons:0});
+   return created.findLast(element=>element.type==='text'&&element.isConnected);
+  };
+  const setAmount=text=>{for(const char of text)press(char);press('Enter');};
+  const popup1=settingFor(box);assert.equal(popup1.value,'2');
+  setAmount('0.1');
+  const popup2=settingFor(other);assert.equal(popup2.value,'1','another slider starts with its own increment default');
+  setAmount('1');
+  assert.equal(settingFor(box).value,'0.1','returning to the first field restores its confirmed increment');
+  send('pointerdown',{target:other,button:4,buttons:16});send('pointerup',{target:other,button:4,buttons:0});
+  assert.equal(settingFor(other).value,'2','another slider starts with its own multiplier default');
+  setAmount('1.5');
+  assert.equal(settingFor(box).value,'4/3','the first field retains its exact multiplier');
+  disposeOther();
   dispose();
  }finally{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });
