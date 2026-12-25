@@ -90,6 +90,17 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   key('.');n=10;send('keydown',{key:'.'});lockedClick(0);send('keyup',{key:'.'});assert.equal(n,10);
   lockedClick(0);assert.equal(n,5);lockedClick(2);assert.equal(n,10);lockedClick(2);assert.equal(n,15);
   disposeLocked();
+  // A quantized adapter must advance from its last applied grid index, not
+  // repeatedly snap back to the same slightly rounded value.
+  const rounded=new Element();let q=0;doc.elementFromPoint=()=>rounded;
+  rounded.closest=selector=>selector==='[data-value-drag]'?rounded:null;
+  const disposeRounded=registerValueDrag(rounded,{read:()=>({value:q,min:0,max:4}),actual:()=>q,bounds:()=>({min:0,max:4}),subdivide:v=>{q=v===0?0:v-.0003;return true;},input:v=>{q=v;},commit:()=>{},cancel:()=>{}});
+  send('pointermove',{target:rounded});
+  const roundedClick=button=>{send('pointerdown',{target:rounded,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target:rounded,button,buttons:0});};
+  roundedClick(3);key('4');roundedClick(0);assert.equal(q,.9997);
+  roundedClick(2);assert.equal(q,1.9997);roundedClick(2);assert.equal(q,2.9997);
+  roundedClick(0);assert.equal(q,1.9997);
+  disposeRounded();
   release();
  }finally{getSpatialValueDrag()?.finish(true);for(const [key,value] of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
 });

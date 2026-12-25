@@ -498,12 +498,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(high===undefined||!Number.isFinite(high)||!Number.isFinite(low)||high<=low){reportSystemMessage('Fractional grid requires a finite slider range.');return;}
     return {low,high};
   };
+  const appliedGrid=new WeakMap<HTMLElement,{index:number;denominator:number;low:number;high:number;actual:number}>();
   const applyGrid=(current:Drag,index:number,denominator:number)=>{
     const bounds=gridBounds(current);if(!bounds)return false;const {low,high}=bounds;
     const next=Number((low+(high-low)*index/denominator).toPrecision(12));
     const before=current.adapter.actual?.()??current.next;
     if(current.adapter.subdivide){if(!current.adapter.subdivide(next))return false;}else if(current.adapter.text){if(!current.adapter.text.accept(String(next)))return false;}else return false;
-    current.next=current.adapter.actual?.()??next;rememberValue(current,before);return true;
+    current.next=current.adapter.actual?.()??next;appliedGrid.set(current.root,{index,denominator,low,high,actual:current.next});rememberValue(current,before);return true;
   };
   const adjustActiveValueDrag=(factor:number,count=1,rebase=true)=>{
    const current=drag;if(amountDial&&current===amountOwner||!current?.active||current.configuring)return false;
@@ -532,7 +533,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;current.text=undefined;}
     const bounds=gridBounds(current);if(!bounds)return true;
     const value=current.adapter.actual?.()??current.next,raw=(value-bounds.low)/(bounds.high-bounds.low)*denominator,nearest=Math.round(raw);
-    const index=Math.abs(raw-nearest)<1e-6?nearest:factor>1?Math.floor(raw):Math.ceil(raw);
+    const applied=appliedGrid.get(current.root);
+    const index=applied&&applied.denominator===denominator&&applied.low===bounds.low&&applied.high===bounds.high&&applied.actual===value?applied.index:Math.abs(raw-nearest)<1e-6?nearest:factor>1?Math.floor(raw):Math.ceil(raw);
     applyGrid(current,Math.max(0,Math.min(denominator,index+(factor>1?count:-count))),denominator);
     if(operationLocked&&!relative.active)checkpoint(current);return true;
    }
