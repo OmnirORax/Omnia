@@ -47,7 +47,7 @@ test('picked-up window exposes the selected axis bounds and commits both axes to
  const listeners=new Map();const fire=(type,event={})=>{for(const fn of [...(listeners.get(type)??[])])fn({button:0,preventDefault(){},stopImmediatePropagation(){},...event});};
  Object.assign(globalThis,{window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}},Element,innerWidth:800,innerHeight:600});
  try{
-  const root={isConnected:true,style:{cssText:'baseline'},getBoundingClientRect:()=>({left:100,top:80})},heading={style:{}},records=[];
+  const root={isConnected:true,style:{cssText:'baseline'},getBoundingClientRect:()=>({left:100,top:80,width:40,height:30})},heading={style:{}},records=[];
   const dispose=windowDrag(root,heading,before=>records.push(before));
   const pickup=()=>heading.onpointerdown({button:0,target:new Element(),clientX:150,clientY:100,preventDefault(){}});
   pickup();fire('pointerup');fire('pointermove',{clientX:200,clientY:140});
