@@ -199,14 +199,14 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const beginGrid=(root:HTMLElement,adapter:ValueDragAdapter,fullRange?:boolean)=>{
     const config=adapter.read();if(!config)return;
     const value=adapter.actual?.()??config.value,bounds=adapter.bounds?.()??config,selected=referenceBounds.get(root);
-    const low=(fullRange===undefined?selected?.low:undefined)??bounds.min??0,high=(fullRange===undefined?selected?.high:undefined)??(fullRange||value===0||value===low?bounds.max??config.incrementMaximum:value);
+    const low=selected?.low??bounds.min??0,high=selected?.high??(fullRange||value===0||value===low?bounds.max??config.incrementMaximum:value);
     if(adapter.actual)adapter.cancel(config.value);
     if(high===undefined||!Number.isFinite(low)||!Number.isFinite(high)||high<=low){reportSystemMessage('Set a nonzero finite range before defining a grid.');return;}
     clearGridEdit();setMode(root);subdivision=undefined;directDigits=undefined;
     const remembered=fullRange!==undefined?mb4Count(root):undefined;
     if(remembered!==undefined&&(!grids.has(root)||mb4Active.get(root)!==grids.get(root))){
       const grid=new FractionGrid(remembered,{low,high});grid.hidden=true;grid.anchor(value,{low,high});
-      referenceBounds.delete(root);customGridBounds.delete(root);buttonAxes.delete(root);grids.set(root,grid);mb4Active.set(root,grid);adapter.refreshDisplay?.();return;
+      if(!selected)customGridBounds.delete(root);buttonAxes.delete(root);grids.set(root,grid);mb4Active.set(root,grid);adapter.refreshDisplay?.();return;
     }
     gridEdit={root,digits:'',bounded:{low,high},mouse:fullRange!==undefined};showGrid();
   };
@@ -449,7 +449,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       const grid=new FractionGrid(value,edit.mouse?edit.bounded:undefined);
       if(edit.mouse){
         grid.hidden=true;
-        referenceBounds.delete(edit.root);customGridBounds.delete(edit.root);
+        if(!previousReference)customGridBounds.delete(edit.root);
         grid.anchor(adapter.actual?.()??config.value,edit.bounded);
       }else customGridBounds.set(edit.root,edit.bounded);
       grids.set(edit.root,grid);

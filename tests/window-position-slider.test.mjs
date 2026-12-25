@@ -126,6 +126,13 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   fieldClick(2);assert.equal(value,33);assert.equal(sliderMetric(field,value,0,100).text,'2/6');
   toggleGridView();fieldClick(2);assert.equal(value,49.5);
   toggleGridView();assert.equal(sliderMetric(field,value,0,100).text,'3/6');
+  key('Shift',{shiftKey:true}); // Lock the last two values, 33 and 49.5.
+  fieldClick(3);key('3');fieldClick(0);
+  assert.equal(value,49.5);
+  fieldClick(2);assert.equal(value,49.5,'MB4 respects locked maximum');
+  fieldClick(0);assert.ok(Math.abs(value-44)<1e-8,'MB4 subdivides the locked interval');
+  fieldClick(0);assert.ok(Math.abs(value-38.5)<1e-8);
+  fieldClick(0);fieldClick(0);assert.ok(Math.abs(value-33)<1e-8,'MB4 respects locked minimum');
   release();
  }finally{getSpatialValueDrag()?.finish(true);for(const [key,value] of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
 });
