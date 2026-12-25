@@ -8,7 +8,7 @@ import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_RAW_HUE_STRENGTH,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintCarrierActive,paintCarrierLocked,unlockedPaintCarrierKeys,setPaintCarrierActive,togglePaintCarrierEditing} from './autoColors.ts';
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {nativeWindowContourColor,windowContourUsesNativeShadow,effectiveMotifGlow,imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundMaterialColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
@@ -592,6 +592,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{const values=selectedGlowDofProfiles('sourceMode').map(g=>g.sourceMode??'rgb'),state=selectedValueState(values),available=supportsSelectedDof('sourceMode');selectReadback(sourceMode,state.value??glow().sourceMode??'rgb',state.mixed);sourceMode.disabled=!numericGlowEditable()||!available;sourceRow.style.opacity=available?'':'.42';});
+ const rawHueRow=slider('Raw hue %',0,100,()=>Math.round((glow().rawHueStrength??AC_RAW_HUE_STRENGTH.initial)*100),n=>updateGlow({rawHueStrength:n/100}),{
+  step:1,format:n=>Math.round(n)+'%',mixed:()=>mixedGlow(g=>g.rawHueStrength??AC_RAW_HUE_STRENGTH.initial,'rawHueStrength'),preview:n=>previewGlow(n===undefined?undefined:{rawHueStrength:n/100}),
+ });
+ syncs.push(()=>{
+  const profiles=selectedGlowDofProfiles('sourceMode'),usesRawHue=profiles.some(g=>g.sourceMode==='hue'),available=supportsSelectedDof('rawHueStrength');
+  rawHueRow.style.display=usesRawHue?'':'none';rawHueRow.style.opacity=available?'':'.42';
+  rawHueRow.querySelector('input')!.disabled=!numericGlowEditable()||!available||!profiles.some(g=>acTextEmissionEnabled(g)||acTextureGlowEnabled(g));
+ });
  const smoothingToggle=checkbox('Smooth glyph colors',()=>glyphSmoothing().enabled,on=>setGlyphSmoothing(on),()=>!!draft);
  const smoothingRow=slider('Smoothing %',0,99,()=>glyphSmoothing().amount,n=>setGlyphSmoothing(glyphSmoothing().enabled,n),{format:n=>Math.round(n)+'%',preview:previewGlyphSmoothing});
  syncs.push(()=>{smoothingRow.querySelector('input')!.disabled=!!draft||!glyphSmoothing().enabled;});
@@ -788,7 +796,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,smoothingToggle,smoothingRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,clipInteriorRow,clipModeRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
+ paleRow.before(sourceRow,rawHueRow,smoothingToggle,smoothingRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,clipInteriorRow,clipModeRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
  effectRow.append('Text effect',dropdown(effect));body.append(effectRow);

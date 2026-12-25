@@ -8,7 +8,7 @@ import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../p
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
 import {acPreviewProfile,AC_PREVIEW_LEVELS} from '../scene/uiEmissionPreview.mjs';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {acHueSourceGLSL,acHueShift,uiEmissionMathGLSL,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {acHueSourceGLSL,acHueShift,acRawHueStrength,uiEmissionMathGLSL,type ACGlowSettings} from '../properties/uiEmission.ts';
 import type {ACPropagationInput} from './uiEmissionPropagation.ts';
 // A reduced-resolution GPU emitter image, not a propagated field. Mipmaps
 // supply the interactive approximation. Position alone never rebakes it.
@@ -21,14 +21,14 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
  const uniforms={
   rawSource:{value:false},sourceMaterial:{value:new THREE.Vector4(1,0,1,0)},  mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},neutralOnly:{value:false},neutralContour:{value:false},blackOnly:{value:false},glowBlackOnly:{value:false},glowThreshold:{value:.09},glowSourceFilter:{value:false},excludeNeutral:{value:false},neutralThreshold:{value:.5},neutralBackground:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
-  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},hueShift:{value:0},
+  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:0},hueShift:{value:0},
   capped:{value:false},gain:{value:1},uniformIntensity:{value:0},sourceLod:{value:0},coverageOnly:{value:false},coreCoupled:{value:false},saturationOffset:{value:0},saturationCutoff:{value:0},saturationBlackOnly:{value:false},excludeSaturationBW:{value:false}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
   uniform sampler2D mask,filled,fill,contour,neutralBackground;uniform vec2 origin,extent,fieldSize;
-  uniform bool rawSource,useFixedColor,documentBold,hasFilled,capped,hueOnly,useContour,coverageOnly,neutralOnly,neutralContour,blackOnly,glowBlackOnly,glowSourceFilter,excludeNeutral,coreCoupled,saturationBlackOnly,excludeSaturationBW;uniform vec4 sourceMaterial;uniform float glowThreshold;
-  uniform vec3 fixedColor;uniform float gain,uniformIntensity,sourceLod,hueShift,neutralThreshold,saturationOffset,saturationCutoff;
+  uniform bool rawSource,useFixedColor,documentBold,hasFilled,capped,useContour,coverageOnly,neutralOnly,neutralContour,blackOnly,glowBlackOnly,glowSourceFilter,excludeNeutral,coreCoupled,saturationBlackOnly,excludeSaturationBW;uniform vec4 sourceMaterial;uniform float glowThreshold;
+  uniform vec3 fixedColor;uniform float gain,uniformIntensity,sourceLod,hueOnly,hueShift,neutralThreshold,saturationOffset,saturationCutoff;
   in vec2 vUv;layout(location=0) out vec4 proportional;layout(location=1) out vec4 unit;
   ${SCENE_COLOR_SPACE_GLSL}
   ${acHueSourceGLSL}
@@ -104,7 +104,7 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
    const neutralPosition=neutralMode?[u.surface.value.x+u.maskBounds.value.x,u.surface.value.y+u.maskBounds.value.y,u.maskBounds.value.z,u.maskBounds.value.w,u.backdropSize.value.x,u.backdropSize.value.y]:null;
    const carrierResponse=filter.coreCoupled?[filter.material.z,filter.saturationOffset,filter.saturationCutoff,filter.saturationBlackOnly,filter.excludeSaturationBW]:null;
    const key=JSON.stringify([neutralMode?[neutralBackground?.uuid,revision,neutralMode]:null,neutralPosition,contour?.uuid,contour?u.acContourRevision.value:null,mask.uuid,mask.version,filled?.uuid,filled?.version,width,height,ratio,u.documentBoldStroke.value,
-    coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray(),carrierResponse]:[fill.uuid,revision,u.acRawSource.value?[filter.material.toArray(),filter.blackOnly,carrierResponse]:null],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb',coverageOnly?null:acHueShift(s)]);
+    coverageOnly?'coverage':fixed?['fixed',...u.fixedColor.value.toArray(),carrierResponse]:[fill.uuid,revision,u.acRawSource.value?[filter.material.toArray(),filter.blackOnly,carrierResponse]:null],coverageOnly?null:s.cap?s.stops:null,coverageOnly?null:s.cap?s.uniform:null,coverageOnly?null:s.cap,coverageOnly?null:s.sourceMode??'rgb',coverageOnly?null:acRawHueStrength(s),coverageOnly?null:acHueShift(s)]);
    if(key!==previous){
     target.setSize(width,height);
     uniforms.mask.value=mask;uniforms.filled.value=filled;uniforms.fill.value=fill;uniforms.contour.value=contour;uniforms.useContour.value=!!contour;uniforms.neutralOnly.value=!!neutralBackground;uniforms.neutralContour.value=neutralContour;uniforms.blackOnly.value=u.acNeutralBlackOnly.value;uniforms.glowBlackOnly.value=filter.blackOnly;uniforms.glowThreshold.value=filter.threshold;uniforms.glowSourceFilter.value=filter.source;uniforms.excludeNeutral.value=excludeNeutral;uniforms.neutralThreshold.value=u.acNeutralThreshold.value;uniforms.neutralBackground.value=neutralBackground??fill;
@@ -113,7 +113,7 @@ export function createACPreview(renderer:THREE.WebGLRenderer){
     uniforms.useFixedColor.value=fixed;uniforms.fixedColor.value.copy(u.fixedColor.value);
     uniforms.rawSource.value=u.acRawSource.value;uniforms.sourceMaterial.value.copy(filter.material);uniforms.documentBold.value=u.documentBoldStroke.value;uniforms.hasFilled.value=!!filled;
     uniforms.coreCoupled.value=filter.coreCoupled;uniforms.saturationOffset.value=filter.saturationOffset;uniforms.saturationCutoff.value=filter.saturationCutoff;uniforms.saturationBlackOnly.value=filter.saturationBlackOnly;uniforms.excludeSaturationBW.value=filter.excludeSaturationBW;
-    uniforms.coverageOnly.value=coverageOnly;uniforms.hueOnly.value=s.sourceMode==='hue';uniforms.hueShift.value=acHueShift(s);uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
+    uniforms.coverageOnly.value=coverageOnly;uniforms.hueOnly.value=acRawHueStrength(s);uniforms.hueShift.value=acHueShift(s);uniforms.capped.value=s.cap;uniforms.gain.value=2**s.stops;uniforms.uniformIntensity.value=s.uniform;uniforms.sourceLod.value=Math.log2(1/scale);
     const old=renderer.getRenderTarget();
     try{renderer.setRenderTarget(target);quad.render(renderer);}finally{renderer.setRenderTarget(old);}
     previous=key;

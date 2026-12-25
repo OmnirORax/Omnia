@@ -1,7 +1,7 @@
 import {sameValue} from '../core/equality.ts';
 import {createRootPaintRevision} from './spatialPresentationStyle.ts';
 import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
-import {activeUiEmission,activeACGlow,acCoreRadiance,acCoreHighlight,acHueRGB,acHueShift,acRotateHueRGB,acTextEmissionEnabled} from '../properties/uiEmission.ts';
+import {activeUiEmission,activeACGlow,acCoreRadiance,acCoreHighlight,acHueRGB,acRawHueStrength,acHueShift,acRotateHueRGB,acTextEmissionEnabled} from '../properties/uiEmission.ts';
 import {acSourceInkRGB,acSourceTuning,acAdjustInkRGB,acMaterialDisplayRGB} from '../properties/acSourceInk.ts';
 import {acEmissionResponse,limitACEmissionColor} from '../text/uiEmissionACComposite.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
@@ -63,7 +63,7 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  const mappedGlow=preview?.leaf==='borderGlow'?windowContourRenderGlow(palette,profile):profile;
  const inherited=preview?.leaf==='borderGlow'&&windowContourUsesNativeShadow(palette,true)?nativeWindowContourColor(palette,mappedGlow):undefined;
  const rgb=source(preview?.channel??'textGlow');
- const hue=inherited??acRotateHueRGB(mappedGlow.sourceMode==='hue'?acHueRGB(rgb):rgb,acHueShift(mappedGlow));
+ const hue=inherited??acRotateHueRGB(acHueRGB(rgb,acRawHueStrength(mappedGlow)),acHueShift(mappedGlow));
  const light=radiance(hue,2**mappedGlow.stops,mappedGlow.uniform,mappedGlow.highlight);
  const alpha=acTextEmissionEnabled(mappedGlow)?peak(light):0;
  return {...base,color,opacity:1-tuning.transparency,glowColor:hex(inherited?hue:setPeak(light,alpha>0?1:0)),glow:alpha*(preview?1:1-tuning.transparency),glowSpread:mappedGlow.spread};

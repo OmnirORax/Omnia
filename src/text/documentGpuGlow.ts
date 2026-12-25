@@ -1,7 +1,7 @@
 import {acSourceTuning,acMaterialUniforms,acCoupledGlowRGB,type ACSourceTuning} from '../properties/acSourceInk.ts';
 import type {InkLeaf} from '../scene/autoColorChannels.ts';
 import {effectiveMotifGlow,effectivePaintTuning,effectiveInkMaterial,effectiveContourWidth,DEFAULT_PAINT_TUNING} from '../scene/imageV2Settings.ts';
-import {acHueShift} from '../properties/uiEmission.ts';
+import {acHueShift,acRawHueStrength} from '../properties/uiEmission.ts';
 import {acTextAccumulationScale} from '../scene/uiEmissionPropagationMath.mjs';
 import {createNearTextMask} from './nearTextMask.ts';
 import {createGlyphRegionContrast} from './glyphRegionContrast.ts';
@@ -360,7 +360,7 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
      u.acSharp.value=ac.sharp||!u.hasGlow.value;u.acCoreLock.value=ac.coreLock;
      const core=acCoreRadiance(ac);
       u.acCoreGain.value=core.gain;u.acCoreUniform.value=core.uniform;u.acCoreHighlight.value=acCoreHighlight(ac);
-      u.acGain.value=2**ac.stops;u.acUniformIntensity.value=ac.uniform;u.acHighlight.value=ac.highlight;u.acCap.value=ac.cap;u.acHueOnly.value=ac.sourceMode==='hue';u.acHueShift.value=acHueShift(ac);
+      u.acGain.value=2**ac.stops;u.acUniformIntensity.value=ac.uniform;u.acHighlight.value=ac.highlight;u.acCap.value=ac.cap;u.acHueOnly.value=acRawHueStrength(ac);u.acHueShift.value=acHueShift(ac);
      if(u.hasGlow.value){
       acPropagation??=createACGlyphPropagation(renderer,onEmissionReady);
       const fields=acPropagation.update(ac,pixelRatio,fieldRevision,u);

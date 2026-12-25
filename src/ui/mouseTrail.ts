@@ -6,7 +6,7 @@ import {effectiveMotifGlow,motifMapped} from '../scene/imageV2Settings.ts';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
 import {acTrailProfile} from '../scene/uiEmissionPropagationMath.mjs';
 import {SCENE_COLOR_SPACE_GLSL} from '../scene/pulse.ts';
-import {AC_GLOW_MAX_SPREAD,acCoreRadiance,acCoreHighlight,acHueShift,acHueSourceGLSL,acTextEmissionEnabled,uiEmissionMathGLSL,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {AC_GLOW_MAX_SPREAD,acCoreRadiance,acCoreHighlight,acHueShift,acRawHueStrength,acHueSourceGLSL,acTextEmissionEnabled,uiEmissionMathGLSL,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {resolveMouseTrailSettings,type MouseTrailSettings} from '../properties/mouseTrailSettings.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import {acEmissionCompositeGLSL} from '../text/uiEmissionACComposite.ts';
@@ -40,8 +40,8 @@ in float elapsed;
 in vec2 screen;
 uniform sampler2D field,profile;
 uniform vec2 fieldSize;
-uniform float radius,spread,taper,fade,opacity,aa,gain,uniformIntensity,highlight,pale,hueShift,coreGain,coreUniform,coreHighlight;
-uniform bool hueOnly,cap,sharp,coreLock,emits;
+uniform float radius,spread,taper,fade,opacity,aa,gain,uniformIntensity,highlight,pale,hueOnly,hueShift,coreGain,coreUniform,coreHighlight;
+uniform bool cap,sharp,coreLock,emits;
 out vec4 outColor;
 ${SCENE_COLOR_SPACE_GLSL}
 ${uiEmissionMathGLSL}
@@ -103,7 +103,7 @@ function createRuntime(){
   profile:{value:profile},fieldSize:{value:new THREE.Vector2()},radius:{value:0},spread:{value:0},taper:{value:0},
   fade:{value:1},opacity:{value:1},aa:{value:.5},gain:{value:1},uniformIntensity:{value:0},
   highlight:{value:0},pale:{value:0},hueShift:{value:0},coreGain:{value:1},coreUniform:{value:0},coreHighlight:{value:0},
-  hueOnly:{value:false},cap:{value:false},sharp:{value:true},coreLock:{value:true},emits:{value:true}};
+  hueOnly:{value:0},cap:{value:false},sharp:{value:true},coreLock:{value:true},emits:{value:true}};
  // MAX, not additive/source-over, means intersections do not accumulate light.
  const material=new THREE.RawShaderMaterial({glslVersion:THREE.GLSL3,vertexShader:vertex,fragmentShader:fragment,uniforms:u,
   depthTest:false,depthWrite:false,transparent:true,premultipliedAlpha:true,toneMapped:false,side:THREE.DoubleSide,forceSinglePass:true,
@@ -202,7 +202,7 @@ function createRuntime(){
    u.radius.value=value.thickness/2;u.spread.value=acTextEmissionEnabled(glow)?glow.spread:0;
    u.taper.value=value.taper;u.fade.value=value.fade;u.opacity.value=value.opacity;
    u.gain.value=2**glow.stops;u.uniformIntensity.value=glow.uniform;u.highlight.value=glow.highlight;
-   u.pale.value=next.uiEmission?.paleAmount??0;u.hueOnly.value=glow.sourceMode==='hue';u.hueShift.value=acHueShift(glow);
+   u.pale.value=next.uiEmission?.paleAmount??0;u.hueOnly.value=acRawHueStrength(glow);u.hueShift.value=acHueShift(glow);
    u.cap.value=glow.cap;u.sharp.value=glow.sharp;u.coreLock.value=glow.coreLock;u.emits.value=acTextEmissionEnabled(glow);
    u.coreGain.value=core.gain;u.coreUniform.value=core.uniform;u.coreHighlight.value=acCoreHighlight(glow);
    if(history.count||pending)schedule();

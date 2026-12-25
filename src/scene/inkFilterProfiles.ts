@@ -1,6 +1,6 @@
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta,type ACInkMaterial,type ACInkDelta} from '../properties/acSourceInk.ts';
 import {PAINT_LEAVES,isInkLeaf,isGlowLeaf,selectedPaintCarrierGroups,type InkLeaf,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
-import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,DEFAULT_AC_GLOW,acTextureSpread,acCoreMode,acCoreLevel,validACGlow,type ACGlowSettings,type ACGlowNeutralFilter} from '../properties/uiEmission.ts';
+import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_RAW_HUE_STRENGTH,DEFAULT_AC_GLOW,acTextureSpread,acCoreMode,acCoreLevel,validACGlow,type ACGlowSettings,type ACGlowNeutralFilter} from '../properties/uiEmission.ts';
 
 /** Use existing material domains; these additional scalar response DOFs
  * have one owner irrespective of the selected coloring rule. */
@@ -17,6 +17,7 @@ export const GLOW_TUNING_DOFS={
  textureSpread:{min:0,max:AC_GLOW_MAX_SPREAD,initial:acTextureSpread(DEFAULT_AC_GLOW)},
  distribution:{min:-1,max:1,initial:DEFAULT_AC_GLOW.distribution},
  highlight:{min:0,max:1,initial:DEFAULT_AC_GLOW.highlight},
+ rawHueStrength:{...AC_RAW_HUE_STRENGTH},
  hueShift:{...AC_HUE_SHIFT},
 } as const;
 const scalarDofs={...INK_TUNING_DOFS,...GLOW_TUNING_DOFS};
@@ -50,7 +51,7 @@ export type GlowValueKey=keyof typeof GLOW_VALUE_DOFS;
 type DirectGlowValueKey=Exclude<GlowValueKey,'core'>;
 export type GlowTuning=Pick<ACGlowSettings,GlowTuningKey|DirectGlowValueKey>&{core?:ACCoreDof};
 const glowValueKeys=Object.keys(GLOW_VALUE_DOFS) as GlowValueKey[];
-const COMMON_GLOW_TUNING_KEYS=['stops','uniform','spread','distribution','highlight','hueShift'] as const satisfies readonly GlowTuningKey[];
+const COMMON_GLOW_TUNING_KEYS=['stops','uniform','spread','distribution','highlight','rawHueStrength','hueShift'] as const satisfies readonly GlowTuningKey[];
 const TEXT_GLOW_TUNING_KEYS=[...COMMON_GLOW_TUNING_KEYS,'textureSpread'] as const satisfies readonly GlowTuningKey[];
 /** Each carrier declares the emitter DOFs its renderer actually consumes. */
 export const GLOW_TUNING_SUPPORT:Readonly<Record<GlowLeaf,readonly GlowTuningKey[]>>={

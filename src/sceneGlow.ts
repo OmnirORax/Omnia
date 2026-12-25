@@ -6,7 +6,7 @@ import { bloomSize } from "./renderBudget.ts";
 import * as THREE from "three";
 import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
-import {acHueSourceGLSL,acHueShift,acTextEmissionEnabled,uiEmissionMathGLSL,type ACGlowSettings} from './properties/uiEmission.ts';
+import {acHueSourceGLSL,acHueShift,acRawHueStrength,acTextEmissionEnabled,uiEmissionMathGLSL,type ACGlowSettings} from './properties/uiEmission.ts';
 import {SCENE_COLOR_SPACE_GLSL} from './scene/pulse.ts';
 import {acEmissionCompositeGLSL} from './text/uiEmissionACComposite.ts';
 import type {WorldACFrame} from './world/acGlow.ts';
@@ -111,14 +111,14 @@ export class SceneGlow extends Pass {
       else material = new THREE.MeshBasicMaterial({ map: (original as Colored).map, alphaMap: (original as Colored).alphaMap, side: original.side });
       inheritMaterialCoverage(original,material);
       if(this.experiment){
-       const before=material.onBeforeCompile,enabled={value:0},tuning={value:new THREE.Vector4(1,0,1,0)},hueOnly={value:false};
+       const before=material.onBeforeCompile,enabled={value:0},tuning={value:new THREE.Vector4(1,0,1,0)},hueOnly={value:0};
        material.userData.acEmissionEnabled=enabled;material.userData.acSourceTuning=tuning;material.userData.acHueOnly=hueOnly;
        material.onBeforeCompile=(shader,renderer)=>{
         before.call(material!,shader,renderer);
         shader.uniforms.acEmissionEnabled=enabled;
         shader.uniforms.worldACSourceTuning=tuning;shader.uniforms.worldACSourceHue=hueOnly;
         const sourceMath=SCENE_COLOR_SPACE_GLSL.replaceAll('displayColour','worldACDisplay').replaceAll('linearColour','worldACLinear')+acHueSourceGLSL.replaceAll('acHueSource','worldACSourceHueRGB');
-        shader.fragmentShader='layout(location=1) out vec4 acCoverage;uniform float acEmissionEnabled;uniform vec4 worldACSourceTuning;uniform bool worldACSourceHue;\n'+(this.experiment?.directSource?sourceMath:'')+shader.fragmentShader;
+        shader.fragmentShader='layout(location=1) out vec4 acCoverage;uniform float acEmissionEnabled;uniform vec4 worldACSourceTuning;uniform float worldACSourceHue;\n'+(this.experiment?.directSource?sourceMath:'')+shader.fragmentShader;
         const end=shader.fragmentShader.lastIndexOf('}');
         shader.fragmentShader=shader.fragmentShader.slice(0,end)+(this.experiment?.directSource?`\n          vec3 worldACRGB=worldACLinear(worldACSourceHueRGB(worldACDisplay(max(gl_FragColor.rgb,vec3(0.0))),worldACSourceHue,worldACSourceTuning.w));
           float worldACPeak=max(worldACRGB.r,max(worldACRGB.g,worldACRGB.b));
@@ -171,7 +171,7 @@ export class SceneGlow extends Pass {
       material.userData.kernelSourceTuning.value.set(tuning?.gain??1,(tuning?.uniform??0)*maskGain,tuning?.group??0);
     }
     if(this.experiment){material.userData.acEmissionEnabled.value=local>0?1:0;
-      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local/(this.experiment.sourceNormalization?.()??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?.sourceMode==='hue';}
+      if(direct){material.userData.acSourceTuning.value.set(ac?2**ac.stops:1,ac?.uniform??0,local/(this.experiment.sourceNormalization?.()??1),ac?acHueShift(ac):0);material.userData.acHueOnly.value=ac?acRawHueStrength(ac):0;}
     }
     return material;
   }

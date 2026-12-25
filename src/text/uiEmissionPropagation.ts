@@ -8,7 +8,7 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 import {mipmapGlowVertex} from '../scene/mipmapTextGlow.ts';
 import {MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
 import {imagePixelInnerEdgeGLSL} from '../properties/imagePixelContour.ts';
-import {acHueSourceGLSL,acHueShift,uiEmissionMathGLSL,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,type ACGlowSettings} from '../properties/uiEmission.ts';
+import {acHueSourceGLSL,acHueShift,acRawHueStrength,uiEmissionMathGLSL,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,type ACGlowSettings} from '../properties/uiEmission.ts';
 import {createACGpuPropagation,supportsACGpu,type ACGpuField} from './uiEmissionGpuPropagation.ts';
 import {createACPreview} from './uiEmissionPreview.ts';
 import type {createDocumentColorComposite} from './documentColorComposite.ts';
@@ -92,18 +92,18 @@ function createCache(renderer:THREE.WebGLRenderer,notify:()=>void){
  };
 }
 type Cache=ReturnType<typeof createCache>;
-type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;contour:THREE.Texture|null;neutralBackground:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean;hueOnly:boolean;hueShift:number;neutralThreshold:number;blackOnly:boolean;excludeNeutral:boolean;neutralContour:boolean;glowBlackOnly:boolean;glowThreshold:number;glowSourceFilter:boolean;rawSource:boolean;material:THREE.Vector4;coreCoupled:boolean;saturationOffset:number;saturationCutoff:number;saturationBlackOnly:boolean;excludeSaturationBW:boolean};
+type Sample={kind:Kind;w:number;h:number;mask:THREE.Texture;filled:THREE.Texture|null;contour:THREE.Texture|null;neutralBackground:THREE.Texture|null;fill:THREE.Texture;origin:THREE.Vector2;extent:THREE.Vector2;fieldSize:THREE.Vector2;fixed:boolean;fixedColor:THREE.Vector3;documentBold:boolean;hueOnly:number;hueShift:number;neutralThreshold:number;blackOnly:boolean;excludeNeutral:boolean;neutralContour:boolean;glowBlackOnly:boolean;glowThreshold:number;glowSourceFilter:boolean;rawSource:boolean;material:THREE.Vector4;coreCoupled:boolean;saturationOffset:number;saturationCutoff:number;saturationBlackOnly:boolean;excludeSaturationBW:boolean};
 const samplers=new WeakMap<THREE.WebGLRenderer,ReturnType<typeof createSampler>>();
 function createSampler(renderer:THREE.WebGLRenderer){
  const target=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
  const uniforms={rawSource:{value:false},sourceMaterial:{value:new THREE.Vector4(1,0,1,0)},mask:{value:null as THREE.Texture|null},filled:{value:null as THREE.Texture|null},contour:{value:null as THREE.Texture|null},useContour:{value:false},neutralOnly:{value:false},neutralContour:{value:false},blackOnly:{value:false},glowBlackOnly:{value:false},glowThreshold:{value:.09},glowSourceFilter:{value:false},excludeNeutral:{value:false},neutralThreshold:{value:.5},neutralBackground:{value:null as THREE.Texture|null},fill:{value:null as THREE.Texture|null},
   origin:{value:new THREE.Vector2()},extent:{value:new THREE.Vector2()},fieldSize:{value:new THREE.Vector2()},
-  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:false},hueShift:{value:0},kind:{value:0},coreCoupled:{value:false},saturationOffset:{value:0},saturationCutoff:{value:0},saturationBlackOnly:{value:false},excludeSaturationBW:{value:false}};
+  useFixedColor:{value:false},fixedColor:{value:new THREE.Vector3()},documentBold:{value:false},hasFilled:{value:false},hueOnly:{value:0},hueShift:{value:0},kind:{value:0},coreCoupled:{value:false},saturationOffset:{value:0},saturationCutoff:{value:0},saturationBlackOnly:{value:false},excludeSaturationBW:{value:false}};
  const material=new THREE.RawShaderMaterial({uniforms,glslVersion:THREE.GLSL3,vertexShader:mipmapGlowVertex,depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false,
   fragmentShader:`
   precision highp float;precision highp sampler2D;
   uniform sampler2D mask,filled,fill,contour,neutralBackground;uniform vec2 origin,extent,fieldSize;
-  uniform bool rawSource,useFixedColor,documentBold,hasFilled,hueOnly,useContour,neutralOnly,neutralContour,blackOnly,glowBlackOnly,glowSourceFilter,excludeNeutral,coreCoupled,saturationBlackOnly,excludeSaturationBW;uniform vec4 sourceMaterial;uniform float glowThreshold;uniform vec3 fixedColor;uniform int kind;uniform float hueShift,neutralThreshold,saturationOffset,saturationCutoff;
+  uniform bool rawSource,useFixedColor,documentBold,hasFilled,useContour,neutralOnly,neutralContour,blackOnly,glowBlackOnly,glowSourceFilter,excludeNeutral,coreCoupled,saturationBlackOnly,excludeSaturationBW;uniform vec4 sourceMaterial;uniform float glowThreshold;uniform vec3 fixedColor;uniform int kind;uniform float hueOnly,hueShift,neutralThreshold,saturationOffset,saturationCutoff;
   in vec2 vUv;out vec4 outColor;
   ${acHueSourceGLSL}
   ${SCENE_COLOR_SPACE_GLSL}
@@ -199,7 +199,7 @@ function leaseColor(renderer:THREE.WebGLRenderer,key:string,notify:()=>void){
  const owned=entry;
  return {key,cache:owned.cache,release(){owned.listeners.delete(notify);if(!owned.listeners.size){owned.cache.dispose();map.delete(key);}}};
 }
-const sourceKey=(s:ACGlowSettings)=>s.cap?[s.sourceMode??'rgb',acHueShift(s),true,s.stops,s.uniform]:[s.sourceMode??'rgb',acHueShift(s),false];
+const sourceKey=(s:ACGlowSettings)=>s.cap?[s.sourceMode??'rgb',acRawHueStrength(s),acHueShift(s),true,s.stops,s.uniform]:[s.sourceMode??'rgb',acRawHueStrength(s),acHueShift(s),false];
 const kernelKey=(s:ACGlowSettings,ratio:number)=>[s.spread,s.distribution,ratio];
 
 // Both alternatives implement the same contract. The separate backend owns
@@ -233,7 +233,7 @@ export function createACGlyphPropagation(renderer:THREE.WebGLRenderer,notify:()=
   const shape=JSON.stringify([neutralMode?[neutralBackground?.uuid,revision,neutralMode]:null,mask.uuid,mask.version,filled?.uuid,filled?.version,w,h,ratio,u.documentBoldStroke.value,contour?.uuid,contour?u.acContourRevision.value:null]);
   const carrierResponse=filter.coreCoupled?[filter.material.z,filter.saturationOffset,filter.saturationCutoff,filter.saturationBlackOnly,filter.excludeSaturationBW]:null;
   const source=fixed?['fixed',...u.fixedColor.value.toArray(),carrierResponse]:[fill.uuid,revision,u.acRawSource.value?[filter.material.toArray(),filter.blackOnly,carrierResponse]:null];
-  const base={mask,filled,contour,neutralBackground,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:s.sourceMode==='hue',hueShift:acHueShift(s),neutralThreshold:u.acNeutralThreshold.value,blackOnly:u.acNeutralBlackOnly.value,excludeNeutral,neutralContour,glowBlackOnly:filter.blackOnly,glowThreshold:filter.threshold,glowSourceFilter:filter.source,rawSource:u.acRawSource.value,material:filter.material,coreCoupled:filter.coreCoupled,saturationOffset:filter.saturationOffset,saturationCutoff:filter.saturationCutoff,saturationBlackOnly:filter.saturationBlackOnly,excludeSaturationBW:filter.excludeSaturationBW};
+  const base={mask,filled,contour,neutralBackground,fill,origin,extent,fieldSize,fixed,fixedColor:u.fixedColor.value.clone(),documentBold:u.documentBoldStroke.value,hueOnly:acRawHueStrength(s),hueShift:acHueShift(s),neutralThreshold:u.acNeutralThreshold.value,blackOnly:u.acNeutralBlackOnly.value,excludeNeutral,neutralContour,glowBlackOnly:filter.blackOnly,glowThreshold:filter.threshold,glowSourceFilter:filter.source,rawSource:u.acRawSource.value,material:filter.material,coreCoupled:filter.coreCoupled,saturationOffset:filter.saturationOffset,saturationCutoff:filter.saturationCutoff,saturationBlackOnly:filter.saturationBlackOnly,excludeSaturationBW:filter.excludeSaturationBW};
   const job=(kind:Kind,width:number,height:number,scale:number,settings:ACGlowSettings=s):Job=>{
    const sample={...base,kind,w:width,h:height};
    return {w:width,h:height,kind,ratio:scale,settings,sample:()=>owned.sample(sample),
