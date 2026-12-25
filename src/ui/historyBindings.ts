@@ -1,10 +1,9 @@
 import {scaleActiveValueDrag} from './valueDrag.ts';
 import {pointerCommandGate} from '../composer/runtime/ui/pointerCommandGate.ts';
-import {featureActionRuntime} from '../composer/runtime/featureActions.ts';
 import {matchesShortcut,worldBinding} from './shortcuts.ts';
 export function nativeTextUndo(type:string){return ['text','search','url','tel','email','password','number'].includes(type);}
 export function sideButtonAction(button:number,shift:boolean){return button===3||button===4?shift?'configure':button===3?'undo':'redo':undefined;}
-/** V1 mouse defaults: MB4 undo, MB5 redo, Shift+either queues history steps until Shift is released.
+/** V1 mouse defaults: MB4 undo, MB5 redo, Shift+either queues history steps until Shift is released; Alt+either configures history.
  * Consume press, release and auxclick so Chrome never navigates the tab. */
 export function installHistoryBindings(actions:{undo:(steps?:number)=>void;redo:(steps?:number)=>void;configure:()=>void;toggleGrouping?:()=>void;flush?:()=>void;sideButton?:(event:MouseEvent)=>boolean}){
  const gate=pointerCommandGate();
@@ -37,7 +36,7 @@ export function installHistoryBindings(actions:{undo:(steps?:number)=>void;redo:
      event.preventDefault();event.stopImmediatePropagation();
      actions.flush?.();actions.toggleGrouping();return;
    }
-   if(!event.defaultPrevented){if(scaleActiveValueDrag(event.button===4?2:.5)){event.preventDefault();event.stopImmediatePropagation();return;}actions.flush?.();if(actions.sideButton?.(event)){event.preventDefault();event.stopImmediatePropagation();return;}const context=event.button===3?'context.previous':'context.next';if(event.altKey&&featureActionRuntime.available(context))featureActionRuntime.invoke(context);else if(action==='configure'){queued=Math.max(-10,Math.min(10,queued+(event.button===3?-1:1)));}else actions[action]();}
+   if(!event.defaultPrevented){if(scaleActiveValueDrag(event.button===4?2:.5)){event.preventDefault();event.stopImmediatePropagation();return;}actions.flush?.();if(actions.sideButton?.(event)){event.preventDefault();event.stopImmediatePropagation();return;}if(event.altKey)actions.configure();else if(action==='configure'){queued=Math.max(-10,Math.min(10,queued+(event.button===3?-1:1)));}else actions[action]();}
    event.preventDefault();event.stopImmediatePropagation();
  };
  window.addEventListener('pointerdown',event=>{if(sideButtonAction(event.button,event.shiftKey)){gate.pointer(event.button);run(event);}},true);
