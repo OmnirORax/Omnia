@@ -195,7 +195,12 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const low=(fullRange===undefined?selected?.low:undefined)??bounds.min??0,high=(fullRange===undefined?selected?.high:undefined)??(fullRange||value===0||value===low?bounds.max??config.incrementMaximum:value);
     if(adapter.actual)adapter.cancel(config.value);
     if(high===undefined||!Number.isFinite(low)||!Number.isFinite(high)||high<=low){reportSystemMessage('Set a nonzero finite range before defining a grid.');return;}
-    clearGridEdit();buttonMode=undefined;subdivision=undefined;gridEdit={root,digits:'',bounded:{low,high},mouse:fullRange!==undefined};directDigits=undefined;showGrid();
+    clearGridEdit();buttonMode=undefined;subdivision=undefined;directDigits=undefined;
+    if(fullRange!==undefined&&!grids.has(root)&&lastGridDenominator!==undefined){
+      const grid=new FractionGrid(lastGridDenominator,{low,high});grid.hidden=true;grid.anchor(value,{low,high});
+      referenceBounds.delete(root);customGridBounds.delete(root);buttonAxes.delete(root);grids.set(root,grid);adapter.refreshDisplay?.();return;
+    }
+    gridEdit={root,digits:'',bounded:{low,high},mouse:fullRange!==undefined};showGrid();
   };
   const interactionEvent=<K extends keyof WindowEventMap>(type:K,handler:(event:WindowEventMap[K])=>void)=>window.addEventListener(type,event=>{try{handler(event);}finally{refreshCursor();}},true);
   window.addEventListener('blur',()=>{if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;});

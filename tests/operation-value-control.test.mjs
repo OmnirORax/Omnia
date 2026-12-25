@@ -70,7 +70,8 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   assert.equal(value,4);assert.deepEqual(commits,[4],'the accepted 4/3 multiplier is applied without decimal rounding');
   value=60;
   const click=button=>{send('pointerdown',{button,buttons:[1,4,2,8,16][button]});send('pointerup',{button,buttons:0});};
-  click(3);assert.equal(created.findLast(element=>element.className==='axis-coordinate')?.textContent,'6','MB4 loads the saved default');click(0);
+  click(3);assert.equal(created.some(element=>element.className==='axis-coordinate'&&element.isConnected),false,'first MB4 activates the saved grid without setup');
+  click(3);assert.equal(created.findLast(element=>element.className==='axis-coordinate')?.textContent,'6','second MB4 opens setup with the saved default');click(0);
   assert.equal(value,60);
   send('pointerdown',{button:3,buttons:8});send('mousedown',{button:4,buttons:24});send('mouseup',{button:3,buttons:16});send('pointerup',{button:4,buttons:0});
   press('2');press('Enter');
