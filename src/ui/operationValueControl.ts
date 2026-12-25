@@ -29,8 +29,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  const display=(n:number,editing=false)=>{
   const mixed=!editing&&options.mixed?.()===true;
   const metric=sliderMetric(button,n,session?.number.min??minimum(),session?.number.max??maximum());
-  const raw=options.format?.(n)??String(n);
-  const formatted=mixed?'Mixed':metric?.text??(editing||session?raw:raw.replace(/^-?\d+\.\d{4,}$/,text=>String(Number(Number(text).toFixed(3)))));
+  const formatted=mixed?'Mixed':metric?.text??options.format?.(n)??String(n);
   if(button.value!==formatted)button.value=formatted;
   button.setAttribute?.('aria-valuetext',formatted);button.toggleAttribute?.('data-mixed',mixed);
   if(projection){
