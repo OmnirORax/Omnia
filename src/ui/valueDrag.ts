@@ -374,7 +374,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(numericInput(root)?inputAdapter(root as HTMLInputElement):undefined)):undefined;
     if(!root||!adapter||!(adapter.actual||adapter.buttonStep)||amountDial||drag?.configuring)return false;
     spatial?.beginAdjustment();
-    sidePress={root,adapter,down:bit,seen:bit,ctrl:event.ctrlKey};consume();return true;
+    sidePress={root,adapter,down:bit,seen:bit,ctrl:!!event.ctrlKey};consume();return true;
   };
   const sideUp=(event:MouseEvent)=>{
     if(!sidePress||(event.button!==3&&event.button!==4))return false;
