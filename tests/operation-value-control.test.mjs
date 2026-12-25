@@ -104,14 +104,38 @@ test('Home setting accepts 4/3 as one expression and confirms its exact notation
  Object.assign(globalThis,{Element,Node:Element,HTMLInputElement:Element,document:doc,innerWidth:1000,innerHeight:800,ResizeObserver:class{observe(){}disconnect(){}},window:{addEventListener(type,fn){const list=handlers.get(type)??[];list.push(fn);handlers.set(type,list);},removeEventListener(){}}});
  try{
   installValueDrag(async()=>({mountOperationMathDial:()=>()=>{}}));
-  let value=3,expression;const box=new Element(),commits=[];doc.elementFromPoint=()=>box;
-  const dispose=bindOperationValueControl(box,{label:'Value',min:0,max:100,step:1,read:()=>value,preview(){},commit:(next,notation)=>{value=next;expression=notation;commits.push(next);},feedback:message=>assert.fail(message),loadDial:async()=>({mountOperationMathDial:()=>()=>{}})});
+  let value=3;const box=new Element(),commits=[];doc.elementFromPoint=()=>box;
+  const dispose=bindOperationValueControl(box,{label:'Value',min:0,max:100,step:1,read:()=>value,preview(){},commit:next=>{value=next;commits.push(next);},feedback:message=>assert.fail(message),loadDial:async()=>({mountOperationMathDial:()=>()=>{}})});
   const send=(type,extra={})=>{const event={type,target:box,button:0,buttons:1,pointerType:'mouse',pointerId:1,clientX:120,clientY:110,movementX:0,movementY:0,detail:0,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(event);if(event.stopped)break;}return event;};
   send('pointermove');send('pointerdown',{button:3});send('pointerup',{button:3,buttons:0});send('keydown',{key:'Home'});
   const setting=created.find(element=>element.type==='text');assert.ok(setting,'Home opened the multiplier setting');
   assert.equal(doc.activeElement,setting,'the opened setting owns keyboard input');
-  for(const [index,key]of ['4','/','3'].entries()){send('keydown',{key,target:setting});assert.equal(setting.value,['4','4/','4/3'][index]);assert.deepEqual(commits,[],'incomplete drafts do not confirm early');}
-  send('keydown',{key:'Enter',target:setting});send('keyup',{key:'Enter',target:setting});
+  const press=(key,extra={})=>{
+   const event=send('keydown',{target:doc.activeElement,key,...extra});
+   send('keyup',{target:doc.activeElement,key,...extra});
+   assert.ok(event.prevented,key);
+  };
+  const shifted=(key,code)=>{
+   send('keydown',{target:doc.activeElement,key:'Shift',shiftKey:true});
+   press(key,{code,shiftKey:true});
+   send('keyup',{target:doc.activeElement,key:'Shift'});
+  };
+  press('4');
+  assert.equal(setting.value,'4');
+  shifted('/','Digit7');
+  assert.equal(setting.value,'4/');
+  send('pointermove');
+  assert.doesNotMatch(box.style.cursor,/4%2F3/);
+  press('3');
+  assert.equal(setting.value,'4/3');
+  assert.doesNotMatch(box.style.cursor,/4%2F3/);
+  press('Enter');
+  assert.match(box.style.cursor,/4%2F3/);
+  shifted('(','Digit8');
+  press('4');press('/');press('3');shifted(')','Digit9');
+  assert.equal(setting.value,'(4/3)');
+  press('Escape');
+  assert.equal(setting.value,'4/3');
   assert.match(box.style.cursor,/4%2F3/,'cursor retains the original expression notation');
   send('pointerdown',{button:2});send('pointerup',{button:2,buttons:0});
   assert.equal(value,4);assert.deepEqual(commits,[4],'the accepted 4/3 multiplier is applied without decimal rounding');

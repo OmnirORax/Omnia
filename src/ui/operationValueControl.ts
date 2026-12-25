@@ -4,7 +4,7 @@ import {createOperationNumber,type OperationNumber,type ConfirmedMathValue} from
 import {popupControlTarget} from '../composer/runtime/ui/popupPlacement.ts';
 import {confirmWindowWithin} from './windowDismissal.ts';
 let closeActive:(()=>void)|undefined;
-type ValueBoxOptions={label:string;min:number|(()=>number);max:number|(()=>number);integer?:boolean;step:number|(()=>number);read:()=>number;preview:(n?:number)=>void;commit:(n:number,expression?:string)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};
+type ValueBoxOptions={deferTextPreview?:boolean;label:string;min:number|(()=>number);max:number|(()=>number);integer?:boolean;step:number|(()=>number);read:()=>number;preview:(n?:number)=>void;commit:(n:number,expression?:string)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};
 /** Display the same numeric owner as a compact button-fill range; no separate gesture or value. */
 function rangeProjection(input:HTMLInputElement,row:HTMLElement){
  const wrapper=document.createElement('span'),indicator=document.createElement('span'),fill=document.createElement('span');
@@ -73,7 +73,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  },read:readDrag,checkpoint,bounds:()=>({min:session?.number.min??minimum(),max:session?.number.max??maximum()}),
   scale:factor=>adjustValue(value=>value*factor),
   increment:delta=>adjustValue(value=>value+delta),
-  text:{input:text=>{session?.number.type(text);button.value=text;},accept:text=>{const active=session;if(!active||!active.number.type(text,true))return false;active.expression=/[+*/()]/.test(text.slice(1))?text:undefined;return true;}},
+  text:{input:text=>{if(!options.deferTextPreview)session?.number.type(text);button.value=text;},accept:text=>{const active=session;if(!active||!active.number.type(text,true))return false;active.expression=/[+*/()-]/.test(text.slice(1))?text:undefined;return true;}},
   actual:()=>session?.number.current??options.read(),subdivide:n=>{const active=session;if(!active||!active.number.subdivide(n))return false;active.subdivided=true;return true;},input:n=>{const active=session;if(active?.scrub)active.number.preview(active.scrub.toValue(n),active.scrub.configuration(n));},commit:()=>{const active=session;if(!active)return;remember(active);if(!active.checkpointed||active.number.current!==active.baseline||active.mixed)commit(active.number.current);end();},cancel:()=>end(),configure:{owns:target=>!!session?.panel?.contains(target),open:resume=>{void openPanel(resume);},close:accept=>closePanel(accept)},
  });
  button.onclick=()=>{if(disposed||button.disabled||session?.panel)return Promise.resolve();return openPanel();};
