@@ -65,6 +65,14 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   assert.deepEqual(commits,[],'editing the factor does not write to the source slider');
   send('pointerdown',{button:2});send('pointerup',{button:2,buttons:0});
   assert.equal(value,4);assert.deepEqual(commits,[4],'the accepted 4/3 multiplier is applied without decimal rounding');
+  value=60;
+  const click=button=>{send('pointerdown',{button,buttons:[1,4,2,8,16][button]});send('pointerup',{button,buttons:0});};
+  click(3);send('keydown',{key:'6'});send('keyup',{key:'6'});click(0);
+  assert.equal(value,60);
+  send('pointerdown',{button:3,buttons:8});send('mousedown',{button:4,buttons:24});send('mouseup',{button:3,buttons:16});send('pointerup',{button:4,buttons:0});
+  press('2');press('Enter');
+  click(0);assert.equal(value,40,'fraction snap moves two numerators left');
+  click(2);assert.equal(value,60,'fraction snap moves two numerators right');
   dispose();
  }finally{for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });

@@ -557,7 +557,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     let grid=grids.get(current.root);
     if(!grid||grid.denominator!==denominator){grid=new FractionGrid(denominator,undefined,false);}
     const value=current.adapter.actual?.()??current.next;
-    applyGrid(current,grid,grid.step(value,bounds,factor>1?1:-1,count));
+    applyGrid(current,grid,grid.step(value,bounds,factor>1?1:-1,count*Math.max(1,Math.round(incrementAmount(current)))));
     if(operationLocked&&!relative.active)checkpoint(current);return true;
    }
    grids.get(current.root)?.forget();
