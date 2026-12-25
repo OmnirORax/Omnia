@@ -68,7 +68,9 @@ test('MB4/MB5 suppress browser navigation without duplicate compatibility action
   const send=(type,button,shiftKey=false,extra={})=>{const event={button,shiftKey,ctrlKey:false,metaKey:false,altKey:false,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};handlers.get(type)(event);assert.equal(event.defaultPrevented,true);return event;};
   send('pointerdown',3);send('mousedown',3);send('pointerup',3);send('mouseup',3);send('auxclick',3);assert.deepEqual(calls,['flush','undo']);
   send('pointerdown',4);send('mousedown',4);send('mouseup',4);assert.deepEqual(calls.slice(-2),['flush','redo']);
-  send('pointerdown',3,true);send('mouseup',3,true);assert.equal(calls.at(-1),'configure');
+  send('pointerdown',3,false,{altKey:true});send('mouseup',3,false,{altKey:true});assert.equal(calls.at(-1),'configure');
+  send('pointerdown',3,true);send('mouseup',3,true);assert.equal(calls.at(-1),'flush');
+  handlers.get('keyup')({key:'Shift',shiftKey:false});assert.equal(calls.at(-1),'undo');
   send('keydown',0,false,{key:'z',ctrlKey:true});assert.equal(calls.at(-1),'undo');
   send('keydown',0,true,{key:'z',ctrlKey:true});assert.equal(calls.at(-1),'redo');
  }finally{globalThis.window=previous;}
