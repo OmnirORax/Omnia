@@ -33,7 +33,7 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   click(4);click(1);assert.equal(Number.parseFloat(root.style.top),0,'MB3 reflects within the configured bounds');
   key('ArrowLeft');wheel(1);assert.equal(root.style.left,'0px');assert.equal(root.style.top,'0px');
   root.style.cssText='changed';key('Enter');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
-  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});click(3);key('Escape');assert.ok(getSpatialValueDrag(),'Escape first closes grid setup');key('Escape');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
+  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});click(3);click(3);key('Escape');assert.ok(getSpatialValueDrag(),'Escape first closes grid setup');key('Escape');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
   send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});key('ArrowUp');send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});assert.ok(getSpatialValueDrag(),'clicking the title adjusts without placing');key('Enter');assert.equal(getSpatialValueDrag(),undefined);
   send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});
   send('pointermove',{clientX:180,clientY:120,buttons:0});root.style.cssText='moved';
@@ -98,7 +98,7 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   const disposeRounded=registerValueDrag(rounded,{read:()=>({value:q,min:0,max:4}),actual:()=>q,bounds:()=>({min:0,max:4}),subdivide:v=>{q=v===0?0:v-.0003;return true;},input:v=>{q=v;},commit:()=>{q=Math.round(q*100)/100-.0004;},cancel:()=>{}});
   send('pointermove',{target:rounded});
   const roundedClick=button=>{send('pointerdown',{target:rounded,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target:rounded,button,buttons:0});};
-  roundedClick(3);key('4');roundedClick(0);assert.equal(q,0);roundedClick(2);assert.equal(q,.9996);
+  roundedClick(3);roundedClick(3);key('4');roundedClick(0);assert.equal(q,0);roundedClick(2);assert.equal(q,.9996);
   roundedClick(2);assert.equal(q,1.9996);roundedClick(2);assert.equal(q,2.9996);
   roundedClick(0);assert.equal(q,1.9996);assert.equal(sliderMetric(rounded,q,0,4),undefined,'MB4 starts in numeric view');toggleGridView(3,rounded);assert.equal(sliderMetric(rounded,q,0,4).text,'2/4');
   q=0;roundedClick(3);key('6');roundedClick(0);roundedClick(2);assert.equal(sliderMetric(rounded,q,0,4),undefined,'new MB4 setup resets to numeric view');toggleGridView(3,rounded);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
