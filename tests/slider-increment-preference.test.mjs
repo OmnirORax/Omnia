@@ -44,3 +44,14 @@ test('increment and multiplier are independent for labelled fields, including re
   assert.equal(increments.read(owner('Contour')).value,.2);
  }finally{if(previous)Object.defineProperty(globalThis,'localStorage',previous);else delete globalThis.localStorage;}
 });
+
+test('labelled window preferences survive reopening in a different window order',()=>{
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),data=new Map();
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)}});
+ try{
+  const owner=(title,index)=>{const body={tagName:'BODY',children:[]},host={tagName:'DIV',isConnected:true,parentElement:body,children:[],getAttribute:()=>null};body.children[index]=host;const window={tagName:'SECTION',isConnected:true,parentElement:host,children:[],getAttribute:k=>k==='role'?'dialog':k==='aria-label'?title:null};host.children.push(window);const field={tagName:'INPUT',isConnected:true,parentElement:window,getAttribute:()=>null};window.children.push(field);return field;};
+  const prefs=sliderIncrementPreference(()=> 'Contour');prefs.save(owner('Appearance',0),.1);
+  assert.equal(sliderIncrementPreference(()=> 'Contour').read(owner('Appearance',2)).value,.1);
+  assert.equal(prefs.read(owner('Other',2)),undefined);
+ }finally{if(previous)Object.defineProperty(globalThis,'localStorage',previous);else delete globalThis.localStorage;}
+});

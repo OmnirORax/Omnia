@@ -155,6 +155,32 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   nestedClick(0);nestedClick(0);assert.ok(Math.abs(nestedValue-100/3)<1e-8);
   nestedClick(2);assert.ok(Math.abs(nestedValue-400/9)<1e-8);
   disposeNested();
+  // Closing a panel destroys its DOM nodes, but not confirmed arithmetic.
+  const storageDescriptor=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),stored=new Map();
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>stored.get(k)??null,setItem:(k,v)=>stored.set(k,v)}});
+  try{
+   let persisted=100;let activeField;
+   const mountField=id=>{const el=new Element();el.id=id;el.tagName='INPUT';el.closest=selector=>selector==='[data-value-drag]'?el:null;
+    const unmount=registerValueDrag(el,{preferenceLabel:id,read:()=>({value:persisted,min:0,max:200}),actual:()=>persisted,bounds:()=>({min:0,max:200}),subdivide:v=>{persisted=v;return true;},input:v=>{persisted=v;},commit:v=>{persisted=v;},cancel:()=>{}});
+    activeField=el;doc.elementFromPoint=()=>el;send('pointermove',{target:el});return ()=>{unmount();el.isConnected=false;};};
+   const clickPersisted=button=>{send('pointerdown',{target:activeField,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target:activeField,button,buttons:0});};
+   let unmount=mountField('persisted-fraction');
+   clickPersisted(3);clickPersisted(3);key('3');clickPersisted(0);
+   clickPersisted(0);clickPersisted(0);clickPersisted(2);
+   key('Shift',{shiftKey:true});clickPersisted(3);key('3');clickPersisted(0);clickPersisted(0);
+   assert.ok(Math.abs(persisted-500/9)<1e-8);
+   toggleGridView(3,activeField);assert.equal(sliderMetric(activeField,persisted,0,200).text,'2/3');
+   clickPersisted(3);key('9');send('blur'); // Unconfirmed denominator is discarded.
+   unmount();unmount=mountField('persisted-fraction');
+   assert.equal(sliderMetric(activeField,persisted,0,200).text,'2/3');
+   clickPersisted(0);assert.ok(Math.abs(persisted-400/9)<1e-8);
+   clickPersisted(0);clickPersisted(0);assert.ok(Math.abs(persisted-100/3)<1e-8);
+   clickPersisted(2);assert.ok(Math.abs(persisted-400/9)<1e-8);
+   unmount();
+   persisted=10;unmount=mountField('persisted-multiply');clickPersisted(4);clickPersisted(2);assert.equal(persisted,20);
+   unmount();unmount=mountField('persisted-multiply');clickPersisted(2);assert.equal(persisted,40);
+   unmount();unmount=mountField('different-slider');clickPersisted(2);assert.equal(persisted,41,'operator belongs only to its slider');unmount();
+  }finally{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;}
   release();
  }finally{getSpatialValueDrag()?.finish(true);for(const [key,value] of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
 });

@@ -2,6 +2,8 @@ export type GridBounds={low:number;high:number};
 type Axis={origin:number;span:number};
 type Position={axis:Axis;index:number;offset:number;value:number;clipped:boolean};
 type Target=Position&{target:number};
+export type FractionGridState={denominator:number;unit?:GridBounds;direct:boolean;hidden:boolean;position?:Position};
+export const validGridBounds=(b:unknown):b is GridBounds=>{const v=b as GridBounds|undefined;return !!v&&Number.isFinite(v.low)&&Number.isFinite(v.high)&&v.high>v.low;};
 const sameAxis=(a:Axis,b:Axis)=>a.origin===b.origin&&a.span===b.span;
 const nearInteger=(n:number)=>Math.abs(n-Math.round(n))<1e-8;
 const clamp=(n:number,low:number,high:number)=>Math.max(low,Math.min(high,n));
@@ -17,6 +19,17 @@ export class FractionGrid{
  readonly direct:boolean;
  private initial?:Position;
  constructor(denominator:number,unit?:GridBounds,direct=true){this.denominator=denominator;this.unit=unit;this.direct=direct;}
+ snapshot():FractionGridState{
+  return {denominator:this.denominator,unit:this.unit,direct:this.direct,hidden:this.hidden,position:this.position};
+ }
+ static restore(value:unknown):FractionGrid|undefined{
+  const state=value as FractionGridState|undefined;
+  if(!state||!Number.isSafeInteger(state.denominator)||state.denominator<1||state.denominator>999999||state.unit!==undefined&&!validGridBounds(state.unit))return;
+  const grid=new FractionGrid(state.denominator,state.unit,state.direct!==false);grid.hidden=state.hidden===true;
+  const pos=state.position;
+  if(pos&&pos.axis&&Number.isFinite(pos.axis.origin)&&Number.isFinite(pos.axis.span)&&pos.axis.span>0&&Number.isSafeInteger(pos.index)&&Number.isFinite(pos.offset)&&Math.abs(pos.offset)<=.5&&Number.isFinite(pos.value)&&typeof pos.clipped==='boolean')grid.position=pos;
+  return grid;
+ }
  private axis(bounds:GridBounds):Axis{
   const {low,high}=this.unit??bounds;
   return {origin:low,span:high-low};
