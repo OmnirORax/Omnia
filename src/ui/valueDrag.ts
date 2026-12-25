@@ -427,6 +427,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       const previousBounds=customGridBounds.get(edit.root),previousReference=referenceBounds.get(edit.root),previousGrid=grids.get(edit.root);
       const grid=new FractionGrid(value,edit.mouse?edit.bounded:undefined);
       if(edit.mouse){
+        grid.hidden=true;
         referenceBounds.delete(edit.root);customGridBounds.delete(edit.root);
         grid.anchor(adapter.actual?.()??config.value,edit.bounded);
       }else customGridBounds.set(edit.root,edit.bounded);

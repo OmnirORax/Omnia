@@ -90,6 +90,7 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   key('.');n=10;send('keydown',{key:'.'});lockedClick(0);send('keyup',{key:'.'});assert.equal(n,10);
   lockedClick(0);assert.equal(n,5);lockedClick(2);assert.equal(n,10);lockedClick(2);assert.equal(n,15);
   disposeLocked();
+  const toggleGridView=(first=3,target=field)=>{const second=first===3?1:3,bit=first===3?8:4;send('pointerdown',{target:target,button:first,buttons:bit});send('mousedown',{target:target,button:second,buttons:12});send('mouseup',{target:target,button:first,buttons:12-bit});send('pointerup',{target:target,button:second,buttons:0});};
   // A quantized adapter must advance from its last applied grid index, not
   // repeatedly snap back to the same slightly rounded value.
   const rounded=new Element();let q=0;doc.elementFromPoint=()=>rounded;
@@ -99,22 +100,24 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   const roundedClick=button=>{send('pointerdown',{target:rounded,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target:rounded,button,buttons:0});};
   roundedClick(3);key('4');roundedClick(0);assert.equal(q,0);roundedClick(2);assert.equal(q,.9996);
   roundedClick(2);assert.equal(q,1.9996);roundedClick(2);assert.equal(q,2.9996);
-  roundedClick(0);assert.equal(q,1.9996);assert.equal(sliderMetric(rounded,q,0,4).text,'2/4');
-  q=0;roundedClick(3);key('6');roundedClick(0);roundedClick(2);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
+  roundedClick(0);assert.equal(q,1.9996);assert.equal(sliderMetric(rounded,q,0,4),undefined,'MB4 starts in numeric view');toggleGridView(3,rounded);assert.equal(sliderMetric(rounded,q,0,4).text,'2/4');
+  q=0;roundedClick(3);key('6');roundedClick(0);roundedClick(2);assert.equal(sliderMetric(rounded,q,0,4),undefined,'new MB4 setup resets to numeric view');toggleGridView(3,rounded);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
   roundedClick(2);assert.equal(sliderMetric(rounded,q,0,4).text,'2/6');
   roundedClick(0);assert.equal(sliderMetric(rounded,q,0,4).text,'1/6');
   disposeRounded();
   value=60;doc.elementFromPoint=()=>field;send('pointermove',{target:field});
-  fieldClick(3);fieldClick(0);assert.equal(value,60);fieldClick(2);assert.equal(value,70);assert.equal(sliderMetric(field,value,0,100).text,'7/6');
+  fieldClick(3);fieldClick(0);assert.equal(value,60);fieldClick(2);assert.equal(value,70);assert.equal(sliderMetric(field,value,0,100),undefined);toggleGridView();assert.equal(sliderMetric(field,value,0,100).text,'7/6');
   value=60;doc.elementFromPoint=()=>field;send('pointermove',{target:field});
   fieldClick(3);key('3');fieldClick(0);assert.equal(value,60);fieldClick(2);assert.equal(value,80);fieldClick(0);assert.equal(value,60);fieldClick(0);assert.equal(value,40);
-  const toggleGridView=(first=3)=>{const second=first===3?1:3,bit=first===3?8:4;send('pointerdown',{target:field,button:first,buttons:bit});send('mousedown',{target:field,button:second,buttons:12});send('mouseup',{target:field,button:first,buttons:12-bit});send('pointerup',{target:field,button:second,buttons:0});};
-  toggleGridView();assert.equal(sliderMetric(field,value,0,100),undefined);assert.equal(value,40);
-  fieldClick(2);assert.equal(value,60);toggleGridView(1);assert.equal(sliderMetric(field,value,0,100).text,'3/3');
+
+  assert.equal(sliderMetric(field,value,0,100),undefined);assert.equal(value,40);
+  toggleGridView();assert.equal(sliderMetric(field,value,0,100).text,'2/3');
+  fieldClick(2);assert.equal(value,60);toggleGridView(1);assert.equal(sliderMetric(field,value,0,100),undefined);
   value=60;send('pointerdown',{target:field,button:3,buttons:8,ctrlKey:true});send('pointerup',{target:field,button:3,buttons:0,ctrlKey:true});
   key('3');fieldClick(0);assert.equal(value,60);fieldClick(2);assert.ok(Math.abs(value-(60+100/3))<1e-8);
   // Reconfigure from 99: the numeric boundary must not turn a whole numerator into 6.06.
   value=99;fieldClick(3);key('6');fieldClick(0);
+  assert.equal(sliderMetric(field,value,0,100),undefined);toggleGridView();
   assert.equal(sliderMetric(field,value,0,100).text,'6/6');
   fieldClick(2);assert.equal(value,100);
   fieldClick(2);assert.equal(value,100);
