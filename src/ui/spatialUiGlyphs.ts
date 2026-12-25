@@ -4,11 +4,11 @@ import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {configureACSurface,configureGlyphMaterials,configureTextEdge,createGlyphPaintSurface,glyphPixelPresentation,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
+import {configureACSurface,configureFixedGlyphGlow,glyphGlowActive,configureGlyphMaterials,configureTextEdge,createGlyphPaintSurface,glyphPixelPresentation,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
 import {textSlices} from '../text/textSlices.ts';
 import {emboldenStrokeEm,emboldenStrokeOpacity} from '../properties/embolden.ts';
 import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
-import {hasTextEmission,TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
+import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
 import {createNativeSvgCoverage} from './nativeSvgCoverage.ts';
 import {createSpatialPlacementIndex,clipsVisibleGlyphs} from './spatialPresentation.ts';
@@ -231,7 +231,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    pending.clear();fieldDirty=false;
    return;
   }
-  const glow=autoGlow||hasTextEmission(paint.glowColor??paint.color??'#eeeee8')?sourceGlow:0,spread=acActiveSpread(ac);
+  const glow=sourceGlow,spread=acActiveSpread(ac);
   const width=acEdgeThickness(emission);
   const backgroundKey=emission&&[emission.backgroundBrightness,emission.backgroundOffset,emission.backgroundMode,ac?emission.paleAmount:0,acBWThreshold(emission),acNeutralEdges(emission),!!ac&&!!emission.neutralBlackOnly,!!ac&&!!emission.neutralNoGlow,!!ac&&!!emission.edgeExcludeBW,ac?emission.textEffect:undefined,ac?emission.edgeContrast:undefined,ac?acEdgeContrastStrength(emission):0,ac?coreColorGaps(emission):undefined,ac?acContrastThickness(emission):0,ac?acNearTextRadius(emission):0];
   const fieldSpread=0,textActive=autoText||autoContour||autoGlow&&!!sourceGlow;
@@ -324,13 +324,12 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      composite.manualFillColor.value.set(ink.r,ink.g,ink.b);
     }
     if(!autoGlow){
-     ink.setStyle(paint.glowColor??paint.color??'#eeeee8',THREE.LinearSRGBColorSpace);
-     composite.fixedColor.value.set(ink.r,ink.g,ink.b);
+     configureFixedGlyphGlow(composite,ink,paint.glowColor??paint.color??'#eeeee8',palette,ac,leaf);
     }
     configureACSurface(composite,emission,ac,tuning);
     configureGlyphMaterials(composite,palette,svgOnly?'icon':'text',svgOnly?autoIcon:autoText);
     configureTextEdge(composite,palette,autoContour&&!svgOnly);
-    composite.hasGlow.value=(!svgOnly||autoGlow)&&glow>0&&(spread>0||!ac.sharp);
+    composite.hasGlow.value=(!svgOnly||autoGlow)&&glyphGlowActive(glow,ac);
     surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission),fontSizeScale(paint));
     copies++;show(pane,pane.drawn);
    }

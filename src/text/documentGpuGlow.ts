@@ -195,6 +195,20 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
  return drawn;
 }
 /** Configure AC independently of the shape producer. */
+/** Resolve fixed glyph emission identically for UI and document paint. */
+export function configureFixedGlyphGlow(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],color:THREE.Color,source:string,palette:Parameters<typeof effectivePaintTuning>[0],ac:ACGlowSettings,leaf:InkLeaf='text'){
+ color.setStyle(source,THREE.LinearSRGBColorSpace);
+ if(acCoreMode(ac)==='coupled'&&palette){
+  const ink=acCoupledGlowRGB([color.r,color.g,color.b],effectiveInkMaterial(palette,leaf));
+  color.setRGB(ink[0],ink[1],ink[2],THREE.LinearSRGBColorSpace);
+ }
+ u.fixedColor.value.set(color.r,color.g,color.b);
+}
+
+export function glyphGlowActive(strength:number,ac:ACGlowSettings){
+ return strength>0&&(acActiveSpread(ac)>0||!ac.sharp);
+}
+
 export function configureACSurface(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],emission?:ActiveUiEmission,ac?:ACGlowSettings,tuning=DEFAULT_PAINT_TUNING){
  u.acRawSource.value=false;u.acFillIndependent.value=false;u.acCoreSaturationConditional.value=false;
  u.acTextColorLimit.value.set(-1,1);
@@ -450,7 +464,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    const {renderer,canvas,composite}=surface;
    composite.documentBoldStroke.value=true;
    fields??=createDocumentColorFields(renderer,frameHost,requestPosition,false,true);
-   const spread=acActiveSpread(ac),sourceGlow=paint.fixedGlow?paint.glow??0:1;
+   const sourceGlow=paint.fixedGlow?paint.glow??0:1;
    const colorFields=fields?.update();
    if(!colorFields){suspend();return;}
    const [frameWidth,frameHeight]=[colorFields.width,colorFields.height];
@@ -491,13 +505,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     }
     coordinates.fixedGlow.value=!!paint.fixedGlow&&!!paint.glowColor;
     if(coordinates.fixedGlow.value){
-     fixedColor.setStyle(paint.glowColor!,THREE.LinearSRGBColorSpace);
-     if(acCoreMode(ac)==='coupled'&&palette){
-      const raw=[fixedColor.r,fixedColor.g,fixedColor.b];
-      const ink=acCoupledGlowRGB(raw,effectiveInkMaterial(palette,'text'));
-      fixedColor.setRGB(ink[0],ink[1],ink[2],THREE.LinearSRGBColorSpace);
-     }
-     coordinates.fixedColor.value.set(fixedColor.r,fixedColor.g,fixedColor.b);
+     configureFixedGlyphGlow(coordinates,fixedColor,paint.glowColor!,palette,ac);
     }
    }
    {
@@ -507,7 +515,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     composite.emissionFill.value=paint.patternGlowSource?base[0]:base[1];
     if(paintChanged){configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));configureGlyphMaterials(composite,palette,'text',!paint.fieldPalette);}
     configureTextEdge(composite,palette,!!paint.textContour);
-    composite.hasGlow.value=sourceGlow>0&&(spread>0||!ac.sharp);
+    composite.hasGlow.value=glyphGlowActive(sourceGlow,ac);
    }
    const textScale=documentFontScale(parseFloat(getComputedStyle(frameHost).fontSize));
    surface.render(ratio,ac,colorFields.baseRevision,acEdgeThickness(emission),acContrastThickness(emission),textScale);
