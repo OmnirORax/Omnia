@@ -46,8 +46,8 @@ export function sliderMetric(root:HTMLElement,value:number,min:number,max:number
   const ratio=(value-low)/(high-low);
   if(denominator){
     const applied=appliedGrid.get(root);
-    const index=applied&&applied.denominator===denominator&&applied.low===low&&applied.high===high?applied.index:Number((ratio*denominator).toPrecision(8));
-    return {text:`${index}/${denominator}`,ratio:index/denominator,min:0,max:denominator};
+    const index=applied&&applied.denominator===denominator&&applied.low===low&&applied.high===high&&Math.abs(ratio*denominator-applied.index)<0.5?applied.index:Number((ratio*denominator).toPrecision(8));
+    return {text:`${index}/${denominator}`,ratio,min:0,max:denominator};
   }
   // Continued fractions return the smallest denominator within display precision.
   let x=ratio,p=1,q=0,prevP=0,prevQ=1;
@@ -536,7 +536,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const bounds=gridBounds(current);if(!bounds)return true;
     const value=current.adapter.actual?.()??current.next,raw=(value-bounds.low)/(bounds.high-bounds.low)*denominator,nearest=Math.round(raw);
     const applied=appliedGrid.get(current.root);
-    const index=applied&&applied.denominator===denominator&&applied.low===bounds.low&&applied.high===bounds.high?applied.index:Math.abs(raw-nearest)<1e-6?nearest:factor>1?Math.floor(raw):Math.ceil(raw);
+    const index=applied&&applied.denominator===denominator&&applied.low===bounds.low&&applied.high===bounds.high&&Math.abs(raw-applied.index)<0.5?applied.index:Math.abs(raw-nearest)<1e-6?nearest:factor>1?Math.floor(raw):Math.ceil(raw);
     applyGrid(current,Math.max(0,Math.min(denominator,index+(factor>1?count:-count))),denominator);
     if(operationLocked&&!relative.active)checkpoint(current);return true;
    }
