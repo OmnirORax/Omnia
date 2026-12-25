@@ -196,7 +196,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(adapter.actual)adapter.cancel(config.value);
     if(high===undefined||!Number.isFinite(low)||!Number.isFinite(high)||high<=low){reportSystemMessage('Set a nonzero finite range before defining a grid.');return;}
     clearGridEdit();buttonMode=undefined;subdivision=undefined;directDigits=undefined;
-    if(fullRange!==undefined&&!grids.has(root)&&lastGridDenominator!==undefined){
+    if(fullRange!==undefined&&lastGridDenominator!==undefined&&grids.get(root)?.denominator!==lastGridDenominator){
       const grid=new FractionGrid(lastGridDenominator,{low,high});grid.hidden=true;grid.anchor(value,{low,high});
       referenceBounds.delete(root);customGridBounds.delete(root);buttonAxes.delete(root);grids.set(root,grid);adapter.refreshDisplay?.();return;
     }
