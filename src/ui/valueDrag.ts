@@ -364,34 +364,36 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   }finally{refreshCursor();}},{capture:true,passive:false});
   // Pointer events only report the first press and final release of a mouse
   // chord. Compatibility mouse events supply the intermediate button changes.
-  let sidePress:{root:HTMLElement;adapter:ValueDragAdapter;down:number;seen:number;ctrl:boolean;alt:boolean}|undefined;
+  let sidePress:{root:HTMLElement;adapter:ValueDragAdapter;down:number;seen:number;ctrl:boolean}|undefined;
   const sideDown=(event:MouseEvent)=>{
     // Do not cancel pointerdown: that suppresses the compatibility mouse
     // events needed to observe the second button in a chord.
     const consume=()=>{if(event.type==='pointerdown')event.stopImmediatePropagation();else stop(event);};
-    if(event.button!==3&&event.button!==4)return false;
-    const bit=event.button===3?8:16;
+    if(event.button!==1&&event.button!==3&&event.button!==4)return false;
+    const bit=event.button===1?4:event.button===3?8:16;
     if(sidePress){sidePress.down|=bit;sidePress.seen|=bit;consume();return true;}
-    const spatial=getSpatialValueDrag(),field=numericInput(event.target),root=(event.button===3&&gridEdit?.mouse&&!event.altKey?gridEdit.root:undefined)??spatial?.root??rootFor(event.target,field)??cursorRoot;
+    const spatial=getSpatialValueDrag(),field=numericInput(event.target),root=(event.button===3&&gridEdit?.mouse?gridEdit.root:undefined)??spatial?.root??rootFor(event.target,field)??cursorRoot;
     const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(numericInput(root)?inputAdapter(root as HTMLInputElement):undefined)):undefined;
     if(!root||!adapter||!(adapter.actual||adapter.buttonStep)||amountDial||drag?.configuring)return false;
     spatial?.beginAdjustment();
-    sidePress={root,adapter,down:bit,seen:bit,ctrl:!!event.ctrlKey,alt:!!event.altKey};consume();return true;
+    sidePress={root,adapter,down:bit,seen:bit,ctrl:!!event.ctrlKey};consume();return true;
   };
   const sideUp=(event:MouseEvent)=>{
-    if(!sidePress||(event.button!==3&&event.button!==4))return false;
-    const bit=event.button===3?8:16;
+    if(!sidePress||(event.button!==1&&event.button!==3&&event.button!==4))return false;
+    const bit=event.button===1?4:event.button===3?8:16;
     stop(event);sidePress.down&=~bit;
     if(sidePress.down)return true;
-    const {root,adapter,seen,ctrl,alt}=sidePress;sidePress=undefined;
+    const {root,adapter,seen,ctrl}=sidePress;sidePress=undefined;
     if(!root.isConnected||amountDial||drag?.configuring)return true;
     stopHold();if(drag)finish();if(drag)return true;
     if(seen===24){if(!multiplierEdit)openSetting(root,buttonMode??'increment',lastPoint);return true;}
+    if(seen===12){const grid=grids.get(root);if(grid){grid.hidden=!grid.hidden;adapter.refreshDisplay?.();}return true;}
+    if(seen===4){flipValue(root,adapter);return true;}
     if(seen===8){
-      if(alt){const grid=grids.get(root);if(grid){grid.hidden=!grid.hidden;adapter.refreshDisplay?.();}return true;}
       if(gridEdit?.mouse){clearGridEdit();return true;}
       beginGrid(root,adapter,ctrl);return true;
     }
+    if(seen!==16)return true;
     clearGridEdit();buttonMode=buttonMode==='multiply'?undefined:'multiply';subdivision=undefined;buttonAxes.delete(root);directDigits=undefined;
     if(!buttonMode){grids.delete(root);adapter.refreshDisplay?.();}
     return true;
@@ -412,15 +414,6 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         if(!spatial.adjusting)return;
       }
       if(event.button===1||event.button===2||event.button===3||event.button===4)spatial.beginAdjustment();
-    }
-    if(event.pointerType!=='touch'&&event.button===1&&!amountDial){
-      const field=numericInput(event.target),root=rootFor(event.target,field)??cursorRoot;
-      const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(field?inputAdapter(field):undefined)):undefined;
-      if(root&&adapter&&(adapter.actual||adapter.buttonStep)&&!drag?.configuring){
-        stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();
-        if(drag)finish();if(drag)return;
-        flipValue(root,adapter);return;
-      }
     }
     directDigits=undefined;
     if(gridEdit&&event.pointerType!=='touch'&&(event.button===0||gridEdit.mouse&&event.button===2)){

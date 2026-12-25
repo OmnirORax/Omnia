@@ -108,9 +108,9 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   fieldClick(3);fieldClick(0);assert.equal(value,60);fieldClick(2);assert.equal(value,70);assert.equal(sliderMetric(field,value,0,100).text,'7/6');
   value=60;doc.elementFromPoint=()=>field;send('pointermove',{target:field});
   fieldClick(3);key('3');fieldClick(0);assert.equal(value,60);fieldClick(2);assert.equal(value,80);fieldClick(0);assert.equal(value,60);fieldClick(0);assert.equal(value,40);
-  const toggleGridView=()=>{send('pointerdown',{target:field,button:3,buttons:8,altKey:true});send('pointerup',{target:field,button:3,buttons:0,altKey:true});};
+  const toggleGridView=(first=3)=>{const second=first===3?1:3,bit=first===3?8:4;send('pointerdown',{target:field,button:first,buttons:bit});send('mousedown',{target:field,button:second,buttons:12});send('mouseup',{target:field,button:first,buttons:12-bit});send('pointerup',{target:field,button:second,buttons:0});};
   toggleGridView();assert.equal(sliderMetric(field,value,0,100),undefined);assert.equal(value,40);
-  fieldClick(2);assert.equal(value,60);toggleGridView();assert.equal(sliderMetric(field,value,0,100).text,'3/3');
+  fieldClick(2);assert.equal(value,60);toggleGridView(1);assert.equal(sliderMetric(field,value,0,100).text,'3/3');
   value=60;send('pointerdown',{target:field,button:3,buttons:8,ctrlKey:true});send('pointerup',{target:field,button:3,buttons:0,ctrlKey:true});
   key('3');fieldClick(0);assert.equal(value,60);fieldClick(2);assert.ok(Math.abs(value-(60+100/3))<1e-8);
   // Reconfigure from 99: the numeric boundary must not turn a whole numerator into 6.06.
