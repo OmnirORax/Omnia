@@ -15,10 +15,12 @@ test('numeric dragging honors fractional steps and unbounded signed values witho
  assert.equal(horizontalValue({value:0},-25),-.25);
  assert.equal(horizontalValue({value:100,min:5},-10000),5);
 });
-test('numeric inputs and registered readouts share release, click, and cancellation ownership',()=>{
+test('native numeric buttons and relative readouts both own their pointer interactions',()=>{
  const originals=Object.fromEntries(['window','document','HTMLInputElement','Element'].map(key=>[key,globalThis[key]]));
  const handlers=new Map(),classes=new Set(),inputs=[],changes=[];
- class FakeElement {isConnected=true;dataset={};capture=false;get ownerDocument(){return globalThis.document;}requestPointerLock(){document.pointerLockElement=this;document.dispatchEvent(new Event('pointerlockchange'));}closest(selector){return selector==='[data-value-drag]'?this:null;}hasPointerCapture(){return this.capture;}setPointerCapture(){this.capture=true;}releasePointerCapture(){this.capture=false;}}
+ class FakeElement {isConnected=true;dataset={};capture=false;
+  style={setProperty(name,value){this[name]=value;},getPropertyPriority(){return '';}};
+  get ownerDocument(){return globalThis.document;}requestPointerLock(){document.pointerLockElement=this;document.dispatchEvent(new Event('pointerlockchange'));}closest(selector){return selector==='[data-value-drag]'?this:null;}hasPointerCapture(){return this.capture;}setPointerCapture(){this.capture=true;}releasePointerCapture(){this.capture=false;}}
  class FakeInput extends FakeElement {
   type='number';inputMode='';disabled=false;readOnly=false;min='0';max='100';step='1';text='50';blurred=false;
   get value(){return this.text;}set value(next){this.text=next;}
@@ -31,18 +33,32 @@ test('numeric inputs and registered readouts share release, click, and cancellat
  globalThis.window={addEventListener(type,handler){const list=handlers.get(type)??[];list.push(handler);handlers.set(type,list);}};
  const doc=new EventTarget();Object.assign(doc,{hidden:false,pointerLockElement:null,documentElement:{classList:{add:value=>classes.add(value),remove:value=>classes.delete(value)}},exitPointerLock(){this.pointerLockElement=null;this.dispatchEvent(new Event('pointerlockchange'));}});globalThis.document=doc;
  try{
-  installValueDrag();const input=new FakeInput();
+  installValueDrag();const input=new FakeInput();doc.elementFromPoint=()=>input;
   let previousX=0;const send=(type,x=0,extra={})=>{const movementX=type==='pointermove'?x-previousX:0;if(type==='pointermove'||type==='pointerdown')previousX=x;const event={type,target:input,button:0,buttons:1,pointerType:'mouse',pointerId:1,clientX:x,clientY:0,movementX,movementY:0,detail:1,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(event);if(event.stopped)break;}return event;};
-  send('pointerdown',10);assert.equal(classes.has('value-dragging'),true,'click arms immediately');assert.equal(input.value,'50');assert.equal(send('pointerup',10).prevented,true);assert.equal(changes.length,0);send('keydown',10,{key:'Escape'});changes.length=0;
-  send('pointerdown',10);send('pointermove',30);assert.equal(input.value,'60');assert.equal(classes.has('value-dragging'),true);
-  send('pointermove',-10);assert.equal(input.value,'40');send('pointerup',-10);assert.equal(input.blurred,false);assert.deepEqual(changes,[]);send('pointermove',-20,{buttons:0});assert.equal(input.value,'35');send('pointerdown',-20);assert.equal(input.blurred,true);assert.deepEqual(changes,['35']);assert.equal(classes.size,0);
-  assert.equal(send('click').prevented,true);assert.equal(send('click').prevented,undefined);
-  send('pointerdown',0);send('pointermove',40);assert.equal(input.value,'55');assert.equal(send('keydown',0,{key:'Escape'}).prevented,true);assert.equal(input.value,'35');assert.equal(input.capture,false);
-  send('pointerdown',0);send('pointermove',-20);assert.equal(input.value,'25');doc.exitPointerLock();assert.equal(input.value,'35');
-  input.dataset.valuePixelsPerStep='1';input.max='255';input.value='128';
-  send('pointerdown',100);send('pointermove',101);assert.equal(input.value,'129');send('pointermove',102);assert.equal(input.value,'130');send('pointerup',102);send('pointerdown',102);delete input.dataset.valuePixelsPerStep;
-  input.type='range';send('pointerdown',0);assert.equal(classes.has('value-dragging'),true);send('pointerup',0);send('pointermove',2,{target:new FakeElement(),buttons:0});assert.equal(input.value,'133');send('keydown',2,{key:'Escape'});assert.equal(input.value,'130');input.type='number';
-  input.readOnly=true;send('pointerdown',0);send('pointermove',50);send('pointerup',50);assert.equal(input.value,'130');
+  assert.equal(send('pointerdown',10).prevented,true);
+  assert.equal(input.value,'49','left press previews one decrement');
+  assert.equal(doc.pointerLockElement,null);
+  assert.deepEqual(inputs,['49']);
+  assert.deepEqual(changes,[]);
+  assert.equal(send('pointerup',10,{buttons:0}).prevented,true);
+  assert.equal(input.blurred,true);
+  assert.deepEqual(changes,['49']);
+  assert.equal(send('click').prevented,true);
+  assert.equal(send('click').prevented,undefined);
+
+  send('pointerdown',10,{button:2,buttons:2});
+  assert.equal(input.value,'50');
+  send('pointercancel',10,{buttons:0});
+  assert.equal(input.value,'49','pointer cancellation restores the pre-press value');
+
+  input.type='range';
+  send('pointerdown',10,{button:2,buttons:2});
+  send('pointerup',10,{button:2,buttons:0});
+  assert.equal(input.value,'50','range inputs use the same button adjustment');
+  input.readOnly=true;
+  assert.equal(send('pointerdown',10).prevented,undefined);
+  assert.equal(input.value,'50');
+
   const readout=new FakeElement(),values=[],commits=[],stop=registerValueDrag(readout,{read:()=>({value:10,min:0,max:20,step:1}),input:value=>values.push(value),commit:value=>commits.push(value),cancel:value=>values.push(value)});
   send('pointerdown',0,{target:readout});send('pointermove',50,{target:readout});send('pointerup',50,{target:readout});assert.deepEqual(commits,[]);send('pointerdown',50,{target:readout});assert.deepEqual(values,[15]);assert.deepEqual(commits,[15]);stop();
   const launcher=new FakeElement(),releaseLauncher=registerValueDrag(launcher,{read:()=>({value:10,min:0,max:20,step:1,activation:'drag'}),input(){},commit(){},cancel(){}});
@@ -68,7 +84,7 @@ test('diagonal size handles inherit scalar dragging while preserving horizontal 
 test('locked mouse movement keeps editing after release and accepts with a later click',()=>{
  const keys=['window','document','HTMLInputElement','Element'],originals=Object.fromEntries(keys.map(key=>[key,globalThis[key]]));
  const handlers=new Map(),doc=new EventTarget(),classes=new Set(),commits=[],values=[];
- doc.pointerLockElement=null;doc.hidden=false;doc.documentElement={classList:{add:key=>classes.add(key),remove:key=>classes.delete(key)}};
+ doc.pointerLockElement=null;doc.hidden=false;doc.elementFromPoint=()=>null;doc.documentElement={classList:{add:key=>classes.add(key),remove:key=>classes.delete(key)}};
  doc.exitPointerLock=()=>{doc.pointerLockElement=null;doc.dispatchEvent(new Event('pointerlockchange'));};
  class ElementStub {isConnected=true;dataset={};capture=false;ownerDocument=doc;closest(selector){return selector==='[data-value-drag]'?this:null;}hasPointerCapture(){return this.capture;}setPointerCapture(){this.capture=true;}releasePointerCapture(){this.capture=false;}requestPointerLock(){doc.pointerLockElement=this;doc.dispatchEvent(new Event('pointerlockchange'));}}
  globalThis.Element=ElementStub;globalThis.HTMLInputElement=class extends ElementStub{};globalThis.document=doc;
