@@ -68,7 +68,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   remember(active);options.preview();
   return readDrag();
  };
- const stop=registerValueDrag(button,{refreshDisplay:()=>{
+ const stop=registerValueDrag(button,{preferenceLabel:options.label,refreshDisplay:()=>{
   if(button.disabled||session?.panel)return;
   display(session?.number.current??options.read(),session?.sliding);
  },read:readDrag,checkpoint,bounds:()=>({min:session?.number.min??minimum(),max:session?.number.max??maximum()}),
