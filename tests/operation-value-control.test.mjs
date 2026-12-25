@@ -22,7 +22,7 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   let value=3;const box=new Element(),commits=[];doc.elementFromPoint=()=>box;
   const dispose=bindOperationValueControl(box,{label:'Value',min:0,max:100,step:1,read:()=>value,preview(){},commit:next=>{value=next;commits.push(next);},feedback:message=>assert.fail(message),loadDial});
   const send=(type,extra={})=>{const event={type,target:box,button:0,buttons:1,pointerType:'mouse',pointerId:1,clientX:120,clientY:110,movementX:0,movementY:0,detail:0,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(event);if(event.stopped)break;}return event;};
-  send('pointermove');send('pointerdown',{button:3,buttons:8});send('pointerup',{button:3,buttons:0});
+  send('pointermove');send('pointerdown',{button:4,buttons:16});send('pointerup',{button:4,buttons:0});
   send('keydown',{key:'Home'});assert.equal(created.length,0,'Home no longer opens snap settings');
   send('pointerdown',{button:3,buttons:8});send('mousedown',{button:3,buttons:8});
   send('mousedown',{button:4,buttons:24});assert.equal(created.length,0,'chord waits for release');

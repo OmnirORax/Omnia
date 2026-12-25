@@ -379,7 +379,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(!root.isConnected||amountDial||drag?.configuring)return true;
     stopHold();if(drag)finish();if(drag)return true;
     if(seen===24){if(!multiplierEdit)openSetting(root,buttonMode??'increment',lastPoint);return true;}
-    if(seen===16){beginGrid(root,adapter);return true;}
+    if(seen===8){beginGrid(root,adapter);return true;}
     clearGridEdit();buttonMode=buttonMode==='multiply'?undefined:'multiply';subdivision=undefined;buttonAxes.delete(root);directDigits=undefined;
     if(!buttonMode){gridSteps.delete(root);directGridEntry.delete(root);}
     return true;

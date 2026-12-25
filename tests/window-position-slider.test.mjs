@@ -25,15 +25,15 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   const wheel=deltaY=>send('wheel',{deltaY});
   assert.ok(getSpatialValueDrag());wheel(-1);assert.equal(root.style.left,'650px');
   key('ArrowUp');wheel(1);assert.equal(root.style.top,'0px');assert.equal(root.style.left,'650px');
-  click(4);key('4');click(0);key('2');
+  click(3);key('4');click(0);key('2');
   assert.equal(root.style.top,'260px');assert.ok(getSpatialValueDrag(),'grid clicks do not place the window');
   click(2);assert.equal(Number.parseFloat(root.style.top),390);
   click(0);assert.equal(Number.parseFloat(root.style.top),260);
-  click(3);click(2);assert.equal(Number.parseFloat(root.style.top),520,'MB4 selects multiplication');
-  click(3);click(1);assert.equal(Number.parseFloat(root.style.top),0,'MB3 reflects within the configured bounds');
+  click(4);click(2);assert.equal(Number.parseFloat(root.style.top),520,'MB5 selects multiplication');
+  click(4);click(1);assert.equal(Number.parseFloat(root.style.top),0,'MB3 reflects within the configured bounds');
   key('ArrowLeft');wheel(1);assert.equal(root.style.left,'0px');assert.equal(root.style.top,'0px');
   root.style.cssText='changed';key('Enter');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
-  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});click(4);key('Escape');assert.ok(getSpatialValueDrag(),'Escape first closes grid setup');key('Escape');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
+  send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});click(3);key('Escape');assert.ok(getSpatialValueDrag(),'Escape first closes grid setup');key('Escape');assert.equal(getSpatialValueDrag(),undefined);assert.deepEqual(records,['baseline']);
   send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});key('ArrowUp');send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});assert.ok(getSpatialValueDrag(),'clicking the title adjusts without placing');key('Enter');assert.equal(getSpatialValueDrag(),undefined);
   send('pointerdown',{target:heading});send('pointerup',{target:heading,buttons:0});
   send('pointermove',{clientX:180,clientY:120,buttons:0});root.style.cssText='moved';
@@ -80,7 +80,7 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   const disposeLocked=registerValueDrag(locked,{read:()=>({value:n,min:0,max:100,step:1}),actual:()=>n,input:v=>{n=v;},commit:v=>{n=v;},cancel:()=>{}});
   send('pointermove',{target:locked});key('.');
   const lockedClick=button=>{send('pointerdown',{target:locked,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target:locked,button,buttons:0});};
-  lockedClick(3);lockedClick(2);assert.equal(n,20);
+  lockedClick(4);lockedClick(2);assert.equal(n,20);
   lockedClick(2);assert.equal(n,30);
   lockedClick(0);assert.equal(n,20);
   key('.');lockedClick(2);assert.equal(n,40);
