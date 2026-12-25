@@ -4,21 +4,19 @@ import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {configureACSurface,configureFixedGlyphGlow,glyphGlowActive,configureGlyphMaterials,configureTextEdge,createGlyphPaintSurface,glyphPixelPresentation,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
+import {configureACSurface,configureFixedGlyphGlow,glyphGlowActive,configureGlyphMaterials,configureGlyphFields,configureTextEdge,createGlyphPaintSurface,glyphPixelPresentation,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
 import {textSlices} from '../text/textSlices.ts';
-import {emboldenStrokeEm,emboldenStrokeOpacity} from '../properties/embolden.ts';
-import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
+import {boundedGlyphMask,glyphIntersects,glyphRasterRatio} from '../text/glyphRasterLayout.ts';
 import {TEXT_GLOW_SPREAD} from '../properties/textGlow.ts';
 import {mipmapGlowPadding} from '../scene/mipmapTextGlow.ts';
 import {createNativeSvgCoverage} from './nativeSvgCoverage.ts';
 import {createSpatialPlacementIndex,clipsVisibleGlyphs} from './spatialPresentation.ts';
 import type {TextPalette} from '../properties/textPalette.ts';
 import type {PaintLeaf} from '../scene/autoColorChannels.ts';
-import {fontSizeScale,type ResolvedPaint} from '../properties/visual.ts';
+import {documentFontScale,FONT_SIZE,type ResolvedPaint} from '../properties/visual.ts';
 
 const padding=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
 const acPadding=Math.max(padding,AC_GLOW_MAX_SPREAD+2);
-const pixelLimit=4_194_304;
 const translation=/^matrix\(1, 0, 0, 1, -?[\d.]+, -?[\d.]+\)$/;
 type PaintNode=HTMLElement|SVGSVGElement;
 type SvgRun={element:SVGSVGElement;bitmap:ImageBitmap;x:number;y:number;width:number;height:number};
@@ -34,7 +32,7 @@ function drawSvgRuns(canvas:HTMLCanvasElement, runs:readonly SvgRun[], mask:Mask
 }
 type Pane={
  owner:HTMLElement;elements:Set<HTMLElement>;clipped:boolean;dirty:boolean;
- surface?:ReturnType<typeof createGlyphPaintSurface>;mask?:MaskLayout;drawn:PaintNode[];symbols?:Set<SVGSVGElement>;svgRuns?:SvgRun[];svgRouting?:number;
+ surface?:ReturnType<typeof createGlyphPaintSurface>;mask?:MaskLayout;rasterMask?:MaskLayout;drawn:PaintNode[];symbols?:Set<SVGSVGElement>;svgRuns?:SvgRun[];svgRouting?:number;
  ratio?:number;key?:string;pad?:number;active:PaintNode[];
 };
 
@@ -108,7 +106,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
   fieldDirty=false;spreadKey=glowSpread;
   const previous=field;
   field=fields?.update(glowSpread);
-  if(field?.rebuilt||field?.base[0]!==previous?.base[0]||field?.base[1]!==previous?.base[1]||field?.base[2]!==previous?.base[2]||field?.baseGlow!==previous?.baseGlow||
+  if(field?.rebuilt||field?.base[0]!==previous?.base[0]||field?.base[1]!==previous?.base[1]||field?.baseGlow!==previous?.baseGlow||
    field?.width!==previous?.width||field?.height!==previous?.height){
    revision++;
    for(const pane of panes.values())pending.add(pane);
@@ -191,13 +189,8 @@ export function createSpatialUiGlyphs(schedule:()=>void){
    if(style.visibility!=='visible'||style.display==='none')continue;
    for(const {text,rect} of textSlices(element,true)){
     if(!text.trim()||!rect.width||!rect.height)continue;
-    const glyph=measureGlyphRun(element,text,rect,style,x,y,parts.length===0);
+    const glyph=measureGlyphRun(element,text,rect,style,x,y,parts.length===0,embolden);
     if(!glyph){parts.length=0;reasons.set(element,'Text shaping or transformation cannot be reconstructed by Canvas2D.');break;}
-    if(!glyph.stroke&&embolden>0){
-     glyph.stroke=emboldenStrokeEm(embolden)*parseFloat(style.fontSize);
-     glyph.strokeOpacity=emboldenStrokeOpacity(embolden);
-     glyph.contourBoldWeight=documentContourBoldWeight(Number(style.fontWeight),glyph.strokeOpacity);
-    }
     parts.push(glyph);
    }
    if(!parts.length&&!reasons.has(element))reasons.set(element,'There is no measurable on-page glyph coverage.');
@@ -214,7 +207,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     run.width!==previous.width||run.height!==previous.height;
   }))pane.ratio=undefined;
   pane.svgRuns=svgs;
-  if(!runs.length&&!svgs?.length){pane.mask=undefined;pane.ratio=undefined;return;}
+  if(!runs.length&&!svgs?.length){pane.mask=undefined;pane.rasterMask=undefined;pane.ratio=undefined;return;}
   left=Math.floor(left)-pad;top=Math.floor(top)-pad;
   const mask={x:left,y:top,width:Math.ceil(right)+pad-left,height:Math.ceil(bottom)+pad-top,runs};
   if(!sameGlyphMask(pane.mask,mask)||pane.mask?.runs.some((run,i)=>run.element!==runs[i].element)){
@@ -258,8 +251,8 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      measure(pane,x-scrollX,y-scrollY,paint.embolden??0,pad,includeSvg,includeText);
      pane.svgRouting=svgRouting;
     }
-    const mask=pane.mask;
-    if(!mask){show(pane,[]);continue;}
+    const fullMask=pane.mask;
+    if(!fullMask){show(pane,[]);continue;}
     if(!pane.surface){
      pane.surface=createGlyphPaintSurface(owner,fail,()=>{pane.key=undefined;enqueue(pane);});
      pane.surface.output.className='spatial-ui-glyph-paint';
@@ -270,20 +263,28 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     }
     const {surface}=pane,{renderer,composite,output,canvas}=surface;
     if(!fields){
-     fields=createDocumentColorFields(renderer,fieldHost,changed,true,true);
+     fields=createDocumentColorFields(renderer,fieldHost,changed,()=>!patternTargets.size,true);
      updateField(fieldSpread);
      pending.delete(pane);
     }
     if(!field){show(pane,[]);continue;}
-    const edge=Math.min(4096,renderer.capabilities.maxTextureSize);
-    const ratio=Math.min(devicePixelRatio||1,2,Math.sqrt(pixelLimit/(mask.width*mask.height)),edge/Math.max(mask.width,mask.height));
-    const left=Math.max(mask.x,pane.clipped?scrollX:Math.floor(scrollX-x));
-    const top=Math.max(mask.y,pane.clipped?scrollY:Math.floor(scrollY-y));
-    const right=Math.min(mask.x+mask.width,pane.clipped?scrollX+owner.clientWidth:Math.ceil(scrollX+innerWidth-x));
-    const bottom=Math.min(mask.y+mask.height,pane.clipped?scrollY+owner.clientHeight:Math.ceil(scrollY+innerHeight-y));
-    if(pane.ratio!==ratio){
+    const edge=renderer.capabilities.maxTextureSize,deviceRatio=devicePixelRatio||1;
+    const left=Math.max(fullMask.x,pane.clipped?scrollX:Math.floor(scrollX-x));
+    const top=Math.max(fullMask.y,pane.clipped?scrollY:Math.floor(scrollY-y));
+    const right=Math.min(fullMask.x+fullMask.width,pane.clipped?scrollX+owner.clientWidth:Math.ceil(scrollX+innerWidth-x));
+    const bottom=Math.min(fullMask.y+fullMask.height,pane.clipped?scrollY+owner.clientHeight:Math.ceil(scrollY+innerHeight-y));
+    if(right<=left||bottom<=top){show(pane,[]);continue;}
+    const viewport={x:left,y:top,width:right-left,height:bottom-top};
+    const bounds=boundedGlyphMask(fullMask,viewport,pane.ratio===undefined?undefined:pane.rasterMask,pad,deviceRatio,edge);
+    const ratio=glyphRasterRatio(bounds,deviceRatio,edge),outputRatio=glyphRasterRatio(viewport,deviceRatio,edge);
+    if(pane.rasterMask!==bounds||pane.ratio!==ratio){
+     // Preserve complete fragment groups: conceal a DOM element only after all
+     // of its runs pass the shared shaping check. No new DOM measurement on scroll.
+     const elements=bounds===fullMask?undefined:new Set(fullMask.runs.filter(run=>glyphIntersects(run,bounds)).map(run=>run.element));
+     const mask:MaskLayout=bounds===fullMask?fullMask:{...bounds,runs:fullMask.runs.filter(run=>elements!.has(run.element))};
+     pane.rasterMask=mask;
      rasters++;
-     const svgs=pane.svgRuns;
+     const svgs=bounds===fullMask?pane.svgRuns:pane.svgRuns?.filter(run=>glyphIntersects(run,bounds));
      const append=svgs?.length?(canvas:HTMLCanvasElement)=>drawSvgRuns(canvas,svgs,mask,ratio):undefined;
      if(append&&!mask.runs.length){
       surface.rasterizeCoverage(canvas=>{
@@ -298,16 +299,17 @@ export function createSpatialUiGlyphs(schedule:()=>void){
       reasons.set(run.element,'Native glyph metrics differ from the available Canvas2D coverage.');
      pane.ratio=ratio;pane.key=undefined;
     }
-    if(!pane.drawn.length||right<=left||bottom<=top){show(pane,[]);continue;}
+    const mask=pane.rasterMask!;
+    if(!pane.drawn.length){show(pane,[]);continue;}
     const screenX=x-scrollX+left,screenY=y-scrollY+top;
-    const svgOnly=!mask.runs.length&&!!pane.svgRuns?.length;
-    const leaf=svgOnly?'icon':'text',mapped=motifMapped(palette,leaf),patternFill=selectedPatterns.has(leaf),patternGlow=selectedPatterns.has('glyphGlow');
+    const svgOnly=!fullMask.runs.length&&!!pane.svgRuns?.length;
+    const leaf=svgOnly?'icon':'text',mapped=motifMapped(palette,leaf),patternFill=selectedPatterns.has(leaf),patternContour=!svgOnly&&selectedPatterns.has('textContour'),patternGlow=selectedPatterns.has('glyphGlow');
     const tuning=effectivePaintTuning(palette,leaf,svgOnly?autoIcon:autoText);
-    const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
-     autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,tuning,svgOnly,motifMapped(palette,'textGlow'),autoContour,effectivePaintTuning(palette,'textContour'),patternFill,patternGlow]);
+    const key=JSON.stringify([screenX,screenY,left,top,right,bottom,revision,ratio,outputRatio,autoText,autoGlow,glow,spread,width,paint.fieldGlowTechnique,
+     autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,tuning,svgOnly,motifMapped(palette,'textGlow'),autoContour,effectivePaintTuning(palette,'textContour'),patternFill,patternContour,patternGlow]);
     if(key===pane.key&&!output.hidden)continue;
     pane.key=key;
-    const {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth,outputHeight,exactCoverage}=glyphPixelPresentation(screenX,screenY,right-left,bottom-top,ratio,ratio);
+    const {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth,outputHeight,exactCoverage}=glyphPixelPresentation(screenX,screenY,right-left,bottom-top,outputRatio,ratio);
     output.style.left=`${left+offsetX}px`;output.style.top=`${top+offsetY}px`;
     output.style.width=`${outputWidth}px`;output.style.height=`${outputHeight}px`;
     surface.setSize(pixelWidth,pixelHeight);
@@ -315,8 +317,8 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     composite.maskBounds.value.set(mask.x-left-offsetX,mask.y-top-offsetY,canvas.width/ratio,canvas.height/ratio);
     composite.exactCoverage.value=exactCoverage;
     composite.backdropSize.value.set(field.width,field.height);
-    composite.baseFill.value=patternFill?field.base[0]:mapped?field.base[2]:field.base[1];composite.baseContour.value=field.base[1];
-    composite.emissionFill.value=patternGlow?field.base[0]:motifMapped(palette,'textGlow')?field.base[2]:field.base[1];
+    composite.documentBoldStroke.value=!svgOnly;
+    configureGlyphFields(composite,field.base,patternFill,patternContour,patternGlow);
     composite.manualFill.value=!autoText&&!svgOnly;
     composite.fixedGlow.value=!autoGlow;
     if(!autoText){
@@ -330,7 +332,7 @@ export function createSpatialUiGlyphs(schedule:()=>void){
     configureGlyphMaterials(composite,palette,svgOnly?'icon':'text',svgOnly?autoIcon:autoText);
     configureTextEdge(composite,palette,autoContour&&!svgOnly);
     composite.hasGlow.value=(!svgOnly||autoGlow)&&glyphGlowActive(glow,ac);
-    surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission),fontSizeScale(paint));
+    surface.render(ratio,ac,field.baseRevision,width,acContrastThickness(emission),documentFontScale(paint.fontSize??FONT_SIZE.initial));
     copies++;show(pane,pane.drawn);
    }
   }catch{fail();}

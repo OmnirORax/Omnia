@@ -206,7 +206,7 @@ function createRendererFields(renderer:THREE.WebGLRenderer,source:ColorFieldSour
  return {source,painter,fields:new Map<string,SharedField>(),users:0,dispose(){painter.dispose();}};
 }
 /** Lease the shared canonical source field; pattern geometry and both colors are resolved in one pass. */
-export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTMLElement,changed:()=>void,screenOnly=false,rawSource=false){
+export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTMLElement,changed:()=>void,screenOnly:boolean|(()=>boolean)=false,rawSource=false){
  let shared:ReturnType<typeof createRendererFields>|undefined,lease:{key:string;entry:SharedField}|undefined;
  let previousWidth=0,previousHeight=0,seen:Frame|undefined,seenRevision:number|undefined;
  function releaseField(){
@@ -220,7 +220,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
   if(shared&&!--shared.users){shared.dispose();if(rendererFields.get(renderer)===shared)rendererFields.delete(renderer);}
   shared=undefined;
  }
- const fieldChanged=(carrierOnly:boolean)=>{if(!carrierOnly||!screenOnly)changed();};
+ const fieldChanged=(carrierOnly:boolean)=>{if(!carrierOnly||!(typeof screenOnly==='function'?screenOnly():screenOnly))changed();};
  colorFieldListeners.add(fieldChanged);
  return {
   update(_glowSpread=0){

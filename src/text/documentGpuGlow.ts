@@ -21,13 +21,13 @@ import {visibleTextCenter} from './visibleTextCenter.ts';
 import {createDocumentColorComposite,createDocumentContour,documentContourBoldWeight} from './documentColorComposite.ts';
 import {documentFontScale} from '../properties/visual.ts';
 import {textSlices} from './textSlices.ts';
-import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY} from '../properties/embolden.ts';
+import {CONTOUR_EMBOLDEN_STROKE_EM,MAX_DOCUMENT_BOLD_STROKE_OPACITY,MAX_EMBOLDEN_STROKE_OPACITY,documentBoldStroke} from '../properties/embolden.ts';
+
+import {glyphMaskCovers,glyphMaskWindow,glyphRasterRatio,type GlyphBounds} from './glyphRasterLayout.ts';
 
 const PAD=mipmapGlowPadding(TEXT_GLOW_SPREAD.max);
 const AC_PAD=Math.max(PAD,AC_GLOW_MAX_SPREAD+2);
-const SCROLL_MARGIN=128;
-const MAX_SURFACE_EDGE=4096;
-const MAX_FIELD_COVERAGE_PIXELS=4_194_304;
+
 
 /** Shared physical-pixel presentation for document and UI glyph surfaces. */
 export function glyphPixelPresentation(x:number,y:number,width:number,height:number,ratio:number,maskRatio:number){
@@ -38,7 +38,7 @@ export function glyphPixelPresentation(x:number,y:number,width:number,height:num
  return {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth:aligned?pixelWidth/ratio:width,outputHeight:aligned?pixelHeight/ratio:height,exactCoverage:aligned&&Math.abs(maskRatio-ratio)<.00001};
 }
 
-type Bounds={x:number;y:number;width:number;height:number};
+type Bounds=GlyphBounds;
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
 export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;fontSize:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
 export type MaskLayout=Bounds&{runs:GlyphRun[]};
@@ -54,27 +54,10 @@ function readPosition(view:EditorView,point:PixelLayout['point']):Position|undef
  return {x:screenX-point.left,y:screenY-point.top,width,height,screenX,screenY,
   layerX:screenX-editor.left-view.dom.clientLeft,layerY:screenY-editor.top-view.dom.clientTop};
 }
-function covers(mask:Bounds,position:Position,pad=PAD){
- return position.x-pad>=mask.x&&position.y-pad>=mask.y&&
-  position.x+position.width+pad<=mask.x+mask.width&&position.y+position.height+pad<=mask.y+mask.height;
-}
-function fieldMaskMargin(position:Position,pad:number){
- const ratio=Math.min(window.devicePixelRatio||1,2);
- const width=position.width+2*pad,height=position.height+2*pad;
- const pixelBudget=MAX_FIELD_COVERAGE_PIXELS/(ratio*ratio);
- // Reduce overscan before reducing the resolution of visible text.
- const areaRoom=(Math.sqrt((width-height)**2+4*pixelBudget)-width-height)/2;
- const edgeRoom=MAX_SURFACE_EDGE/ratio-Math.max(width,height);
- return Math.max(1,Math.min(SCROLL_MARGIN,Math.floor(Math.min(areaRoom,edgeRoom)/3)));
-}
 function readMask(position:Position,layout:PixelLayout,previous:MaskLayout|undefined,pad:number):MaskLayout{
- const margin=fieldMaskMargin(position,pad);
- const maskWidth=position.width+2*pad+3*margin,maskHeight=position.height+2*pad+3*margin;
- const keep=previous&&covers(previous,position,pad)&&previous.width<=maskWidth&&previous.height<=maskHeight?previous:undefined;
- const x=keep?.x??Math.floor(position.x/margin)*margin-pad-margin;
- const y=keep?.y??Math.floor(position.y/margin)*margin-pad-margin;
- const width=keep?.width??maskWidth;
- const height=keep?.height??maskHeight;
+ const window=glyphMaskWindow(position,pad,globalThis.devicePixelRatio||1);
+ const keep=previous&&glyphMaskCovers(previous,position,pad)&&previous.width<=window.width&&previous.height<=window.height?previous:undefined;
+ const {x,y,width,height}=keep??window;
  const runs:GlyphRun[]=[];
  const local=(value:number)=>Math.round(value*64)/64;
  for(const run of layout.runs){
@@ -97,7 +80,7 @@ function readMask(position:Position,layout:PixelLayout,previous:MaskLayout|undef
  return {x,y,width,height,runs};
 }
 export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRect,'left'|'top'|'width'|'height'>,
- style:CSSStyleDeclaration,left:number,top:number,first:boolean):GlyphRun|undefined{
+ style:CSSStyleDeclaration,left:number,top:number,first:boolean,uiEmbolden?:number):GlyphRun|undefined{
  if(text.includes('\t')||style.textTransform!=='none'||style.fontVariantCaps!=='normal'||style.fontFeatureSettings!=='normal'||
   style.fontVariationSettings!=='normal')return;
  const stroke=parseFloat(style.webkitTextStrokeWidth)||0;
@@ -105,10 +88,17 @@ export function measureGlyphRun(element:HTMLElement,text:string,rect:Pick<DOMRec
  const strokeOpacity=documentBold
   ? Number(style.getPropertyValue('--document-bold-stroke-opacity'))*MAX_EMBOLDEN_STROKE_OPACITY/MAX_DOCUMENT_BOLD_STROKE_OPACITY
   : stroke>0?Number(style.getPropertyValue('--visual-text-bold-opacity')||1):0;
+ const fontSize=parseFloat(style.fontSize);
+ // UI's global bold control uses the same soft coverage as an authored document
+ // bold run, without changing its layout or actual font weight.
+ const uiBold=!documentBold&&uiEmbolden!==undefined&&uiEmbolden>0&&!stroke?documentBoldStroke(uiEmbolden):undefined;
+ const softStroke=documentBold||!!uiBold;
+ const opacity=uiBold?uiBold.opacity*MAX_EMBOLDEN_STROKE_OPACITY/MAX_DOCUMENT_BOLD_STROKE_OPACITY:strokeOpacity;
  const contourWeight=documentBold?700:Number(style.fontWeight);
  const local=(value:number)=>Math.round(value*64)/64;
- return {element,first,text,stroke:documentBold?0:stroke,strokeOpacity,contourStroke:documentBold?stroke:parseFloat(style.fontSize)*CONTOUR_EMBOLDEN_STROKE_EM,
-  contourBoldWeight:documentContourBoldWeight(contourWeight,documentBold?strokeOpacity*.5:strokeOpacity),fontSize:parseFloat(style.fontSize),
+ return {element,first,text,stroke:softStroke?0:stroke,strokeOpacity:opacity,
+  contourStroke:uiBold?uiBold.widthEm*fontSize:documentBold?stroke:fontSize*CONTOUR_EMBOLDEN_STROKE_EM,
+  contourBoldWeight:documentContourBoldWeight(contourWeight,softStroke?opacity*.5:opacity),fontSize,
   x:local(rect.left-left),y:local(rect.top-top),width:rect.width,height:rect.height,
   font:`${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
   direction:style.direction==='rtl'?'rtl':'ltr',kerning:style.fontKerning as CanvasFontKerning,
@@ -176,6 +166,12 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
     ctx.globalAlpha=1;
    }
    if(filled){
+    // A custom hard stroke elsewhere in this batch must not erase the
+    // canonical soft fill of an ordinary text run.
+    if(!run.stroke&&run.strokeOpacity>0){
+     filled.globalAlpha=Math.min(run.strokeOpacity,MAX_EMBOLDEN_STROKE_OPACITY)*MAX_DOCUMENT_BOLD_STROKE_OPACITY/MAX_EMBOLDEN_STROKE_OPACITY;
+     filled.lineWidth=run.contourStroke;filled.strokeText(run.text,x,y);filled.globalAlpha=1;
+    }
     filled.fillText(run.text,x,y);
     if(run.stroke>0){filled.lineWidth=run.stroke;filled.strokeText(run.text,x,y);}
    }
@@ -194,7 +190,6 @@ export function rasterDocumentGlyphMask(canvas:HTMLCanvasElement,layout:MaskLayo
  flush();
  return drawn;
 }
-/** Configure AC independently of the shape producer. */
 /** Resolve fixed glyph emission identically for UI and document paint. */
 export function configureFixedGlyphGlow(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],color:THREE.Color,source:string,palette:Parameters<typeof effectivePaintTuning>[0],ac:ACGlowSettings,leaf:InkLeaf='text'){
  color.setStyle(source,THREE.LinearSRGBColorSpace);
@@ -209,6 +204,7 @@ export function glyphGlowActive(strength:number,ac:ACGlowSettings){
  return strength>0&&(acActiveSpread(ac)>0||!ac.sharp);
 }
 
+/** Configure AC independently of the shape producer. */
 export function configureACSurface(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],emission?:ActiveUiEmission,ac?:ACGlowSettings,tuning=DEFAULT_PAINT_TUNING){
  u.acRawSource.value=false;u.acFillIndependent.value=false;u.acCoreSaturationConditional.value=false;
  u.acTextColorLimit.value.set(-1,1);
@@ -253,6 +249,13 @@ export function configureGlyphMaterials(u:ReturnType<typeof createDocumentColorC
   u.acEdgeExcludeBW.value=tuning.edgeExcludeBW;
  }
 }
+/** Text always uses the document's ordinary/pattern source routing. */
+export function configureGlyphFields(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],base:readonly THREE.Texture[],
+ patternFill:boolean,patternContour:boolean,patternGlow:boolean){
+ u.baseFill.value=base[patternFill?0:1];
+ u.baseContour.value=base[patternContour?0:1];
+ u.emissionFill.value=base[patternGlow?0:1];
+}
 /** Configure the edge-scoped Text material variant; geometry remains the base Text glyph. */
 export function configureTextEdge(u:ReturnType<typeof createDocumentColorComposite>['uniforms'],palette:Parameters<typeof effectivePaintTuning>[0],active:boolean){
  const tuning=effectivePaintTuning(palette,'textContour');
@@ -281,6 +284,8 @@ export function createGlyphPaintSurface(layer:HTMLElement,onLoss:()=>void,onEmis
  const halo=new THREE.WebGLRenderTarget(1,1,{format:THREE.RGBAFormat,depthBuffer:false});
  const contourMask=createDocumentContour(renderer);
  const composite=createDocumentColorComposite(mask,halo.texture,contourMask.texture);
+ // Canonical soft text coverage; icon-only consumers can opt out.
+ composite.uniforms.documentBoldStroke.value=true;
  let localMask:ReturnType<typeof createNearTextMask>|undefined,localMaskKey='';
  let acPropagation:ReturnType<typeof createACGlyphPropagation>|undefined;
  let regionContrast:ReturnType<typeof createGlyphRegionContrast>|undefined;
@@ -455,14 +460,13 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
   if(!ac){suspend();return;}
   const {x,y,width,height,screenX,screenY,layerX,layerY}=position;
   const paintChanged=lastPaint!==paint;
-  if(!maskLayout||measuredViewportWidth!==width||!covers(maskLayout,position,pad)){
+  if(!maskLayout||measuredViewportWidth!==width||!glyphMaskCovers(maskLayout,position,pad)){
    suspend();refreshLayout();return;
   }
   if(!maskLayout.runs.length){suspend();return;}
   try{
    surface??=createGlyphPaintSurface(layer,fail,()=>{lastKey='';requestPosition();});
    const {renderer,canvas,composite}=surface;
-   composite.documentBoldStroke.value=true;
    fields??=createDocumentColorFields(renderer,frameHost,requestPosition,false,true);
    const sourceGlow=paint.fixedGlow?paint.glow??0:1;
    const colorFields=fields?.update();
@@ -470,12 +474,9 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    const [frameWidth,frameHeight]=[colorFields.width,colorFields.height];
    if(!(frameWidth>0&&frameHeight>0)){suspend();return;}
    const sizeX=width+2*pad,sizeY=height+2*pad;
-   const rasterArea=maskLayout.width*maskLayout.height;
-   const deviceRatio=Math.min(window.devicePixelRatio||1,2);
-   const maskLimit=MAX_FIELD_COVERAGE_PIXELS;
-   const edgeLimit=Math.min(MAX_SURFACE_EDGE,renderer.capabilities.maxTextureSize);
-   const ratio=Math.min(deviceRatio,Math.sqrt(maskLimit/rasterArea),edgeLimit/Math.max(maskLayout.width,maskLayout.height));
-   const outputRatio=Math.min(deviceRatio,Math.sqrt(maskLimit/(sizeX*sizeY)),edgeLimit/Math.max(sizeX,sizeY));
+   const deviceRatio=window.devicePixelRatio||1,edgeLimit=renderer.capabilities.maxTextureSize;
+   const ratio=glyphRasterRatio(maskLayout,deviceRatio,edgeLimit);
+   const outputRatio=glyphRasterRatio({width:sizeX,height:sizeY},deviceRatio,edgeLimit);
    const drawKey=JSON.stringify([x,y,width,height,screenX,screenY,layerX,layerY,frameWidth,frameHeight,ratio,outputRatio]);
    if(visible&&lastKey===drawKey&&!paintChanged&&!colorFields?.rebuilt){if(marksDirty)publishMarks();return;}
    if(maskRatio!==ratio){
@@ -510,9 +511,7 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
    }
    {
     const {base}=colorFields;
-    composite.baseFill.value=paint.patternSource?base[0]:base[1];
-    composite.baseContour.value=paint.patternContourSource?base[0]:base[1];
-    composite.emissionFill.value=paint.patternGlowSource?base[0]:base[1];
+    configureGlyphFields(composite,base,!!paint.patternSource,!!paint.patternContourSource,!!paint.patternGlowSource);
     if(paintChanged){configureACSurface(composite,emission,ac,effectivePaintTuning(palette,'text',!paint.fieldPalette));configureGlyphMaterials(composite,palette,'text',!paint.fieldPalette);}
     configureTextEdge(composite,palette,!!paint.textContour);
     composite.hasGlow.value=glyphGlowActive(sourceGlow,ac);
