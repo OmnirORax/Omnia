@@ -29,6 +29,15 @@ const SCROLL_MARGIN=128;
 const MAX_SURFACE_EDGE=4096;
 const MAX_FIELD_COVERAGE_PIXELS=4_194_304;
 
+/** Shared physical-pixel presentation for document and UI glyph surfaces. */
+export function glyphPixelPresentation(x:number,y:number,width:number,height:number,ratio:number,maskRatio:number){
+ const pixelWidth=Math.max(1,Math.round(width*ratio)),pixelHeight=Math.max(1,Math.round(height*ratio));
+ const aligned=Math.abs(ratio-window.devicePixelRatio)<.00001;
+ const offsetX=aligned?Math.round(x*ratio)/ratio-x:0;
+ const offsetY=aligned?Math.round(y*ratio)/ratio-y:0;
+ return {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth:aligned?pixelWidth/ratio:width,outputHeight:aligned?pixelHeight/ratio:height,exactCoverage:aligned&&Math.abs(maskRatio-ratio)<.00001};
+}
+
 type Bounds={x:number;y:number;width:number;height:number};
 type Position=Bounds&{screenX:number;screenY:number;layerX:number;layerY:number};
 export type GlyphRun=Bounds&{element:HTMLElement;first:boolean;stroke:number;contourStroke:number;strokeOpacity:number;contourBoldWeight:number;fontSize:number;text:string;font:string;direction:'ltr'|'rtl';kerning:CanvasFontKerning;letterSpacing:string;wordSpacing:string};
@@ -461,24 +470,18 @@ export function createDocumentGpuGlow(view:EditorView,frameHost:HTMLElement,refr
     marksDirty=true;
    }
    if(!drawn.length){suspend();return;}
-   const pixelWidth=Math.max(1,Math.round(sizeX*outputRatio)),pixelHeight=Math.max(1,Math.round(sizeY*outputRatio));
+   const {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth,outputHeight,exactCoverage}=glyphPixelPresentation(screenX-pad,screenY-pad,sizeX,sizeY,outputRatio,maskRatio);
    surface.setSize(pixelWidth,pixelHeight);
    layer.style.left=`${layerX}px`;layer.style.top=`${layerY}px`;
    layer.style.width=`${width}px`;layer.style.height=`${height}px`;
    const output=surface.output.style;
-   // At native resolution, put the canvas on the browser's physical pixel grid.
-   const pixelAligned=Math.abs(outputRatio-window.devicePixelRatio)<.00001;
-   const offsetX=pixelAligned?Math.round((screenX-pad)*outputRatio)/outputRatio-(screenX-pad):0;
-   const offsetY=pixelAligned?Math.round((screenY-pad)*outputRatio)/outputRatio-(screenY-pad):0;
-   const outputWidth=pixelAligned?pixelWidth/outputRatio:sizeX;
-   const outputHeight=pixelAligned?pixelHeight/outputRatio:sizeY;
    output.left=`${offsetX-pad}px`;output.top=`${offsetY-pad}px`;
    output.width=`${outputWidth}px`;output.height=`${outputHeight}px`;
    const coordinates=composite;
    coordinates.surface.value.set(screenX+offsetX,screenY+offsetY,outputWidth-2*pad,outputHeight-2*pad);
    coordinates.padding.value.set(pad,pad);
    coordinates.maskBounds.value.set(maskLayout.x-x-offsetX,maskLayout.y-y-offsetY,canvas.width/maskRatio,canvas.height/maskRatio);
-   composite.exactCoverage.value=pixelAligned&&Math.abs(maskRatio-outputRatio)<.00001;
+   composite.exactCoverage.value=exactCoverage;
    coordinates.backdropSize.value.set(frameWidth,frameHeight);
    if(paintChanged){
     coordinates.manualFill.value=!!paint.fieldPalette;

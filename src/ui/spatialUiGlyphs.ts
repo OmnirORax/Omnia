@@ -4,7 +4,7 @@ import {acEdgeContrastStrength,coreColorGaps} from '../properties/uiEdgeContrast
 import {activeUiEmission,AC_GLOW_MAX_SPREAD,acEdgeThickness,acContrastThickness,acNeutralEdges,acBWThreshold,acNearTextRadius,acActiveSpread} from '../properties/uiEmission.ts';
 import * as THREE from 'three';
 import {createDocumentColorFields,screenSpatialPalette,useDocumentWallpaper} from '../scene/documentWallpaper.ts';
-import {configureACSurface,configureGlyphMaterials,configureTextEdge,createGlyphPaintSurface,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
+import {configureACSurface,configureGlyphMaterials,configureTextEdge,createGlyphPaintSurface,glyphPixelPresentation,measureGlyphRun,sameGlyphMask,type GlyphRun,type MaskLayout} from '../text/documentGpuGlow.ts';
 import {textSlices} from '../text/textSlices.ts';
 import {emboldenStrokeEm,emboldenStrokeOpacity} from '../properties/embolden.ts';
 import {documentContourBoldWeight} from '../text/documentColorComposite.ts';
@@ -307,11 +307,13 @@ export function createSpatialUiGlyphs(schedule:()=>void){
      autoText?null:paint.color,autoGlow?null:paint.glowColor,backgroundKey,ac,mapped,tuning,svgOnly,motifMapped(palette,'textGlow'),autoContour,effectivePaintTuning(palette,'textContour'),patternFill,patternGlow]);
     if(key===pane.key&&!output.hidden)continue;
     pane.key=key;
-    output.style.left=`${left}px`;output.style.top=`${top}px`;
-    output.style.width=`${right-left}px`;output.style.height=`${bottom-top}px`;
-    surface.setSize(Math.max(1,Math.round((right-left)*ratio)),Math.max(1,Math.round((bottom-top)*ratio)));
-    composite.surface.value.set(screenX,screenY,right-left,bottom-top);
-    composite.maskBounds.value.set(mask.x-left,mask.y-top,canvas.width/ratio,canvas.height/ratio);
+    const {pixelWidth,pixelHeight,offsetX,offsetY,outputWidth,outputHeight,exactCoverage}=glyphPixelPresentation(screenX,screenY,right-left,bottom-top,ratio,ratio);
+    output.style.left=`${left+offsetX}px`;output.style.top=`${top+offsetY}px`;
+    output.style.width=`${outputWidth}px`;output.style.height=`${outputHeight}px`;
+    surface.setSize(pixelWidth,pixelHeight);
+    composite.surface.value.set(screenX+offsetX,screenY+offsetY,outputWidth,outputHeight);
+    composite.maskBounds.value.set(mask.x-left-offsetX,mask.y-top-offsetY,canvas.width/ratio,canvas.height/ratio);
+    composite.exactCoverage.value=exactCoverage;
     composite.backdropSize.value.set(field.width,field.height);
     composite.baseFill.value=patternFill?field.base[0]:mapped?field.base[2]:field.base[1];composite.baseContour.value=field.base[1];
     composite.emissionFill.value=patternGlow?field.base[0]:motifMapped(palette,'textGlow')?field.base[2]:field.base[1];
