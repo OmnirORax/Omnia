@@ -8,7 +8,7 @@ test('default increment uses one percent of actual maximum, not scrub coordinate
  assert.equal(defaultValueIncrement({value:0}),1);
 });
 
-test('Home setting accepts 4/3 as one expression and confirms its exact notation',async()=>{
+test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notation',async()=>{
  const names=['window','document','Element','Node','HTMLInputElement','ResizeObserver','innerWidth','innerHeight'],saved=Object.fromEntries(names.map(k=>[k,globalThis[k]]));
  const handlers=new Map(),doc=new EventTarget();doc.pointerLockElement=null;doc.hidden=false;doc.documentElement={classList:{add(){},remove(){}}};doc.exitPointerLock=()=>{doc.pointerLockElement=null;doc.dispatchEvent(new Event('pointerlockchange'));};
  const style=()=>({cursor:'',cssText:'',setProperty(name,value){this[name]=value;},getPropertyPriority(){return '';}});
@@ -22,8 +22,13 @@ test('Home setting accepts 4/3 as one expression and confirms its exact notation
   let value=3;const box=new Element(),commits=[];doc.elementFromPoint=()=>box;
   const dispose=bindOperationValueControl(box,{label:'Value',min:0,max:100,step:1,read:()=>value,preview(){},commit:next=>{value=next;commits.push(next);},feedback:message=>assert.fail(message),loadDial});
   const send=(type,extra={})=>{const event={type,target:box,button:0,buttons:1,pointerType:'mouse',pointerId:1,clientX:120,clientY:110,movementX:0,movementY:0,detail:0,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(event);if(event.stopped)break;}return event;};
-  send('pointermove');send('pointerdown',{button:3});send('pointerup',{button:3,buttons:0});send('keydown',{key:'Home'});
-  const setting=created.find(element=>element.type==='text');assert.ok(setting,'Home opened the multiplier setting');
+  send('pointermove');send('pointerdown',{button:3,buttons:8});send('pointerup',{button:3,buttons:0});
+  send('keydown',{key:'Home'});assert.equal(created.length,0,'Home no longer opens snap settings');
+  send('pointerdown',{button:3,buttons:8});send('mousedown',{button:3,buttons:8});
+  send('mousedown',{button:4,buttons:24});assert.equal(created.length,0,'chord waits for release');
+  send('mouseup',{button:3,buttons:16});assert.equal(created.length,0,'first release does not open settings');
+  send('pointerup',{button:4,buttons:0});send('mouseup',{button:4,buttons:0});
+  const setting=created.find(element=>element.type==='text');assert.ok(setting,'MB4+MB5 opened the multiplier setting');
   assert.equal(doc.activeElement,setting,'the opened setting owns keyboard input');
   const press=(key,extra={})=>{
    const event=send('keydown',{target:doc.activeElement,key,...extra});
