@@ -78,8 +78,20 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   click(2);assert.equal(value,60,'fraction snap moves two numerators right');
   click(3);send('keydown',{key:'8'});send('keyup',{key:'8'});send('keydown',{key:'Escape'});
   assert.equal(storage.get(MB4_DENOMINATOR_KEY),'6','canceling does not replace the saved default');
+  click(3);send('keydown',{key:'9'});send('keyup',{key:'9'});const pending=created.findLast(element=>element.className==='axis-coordinate');
+  click(3);assert.equal(pending.isConnected,false,'MB4 again cancels its pending setup');
+  assert.equal(storage.get(MB4_DENOMINATOR_KEY),'6','MB4 cancellation preserves the remembered denominator');
+  assert.equal(value,60,'MB4 cancellation does not adjust the slider');
+
   click(3);send('keydown',{key:'8'});send('keyup',{key:'8'});click(0);
   assert.equal(storage.get(MB4_DENOMINATOR_KEY),'8','confirming a new MB4 count replaces the saved default');
+  assert.equal(value,60,'left confirmation does not step');
+  click(3);click(2);assert.equal(value,75,'right confirmation uses the remembered denominator and two-numerator snap');
+  click(0);assert.equal(value,60,'the next normal step reverses the confirmation step');
+  click(3);send('keydown',{key:'6'});send('keyup',{key:'6'});
+  click(2);assert.equal(value,80,'right confirmation also applies a newly typed denominator');
+  assert.equal(storage.get(MB4_DENOMINATOR_KEY),'6','right confirmation persists the newly typed count');
+
   dispose();
  }finally{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });
