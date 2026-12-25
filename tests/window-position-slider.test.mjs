@@ -82,6 +82,7 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   const lockedClick=button=>{send('pointerdown',{target:locked,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target:locked,button,buttons:0});};
   lockedClick(4);lockedClick(2);assert.equal(n,20);
   lockedClick(2);assert.equal(n,30);
+  lockedClick(0);assert.equal(n,25,'locked division subtracts half the frozen baseline');
   lockedClick(0);assert.equal(n,20);
   key('.');lockedClick(2);assert.equal(n,40);
   disposeLocked();

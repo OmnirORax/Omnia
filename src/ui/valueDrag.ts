@@ -533,7 +533,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    }
    const before=current.adapter.actual?.()??current.next;
    const base=arithmeticBases.get(current.root);
-    const delta=current.selected!=='multiply'?(factor>1?1:-1)*incrementAmount(current)*count:base!==undefined?(factor>1?1:-1)*base*(amounts.multiply-1)*count:undefined;
+    const delta=current.selected!=='multiply'?(factor>1?1:-1)*incrementAmount(current)*count:base!==undefined?base*((factor>1?amounts.multiply:1/amounts.multiply)-1)*count:undefined;
    if(current.selected==='multiply')factor=(factor>1?amounts.multiply:1/amounts.multiply)**count;
    const point=relative.position;
    if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
