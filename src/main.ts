@@ -1043,13 +1043,13 @@ const edgeContext=defineMenu('edge',(edge: Edge)=>{
   button('Remove',remove,tools,'Delete');positionMenu();
 });
 element('workspace').onclick = ()=>openWorkspace();
-function travelHistory(direction:'undo'|'redo'){
+function travelHistory(direction:'undo'|'redo',steps?:number){
   if(universalHistory.grouping){feedback('Resume undo recording to undo or redo edits.');return;}
   if(cancelWallpaperPicker){cancelWallpaperPicker();return;}
   dismissDropdown();
   const field=document.activeElement,editing=field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement||field instanceof HTMLElement&&field.matches('[role=combobox]');
   if(editing)field.blur();flushLiveForms();worldDegreeSession.cancel();view?.cancel();selection.cancel();
-  const count=travelGlobalHistory(direction);if(count)syncLiveForms(true);
+  const count=travelGlobalHistory(direction,steps);if(count)syncLiveForms(true);
   if(editing&&field.isConnected)field.focus({preventScroll:true});refresh();
 }
 search.oninput = () => { if(nodeSearchScope==='documents')nodeSearchView?.searchDocuments();else {close();refresh();} };
@@ -1159,7 +1159,7 @@ viewHistory.factory('library',spec=>openLibrary(spec));
 viewHistory.factory('scene',spec=>openScene((spec.args as string[])[0]==='imageV2'||(spec.args as string[])[0]==='image-v2'?'image':(spec.args as SceneTab[])[0],spec));
 viewHistory.factory('document',spec=>openDocument((spec.args as Origin[])[0],spec));
 viewHistory.factory('composer',spec=>openComposer((spec.args as Origin[])[0],spec));
-installHistoryBindings({undo:()=>travelHistory('undo'),redo:()=>travelHistory('redo'),configure:openHistory,flush:flushLiveForms,toggleGrouping:()=>{
+installHistoryBindings({undo:steps=>travelHistory('undo',steps),redo:steps=>travelHistory('redo',steps),configure:openHistory,flush:flushLiveForms,toggleGrouping:()=>{
  const grouping=universalHistory.toggleGrouping();
  feedback(grouping?'Undo recording paused. Edits will count as one undo step.':'Undo recording resumed.');
 }});
