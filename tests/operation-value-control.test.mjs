@@ -111,6 +111,8 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   send('pointerdown',{target:other,button:4,buttons:16});send('pointerup',{target:other,button:4,buttons:0});
   assert.equal(settingFor(other).value,'2','another slider starts with its own multiplier default');
   setAmount('1.5');
+  assert.equal(settingFor(box).value,'0.1','the other field does not change the first field’s selected operator');
+  send('pointerdown',{target:box,button:4,buttons:16});send('pointerup',{target:box,button:4,buttons:0});
   assert.equal(settingFor(box).value,'4/3','the first field retains its exact multiplier');
   disposeOther();
   dispose();
