@@ -48,6 +48,18 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   send('pointermove',{target:field});key('Control',{ctrlKey:true});key('Pause');key('6');send('pointerdown',{target:field});send('pointerup',{target:field,buttons:0});key('2');
   assert.ok(Math.abs(value-100/3)<1e-8);
   const fieldClick=button=>{send('pointerdown',{target:field,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target:field,button,buttons:0});};
+  // Both press orders, including compatibility events, suppress solo actions.
+  for(const [first,second] of [[3,4],[4,3]]){
+    const mask=first===3?8:16,other=second===3?8:16;
+    send('pointerdown',{target:field,button:first,buttons:mask});
+    send('mousedown',{target:field,button:first,buttons:mask});
+    send('mousedown',{target:field,button:second,buttons:24});
+    send('mouseup',{target:field,button:first,buttons:other});
+    assert.equal(sliderMetric(field,value,0,100).text,'2/6');
+    send('pointerup',{target:field,button:second,buttons:0});
+    send('mouseup',{target:field,button:second,buttons:0});
+    assert.equal(sliderMetric(field,value,0,100).text,'2/6','chord preserves grid instead of running MB4 or MB5');
+  }
   fieldClick(2);assert.equal(value,50);fieldClick(0);assert.ok(Math.abs(value-100/3)<1e-8);fieldClick(0);assert.ok(Math.abs(value-100/6)<1e-8);
   key('ArrowRight');assert.ok(Math.abs(value-100/3)<1e-8);
   assert.equal(sliderMetric(field,value,0,100).text,'2/6');

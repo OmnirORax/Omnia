@@ -352,19 +352,42 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       }
     }
   }finally{refreshCursor();}},{capture:true,passive:false});
-  // Mouse compatibility events also cover extra buttons pressed while another button is held.
-  let gridPointerHandled=false;
-  window.addEventListener('mousedown',event=>{
-    if(event.button!==4)return;
-    if(gridPointerHandled){gridPointerHandled=false;stop(event);return;}
-    const root=getSpatialValueDrag()?.root??cursorRoot??rootFor(event.target,numericInput(event.target));
-    const adapter=root&&(adapterFor(root)??(numericInput(root)?inputAdapter(root as HTMLInputElement):undefined));
-    if(!root||!adapter||!(adapter.actual||adapter.buttonStep)||amountDial||drag?.configuring)return;
-    stop(event);stopHold();if(drag)finish();if(drag)return;beginGrid(root,adapter);refreshCursor();
-  },true);
+  // Pointer events only report the first press and final release of a mouse
+  // chord. Compatibility mouse events supply the intermediate button changes.
+  let sidePress:{root:HTMLElement;adapter:ValueDragAdapter;down:number;seen:number}|undefined;
+  const sideDown=(event:MouseEvent)=>{
+    // Do not cancel pointerdown: that suppresses the compatibility mouse
+    // events needed to observe the second button in a chord.
+    const consume=()=>{if(event.type==='pointerdown')event.stopImmediatePropagation();else stop(event);};
+    if(event.button!==3&&event.button!==4)return false;
+    const bit=event.button===3?8:16;
+    if(sidePress){sidePress.down|=bit;sidePress.seen|=bit;consume();return true;}
+    const spatial=getSpatialValueDrag(),field=numericInput(event.target),root=spatial?.root??rootFor(event.target,field)??cursorRoot;
+    const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(numericInput(root)?inputAdapter(root as HTMLInputElement):undefined)):undefined;
+    if(!root||!adapter||!(adapter.actual||adapter.buttonStep)||amountDial||drag?.configuring)return false;
+    spatial?.beginAdjustment();
+    sidePress={root,adapter,down:bit,seen:bit};consume();return true;
+  };
+  const sideUp=(event:MouseEvent)=>{
+    if(!sidePress||(event.button!==3&&event.button!==4))return false;
+    const bit=event.button===3?8:16;
+    stop(event);sidePress.down&=~bit;
+    if(sidePress.down)return true;
+    const {root,adapter,seen}=sidePress;sidePress=undefined;
+    if(!root.isConnected||amountDial||drag?.configuring)return true;
+    stopHold();if(drag)finish();if(drag)return true;
+    if(seen===24){if(!multiplierEdit)openSetting(root,buttonMode??'increment',lastPoint);return true;}
+    if(seen===16){beginGrid(root,adapter);return true;}
+    clearGridEdit();buttonMode=buttonMode==='multiply'?undefined:'multiply';subdivision=undefined;buttonAxes.delete(root);directDigits=undefined;
+    if(!buttonMode){gridSteps.delete(root);directGridEntry.delete(root);}
+    return true;
+  };
+  interactionEvent('mousedown',event=>{sideDown(event);});
+  interactionEvent('mouseup',event=>{sideUp(event);});
   interactionEvent('pointerdown',event=>{
     if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}
     
+    if(event.pointerType!=='touch'&&sideDown(event)){claimUIPress(event.pointerId,event.pointerType,event.buttons);return;}
     const spatial=getSpatialValueDrag();
     if(spatial&&!amountDial&&!speedReadout&&event.pointerType!=='touch'){
       if(event.button===0&&!gridEdit){
@@ -372,17 +395,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       }
       if(event.button===1||event.button===2||event.button===3||event.button===4)spatial.beginAdjustment();
     }
-    if(event.pointerType!=='touch'&&(event.button===1||event.button===3||event.button===4)&&!amountDial){
+    if(event.pointerType!=='touch'&&event.button===1&&!amountDial){
       const field=numericInput(event.target),root=rootFor(event.target,field)??cursorRoot;
       const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(field?inputAdapter(field):undefined)):undefined;
       if(root&&adapter&&(adapter.actual||adapter.buttonStep)&&!drag?.configuring){
         stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();
         if(drag)finish();if(drag)return;
-        if(event.button===1){flipValue(root,adapter);return;}
-        if(event.button===4){gridPointerHandled=true;beginGrid(root,adapter);return;}
-        clearGridEdit();buttonMode=buttonMode==='multiply'?undefined:'multiply';subdivision=undefined;buttonAxes.delete(root);directDigits=undefined;
-        if(!buttonMode){gridSteps.delete(root);directGridEntry.delete(root);}
-        return;
+        flipValue(root,adapter);return;
       }
     }
     directDigits=undefined;
@@ -460,11 +479,11 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const next=horizontalValue(config,bounded);if(next!==current.next){const before=current.adapter.actual?.()??current.next;current.next=next;current.adapter.input(next);const actual=current.adapter.actual?.()??next;if(before!==actual)recent.set(current.root,[before,actual]);}
   };
   relative.observeMove(move);
-  interactionEvent('pointerup',event=>{if(held&&event.button===held.button){const current=held.owner;stopHold();stop(event);suppressClick=true;current.released=true;if(drag===current&&!multiplierEdit)confirmSliding();return;}if(buttonDriven(drag))return;if(amountDial&&drag===amountOwner||operationLocked&&!relative.active||drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);});
+  interactionEvent('pointerup',event=>{if(event.pointerType!=='touch'&&sideUp(event))return;if(held&&event.button===held.button){const current=held.owner;stopHold();stop(event);suppressClick=true;current.released=true;if(drag===current&&!multiplierEdit)confirmSliding();return;}if(buttonDriven(drag))return;if(amountDial&&drag===amountOwner||operationLocked&&!relative.active||drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);});
   window.addEventListener('mouseup',event=>{if(buttonDriven(drag))return;if((!amountDial||drag!==amountOwner)&&drag?.active&&relative.active&&!drag.selected&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
   window.addEventListener('mousedown',event=>{if(buttonDriven(drag))return;if(amountDial&&drag===amountOwner)return;if(event.button===0&&multiplierEdit){stop(event);acceptMultiplier();suppressClick=true;return;}if(relative.locked&&drag?.active&&!drag.configuring&&event.button===0){stop(event);if(drag.released)confirmSliding();}},true);
   window.addEventListener('dragstart',event=>{if(!amountDial&&drag&&!drag.selected)stop(event);},true);
-  interactionEvent('pointercancel',event=>{if(held){stopHold();finish(true);return;}if(!amountDial&&drag?.id===event.pointerId&&!drag.selected&&!drag.configuring&&!relative.active&&!operationLocked)finish(true);});
+  interactionEvent('pointercancel',event=>{sidePress=undefined;if(held){stopHold();finish(true);return;}if(!amountDial&&drag?.id===event.pointerId&&!drag.selected&&!drag.configuring&&!relative.active&&!operationLocked)finish(true);});
   window.addEventListener('lostpointercapture',event=>{if(!amountDial&&drag?.id===event.pointerId&&!drag.active)finish(true);},true);
   const resume=(accept=true)=>{const current=drag;if(!current?.configuring)return;current.configuring=false;current.adapter.configure?.close(accept);const config=current.adapter.read();if(!config){finish(true);return;}current.config=config;current.next=config.value;current.released=true;suppressClick=false;current.root.dataset.mathActive='';startSliding(current);};
   const gridBounds=(current:Drag)=>{
@@ -560,7 +579,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   });
   function handleSliderKey(event:KeyboardEvent){
    if(event.key!=='Shift')pendingSettingShift=false;
-   const shortcut=({pause:'e',insert:'a',home:'s',pageup:'d'} as Record<string,string>)[event.key.toLowerCase()];
+   const shortcut=({pause:'e',insert:'a',pageup:'d'} as Record<string,string>)[event.key.toLowerCase()];
    // The open setting owns keyboard text before hover/grid shortcuts.
    if(speedReadout&&!amountDial&&!multiplierEdit&&!drag?.configuring&&!event.ctrlKey&&!event.altKey&&!event.metaKey&&!event.isComposing){
     const key=event.key;
@@ -625,7 +644,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(adapter&&(adapter.actual||adapter.buttonStep)){
       stop(event);if(event.repeat)return;stopHold();if(drag)finish();if(drag)return;
       if(shortcut==='a'){const before=compressedDisplay;setCompressedDisplay(!before);universalHistory.record('ui.sliderDisplay',before,!before,['ui'],universalHistory.contextPath);return;}
-      if(shortcut==='s'||shortcut==='d'){openSetting(owner,shortcut==='d'?'rate':buttonMode??'increment',lastPoint);return;}
+      if(shortcut==='d'){openSetting(owner,'rate',lastPoint);return;}
       if(shortcut==='e'){beginGrid(owner,adapter);return;}
 
     }
@@ -731,7 +750,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   interactionEvent('keydown',event=>handleSliderKey(event));
   window.addEventListener('contextmenu',event=>{const target=event.target;const field=numericInput(target),root=rootFor(target,field);const adapter=root?adapterFor(root):undefined;if(root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter))stop(event);},true);
   window.addEventListener('click',event=>{if((!amountDial||drag!==amountOwner)&&suppressClick&&event.detail>0){suppressClick=false;stop(event);}},true);
-  const cancelAll=()=>{pendingSettingShift=false;clearGridEdit();stopHold();enterHeld=false;altConsumed=false;endMultiplier(true);while(drag)finish(true);getSpatialValueDrag()?.finish(true);};
+  const cancelAll=()=>{sidePress=undefined;pendingSettingShift=false;clearGridEdit();stopHold();enterHeld=false;altConsumed=false;endMultiplier(true);while(drag)finish(true);getSpatialValueDrag()?.finish(true);};
   window.addEventListener('blur',cancelAll);window.addEventListener(PAGE_INPUT_SUSPEND,cancelAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});
   observeSpatialValueDrag(previous=>{
