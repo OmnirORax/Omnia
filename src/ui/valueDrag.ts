@@ -104,7 +104,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let altConsumed=false;
   const arithmeticBases=new WeakMap<HTMLElement,{value:number;direction?:'multiply'|'divide'}>();
   let periodPress:{root:HTMLElement;value:number;chosen:boolean}|undefined;
-   const referenceBounds=new WeakMap<HTMLElement,{low:number;high:number}>();
+   const referenceBounds=new WeakMap<HTMLElement,{low:number;high:number;source:'Shift'|'Control'}>();
   let directDigits:{root:HTMLElement;text:string;time:number}|undefined;
   let lastGridDenominator=readMB4Denominator();
   const mb4Preferences=sliderIncrementPreference(root=>adapterFor(root)?.preferenceLabel,'mb4-denominator');
@@ -198,7 +198,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   };
   const beginGrid=(root:HTMLElement,adapter:ValueDragAdapter,fullRange?:boolean)=>{
     const config=adapter.read();if(!config)return;
-    const value=adapter.actual?.()??config.value,bounds=adapter.bounds?.()??config,selected=referenceBounds.get(root);
+    const value=adapter.actual?.()??config.value,bounds=adapter.bounds?.()??config,reference=referenceBounds.get(root),selected=fullRange===undefined||reference?.source==='Shift'?reference:undefined;
     const low=selected?.low??bounds.min??0,high=selected?.high??(fullRange||value===0||value===low?bounds.max??config.incrementMaximum:value);
     if(adapter.actual)adapter.cancel(config.value);
     if(high===undefined||!Number.isFinite(low)||!Number.isFinite(high)||high<=low){reportSystemMessage('Set a nonzero finite range before defining a grid.');return;}
@@ -206,7 +206,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const remembered=fullRange!==undefined?mb4Count(root):undefined;
     if(remembered!==undefined&&(!grids.has(root)||mb4Active.get(root)!==grids.get(root))){
       const grid=new FractionGrid(remembered,{low,high});grid.hidden=true;grid.anchor(value,{low,high});
-      if(!selected)customGridBounds.delete(root);buttonAxes.delete(root);grids.set(root,grid);mb4Active.set(root,grid);adapter.refreshDisplay?.();return;
+      if(!selected){referenceBounds.delete(root);customGridBounds.delete(root);}buttonAxes.delete(root);grids.set(root,grid);mb4Active.set(root,grid);adapter.refreshDisplay?.();return;
     }
     gridEdit={root,digits:'',bounded:{low,high},mouse:fullRange!==undefined};showGrid();
   };
@@ -449,7 +449,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       const grid=new FractionGrid(value,edit.mouse?edit.bounded:undefined);
       if(edit.mouse){
         grid.hidden=true;
-        if(!previousReference)customGridBounds.delete(edit.root);
+        if(previousReference?.source!=='Shift'){referenceBounds.delete(edit.root);customGridBounds.delete(edit.root);}
         grid.anchor(adapter.actual?.()??config.value,edit.bounded);
       }else customGridBounds.set(edit.root,edit.bounded);
       grids.set(edit.root,grid);
@@ -689,7 +689,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const adapter=adapterFor(owner)??(numericInput(owner)?inputAdapter(owner as HTMLInputElement):undefined);
     if(adapter&&(adapter.actual||adapter.buttonStep)){
       stop(event);if(event.repeat)return;stopHold();if(drag)finish();if(drag)return;
-      if(referenceBounds.has(owner)){referenceBounds.delete(owner);customGridBounds.delete(owner);grids.get(owner)?.forget();}
+      if(referenceBounds.get(owner)?.source===event.key){referenceBounds.delete(owner);customGridBounds.delete(owner);grids.get(owner)?.forget();}
       else{
         const config=adapter.read();if(!config)return;
         const bounds=adapter.bounds?.()??config,pair=recent.get(owner);
@@ -697,7 +697,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         const high=event.key==='Shift'&&pair?Math.max(...pair):bounds.max??config.incrementMaximum;
         if(adapter.actual)adapter.cancel(config.value);
         if((event.key==='Shift'&&!pair)||high===undefined||!Number.isFinite(high)||!Number.isFinite(low)||high<=low){reportSystemMessage('Set a nonzero finite range first.');return;}
-        referenceBounds.set(owner,{low,high});customGridBounds.set(owner,{low,high});
+        referenceBounds.set(owner,{low,high,source:event.key});customGridBounds.set(owner,{low,high});
       }
       clearGridEdit();subdivision=undefined;buttonAxes.delete(owner);adapter.refreshDisplay?.();return;
     }

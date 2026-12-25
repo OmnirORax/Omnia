@@ -133,6 +133,28 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   fieldClick(0);assert.ok(Math.abs(value-44)<1e-8,'MB4 subdivides the locked interval');
   fieldClick(0);assert.ok(Math.abs(value-38.5)<1e-8);
   fieldClick(0);fieldClick(0);assert.ok(Math.abs(value-33)<1e-8,'MB4 respects locked minimum');
+  // Ctrl's full-range reference must not turn a subsequent Shift into
+  // an unlock. Shift explicitly selects the two most recent grid values.
+  const nested=new Element();let nestedValue=100;doc.elementFromPoint=()=>nested;
+  nested.closest=selector=>selector==='[data-value-drag]'?nested:null;
+  const disposeNested=registerValueDrag(nested,{read:()=>({value:nestedValue,min:0,max:200}),actual:()=>nestedValue,bounds:()=>({min:0,max:200}),subdivide:v=>{nestedValue=v;return true;},input:v=>{nestedValue=v;},commit:v=>{nestedValue=v;},cancel:()=>{}});
+  send('pointermove',{target:nested});
+  const nestedClick=(button,extra={})=>{send('pointerdown',{target:nested,button,buttons:[1,4,2,8,16][button],...extra});send('pointerup',{target:nested,button,buttons:0,...extra});};
+  nestedClick(3); // Reuse the remembered three-part grid based on 100.
+  nestedClick(0);nestedClick(0);nestedClick(2);
+  assert.ok(Math.abs(nestedValue-200/3)<1e-8);
+  key('Control',{ctrlKey:true});
+  send('keydown',{key:'Shift',shiftKey:true});
+  nestedClick(3,{shiftKey:true});
+  send('keyup',{key:'Shift'});
+  key('3');nestedClick(0);
+  assert.ok(Math.abs(nestedValue-200/3)<1e-8);
+  nestedClick(2);assert.ok(Math.abs(nestedValue-200/3)<1e-8);
+  nestedClick(0);assert.ok(Math.abs(nestedValue-500/9)<1e-8,'one third of the 33.333 interval');
+  nestedClick(0);assert.ok(Math.abs(nestedValue-400/9)<1e-8);
+  nestedClick(0);nestedClick(0);assert.ok(Math.abs(nestedValue-100/3)<1e-8);
+  nestedClick(2);assert.ok(Math.abs(nestedValue-400/9)<1e-8);
+  disposeNested();
   release();
  }finally{getSpatialValueDrag()?.finish(true);for(const [key,value] of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
 });
