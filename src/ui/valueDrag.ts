@@ -98,7 +98,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let subdivision:{root:HTMLElement;low:number;high:number;index:number;entrySide:number}|undefined;
   let drag:Drag|undefined,suppressClick=false,enterHeld=false,operationLocked=false;const suspended:Drag[]=[];
   let buttonMode:SelectionMode|undefined,altConsumed=false;
-  const referenceBounds=new WeakMap<HTMLElement,{low:number;high:number}>();
+  const arithmeticBases=new WeakMap<HTMLElement,number>();
+   const referenceBounds=new WeakMap<HTMLElement,{low:number;high:number}>();
   let directDigits:{root:HTMLElement;text:string;time:number}|undefined;
   let gridEdit:{root:HTMLElement;digits:string;bounded:{low:number;high:number}}|undefined;
   const directGridEntry=new WeakSet<HTMLElement>();
@@ -145,7 +146,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       else if(denominator){glyph='÷';value=String(denominator);}
       else if(axis){glyph='½';value='2^'+axis.index;}
       else {const bounds=referenceBounds.get(next),config=drag?.root===next?drag.config:adapter?.bounds?.()??(field&&!adapter?inputAdapter(field).read():undefined);value=amountExpressions.increment??compactNumber(amounts.increment??(bounds?Number(((bounds.high-bounds.low)/100).toPrecision(12)):defaultValueIncrement(config??{value:0})));}
-      const image=configuredCursor(glyph,value);
+      if(arithmeticBases.has(next))glyph='·'+glyph;
+       const image=configuredCursor(glyph,value);
       if(next.style.cursor!==image)next.style.setProperty('cursor',image,'important');
     }
   };
@@ -530,7 +532,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(operationLocked&&!relative.active)checkpoint(current);return true;
    }
    const before=current.adapter.actual?.()??current.next;
-   const delta=current.selected!=='multiply'?(factor>1?1:-1)*incrementAmount(current)*count:undefined;
+   const base=arithmeticBases.get(current.root);
+    const delta=current.selected!=='multiply'?(factor>1?1:-1)*incrementAmount(current)*count:base!==undefined?(factor>1?1:-1)*base*(amounts.multiply-1)*count:undefined;
    if(current.selected==='multiply')factor=(factor>1?amounts.multiply:1/amounts.multiply)**count;
    const point=relative.position;
    if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
@@ -607,7 +610,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(gridEdit){stop(event);return;}
       stop(event);if(event.repeat)return;
       if(drag?.root===spatial.root){if(drag.text!==undefined&&!drag.adapter.text?.accept(drag.text))return;drag.text=undefined;finish();}
-      if(spatial.selectAxis(event.key==='ArrowUp'||event.key==='ArrowDown'?'y':'x')){recent.delete(spatial.root);buttonAxes.delete(spatial.root);gridSteps.delete(spatial.root);customGridBounds.delete(spatial.root);referenceBounds.delete(spatial.root);subdivision=undefined;}
+      if(spatial.selectAxis(event.key==='ArrowUp'||event.key==='ArrowDown'?'y':'x')){recent.delete(spatial.root);arithmeticBases.delete(spatial.root);buttonAxes.delete(spatial.root);gridSteps.delete(spatial.root);customGridBounds.delete(spatial.root);referenceBounds.delete(spatial.root);subdivision=undefined;}
       spatial.beginAdjustment();return;
     }
     if(plain&&!gridEdit&&(event.key==='Escape'||event.key==='Enter'&&drag?.text===undefined)){
@@ -622,7 +625,16 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(/^\d$/.test(event.key)||event.key==='Backspace'||event.key==='Delete'){stop(event);if(!event.repeat){gridEdit.digits=event.key==='Backspace'?gridEdit.digits.slice(0,-1):event.key==='Delete'?'':(gridEdit.digits+event.key).slice(0,6);showGrid();}return;}
    }
    const owner=speedReadout??spatial?.root??cursorRoot??drag?.root;
-   if(owner&&owner!==speedReadout&&!event.altKey&&!event.metaKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!drag?.configuring&&drag?.text===undefined&&(event.key==='Shift'||event.key==='Control')){
+   if(owner&&owner!==speedReadout&&event.key==='.'&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.metaKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!gridEdit&&!drag?.configuring&&drag?.text===undefined){
+     const adapter=adapterFor(owner)??(numericInput(owner)?inputAdapter(owner as HTMLInputElement):undefined);
+     if(adapter&&(adapter.actual||adapter.buttonStep)){
+       stop(event);if(event.repeat)return;stopHold();if(drag)finish();if(drag)return;
+       if(arithmeticBases.has(owner))arithmeticBases.delete(owner);
+       else{const config=adapter.read();if(!config)return;const value=adapter.actual?.()??config.value;if(adapter.actual)adapter.cancel(config.value);if(Number.isFinite(value))arithmeticBases.set(owner,value);}
+       refreshCursor();return;
+     }
+    }
+    if(owner&&owner!==speedReadout&&!event.altKey&&!event.metaKey&&!event.isComposing&&!amountDial&&!multiplierEdit&&!drag?.configuring&&drag?.text===undefined&&(event.key==='Shift'||event.key==='Control')){
     const adapter=adapterFor(owner)??(numericInput(owner)?inputAdapter(owner as HTMLInputElement):undefined);
     if(adapter&&(adapter.actual||adapter.buttonStep)){
       stop(event);if(event.repeat)return;stopHold();if(drag)finish();if(drag)return;
@@ -759,7 +771,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       if(drag?.root===previous.root){drag.text=undefined;finish();}
       if(cursorRoot===previous.root&&previous.root.isConnected){previous.root.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=undefined;}
       if(speedReadout)closeSpeed();
-      recent.delete(previous.root);buttonAxes.delete(previous.root);gridSteps.delete(previous.root);customGridBounds.delete(previous.root);referenceBounds.delete(previous.root);
+      recent.delete(previous.root);arithmeticBases.delete(previous.root);buttonAxes.delete(previous.root);gridSteps.delete(previous.root);customGridBounds.delete(previous.root);referenceBounds.delete(previous.root);
     }
     refreshCursor();
   });

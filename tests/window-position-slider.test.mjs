@@ -74,6 +74,17 @@ test('picked-up window routes backdrop bounds, fraction setup and arithmetic thr
   assert.ok(Math.abs(value-110/3)<1e-8);
   assert.equal(sliderMetric(field,value,0,100).text,'22/60');
   const other=new Element();assert.equal(sliderMetric(other,50,20,80),undefined);key('Insert');assert.equal(sliderMetric(other,50,20,80).text,'1/2');key('Insert');assert.equal(sliderMetric(other,50,20,80),undefined);
+  // A fresh numeric owner uses the default multiplier and a frozen baseline.
+  const locked=new Element();let n=10;doc.elementFromPoint=()=>locked;
+  locked.closest=selector=>selector==='[data-value-drag]'?locked:null;
+  const disposeLocked=registerValueDrag(locked,{read:()=>({value:n,min:0,max:100,step:1}),actual:()=>n,input:v=>{n=v;},commit:v=>{n=v;},cancel:()=>{}});
+  send('pointermove',{target:locked});key('.');
+  const lockedClick=button=>{send('pointerdown',{target:locked,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target:locked,button,buttons:0});};
+  lockedClick(3);lockedClick(2);assert.equal(n,20);
+  lockedClick(2);assert.equal(n,30);
+  lockedClick(0);assert.equal(n,20);
+  key('.');lockedClick(2);assert.equal(n,40);
+  disposeLocked();
   release();
  }finally{getSpatialValueDrag()?.finish(true);for(const [key,value] of Object.entries(saved)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
 });
