@@ -30,7 +30,7 @@ export function localConversation(directory,index,profile,document){
   const value={version:1,revision:randomUUID(),turns};await writeLocalJSON(path,value);return value;
  }
  return {
-  async input(prompt,position){
+  async input(prompt,position,contextWindow){
    if(!validText(prompt))throw Error('Invalid ChatGPT message.');
    const current=await read();
    const {revision}=current;
@@ -38,7 +38,10 @@ export function localConversation(directory,index,profile,document){
    const turns=position===undefined?current.turns:current.turns.slice(0,position);
    // Bound inference input independently of the full editable transcript.
    const message={role:'user',content:prompt};
-   let remaining=MAX_BYTES-2-Buffer.byteLength(JSON.stringify(message)),start=turns.length;
+   const budget=contextWindow===undefined?MAX_BYTES:Math.min(MAX_BYTES,Math.floor(contextWindow*0.75));
+   // UTF-8 bytes plus JSON framing are a conservative token proxy, not a tokenizer.
+   let remaining=budget-2-Buffer.byteLength(JSON.stringify(message)),start=turns.length;
+   if(remaining<0)throw Error('Current message exceeds the estimated model input budget.');
    const selected=[];
    for(let i=turns.length-1;i>=0;i--){
     const turn=turns[i],size=Buffer.byteLength(JSON.stringify(turn))+1;
@@ -50,7 +53,8 @@ export function localConversation(directory,index,profile,document){
     }
     break;
    }
-   return {revision,input:[...selected,message],omitted:start};
+   const input=[...selected,message];
+   return {revision,input,omitted:start,...(contextWindow===undefined?{}:{context:{used:Buffer.byteLength(JSON.stringify(input)),budget,window:contextWindow}})};
   },
   async accept(revision,prompt,text,position){
    if(!validRevision(revision)||!validText(prompt)||!validText(text))throw Error('Invalid ChatGPT message.');

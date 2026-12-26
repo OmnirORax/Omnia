@@ -125,7 +125,7 @@ export async function listModels(profile,fetcher=platformFetch){
  assert(profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const data=await json(RESOURCE+'/models',{headers:{authorization:'Bearer '+profile.accessToken}},fetcher);
  assert(Array.isArray(data.models),'Unexpected model catalog.');
- return data.models.filter(m=>m.visibility==='list'&&nonempty(m.slug)&&nonempty(m.display_name)).map(m=>({slug:m.slug,name:m.display_name}));
+ return data.models.filter(m=>m.visibility==='list'&&nonempty(m.slug)&&nonempty(m.display_name)).map(m=>({slug:m.slug,name:m.display_name,...(Number.isSafeInteger(m.context_window)&&m.context_window>=8192?{contextWindow:m.context_window}:{})}));
 }
 // Diagnostics include only response metadata and recognized structured fields.
 // Never print raw response bodies, arbitrary provider messages or request headers.

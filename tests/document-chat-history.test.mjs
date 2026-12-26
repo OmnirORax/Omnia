@@ -83,3 +83,18 @@ test('regeneration replaces context without retaining alternate branches',async(
   assert.equal(chat.reset,undefined);
  }finally{await rm(directory,{recursive:true,force:true});}
 });
+
+test('model budget reserves output space and preserves the newest context',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'omnium-model-budget-'));
+ try{
+  const chat=localConversation(directory,0,profile,doc);
+  await chat.sync([{role:'user',content:'a'.repeat(30000)},{role:'assistant',content:'recent'}]);
+  const small=await chat.input('next',undefined,8192),large=await chat.input('next',undefined,65536);
+  assert.equal(small.context.budget,6144);
+  assert.ok(small.context.used<=small.context.budget);
+  assert.ok(small.omitted>0);assert.equal(large.omitted,0);
+  assert.equal(small.input.at(-2).content,'recent');
+  await assert.rejects(chat.input('x'.repeat(7000),undefined,8192),/input budget/);
+  assert.equal((await chat.inspect()).turns[0].content.length,30000);
+ }finally{await rm(directory,{recursive:true,force:true});}
+});
