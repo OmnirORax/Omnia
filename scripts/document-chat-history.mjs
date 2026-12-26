@@ -57,6 +57,7 @@ export function localConversation(directory,index,profile,document){
    if(size>MAX_BYTES)throw Error('ChatGPT conversation message exceeds the local history limit.');
    await write(turns.slice(start),branches.slice(-8));
   },
+  async sync(turns){if(!validTurns(turns)||Buffer.byteLength(JSON.stringify(turns))>MAX_BYTES)throw Error('Invalid ChatGPT message.');const current=await read();if(JSON.stringify(current.turns)!==JSON.stringify(turns))await write(turns,[]);},
   async inspect(){const current=await read();return {revision:current.revision,turns:current.turns,branches:(current.branches??[]).map(b=>({id:b.id,preview:b.turns[0]?.content?.slice(0,80)??'Conversation'}))};},
   async switchBranch(id){const current=await read();const branches=current.branches??[];const branch=branches.find(b=>b.id===id);if(!branch||!validTurns(branch.turns))throw Error('Invalid ChatGPT message.');await write(branch.turns,[...branches.filter(b=>b.id!==id),{id:randomUUID(),turns:current.turns}].slice(-8));},
   async reset(){await write([]);}

@@ -267,17 +267,20 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     chatting=true;updateControls();input.readOnly=true;feedback('ChatGPT is responding…');
     try{
-      // Only send context that is still represented by this document.
-      // Manual edits or clearing the transcript invalidate the saved context.
-      if(turns.length){
-        const suffix=Array.from({length:turns.length/2},(_,i)=>
-          '**You**\n\n'+turns[i*2].content+'\n\n**ChatGPT**\n\n'+turns[i*2+1].content+'\n\n'
-        ).join('\n\n');
-        if(!before.toString().endsWith(suffix)){
-          await chat.reset(Number(account.value));
-          await refreshMessages();
-          if(position!==undefined){feedback('Conversation changed. Select a message from the current document.');return;}
-        }
+      // Read the visible transcript immediately before sending.
+      const source=before.toString();
+      const parts=source.split(/(?:^|\n\n)\*\*You\*\*\n\n/).slice(1);
+      const visible:{role:string;content:string}[]=[];
+      for(const part of parts){
+        const marker='\n\n**ChatGPT**\n\n',index=part.indexOf(marker);
+        if(index<0)continue;
+        const user=part.slice(0,index).trim(),assistant=part.slice(index+marker.length).trim();
+        if(user&&assistant)visible.push({role:'user',content:user},{role:'assistant',content:assistant});
+      }
+      if(JSON.stringify(visible)!==JSON.stringify(turns)){
+        await chat.sync(Number(account.value),visible);
+        await refreshMessages();
+        if(position!==undefined){feedback('Transcript updated. Select the message again.');return;}
       }
       let length=at+prefix.length;
       const result=await chat.send(prompt,delta=>{

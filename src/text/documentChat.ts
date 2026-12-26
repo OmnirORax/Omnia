@@ -43,6 +43,7 @@ export function documentChat(origin:Origin){
   async models(account:number){return (await request<{models:Model[]}>({action:'models',account})).models;},
   async inspect(account:number){return request<{revision:string;turns:{role:string;content:string}[];branches:{id:string;preview:string}[]}>({action:'inspect',account,document});},
   async branch(account:number,id:string){await request({action:'branch',account,document,id});},
+  async sync(account:number,turns:{role:string;content:string}[]){await request({action:'sync',account,document,turns});},
   async reset(account:number){await request<{ok:boolean}>({action:'reset',account,document});},
   async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number){
    const {text,revision}=await streamChat({action:'chat',account,model,effort,document,prompt,position},onDelta,signal);

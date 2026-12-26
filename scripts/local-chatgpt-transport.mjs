@@ -81,11 +81,12 @@ export function localChatGPTPlugin(){
      }
      const index=body.account;
      if(!Number.isInteger(index)||!state.profiles[index]?.accessToken)return {status:400,data:{error:'Select a saved ChatGPT connection.'}};
-     if(['accept','reset','inspect','branch'].includes(body.action)){
+     if(['accept','reset','inspect','branch','sync'].includes(body.action)){
       stage='conversation history';
       if(!connected(state.profiles[index])||!validDocument(body.document))return {status:400,data:{error:'Invalid ChatGPT conversation.'}};
       const conversation=localConversation(directory,index,state.profiles[index],body.document);
       if(body.action==='inspect')return {data:await conversation.inspect()};
+      if(body.action==='sync'){await conversation.sync(body.turns);return {data:{ok:true}};}
       if(body.action==='branch'){await conversation.switchBranch(body.id);return {data:{ok:true}};}
       if(body.action==='reset')await conversation.reset();
       else await conversation.accept(body.revision,body.prompt,body.text,body.position);
