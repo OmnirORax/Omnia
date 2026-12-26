@@ -41,7 +41,7 @@ test('text and UI decoration switch together even when a legacy background has a
  assert.equal(properties.get('--visual-text-textShadow'),'none');assert.equal(properties.get('--visual-background'),'#11223380');
  updateUIAppearance({text:{color:'#204060',glowColor:'#00aaff',glow:2,glowSpread:10},background});
  assert.ok(properties.get('--visual-text-border-shadow').includes('#00aaff'));assert.equal(properties.get('--visual-text-border-color'),'#204060');
- assert.equal(rules.length,1);assert.ok(rules[0].textContent.includes('!important'));assert.ok(rules[0].textContent.includes('.panel'));assert.ok(rules[0].textContent.includes('input'));
+ assert.equal(rules.length,1);assert.ok(rules[0].textContent.includes('!important'));assert.ok(rules[0].textContent.includes('.panel'));assert.ok(rules[0].textContent.includes('input'));assert.ok(rules[0].textContent.includes('button:not([data-ui-visual-kind="icon"])'));
  assert.equal(properties.has('--visual-background-glow'),false);
  const uiEmission={...DEFAULT_UI_EMISSION,enabled:true},palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission};
  const rule={enabled:true,manual:[],acChannels:['glyphGlow','border','borderGlow'],imageV2:{uiEmission}};
