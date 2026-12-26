@@ -258,7 +258,7 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
  const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
   headers:{authorization:'Bearer '+profile.accessToken,'content-type':'application/json',accept:'text/event-stream'},
   body:JSON.stringify({model,input:typeof input==='string'?[{role:'user',content:input}]:input,store:false,stream:true,...(effort===undefined?{}:{reasoning:{effort}})})});
- return streamText(response,onDelta,[profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.map(m=>m.content))]);
+ return streamText(response,onDelta,[profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:m.content.flatMap(part=>[part.text,part.image_url])))]);
 }
 
 // A single CLI process owns one credential store at a time; the lock prevents

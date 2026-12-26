@@ -99,6 +99,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     Regenerate:['M20 7v5h-5','M4 17v-5h5','M5.5 9A7 7 0 0 1 18 6l2 3','M4 15l2 3a7 7 0 0 0 12.5-3'],
     Send:['M12 20V4','m5 11 7-7 7 7'],
     Stop:['M6 6h12v12H6z'],
+    Attach:['M21 11.5l-8.5 8.5a5 5 0 0 1-7-7L15 3.5a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8'],
     Account:['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']
   };
   function setIcon(button:HTMLButtonElement,label:string){
@@ -224,7 +225,34 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
   controls.append(accountToggle,model,effort,regenerate,accountPanel);
   controls.addEventListener('keydown',event=>event.stopPropagation());
-  composer.append(input,send);
+  const attach=makeButton('Attach');setIcon(attach,'Attach');
+  const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
+  const attachmentList=document.createElement('div');attachmentList.className='document-chat-attachments';
+  let attachments:{name:string;text?:string;image?:string}[]=[];
+  function renderAttachments(){
+    attachmentList.replaceChildren(...attachments.map((file,i)=>{const button=makeButton(file.name+' ×');button.title='Remove '+file.name;button.disabled=chatting;button.onclick=()=>{if(!chatting){attachments.splice(i,1);renderAttachments();}};return button;}));
+  }
+  attach.onclick=()=>{if(!chatting&&!loading)picker.click();};
+  picker.onchange=async()=>{
+    const files=Array.from(picker.files??[]);picker.value='';
+    if(chatting||loading)return;
+    loading=true;updateControls();
+    try{
+      for(const file of files){
+        if(attachments.length>=4||file.size>3000000)throw Error('Attach up to four files, each at most 3 MB.');
+        const name=file.name.replace(/[\r\n]/g,' ');
+        if(/^image\/(png|jpeg|webp|gif)$/.test(file.type)){
+          const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read image.'));reader.readAsDataURL(file);});
+          attachments.push({name,image});
+        }else if(/\.(txt|md|csv|json|xml|log|ts|js|py|html|css)$/i.test(name)){
+          const text=await file.text();if(text.length>100000)throw Error('Text attachment exceeds 100,000 characters.');
+          attachments.push({name,text});
+        }else throw Error('Unsupported attachment type.');
+      }
+    }catch(error){feedback(error instanceof Error?error.message:String(error));}
+    finally{loading=false;updateControls();renderAttachments();}
+  };
+  composer.append(attach,picker,input,send);
   const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
   const chatToggle=makeButton('');chatToggle.className='document-chat-toggle';chatToggle.title='ChatGPT';chatToggle.setAttribute('aria-label','Toggle ChatGPT');chatToggle.setAttribute('aria-expanded','false');
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
@@ -233,7 +261,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let chatConfigured=false;
   function showChat(open:boolean){chatPanel.hidden=!open;chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
-  chatPanel.append(controls,composer);
+  chatPanel.append(controls,attachmentList,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
@@ -245,7 +273,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   async function sendChat(override?:string,position?:number){
     if(!editor||chatting||loading||!model.value)return;
     const target=editor;
-    const prompt=override??input.value.trim();
+    const files=override===undefined?attachments.slice():[];
+    const images=files.flatMap(file=>file.image?[file.image]:[]);
+    const prompt=override??[input.value.trim(),...files.map(file=>file.text!==undefined?'[File: '+file.name+']\n'+file.text:'[Image attached for this request: '+file.name+']')].filter(Boolean).join('\n\n');
     if(!prompt){input.focus();return;}
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
     const before=target.state.doc,at=before.length,selection=target.state.selection;
@@ -270,7 +300,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(shown&&view.root.isConnected){syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}finally{syncing=false;}}
       streaming=false;shown=false;
     }
-    chatting=true;updateControls();input.readOnly=true;feedback('ChatGPT is responding…');
+    chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback('ChatGPT is responding…');
     try{
       await chat.sync(Number(account.value),visible);
       controller.signal.throwIfAborted();
@@ -280,7 +310,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
         length+=delta.length;if(length>200000)throw Error('Response exceeds the document size limit.');
         streaming=true;received+=delta;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
-      },controller.signal,Number(account.value),model.value,effort.value||undefined,position,(omitted,context)=>{feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));});
+      },controller.signal,Number(account.value),model.value,effort.value||undefined,position,(omitted,context)=>{feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images);
       restore();
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
@@ -289,7 +319,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
-        input.value='';send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
+        input.value='';if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
       input.focus();
@@ -309,7 +339,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         }else feedback(error instanceof Error?error.message:String(error));
       }
     }
-    finally{chatAbort=undefined;chatting=false;updateControls();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
+    finally{chatAbort=undefined;chatting=false;updateControls();renderAttachments();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
   }
   const bindings: import('@codemirror/view').KeyBinding[] = [
       { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },

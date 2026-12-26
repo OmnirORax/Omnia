@@ -58,3 +58,9 @@ test('native connections persist safe metadata and selection without exposing cr
   });
  }finally{await rm(directory,{recursive:true,force:true});}
 });
+
+test('image attachment input validates data URLs and rejects remote URLs',async()=>{
+ const {imageInputs}=await import('../scripts/local-chatgpt-transport.mjs');
+ assert.deepEqual(imageInputs(['data:image/png;base64,YQ==']),[{type:'input_image',image_url:'data:image/png;base64,YQ==',detail:'auto'}]);
+ assert.throws(()=>imageInputs(['https://example.com/image.png']),/Invalid image attachment/);
+});
