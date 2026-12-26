@@ -530,7 +530,7 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
           "trailGlow": {
             "propagation": "separate",
             "stops": 0,
-            "uniform": 3.5,
+            "uniform": 0,
             "spread": 20,
             "distribution": -1,
             "highlight": 0,
