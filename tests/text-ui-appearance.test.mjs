@@ -22,7 +22,7 @@ test('old text channels and background glow retire on import without changing no
 });
 test('text controls own UI decoration capabilities while fills and body channels remain independent',()=>{
  assert.ok(!visualProperties(true).some(p=>['brightness','brightnessEnabled','opacity','translucency'].includes(p.key)));
-assert.ok(targets.some(target=>target.id==="text.ui.sliderValues"&&target.label==="▭ T"&&target.binding?.selector===".value-range-box > input"&&target.properties?.includes("brightness")&&target.properties?.includes("saturation")&&target.properties?.includes("opacity")));
+assert.ok(TARGETS.some(target=>target.id==="text.ui.sliderValues"&&target.label==="▭ T"&&target.binding?.selector===".value-range-box > input"&&target.properties?.includes("brightness")&&target.properties?.includes("saturation")&&target.properties?.includes("opacity")));
  assert.ok(!visualProperties(false).some(p=>['glow','glowColor'].includes(p.key)));
  for(const target of TARGETS){
   if(target.binding?.text)assert.ok(!target.properties.some(key=>['brightness','brightnessEnabled','opacity','translucency'].includes(key)),target.id);
