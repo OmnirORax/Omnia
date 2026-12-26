@@ -1,3 +1,4 @@
+import {WEBSITE_DEFAULTS} from '../core/websiteDefaults.ts';
 import type {World} from '../core/model.ts';
 import {sameValue} from '../core/equality.ts';
 import type {ACGlowSettings} from '../properties/uiEmission.ts';
@@ -11,7 +12,7 @@ export type ACSpreadTarget='emission'|'texture'|'both';
 export type ACSliderField='transparency'|'saturation'|'intensity'|'spread';
 export const createACSliderModes=()=>({intensity:'proportional' as IntensityMode,spread:'emission' as ACSpreadTarget});
 // Global AC mode selection belongs to the field, not to the lifetime of a panel.
-export const globalACSliderModes=createACSliderModes();
+export const globalACSliderModes:{intensity:IntensityMode;spread:ACSpreadTarget}={...WEBSITE_DEFAULTS.editor.acSliderModes};
 
 type DeltaHost<D>={commit:(delta:D)=>void;preview:(delta?:D)=>void};
 type NumericHost<D>=DeltaHost<D>&{mixed?:()=>boolean};

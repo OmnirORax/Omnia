@@ -1,3 +1,4 @@
+import {WEBSITE_DEFAULTS} from '../core/websiteDefaults.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 import {acSourceTuning,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,acBWThreshold,acBlackOnly,type UiEmissionSettings} from '../properties/uiEmission.ts';
@@ -173,7 +174,7 @@ let colorFieldSource:ColorFieldSource|undefined;
 const colorFieldListeners=new Set<(carrierOnly:boolean)=>void>();
 const notifyColorFields=(carrierOnly=false)=>{for(const listener of colorFieldListeners)listener(carrierOnly);};
 // Session-wide diagnostic control, with committed state separate from live preview.
-let smoothing={enabled:true,amount:75},smoothingPreview:number|undefined;
+let smoothing:{enabled:boolean;amount:number}={...WEBSITE_DEFAULTS.editor.glyphSmoothing},smoothingPreview:number|undefined;
 const glyphSmoothingListeners=new Set<()=>void>();
 export const glyphSmoothing=()=>({...smoothing});
 export function subscribeGlyphSmoothing(listener:()=>void){glyphSmoothingListeners.add(listener);return ()=>{glyphSmoothingListeners.delete(listener);};}
