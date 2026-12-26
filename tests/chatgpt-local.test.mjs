@@ -121,7 +121,8 @@ test('valid SSE is accepted when the provider omits Content-Type, including spli
  assert.equal(await streamText(response),'');
 });
 test('missing Content-Type with a JSON body still reports structured diagnostics',async()=>{
- const response=new Response('{"detail":"private payload"}');
+ const response=new Response(new TextEncoder().encode('{"detail":"private payload"}'));
+ assert.equal(response.headers.has('content-type'),false);
  await assert.rejects(streamText(response),error=>{
   assert.match(error.message,/Content-Type=missing; body=JSON detail/);
   assert.doesNotMatch(error.message,/private payload/);return true;
