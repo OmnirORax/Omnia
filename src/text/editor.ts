@@ -271,8 +271,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       // Manual edits or clearing the transcript invalidate the saved context.
       if(turns.length){
         const suffix=Array.from({length:turns.length/2},(_,i)=>
-          '**You**\\n\\n'+turns[i*2].content+'\\n\\n**ChatGPT**\\n\\n'+turns[i*2+1].content+'\\n\\n'
-        ).join('\\n\\n');
+          '**You**\n\n'+turns[i*2].content+'\n\n**ChatGPT**\n\n'+turns[i*2+1].content+'\n\n'
+        ).join('\n\n');
         if(!before.toString().endsWith(suffix)){
           await chat.reset(Number(account.value));
           await refreshMessages();
