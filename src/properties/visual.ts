@@ -1,3 +1,5 @@
+import {validACEditor,type ACEditorSettings} from '../scene/acEditorSettings.ts';
+import {validGlyphSmoothing,type GlyphSmoothingSettings} from '../scene/glyphSmoothingSettings.ts';
 import {motifMapped} from '../scene/imageV2Settings.ts';
 import {paletteHex,paletteRGB} from '../scene/palette.ts';
 import {AUTO_COLOR_CHANNELS,paintSourceLeaves,validPaintLeafKey,type AutoColorChannel} from '../scene/autoColorChannels.ts';
@@ -23,7 +25,7 @@ export const FONT_OPTIONS = [
 export type Paint = { color?: string; brightness?:number; brightnessEnabled?:boolean; opacity?:number; glowColor?:string; translucency?: number; glow?: number; glowSpread?:number; font?: string; fontName?:string; fontSize?:number; documentFontSize?:number; palette?:TextPalette; embolden?: number };
 export type ResolvedPaint = Paint & { fixedGlow?: boolean; textContour?:boolean; patternSource?:boolean; patternContourSource?:boolean; patternGlowSource?:boolean; fieldPalette?:TextPalette; inactiveFieldPalette?:TextPalette; fieldGlowTechnique?:FieldGlowTechnique };
 export type PaintField=Exclude<keyof Paint,'palette'>;
-export type Appearance = { imageColors?:Record<string,import('../scene/autoColors.ts').AutoColorRule>; text?: Paint; background?: Paint; nodes?: NodePaint };
+export type Appearance = { acEditor?:ACEditorSettings; glyphSmoothing?:GlyphSmoothingSettings; imageColors?:Record<string,import('../scene/autoColors.ts').AutoColorRule>; text?: Paint; background?: Paint; nodes?: NodePaint };
 export const color = property({key:'color',label:'Color',kind:'color'});
 export const translucency = property({key:'translucency',label:'Translucency',kind:'number',min:0,max:1,step:.01});
 export const glowColor=property({key:'glowColor',label:'Glow color',kind:'color'});
@@ -63,6 +65,8 @@ export function validatePaint(paint: Paint | undefined, text: boolean) {
 export function validateAppearance(value: Appearance | undefined) {
   if(value===undefined)return;
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid appearance.');
+  if(value.acEditor!==undefined&&!validACEditor(value.acEditor))throw Error('Invalid AC editor settings.');
+  if(value.glyphSmoothing!==undefined&&!validGlyphSmoothing(value.glyphSmoothing))throw Error('Invalid glyph smoothing.');
   if(value.imageColors!==undefined){if(!value.imageColors||typeof value.imageColors!=='object'||Array.isArray(value.imageColors)||Object.keys(value.imageColors).length>1000)throw Error('Invalid image colour rules.');for(const [key,rule]of Object.entries(value.imageColors)){normalizeImageColorRule(rule);if(key.length>200||!rule||rule.imageV2!==undefined&&!validImageV2Settings(rule.imageV2)||typeof rule.enabled!=='boolean'||rule.inherit!==undefined&&typeof rule.inherit!=='boolean'||rule.inactiveManual!==undefined&&(!rule.inactiveManual||typeof rule.inactiveManual!=='object'||Array.isArray(rule.inactiveManual)||Object.entries(rule.inactiveManual).some(([mode,list])=>!['ac','motifs'].includes(mode)||!Array.isArray(list)||list.length>AUTO_COLOR_CHANNELS.length||list.some(channel=>!AUTO_COLOR_CHANNELS.includes(channel as AutoColorChannel))))||rule.acChannels!==undefined&&(!Array.isArray(rule.acChannels)||new Set(rule.acChannels).size!==rule.acChannels.length||rule.acChannels.some(c=>!paintSourceLeaves('ordinary').includes(c)))||rule.paintLocks!==undefined&&(!Array.isArray(rule.paintLocks)||new Set(rule.paintLocks).size!==rule.paintLocks.length||rule.paintLocks.some(c=>!validPaintLeafKey(c)))||!Array.isArray(rule.manual)||rule.manual.length>AUTO_COLOR_CHANNELS.length||rule.manual.some(channel=>!AUTO_COLOR_CHANNELS.includes(channel as AutoColorChannel)))throw Error('Invalid image colour rule.');if(key!=='default'){try{const origin=JSON.parse(key);if(!Number.isFinite(origin.born)||!Array.isArray(origin.at)||origin.at.length!==3||origin.at.some((v:unknown)=>typeof v!=='number'||!Number.isFinite(v)))throw Error();}catch{throw Error('Invalid image colour target.');}}}}
   normalizeImagePalette(value.text);retireTextChannels(value.text);if(value.background){delete value.background.glow;delete value.background.glowColor;}validatePaint(value.text,true);validatePaint(value.background,false);validateNodePaint(value.nodes);
   delete (value as Appearance&{animations?:unknown}).animations;

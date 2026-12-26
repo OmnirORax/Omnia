@@ -1,4 +1,4 @@
-import {universalHistory} from '../core/universalHistory.ts';
+import {DEFAULT_GLYPH_SMOOTHING,glyphSmoothingAmount,type GlyphSmoothingSettings} from './glyphSmoothingSettings.ts';
 import {acSourceTuning,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,acBWThreshold,acBlackOnly,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {createUiEmissionField,colorFieldTextures} from './uiEmissionField.ts';
@@ -172,31 +172,19 @@ type ColorFieldSource={uniforms:WallpaperSampleUniforms;width:number;height:numb
 let colorFieldSource:ColorFieldSource|undefined;
 const colorFieldListeners=new Set<(carrierOnly:boolean)=>void>();
 const notifyColorFields=(carrierOnly=false)=>{for(const listener of colorFieldListeners)listener(carrierOnly);};
-// Session-wide diagnostic control, with committed state separate from live preview.
-let smoothing={enabled:true,amount:75},smoothingPreview:number|undefined;
-const glyphSmoothingListeners=new Set<()=>void>();
-export const glyphSmoothing=()=>({...smoothing});
-export function subscribeGlyphSmoothing(listener:()=>void){glyphSmoothingListeners.add(listener);return ()=>{glyphSmoothingListeners.delete(listener);};}
+// Renderer projection only. Authored smoothing belongs exclusively to World.appearance.
+let smoothing:Readonly<GlyphSmoothingSettings>=DEFAULT_GLYPH_SMOOTHING,smoothingPreview:number|undefined;
 const smoothingStrength=()=>smoothing.enabled?(smoothingPreview??smoothing.amount):0;
-// Preserve exact fractional-grid values; only the displayed percentage is rounded.
-const smoothingAmount=(n:number)=>Math.max(0,Math.min(99,n));
 export function previewGlyphSmoothing(amount?:number){
  const before=smoothingStrength();
- smoothingPreview=amount===undefined?undefined:smoothingAmount(amount);
+ smoothingPreview=amount===undefined?undefined:glyphSmoothingAmount(amount);
  if(before!==smoothingStrength())notifyColorFields();
 }
-function writeGlyphSmoothing(next:typeof smoothing){
+export function presentGlyphSmoothing(next:Readonly<GlyphSmoothingSettings>){
+ if(smoothing.enabled===next.enabled&&smoothing.amount===next.amount)return;
  const before=smoothingStrength();
- smoothing={...next};smoothingPreview=undefined;
+ smoothing=next;smoothingPreview=undefined;
  if(before!==smoothingStrength())notifyColorFields();
- for(const listener of glyphSmoothingListeners)listener();
-}
-const smoothingOwner='appearance.glyphSmoothing';
-universalHistory.register(smoothingOwner,{read:glyphSmoothing,write:writeGlyphSmoothing,branch:false});
-export function setGlyphSmoothing(enabled:boolean,amount=smoothing.amount){
- const before=glyphSmoothing(),after={enabled,amount:smoothingAmount(amount)};
- writeGlyphSmoothing(after);
- universalHistory.record(smoothingOwner,before,after,['appearance','settings'],universalHistory.contextPath);
 }
 
 type SharedField={frame:Frame;users:number};

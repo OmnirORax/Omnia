@@ -1,3 +1,4 @@
+import {persistedKeys} from '../core/persistedKeys.ts';
 import {toLinear,toDisplay} from '../scene/bloomLabMath.mjs';
 import {DEFAULT_UI_EMISSION,acBWThreshold,acBlackOnly,uiVisibleColorSource,validACColorLimit,type ACGlowColorLimit,type UiEmissionSettings} from './uiEmission.ts';
 import {coreColorGaps,offsetEdgeSV} from './uiEdgeContrast.ts';
@@ -25,9 +26,10 @@ export const AC_INK_NUMERIC_RANGES={
 const numericKeys=Object.keys(AC_INK_NUMERIC_RANGES) as (keyof typeof AC_INK_NUMERIC_RANGES)[];
 const booleanKeys=['neutralBlackOnly','edgeExcludeBW'] as const;
 const optionalBooleanKeys=['edgeSaturationGapConditional','adaptiveContrastRestore','backgroundAutoColor','backgroundAutoExcludeNeutral','backgroundRawHue','backgroundHueCouple'] as const;
+const materialKeys=new Set(persistedKeys<ACInkMaterial>()([...numericKeys,...booleanKeys,...optionalBooleanKeys,'color','textColorLimit']));
 export function validACInkMaterial(value:unknown):value is ACInkMaterial{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
- const p=value as ACInkMaterial,keys=Object.keys(value),allowed=new Set<string>([...numericKeys,...booleanKeys,...optionalBooleanKeys,'color','textColorLimit']);
+ const p=value as ACInkMaterial,keys=Object.keys(value),allowed=materialKeys;
  return keys.length>=numericKeys.length+booleanKeys.length-1&&keys.length<=numericKeys.length+booleanKeys.length+optionalBooleanKeys.length+2&&(p.textColorLimit===undefined||validACColorLimit(p.textColorLimit))&&keys.every(key=>allowed.has(key))&&numericKeys.every(key=>{
   const [min,max]=AC_INK_NUMERIC_RANGES[key],n=p[key];return key==='adaptiveContrastThreshold'&&n===undefined||typeof n==='number'&&Number.isFinite(n)&&n>=min&&n<=max;
  })&&booleanKeys.every(key=>typeof p[key]==='boolean')&&optionalBooleanKeys.every(key=>p[key]===undefined||typeof p[key]==='boolean')&&(p.color===undefined||p.color===null||typeof p.color==='string'&&/^#[0-9a-f]{6}$/i.test(p.color));

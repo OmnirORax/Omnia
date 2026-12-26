@@ -46,3 +46,14 @@ test('opt-in preview throttle coalesces latest value and cancels pending work on
   now=20;sample(50);assert.equal(previews.at(-1),50);now=21;sample(60);row.cancelValueEdit();assert.equal(tasks.size,0);assert.equal(current,40);
  }finally{globalThis.document=old;}
 });
+
+test('committing the representative value still resolves mixed carrier values',()=>{
+ const old=globalThis.document;globalThis.document={createElement:()=>new Element()};
+ try{
+  let commits=0,mixed=true;
+  const make=sceneSlider(new Element(),[],run=>run(),[],()=>{},()=>false);
+  const row=make('Saturation %',0,200,()=>100,()=>{commits++;mixed=false;},{mixed:()=>mixed});
+  const [,input]=row.children;input.value='100';input.onchange();
+  assert.equal(commits,1);input.onchange();assert.equal(commits,1);
+ }finally{globalThis.document=old;}
+});

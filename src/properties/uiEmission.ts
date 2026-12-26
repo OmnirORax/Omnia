@@ -1,3 +1,4 @@
+import {persistedKeys} from '../core/persistedKeys.ts';
 import {PALETTE_CHROMA_THRESHOLD} from '../scene/palette.ts';
 import {validEdgeContrast,type ACEdgeContrast,type EdgeGapSettings} from './uiEdgeContrast.ts';
 import {PIXEL_CONTOUR_TUNING} from './imagePixelContour.ts';
@@ -34,11 +35,12 @@ export const acHueShift=(glow:ACGlowRenderSettings)=>{
 export const AC_GLOW_STOPS={min:-4,max:22,step:.1,referenceMax:18} as const;
 export const AC_GLOW_UNIFORM={min:0,max:32,step:.05} as const;
 export const DEFAULT_AC_GLOW:Readonly<ACGlowSettings>=Object.freeze({propagation:'joint',stops:0,uniform:0,spread:20,distribution:-1,highlight:0,cap:false,sharp:true,coreLock:true});
+const glowKeys=persistedKeys<ACGlowSettings>()(['propagation','stops','uniform','spread','distribution','highlight','cap','sharp','coreLock','sourceMode','inheritanceMode','rawHueStrength','hueShift','hueShiftReverse','coreLockShape','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected','auraMode','patternMix','patternAccumulationLimit','textAccumulationLimit','patternIntensityCoupled','textEmissionEnabled','textureGlowEnabled','textureSpread','neutralFilter','colorLimit','clipInterior','clipInteriorMode']);
 export function validACGlow(value:unknown):value is ACGlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as ACGlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_AC_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='rawHueStrength'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='coreProtected'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread'||k==='neutralFilter'||k==='colorLimit'||k==='clipInterior'||k==='clipInteriorMode')&&
+ return Object.keys(value).every(key=>glowKeys.includes(key))&&
   (p.colorLimit===undefined||validACColorLimit(p.colorLimit))&&
   (p.clipInterior===undefined||typeof p.clipInterior==='boolean')&&
   (p.clipInteriorMode===undefined||p.clipInteriorMode==='native'||p.clipInteriorMode==='spatial')&&
@@ -134,6 +136,7 @@ export const DEFAULT_UI_EMISSION:Readonly<UiEmissionSettings>=Object.freeze({
  enabled:false,backgroundMode:'global',backgroundBrightness:.8,backgroundOffset:0,
  fillGain:1,fillOffset:0,emissionFloor:0,brightnessInheritance:0,paleAmount:0,saturation:1,
 });
+const emissionKeys=persistedKeys<UiEmissionSettings>()(['enabled','backgroundMode','backgroundBrightness','backgroundOffset','fillGain','fillOffset','emissionFloor','brightnessInheritance','paleAmount','saturation','glow','textEffect','edgeThickness','edgeContrastThickness','edgeContrast','edgeContrastStrength','edgeSaturationGap','edgeHueGap','edgeOpacityGap','edgeBrightnessGap','nearTextRadius','nearTextBrightness','visibleColorOnly','bwThreshold','bwCutoff','neutralEdgesOnly','neutralBlackOnly','neutralNoGlow','edgeExcludeBW']);
 /** Retire global highlight compression and black lift. Old local settings
  * keep their near-text effect without dimming the entire wallpaper. */
 export function resolveUiEmissionBackground(settings:UiEmissionSettings):UiEmissionSettings{
@@ -168,7 +171,7 @@ export function validUiEmission(value:unknown):value is UiEmissionSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as UiEmissionSettings;
  const inRange=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(key=>key in DEFAULT_UI_EMISSION||key==='glow'||key==='textEffect'||key==='edgeThickness'||key==='edgeContrastThickness'||key==='edgeContrast'||key==='edgeContrastStrength'||key==='edgeSaturationGap'||key==='edgeHueGap'||key==='edgeOpacityGap'||key==='edgeBrightnessGap'||key==='nearTextRadius'||key==='nearTextBrightness'||key==='visibleColorOnly'||key==='bwThreshold'||key==='bwCutoff'||key==='neutralEdgesOnly'||key==='neutralBlackOnly'||key==='neutralNoGlow'||key==='edgeExcludeBW')&&(p.edgeExcludeBW===undefined||typeof p.edgeExcludeBW==='boolean')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.neutralBlackOnly===undefined||typeof p.neutralBlackOnly==='boolean')&&(p.neutralNoGlow===undefined||typeof p.neutralNoGlow==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
+ return Object.keys(value).every(key=>emissionKeys.includes(key))&&(p.edgeExcludeBW===undefined||typeof p.edgeExcludeBW==='boolean')&&(p.neutralEdgesOnly===undefined||typeof p.neutralEdgesOnly==='boolean')&&(p.neutralBlackOnly===undefined||typeof p.neutralBlackOnly==='boolean')&&(p.neutralNoGlow===undefined||typeof p.neutralNoGlow==='boolean')&&(p.visibleColorOnly===undefined||typeof p.visibleColorOnly==='boolean')&&(p.bwThreshold===undefined||inRange(p.bwThreshold,0,1))&&(p.bwCutoff===undefined||inRange(p.bwCutoff,0,1))&&(p.glow===undefined||validACGlow(p.glow))&&
   (p.textEffect===undefined||AC_TEXT_EFFECTS.some(([id])=>id===p.textEffect))&&
   (p.edgeThickness===undefined||inRange(p.edgeThickness,AC_EDGE_THICKNESS.min,AC_EDGE_THICKNESS.max))&&
   (p.edgeContrastThickness===undefined||inRange(p.edgeContrastThickness,AC_CONTRAST_THICKNESS.min,AC_CONTRAST_THICKNESS.max))&&

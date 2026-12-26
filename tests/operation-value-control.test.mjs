@@ -172,6 +172,17 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   doc.querySelectorAll=()=>[returned,other];
   remoteClick(2);assert.ok(Math.abs(transparency-125/3)<1e-8,'recreated field is identified by its stable owner');
   disposeReturned();
+  // A chord and panel share the retained operation-number configuration as
+  // well as the valueDrag grid/operator state, even across panel disposal.
+  const ownerA=new Element(),ownerB=new Element(),sharedOptions={...options,preferenceId:'test:shared-retained',shareRetained:true};
+  const disposeA=bindOperationValueControl(ownerA,sharedOptions),disposeB=bindOperationValueControl(ownerB,sharedOptions);
+  await ownerA.click();assert.ok(dialNumber.setLimit('max',80));await Promise.resolve();
+  disposeA();ownerA.isConnected=false;
+  await ownerB.click();assert.equal(dialNumber.max,80,'the shortcut inherits the actual slider dial bounds');
+  assert.ok(dialNumber.setLimit('max',60));await Promise.resolve();disposeB();
+  const ownerC=new Element(),disposeC=bindOperationValueControl(ownerC,sharedOptions);
+  await ownerC.click();assert.equal(dialNumber.max,60,'the reopened slider inherits the shortcut bounds');
+  disposeC();
   disposeOther();
   dispose();
  }finally{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}

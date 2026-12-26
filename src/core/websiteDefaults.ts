@@ -1,5 +1,6 @@
 // Public startup preferences, independent of any workspace content or media.
-// Keep image-derived palettes, user assets, and session identities out of this object.
+// Appearance defaults live separately so fresh workspaces and resets share one canonical profile.
+import { WEBSITE_APPEARANCE_DEFAULTS } from './websiteAppearanceDefaults.ts';
 export const WEBSITE_DEFAULTS = {
   "settings": {
     "names": "all",
@@ -18,41 +19,53 @@ export const WEBSITE_DEFAULTS = {
       "waves": true,
       "maxFps": 120,
       "ripples": {
-        "click": {
-          "life": 0.225,
-          "speed": 150,
-          "stops": -1.3,
-          "waves": 3,
-          "width": 26.65,
-          "spread": 180,
-          "enabled": true,
-          "spacing": 45,
-          "emission": true,
-          "velocity": 0,
-          "highlight": 1,
-          "distortion": 50,
-          "refraction": true,
-          "wavelength": 14,
-          "dissipation": 0.275,
-          "distribution": -1
-        },
         "movement": {
-          "life": 0.225,
-          "speed": 40,
-          "stops": 0,
-          "waves": 2,
-          "width": 0.349999999999994,
-          "spread": 41,
           "enabled": true,
-          "spacing": 180,
+          "refraction": true,
           "emission": true,
-          "velocity": 0,
+          "speed": 160,
+          "life": 0.375,
+          "width": 12.5,
+          "waves": 3,
+          "wavelength": 5,
+          "dissipation": 4,
+          "distortion": 50,
+          "spread": 20,
+          "stops": 5,
+          "distribution": 0,
           "highlight": 1,
-          "distortion": 0,
-          "refraction": false,
-          "wavelength": 6,
-          "dissipation": 1.7,
-          "distribution": 1
+          "spacing": 180,
+          "velocity": 0,
+          "refractionConfig": {
+            "mode": "independent",
+            "width": 50.05,
+            "timing": {"speed": 470, "life": 1, "waves": 2, "wavelength": 30, "dissipation": 4},
+            "motion": {"spacing": 35.3333333333, "velocity": 0}
+          }
+        },
+        "click": {
+          "enabled": true,
+          "refraction": true,
+          "emission": true,
+          "speed": 450,
+          "life": 1,
+          "width": 1,
+          "waves": 1,
+          "wavelength": 40,
+          "dissipation": 4,
+          "distortion": 50,
+          "spread": 24,
+          "stops": 5,
+          "distribution": -0.75,
+          "highlight": 1,
+          "spacing": 45,
+          "velocity": 0,
+          "refractionConfig": {
+            "mode": "independent",
+            "width": 26.65,
+            "timing": {"speed": 150, "life": 0.225, "waves": 3, "wavelength": 14, "dissipation": 0.275},
+            "motion": {"spacing": 45, "velocity": 0}
+          }
         }
       },
       "lightMix": 0.12,
@@ -143,484 +156,7 @@ export const WEBSITE_DEFAULTS = {
     "source": "label",
     "variable": "subject"
   },
-  "appearance": {
-    "text": {
-      "glow": 2,
-      "color": "#ffc294",
-      "embolden": 1,
-      "fontName": "A Optimus",
-      "fontSize": 16,
-      "glowColor": "#15edf0",
-      "glowSpread": 20,
-      "documentFontSize": 20
-    },
-    "nodes": {
-      "glow": 2,
-      "color": "#ff7000",
-      "opacity": 1,
-      "glowColor": "#ff7000",
-      "brightness": 1,
-      "translucency": 0.82,
-      "translucencyRadius": 1
-    },
-    "background": {
-      "color": "#000000",
-      "translucency": 0.8
-    },
-    "imageColors": {
-      "default": {
-        "manual": [],
-        "enabled": true,
-        "imageV2": {
-          "scale": 1,
-          "inkFilters": {
-            "shared": {},
-            "components": {
-              "icon": {
-                "local": {
-                  "brightness": 0,
-                  "fillOffset": 0.02,
-                  "transparency": 0,
-                  "bwCutoff": 0.1,
-                  "fillGain": 1,
-                  "saturation": 0.3500000000000001
-                }
-              },
-              "text": {
-                "local": {
-                  "brightness": 0,
-                  "fillOffset": 0.02,
-                  "transparency": 0,
-                  "adaptiveContrastThreshold": -0.5,
-                  "bwCutoff": 0.1,
-                  "fillGain": 1,
-                  "saturation": 0.3500000000000001,
-                  "textColorLimit": {
-                    "enabled": true,
-                    "saturation": 0.55,
-                    "brightness": 1
-                  }
-                }
-              },
-              "nodes": {
-                "local": {
-                  "color": null,
-                  "bwCutoff": 0.17,
-                  "fillGain": 1,
-                  "brightness": 0,
-                  "edgeHueGap": 0.05,
-                  "fillOffset": 0.05,
-                  "saturation": 0.31000000000000005,
-                  "transparency": 0,
-                  "neutralBlackOnly": true,
-                  "edgeSaturationGap": -0.29
-                }
-              },
-              "border": {
-                "local": {
-                  "bwCutoff": 0.17,
-                  "fillGain": 1,
-                  "brightness": 0,
-                  "edgeHueGap": -0.12,
-                  "fillOffset": 0.05,
-                  "saturation": 0.33000000000000007,
-                  "transparency": 0
-                }
-              },
-              "button": {
-                "local": {
-                  "color": null,
-                  "brightness": -0.24,
-                  "transparency": 0.65,
-                  "saturation": 0.5
-                }
-              },
-              "ripple": {},
-              "binders": {
-                "local": {
-                  "color": null,
-                  "bwCutoff": 0.17,
-                  "fillGain": 1,
-                  "brightness": 0,
-                  "edgeHueGap": 0.05,
-                  "fillOffset": 0.05,
-                  "saturation": 0.31000000000000005,
-                  "transparency": 0,
-                  "neutralBlackOnly": true,
-                  "edgeSaturationGap": -0.29
-                }
-              },
-              "checkbox": {
-                "local": {
-                  "color": "#ff0000",
-                  "bwCutoff": 0.17,
-                  "fillGain": 1,
-                  "brightness": 0,
-                  "saturation": 1,
-                  "transparency": 0,
-                  "neutralBlackOnly": true
-                }
-              },
-              "nodeGlow": {
-                "local": {
-                  "core": {
-                    "mode": "coupled"
-                  },
-                  "sharp": false,
-                  "stops": -4,
-                  "spread": -6,
-                  "uniform": 3.5,
-                  "hueShift": -0.16,
-                  "highlight": 0,
-                  "sourceMode": "rgb",
-                  "distribution": 0.09999999999999998,
-                  "hueShiftReverse": true,
-                  "textEmissionEnabled": true,
-                  "textAccumulationLimit": null
-                }
-              },
-              "glyphGlow": {
-                "local": {
-                  "core": {
-                    "mode": "coupled"
-                  },
-                  "sharp": true,
-                  "stops": 3.1,
-                  "spread": -4,
-                  "uniform": 0,
-                  "hueShift": 0,
-                  "highlight": 0,
-                  "sourceMode": "rgb",
-                  "distribution": 0,
-                  "neutralFilter": {
-                    "cutoff": 0.1,
-                    "exclude": false,
-                    "blackOnly": false
-                  },
-                  "textureSpread": -10,
-                  "hueShiftReverse": false,
-                  "textureGlowEnabled": false,
-                  "textEmissionEnabled": true,
-                  "textAccumulationLimit": null,
-                  "patternIntensityCoupled": false,
-                  "patternAccumulationLimit": 1.3338982081046673,
-                  "colorLimit": {
-                    "enabled": true,
-                    "brightness": 0.63,
-                    "saturation": 1
-                  }
-                }
-              },
-              "trailGlow": {
-                "local": {
-                  "core": {
-                    "mode": "coupled"
-                  },
-                  "sharp": false,
-                  "stops": -4,
-                  "spread": -6,
-                  "uniform": 3.5,
-                  "hueShift": -0.16,
-                  "highlight": 0,
-                  "sourceMode": "rgb",
-                  "distribution": 0.09999999999999998,
-                  "hueShiftReverse": true,
-                  "textEmissionEnabled": true
-                }
-              },
-              "background": {
-                "local": {
-                  "color": "#9900ff",
-                  "brightness": -0.35,
-                  "transparency": 0.65,
-                  "saturation": 0.5
-                }
-              },
-              "binderGlow": {
-                "local": {
-                  "core": {
-                    "mode": "coupled"
-                  },
-                  "sharp": false,
-                  "stops": -4,
-                  "spread": -6,
-                  "uniform": 3.5,
-                  "hueShift": -0.16,
-                  "highlight": 0,
-                  "sourceMode": "rgb",
-                  "distribution": 0.09999999999999998,
-                  "hueShiftReverse": true,
-                  "textEmissionEnabled": true,
-                  "textAccumulationLimit": null
-                }
-              },
-              "borderGlow": {
-                "local": {
-                  "core": {
-                    "mode": "coupled"
-                  },
-                  "sharp": true,
-                  "stops": 0.4,
-                  "spread": 100,
-                  "uniform": 0,
-                  "hueShift": 0,
-                  "highlight": 0,
-                  "sourceMode": "rgb",
-                  "distribution": 0,
-                  "neutralFilter": {
-                    "cutoff": 0.17,
-                    "exclude": true,
-                    "blackOnly": false
-                  },
-                  "textureSpread": 0,
-                  "hueShiftReverse": false,
-                  "textureGlowEnabled": false,
-                  "textEmissionEnabled": true,
-                  "textAccumulationLimit": null,
-                  "patternIntensityCoupled": false,
-                  "patternAccumulationLimit": null,
-                  "colorLimit": {
-                    "enabled": true,
-                    "brightness": 1,
-                    "saturation": 1
-                  }
-                }
-              },
-              "textContour": {
-                "local": {
-                  "color": null,
-                  "brightness": 0,
-                  "fillOffset": 1,
-                  "contourWidth": 0,
-                  "transparency": 0,
-                  "edgeSaturationGap": 0.1,
-                  "fillGain": 1
-                }
-              },
-              "buttonBorder": {
-                "local": {
-                  "color": "#ff0000",
-                  "bwCutoff": 0.1,
-                  "fillGain": 0.010000000000000009,
-                  "brightness": -1,
-                  "transparency": 0
-                }
-              },
-              "buttonBorderGlow": {
-                "local": {
-                  "core": {
-                    "mode": "coupled"
-                  },
-                  "sharp": false,
-                  "stops": 2.9,
-                  "spread": -14,
-                  "uniform": 0,
-                  "hueShift": -0.16,
-                  "highlight": 0,
-                  "sourceMode": "rgb",
-                  "distribution": 0.09999999999999998,
-                  "neutralFilter": {
-                    "cutoff": 0.1,
-                    "exclude": false,
-                    "blackOnly": false
-                  },
-                  "textureSpread": 1,
-                  "hueShiftReverse": true,
-                  "textureGlowEnabled": false,
-                  "textEmissionEnabled": true,
-                  "textAccumulationLimit": null,
-                  "patternIntensityCoupled": false,
-                  "patternAccumulationLimit": null
-                }
-              }
-            }
-          },
-          "motifRanks": [
-            2
-          ],
-          "paleAmount": 0.51,
-          "uiEmission": {
-            "glow": {
-              "cap": false,
-              "sharp": false,
-              "stops": -4,
-              "spread": 14,
-              "uniform": 3.5,
-              "coreLock": false,
-              "hueShift": 0.04,
-              "coreLevel": 1,
-              "coreStops": -4,
-              "highlight": 0,
-              "sourceMode": "rgb",
-              "coreUniform": 8,
-              "propagation": "separate",
-              "distribution": -0.9,
-              "textureSpread": 21,
-              "coreIndependent": false,
-              "hueShiftReverse": true,
-              "textureGlowEnabled": false,
-              "textEmissionEnabled": true,
-              "textAccumulationLimit": null,
-              "patternIntensityCoupled": false,
-              "patternAccumulationLimit": null
-            },
-            "enabled": true,
-            "bwCutoff": 0.17,
-            "fillGain": 2,
-            "edgeHueGap": 0.05,
-            "fillOffset": 0.05,
-            "paleAmount": 0,
-            "saturation": 1.31,
-            "textEffect": "contour",
-            "bwThreshold": 1,
-            "edgeContrast": "off",
-            "edgeThickness": 1,
-            "emissionFloor": 0,
-            "neutralNoGlow": false,
-            "backgroundMode": "global",
-            "nearTextRadius": 0.75,
-            "backgroundOffset": 0,
-            "neutralBlackOnly": true,
-            "neutralEdgesOnly": true,
-            "visibleColorOnly": true,
-            "edgeSaturationGap": -0.29,
-            "nearTextBrightness": 1,
-            "backgroundBrightness": 1,
-            "edgeContrastStrength": 1,
-            "brightnessInheritance": 0,
-            "edgeContrastThickness": 0.149999999999999
-          },
-          "glowProfiles": {
-            "nodeGlow": {
-              "cap": false,
-              "sharp": true,
-              "stops": 0,
-              "spread": 20,
-              "uniform": 0,
-              "coreLock": true,
-              "highlight": 0,
-              "propagation": "separate",
-              "distribution": -1
-            },
-            "glyphGlow": {
-              "cap": false,
-              "sharp": true,
-              "stops": 0,
-              "spread": 20,
-              "uniform": 0,
-              "coreLock": true,
-              "highlight": 0,
-              "propagation": "joint",
-              "distribution": -1
-            },
-            "trailGlow": {
-              "cap": false,
-              "sharp": true,
-              "stops": 0,
-              "spread": 20,
-              "uniform": 0,
-              "coreLock": true,
-              "highlight": 0,
-              "propagation": "separate",
-              "distribution": -1
-            },
-            "binderGlow": {
-              "cap": false,
-              "sharp": true,
-              "stops": 0,
-              "spread": 20,
-              "uniform": 0,
-              "coreLock": true,
-              "highlight": 0,
-              "propagation": "separate",
-              "distribution": -1
-            },
-            "borderGlow": {
-              "cap": false,
-              "sharp": true,
-              "stops": 0,
-              "spread": 20,
-              "uniform": 0,
-              "coreLock": true,
-              "highlight": 0,
-              "propagation": "joint",
-              "distribution": -1
-            },
-            "buttonBorderGlow": {
-              "cap": false,
-              "sharp": true,
-              "stops": 0,
-              "spread": 20,
-              "uniform": 0,
-              "coreLock": true,
-              "highlight": 0,
-              "propagation": "separate",
-              "distribution": -1
-            }
-          },
-          "motifMapping": false,
-          "autoMotifMode": "count",
-          "glowAboveFill": false,
-          "glowTechnique": "mipmap",
-          "motifChannels": [],
-          "autoMotifColor": false,
-          "blackWhiteFlood": true,
-          "selectiveShadow": 1,
-          "autoMotifPercent": 53,
-          "diagnosticLinear": true,
-          "diagnosticNative": true,
-          "centerImagePixels": false,
-          "diagnosticContour": true,
-          "inverseOccupation": false,
-          "selectiveContrast": false,
-          "diagnosticContrast": true,
-          "pixelContourTuning": {
-            "width": 0.9
-          },
-          "excludeNeutralMotifs": true,
-          "selectiveContrastRatio": 7,
-          "absolutePixelSaturation": 2,
-          "diagnosticClassification": true
-        },
-        "acChannels": [
-          "text",
-          "border",
-          "buttonBorder",
-          "background",
-          "button",
-          "icon",
-          "nodes",
-          "binders",
-          "checkbox",
-          "ripple",
-          "glyphGlow",
-          "borderGlow",
-          "nodeGlow",
-          "binderGlow",
-          "buttonBorderGlow",
-          "trailGlow"
-        ],
-        "paintLocks": [
-          "ordinary:text",
-          "ordinary:border",
-          "ordinary:buttonBorder",
-          "ordinary:button",
-          "ordinary:icon",
-          "ordinary:nodes",
-          "ordinary:binders",
-          "ordinary:textContour",
-          "ordinary:checkbox",
-          "ordinary:ripple",
-          "ordinary:glyphGlow",
-          "ordinary:borderGlow",
-          "ordinary:nodeGlow",
-          "ordinary:binderGlow",
-          "ordinary:buttonBorderGlow",
-          "ordinary:trailGlow"
-        ]
-      }
-    }
-  },
+  "appearance": WEBSITE_APPEARANCE_DEFAULTS,
   "shortcuts": {
     "Omnium/world:L": "E",
     "Omnium/comparison.toggle": "Alt+Shift+B",

@@ -4,7 +4,10 @@ import {createOperationNumber,type OperationNumber,type ConfirmedMathValue} from
 import {popupControlTarget} from '../composer/runtime/ui/popupPlacement.ts';
 import {confirmWindowWithin} from './windowDismissal.ts';
 let closeActive:(()=>void)|undefined;
-type ValueBoxOptions={deferTextPreview?:boolean;preferenceId?:string;label:string;min:number|(()=>number);max:number|(()=>number);integer?:boolean;step:number|(()=>number);read:()=>number;preview:(n?:number)=>void;commit:(n:number,expression?:string)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};
+type ValueBoxOptions={deferTextPreview?:boolean;preferenceId?:string;shareRetained?:boolean;label:string;min:number|(()=>number);max:number|(()=>number);integer?:boolean;step:number|(()=>number);read:()=>number;preview:(n?:number)=>void;commit:(n:number,expression?:string)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};
+type RetainedValue={configuration:ConfirmedMathValue;snap?:number;min:number;max:number;maximum:number};
+// Only explicitly shared numerical owners retain the dial session across projections.
+const sharedRetainedValues=new Map<string,RetainedValue>();
 /** Display the same numeric owner as a compact button-fill range; no separate gesture or value. */
 function rangeProjection(input:HTMLInputElement,row:HTMLElement){
  const wrapper=document.createElement('span'),indicator=document.createElement('span'),fill=document.createElement('span');
@@ -20,7 +23,8 @@ function rangeProjection(input:HTMLInputElement,row:HTMLElement){
 /** A value box lends one scratch parameter to shared sliding and dial configuration. */
 export function bindOperationValueControl(button:HTMLInputElement,options:ValueBoxOptions){
  type Session={number:OperationNumber;baseline:number;maximum:number;mixed:boolean;sliding:boolean;checkpointed?:boolean;subdivided?:boolean;expression?:string;panel?:HTMLElement;unmount?:()=>void;epoch:number;scrub?:ReturnType<OperationNumber['scrub']>;resume?:(accept?:boolean)=>void};
- let session:Session|undefined,disposed=false,committing=false,retained:{configuration:ConfirmedMathValue;snap?:number;min:number;max:number;maximum:number}|undefined;
+ let session:Session|undefined,disposed=false,committing=false,retained:RetainedValue|undefined;
+ const retainedId=options.shareRetained?options.preferenceId:undefined;
  const minimum=()=>typeof options.min==='number'?options.min:options.min();
  const increment=()=>typeof options.step==='number'?options.step:options.step();
  const maximum=()=>typeof options.max==='number'?options.max:options.max();
@@ -40,10 +44,10 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   }
  };
  const commit=(n:number)=>{if(button.disabled)return;committing=true;try{options.commit(n,session?.expression);}finally{committing=false;}};
- const remember=(active:Session)=>{retained={configuration:active.number.currentConfiguration,snap:active.number.grid?.snap,min:active.number.min,max:active.number.max,maximum:active.maximum};};
+ const remember=(active:Session)=>{retained={configuration:active.number.currentConfiguration,snap:active.number.grid?.snap,min:active.number.min,max:active.number.max,maximum:active.maximum};if(retainedId)sharedRetainedValues.set(retainedId,retained);};
  const closePanel=(accept=false)=>{delete button.dataset.mathActive;const active=session;if(!active)return;if(accept&&active.panel)confirmWindowWithin(active.panel);active.epoch++;active.unmount?.();active.unmount=undefined;active.panel?.remove();active.panel=undefined;};
  const end=()=>{if(!session)return;cancelValueDrag(button);if(!session)return;const owner=session.number.readoutOwner;closePanel();session=undefined;clearMathCursorReadout(owner);display(options.read());options.preview();if(closeActive===end)closeActive=undefined;};
- const start=(sliding:boolean)=>{closeActive?.();const max=maximum(),value=options.read();if(retained?.maximum!==max)retained=undefined;const active:Session={sliding,baseline:value,maximum:max,mixed:options.mixed?.()===true,epoch:0,number:undefined!};
+ const start=(sliding:boolean)=>{closeActive?.();const max=maximum(),value=options.read();if(retainedId)retained=sharedRetainedValues.get(retainedId);if(retained?.maximum!==max){retained=undefined;if(retainedId)sharedRetainedValues.delete(retainedId);}const active:Session={sliding,baseline:value,maximum:max,mixed:options.mixed?.()===true,epoch:0,number:undefined!};
   active.number=createOperationNumber({label:options.label,value,initialConfiguration:retained?.configuration.value===value?retained.configuration:{mode:'value',base:1,anchor:value,count:0,value},gridSnap:retained?.snap??(increment()===1?undefined:increment()),min:minimum(),max,integer:options.integer,formatValue:options.format,reject:options.feedback,apply:(n,phase)=>{
    if(disposed||session!==active||button.disabled)return;display(n,true);
    if(phase==='commit'&&!active.sliding){commit(n);queueMicrotask(()=>{if(session===active){remember(active);end();}});}else options.preview(n);

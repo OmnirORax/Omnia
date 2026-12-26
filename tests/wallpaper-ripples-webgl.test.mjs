@@ -71,6 +71,26 @@ test('wallpaper click and movement ripples compile and change pixels with sample
      pointer('pointerdown',32,32);now+=200;
      if(!changed(draw(),patterned))throw Error('Refraction did not distort wallpaper in '+mode+' mode');
     }
+    // Refraction must never overwrite or recolor the emission footprint,
+    // even when a newer refraction event crosses an older emission ring.
+    for(const mode of ['linked','independent']){
+     settings(false,false);
+     const shape={enabled:true,emission:true,refraction:false,speed:100,life:1,waves:1,width:10,spread:0,stops:2,distortion:50,refractionConfig:{mode,width:28,timing:{speed:100,life:1,waves:1,wavelength:32,dissipation:1}}};
+     const configure=refraction=>wallpaper.configure(normalizeSceneVfx({waves:false,ripples:{movement:{enabled:false},click:{...shape,refraction}}}));
+     configure(false);pointer('pointerdown',32,32);now+=200;
+     const emissionOnly=draw();
+     settings(false,false);configure(true);pointer('pointerdown',32,32);now+=200;
+     const combined=draw();
+     let protectedPixels=0,warpedPixels=0;
+     for(let i=0;i<combined.length;i+=4){
+      const differs=(a,b)=>[0,1,2].some(c=>Math.abs(a[i+c]-b[i+c])>3);
+      if(differs(emissionOnly,patterned)){
+       protectedPixels++;
+       if(differs(combined,emissionOnly))throw Error('Refraction changed emission pixels in '+mode);
+      }else if(differs(combined,patterned))warpedPixels++;
+     }
+     if(!protectedPixels||!warpedPixels)throw Error('Missing emission or refraction in '+mode);
+    }
     // Independent movement spacing must actually create its own events,
     // not merely store a separate number in the settings panel.
     settings(false,false);

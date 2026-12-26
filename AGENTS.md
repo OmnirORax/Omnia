@@ -22,6 +22,9 @@ The user-facing library is `.agents/systems/README.md`; each linked issue is the
 
 New visual elements must participate in the shared appearance and auto-color systems where applicable. Reuse existing bindings and rendering paths.
 
+**Appearance persistence is mandatory, not a follow-up feature.** Every committed Systems appearance value (AC, presets, pattern, ripple, refraction, trail and editor field modes) must use an existing typed workspace owner via the same world edit transaction as the control and shortcut. The renderer is a projection; preview-only state is explicitly transient. Never put an authored appearance setting in a module variable, independent history owner or browser-local store. The full workspace JSON, browser save/reload, import, reset and undo/redo must share this owner. Use exhaustive persisted-key contracts for validated schemas and canonical control/DOF registries so new members enter the required round-trip tests automatically. Do not weaken the tests or silently drop a persisted value; a new field outside an existing generic schema needs its compatibility fixture in the same commit.
+
+
 - Challenge the framing: identify the underlying need, common rule behind recurring failures, and canonical owner before patching. Inspect closest related implementations, shared invariants and intended deltas.
 - One canonical, inheritable owner for reusable capabilities, behavior and appearance. Preserve shared behavior and resolved settings; derived representations store only explicit deltas. Reuse existing functions; extract local duplication implicated by the task before adding consumers. Consolidate relevant parallel implementations/registries; do not expand into unrelated refactors or speculative frameworks. Targets declare capabilities; selection, operations and contextual controls derive from them.
 - Keep active module paths unique when compared case-insensitively and without their file extensions. Use distinct descriptive names, never capitalization or extensions alone to distinguish modules. The module-path test enforces this across platforms.
@@ -30,6 +33,8 @@ New visual elements must participate in the shared appearance and auto-color sys
 - Keep UI compact, neatly arranged and task-relevant: minimal space/text, no tooltips/descriptions or controls for nonexistent capabilities. Bound pointer/frame work; avoid unrelated updates, discovery and persistence in hot paths.
 
 ## Performance
+- Before introducing additional computational work: check for unnecessary work & require explicit approval for non-negligible or uncertain costs.
+
 NEVER: just to solve a task implement unwarranted peformance affecting solutions/costly workarounds, explore efficient ones that have minimal computational cost and if can't find > consult & explore solutions on how to proceed. 
 
 Do not sacrifice performance to complete a task without explicit user approval. Eliminate unnecessary work before optimizing it and preserve existing performance invariants. Before introducing potentially non-negligible cost or uncertain hot-path work, establish its necessity, consider cheaper alternatives, explain the trade-off and obtain approval. Verify affected existing workloads for regressions; resolve or report them before declaring completion.
@@ -62,4 +67,4 @@ The user owns interactive/visual acceptance: target and fix suspects, no unsolic
 
 Push completed work once to the active relevant system PR's existing branch; update that PR rather than creating another. Open a new PR only when the user explicitly requests one. If none is active and a new PR has not been authorized, prepare the change and ask before opening one. Report actual working scope, verification and private Cloudflare preview status.
 
-When explicitly instructed to open a new PR, branch from the latest master. Never inherit changes from an unmerged PR unless explicitly instructed to do so.
+When explicitly instructed to open a new PR, branch from the latest master. Never inherit changes from an unmerged PR unless explicitly instructed to do so. If a stacked PR is explicitly authorized, record its upstream PR in the description. Before delivering or testing a stacked preview, fetch its actual current base branch and verify that the base tip is an ancestor of the preview head. Integrate the complete upstream history with a non-rewriting merge, not selected cherry-picks. When advancing an upstream PR, check open dependent PRs and refresh their heads before presenting their previews as current; preserve their independent changes and resolve conflicts explicitly. Never claim a stale preview contains later upstream fixes.

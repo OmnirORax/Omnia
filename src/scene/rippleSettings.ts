@@ -43,7 +43,7 @@ function normalizePreset(raw:unknown,defaults:RipplePreset):RipplePreset{
   };
   const width=typeof config.width==='number'&&Number.isFinite(config.width)?bounded('width',config.width):mode==='independent'?result.width:undefined;
   const timing=mode==='independent'||config.timing?Object.fromEntries(REFRACTION_TIMING_KEYS.map(key=>[key,bounded(key,config.timing?.[key])])) as Record<RefractionTimingKey,number>:undefined;
-  const motion=mode==='independent'||config.motion?{spacing:bounded('spacing',config.motion?.spacing),velocity:bounded('velocity',config.motion?.velocity)}:undefined;
+  const motion=mode==='independent'||config.motion?Object.fromEntries(REFRACTION_MOTION_KEYS.map(key=>[key,bounded(key,config.motion?.[key])])) as RefractionMotion:undefined;
   result.refractionConfig={mode,...(width===undefined?{}:{width}),...(timing?{timing}:{}),...(motion?{motion}:{})};
  }
  return result;
@@ -70,7 +70,7 @@ export function setRefractionMode(p:RipplePreset,mode:RefractionConfig['mode']){
  const previous=p.refractionConfig;
  if(mode==='linked'&&!previous)return;
  const timing=previous?.timing??(mode==='independent'?Object.fromEntries(REFRACTION_TIMING_KEYS.map(key=>[key,p[key]])) as Record<RefractionTimingKey,number>:undefined);
- const motion=previous?.motion??(mode==='independent'?{spacing:p.spacing,velocity:p.velocity}:undefined);
+ const motion=previous?.motion??(mode==='independent'?Object.fromEntries(REFRACTION_MOTION_KEYS.map(key=>[key,p[key]])) as RefractionMotion:undefined);
  p.refractionConfig={...previous,mode,...(mode==='independent'&&previous?.width===undefined?{width:p.width}:{}),...(timing?{timing}:{}),...(motion?{motion}:{})};
 }
 export function setRefractionValue(p:RipplePreset,key:RefractionControlKey,value:number){
