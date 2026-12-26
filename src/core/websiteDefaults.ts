@@ -19,55 +19,73 @@ export const WEBSITE_DEFAULTS = {
       "waves": true,
       "maxFps": 120,
       "ripples": {
-        "movement": {
-          "enabled": true,
-          "refraction": true,
-          "emission": true,
-          "speed": 160,
-          "life": 0.375,
-          "width": 12.5,
-          "waves": 3,
-          "wavelength": 5,
-          "dissipation": 4,
-          "distortion": 50,
-          "spread": 20,
-          "stops": 5,
-          "distribution": 0,
-          "highlight": 1,
-          "spacing": 180,
-          "velocity": 0,
-          "refractionConfig": {
-            "mode": "independent",
-            "width": 50.05,
-            "timing": {"speed": 470, "life": 1, "waves": 2, "wavelength": 30, "dissipation": 4},
-            "motion": {"spacing": 35.3333333333, "velocity": 0}
-          }
-        },
-        "click": {
-          "enabled": true,
-          "refraction": true,
-          "emission": true,
-          "speed": 450,
-          "life": 1,
-          "width": 1,
-          "waves": 1,
-          "wavelength": 40,
-          "dissipation": 4,
-          "distortion": 50,
-          "spread": 24,
-          "stops": 5,
-          "distribution": -0.75,
-          "highlight": 1,
-          "spacing": 45,
-          "velocity": 0,
-          "refractionConfig": {
-            "mode": "independent",
-            "width": 26.65,
-            "timing": {"speed": 150, "life": 0.225, "waves": 3, "wavelength": 14, "dissipation": 0.275},
-            "motion": {"spacing": 45, "velocity": 0}
-          }
-        }
+  "movement": {
+    "enabled": true,
+    "refraction": true,
+    "emission": true,
+    "speed": 80,
+    "life": 0.5,
+    "width": 100,
+    "waves": 3,
+    "wavelength": 10,
+    "dissipation": 4,
+    "distortion": 50,
+    "spread": 20,
+    "stops": 5,
+    "distribution": -0.25,
+    "highlight": 1,
+    "spacing": 180,
+    "velocity": 0,
+    "refractionConfig": {
+      "mode": "independent",
+      "width": 50.05,
+      "timing": {
+        "speed": 900,
+        "life": 0.592708333334,
+        "waves": 4,
+        "wavelength": 120,
+        "dissipation": 4
       },
+      "motion": {
+        "spacing": 55.7777777778,
+        "velocity": 1
+      }
+    }
+  },
+  "click": {
+    "enabled": true,
+    "refraction": true,
+    "emission": true,
+    "speed": 613.333333333,
+    "life": 0.625,
+    "width": 8,
+    "waves": 2,
+    "wavelength": 20,
+    "dissipation": 4,
+    "distortion": 50,
+    "spread": 40,
+    "stops": 5,
+    "distribution": -0.25,
+    "highlight": 1,
+    "spacing": 45,
+    "velocity": 0,
+    "refractionConfig": {
+      "mode": "independent",
+      "width": 22.3,
+      "timing": {
+        "speed": 900,
+        "life": 2.525,
+        "waves": 1,
+        "wavelength": 5,
+        "dissipation": 0.25
+      },
+      "motion": {
+        "spacing": 45,
+        "velocity": 0
+      }
+    }
+  }
+},
       "lightMix": 0.12,
       "bassHzMax": 65,
       "bassHzMin": 31,
