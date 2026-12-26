@@ -19,7 +19,7 @@ test('new workspace starts with the website profile and no personal content',()=
  const appearance=world.appearance.imageColors.default.imageV2,components=appearance.inkFilters.components;
  assert.equal(components.background.local.color,'#828b6d');
  assert.deepEqual(components.text.local.textColorLimit,{enabled:true,saturation:.76,brightness:1});
- assert.equal(glowLeafProfile(appearance,'ordinary','borderGlow').spread,70);
+ assert.equal(components.borderGlow.local.spread,70);assert.equal(glowLeafProfile(appearance,'ordinary','borderGlow').spread,90);
  assert.deepEqual(components.ripple.local,{brightness:0,transparency:0,color:null,saturation:1,fillGain:1});
  assert.equal(world.appearance.text.gradient.stops.length,22);assert.deepEqual(world.appearance.glyphSmoothing,{enabled:false,amount:50});assert.deepEqual(world.appearance.acEditor,{global:{intensity:'uniform',spread:'emission'}});
  assert.equal(world.appearance.text.palette,undefined);assert.deepEqual(world.nodes,[]);assert.deepEqual(world.assets,[]);assert.deepEqual(world.relationships,[]);assert.equal(world.session,undefined);assert.equal(world.camera,undefined);

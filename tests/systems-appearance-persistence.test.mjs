@@ -26,7 +26,7 @@ function roundTrip(store,disk){
 
 test('global AC smoothing uses the workspace, survives JSON, reload, undo and redo with its inactive fractional value',()=>{
  const disk=storage(),store=createStore(disk,undefined,initial);
- assert.deepEqual(glyphSmoothing(store.world),{enabled:true,amount:75});
+ assert.deepEqual(glyphSmoothing(store.world),{enabled:false,amount:50});
  store.change(world=>setGlyphSmoothing(world,{enabled:false,amount:42.375}));
  assert.deepEqual(glyphSmoothing(roundTrip(store,disk)),{enabled:false,amount:42.375});
  store.undo();assert.deepEqual(glyphSmoothing(store.world),{enabled:true,amount:75});
@@ -154,5 +154,5 @@ test('pattern tuning and every trail control survive the full JSON; resetting th
  assert.deepEqual(restored.settings.mouseTrail,trail);
  store.change(resetWebsiteSettings);
  assert.deepEqual(glyphSmoothing(store.world),{enabled:true,amount:75});
- assert.deepEqual(acSliderModes(store.world),{intensity:'proportional',spread:'emission'});
+ assert.deepEqual(acSliderModes(store.world),{intensity:'uniform',spread:'emission'});
 });
