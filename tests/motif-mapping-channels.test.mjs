@@ -2,7 +2,7 @@ import test from 'node:test';
 import {normalizeImageColorRule} from '../src/core/compatibility/imageColors.ts';
 import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
-import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,motifAutoChannel} from '../src/scene/autoColorChannels.ts';
+import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,isNativePaintLeaf,motifAutoChannel} from '../src/scene/autoColorChannels.ts';
 import {configureImageColorRule,configureMotifMapping,motifMappingEnabled,motifMappingChannel,ruleAuto,setMotifMappingChannel,setAutoColorChannel,selectedPaintRouteValues,setSelectedPaintRoute,paintHierarchyKeys,paintLeafActive,paintLeafLocked,setPaintHierarchyActive,setPaintHierarchyLocked,setPaintCarrierLocked,unlockedPaintKeys,unlockedPaintCarrierKeys,ruleAutoGlow} from '../src/scene/autoColors.ts';
 import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW} from '../src/properties/uiEmission.ts';
 import {imageV2Palette,motifMapped,motifGlowSettings,effectiveMotifGlow,validImageV2Settings,editGlowProfiles,motifGlowProfile,editGlowLeaves,glowLeafProfile,editPaintTuning,paintLeafTuning,effectivePaintTuning,DEFAULT_PAINT_TUNING} from '../src/scene/imageV2Settings.ts';
@@ -285,8 +285,8 @@ test('legacy shared contour state migrates once into both independent targets',(
  const migrated=structuredClone(previous);normalizeImageColorRule(previous);assert.deepEqual(previous,migrated);
 });
 
-test('every leaf transfers AC/M ownership both ways while retaining profiles and locks',()=>{
- const world=emptyWorld(),all=paintHierarchyKeys('ordinary');
+test('every wallpaper paint leaf transfers AC/M ownership both ways while retaining profiles and locks',()=>{
+ const world=emptyWorld(),all=paintHierarchyKeys('ordinary').filter(key=>!isNativePaintLeaf(key.split(':')[1]));
  for(const key of all){
   const leaf=key.split(':')[1],ac=[key],m=paintHierarchyKeys('motif',[leaf]);
   setPaintHierarchyActive(world,undefined,ac,true);
@@ -303,6 +303,21 @@ test('every leaf transfers AC/M ownership both ways while retaining profiles and
  assert.ok(all.every(k=>!paintLeafActive(rule(world),'ordinary',k.split(':')[1])));
  setPaintHierarchyActive(world,undefined,all,true);
  assert.ok(all.every(k=>paintLeafActive(rule(world),'ordinary',k.split(':')[1])&&!paintLeafActive(rule(world),'motif',k.split(':')[1])));
+});
+
+test('native slider text remains ordinary-only and never transfers to motif ownership',()=>{
+ const world=emptyWorld(),native=paintHierarchyKeys('ordinary').filter(key=>isNativePaintLeaf(key.split(':')[1]));
+ assert.deepEqual(native,['ordinary:sliderText','ordinary:sliderTextGlow']);
+ for(const key of native){
+  const leaf=key.split(':')[1];
+  setPaintHierarchyActive(world,undefined,[key],true);
+  assert.equal(paintLeafActive(rule(world),'ordinary',leaf),true,leaf);
+  assert.equal(paintLeafActive(rule(world),'motif',leaf),false,leaf);
+  assert.deepEqual(paintHierarchyKeys('motif',[leaf]),[]);
+  setPaintHierarchyActive(world,undefined,paintHierarchyKeys('motif',[leaf]),true);
+  assert.equal(paintLeafActive(rule(world),'ordinary',leaf),true,leaf);
+  assert.equal(paintLeafActive(rule(world),'motif',leaf),false,leaf);
+ }
 });
 
 test('previous overlapping assignments expose the actual M owner and transfer in one AC activation',()=>{
