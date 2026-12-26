@@ -149,10 +149,10 @@ export const WEBSITE_DEFAULTS = {
       "color": "#ffc294",
       "embolden": 1,
       "fontName": "A Optimus",
-      "fontSize": 16,
+      "fontSize": 14,
       "glowColor": "#15edf0",
       "glowSpread": 20,
-      "documentFontSize": 20
+      "documentFontSize": 17
     },
     "nodes": {
       "glow": 2,
@@ -179,25 +179,22 @@ export const WEBSITE_DEFAULTS = {
               "icon": {
                 "local": {
                   "brightness": 0,
-                  "fillOffset": 0.02,
                   "transparency": 0,
-                  "bwCutoff": 0.1,
+                  "color": null,
                   "fillGain": 1,
-                  "saturation": 0.3500000000000001
+                  "fillOffset": 0.04
                 }
               },
               "text": {
                 "local": {
                   "brightness": 0,
-                  "fillOffset": 0.02,
                   "transparency": 0,
-                  "adaptiveContrastThreshold": -0.5,
-                  "bwCutoff": 0.1,
+                  "color": null,
                   "fillGain": 1,
-                  "saturation": 0.3500000000000001,
+                  "fillOffset": 0.04,
                   "textColorLimit": {
                     "enabled": true,
-                    "saturation": 0.55,
+                    "saturation": 0.76,
                     "brightness": 1
                   }
                 }
@@ -218,24 +215,29 @@ export const WEBSITE_DEFAULTS = {
               },
               "border": {
                 "local": {
-                  "bwCutoff": 0.17,
-                  "fillGain": 1,
                   "brightness": 0,
-                  "edgeHueGap": -0.12,
+                  "transparency": 0,
+                  "color": null,
+                  "fillGain": 1,
                   "fillOffset": 0.05,
-                  "saturation": 0.33000000000000007,
-                  "transparency": 0
+                  "saturation": 0.75
                 }
               },
               "button": {
                 "local": {
-                  "color": null,
-                  "brightness": -0.24,
-                  "transparency": 0.65,
-                  "saturation": 0.5
+                  "brightness": 0,
+                  "transparency": 0.51,
+                  "color": null
                 }
               },
-              "ripple": {},
+              "ripple": {
+                "local": {
+                  "brightness": 0,
+                  "transparency": 0,
+                  "color": null,
+                  "fillGain": 1
+                }
+              },
               "binders": {
                 "local": {
                   "color": null,
@@ -285,30 +287,31 @@ export const WEBSITE_DEFAULTS = {
                     "mode": "coupled"
                   },
                   "sharp": true,
-                  "stops": 3.1,
-                  "spread": -4,
+                  "stops": 2.5,
+                  "spread": 0,
                   "uniform": 0,
                   "hueShift": 0,
                   "highlight": 0,
-                  "sourceMode": "rgb",
+                  "sourceMode": "hue",
                   "distribution": 0,
                   "neutralFilter": {
-                    "cutoff": 0.1,
+                    "cutoff": 0,
                     "exclude": false,
                     "blackOnly": false
                   },
-                  "textureSpread": -10,
+                  "textureSpread": 0,
                   "hueShiftReverse": false,
                   "textureGlowEnabled": false,
                   "textEmissionEnabled": true,
                   "textAccumulationLimit": null,
                   "patternIntensityCoupled": false,
-                  "patternAccumulationLimit": 1.3338982081046673,
+                  "patternAccumulationLimit": null,
                   "colorLimit": {
                     "enabled": true,
-                    "brightness": 0.63,
-                    "saturation": 1
-                  }
+                    "saturation": 1,
+                    "brightness": 0.75
+                  },
+                  "rawHueStrength": -0.5
                 }
               },
               "trailGlow": {
@@ -330,10 +333,12 @@ export const WEBSITE_DEFAULTS = {
               },
               "background": {
                 "local": {
-                  "color": "#9900ff",
-                  "brightness": -0.35,
-                  "transparency": 0.65,
-                  "saturation": 0.5
+                  "bwCutoff": 0.1,
+                  "backgroundAutoColor": true,
+                  "backgroundRawHue": true,
+                  "color": "#828b6d",
+                  "brightness": 0,
+                  "transparency": 0.75
                 }
               },
               "binderGlow": {
@@ -360,16 +365,16 @@ export const WEBSITE_DEFAULTS = {
                     "mode": "coupled"
                   },
                   "sharp": true,
-                  "stops": 0.4,
-                  "spread": 100,
+                  "stops": 1,
+                  "spread": 70,
                   "uniform": 0,
                   "hueShift": 0,
                   "highlight": 0,
                   "sourceMode": "rgb",
                   "distribution": 0,
                   "neutralFilter": {
-                    "cutoff": 0.17,
-                    "exclude": true,
+                    "cutoff": 0,
+                    "exclude": false,
                     "blackOnly": false
                   },
                   "textureSpread": 0,
@@ -383,7 +388,9 @@ export const WEBSITE_DEFAULTS = {
                     "enabled": true,
                     "brightness": 1,
                     "saturation": 1
-                  }
+                  },
+                  "clipInterior": true,
+                  "clipInteriorMode": "spatial"
                 }
               },
               "textContour": {
@@ -391,7 +398,7 @@ export const WEBSITE_DEFAULTS = {
                   "color": null,
                   "brightness": 0,
                   "fillOffset": 1,
-                  "contourWidth": 0,
+                  "contourWidth": -0.5,
                   "transparency": 0,
                   "edgeSaturationGap": 0.1,
                   "fillGain": 1
@@ -399,11 +406,11 @@ export const WEBSITE_DEFAULTS = {
               },
               "buttonBorder": {
                 "local": {
-                  "color": "#ff0000",
-                  "bwCutoff": 0.1,
+                  "brightness": 0,
+                  "transparency": 0,
+                  "color": null,
                   "fillGain": 0.010000000000000009,
-                  "brightness": -1,
-                  "transparency": 0
+                  "bwCutoff": 0.1
                 }
               },
               "buttonBorderGlow": {
@@ -413,7 +420,7 @@ export const WEBSITE_DEFAULTS = {
                   },
                   "sharp": false,
                   "stops": 2.9,
-                  "spread": -14,
+                  "spread": 2,
                   "uniform": 0,
                   "hueShift": -0.16,
                   "highlight": 0,
@@ -474,7 +481,7 @@ export const WEBSITE_DEFAULTS = {
             "textEffect": "contour",
             "bwThreshold": 1,
             "edgeContrast": "off",
-            "edgeThickness": 1,
+            "edgeThickness": 0.5,
             "emissionFloor": 0,
             "neutralNoGlow": false,
             "backgroundMode": "global",
@@ -580,7 +587,8 @@ export const WEBSITE_DEFAULTS = {
           "excludeNeutralMotifs": true,
           "selectiveContrastRatio": 7,
           "absolutePixelSaturation": 2,
-          "diagnosticClassification": true
+          "diagnosticClassification": true,
+          "motifFit": true
         },
         "acChannels": [
           "text",
@@ -602,8 +610,8 @@ export const WEBSITE_DEFAULTS = {
         ],
         "paintLocks": [
           "ordinary:text",
-          "ordinary:border",
           "ordinary:buttonBorder",
+          "ordinary:background",
           "ordinary:button",
           "ordinary:icon",
           "ordinary:nodes",
@@ -612,7 +620,6 @@ export const WEBSITE_DEFAULTS = {
           "ordinary:checkbox",
           "ordinary:ripple",
           "ordinary:glyphGlow",
-          "ordinary:borderGlow",
           "ordinary:nodeGlow",
           "ordinary:binderGlow",
           "ordinary:buttonBorderGlow",
