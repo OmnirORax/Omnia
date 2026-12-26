@@ -65,7 +65,7 @@ export function localChatGPTPlugin(){
    const controller=new AbortController();res.once('close',()=>controller.abort());
    try{
     let size=0;const chunks=[];
-    for await(const chunk of req.iterator({destroyOnReturn:false})){size+=chunk.length;if(size>1000000){req.resume();return reply(413,{error:'Chat request too large.'});}chunks.push(chunk);}
+    for await(const chunk of req.iterator({destroyOnReturn:false})){size+=chunk.length;if(size>17000000){req.resume();return reply(413,{error:'Chat request too large.'});}chunks.push(chunk);}
     const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
     stage='credential store';
     const result=await withLocalStore(directory,async(state,save)=>{
@@ -101,12 +101,13 @@ export function localChatGPTPlugin(){
      }
      if(body.action!=='chat'||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt))return {status:400,data:{error:'Invalid chat request.'}};
      stage='conversation history';
-     const {input,revision}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position);
+     const {input,revision,omitted}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position);
      stage='inference';
      controller.signal.throwIfAborted();
      res.writeHead(200,{'content-type':'application/x-ndjson; charset=utf-8','cache-control':'no-store','x-accel-buffering':'no'});
      res.flushHeaders();
      const emit=data=>{if(!res.destroyed)res.write(JSON.stringify(data)+'\n');};
+     emit({omitted});
      const result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal);
      emit({text:result,revision});
     });

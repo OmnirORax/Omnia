@@ -9,7 +9,7 @@ async function request<T>(body:object,signal?:AbortSignal):Promise<T>{
  if(!response.ok)throw Error(result.error||'Local ChatGPT unavailable.');
  return result as T;
 }
-async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:AbortSignal):Promise<{text:string;revision:string}>{
+async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:AbortSignal,onContext?:(omitted:number)=>void):Promise<{text:string;revision:string}>{
  const response=await fetch('/api/local-chatgpt',{method:'POST',headers:{'content-type':'application/json','x-omnium-chatgpt':'1'},body:JSON.stringify(body),signal});
  if(!response.ok){const result=await response.json();throw Error(result.error||'Local ChatGPT unavailable.');}
  if(!response.body)throw Error('ChatGPT stream unavailable.');
@@ -19,6 +19,7 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
   if(!value.trim())return;
   const item=JSON.parse(value);
   if(typeof item.error==='string')throw Error(item.error);
+  if(typeof item.omitted==='number')onContext?.(item.omitted);
   if(typeof item.delta==='string')onDelta(item.delta);
   if(typeof item.text==='string'&&typeof item.revision==='string'){text=item.text;revision=item.revision;}
  }
@@ -45,8 +46,8 @@ export function documentChat(origin:Origin){
   async branch(account:number,id:string){await request({action:'branch',account,document,id});},
   async sync(account:number,turns:{role:string;content:string}[]){await request({action:'sync',account,document,turns});},
   async reset(account:number){await request<{ok:boolean}>({action:'reset',account,document});},
-  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number){
-   const {text,revision}=await streamChat({action:'chat',account,model,effort,document,prompt,position},onDelta,signal);
+  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number)=>void){
+   const {text,revision}=await streamChat({action:'chat',account,model,effort,document,prompt,position},onDelta,signal,onContext);
    if(!text.trim())throw Error('Empty ChatGPT response.');
    return {text,async accept(){await request<{ok:boolean}>({action:'accept',account,document,prompt,text,revision,position});}};
   }
