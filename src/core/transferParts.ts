@@ -6,6 +6,7 @@ import {definitionBindings,rebindDefinitions} from '../omnic/transfer.ts';
 import { emptyWorld, prepareWorld, type World, type Origin, type Binding, type Vec3 } from './model.ts';
 import { checkedWorld, parseWorkspaceFile, sceneReferences, TRANSFER_BYTES, WORLD_BYTES, type WorkspaceFile } from './transfer.ts';
 import {sameValue} from './equality.ts';
+import {defaultScene,type SceneSettings} from '../scene/state.ts';
 
 const key = (origin: Origin) => JSON.stringify(origin);
 export type TransferChoice = { nodes: string[]; settings: boolean; scene: boolean; appearance: boolean };
@@ -13,10 +14,33 @@ export type PartsFile = WorkspaceFile & { parts?: TransferChoice & { complete: b
 export const fullChoice = (world: World): TransferChoice => ({ nodes: world.nodes.map(node => key(node.origin)), settings: true, scene: true, appearance: true });
 export const hasChoice = (choice: TransferChoice) => !!(choice.nodes.length || choice.settings || choice.scene || choice.appearance);
 export const availableChoice = (file: PartsFile): TransferChoice => file.parts ?? fullChoice(file.world);
+/** Older selective exports omitted these owners altogether. Do not silently
+ * promise that importing or re-exporting such a file restores them. */
+export function missingAppearanceParts(file:PartsFile):string[]{
+  if(!availableChoice(file).appearance)return [];
+  return [...(!file.world.scene?['scene effects and presets']:[]),...(!file.world.settings?['mouse trail']:[])];
+}
 function checkChoice(world: World, choice: TransferChoice) {
   const ids = new Set(world.nodes.map(node => key(node.origin)));
   if (!choice || !Array.isArray(choice.nodes) || choice.nodes.some(id => typeof id !== 'string' || !ids.has(id)) || new Set(choice.nodes).size !== choice.nodes.length || ['settings','scene','appearance'].some(k => typeof choice[k as keyof TransferChoice] !== 'boolean') || !hasChoice(choice)) throw Error('Choose parts present in this file.');
 }
+// Transfer categories describe what the user wants, not where values live.
+// Appearance includes its actual workspace-owned visual dependencies. Every
+// new top-level setting must explicitly declare its transfer ownership.
+type TransferOwner='appearance'|'other';
+type WorldSettings=NonNullable<World['settings']>;
+const SCENE_OWNERS={image:'other',prompt:'other',variable:'other',source:'other',vfx:'appearance',normalization:'appearance',presets:'appearance',autoColorPresets:'appearance'} satisfies Record<keyof SceneSettings,TransferOwner>;
+const SETTINGS_OWNERS={latticeScale:'other',names:'other',navigation:'other',mouseTrail:'appearance'} satisfies Record<keyof WorldSettings,TransferOwner>;
+function copyAppearanceFields<T extends object>(target:T,source:T,owners:Record<keyof T,TransferOwner>):T{
+  const result={...target};
+  for(const field of Object.keys(owners) as (keyof T)[])if(owners[field]==='appearance'){
+    if(Object.hasOwn(source,field))result[field]=source[field];else delete result[field];
+  }
+  return result;
+}
+const sceneAppearance=(source:SceneSettings,target:SceneSettings={...defaultScene(),image:null})=>copyAppearanceFields(target,source,SCENE_OWNERS);
+const worldAppearance=(source:WorldSettings,target:WorldSettings={latticeScale:1,names:'expanded'})=>copyAppearanceFields(target,source,SETTINGS_OWNERS);
+
 /** Include actual dependencies, never arbitrary strings that happen to resemble IDs. */
 export function subsetWorld(world: World, choice: TransferChoice): World {
   checkChoice(world, choice);
@@ -40,7 +64,8 @@ export function subsetWorld(world: World, choice: TransferChoice): World {
   const assets = new Set(nodes.map(node => node.visual?.assetId).filter(Boolean));
   const inside = (value: Binding) => { const resolved = prepared.resolve(value); return resolved.length > 0 && resolved.every(node => included.has(key(node.origin))); };
   return structuredClone(checkedWorld({ ...emptyWorld(), version:world.version,atlases:choice.settings?world.atlases:undefined,activeAtlas:choice.settings?world.activeAtlas:undefined, nodes, assets: world.assets?.filter(asset => assets.has(asset.id)), relationships: world.relationships?.filter(relation => inside(relation.from) && inside(relation.to)),
-    settings: choice.settings ? world.settings : undefined, scene: choice.scene ? world.scene : undefined, appearance: choice.appearance ? world.appearance : undefined }));
+    settings: choice.settings ? world.settings : choice.appearance&&world.settings ? worldAppearance(world.settings) : undefined,
+    scene: choice.scene ? world.scene : choice.appearance&&world.scene ? sceneAppearance(world.scene) : undefined, appearance: choice.appearance ? world.appearance : undefined }));
 }
 export function createPartsFile(world: World, choice: TransferChoice): PartsFile {
   const subset = subsetWorld(world, choice);
@@ -99,6 +124,12 @@ export function inspectPartsFile(text:string):{file:PartsFile;excluded:ExcludedT
     if(part==='nodes'?!available.nodes.length&&!source.nodes.length:!available[part])continue;
     const candidate=structuredClone(world),selected=structuredClone(choice);
     for(const key of fields[part])Object.assign(candidate,{[key]:source[key]});
+    // In a selective appearance file the projected scene/settings belong to
+    // Appearance, not to an independently selectable category.
+    if(part==='appearance'){
+      if(!available.scene&&source.scene)candidate.scene=source.scene;
+      if(!available.settings&&source.settings)candidate.settings=source.settings;
+    }
     if(part==='nodes')selected.nodes=[...available.nodes];else selected[part]=true;
     try{const parsed=check(candidate,selected);world=parsed.world;choice=selected;}
     catch(error){excluded.push({label,reason:error instanceof Error?error.message:String(error)});}
@@ -199,6 +230,13 @@ export function preparePartsImport(current: World, file: PartsFile, choice: Tran
     next.assets = [...assets.values()];
   }
   for (const part of ['settings','scene','appearance'] as const) if (choice[part]) Object.assign(next, { [part]: incoming[part] });
+  if(choice.appearance){
+    // Only overwrite the visual fields of independently unselected owners.
+    // Legacy appearance-only exports lack these sections: leave the destination
+    // values untouched rather than inventing the settings that were lost.
+    if(!choice.scene&&incoming.scene)next.scene=sceneAppearance(incoming.scene,next.scene??defaultScene());
+    if(!choice.settings&&incoming.settings)next.settings=worldAppearance(incoming.settings,next.settings??{latticeScale:1,names:'expanded'});
+  }
   return checkedWorld(next);
 }
 export function scenesForChoice(file: PartsFile, choice: TransferChoice) { return sceneReferences(subsetWorld(file.world, choice)); }

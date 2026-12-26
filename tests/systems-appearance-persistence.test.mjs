@@ -2,14 +2,40 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createStore,newWebsiteWorld,resetWebsiteSettings} from '../src/core/store.ts';
 import {emptyWorld} from '../src/core/model.ts';
-import {createPartsFile,fullChoice,inspectPartsFile,preparePartsImport} from '../src/core/transferParts.ts';
+import {createPartsFile,fullChoice,inspectPartsFile,preparePartsImport,scenesForChoice,missingAppearanceParts} from '../src/core/transferParts.ts';
 import {glyphSmoothing,setGlyphSmoothing} from '../src/scene/glyphSmoothingSettings.ts';
 import {editWorldRipples,worldRipples} from '../src/scene/rippleWorldSettings.ts';
 import {RIPPLE_CONTROLS,isRefractionControlKey,isRefractionSharedKey,refractionControlValue,setRippleControl,setRippleLinkMode,setRippleEffectEnabled} from '../src/scene/rippleSettings.ts';
 import {workspaceFixtures} from './fixtures/workspace-compatibility.mjs';
+import {sameValue} from '../src/core/equality.ts';
+import {prepareWorkspaceImages} from '../src/core/workspaceImages.ts';
 
 const storage=()=>{const values=new Map();return {getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};};
 const initial=()=>{const world=emptyWorld();world.scene.image=null;return world;};
+const appearanceOnly={nodes:[],settings:false,scene:false,appearance:true};
+function assertAppearanceApplied(source,destination,actual){
+ assert.ok(sameValue(actual.appearance,source.appearance),'AC / appearance');
+ for(const field of ['vfx','normalization','presets','autoColorPresets'])assert.ok(sameValue(actual.scene[field],source.scene[field]),'scene '+field);
+ assert.ok(sameValue(actual.settings.mouseTrail,source.settings.mouseTrail),'mouse trail');
+ for(const field of ['image','prompt','variable','source'])assert.deepEqual(actual.scene[field],destination.scene[field],'unselected scene '+field);
+ for(const field of ['latticeScale','names','navigation'])assert.deepEqual(actual.settings[field],destination.settings[field],'unselected world '+field);
+ assert.deepEqual(actual.nodes,destination.nodes,'unselected content');
+}
+function appearanceRoundTrip(source,exportChoice=appearanceOnly){
+ const destination=newWebsiteWorld();addStructure(destination,[9,0,0],123);
+ destination.scene.prompt='Destination prompt';destination.scene.variable='destination';destination.scene.source='notes';
+ const saved=createPartsFile(source,exportChoice);
+ const {file,excluded}=inspectPartsFile(JSON.stringify(saved));assert.deepEqual(excluded,[]);
+ // The Workspace panel stages a second projection before import. Test both
+ // appearance-only files and selecting just Appearance from a complete file.
+ const required=scenesForChoice(file,appearanceOnly);assert.equal(required.size,0);
+ const selection={...file,world:createPartsFile(file.world,appearanceOnly).world,scenes:[]};
+ const imported=preparePartsImport(destination,selection,appearanceOnly,false);
+ assertAppearanceApplied(source,destination,imported);
+ const disk=storage(),store=createStore(disk,undefined,()=>destination);store.replace(imported);
+ assertAppearanceApplied(source,destination,createStore(disk,undefined,initial).world);
+ return imported;
+}
 function roundTrip(store,disk){
  const source=store.world;
  const saved=createPartsFile(source,fullChoice(source));
@@ -21,6 +47,8 @@ function roundTrip(store,disk){
   assert.deepEqual(JSON.parse(JSON.stringify(imported[key])),JSON.parse(JSON.stringify(source[key])),key+' file import');
   assert.deepEqual(JSON.parse(JSON.stringify(reloaded.world[key])),JSON.parse(JSON.stringify(source[key])),key+' browser reload');
  }
+ appearanceRoundTrip(source);
+ appearanceRoundTrip(source,fullChoice(source));
  return imported;
 }
 
@@ -161,4 +189,28 @@ test('pattern tuning and every trail control survive the full JSON; resetting th
  const reset=roundTrip(store,disk);
  assert.deepEqual(glyphSmoothing(reset),glyphSmoothing(defaults));
  assert.deepEqual(acSliderModes(reset),acSliderModes(defaults));
+});
+
+// Actual file path, including the image-preparation step and different source
+// and destination wallpapers. Appearance must never request the source image.
+test('appearance-only JSON imports visual effects and preset dependencies without changing unrelated destination data',async()=>{
+ const source=newWebsiteWorld();
+ source.scene.image='unselected-source-image';source.scene.prompt='Source prompt';source.settings.latticeScale=3;
+ const fixture=workspaceFixtures.find(f=>f.id==='scene-shared-config-reference');fixture.edit(source);
+ editWorldRipples(source,r=>{setRippleLinkMode(r,'independent');setRippleEffectEnabled(r.movement,'refraction',true);setRippleControl(r.movement,'refraction','speed',472.125);setRippleControl(r.click,'refraction','width',44.25);});
+ const file=inspectPartsFile(JSON.stringify(createPartsFile(source,appearanceOnly))).file;
+ assert.deepEqual(missingAppearanceParts(file),[]);
+ assert.equal(file.parts.scene,false);assert.equal(file.parts.settings,false);assert.equal(file.world.scene.image,null);assert.equal(file.scenes.length,0);
+ const {file:prepared}=await prepareWorkspaceImages({...file,world:createPartsFile(file.world,appearanceOnly).world});
+ const destination=initial();destination.scene.image='destination-image';destination.settings.names='selection';
+ const imported=preparePartsImport(destination,prepared,appearanceOnly,false);
+ assertAppearanceApplied(source,destination,imported);
+});
+test('legacy appearance-only JSON cannot restore omitted data and leaves those destination values unchanged',()=>{
+ const source=initial(),destination=newWebsiteWorld(),file=createPartsFile(source,appearanceOnly);
+ delete file.world.scene;delete file.world.settings;
+ const inspected=inspectPartsFile(JSON.stringify(file));assert.deepEqual(inspected.excluded,[]);
+ assert.deepEqual(missingAppearanceParts(inspected.file),['scene effects and presets','mouse trail']);
+ const imported=preparePartsImport(destination,inspected.file,appearanceOnly,false);
+ assert.deepEqual(imported.appearance,source.appearance);assert.deepEqual(imported.scene,destination.scene);assert.deepEqual(imported.settings,destination.settings);
 });
