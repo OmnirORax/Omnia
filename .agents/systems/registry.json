@@ -34,5 +34,9 @@
   "development-workflow": {
     "description": "Repository development organization, agent instructions and system classification.",
     "issue": 131
+  },
+  "chatgpt-integration": {
+    "description": "ChatGPT account authorization, subscription inference, chat sessions and controlled AI workspace integration. Local runtime: scripts/chatgpt-local.mjs.",
+    "issue": 136
   }
 }
