@@ -165,12 +165,12 @@ async function inspectMissingContentType(response){
  const reader=response.body.getReader(),decoder=new TextDecoder();
  const chunks=[];let prefix='',done=false;
  // Read only until the first SSE line is identifiable, then replay every byte.
- while(prefix.length<8192&&!done&&!prefix.includes('\\n')){
+ while(prefix.length<8192&&!done&&!prefix.includes('\n')){
   const part=await reader.read();done=part.done;
   if(!done){chunks.push(part.value);prefix+=decoder.decode(part.value,{stream:true});}
  }
  prefix+=decoder.decode();
- const isSse=/^\\uFEFF?\\s*(?:data:|event:|:)/.test(prefix);
+ const isSse=/^\uFEFF?\s*(?:data:|event:|:)/.test(prefix);
  const body=new ReadableStream({
   start(controller){
    for(const chunk of chunks)controller.enqueue(chunk);
