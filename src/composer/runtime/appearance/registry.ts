@@ -59,7 +59,7 @@ const part = (
   if (binding.selector) {
     const kind = binding.text ? "text" : "surface";
     const source: VisualSource | undefined = binding.text
-      ? id === "text.ui.buttons"
+      ? (id === "text.ui.buttons" || id === "text.ui.sliderValues")
         ? "buttons"
         : id === "text.ui.contents" || id === "text.ui.labels" || id === "text.ui.placeholders"
           ? "fields"
@@ -309,6 +309,7 @@ for (const [id, label, selector] of [
   ],
   ["headings", "Section / category headings", "h1,h2,h3,legend"],
   ["buttons", "Button labels", 'button:not([data-ui-visual-kind="icon"]):not(.function-icon):not([data-ui-native-icon])'],
+  ["sliderValues", "▭ T", ".value-range-box > input"],
   ["labels", "Field labels", "label"],
   ["placeholders", "Placeholder text", "input::placeholder,textarea::placeholder"],
   ["contents", "Field contents", "input,textarea,select"],
