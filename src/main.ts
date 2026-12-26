@@ -44,7 +44,7 @@ import {watchFields,requestFormSync,syncLiveForms} from './ui/formState.ts';
 import {showTransientCursorReadout} from './ui/cursorReadout.ts';
 import {installCursorTracking,cursorPosition} from './composer/runtime/ui/cursorPosition.ts';
 import {installQuestPointer} from './ui/questPointer.ts';
-import {installValueDrag,valueDragHoldInterval} from './ui/valueDrag.ts';
+import {installValueDrag,valueDragHoldInterval,inheritedValueStepper} from './ui/valueDrag.ts';
 import {closeActiveWindow} from './ui/windowDismissal.ts';
 import {uiPointerHeld} from './composer/runtime/ui/pointerOwnership.ts';
 import {universalHistory,travelGlobalHistory} from './core/universalHistory.ts';
@@ -117,8 +117,8 @@ window.addEventListener('keyup',event=>{if(!gHeld||event.key.toLowerCase()!=='g'
 window.addEventListener('pointerdown',event=>{
  if(!gHeld||![0,2].includes(event.button)||capturingShortcut())return;
  consumeG(event);gUsed=true;stopGRepeat();gButton=event.button;
- const direction=event.button===0?1:-1,group='background-transparency:'+ ++gGroup;
- const tick=()=>{if(!gHeld||gButton===undefined)return;adjustBackgroundTransparency(direction,group);};
+ const direction=event.button===0?-1:1,group='background-transparency:'+ ++gGroup,step=inheritedValueStepper(0,100);
+ const tick=()=>{if(!gHeld||gButton===undefined)return;adjustBackgroundTransparency(direction,group,step);};
  const repeat=()=>{if(!gHeld||gButton===undefined)return;tick();gTimer=setTimeout(repeat,valueDragHoldInterval());};
  tick();gTimer=setTimeout(repeat,180);
 },true);
@@ -260,12 +260,12 @@ const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadFor
 const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 function backgroundPickerKeys(_world:World){return ['ordinary:background'] as const;}
-function adjustBackgroundTransparency(direction:number,group:string){
+function adjustBackgroundTransparency(direction:1|-1,group:string,step:(value:number,direction:1|-1)=>number){
  if(store.presentationWorld!==store.world)return;
- const previous=acBackgroundTransparency(store.world),next=Math.max(0,Math.min(1,Math.round((previous+direction*.01)*100)/100));
+ const previous=acBackgroundTransparency(store.world),next=step(previous*100,direction)/100;
  if(next===previous)return;
  attempt(()=>store.change(world=>acApplyAppearance(world,acEditMaterialWorld(world,undefined,backgroundPickerKeys(world),{transparency:next},true)),group));
- showTransientCursorReadout(`Window background opacity · ${Math.round((1-next)*100)}%`,cursorPosition());
+ showTransientCursorReadout(`Window background transparency · ${Number((next*100).toPrecision(5))}%`,cursorPosition());
 }
 function toggleNativeWindowContourGlow(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit glow.');return;}

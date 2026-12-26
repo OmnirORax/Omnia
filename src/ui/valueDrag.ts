@@ -113,6 +113,11 @@ function inputAdapter(field:HTMLInputElement):ValueDragAdapter{
 export let scaleActiveValueDrag=(_factor:number):boolean=>false;
 let iterationRate=25,previewRate:number|undefined;
 export const valueDragHoldInterval=()=>1000/(previewRate??iterationRate);
+export let inheritedValueStepper=(low:number,high:number)=>(value:number,direction:1|-1)=>Math.max(low,Math.min(high,value+direction));
+function arithmeticStep(direction:1|-1,mode:SelectionMode|undefined,increment:number,multiply:number,count=1,base?:ArithmeticBase){
+ const delta=mode!=='multiply'?direction*increment*count:base!==undefined?base.value*(base.direction==='multiply'?direction*(multiply-1):base.direction==='divide'?direction*(1-1/multiply):(direction>0?multiply:1/multiply)-1)*count:undefined;
+ return {delta,factor:(direction>0?multiply:1/multiply)**count};
+}
 export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./operationMathDial.tsx')>){
   type Drag={id:number;root:HTMLElement;adapter:ValueDragAdapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   const adapterFor=(root:HTMLElement):ValueDragAdapter|undefined=>{const spatial=getSpatialValueDrag();return spatial?.root===root?spatial.adapter:adapters.get(root);};
@@ -161,10 +166,22 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   let lastCursorKey='',lastCursorImage='';
   const configuredCursor=(glyph:string,value='')=>{const key=glyph+':'+value;if(key!==lastCursorKey){lastCursorKey=key;lastCursorImage=cursorGlyph(glyph,value);}return lastCursorImage;};
   let cursorRoot:HTMLElement|undefined,previousCursor='',previousPriority='';
+  let lastArithmeticRoot:HTMLElement|undefined;
+  inheritedValueStepper=(low,high)=>{
+    const root=cursorRoot??lastArithmeticRoot,mode=modeFor(root),increment=root?amountFor(root,'increment'):1,multiply=root?amountFor(root,'multiply'):2;
+    const denominator=mode==='multiply'?undefined:mode==='fraction'&&root?Math.max(1,Math.round(amountFor(root,'fraction'))):root?grids.get(root)?.denominator:undefined;
+    const bounds={low,high},grid=denominator?new FractionGrid(denominator,bounds):undefined;
+    return (value,direction)=>{
+      if(grid){const target=grid.step(value,bounds,direction,Math.max(1,Math.round(increment)));grid.apply(target,()=>true,()=>target.target);return target.target;}
+      const step=arithmeticStep(direction,mode,increment,multiply);
+      return Math.max(low,Math.min(high,Number((step.delta!==undefined?value+step.delta:value*step.factor).toPrecision(12))));
+    };
+  };
   const refreshCursor=(force=true)=>{
     const target=pointerKnown?document.elementFromPoint(lastPoint.x,lastPoint.y):null,field=numericInput(target),root=rootFor(target,field);
     const adapter=root?adapterFor(root):undefined;
     const next=root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter)?root:undefined;
+    if(next&&next!==speedReadout)lastArithmeticRoot=next;
     if(!force&&cursorRoot===next)return;
     if(gridEdit&&gridEdit.root!==next&&!getSpatialValueDrag()&&!gridEdit.root.isConnected)clearGridEdit();
     if(cursorRoot!==next){if(cursorRoot)cursorRoot.style.setProperty('cursor',previousCursor,previousPriority);cursorRoot=next;if(next){previousCursor=next.style.cursor;previousPriority=next.style.getPropertyPriority('cursor');}}
@@ -608,8 +625,8 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    grids.get(current.root)?.forget();
    const before=current.adapter.actual?.()??current.next;
    const base=arithmeticBases.get(current.root),multiply=amountFor(current.root,'multiply');
-    const delta=current.selected!=='multiply'?(factor>1?1:-1)*incrementAmount(current)*count:base!==undefined?base.value*(base.direction==='multiply'?(factor>1?1:-1)*(multiply-1):base.direction==='divide'?(factor>1?1:-1)*(1-1/multiply):(factor>1?multiply:1/multiply)-1)*count:undefined;
-   if(current.selected==='multiply')factor=(factor>1?multiply:1/multiply)**count;
+   const step=arithmeticStep(factor>1?1:-1,current.selected,incrementAmount(current),multiply,count,base),delta=step.delta;
+   if(current.selected==='multiply')factor=step.factor;
    const point=relative.position;
    if(current.text!==undefined){if(!current.adapter.text?.accept(current.text))return true;const config=current.adapter.read();if(!config){finish(true);return true;}current.text=undefined;current.config=config;current.next=config.value;}
    const lockedBounds=referenceBounds.get(current.root);
