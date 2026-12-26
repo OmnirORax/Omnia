@@ -106,3 +106,4 @@ e10d7f0e6f4b0a2afb1ecabf0080f9868a3f6cc3	2026-12-26T19:40:00+01:00	auto-colorer	
 9d1465f1c8abd8cd83ff6fbce534f326e1d9c2c7	2026-12-26T19:40:00+01:00	auto-colorer	126	Test slider text color limit capability
 e0633225525ba132837d0c7a600650e02f74f90f	2026-12-26T19:45:00+01:00	auto-colorer	126	Test slider text color limit rendering and persistence
 78d6ca84f5355a2b3d2a5ce7bf739dbfbda27774	2026-12-26T20:05:00+01:00	auto-colorer	126	Place slider text color limit under the Text AC component editor
+41574e06a4f49cb8c2b333e21436b62109b9271e	2026-12-26T20:06:00+01:00	auto-colorer	126	Remove separate slider text target from AC panel
