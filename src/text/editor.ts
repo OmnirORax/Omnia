@@ -232,7 +232,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   chatToggle.append(svg);
   let chatConfigured=false;
   function showChat(open:boolean){chatPanel.hidden=!open;chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
-  chatToggle.onclick=()=>showChat(chatPanel.hidden);
+  chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
   chatPanel.append(controls,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);}
   updateControls();
@@ -249,7 +249,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(!prompt){input.focus();return;}
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
     const before=target.state.doc,at=before.length,selection=target.state.selection;
-    const prefix=(at?'\n\n':'')+'**You**\n\n'+prompt+'\n\n**ChatGPT**\n\n';
+    const prefix=(at?'\n\n':'')+'**You**\n'+prompt+'\n\n**ChatGPT**\n';
     const messages=visibleMessages(before.toString());
     const visible=messages.map(({role,content})=>({role,content}));
     const replaceFrom=position===undefined?at:messages[position]?.from;
@@ -285,7 +285,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
       if(!node||JSON.stringify(inherited(node,read()).text??{version:1,content:[]})!==original||!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
-      const insert=(replaceFrom?'\n\n':'')+'**You**\n\n'+prompt+'\n\n**ChatGPT**\n\n'+result.text+'\n\n';
+      const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+'\n\n**ChatGPT**\n'+result.text+'\n\n';
       
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
@@ -299,7 +299,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(controller.signal.aborted){
           const node=locate(read(),origin);
           if(node&&JSON.stringify(inherited(node,read()).text??{version:1,content:[]})===original&&target.state.doc.eq(before)){
-            const insert=(replaceFrom?'\n\n':'')+'**You**\n\n'+prompt+(received?'\n\n**ChatGPT**\n\n'+received:'')+'\n\n';
+            const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+(received?'\n\n**ChatGPT**\n'+received:'')+'\n\n';
             {
               target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
               if(!failed){input.value='';}
