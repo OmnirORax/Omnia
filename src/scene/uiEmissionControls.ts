@@ -476,7 +476,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const world=host.read();
    previewEditedPaint(world,limit?textColorLimitWorld(world,limit):world,sharedId()?sharedConsumers():textColorKeys());
   },()=>!!draft||(sharedId()?!(supportsSelectedDof('textColorLimit')||sharedConsumers().some(k=>paintKeyParts(k)[1]==='text')):!textColorKeys().length));
- const sliderTextColorKeys=()=>paintHierarchyKeys('ordinary',['sliderText']);
+ const sliderTextColorKeys=()=>['ordinary:sliderText'] as const;
  const sliderTextColorMaterial=()=>acReadMaterial(host.read(),origin,sliderTextColorKeys());
  const sliderTextColorLimitWorld=(world:World,limit:ACGlowColorLimit)=>acEditMaterialWorld(world,origin,sliderTextColorKeys(),{textColorLimit:limit},true);
  const [sliderTextColorLimitRow,sliderTextColorLimitControls]=colorLimitPicker('Limit slider text color',()=>sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT,
