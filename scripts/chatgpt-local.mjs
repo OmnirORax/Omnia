@@ -161,8 +161,35 @@ async function unexpectedResponse(response,metadata){
  const usage=response.status===429||code==='subscription_sharing_usage_limit_exceeded'||code==='subscription_sharing_usage_unavailable';
  return Error((response.ok?'Expected an inference event stream.':'Inference request failed.')+' ('+metadata.description+'; body='+shape+'; error code='+code+').'+(usage?' Manage usage at https://chatgpt.com/settings/usage.':''));
 }
+async function inspectMissingContentType(response){
+ const reader=response.body.getReader(),decoder=new TextDecoder();
+ const chunks=[];let prefix='',done=false;
+ // Read only until the first SSE line is identifiable, then replay every byte.
+ while(prefix.length<8192&&!done&&!prefix.includes('\\n')){
+  const part=await reader.read();done=part.done;
+  if(!done){chunks.push(part.value);prefix+=decoder.decode(part.value,{stream:true});}
+ }
+ prefix+=decoder.decode();
+ const isSse=/^\\uFEFF?\\s*(?:data:|event:|:)/.test(prefix);
+ const body=new ReadableStream({
+  start(controller){
+   for(const chunk of chunks)controller.enqueue(chunk);
+   const pump=()=>reader.read().then(({done,value})=>{if(done)controller.close();else{controller.enqueue(value);return pump();}}).catch(error=>controller.error(error));
+   if(!done)pump();else controller.close();
+  },
+  cancel(reason){return reader.cancel(reason);}
+ });
+ return {response:new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers}),isSse};
+}
 export async function streamText(response,onDelta=()=>{}){
- const metadata=responseMetadata(response);
+ let metadata=responseMetadata(response);
+ if(response.ok&&response.body&&metadata.media==='missing'){
+  const inspected=await inspectMissingContentType(response);
+  response=inspected.response;
+  if(!inspected.isSse)throw await unexpectedResponse(response,metadata);
+  // Some subscription-inference responses arrive as valid SSE without a Content-Type header.
+  metadata={...metadata,media:'text/event-stream'};
+ }
  if(!response.ok||!response.body||metadata.media!=='text/event-stream')throw await unexpectedResponse(response,metadata);
  const decoder=new TextDecoder();let buffer='',lines=[],text='',complete=false;
  function event(){
