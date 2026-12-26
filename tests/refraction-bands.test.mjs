@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeRipples,refractionShape,refractionMotion,refractionControlValue,REFRACTION_TIMING_KEYS,REFRACTION_MOTION_KEYS,setRefractionMode,setRefractionValue,setRippleEffectEnabled} from '../src/scene/rippleSettings.ts';
-import {writeRippleBands,rippleLifetime,sampleRippleMovement,RIPPLE_INSTANCE_STRIDE as stride} from '../src/scene/rippleBands.ts';
+import {normalizeRipples,refractionShape,refractionMotion,refractionControlValue,REFRACTION_TIMING_KEYS,REFRACTION_MOTION_KEYS,setRefractionMode,setRefractionValue,setRippleEffectEnabled,setRippleControl,setRippleLinkMode,rippleLinkMode} from '../src/scene/rippleSettings.ts';
+import {writeRippleBands,rippleLifetime,sampleRippleMovement,resetEditedRippleCarry,RIPPLE_INSTANCE_STRIDE as stride} from '../src/scene/rippleBands.ts';
 test('linked refraction shares timing; independent mode retains its width and timing across switches',()=>{
  const p=normalizeRipples({click:{speed:100,width:20}}).click;
  assert.equal(p.refractionConfig,undefined);assert.equal(refractionShape(p).width,20);
@@ -85,4 +85,49 @@ test('effect-specific movement events render only their own bands and lifetimes'
  assert.ok(data[3]>0);assert.equal(data[5],0);assert.equal(data[2],20);
  assert.equal(rippleLifetime(p,ref,true,false),1);assert.equal(rippleLifetime(p,ref,false,true),2);
  assert.equal(writeRippleBands(data,0,20,20,0,1.5,1,p,ref,0),0);
+});
+
+test('panel link choice separates both triggers and both editing directions',()=>{
+ const settings=normalizeRipples({movement:{width:12,speed:100},click:{width:24,speed:200}});
+ assert.equal(rippleLinkMode(settings),'linked');
+ for(const p of [settings.movement,settings.click]){
+  const width=p.width;
+  assert.equal(setRippleControl(p,'emission','width',width+5),true);
+  assert.equal(refractionShape(p).width,width,'emission width never overwrites refraction');
+  assert.equal(setRippleControl(p,'refraction','speed',900),false,'linked timing is read-only on refraction');
+ }
+ setRippleLinkMode(settings,'independent');
+ assert.equal(rippleLinkMode(settings),'independent');
+ for(const p of [settings.movement,settings.click]){
+  const base=p.speed;
+  setRippleControl(p,'refraction','speed',450);
+  assert.equal(p.speed,base);
+  setRippleControl(p,'emission','speed',550);
+  assert.equal(refractionShape(p).speed,450);
+  setRippleControl(p,'refraction','width',40);
+  assert.notEqual(p.width,40);
+ }
+ setRippleLinkMode(settings,'linked');
+ assert.equal(rippleLinkMode(settings),'linked');
+ for(const p of [settings.movement,settings.click]){
+  assert.equal(refractionShape(p).speed,550);
+  assert.equal(refractionShape(p).width,40);
+ }
+ const restored=normalizeRipples(JSON.parse(JSON.stringify(settings)));
+ setRippleLinkMode(restored,'independent');
+ for(const p of [restored.movement,restored.click])assert.equal(refractionShape(p).speed,450);
+});
+test('editing independent movement spacing leaves the companion phase intact',()=>{
+ const previous=normalizeRipples({movement:{enabled:true,spacing:40,refractionConfig:{mode:'independent',motion:{spacing:20,velocity:.4}}}}).movement;
+ const next=normalizeRipples({movement:previous}).movement,carry={emission:15,refraction:7};
+ setRippleControl(next,'refraction','spacing',30);
+ assert.equal(resetEditedRippleCarry(previous,next,refractionMotion(previous),refractionMotion(next),carry),false);
+ assert.deepEqual(carry,{emission:15,refraction:0});
+ carry.refraction=9;setRippleControl(next,'emission','spacing',60);
+ resetEditedRippleCarry(previous,next,refractionMotion(next),refractionMotion(next),carry);
+ assert.deepEqual(carry,{emission:0,refraction:9});
+ carry.emission=11;carry.refraction=9;
+ const linked=normalizeRipples({movement:next}).movement;setRefractionMode(linked,'linked');
+ resetEditedRippleCarry(next,linked,refractionMotion(next),refractionMotion(linked),carry);
+ assert.deepEqual(carry,{emission:11,refraction:11},'relinking merges movement phases again');
 });

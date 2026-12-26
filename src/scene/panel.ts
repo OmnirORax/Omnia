@@ -11,7 +11,7 @@ import {watchFields} from '../ui/formState.ts';
 import {VIEW_ROUTE} from '../ui/viewHistory.ts';
 import { DEFAULT_BACKGROUND } from './defaultBackground.ts';
 import { audioControls } from './audioControls.ts';
-import {normalizeRipples,RIPPLE_CONTROLS,isRefractionSharedKey,isRefractionControlKey,refractionControlValue,setRefractionMode,setRefractionValue,setRippleEffectEnabled,type RippleKey} from './rippleSettings.ts';
+import {normalizeRipples,RIPPLE_CONTROLS,isRefractionSharedKey,isRefractionControlKey,refractionControlValue,rippleLinkMode,setRippleLinkMode,setRippleControl,setRippleEffectEnabled,type RippleKey} from './rippleSettings.ts';
 import {resolveMouseTrailSettings,MOUSE_TRAIL_LIMITS,type MouseTrailSettings} from '../properties/mouseTrailSettings.ts';
 import {ruleAutoGlow,paintHierarchyKeys,setPaintHierarchyActive} from './autoColors.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -249,17 +249,13 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
     subscriptions.push(watchFields(activation,toggles.map(({kind,control})=>({input:control.input,read:()=>effectEnabled(kind)}))));
     body.append(activation);
     const independent=()=>read().refractionConfig?.mode==='independent';
-    if(effect==='refraction'){
-      const modes=document.createElement('div');modes.className='preset-row';body.append(modes);
-      const choose=(selection:'linked'|'independent')=>update(settings=>{const next=normalizeRipples(settings.vfx.ripples);setRefractionMode(next[mode],selection);settings.vfx={...settings.vfx,ripples:next};});
-      const linked=button('Linked',()=>choose('linked'),modes),separate=button('Independent',()=>choose('independent'),modes);
-      syncs.push(()=>{linked.textContent=independent()?'Linked':'✓ Linked';separate.textContent=independent()?'✓ Independent':'Independent';});
-    }
+    const modes=document.createElement('div');modes.className='preset-row';body.append(modes);
+    const choose=(selection:'linked'|'independent')=>update(settings=>{const next=normalizeRipples(settings.vfx.ripples);setRippleLinkMode(next,selection);settings.vfx={...settings.vfx,ripples:next};});
+    const linked=button('Linked',()=>choose('linked'),modes),separate=button('Independent',()=>choose('independent'),modes);
+    syncs.push(()=>{const link=rippleLinkMode(readAll());linked.textContent=link==='linked'?'✓ Linked':'Linked';separate.textContent=link==='independent'?'✓ Independent':'Independent';});
     const editedVfx=(settings:SceneSettings,key:RippleKey,n:number)=>{
       const next=normalizeRipples(settings.vfx.ripples);
-      if(effect==='refraction'&&isRefractionSharedKey(key)&&next[mode].refractionConfig?.mode!=='independent')return settings.vfx;
-      if(effect==='refraction'&&isRefractionControlKey(key))setRefractionValue(next[mode],key,n);
-      else next[mode][key]=n;
+      if(!setRippleControl(next[mode],effect,key,n))return settings.vfx;
       return {...settings.vfx,ripples:normalizeRipples(next)};
     };
     for(const {key,label,min,max,step} of RIPPLE_CONTROLS){

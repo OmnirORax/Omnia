@@ -27,6 +27,19 @@ export function writeRippleBands(data:Float32Array,offset:number,x:number,y:numb
 
 
 export type RippleMovementCarry={emission:number;refraction:number};
+/** A parameter edit resets only the affected movement stream. The shared
+ * pointer sample remains valid unless movement as a whole starts/stops. */
+export function resetEditedRippleCarry(previous:RipplePreset,next:RipplePreset,previousRef:RefractionMotion,nextRef:RefractionMotion,carry:RippleMovementCarry){
+ if(previous.spacing!==next.spacing||previous.emission!==next.emission)carry.emission=0;
+ if(previousRef.spacing!==nextRef.spacing||previous.refraction!==next.refraction)carry.refraction=0;
+ if(next.refractionConfig?.mode!=='independent'&&next.emission&&next.refraction){
+  // Relinking or reenabling a companion restores one sampling phase.
+  if(previous.emission||!previous.refraction)carry.refraction=carry.emission;
+  else carry.emission=carry.refraction;
+ }
+ return previous.enabled!==next.enabled;
+}
+
 /** Generate each effect's movement marks, merging coincident marks so the
  * linked path keeps one event and independent powers still compose together. */
 export function sampleRippleMovement(distance:number,speed:number,p:RipplePreset,ref:RefractionMotion,carry:RippleMovementCarry,cap:number,add:(offset:number,emissionPower:number,refractionPower:number)=>void){

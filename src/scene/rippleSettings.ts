@@ -80,6 +80,28 @@ export function setRefractionValue(p:RipplePreset,key:RefractionControlKey,value
  if(key==='spacing'||key==='velocity')p.refractionConfig!.motion![key]=value;
  else p.refractionConfig!.timing![key]=value;
 }
+/** The panel's link selector applies to the whole effect, including both
+ * trigger types. Preserve each trigger's own retained independent settings. */
+export function setRippleLinkMode(settings:RippleSettings,mode:RefractionConfig['mode']){
+ for(const p of [settings.movement,settings.click])setRefractionMode(p,mode);
+}
+export function rippleLinkMode(settings:RippleSettings){
+ const movement=settings.movement.refractionConfig?.mode??'linked',click=settings.click.refractionConfig?.mode??'linked';
+ return movement===click?movement:'mixed';
+}
+/** Shared authoring path for preview and commit. Linked mode shares timing
+ * and sampling only; each effect always owns its width. */
+export function setRippleControl(p:RipplePreset,effect:'emission'|'refraction',key:RippleKey,value:number){
+ if(effect==='refraction'){
+  if(!isRefractionControlKey(key)||isRefractionSharedKey(key)&&p.refractionConfig?.mode!=='independent')return false;
+  setRefractionValue(p,key,value);return true;
+ }
+ if(key==='distortion')return false;
+ // Legacy/default saves may not yet have a width override. Freeze the
+ // visible refraction width before changing emission, not on every read.
+ if(key==='width'&&p.refractionConfig?.width===undefined)setRefractionValue(p,'width',p.width);
+ p[key]=value;return true;
+}
 export function setRippleEffectEnabled(p:RipplePreset,effect:'emission'|'refraction',enabled:boolean){
  if(enabled&&!p.enabled){p[effect==='emission'?'refraction':'emission']=false;p.enabled=true;}
  p[effect]=enabled;

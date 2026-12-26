@@ -6,7 +6,7 @@ import {paletteRGB} from './palette.ts';
 import type {ripplePaint} from './ripplePaint.ts';
 import {AC_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
 import {normalizeRipples,refractionShape,refractionMotion,type RippleSettings,type RipplePreset} from './rippleSettings.ts';
-import {writeRippleBands,rippleLifetime,sampleRippleMovement,RIPPLE_INSTANCE_STRIDE,RIPPLE_MAX_WAVES} from './rippleBands.ts';
+import {writeRippleBands,rippleLifetime,sampleRippleMovement,resetEditedRippleCarry,RIPPLE_INSTANCE_STRIDE,RIPPLE_MAX_WAVES} from './rippleBands.ts';
 import {acquireTextWallpaper} from './documentWallpaper.ts';
 
 const CAP=128,STRIDE=6,INSTANCE_STRIDE=RIPPLE_INSTANCE_STRIDE,SAMPLES=2*AC_GLOW_MAX_SPREAD+1;
@@ -127,7 +127,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   if(rect.width<=0||rect.height<=0)return;
   const x=(e.clientX-rect.left)*width/rect.width,y=(rect.bottom-e.clientY)*height/rect.height;
   if(x<0||x>width||y<0||y>height)return;
-  if(add(x,y,performance.now()/1000,1,1)){
+  if(add(x,y,performance.now()/1000,1,settings.click.emission?1:0,settings.click.refraction?1:0)){
    metrics.clicks++;metrics.lastClickX=x;metrics.lastClickY=height-y;request();
   }
  }
@@ -203,8 +203,8 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   configure(value?:RippleSettings){
    const next=normalizeRipples(value);
    const nextMotion=refractionMotion(next.movement),previous=settings.movement;
-   const spacingChanged=next.movement.spacing!==previous.spacing||nextMotion.spacing!==refractionSampling.spacing||next.movement.emission!==previous.emission||next.movement.refraction!==previous.refraction||next.movement.enabled!==previous.enabled;
-   settings=next;refractionSampling=nextMotion;refractions=[refractionShape(next.movement),refractionShape(next.click)];if(spacingChanged)resetMotion();
+   const movementChanged=resetEditedRippleCarry(previous,next.movement,refractionSampling,nextMotion,carry);
+   settings=next;refractionSampling=nextMotion;refractions=[refractionShape(next.movement),refractionShape(next.click)];if(movementChanged)resetMotion();
    const enabled=active(settings.movement)||active(settings.click);
    listen(enabled);if(!enabled){reset();runtime?.dispose();runtime=undefined;return;}
    runtime?.configure();if(count)request();
