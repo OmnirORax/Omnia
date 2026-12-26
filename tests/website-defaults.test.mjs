@@ -20,7 +20,7 @@ test('new workspace starts with the website profile and no personal content',()=
  assert.equal(components.background.local.color,'#828b6d');
  assert.deepEqual(components.text.local.textColorLimit,{enabled:true,saturation:.76,brightness:1});
  assert.equal(glowLeafProfile(appearance,'ordinary','borderGlow').spread,70);
- assert.equal(components.ripple.local,undefined);
+ assert.deepEqual(components.ripple.local,{brightness:0,transparency:0,color:null,saturation:1,fillGain:1});
  assert.equal(world.appearance.text.gradient.stops.length,22);assert.deepEqual(world.appearance.glyphSmoothing,{enabled:false,amount:50});assert.deepEqual(world.appearance.acEditor,{global:{intensity:'uniform',spread:'emission'}});
  assert.equal(world.appearance.text.palette,undefined);assert.deepEqual(world.nodes,[]);assert.deepEqual(world.assets,[]);assert.deepEqual(world.relationships,[]);assert.equal(world.session,undefined);assert.equal(world.camera,undefined);
  assert.deepEqual(validateWorld(JSON.parse(JSON.stringify(world))),world);
@@ -52,7 +52,7 @@ test('reset applies the latest profile to existing workspaces without replacing 
  const store=createStore(persistent,undefined,newWebsiteWorld);
  store.change(resetWebsiteSettings);
  const reset=store.world;
- assert.deepEqual(reset.settings,defaults.settings);assert.deepEqual(reset.appearance.text,defaults.appearance.text);
+ assert.deepEqual(reset.settings,defaults.settings);assert.deepEqual(reset.appearance.text,defaults.appearance.text);assert.deepEqual(reset.appearance.glyphSmoothing,defaults.appearance.glyphSmoothing);assert.deepEqual(reset.appearance.acEditor,defaults.appearance.acEditor);
  assert.deepEqual(reset.appearance.imageColors.default,defaults.appearance.imageColors.default);
  assert.deepEqual(reset.appearance.imageColors[key],before.appearance.imageColors[key]);
  assert.deepEqual(reset.scene,{...defaults.scene,image:before.scene.image,presets:before.scene.presets,autoColorPresets:before.scene.autoColorPresets});
