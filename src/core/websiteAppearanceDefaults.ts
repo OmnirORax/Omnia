@@ -579,7 +579,7 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
     }
   },
   "glyphSmoothing": {
-    "enabled": false,
+    "enabled": true,
     "amount": 50
   },
   "acEditor": {
