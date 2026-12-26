@@ -656,7 +656,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const intensityRead=()=>intensity().read(glow());
  const intensityDelta=(n:number)=>intensity().delta(n);
  const intensityRow=slider('Intensity',()=>intensity().min,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
-  preferenceId:!origin&&section==='text'?AC_TEXT_INTENSITY_SLIDER_ID:undefined,step:()=>intensity().step,format:n=>intensity().format(n),mixed:()=>mixedGlow(g=>intensity().read(g),uniformMode?'uniform':'stops'),
+  preferenceId:!origin?AC_TEXT_INTENSITY_SLIDER_ID:undefined,step:()=>intensity().step,format:n=>intensity().format(n),mixed:()=>mixedGlow(g=>intensity().read(g),uniformMode?'uniform':'stops'),
   preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
  });
  const intensityInput=intensityRow.querySelector('input')!;
@@ -700,7 +700,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const spreadSupported=()=>{const target=spreadSelectionTarget();return target==='both'?supportsSelectedDof('spread')&&supportsSelectedDof('textureSpread'):supportsSelectedDof(target==='texture'?'textureSpread':'spread');};
  const spreadDelta=(n:number):GlowEdit=>g=>{const target=effectiveSpreadTarget(g);return target==='both'?{spread:n,textureSpread:n}:acSpreadDelta(g,target,n);};
  const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
-  preferenceId:!origin&&section==='text'?AC_TEXT_SPREAD_SLIDER_ID:undefined,step:1,mixed:()=>selectedValueState(spreadValues()).mixed,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
+  preferenceId:!origin?AC_TEXT_SPREAD_SLIDER_ID:undefined,step:1,mixed:()=>selectedValueState(spreadValues()).mixed,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
  });
  const spreadInput=spreadRow.querySelector('input')!,spreadModes=document.createElement('span');
  spreadModes.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
