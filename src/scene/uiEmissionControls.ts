@@ -3,16 +3,18 @@ import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_GLOW_COLOR_LIMIT,type ACGlowColorLimit} from '../properties/uiEmission.ts';
 import {sameValue} from '../core/equality.ts';
-import {intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
+import {acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
 import {acEdgeContrastStrength,coreColorDelta} from '../properties/uiEdgeContrast.ts';
-import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,acSpreadDelta,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acGlowNeutralFilter,type ACGlowNeutralFilter,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_RAW_HUE_STRENGTH,AC_TEXT_EFFECTS,AC_EDGE_THICKNESS,AC_CONTRAST_THICKNESS,acEdgeThickness,acContrastThickness,AC_NEAR_TEXT_RADIUS,acNearTextRadius,acCoreMode,acCoreModeDelta,acCoreLevel,acTextEmissionEnabled,acTextureGlowEnabled,acTextureSpread,resolveACGlow,resolveUiEmissionBackground,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,paintCarrierActive,paintCarrierLocked,unlockedPaintCarrierKeys,setPaintCarrierActive,togglePaintCarrierEditing} from './autoColors.ts';
-import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
+import {isNativePaintLeaf,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {nativeWindowContourColor,windowContourUsesNativeShadow,effectiveMotifGlow,imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundMaterialColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
-import {sceneSlider,type SceneNumericRow} from './sceneSlider.ts';
+import {sceneSlider,sceneSliderArgs,type SceneNumericRow} from './sceneSlider.ts';
+import {acTransparencyBinding,acSaturationBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,createACSliderModes,globalACSliderModes,createACPaintPreview} from './acSliderBindings.ts';
+import {glyphSmoothing,setGlyphSmoothing,subscribeGlyphSmoothing,previewGlyphSmoothing} from './documentWallpaper.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
@@ -32,6 +34,7 @@ export function selectedValueState<T>(values:readonly T[]){
 /** Global AC controls, ordered by editing frequency. */
 export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,section:'ac'|'text'='ac',origin?:Origin){
  const key=autoColorKey(origin),rule=()=>host.read().appearance?.imageColors?.[key];
+ const sliderModes=origin?createACSliderModes():globalACSliderModes;
  const sceneSettings=()=>resolveUiEmissionBackground(rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION);
  let draft:UiEmissionSettings|undefined;
  let sharedEdit='';
@@ -138,7 +141,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const textShapeEditable=()=>!draft&&active()&&!sharedId()&&supportsSelectedTextDof();
  const contourShapeEditable=()=>!draft&&active()&&(sharedId()?supportsSelectedDof('contourWidth'):supportsSelectedContourDof());
  const ink=()=>{const k=preferred(selectedInkKeys());if(!k)return DEFAULT_PAINT_TUNING;const [,l]=paintKeyParts(k),settings=resolvedInkSettings(host.read(),rule()?.imageV2);return paintLeafTuning(settings,motifMapped(settings,l)?'motif':'ordinary',l as InkLeaf);};
- const profile=(k:GlowLeafKey)=>{const [,leaf]=paintKeyParts(k),settings=resolvedInkSettings(host.read(),rule()?.imageV2);return glowLeafProfile(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf as typeof MOTIF_GLOW_CHANNELS[number]);};
+ const profile=(k:GlowLeafKey)=>{const [,leaf]=paintKeyParts(k),settings=resolvedInkSettings(host.read(),rule()?.imageV2);return glowLeafProfile(settings,motifMapped(settings,leaf)?'motif':'ordinary',leaf as GlowLeaf);};
  const glow=()=>draft?resolveACGlow(draft.glow):sharedId()?resolveACGlow(sharedGlowTuning(filters(),sharedId())):acReadGlow(host.read(),origin,selectedGlowKeys());
  const resolvedSettings=()=>resolvedInkSettings(host.read(),rule()?.imageV2);
  const materialValues=(property:keyof ACInkMaterial)=>{
@@ -176,14 +179,16 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const editWorld=(world:World,delta:GlowEdit)=>{if(!sharedId())return acEditGlowWorld(world,origin,selectedGlowKeys(),delta);const base=glow(),patch=typeof delta==='function'?delta(base):delta;return acEditSharedInkFilterWorld(world,origin,sharedId(),glowTuningEdit(patch,base));};
  const tuningKeys=()=>sharedId()?sharedConsumers():selectedInkKeys();
  const tuningEditable=()=>!draft&&(!!sharedId()||selectedInkKeys().length>0);
- function tuningSlider(property:'brightness'|'transparency',label:string,max:number){
-  const row=slider(label,0,max,()=>Math.round((sharedId()?sharedInkFilterTuning(filters(),sharedId(),property):ink()[property])*100),n=>{
-   if(tuningEditable())host.change(world=>applyAppearance(world,materialWorld(world,{[property]:n/100})));
-  },{step:1,format:n=>Math.round(n)+'%',mixed:()=>mixedTuning(property),preview:n=>{
+ function tuningSlider(property:'brightness'|'transparency'){
+  const value=()=>sharedId()?sharedInkFilterTuning(filters(),sharedId(),property):ink()[property];
+  const commit=(delta:InkFilterEdit)=>{if(tuningEditable())host.change(world=>applyAppearance(world,materialWorld(world,delta)));};
+  const previewTuning=(delta?:InkFilterEdit)=>{
    if(draft)return;
-   const world=host.read(),next=n===undefined?world:materialWorld(world,{[property]:n/100});
+   const world=host.read(),next=delta?materialWorld(world,delta):world;
    previewEditedPaint(world,next,tuningKeys());
-  }});
+  };
+  const row=property==='transparency'?slider(...sceneSliderArgs(acTransparencyBinding(value,{commit,preview:previewTuning,mixed:()=>mixedTuning(property)},!origin))):
+   slider('Brightness %',0,100,()=>Math.round(value()*100),n=>commit({brightness:n/100}),{step:1,format:n=>Math.round(n)+'%',mixed:()=>mixedTuning(property),preview:n=>previewTuning(n===undefined?undefined:{brightness:n/100})});
   syncs.push(()=>{const available=supportsSelectedDof(property);row.querySelector('input')!.disabled=!tuningEditable()||!available;row.style.opacity=available?'':'.42';});return row;
  }
  function updateMaterial(delta:Partial<ACInkMaterial>){
@@ -218,13 +223,15 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    previewEditedPaint(world,next,[...selectedInkKeys(),...neutralGlowKeys()]);
   }else host.change(world=>applyAppearance(world,acEditNeutralWorld(world,origin,delta)));
  }
- function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'backgroundRawHue'|'backgroundHueCouple'|'textColorLimit'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
-  const row=slider(label,min,max,()=>Math.round((material()[property]??.5)*100),n=>updateMaterial({[property]:n/100}),{
-   step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
-  });
+ function registerMaterialRow(property:InkDof,row:SceneNumericRow,enabled:()=>boolean=()=>true){
   row.title='Ink material: edit the selected shared filter or unlocked component values.';
   syncs.push(()=>{const available=supportsSelectedDof(property);row.querySelector('input')!.disabled=!materialEditable()||!available||!enabled();row.style.opacity=available&&enabled()?'':'.42';});
   return row;
+ }
+ function materialSlider(property:Exclude<keyof ACInkMaterial,'neutralBlackOnly'|'edgeExcludeBW'|'edgeSaturationGapConditional'|'adaptiveContrastRestore'|'color'|'backgroundAutoColor'|'backgroundAutoExcludeNeutral'|'backgroundRawHue'|'backgroundHueCouple'|'textColorLimit'|'saturation'>,label:string,min:number,max:number,enabled:()=>boolean=()=>true){
+  return registerMaterialRow(property,slider(label,min,max,()=>Math.round((material()[property]??.5)*100),n=>updateMaterial({[property]:n/100}),{
+   step:1,format:n=>(min<0&&n>0?'+':'')+Math.round(n)+'%',mixed:()=>mixedMaterial(property),preview:n=>previewMaterial(n===undefined?undefined:{[property]:n/100}),
+  }),enabled);
  }
  const deltaFor=(delta:GlowEdit,g=glow())=>typeof delta==='function'?delta(g):delta;
  const updateGlow=(delta:GlowEdit)=>{
@@ -240,20 +247,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(mixed){if(!option){option=new Option('Mixed','__mixed__');option.disabled=true;option.dataset.mixedValue='true';select.add(option,0);}select.value='__mixed__';}
   else{option?.remove();setDropdownValue(select,value);}
  }
- let scenePreview=false;
- function previewEditedPaint(world:World,next:World,keys:readonly PaintLeafKey[]){
-  
+ const previewEditedPaint=createACPaintPreview(candidate=>{if(host.previewAppearance)host.previewAppearance(candidate);else host.preview(candidate);},(world,next,keys)=>{
   const id=sharedId();
-  const visible=next!==world&&(acEditedPaintVisible(world,next,origin,keys)||libraryInkId(id)&&inkPresetConsumers(world,id).some(key=>{
+  return acEditedPaintVisible(world,next,origin,keys)||!!(libraryInkId(id)&&inkPresetConsumers(world,id).some(key=>{
    const target=key==='default'?undefined:JSON.parse(key) as Origin;
    const leaves=Object.entries(world.appearance?.imageColors?.[key]?.imageV2?.inkFilters?.components??{}).filter(([,b])=>inkBindingIds(b).includes(id)).map(([leaf])=>leaf as PaintLeaf);
    return acEditedPaintVisible(world,next,target,paintHierarchyKeys('ordinary',leaves));
   }));
-  if(!visible&&!scenePreview)return;
-  scenePreview=visible;
-  const candidate=visible?next:world;
-  if(host.previewAppearance)host.previewAppearance(candidate);else host.preview(candidate);
- }
+ });
  function targetSelector(){
   const tree=document.createElement('div');tree.className='ac-paint-tree';tree.setAttribute('data-ui-paint-owner','');tree.setAttribute('role','group');tree.setAttribute('aria-label','Automatic appearance targets');body.append(tree);
   const sources=document.createElement('div'),targets=document.createElement('div');sources.className='ac-paint-sources';targets.className='ac-paint-targets';tree.append(sources,targets);
@@ -288,7 +289,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    parent.append(b);return b;
   }
   const carrier=(id:typeof PAINT_CARRIERS[number]['id'])=>PAINT_CARRIERS.find(group=>group.id===id)!;
-  const all=availableCarrierLeaves;
+  const all=availableCarrierLeaves.filter(leaf=>!isNativePaintLeaf(leaf));
   button(sources,'AC',all,'AC');
   button(targets,carrier('text').label,carrier('text').leaves,'T');
   button(targets,carrier('textContour').label,carrier('textContour').leaves,'T').classList.add('ac-paint-text-contour');
@@ -312,15 +313,19 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const inputRow=document.createElement('label'),input=document.createElement('select');
   input.setAttribute('aria-label','Filter assignment for unlocked components');inputRow.append('Assign filter',dropdown(input));body.append(inputRow);
   let optionKey='',shownName='';
+  const captureLeaves=(keys:readonly PaintLeafKey[])=>[...new Set(keys.map(k=>paintKeyParts(k)[1]))];
+  // One response can contain an ink and a glow leaf: their DOFs are disjoint.
+  const canCapture=(leaves:readonly PaintLeaf[])=>selectedPaintCarrierGroups(leaves).length<=1&&leaves.filter(isInkLeaf).length<=1&&leaves.filter(leaf=>!isInkLeaf(leaf)).length<=1;
   edit.onchange=()=>{cancelEdits();sharedEdit=edit.value;sync();};
   add.onclick=event=>attempt(()=>{
    cancelEdits();let id='';
    host.change(world=>{
     const settings=resolvedInkSettings(world,world.appearance?.imageColors?.[key]?.imageV2),keys=selectedCarrierKeys();
-    const selected=preferred(keys);
-    const leaves=new Set(keys.map(k=>paintKeyParts(k)[1]));
-    const leaf=selected?paintKeyParts(selected)[1]:undefined,route=leaf&&motifMapped(settings,leaf)?'motif':'ordinary';
-    const config=!event.shiftKey&&leaf&&leaves.size===1?(isInkLeaf(leaf)?captureInkResponse(settings,route,leaf):captureGlowResponse(settings,route,leaf)):{};
+    const leaves=captureLeaves(keys);
+    const config=!event.shiftKey&&canCapture(leaves)?Object.assign({},...leaves.map(leaf=>{
+     const route=motifMapped(settings,leaf)?'motif':'ordinary';
+     return isInkLeaf(leaf)?captureInkResponse(settings,route,leaf):captureGlowResponse(settings,route,leaf);
+    })):{};
     const created=createLibraryInkPreset(world,config);
     id=created.id;applyAppearance(world,created.world);
    });
@@ -349,17 +354,17 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    if(shownName!==nextName||document.activeElement!==name)name.value=nextName;
    shownName=nextName;name.hidden=!id;name.disabled=!!draft;
    remove.hidden=!libraryInkId(id);remove.disabled=!!draft||!id||inkPresetConsumers(host.read(),id).length>0;
-   edit.disabled=!!draft||!active();
-   const keys=selectedCarrierKeys(),leafCount=new Set(keys.map(k=>paintKeyParts(k)[1])).size;
-   add.disabled=edit.disabled||leafCount>1;
-   add.title=leafCount>1?'Select one carrier to save its configuration':leafCount===1?'Save selected carrier configuration; Shift-click creates an empty filter':'Create an empty shared filter';
+   edit.disabled=!!draft||!rule()?.imageV2;
+   const keys=selectedCarrierKeys(),leaves=captureLeaves(keys),capturable=canCapture(leaves);
+   add.disabled=edit.disabled||!capturable;
+   add.title=!capturable?'Select one carrier response to save its configuration':leaves.length?'Save selected carrier configuration; Shift-click creates an empty filter':'Create an empty shared filter';
    const bindings=keys.map(k=>profiles?.components[paintKeyParts(k)[1]]);
    const values=bindings.map(binding=>{const ids=inkBindingIds(binding);return !binding?'legacy':ids.length===1?ids[0]:ids.length?'':'original';});
    const ids=[...new Set(bindings.flatMap(inkBindingIds))];
    const coupled=ids.map(id=>profiles?.shared[id]?.name??id).join(', ');
    input.title=(coupled?'Coupled: '+coupled+'. ':'')+'Assign only the DOFs saved in the selected filter; other assignments remain.';
    setDropdownValue(input,values.length&&values.every(v=>v===values[0])?values[0]:'');
-   input.disabled=!!draft||!active()||!keys.length;
+   input.disabled=!!draft||!rule()?.imageV2||!keys.length;
   });
  }
  const previewGlow=(delta?:GlowEdit)=>{
@@ -471,6 +476,14 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const world=host.read();
    previewEditedPaint(world,limit?textColorLimitWorld(world,limit):world,sharedId()?sharedConsumers():textColorKeys());
   },()=>!!draft||(sharedId()?!(supportsSelectedDof('textColorLimit')||sharedConsumers().some(k=>paintKeyParts(k)[1]==='text')):!textColorKeys().length));
+ const sliderTextColorKeys=()=>['ordinary:sliderText'] as const;
+ const sliderTextColorMaterial=()=>acReadMaterial(host.read(),origin,sliderTextColorKeys());
+ const sliderTextColorLimitWorld=(world:World,limit:ACGlowColorLimit)=>acEditMaterialWorld(world,origin,sliderTextColorKeys(),{textColorLimit:limit},true);
+ const [sliderTextColorLimitRow,sliderTextColorLimitControls]=colorLimitPicker('Limit slider text color',()=>sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT,
+  limit=>host.change(world=>applyAppearance(world,sliderTextColorLimitWorld(world,limit))),
+  limit=>{const world=host.read();previewEditedPaint(world,limit?sliderTextColorLimitWorld(world,limit):world,sliderTextColorKeys());},
+  ()=>!!draft||!!sharedId()||!supportsInkDof('sliderText','textColorLimit'));
+ syncs.push(()=>{const visible=section==='ac'&&textColorKeys().length>0;sliderTextColorLimitRow.hidden=!visible;sliderTextColorLimitControls.hidden=!visible||!(sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT).enabled;});
  if(section==='text'){
  addTextColorLimit();
  const localBrightness=slider('Near-text brightness %',0,100,()=>Math.round((current().nearTextBrightness??1)*100),n=>{
@@ -582,15 +595,27 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const paleRow=materialSlider('paleAmount','Pale %',0,99);
  balls.add(paleRow,'Pale %',()=>[{paleAmount:0},{paleAmount:.99}]);
  const backgroundRow=numeric('backgroundBrightness','Background brightness %',100,false);
- const saturationRow=materialSlider('saturation','Saturation %',0,200);
- const brightnessRow=tuningSlider('brightness','Brightness %',100);
- const transparencyRow=tuningSlider('transparency','Transparency %',100);
+ const saturationRow=registerMaterialRow('saturation',slider(...sceneSliderArgs(acSaturationBinding(()=>material().saturation,{commit:updateMaterial,preview:previewMaterial,mixed:()=>mixedMaterial('saturation')},!origin))));
+ const brightnessRow=tuningSlider('brightness');
+ const transparencyRow=tuningSlider('transparency');
  const sourceRow=document.createElement('label'),sourceMode=document.createElement('select');
  sourceMode.add(new Option('RGB','rgb'));sourceMode.add(new Option('Raw hue','hue'));sourceMode.add(new Option('Hue shift','hueShift'));
  sourceRow.append('Glow source',dropdown(sourceMode));body.append(sourceRow);
  sourceMode.title='Raw hue removes the shared white component. Hue shift rotates the existing hue without changing saturation or peak brightness. Neutral colors remain neutral.';
  sourceMode.onchange=()=>attempt(()=>updateGlow({sourceMode:sourceMode.value==='hueShift'?'hueShift':sourceMode.value==='hue'?'hue':'rgb'}));
  syncs.push(()=>{const values=selectedGlowDofProfiles('sourceMode').map(g=>g.sourceMode??'rgb'),state=selectedValueState(values),available=supportsSelectedDof('sourceMode');selectReadback(sourceMode,state.value??glow().sourceMode??'rgb',state.mixed);sourceMode.disabled=!numericGlowEditable()||!available;sourceRow.style.opacity=available?'':'.42';});
+ const glowRawHueRow=slider('Raw hue %',0,100,()=>Math.round((glow().rawHueStrength??AC_RAW_HUE_STRENGTH.initial)*100),n=>updateGlow({rawHueStrength:n/100}),{
+  step:1,format:n=>Math.round(n)+'%',mixed:()=>mixedGlow(g=>g.rawHueStrength??AC_RAW_HUE_STRENGTH.initial,'rawHueStrength'),preview:n=>previewGlow(n===undefined?undefined:{rawHueStrength:n/100}),
+ });
+ syncs.push(()=>{
+  const profiles=selectedGlowDofProfiles('sourceMode'),usesRawHue=profiles.some(g=>g.sourceMode==='hue'),available=supportsSelectedDof('rawHueStrength');
+  glowRawHueRow.style.display=usesRawHue?'':'none';glowRawHueRow.style.opacity=available?'':'.42';
+  glowRawHueRow.querySelector('input')!.disabled=!numericGlowEditable()||!available||!profiles.some(g=>acTextEmissionEnabled(g)||acTextureGlowEnabled(g));
+ });
+ const smoothingToggle=checkbox('Smooth glyph colors',()=>glyphSmoothing().enabled,on=>setGlyphSmoothing(on),()=>!!draft);
+ const smoothingRow=slider('Smoothing %',0,99,()=>glyphSmoothing().amount,n=>setGlyphSmoothing(glyphSmoothing().enabled,n),{format:n=>Math.round(n)+'%',preview:previewGlyphSmoothing});
+ syncs.push(()=>{smoothingRow.querySelector('input')!.disabled=!!draft||!glyphSmoothing().enabled;});
+ subscriptions.push(subscribeGlyphSmoothing(sync));
  const bwRow=slider('b/w %',0,100,()=>Math.round(neutralCutoff()*100),n=>editNeutral({cutoff:n/100}),{
   step:1,format:n=>Math.round(n)+'%',mixed:()=>selectedValueState(neutralCutoffValues()).mixed,preview:n=>{
    if(n!==undefined)editNeutral({cutoff:n/100},true);
@@ -634,34 +659,30 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.propagation??'joint'),state=selectedValueState(values),available=supportsSelectedDof('textEmissionEnabled');selectReadback(backend,state.value??glow().propagation??'joint',state.mixed);backend.disabled=!!draft||!editable()||!available||!selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled);backendRow.style.opacity=available?'':'.42';});
  // A single visible control with two independently stored values.
  // Preserve the original slider positions and increments, not just endpoints.
- let uniformMode=false;
+ const uniformMode=()=>sliderModes.intensity==='uniform';
  const intensityIndex=syncs.length;
- // Keep the original 100% reference and both existing increments.
- const intensity=()=>intensityDomain(uniformMode?'uniform':'proportional');
+ const {binding:intensityBinding,domain:intensity,delta:intensityDelta}=acIntensityBinding(()=>sliderModes.intensity,glow,{
+  commit:updateGlow,preview:previewGlow,profiles:()=>selectedGlowDofProfiles(uniformMode()?'uniform':'stops')
+ },!origin);
  const intensityMax=()=>intensity().max;
- const intensityRead=()=>Math.round(intensity().read(glow()));
- const intensityDelta=(n:number)=>intensity().delta(n);
- const intensityRow=slider('Intensity',0,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
-  step:1,format:n=>intensity().format(n),mixed:()=>mixedGlow(g=>intensity().read(g),uniformMode?'uniform':'stops'),
-  preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
- });
+ const intensityRow=slider(...sceneSliderArgs(intensityBinding));
  const intensityInput=intensityRow.querySelector('input')!;
  const modeLabel=document.createElement('span');
  modeLabel.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
- const modes=([['%',false,'Proportional intensity'],['-',true,'Uniform intensity']] as const).map(([symbol,uniform,title])=>{
+ const modes=([['×',false,'Proportional intensity'],['-',true,'Uniform intensity']] as const).map(([symbol,uniform,title])=>{
   const button=document.createElement('button');
   button.type='button';button.textContent=symbol;button.title=title;button.setAttribute('aria-label',title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();if(uniformMode===uniform)return;intensityRow.cancelValueEdit();uniformMode=uniform;syncs[intensityIndex]();syncIntensityMode();syncBalls();};
+  button.onclick=event=>{event.preventDefault();if(uniformMode()===uniform)return;intensityRow.cancelValueEdit();sliderModes.intensity=uniform?'uniform':'proportional';syncs[intensityIndex]();syncIntensityMode();syncBalls();};
   modeLabel.append(button);
   return {button,uniform};
  });
- balls.add(intensityRow,'Intensity',()=>[{glow:intensityDelta(0)},{glow:intensityDelta(intensityMax())}],modeLabel);
+ balls.add(intensityRow,'Intensity',()=>[{glow:intensityDelta(intensity().min)},{glow:intensityDelta(intensityMax())}],modeLabel);
  function syncIntensityMode(){
-  const available=supportsSelectedDof(uniformMode?'uniform':'stops');intensityInput.disabled=!numericGlowEditable()||!available;intensityRow.style.opacity=available?'':'.42';
-  intensityInput.setAttribute('aria-label',uniformMode?'Uniform intensity':'Proportional intensity');
+  const available=supportsSelectedDof(uniformMode()?'uniform':'stops');intensityInput.disabled=!numericGlowEditable()||!available;intensityRow.style.opacity=available?'':'.42';
+  intensityInput.setAttribute('aria-label',uniformMode()?'Uniform intensity':'Proportional intensity');
   for(const {button,uniform} of modes){
-   const selected=uniformMode===uniform,available=supportsSelectedDof(uniform?'uniform':'stops');
+   const selected=uniformMode()===uniform,available=supportsSelectedDof(uniform?'uniform':'stops');
    button.disabled=!numericGlowEditable()||!available;
    button.style.opacity=!available?'.42':selected?'1':'.5';
    button.style.borderColor=selected?'currentColor':'transparent';
@@ -670,31 +691,21 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   }
  }
  syncs.push(syncIntensityMode);
- let spreadTarget:'emission'|'texture'|'both'='emission';
- const effectiveSpreadTarget=(g=glow())=>{
-  const text=acTextEmissionEnabled(g),texture=acTextureGlowEnabled(g);
-  return texture&&!text?'texture':text&&!texture?'emission':spreadTarget;
- };
  const spreadValues=()=>{
   const targets:(GlowLeafKey|undefined)[]=draft||sharedId()?[undefined]:selectedGlowKeys();
-  return targets.flatMap(k=>{const g=k?profile(k):glow(),target=effectiveSpreadTarget(g),textureSupported=!k||supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,'textureSpread');
-   return target==='both'?[g.spread,...(textureSupported?[acTextureSpread(g)]:[])]:target==='texture'?(textureSupported?[acTextureSpread(g)]:[]):[g.spread];
-  });
+  return targets.flatMap(k=>acSpreadValues(k?profile(k):glow(),sliderModes.spread,!k||supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,'textureSpread')));
  };
- const spreadRead=()=>spreadValues()[0]??(effectiveSpreadTarget()==='texture'?acTextureSpread(glow()):glow().spread);
+ const {binding:spreadBinding,effectiveTarget:effectiveSpreadTarget}=acSpreadBinding(()=>sliderModes.spread,glow,spreadValues,{commit:updateGlow,preview:previewGlow},!origin);
  const spreadSelectionTarget=()=>{const targets=selectedGlowProfiles().map(effectiveSpreadTarget);return targets.length&&targets.every(t=>t===targets[0])?targets[0]:targets.length?'both':effectiveSpreadTarget();};
   const spreadSupported=()=>{const target=spreadSelectionTarget();return target==='both'?supportsSelectedDof('spread')&&supportsSelectedDof('textureSpread'):supportsSelectedDof(target==='texture'?'textureSpread':'spread');};
- const spreadDelta=(n:number):GlowEdit=>g=>{const target=effectiveSpreadTarget(g);return target==='both'?{spread:n,textureSpread:n}:acSpreadDelta(g,target,n);};
- const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
-  step:1,mixed:()=>selectedValueState(spreadValues()).mixed,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
- });
+ const spreadRow=slider(...sceneSliderArgs(spreadBinding));
  const spreadInput=spreadRow.querySelector('input')!,spreadModes=document.createElement('span');
  spreadModes.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
  const spreadButtons=(['emission','texture'] as const).map(target=>{
   const button=document.createElement('button');button.type='button';button.textContent=target==='emission'?'E':'T';
   button.title=target==='emission'?'Edit emission field':'Edit texture field';button.setAttribute('aria-label',button.title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();spreadRow.cancelValueEdit();const selected=spreadSelectionTarget();spreadTarget=selected==='both'?(target==='emission'?'texture':'emission'):selected===target?target:'both';sync();};
+  button.onclick=event=>{event.preventDefault();spreadRow.cancelValueEdit();const selected=spreadSelectionTarget();sliderModes.spread=selected==='both'?(target==='emission'?'texture':'emission'):selected===target?target:'both';sync();};
   spreadModes.append(button);return {button,target};
  });
  // Existing ball icons illustrate emission, not a wallpaper texture.
@@ -783,7 +794,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,clipInteriorRow,clipModeRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
+ paleRow.before(sourceRow,glowRawHueRow,smoothingToggle,smoothingRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,clipInteriorRow,clipModeRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sliderTextColorLimitRow,sliderTextColorLimitControls,sharpRow,coreRow,coreIntensityRow);
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
  effectRow.append('Text effect',dropdown(effect));body.append(effectRow);
@@ -857,3 +868,4 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  subscriptions.push(host.subscribe(sync));sync();
  return {header:balls.header,tail};
 }
+

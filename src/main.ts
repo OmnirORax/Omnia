@@ -1,8 +1,10 @@
+import {acTextureGlowEnabled} from './properties/uiEmission.ts';
 import {functionalDegree,hasFunctionalDegree,exposeACIntensity,acIntensityOrigins,functionalCaption,functionalSelection} from './scene/functionalNodes.ts';
 import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
 import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
 import {createAutoColors} from './scene/autoColors.ts';
+import {glyphSmoothing,setGlyphSmoothing} from './scene/documentWallpaper.ts';
 import {acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
 import {selectedDocumentText} from './text/export.ts';
@@ -12,7 +14,7 @@ import {DEFAULT_ORIGIN_DIRECTIONS,planarOriginDirections,originSides,sideAxes,to
 import {ARROW_NUDGES} from './world/axisNudge.ts';
 import {selectionLatch} from './ui/selectionLatch.ts';
 import {capturingShortcut,validateShortcutOverrides} from './ui/shortcuts.ts';
-import {installPointerBindings,pointerActivation} from './ui/pointerBindings.ts';
+import {installPointerBindings,pointerActivation,lastSliderModifier} from './ui/pointerBindings.ts';
 import {nativeLayout,nativeAppearance} from './composer/runtime/historyBridge.ts';
 import {navigationState} from './ui/navigationState.ts';
 import {releaseShortcuts,installReleaseShortcuts,createHeldCommands} from './ui/releaseShortcuts';
@@ -40,9 +42,12 @@ import {NODE_VISUAL_PROPERTIES} from './properties/nodeVisuals.ts';
 import {searchMatches,searchIndex,searchNodeNames} from './ui/search.ts';
 import type {Property,Value} from './properties/pool.ts';
 import {watchFields,requestFormSync,syncLiveForms} from './ui/formState.ts';
+import {showTransientCursorReadout} from './ui/cursorReadout.ts';
 import {installCursorTracking,cursorPosition} from './composer/runtime/ui/cursorPosition.ts';
 import {installQuestPointer} from './ui/questPointer.ts';
-import {installValueDrag} from './ui/valueDrag.ts';
+import {installValueDrag,setValueDragShortcutTarget} from './ui/valueDrag.ts';
+import {sceneSlider,sceneSliderArgs} from './scene/sceneSlider.ts';
+import {globalACShortcutBinding,type ACSliderField} from './scene/acSliderBindings.ts';
 import {closeActiveWindow} from './ui/windowDismissal.ts';
 import {uiPointerHeld} from './composer/runtime/ui/pointerOwnership.ts';
 import {universalHistory,travelGlobalHistory} from './core/universalHistory.ts';
@@ -71,6 +76,7 @@ import { installPrimaryClickGate } from './ui/primaryClick.ts';
 import { paintForm } from './ui/visualControls.ts';
 import { TARGETS,spatialPaintChannel } from './composer/runtime/appearance/registry.ts';
 import { updateUIAppearance } from './ui/appearance.ts';
+import { resolvedInkSettings } from './scene/presetInkLibrary.ts';
 import { bind, locate, resolve, sameOrigin, setInvariant, type Binding, type Origin, type Vec3, type World } from './core/model.ts';
 import { capabilities, translate } from './core/capabilities.ts';
 import { createSelection } from './core/selection.ts';
@@ -100,11 +106,27 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
  flushLiveForms();releaseShortcuts.cancel();worldDegreeSession.cancel();view?.cancel();
 },feedback);
 installQuestPointer();
-// An active numeric session gets its inputs before scene and shortcut routing.
-installValueDrag();
-installUIArrowNavigation(capturingShortcut);
 const SCREEN_COLOR_PICKER_ID='world:screen-color';
-// Native sampling must start on the trusted keydown, before release replay.
+// G is a held prefix; an unused press retains the screen picker.
+let gGlowKey:'i'|'o'|undefined;
+let gHeld=false,gUsed=false,gS=false,gSClicked=false,gConsumedButtons=new Set<number>();
+const consumeG=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
+const finishGS=()=>{if(gS&&!gSClicked){setGlyphSmoothing(!glyphSmoothing().enabled);showTransientCursorReadout(`Smooth glyph colors · ${glyphSmoothing().enabled?'On':'Off'}`,cursorPosition());}gS=false;gSClicked=false;};
+const endG=()=>{setValueDragShortcutTarget();finishGS();gGlowKey=undefined;gHeld=false;};
+const resetG=()=>{gGlowKey=undefined;gHeld=false;gUsed=false;gS=false;gSClicked=false;gConsumedButtons.clear();setValueDragShortcutTarget(undefined,undefined,true);};
+window.addEventListener('blur',resetG);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetG();});
+window.addEventListener('keyup',event=>{if(!gHeld)return;if(gGlowKey&&event.key.toLowerCase()===gGlowKey){consumeG(event);setValueDragShortcutTarget();gGlowKey=undefined;const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGSlider(point.x,point.y,gS),point);return;}if(event.key.toLowerCase()==='s'&&gS){consumeG(event);setValueDragShortcutTarget();finishGS();const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGSlider(point.x,point.y),point);return;}if(event.key.toLowerCase()!=='g')return;consumeG(event);endG();if(!gUsed)pickScreenColor();},true);
+window.addEventListener('pointermove',event=>{if(gHeld)positionGSlider(event.clientX,event.clientY,gS,false);},true);
+window.addEventListener('pointerdown',event=>{
+ if(!gHeld){gConsumedButtons.clear();return;}
+ if(event.pointerType==='touch'||capturingShortcut())return;
+ gUsed=true;if(gS)gSClicked=true;if(!(event.target instanceof Element&&event.target.closest('[data-input-owner]')))gConsumedButtons.add(event.button);
+ if(store.presentationWorld!==store.world){consumeG(event);return;}
+ const root=positionGSlider(event.clientX,event.clientY,gS);
+ setValueDragShortcutTarget(root,{x:event.clientX,y:event.clientY});
+},true);
+// Keep existing picker modifier commands.
 window.addEventListener('keydown',event=>{
  if(event.defaultPrevented||capturingShortcut()||event.isComposing)return;
  const target=event.target instanceof Element?event.target:undefined;
@@ -117,14 +139,27 @@ window.addEventListener('keydown',event=>{
    return;
   }
  }
- if(!matchesShortcut(event,binding))return;
+ if(gHeld&&['i','o'].includes(event.key.toLowerCase())&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat){setValueDragShortcutTarget();gGlowKey=event.key.toLowerCase() as 'i'|'o';const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGSlider(point.x,point.y,gS),point);}return;}
+ if(gHeld&&event.key.toLowerCase()==='s'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat&&!gS){gS=true;gSClicked=false;const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGSlider(point.x,point.y,true),point);}return;}
+ if(gHeld&&event.key.toLowerCase()==='t'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat&&store.presentationWorld===store.world){const keys=['ordinary:glyphGlow'] as const;attempt(()=>store.change(world=>{const enabled=!acTextureGlowEnabled(acReadGlow(world,undefined,keys));acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{textureGlowEnabled:enabled},true));showTransientCursorReadout(`Texture glow · ${enabled?'On':'Off'}`,cursorPosition());}));}return;}
+ if(!matchesShortcut(event,binding)){if(gHeld)gUsed=true;return;}
  if(!cancelWallpaperPicker){
   if(target?.closest('.cm-editor,textarea,select,[role=combobox],[role=textbox],[contenteditable]:not([contenteditable="false"]),input:not([type=color],[type=checkbox],[type=radio],[type=button],[type=range],[type=submit],[type=reset])'))return;
   if(target&&['Omnic','Document'].includes(shortcutContextFor(target)??''))return;
  }
  event.preventDefault();event.stopImmediatePropagation();
- if(!event.repeat)pickScreenColor();
+ if(!event.repeat){if(cancelWallpaperPicker||event.key.toLowerCase()!=='g')pickScreenColor();else{gHeld=true;gUsed=false;const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGSlider(point.x,point.y),point);}}
 },true);
+// G establishes its target before the ordinary value-drag listener receives input.
+installValueDrag(()=>import('./ui/operationMathDial.tsx'),event=>{
+ if(capturingShortcut()||cancelWallpaperPicker||view?.inputContext!=='world'||store.presentationWorld!==store.world||!(event.target instanceof Element)||!event.target.closest('#world')||event.target.closest('input,textarea,select,button,[contenteditable],[data-input-owner],.cm-editor'))return false;
+ const modifier=[event.ctrlKey?'Ctrl':'',event.altKey?'Alt':'',event.shiftKey?'Shift':''].filter(Boolean).join('+');
+ return !event.metaKey&&!!modifier&&modifier===lastSliderModifier();
+});
+// The slider receives its click tail first so it can clear its own suppression.
+for(const type of ['click','contextmenu','auxclick'])window.addEventListener(type,event=>{if(gConsumedButtons.has((event as MouseEvent).button))consumeG(event);},true);
+window.addEventListener('pointerup',event=>{if(gConsumedButtons.has(event.button))consumeG(event);},true);
+installUIArrowNavigation(capturingShortcut);
 const questGripShortcut=new URLSearchParams(location.search).has('questGrip');
 const worldDegreeSession=createHoverPreview(()=>!document.documentElement.classList.contains('value-dragging'));
 installHoverPreviewDriver(worldDegreeSession);
@@ -238,12 +273,42 @@ const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadFor
 const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 function backgroundPickerKeys(_world:World){return ['ordinary:background'] as const;}
+const gInputs=new Map<ACSliderField,{input:HTMLInputElement;sync:()=>void}>();
+const gSliderField=(saturation:boolean):ACSliderField=>gGlowKey==='i'?'intensity':gGlowKey==='o'?'spread':saturation?'saturation':'transparency';
+function positionGSlider(x:number,y:number,saturation=false,syncNow=true){
+ const field=gSliderField(saturation);
+ let projection=gInputs.get(field);
+ if(!projection){
+  const syncs:(()=>void)[]=[],subscriptions:(()=>void)[]=[];
+  const binding=globalACShortcutBinding(field,{read:()=>store.world,change:edit=>store.change(edit),
+   canEdit:()=>store.presentationWorld===store.world,preview:candidate=>{if(view)showAppearancePreview(view.previewAppearance(candidate));}});
+  const slider=sceneSlider(document.body,subscriptions,attempt,syncs,()=>{},()=>false,{feedback,loadDial:()=>import('./ui/operationMathDial.tsx')});
+  const preview=binding.preview;
+  const row=slider(...sceneSliderArgs({...binding,preview:n=>{
+   preview?.(n);
+   if(n!==undefined)showTransientCursorReadout((field==='intensity'?'Text intensity · ':field==='spread'?'Text spread · ':field==='saturation'?'Text saturation · ':'Window background transparency · ')+input.value,cursorPosition());
+  }}));
+  row.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;padding:0;border:0;overflow:hidden;';
+  row.setAttribute('aria-hidden','true');row.setAttribute('data-spatial-exclude','');
+  row.setAttribute('data-ui-paint-owner','');
+  const input=row.querySelector('input')!;
+  input.tabIndex=-1;input.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;padding:0;border:0;';
+  const sync=()=>syncs.forEach(update=>update());
+  projection={input,sync};gInputs.set(field,projection);
+  store.subscribe(()=>{if(gHeld&&field===gSliderField(gS))sync();});
+ }
+ projection.input.style.left=x+'px';projection.input.style.top=y+'px';
+ if(syncNow)projection.sync();
+ return projection.input;
+}
 function toggleNativeWindowContourGlow(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit glow.');return;}
  const keys=['ordinary:borderGlow'] as const;
  attempt(()=>store.change(world=>{
   const glow=acReadGlow(world,undefined,keys);
-  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInterior:true,clipInteriorMode:glow.clipInterior&&(glow.clipInteriorMode??'native')==='native'?'spatial':'native'},true));
+  const mode=glow.clipInterior&&(glow.clipInteriorMode??'native')==='native'?'spatial':'native';
+  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{clipInterior:true,clipInteriorMode:mode},true));
+  showTransientCursorReadout(`Contour glow · ${mode==='native'?'Native':'Spatial'}`,cursorPosition());
  }));
 }
 function toggleWindowContourRawHue(){
@@ -251,7 +316,9 @@ function toggleWindowContourRawHue(){
  const keys=['ordinary:borderGlow'] as const;
  attempt(()=>store.change(world=>{
   const glow=acReadGlow(world,undefined,keys);
-  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{sourceMode:glow.sourceMode==='hue'?'rgb':'hue'},true));
+  const mode=glow.sourceMode==='hue'?'rgb':'hue';
+  acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{sourceMode:mode},true));
+  showTransientCursorReadout(`Contour glow · ${mode==='hue'?'Raw hue':'RGB'}`,cursorPosition());
  }));
 }
 function toggleBackgroundRawHue(){
@@ -259,7 +326,9 @@ function toggleBackgroundRawHue(){
  attempt(()=>store.change(world=>{
   const keys=backgroundPickerKeys(world);
   const material=acReadMaterial(world,undefined,keys);
-  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundRawHue:!material.backgroundRawHue},true));
+  const enabled=!material.backgroundRawHue;
+  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundRawHue:enabled},true));
+  showTransientCursorReadout(`Background raw hue · ${enabled?'On':'Off'}`,cursorPosition());
  }));
 }
 function toggleBackgroundAutoColor(){
@@ -269,7 +338,9 @@ function toggleBackgroundAutoColor(){
   const keys=backgroundPickerKeys(world);
   if(!keys.length)return;
   const material=acReadMaterial(world,undefined,keys);
-  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:!material.backgroundAutoColor},true));
+  const enabled=!material.backgroundAutoColor;
+  acApplyAppearance(world,acEditMaterialWorld(world,undefined,keys,{backgroundAutoColor:enabled},true));
+  showTransientCursorReadout(`Background Auto · ${enabled?'On':'Off'}`,cursorPosition());
  }));
 }
 let cancelWallpaperPicker:(()=>void)|undefined,rebaseWallpaperPicker:(()=>void)|undefined;
@@ -277,12 +348,13 @@ let cycleWallpaperPicker:(()=>void)|undefined,acceptWallpaperPicker:(()=>void)|u
 function pickScreenColor(){
  if(cancelWallpaperPicker){cycleWallpaperPicker?.();return;}
  if(store.presentationWorld!==store.world){feedback('Return to B to edit colors.');return;}
+ const pickerView=view;if(!pickerView){feedback('Select a wallpaper first.');return;}
  let base=store.world;const point=cursorPosition();
  const edit=(world:World,color:string)=>{
   const keys=backgroundPickerKeys(world),material=acReadMaterial(world,undefined,keys);
   return acEditMaterialWorld(world,undefined,keys,carrierPickerColorEdit(color,!!material.backgroundAutoColor),true);
  };
- if(!view.session.pickColor(point.x,point.y)){feedback('Select a wallpaper first.');return;}
+ if(!pickerView.session.pickColor(point.x,point.y)){feedback('Select a wallpaper first.');return;}
  const overlay=document.createElement('div');
  overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;cursor:none;touch-action:none;background:transparent;';
  overlay.setAttribute('data-spatial-exclude','');
@@ -315,26 +387,26 @@ function pickScreenColor(){
   cancelAnimationFrame(frame);overlay.remove();
   if(color&&store.world===base&&store.presentationWorld===store.world)
    attempt(()=>store.change(world=>acApplyAppearance(world,edit(world,color))));
-  showAppearancePreview(view.previewAppearance(store.world));
+  showAppearancePreview(pickerView.previewAppearance(store.world));
  };
  cancelWallpaperPicker=()=>finish();
  rebaseWallpaperPicker=()=>{
   if(store.presentationWorld!==store.world){finish();return;}
   base=store.world;
   const color=manual?manualColor:last;
-  if(color)showAppearancePreview(view.previewAppearance(edit(base,color)));
+  if(color)showAppearancePreview(pickerView.previewAppearance(edit(base,color)));
  };
  const preview=()=>{
   frame=0;
   if(store.world!==base||store.presentationWorld!==store.world){finish();return;}
   try{
-   const color=manual?manualColor:view.session.pickColor(x,y);
+   const color=manual?manualColor:pickerView.session.pickColor(x,y);
    if(color){
     const sample=hsv(color);
     sampledPosition(manual?saturation:sample.s,1-(manual?value:sample.v));
     dot.style.backgroundColor=color;
    }
-   if(color&&color!==last){last=color;showAppearancePreview(view.previewAppearance(edit(base,color)));}
+   if(color&&color!==last){last=color;showAppearancePreview(pickerView.previewAppearance(edit(base,color)));}
   }catch(error){finish();feedback(String(error));}
  };
  const refreshManual=()=>{
@@ -402,7 +474,12 @@ function pickScreenColor(){
 // Status-only browser input diagnostics must not rebuild the scene or forms.
 window.addEventListener(SYSTEM_MESSAGE,event=>{message=(event as CustomEvent<string>).detail;statusText.data=store.message||message;});
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
-function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
+function nativeSliderSettings(world:World){
+ const rule=world.appearance?.imageColors?.default;
+ // The independent slider-text limit must be resolved even while its AC carrier is inactive.
+ return resolvedInkSettings(world,rule?.imageV2);
+}
+function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world),false,nativeSliderSettings(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
 function close(){if(viewHistory.rendering){renderClose();return;}viewHistory.hideMenu();}
 const menuFactories=new Map<string,(args:unknown[])=>void>();
 function defineMenu<Args extends unknown[]>(kind:string,render:(...args:Args)=>void,atCursor=false,dismissOnOutside=true){
@@ -476,7 +553,7 @@ function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint
 function showAppearancePreview(candidate:World){
  if(store.presentationWorld!==store.world)return;
  updateSpatialInk?.(candidate);
- updateUIAppearance(candidate.appearance,worldTextPaint(candidate),candidate!==store.world);for(const document of documents.values())document?.previewAppearance(candidate);
+ updateUIAppearance(candidate.appearance,worldTextPaint(candidate),candidate!==store.world,nativeSliderSettings(candidate));for(const document of documents.values())document?.previewAppearance(candidate);
 }
 let comparisonCamera:ReturnType<NonNullable<typeof view>['cameraState']>|undefined;
 function refresh(reason?:'document') {
@@ -484,7 +561,7 @@ function refresh(reason?:'document') {
   if(entering)comparisonCamera=view?.cameraState();
   refreshContextActions();
   requestFormSync();
-  updateUIAppearance(world.appearance,worldTextPaint(world));
+  updateUIAppearance(world.appearance,worldTextPaint(world),false,nativeSliderSettings(world));
   for (const document of documents.values()) document?.refreshAppearance();
   const query = nodeSearchScope==='names'?search.value.trim().toLocaleLowerCase():'';
   const atlas=visibleInAtlas(world);
@@ -984,7 +1061,7 @@ const HISTORY_CATEGORIES=['omnium','ui','appearance','settings','camera']as cons
 const openHistory=defineMenu('history',()=>{
   open('History');for(const item of historySettings())appendSetting(tools,item);
   button('Undo',()=>store.undo());button('Redo',()=>store.redo());positionMenu();
-});
+},true);
 const openNavigation=defineMenu('navigation',()=>{
   open('Camera & rotation');for(const item of navigationSettings())appendSetting(tools,item);
   for(const [id,label]of [['zoom100','100%'],['cameraOrigin','Origin'],['front','Front'],['all','Fit all'],['back','Back']]as const)button(label,()=>view?.camera(id));positionMenu();
@@ -1033,12 +1110,13 @@ const edgeContext=defineMenu('edge',(edge: Edge)=>{
   button('Remove',remove,tools,'Delete');positionMenu();
 });
 element('workspace').onclick = ()=>openWorkspace();
-function travelHistory(direction:'undo'|'redo'){
+function travelHistory(direction:'undo'|'redo',steps?:number){
+  if(universalHistory.grouping){feedback('Resume undo recording to undo or redo edits.');return;}
   if(cancelWallpaperPicker){cancelWallpaperPicker();return;}
   dismissDropdown();
   const field=document.activeElement,editing=field instanceof HTMLInputElement||field instanceof HTMLTextAreaElement||field instanceof HTMLSelectElement||field instanceof HTMLElement&&field.matches('[role=combobox]');
   if(editing)field.blur();flushLiveForms();worldDegreeSession.cancel();view?.cancel();selection.cancel();
-  const count=travelGlobalHistory(direction);if(count)syncLiveForms(true);
+  const count=travelGlobalHistory(direction,steps);if(count)syncLiveForms(true);
   if(editing&&field.isConnected)field.focus({preventScroll:true});refresh();
 }
 search.oninput = () => { if(nodeSearchScope==='documents')nodeSearchView?.searchDocuments();else {close();refresh();} };
@@ -1148,7 +1226,10 @@ viewHistory.factory('library',spec=>openLibrary(spec));
 viewHistory.factory('scene',spec=>openScene((spec.args as string[])[0]==='imageV2'||(spec.args as string[])[0]==='image-v2'?'image':(spec.args as SceneTab[])[0],spec));
 viewHistory.factory('document',spec=>openDocument((spec.args as Origin[])[0],spec));
 viewHistory.factory('composer',spec=>openComposer((spec.args as Origin[])[0],spec));
-installHistoryBindings({undo:()=>travelHistory('undo'),redo:()=>travelHistory('redo'),configure:openHistory,flush:flushLiveForms});
+installHistoryBindings({undo:steps=>travelHistory('undo',steps),redo:steps=>travelHistory('redo',steps),configure:openHistory,flush:flushLiveForms,toggleGrouping:()=>{
+ const grouping=universalHistory.toggleGrouping();
+ feedback(grouping?'Undo recording paused. Edits will count as one undo step.':'Undo recording resumed.');
+}});
 shortcuts.subscribe(()=>{for(const control of document.querySelectorAll<HTMLElement>('[data-world-shortcut]'))shortcutCaption(control,control.dataset.shortcutLabel!,control.dataset.worldShortcut);refreshContextActions();element('empty').querySelector('span')!.textContent=worldBinding('W')||'Create nodes';for(const control of document.querySelectorAll<HTMLButtonElement>('[data-immersive-mode]'))control.textContent=immersiveLabel();});
 element('empty').querySelector('span')!.textContent=worldBinding('W')||'Create nodes';
 refresh();
@@ -1225,3 +1306,4 @@ if(!hostedSharedDraft)restoreWorkspaceSession();
 
 const autoImageColors=createAutoColors({read:()=>store.world,change:edit=>store.change(edit,'derived:auto-palette'),sample:async image=>{const [{localSceneBlob},{sceneSourceSample}]=await Promise.all([import('./scene/library.ts'),import('./scene/normalizationCache.ts')]);return await sceneSourceSample(await localSceneBlob(image));},error:error=>feedback(String(error))});
 store.subscribe(autoImageColors.update);autoImageColors.update();
+

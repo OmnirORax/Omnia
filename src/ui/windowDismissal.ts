@@ -42,6 +42,7 @@ let listening = false;
 export function registerWindow(root: HTMLElement, close: () => unknown, priority = 0, escape = true, confirm?:()=>unknown) {
   if (!listening) {
     listening = true;
+    window.addEventListener('keydown',event=>{if(!event.repeat&&(event.code==='CapsLock'||event.key==='CapsLock'))document.documentElement.toggleAttribute('data-window-pointer-bypass');},true);
     const nativeInput=(target:EventTarget|null)=>target instanceof Element&&!!target.closest('input:not([type="button"]):not([type="submit"]):not([type="reset"]),textarea,select,[role="combobox"],[contenteditable]:not([contenteditable="false"]),[role="textbox"]');
     const activate = (event: Event) => {
       if(!(event.target instanceof Node))return;
@@ -57,10 +58,11 @@ export function registerWindow(root: HTMLElement, close: () => unknown, priority
     const confirmation=createWindowConfirmation(windows,nativeInput);
     window.addEventListener('keydown',confirmation.keydown,true);window.addEventListener('keyup',confirmation.keyup,true);window.addEventListener('blur',confirmation.cancel);
   }
+  root.setAttribute('data-registered-window','');
   const dispose=windows.register(root, close, priority, escape,confirm);
   // Replacing a focused stage must give Enter to the new confirmation owner.
   if(confirm&&root.isConnected&&windows.owns(root)&&!root.contains(document.activeElement))focusConfirmationOwner(root);
-  return dispose;
+  return ()=>{dispose();root.removeAttribute('data-registered-window');};
 }
 export const closeActiveWindow = () => windows.close();
 

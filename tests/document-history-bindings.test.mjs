@@ -34,3 +34,18 @@ test('main-view history also reads live rebound redo bindings',async()=>{
   send('Z',true);send('z');send('y');assert.deepEqual(calls,['redo','undo']);
  }finally{globalThis.window=previous;shortcuts.initialize({getItem:()=>null,setItem(){}});}
 });
+
+test('Shift side buttons defer one multi-step travel until release',async()=>{
+ const {installHistoryBindings}=await import('../src/ui/historyBindings.ts');
+ const previous=globalThis.window,handlers=new Map(),calls=[];globalThis.window={addEventListener:(type,run)=>handlers.set(type,run)};
+ try{
+  installHistoryBindings({undo:steps=>calls.push(['undo',steps]),redo:steps=>calls.push(['redo',steps]),configure:()=>calls.push(['configure'])});
+  const click=(button,shiftKey=true,altKey=false)=>{const e={button,shiftKey,altKey,preventDefault(){},stopImmediatePropagation(){}};handlers.get('pointerdown')(e);handlers.get('mousedown')(e);handlers.get('pointerup')(e);};
+  click(3);click(3);click(3);assert.deepEqual(calls,[]);
+  handlers.get('keyup')({key:'Shift',shiftKey:false});assert.deepEqual(calls,[['undo',3]]);
+  click(3,false);assert.deepEqual(calls,[['undo',3],['undo',undefined]]);
+  click(4);click(4);click(3);handlers.get('keyup')({key:'Shift',shiftKey:false});assert.deepEqual(calls.at(-1),['redo',1]);
+  click(3);handlers.get('blur')();handlers.get('keyup')({key:'Shift',shiftKey:false});assert.equal(calls.length,3);
+  click(3,false,true);click(4,false,true);assert.deepEqual(calls.slice(-2),[['configure'],['configure']]);
+ }finally{globalThis.window=previous;}
+});

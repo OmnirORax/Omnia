@@ -63,6 +63,3 @@
 :root[data-visual-text] button.mathematical-mini-value{color:inherit}
 .mathematical-mini-prefix,.mathematical-mini-unconfigured{color:var(--visual-text-color,inherit)}
 
-@keyframes math-active{50%{opacity:.4}}
-[data-math-active],.mathematical-mini-value[aria-pressed=true]{animation:math-active 1.1s ease-in-out infinite}
-@media(prefers-reduced-motion:reduce){[data-math-active],.mathematical-mini-value[aria-pressed=true]{animation:none;outline:1px solid currentColor}}

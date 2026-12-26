@@ -1,11 +1,31 @@
 import {VIEW_CLOSE,VIEW_GEOMETRY} from './viewHistory.ts';
+import {windowViewport} from './windowViewport.ts';
 import {windowDrag} from './windowDrag.ts';
 import {cursorPosition} from '../composer/runtime/ui/cursorPosition.ts';
 import {windowResize} from './windowResize.ts';
+import {createWindowExpansion} from './windowExpansion.ts';
 import {registerWindow} from './windowDismissal.ts';
 import {universalHistory} from '../core/universalHistory.ts';
 let panelSequence=0;
 function retainedGeometry(initial:string){let value=initial;return {read:()=>value,write:(next:string)=>{value=next;}};}
+
+export function placeDocumentPanel(root:HTMLElement){
+  if(!root.isConnected||root.dataset.historyPlacement)return;
+  const margin=8,available=Math.max(1,window.innerWidth-2*margin);
+  const existing=Array.from(document.querySelectorAll<HTMLElement>('.node-document-panel')).filter(panel=>panel!==root&&panel.isConnected).map(panel=>({panel,box:panel.getBoundingClientRect()})).sort((a,b)=>a.box.left-b.box.left);
+  const width=Math.min(available/4,available/(existing.length+1));
+  const total=existing.reduce((sum,item)=>sum+item.box.width,0);
+  const scale=total>0?Math.min(1,(available-width)/total):1;
+  let left=margin+Math.max(0,(available-(total*scale+width))/2);
+  for(const {panel,box} of existing){
+    const before=panel.style.cssText,nextWidth=box.width*scale;
+    Object.assign(panel.style,{left:`${left}px`,top:'0px',height:'100dvh',right:'auto',width:`${nextWidth}px`,minWidth:'0px'});
+    left+=nextWidth;
+    if(before!==panel.style.cssText)panel.dispatchEvent(new Event(VIEW_GEOMETRY));
+  }
+  Object.assign(root.style,{width:`${width}px`,minWidth:'0px',left:`${left}px`,top:'0px',height:'100dvh',right:'auto'});
+
+}
 
 export function panel(title: string, onClose?: () => void | boolean, placement:'cursor'|'default'='cursor',chrome:'standard'|'edge'='standard') {
   const owner=`panel:${++panelSequence}`;
@@ -17,36 +37,37 @@ export function panel(title: string, onClose?: () => void | boolean, placement:'
   const titleText=document.createTextNode(title),titleDetail=document.createTextNode('');caption.append(titleText,titleDetail); body.className = 'panel-body';
   let stopHistory:(()=>void)|undefined;
   const recordGeometry=(before:string)=>{if(root.dataset.historyWindow){root.dispatchEvent(new Event(VIEW_GEOMETRY));return;}stopHistory??=universalHistory.register(owner,{read:()=>root.style.cssText,write:value=>{root.style.cssText=value;}});universalHistory.record(owner,before,root.style.cssText,['ui'],['omnium',owner]);};
-  let stopWindow=()=>{};
-  const dispose = () => { if (onClose?.() === false) return;root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
+  let stopWindow=()=>{},stopGeometry:(()=>void)|undefined;
+  const attachGeometry=()=>{if(stopGeometry)return;const stopResize=windowResize(root,recordGeometry),stopDrag=windowDrag(root,heading,recordGeometry);stopGeometry=()=>{stopDrag();stopResize();stopGeometry=undefined;};};
+  const dispose = () => { if (onClose?.() === false) return;stopGeometry?.();root.dispatchEvent(new Event(VIEW_CLOSE));stopWindow();if(stopHistory){stopHistory();universalHistory.register(owner,retainedGeometry(root.style.cssText));}root.remove(); };
   stopWindow=registerWindow(root,dispose);
   heading.append(caption); root.append(heading, body); document.body.append(root);
   requestAnimationFrame(() => {
     if (!root.isConnected || !point || root.dataset.historyPlacement) return;
     const box = root.getBoundingClientRect();
-    const left = Math.max(8, Math.min(point.x, innerWidth - box.width - 8));
-    const top = Math.max(8, Math.min(point.y, innerHeight - box.height - 8));
+    const v=windowViewport();
+    const left = Math.max(v.left, Math.min(point.x-box.width/2, v.left+v.width-box.width));
+    const top = Math.max(v.top, Math.min(point.y-box.height/2, v.top+v.height-box.height));
     root.style.left = `${left}px`; root.style.top = `${top}px`; root.style.right = 'auto';
 
   });
+  const maximize=document.createElement('button');maximize.textContent='□';maximize.setAttribute('aria-label','Toggle window expansion');
+  const isDocument=()=>root.classList.contains('node-document-panel');
+  maximize.onclick=createWindowExpansion(root,()=>{
+    const v=windowViewport(),verticalMargin=isDocument()?0:8;
+    return {left:v.left+8,top:v.top+verticalMargin,width:Math.max(1,v.width-16),height:Math.max(1,v.height-2*verticalMargin)};
+  },recordGeometry,isDocument);
   if(chrome==='standard'){
     const close=document.createElement('button');close.textContent='×';close.setAttribute('aria-label','Close');close.onclick=dispose;
-    const maximize = document.createElement('button'); maximize.textContent='□'; maximize.setAttribute('aria-label','Maximize');
-    let restored: string | undefined;
-    maximize.onclick=()=>{
-      const before=root.style.cssText;
-      if(root.style.height!=='calc(100svh - 16px)'){restored=root.style.cssText;Object.assign(root.style,{left:'8px',top:'8px',right:'auto',width:'calc(100vw - 16px)',height:'calc(100svh - 16px)'});maximize.setAttribute('aria-label','Restore');}
-      else {root.style.cssText=restored??'';restored=undefined;maximize.setAttribute('aria-label','Maximize');}
-      recordGeometry(before);
-    };
     const actions=document.createElement('div');actions.append(maximize,close);heading.append(actions);
+  }else{
+    maximize.className='panel-edge-expand';heading.append(maximize);
   }
   root.addEventListener('pointerdown',event=>{
     if(event.target!==root||event.button!==0)return;
     if(chrome==='edge'&&event.clientY<=root.getBoundingClientRect().top+10)heading.onpointerdown?.call(heading,event);
   });
-  windowResize(root,recordGeometry);
-  windowDrag(root,heading,recordGeometry);
+  attachGeometry();
 
-  return { root, body, close: dispose, setTitle(next:string){if(next===title)return;title=next;titleText.data=next;root.setAttribute('aria-label',next);}, setTitleDetail(text:string){const next=text?` ${text}`:'';if(titleDetail.data!==next)titleDetail.data=next;}, show(){if(!root.isConnected){document.body.append(root);stopWindow=registerWindow(root,dispose);}} };
+  return { root, body, close: dispose, setTitle(next:string){if(next===title)return;title=next;titleText.data=next;root.setAttribute('aria-label',next);}, setTitleDetail(text:string){const next=text?` ${text}`:'';if(titleDetail.data!==next)titleDetail.data=next;}, show(){if(!root.isConnected){document.body.append(root);stopWindow=registerWindow(root,dispose);attachGeometry();}} };
 }

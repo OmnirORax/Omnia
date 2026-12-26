@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resizeCorner,resizeFromCorner,windowResize} from '../src/ui/windowResize.ts';
+import {resizeCorner,resizeEdge,resizeFromCorner,windowResize} from '../src/ui/windowResize.ts';
 
 const box={left:100,top:80,width:340,height:200},limits={minWidth:240,maxWidth:600,minHeight:40,maxHeight:500};
 test('all four corners keep the opposite corner anchored',()=>{
@@ -15,22 +15,49 @@ test('all four corners keep the opposite corner anchored',()=>{
 });
 
 test('corner pointer capture commits once, preserves ordinary controls and restores on cancel',()=>{
- const previous={Element:globalThis.Element,getComputedStyle:globalThis.getComputedStyle,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
+ const previous={window:globalThis.window,document:globalThis.document,Element:globalThis.Element,getComputedStyle:globalThis.getComputedStyle,innerWidth:globalThis.innerWidth,innerHeight:globalThis.innerHeight};
  class Element{closest(){return null;}}
- Object.assign(globalThis,{Element,getComputedStyle:()=>({minWidth:'240px',maxWidth:'600px',minHeight:'40px',maxHeight:'500px'}),innerWidth:800,innerHeight:600});
+ const listeners=new Map();const fire=(type,event={})=>{for(const fn of [...(listeners.get(type)??[])])fn({button:0,preventDefault(){},stopImmediatePropagation(){},...event});};
+ Object.assign(globalThis,{window:{addEventListener(type,fn){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(fn);},removeEventListener(type,fn){listeners.get(type)?.delete(fn);}},document:{createElement:()=>({style:{},setAttribute(){}})},Element,getComputedStyle:()=>({minWidth:'240px',maxWidth:'600px',minHeight:'40px',maxHeight:'500px'}),innerWidth:800,innerHeight:600});
  try{
   const handlers=new Map(),attributes=new Map(),records=[];
-  const root={style:{cssText:'baseline'},isConnected:true,getBoundingClientRect:()=>box,
+  const root={scrollTop:0,style:{cssText:'baseline'},isConnected:true,getBoundingClientRect:()=>box,
    addEventListener:(type,fn)=>handlers.set(type,fn),getAttribute:key=>attributes.get(key)??null,setAttribute:(k,v)=>attributes.set(k,v),removeAttribute:k=>attributes.delete(k),
    setPointerCapture:id=>assert.equal(id,1),hasPointerCapture:()=>true,releasePointerCapture(){}};
   windowResize(root,before=>records.push(before));
   const event={target:new Element(),button:0,buttons:1,pointerId:1,clientX:101,clientY:81,preventDefault(){},stopImmediatePropagation(){}};
   handlers.get('pointerdown')(event);
-  handlers.get('pointermove')({...event,clientX:131,clientY:101});
+  fire('pointermove',{...event,clientX:131,clientY:101});
   assert.equal(root.style.left,'130px');assert.equal(root.style.width,'310px');
-  root.style.cssText='changed';handlers.get('pointerup')(event);handlers.get('lostpointercapture')(event);assert.deepEqual(records,['baseline']);
-  handlers.get('pointerdown')(event);root.style.cssText='another';handlers.get('pointercancel')(event);assert.equal(root.style.cssText,'changed');assert.equal(records.length,1);
+  root.style.cssText='changed';fire('pointerup',event);fire('pointerdown',event);assert.deepEqual(records,['baseline']);
+  handlers.get('pointerdown')(event);root.style.cssText='another';fire('pointercancel',event);assert.equal(root.style.cssText,'changed');assert.equal(records.length,1);
   handlers.get('pointerdown')({...event,target:Object.assign(new Element(),{closest:()=>true})});
-  root.style.cssText='control';handlers.get('pointerup')(event);assert.equal(records.length,1);
+  root.style.cssText='control';fire('pointerup',event);fire('pointerdown',event);assert.equal(records.length,1);
+  root.scrollTop=800;
+  const lower={...event,clientX:439,clientY:279,target:Object.assign(new Element(),{closest:()=>true})};
+  handlers.get('pointermove')({...lower,buttons:0});assert.equal(attributes.get('data-spatial-resize-cursor'),'nwse');
+  handlers.get('pointerdown')(lower);fire('pointermove',{...lower,clientX:459,clientY:299});
+  assert.equal(root.style.width,'360px');assert.equal(root.style.height,'220px');assert.equal(root.scrollTop,800);
+  root.style.cssText='lower resized';fire('pointerup',lower);fire('pointerdown',lower);assert.deepEqual(records,['baseline','control']);
+  root.scrollTop=1700;
+  const lowerLeft={...event,clientX:101,clientY:279,target:new Element()};
+  handlers.get('pointerdown')(lowerLeft);fire('pointermove',{...lowerLeft,clientX:81,clientY:299});
+  assert.equal(root.style.left,'80px');assert.equal(root.style.width,'360px');assert.equal(root.style.height,'220px');
+  assert.equal(root.scrollTop,1700);
+  root.style.cssText='lower left resized';fire('pointerup',lowerLeft);fire('pointerdown',lowerLeft);assert.deepEqual(records,['baseline','control','lower resized']);
+  handlers.get('pointerdown')(lowerLeft);fire('pointerup',lowerLeft);fire('pointermove',{...lowerLeft,clientX:71,buttons:0});root.style.cssText='exit resized';
+  fire('pointerout',{relatedTarget:new Element()});assert.equal(records.length,3);
+  fire('pointerout',{relatedTarget:null});assert.deepEqual(records,['baseline','control','lower resized','lower left resized']);
+  const placed=root.style.width;fire('pointermove',{...lowerLeft,clientX:200,buttons:0});assert.equal(root.style.width,placed);
  }finally{Object.assign(globalThis,previous);}
+});
+
+test('straight frame edges resize only their own axis',()=>{
+ for(const [x,y,edge] of [[101,180,'w'],[439,180,'e'],[270,81,'n'],[270,279,'s'],[101,81,'nw']])assert.equal(resizeEdge(box,x,y),edge);
+ assert.equal(resizeEdge(box,110,180),undefined);assert.equal(resizeEdge(box,99,180),undefined);
+ assert.deepEqual(resizeFromCorner(box,'w',30,20,limits),{left:130,top:80,width:310,height:200});
+ assert.deepEqual(resizeFromCorner(box,'e',30,20,limits),{left:100,top:80,width:370,height:200});
+ assert.deepEqual(resizeFromCorner(box,'n',30,20,limits),{left:100,top:100,width:340,height:180});
+ assert.deepEqual(resizeFromCorner(box,'s',30,20,limits),{left:100,top:80,width:340,height:220});
+ assert.deepEqual(resizeFromCorner(box,'w',999,999,limits),{left:200,top:80,width:240,height:200});
 });

@@ -2,7 +2,7 @@ import {acTextAccumulationScale} from './uiEmissionPropagationMath.mjs';
 import {linear,srgb,response} from './bloomLabDot.mjs';
 import {acEmissionResponse,acEmissionLayer,limitACEmissionColor} from '../text/uiEmissionACComposite.ts';
 import {makeTextKernel,diskKernelSampler} from './bloomLabTextMath.mjs';
-import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acHueRGB,acRotateHueRGB,acHueShift,resolveACGlow,acCoreMode,acCoreRadiance,acCoreHighlight,acNearTextRadius,resolveUiEmissionBackground} from '../properties/uiEmission.ts';
+import {uiBackgroundPeak,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,acHueRGB,acRawHueStrength,acRotateHueRGB,acHueShift,resolveACGlow,acCoreMode,acCoreRadiance,acCoreHighlight,acNearTextRadius,resolveUiEmissionBackground} from '../properties/uiEmission.ts';
 
 // Use the text lab's reference blue and 20px disk. A fixed neutral
 // reference backdrop is used only for the explicit local backdrop effect.
@@ -58,10 +58,10 @@ function baseRGB(s){
  const fill=p?ink.map(v=>v*peak/p):[peak,peak,peak];
  return fill;
 }
-export function sourceRGB(s){const fill=baseRGB(s),shift=acHueShift(s.glow);return s.glow.sourceMode==='hue'?acHueRGB(fill.map(srgb)).map(linear):shift?acRotateHueRGB(fill.map(srgb),shift).map(linear):fill;}
+export function sourceRGB(s){const fill=baseRGB(s),shift=acHueShift(s.glow),strength=acRawHueStrength(s.glow);return strength||shift?acRotateHueRGB(acHueRGB(fill.map(srgb),strength),shift).map(linear):fill;}
 export function previewEndpointKey(s,extent,size=PREVIEW_SIZE){
  const g=s.glow;
- return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.colorLimit?.enabled?g.colorLimit:null,g.sourceMode??'rgb',acHueShift(g),s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,s.nearTextBrightness,acNearTextRadius(s),g.sharp&&g.coreProtected?{locked:g.coreLock,...acCoreRadiance(g),highlight:acCoreHighlight(g)}:g.sharp&&acCoreMode(g)==='independent'?acCoreRadiance(g):null]);
+ return JSON.stringify([size,extent,s.diameter??DIAMETER,g.spread,g.distribution,g.stops,g.uniform,g.highlight,g.textAccumulationLimit??null,g.colorLimit?.enabled?g.colorLimit:null,g.sourceMode??'rgb',acRawHueStrength(g),acHueShift(g),s.fillGain,s.fillOffset,s.paleAmount,s.saturation,s.backgroundMode,s.backgroundBrightness,s.backgroundOffset,s.nearTextBrightness,acNearTextRadius(s),g.sharp&&g.coreProtected?{locked:g.coreLock,...acCoreRadiance(g),highlight:acCoreHighlight(g)}:g.sharp&&acCoreMode(g)==='independent'?acCoreRadiance(g):null]);
 }
 // Same signed-over compositing rule as AC glyphs, encoded as straight
 // alpha for Canvas2D. No light means no painted background.

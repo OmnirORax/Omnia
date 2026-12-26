@@ -1,0 +1,38 @@
+{
+  "sliders": {
+    "description": "Shared numeric controls, value editing, arithmetic modes, math dial and slider interaction. Owners: src/ui/valueDrag.ts, operationValueControl.ts, operationNumber.ts; read .agents/math-and-axis.md.",
+    "issue": 127
+  },
+  "windows": {
+    "description": "Window/panel movement, resize, lifecycle and relative pointer interaction. Owners: src/ui/windowDrag.ts, windowResize.ts, panel.ts.",
+    "issue": 134
+  },
+  "ui-navigation": {
+    "description": "Directional keyboard navigation and immediate activation of UI items.",
+    "issue": 133
+  },
+  "wallpaper-color-picker": {
+    "description": "Screen/wallpaper color picking, preview and cancellation lifecycle.",
+    "issue": 128
+  },
+  "scene-refraction": {
+    "description": "Wallpaper ripple refraction, linked/independent timing and rendering.",
+    "issue": 130
+  },
+  "auto-colorer": {
+    "description": "Shared appearance, auto-color, glyph enrollment and glow.",
+    "issue": 132
+  },
+  "workspace-launcher": {
+    "description": "Historical revision launcher and localhost connection policy.",
+    "issue": 135
+  },
+  "undo-history": {
+    "description": "Universal action recording, grouping, undo/redo and history bindings.",
+    "issue": 129
+  },
+  "development-workflow": {
+    "description": "Repository development organization, agent instructions and system classification.",
+    "issue": 131
+  }
+}

@@ -1,6 +1,6 @@
 import {sameValue} from '../core/equality.ts';
 import {validateAppearanceState,type AppearanceState} from './appearanceStateData.ts';
-import {AUTO_COLOR_CHANNELS,MOTIF_GLOW_CHANNELS,selectedPaintCarrierGroups,type AutoColorChannel,type PaintLeaf} from './autoColorChannels.ts';
+import {AUTO_COLOR_CHANNELS,GLOW_LEAVES,selectedPaintCarrierGroups,type AutoColorChannel,type PaintLeaf} from './autoColorChannels.ts';
 import {validImageV2Settings,type ImageV2Settings} from './imageV2Settings.ts';
 import {validatePaint,type Paint} from '../properties/visual.ts';
 import {libraryInkId,inkBindingIds,validInkFilterDelta,type InkFilterDelta} from './inkFilterProfiles.ts';
@@ -45,7 +45,7 @@ export function validPreset(value:unknown,mode:AutoColorPresetMode):value is Aut
   if(p.carrierUiEmission!==undefined&&(p.partial!==true||!textCarrierOnly||!validCarrierUiEmission(p.carrierUiEmission)))return false;
   return Object.keys(p.settings).every(k=>k==='inkFilters'||k==='glowProfiles')&&
    (!inkFilters||!Object.keys(inkFilters.shared).length&&Object.values(inkFilters.components).every(b=>b&&!inkBindingIds(b).length&&b.local!==undefined))&&
-   (!glowProfiles||Object.keys(glowProfiles).every(k=>MOTIF_GLOW_CHANNELS.some(c=>c===k)))&&
+   (!glowProfiles||Object.keys(glowProfiles).every(k=>GLOW_LEAVES.some(c=>c===k)))&&
    Object.keys(inkFilters?.components??{}).length+Object.keys(glowProfiles??{}).length>0;
  }
  if(p.carrierUiEmission!==undefined)return false;

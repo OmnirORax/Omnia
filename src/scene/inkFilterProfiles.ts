@@ -1,6 +1,6 @@
 import {acInkMaterial,validACInkDelta,resolveACInkDelta,editACInkDelta,type ACInkMaterial,type ACInkDelta} from '../properties/acSourceInk.ts';
 import {PAINT_LEAVES,isInkLeaf,isGlowLeaf,selectedPaintCarrierGroups,type InkLeaf,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
-import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,DEFAULT_AC_GLOW,acTextureSpread,acCoreMode,acCoreLevel,validACGlow,type ACGlowSettings,type ACGlowNeutralFilter} from '../properties/uiEmission.ts';
+import {AC_EDGE_THICKNESS,AC_GLOW_STOPS,AC_GLOW_UNIFORM,AC_GLOW_MAX_SPREAD,AC_HUE_SHIFT,AC_RAW_HUE_STRENGTH,DEFAULT_AC_GLOW,acTextureSpread,acCoreMode,acCoreLevel,validACGlow,type ACGlowSettings,type ACGlowNeutralFilter} from '../properties/uiEmission.ts';
 
 /** Use existing material domains; these additional scalar response DOFs
  * have one owner irrespective of the selected coloring rule. */
@@ -17,15 +17,16 @@ export const GLOW_TUNING_DOFS={
  textureSpread:{min:0,max:AC_GLOW_MAX_SPREAD,initial:acTextureSpread(DEFAULT_AC_GLOW)},
  distribution:{min:-1,max:1,initial:DEFAULT_AC_GLOW.distribution},
  highlight:{min:0,max:1,initial:DEFAULT_AC_GLOW.highlight},
+ rawHueStrength:{...AC_RAW_HUE_STRENGTH},
  hueShift:{...AC_HUE_SHIFT},
 } as const;
 const scalarDofs={...INK_TUNING_DOFS,...GLOW_TUNING_DOFS};
 export type GlowTuningKey=keyof typeof GLOW_TUNING_DOFS;
 type ScalarDof=keyof typeof scalarDofs;
-const ALL_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow','trailGlow'] as const satisfies readonly GlowLeaf[];
+const ALL_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow','trailGlow','sliderTextGlow'] as const satisfies readonly GlowLeaf[];
 const TEXT_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow'] as const satisfies readonly GlowLeaf[];
 // World node/binder materials already consume the same core-response uniforms.
-const CORE_GLOW_LEAVES=ALL_GLOW_LEAVES;
+const CORE_GLOW_LEAVES=ALL_GLOW_LEAVES.filter(leaf=>leaf!=='sliderTextGlow');
 export type ACCoreDof=
  |{mode:'protected'}
  |{mode:'protectedCurrent';coreLock:boolean;protected:NonNullable<ACGlowSettings['coreProtected']>}
@@ -34,7 +35,7 @@ export type ACCoreDof=
 export const GLOW_VALUE_DOFS={
  sourceMode:{kind:'enum',values:['rgb','hue','hueShift'],supports:ALL_GLOW_LEAVES},
  hueShiftReverse:{kind:'boolean',supports:ALL_GLOW_LEAVES},
- sharp:{kind:'boolean',supports:ALL_GLOW_LEAVES},
+ sharp:{kind:'boolean',supports:CORE_GLOW_LEAVES},
  clipInterior:{kind:'boolean',supports:['borderGlow'] as const},
  clipInteriorMode:{kind:'enum',values:['native','spatial'],supports:['borderGlow'] as const},
  textEmissionEnabled:{kind:'boolean',supports:ALL_GLOW_LEAVES},
@@ -50,12 +51,13 @@ export type GlowValueKey=keyof typeof GLOW_VALUE_DOFS;
 type DirectGlowValueKey=Exclude<GlowValueKey,'core'>;
 export type GlowTuning=Pick<ACGlowSettings,GlowTuningKey|DirectGlowValueKey>&{core?:ACCoreDof};
 const glowValueKeys=Object.keys(GLOW_VALUE_DOFS) as GlowValueKey[];
-const COMMON_GLOW_TUNING_KEYS=['stops','uniform','spread','distribution','highlight','hueShift'] as const satisfies readonly GlowTuningKey[];
+const COMMON_GLOW_TUNING_KEYS=['stops','uniform','spread','distribution','highlight','rawHueStrength','hueShift'] as const satisfies readonly GlowTuningKey[];
 const TEXT_GLOW_TUNING_KEYS=[...COMMON_GLOW_TUNING_KEYS,'textureSpread'] as const satisfies readonly GlowTuningKey[];
 /** Each carrier declares the emitter DOFs its renderer actually consumes. */
 export const GLOW_TUNING_SUPPORT:Readonly<Record<GlowLeaf,readonly GlowTuningKey[]>>={
  glyphGlow:TEXT_GLOW_TUNING_KEYS,borderGlow:TEXT_GLOW_TUNING_KEYS,buttonBorderGlow:TEXT_GLOW_TUNING_KEYS,
  nodeGlow:COMMON_GLOW_TUNING_KEYS,binderGlow:COMMON_GLOW_TUNING_KEYS,trailGlow:COMMON_GLOW_TUNING_KEYS,
+ sliderTextGlow:['stops','uniform','spread','highlight','rawHueStrength','hueShift'],
 };
 const CORE_SETTING_KEYS=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'] as const;
 function coreDofFromGlow(glow:ACGlowSettings):ACCoreDof{
@@ -95,7 +97,8 @@ export type InkFilterBinding={shared?:string;links?:Partial<Record<InkDof,string
 const materialDofs={...acInkMaterial(),textColorLimit:undefined,backgroundAutoColor:undefined,backgroundAutoExcludeNeutral:undefined,backgroundRawHue:undefined,backgroundHueCouple:undefined};
 export function supportsInkDof(leaf:PaintLeaf,key:string):key is InkDof{
  if(key==='backgroundAutoColor'||key==='backgroundAutoExcludeNeutral'||key==='backgroundRawHue'||key==='backgroundHueCouple')return leaf==='background';
- if(key==='textColorLimit'||key==='edgeSaturationGapConditional'||key==='adaptiveContrastRestore'||key==='adaptiveContrastThreshold')return leaf==='text';
+ if(key==='textColorLimit')return leaf==='text'||leaf==='sliderText';
+ if(key==='edgeSaturationGapConditional'||key==='adaptiveContrastRestore'||key==='adaptiveContrastThreshold')return leaf==='text';
  return isGlowLeaf(leaf)
   ?GLOW_TUNING_SUPPORT[leaf].includes(key as GlowTuningKey)||Object.hasOwn(GLOW_VALUE_DOFS,key)&&(GLOW_VALUE_DOFS[key as GlowValueKey].supports as readonly GlowLeaf[]).includes(leaf)
   :Object.hasOwn(materialDofs,key)||Object.hasOwn(INK_TUNING_DOFS,key)&&supportsInkTuning(leaf,key as InkTuningKey);

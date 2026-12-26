@@ -4,4 +4,4 @@ export const universalHistory=createActionHistory({mode:'recent',categories:['om
 
 /** Global bindings always traverse every owner; filters belong to explicit history controls. */
 export const globalHistoryOptions=()=>({...universalHistory.options,mode:'recent' as const});
-export const travelGlobalHistory=(direction:'undo'|'redo')=>universalHistory.travel(direction,globalHistoryOptions());
+export const travelGlobalHistory=(direction:'undo'|'redo',steps?:number)=>universalHistory.travel(direction,steps===undefined?globalHistoryOptions():{...globalHistoryOptions(),steps,minimum:1});

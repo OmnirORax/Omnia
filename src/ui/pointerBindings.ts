@@ -17,6 +17,11 @@ export function resolvePointerBinding(combo:string,context:string,read=(definiti
  const candidates=POINTER_BINDINGS.filter(item=>item.context===context||context==='create'&&item.context==='world'&&['gesture:multi-plane','gesture:multi-depth','gesture:paint-confirm','gesture:camera-rotate','gesture:rotate','gesture:origin-rotation','gesture:zoom'].includes(item.id));
  const action=candidates.find(item=>read(item)===combo);return action?{id:action.id,combo:action.defaultKey}:undefined;
 }
+/** Reserve both click directions, preferring Ctrl when its existing bindings permit it. */
+export function lastSliderModifier(){
+ if(pressed.size)return;
+ return ['Ctrl','Alt','Shift','Ctrl+Alt','Ctrl+Shift','Alt+Shift','Ctrl+Alt+Shift'].find(modifier=>!resolvePointerBinding(modifier+'+MB1','world')&&!resolvePointerBinding(modifier+'+MB2','world'));
+}
 let activeAction:string|undefined;
 export const pointerActivation=()=>activeAction;
 /** Translate the activation at the input boundary; existing owners retain their
@@ -49,3 +54,4 @@ export function installPointerBindings(context:()=>string){
 export const PREVIEW_BINDING:ShortcutDefinition={id:'gesture:paint-preview',category:'Omnium',label:'Toggle painting nodes in creation mode',defaultKey:'Alt',activation:true,hold:false};
 const pressed=new Set<string>();
 export function previewActivation(event:Pick<KeyboardEvent,'ctrlKey'|'metaKey'|'altKey'|'shiftKey'>){return [event.ctrlKey||event.metaKey?'Ctrl':'',event.altKey?'Alt':'',event.shiftKey?'Shift':'',...pressed].filter(Boolean).join('+')===shortcuts.get(PREVIEW_BINDING);}
+

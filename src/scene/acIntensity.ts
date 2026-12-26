@@ -1,6 +1,6 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {sameValue} from '../core/equality.ts';
-import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_HUE_SHIFT,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,acGlowNeutralFilter,type ACGlowNeutralFilter,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
+import {AC_GLOW_STOPS,AC_GLOW_UNIFORM,DEFAULT_UI_EMISSION,DEFAULT_AC_GLOW,AC_HUE_SHIFT,AC_RAW_HUE_STRENGTH,AC_EDGE_THICKNESS,acEdgeThickness,acTextThicknessDelta,acGlowNeutralFilter,type ACGlowNeutralFilter,resolveACGlow,resolveUiEmissionBackground,type ACGlowSettings,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {autoColorKey,paintKeyParts,unlockedPaintKeys,unlockedPaintCarrierKeys,paintLeafActive,paintCarrierLocked} from './autoColors.ts';
 import {isGlowLeaf,isInkLeaf,type InkLeafKey,type InkLeaf,type PaintLeaf,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintSource} from './autoColorChannels.ts';
 import {editGlowResponses,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,editPaintTuning,editInkResponses,captureInkResponse,captureGlowResponse,type GlowEdit} from './imageV2Settings.ts';
@@ -15,10 +15,10 @@ export const intensityModes=['proportional','uniform'] as const;
 export type IntensityMode=typeof intensityModes[number];
 export function intensityDomain(mode:IntensityMode){
  const uniform=mode==='uniform',r=uniform?AC_GLOW_UNIFORM:AC_GLOW_STOPS;
- return {min:0,max:Math.round((r.max-r.min)/r.step),step:1,integer:true,
-  read:(g:ACGlowSettings)=>((uniform?g.uniform:g.stops)-r.min)/r.step,
-  delta:(n:number):Partial<ACGlowSettings>=>uniform?{uniform:Number((r.min+n*r.step).toFixed(2))}:{stops:Number((r.min+n*r.step).toFixed(1))},
-  format:(n:number)=>uniform?String(Number((n*.05).toFixed(2))):(100*n*AC_GLOW_STOPS.step/(AC_GLOW_STOPS.referenceMax-AC_GLOW_STOPS.min)).toFixed(1)+'%',
+ return {min:r.min,max:uniform?r.max:18,step:r.step,integer:false,
+  read:(g:ACGlowSettings)=>uniform?g.uniform:g.stops,
+  delta:(n:number):Partial<ACGlowSettings>=>uniform?{uniform:n}:{stops:n},
+  format:(n:number)=>String(Number(n.toPrecision(12))),
  };
 }
 export function acEditableGlowKeys(world:World,origin?:Origin){
@@ -54,6 +54,17 @@ export function acEditNeutralWorld(world:World,origin:Origin|undefined,delta:Par
  const response=glow.length?editGlowResponses(previous,glow,g=>({neutralFilter:{...acGlowNeutralFilter(previous.uiEmission,g),...delta}})):undefined;
  const edits=editInk?editInkResponses({...previous,inkFilters:response?.filters??previous.inkFilters},ink,material):undefined;
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),response?.profiles,edits?.paintTuning,edits?.inkFilters??response?.filters);
+}
+// Shared numerical identity of the global AC transparency field and its held shortcut.
+export const AC_TEXT_INTENSITY_SLIDER_ID='ac:global:text-intensity';
+export const AC_TEXT_SPREAD_SLIDER_ID='ac:global:text-spread';
+export const AC_TEXT_SATURATION_SLIDER_ID='ac:global:text-saturation';
+export const AC_TRANSPARENCY_SLIDER_ID='ac:global:transparency';
+export const acTransparencyPercent=(value:number)=>Number((value*100).toPrecision(12));
+export const formatACTransparencyPercent=(value:number)=>Number(value.toFixed(3))+'%';
+export function acBackgroundTransparency(world:World){
+ const settings=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(undefined)]?.imageV2);
+ return paintLeafTuning(settings,motifMapped(settings,'background')?'motif':'ordinary','background').transparency;
 }
 export function acReadMaterial(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],source:PaintSource='ordinary'){
  const settings=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2);
@@ -165,7 +176,7 @@ export function acResetCarrierResponses(world:World,origin?:Origin):World{
  const ink=acEditableMaterialCarrierKeys(world,origin),glow=acEditableGlowCarrierKeys(world,origin);
  let next=acEditMaterialWorld(world,origin,ink,{...material,textColorLimit:{enabled:false,saturation:1,brightness:1},brightness:1,transparency:0,contourWidth:AC_EDGE_THICKNESS.initial});
  if(glow.length)next=acEditGlowWorld(next,origin,glow,{
-  ...DEFAULT_AC_GLOW,sourceMode:'rgb',hueShift:AC_HUE_SHIFT.initial,hueShiftReverse:false,
+  ...DEFAULT_AC_GLOW,sourceMode:'rgb',rawHueStrength:AC_RAW_HUE_STRENGTH.initial,hueShift:AC_HUE_SHIFT.initial,hueShiftReverse:false,
   coreIndependent:false,coreProtected:undefined,coreStops:undefined,coreUniform:undefined,coreLevel:undefined,
   textEmissionEnabled:true,textureGlowEnabled:false,textureSpread:DEFAULT_AC_GLOW.spread,
   patternIntensityCoupled:false,textAccumulationLimit:null,patternAccumulationLimit:null,
@@ -198,7 +209,13 @@ export function acEditedPaintVisible(before:World,after:World,origin:Origin|unde
   const [source,leaf]=paintKeyParts(k);
   if(isInkLeaf(leaf)&&(rule?.imageV2?.inkFilters?.components[leaf]||next?.imageV2?.inkFilters?.components[leaf])){
    const active=(['ordinary','motif'] as const).find(s=>paintLeafActive(rule,s,leaf));
-   return !!active&&!sameValue(paintLeafTuning(beforeSettings,active,leaf),paintLeafTuning(afterSettings,active,leaf));
+   if(active)return !sameValue(paintLeafTuning(beforeSettings,active,leaf),paintLeafTuning(afterSettings,active,leaf));
+   if(leaf==='sliderText'&&!origin){
+    const beforeLimit=paintLeafTuning(beforeSettings,source,leaf).material?.textColorLimit;
+    const afterLimit=paintLeafTuning(afterSettings,source,leaf).material?.textColorLimit;
+    return !sameValue(beforeLimit?.enabled?beforeLimit:undefined,afterLimit?.enabled?afterLimit:undefined);
+   }
+   return false;
   }
   if(isGlowLeaf(leaf)&&(rule?.imageV2?.glowProfiles?.[leaf]||next?.imageV2?.glowProfiles?.[leaf]||beforeSettings?.inkFilters?.components[leaf]||afterSettings?.inkFilters?.components[leaf])){
    const active=(['ordinary','motif'] as const).find(s=>paintLeafActive(rule,s,leaf));
@@ -209,3 +226,4 @@ export function acEditedPaintVisible(before:World,after:World,origin:Origin|unde
   return !sameValue(resolve(rule),resolve(next));
  });
 }
+

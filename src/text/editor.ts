@@ -27,7 +27,7 @@ import { readPaint } from '../core/appearance.ts';
 import { setDOMTextPaint } from '../ui/appearance.ts';
 import { documentBoldScale,documentBoldStroke } from '../properties/embolden.ts';
 import { isImportedFont } from '../properties/importedFont.ts';
-import { panel } from '../ui/panel.ts';
+import { panel ,placeDocumentPanel} from '../ui/panel.ts';
 import { TEXT_CLIPBOARD } from './dom.ts';
 import { normalizeText, plainNodeText, validateNodeText, type NodeText, type TextPart } from './model.ts';
 import type { Origin, World } from '../core/model.ts';
@@ -51,6 +51,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     releaseActions?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
+  requestAnimationFrame(()=>placeDocumentPanel(view.root));
   function save() {
     if (!editor||syncing) return;
     try {

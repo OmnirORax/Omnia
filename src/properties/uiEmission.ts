@@ -10,7 +10,7 @@ export function validACColorLimit(value:unknown):value is ACGlowColorLimit{
  const limit=value as ACGlowColorLimit;
  return typeof limit.enabled==='boolean'&&[limit.saturation,limit.brightness].every(n=>Number.isFinite(n)&&n>=0&&n<=1);
 }
-export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreProtected?:{gain:number;uniform:number;highlight:number};coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number;neutralFilter?:ACGlowNeutralFilter;colorLimit?:ACGlowColorLimit;clipInterior?:boolean;clipInteriorMode?:'native'|'spatial'};
+export type ACGlowSettings={propagation:ACPropagation;stops:number;uniform:number;spread:number;distribution:number;highlight:number;cap:boolean;sharp:boolean;coreLock:boolean;coreIndependent?:boolean;coreStops?:number;coreUniform?:number;coreLevel?:number;coreProtected?:{gain:number;uniform:number;highlight:number};coreLockShape?:'contour';sourceMode?:'rgb'|'hue'|'hueShift';inheritanceMode?:'pixel'|'average';rawHueStrength?:number;hueShift?:number;hueShiftReverse?:boolean;auraMode?:ACAuraMode;patternMix?:number;patternAccumulationLimit?:number|null;textAccumulationLimit?:number|null;patternIntensityCoupled?:boolean;textEmissionEnabled?:boolean;textureGlowEnabled?:boolean;textureSpread?:number;neutralFilter?:ACGlowNeutralFilter;colorLimit?:ACGlowColorLimit;clipInterior?:boolean;clipInteriorMode?:'native'|'spatial'};
 export type ACAuraMode='emission'|'pattern'|'mixed';
 // Legacy modes remain readable in saved presets. Mixed means full text emission
 // plus texture whenever its former mix was nonzero, including at 100%.
@@ -22,6 +22,8 @@ export function acSpreadDelta(glow:ACGlowSettings,target:'emission'|'texture',sp
  return target==='texture'?{textureSpread:spread}:{spread,textureSpread:acTextureSpread(glow)};
 }
 export const AC_GLOW_MAX_SPREAD=180;
+export const AC_RAW_HUE_STRENGTH={min:0,max:1,initial:1} as const;
+export const acRawHueStrength=(glow:ACGlowSettings)=>glow.sourceMode==='hue'?(glow.rawHueStrength??AC_RAW_HUE_STRENGTH.initial):0;
 export const AC_HUE_SHIFT={min:0,max:.5,initial:.2} as const;
 // Render-only carrier offset, never part of a persisted glow profile.
 export type ACGlowRenderSettings=ACGlowSettings&{renderHueOffset?:number};
@@ -36,7 +38,7 @@ export function validACGlow(value:unknown):value is ACGlowSettings{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const p=value as ACGlowSettings;
  const range=(n:number,min:number,max:number)=>Number.isFinite(n)&&n>=min&&n<=max;
- return Object.keys(value).every(k=>k in DEFAULT_AC_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='coreProtected'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread'||k==='neutralFilter'||k==='colorLimit'||k==='clipInterior'||k==='clipInteriorMode')&&
+ return Object.keys(value).every(k=>k in DEFAULT_AC_GLOW||k==='sourceMode'||k==='inheritanceMode'||k==='rawHueStrength'||k==='hueShift'||k==='hueShiftReverse'||k==='coreLockShape'||k==='coreIndependent'||k==='coreStops'||k==='coreUniform'||k==='coreLevel'||k==='coreProtected'||k==='auraMode'||k==='patternMix'||k==='patternAccumulationLimit'||k==='textAccumulationLimit'||k==='patternIntensityCoupled'||k==='textEmissionEnabled'||k==='textureGlowEnabled'||k==='textureSpread'||k==='neutralFilter'||k==='colorLimit'||k==='clipInterior'||k==='clipInteriorMode')&&
   (p.colorLimit===undefined||validACColorLimit(p.colorLimit))&&
   (p.clipInterior===undefined||typeof p.clipInterior==='boolean')&&
   (p.clipInteriorMode===undefined||p.clipInteriorMode==='native'||p.clipInteriorMode==='spatial')&&
@@ -52,6 +54,7 @@ export function validACGlow(value:unknown):value is ACGlowSettings{
   (p.sourceMode===undefined||p.sourceMode==='rgb'||p.sourceMode==='hue'||p.sourceMode==='hueShift')&&
   // Retired inheritance experiment may still exist in saved workspaces/presets.
   (p.inheritanceMode===undefined||p.inheritanceMode==='pixel'||p.inheritanceMode==='average')&&
+  (p.rawHueStrength===undefined||range(p.rawHueStrength,AC_RAW_HUE_STRENGTH.min,AC_RAW_HUE_STRENGTH.max))&&
   (p.hueShift===undefined||range(p.hueShift,AC_HUE_SHIFT.min,AC_HUE_SHIFT.max))&&
   (p.hueShiftReverse===undefined||typeof p.hueShiftReverse==='boolean')&&
   (p.coreLockShape===undefined||p.coreLockShape==='contour')&&
@@ -190,9 +193,12 @@ export function uiEmissionPower(peak:number,floor:number,inheritance:number){
  return (1-inheritance)+inheritance*(floor+(1-floor)*peak);
 }
 // Saturate the existing hue without changing its peak brightness.
-export function acHueRGB(rgb:readonly number[]){
+export function acHueRGB(rgb:readonly number[],strength=1){
+ if(!strength)return rgb.slice();
  const hi=Math.max(...rgb),lo=Math.min(...rgb);
- return hi>lo?rgb.map(v=>(v-lo)*hi/(hi-lo)):rgb.slice();
+ if(hi<=lo)return rgb.slice();
+ if(strength===1)return rgb.map(v=>(v-lo)*hi/(hi-lo));
+ return rgb.map(v=>v+((v-lo)*hi/(hi-lo)-v)*strength);
 }
 // Rotate display-space HSV hue on its circle, retaining both extrema.
 export function acRotateHueRGB(rgb:readonly number[],shift:number){
@@ -218,6 +224,11 @@ export const acHueSourceGLSL=`
   float h=hi==rgb.r?(rgb.g-rgb.b)/d:hi==rgb.g?(rgb.b-rgb.r)/d+2.0:(rgb.r-rgb.g)/d+4.0;
   vec3 unit=clamp(abs(mod(vec3(h+6.0*hueShift)+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0);
   return vec3(lo)+d*unit;
+ }
+ vec3 acHueSource(vec3 rgb,float strength,float hueShift){
+  if(strength==0.0)return acHueSource(rgb,false,hueShift);
+  if(strength==1.0)return acHueSource(rgb,true,hueShift);
+  return acHueSource(mix(rgb,acHueSource(rgb,true),strength),false,hueShift);
  }
 `;
 /** Actual normalized peak and relative chroma thresholds, independent of V2.

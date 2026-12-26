@@ -1,3 +1,4 @@
+import {universalHistory} from '../core/universalHistory.ts';
 import {acSourceTuning,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,acBWThreshold,acBlackOnly,type UiEmissionSettings} from '../properties/uiEmission.ts';
 import {createUiEmissionField,colorFieldTextures} from './uiEmissionField.ts';
@@ -171,6 +172,32 @@ type ColorFieldSource={uniforms:WallpaperSampleUniforms;width:number;height:numb
 let colorFieldSource:ColorFieldSource|undefined;
 const colorFieldListeners=new Set<(carrierOnly:boolean)=>void>();
 const notifyColorFields=(carrierOnly=false)=>{for(const listener of colorFieldListeners)listener(carrierOnly);};
+// Session-wide diagnostic control, with committed state separate from live preview.
+let smoothing={enabled:true,amount:75},smoothingPreview:number|undefined;
+const glyphSmoothingListeners=new Set<()=>void>();
+export const glyphSmoothing=()=>({...smoothing});
+export function subscribeGlyphSmoothing(listener:()=>void){glyphSmoothingListeners.add(listener);return ()=>{glyphSmoothingListeners.delete(listener);};}
+const smoothingStrength=()=>smoothing.enabled?(smoothingPreview??smoothing.amount):0;
+// Preserve exact fractional-grid values; only the displayed percentage is rounded.
+const smoothingAmount=(n:number)=>Math.max(0,Math.min(99,n));
+export function previewGlyphSmoothing(amount?:number){
+ const before=smoothingStrength();
+ smoothingPreview=amount===undefined?undefined:smoothingAmount(amount);
+ if(before!==smoothingStrength())notifyColorFields();
+}
+function writeGlyphSmoothing(next:typeof smoothing){
+ const before=smoothingStrength();
+ smoothing={...next};smoothingPreview=undefined;
+ if(before!==smoothingStrength())notifyColorFields();
+ for(const listener of glyphSmoothingListeners)listener();
+}
+const smoothingOwner='appearance.glyphSmoothing';
+universalHistory.register(smoothingOwner,{read:glyphSmoothing,write:writeGlyphSmoothing,branch:false});
+export function setGlyphSmoothing(enabled:boolean,amount=smoothing.amount){
+ const before=glyphSmoothing(),after={enabled,amount:smoothingAmount(amount)};
+ writeGlyphSmoothing(after);
+ universalHistory.record(smoothingOwner,before,after,['appearance','settings'],universalHistory.contextPath);
+}
 
 type SharedField={frame:Frame;users:number};
 const rendererFields=new WeakMap<THREE.WebGLRenderer,ReturnType<typeof createRendererFields>>();
@@ -179,7 +206,7 @@ function createRendererFields(renderer:THREE.WebGLRenderer,source:ColorFieldSour
  return {source,painter,fields:new Map<string,SharedField>(),users:0,dispose(){painter.dispose();}};
 }
 /** Lease the shared canonical source field; pattern geometry and both colors are resolved in one pass. */
-export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTMLElement,changed:()=>void,screenOnly=false,rawSource=false){
+export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTMLElement,changed:()=>void,screenOnly:boolean|(()=>boolean)=false,rawSource=false){
  let shared:ReturnType<typeof createRendererFields>|undefined,lease:{key:string;entry:SharedField}|undefined;
  let previousWidth=0,previousHeight=0,seen:Frame|undefined,seenRevision:number|undefined;
  function releaseField(){
@@ -193,7 +220,7 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
   if(shared&&!--shared.users){shared.dispose();if(rendererFields.get(renderer)===shared)rendererFields.delete(renderer);}
   shared=undefined;
  }
- const fieldChanged=(carrierOnly:boolean)=>{if(!carrierOnly||!screenOnly)changed();};
+ const fieldChanged=(carrierOnly:boolean)=>{if(!carrierOnly||!(typeof screenOnly==='function'?screenOnly():screenOnly))changed();};
  colorFieldListeners.add(fieldChanged);
  return {
   update(_glowSpread=0){
@@ -208,7 +235,8 @@ export function createDocumentColorFields(renderer:THREE.WebGLRenderer,host:HTML
    const bounds=visibleTextCenter.bounds,{width,height,revision,image,uniforms}=current;
    const aspect=Number(Math.max(.0001,(bounds.right-bounds.left)*width/(Math.max(1,(bounds.bottom-bounds.top)*height)*uniforms.imageAspect.value)).toPrecision(4));
    const preview=livePreview(),sameSize=previousWidth===width&&previousHeight===height;
-   const scale=Math.min(1,Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height)),renderer.capabilities.maxTextureSize/Math.max(width,height));
+   // Coarsen the shared raw color field; glyph coverage stays at native resolution.
+   const scale=Math.min(rawSource ? 1-smoothingStrength()/100 : 1,Math.sqrt((preview?SLIDER_PREVIEW_PIXELS:STATIC_PIXELS)/(width*height)),renderer.capabilities.maxTextureSize/Math.max(width,height));
    const target=lease?.entry.frame.fieldTarget;
    const w=preview&&sameSize&&target?target.width:Math.max(1,Math.floor(width*scale));
    const h=preview&&sameSize&&target?target.height:Math.max(1,Math.floor(height*scale));

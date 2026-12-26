@@ -8,7 +8,8 @@ export type MotifColorChannel=typeof MOTIF_COLOR_CHANNELS[number];
 export function expandedMotifChannels(channels:readonly MotifColorChannel[] = MOTIF_COLOR_CHANNELS.filter(c=>c!=='textContour')):MotifColorChannel[]{
  return [...new Set(channels.flatMap(c=>c==='textGlow'?[...MOTIF_GLOW_CHANNELS]:[c]))];
 }
-export function motifChannelSelected(channels:readonly MotifColorChannel[]|undefined,channel:MotifColorChannel){
+export function motifChannelSelected(channels:readonly MotifColorChannel[]|undefined,channel:MotifColorChannel|PaintLeaf){
+ if(isNativePaintLeaf(channel))return false;
  if(!channels)return channel!=='ripple'&&channel!=='textContour';
  if(channel==='textGlow')return channels.includes('textGlow')||channels.includes('glyphGlow');
  return channels.includes(channel)||(MOTIF_GLOW_CHANNELS.some(c=>c===channel)&&channels.includes('textGlow'));
@@ -16,7 +17,8 @@ export function motifChannelSelected(channels:readonly MotifColorChannel[]|undef
 
 // Motifs select the source of automatic paint, not a second paint layer.
 // Glow routes share one existing AC participation gate.
-export function motifAutoChannel(channel:MotifColorChannel):AutoColorChannel|undefined{
+export function motifAutoChannel(channel:MotifColorChannel|PaintLeaf):AutoColorChannel|undefined{
+ if(isNativePaintLeaf(channel))return undefined;
  if(channel==='checkbox'||channel==='ripple'||channel==='textContour')return undefined;
  return MOTIF_GLOW_CHANNELS.some(c=>c===channel)?'textGlow':channel as AutoColorChannel;
 }
@@ -28,15 +30,20 @@ export const MOTIF_GLOW_LABELS:Record<typeof MOTIF_GLOW_CHANNELS[number],string>
  glyphGlow:'Text / icon glow',borderGlow:'Window contour glow',buttonBorderGlow:'Button contour glow',nodeGlow:'Node / Omnic glow',binderGlow:'Binder glow',trailGlow:'Mouse trail glow',
 };
 
-export type GlowLeaf=typeof MOTIF_GLOW_CHANNELS[number];
-export type PaintLeaf=Exclude<MotifColorChannel,'textGlow'>;
+// Browser-owned value glyphs consume the shared response editor, not the wallpaper field.
+export const NATIVE_PAINT_LEAVES=['sliderText','sliderTextGlow'] as const;
+export type NativePaintLeaf=typeof NATIVE_PAINT_LEAVES[number];
+export function isNativePaintLeaf(leaf:MotifColorChannel|PaintLeaf):leaf is NativePaintLeaf{return NATIVE_PAINT_LEAVES.some(c=>c===leaf);}
+export const GLOW_LEAVES=[...MOTIF_GLOW_CHANNELS,'sliderTextGlow'] as const;
+export type GlowLeaf=typeof GLOW_LEAVES[number];
+export type PaintLeaf=Exclude<MotifColorChannel,'textGlow'>|NativePaintLeaf;
 export type PaintSource='ordinary'|'motif';
 export type PaintLeafKey=`${PaintSource}:${PaintLeaf}`;
 export type GlowLeafKey=`${PaintSource}:${GlowLeaf}`;
 export const PAINT_SOURCES=['ordinary','motif'] as const;
-export const PAINT_LEAVES:readonly PaintLeaf[]=MOTIF_COLOR_CHANNELS.filter((c):c is PaintLeaf=>c!=='textGlow');
+export const PAINT_LEAVES:readonly PaintLeaf[]=[...MOTIF_COLOR_CHANNELS.filter((c):c is Exclude<MotifColorChannel,'textGlow'>=>c!=='textGlow'),...NATIVE_PAINT_LEAVES];
 /** Node-scoped AC omits global-only mouse-trail and ripple carriers. */
-export const NODE_PAINT_LEAVES:readonly PaintLeaf[]=PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple');
+export const NODE_PAINT_LEAVES:readonly PaintLeaf[]=PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple'&&!isNativePaintLeaf(leaf));
 /** User-facing carriers group the ink and glow leaves edited by one AC target. */
 export const PAINT_CARRIERS=[
  {id:'text',label:'Text and icons',icon:'T',leaves:['text','icon','glyphGlow']},
@@ -45,6 +52,7 @@ export const PAINT_CARRIERS=[
  {id:'backgrounds',label:'Backgrounds',icon:'■',leaves:['background']},
  {id:'buttonContours',label:'Button contours',icon:'▭',leaves:['buttonBorder','buttonBorderGlow']},
  {id:'buttonSurfaces',label:'Button surfaces',icon:'▬',leaves:['button']},
+ {id:'sliderText',label:'Slider text',icon:'123',leaves:['sliderText','sliderTextGlow']},
  {id:'checkboxFill',label:'Checkbox fill',icon:'▣',leaves:['checkbox']},
  {id:'nodes',label:'Node and Omnic',icon:'●',leaves:['nodes','nodeGlow']},
  {id:'binder',label:'Binder',icon:'━',leaves:['binders','binderGlow']},
@@ -59,15 +67,15 @@ export function selectedPaintCarrierGroups(leaves:readonly PaintLeaf[]):PaintLea
   return group.length?[group]:[];
  });
 }
-export function paintSourceLeaves(_source:PaintSource):PaintLeaf[]{
- return [...PAINT_LEAVES];
+export function paintSourceLeaves(source:PaintSource):PaintLeaf[]{
+ return PAINT_LEAVES.filter(leaf=>source==='ordinary'||!isNativePaintLeaf(leaf));
 }
 export function paintLeafKey(source:PaintSource,leaf:PaintLeaf):PaintLeafKey{return `${source}:${leaf}`;}
 export function validPaintLeafKey(key:string):key is PaintLeafKey{
  return PAINT_SOURCES.some(source=>paintSourceLeaves(source).some(leaf=>paintLeafKey(source,leaf)===key));
 }
 export function glowLeafKey(source:PaintSource,leaf:GlowLeaf):GlowLeafKey{return `${source}:${leaf}`;}
-export function isGlowLeaf(leaf:PaintLeaf):leaf is GlowLeaf{return MOTIF_GLOW_CHANNELS.some(c=>c===leaf);}
+export function isGlowLeaf(leaf:PaintLeaf):leaf is GlowLeaf{return GLOW_LEAVES.some(c=>c===leaf);}
 
 /** Scalar paint controls use the same source/target keys as activation and locks. */
 export type InkLeaf=Exclude<PaintLeaf,GlowLeaf>;

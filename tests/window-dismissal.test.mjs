@@ -68,7 +68,10 @@ test('pointer selection transfers Enter ownership from the opening field to its 
   constructor(kind='div',parent,type='text'){this.kind=kind;this.parent=parent;this.type=type;}
   contains(node){for(let current=node;current;current=current.parent)if(current===this)return true;return false;}
   closest(){return this.kind==='input'&&!['button','submit','reset'].includes(this.type)?this:null;}
-  hasAttribute(){return false;}
+  attributes=new Set();
+  hasAttribute(name){return this.attributes.has(name);}
+  setAttribute(name){this.attributes.add(name);}
+  removeAttribute(name){this.attributes.delete(name);}
   focus(){globalThis.document.activeElement=this;send('focusin',this);}
  }
  const send=(type,target,extra={})=>{const event={type,target,key:'Enter',ctrlKey:false,metaKey:false,altKey:false,shiftKey:false,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(event);if(event.stopped)break;}return event;};

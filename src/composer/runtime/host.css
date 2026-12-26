@@ -243,7 +243,7 @@ button.ui-function.function-text { font-size: calc(12px * var(--visual-text-scal
 .appearance-controls { border: 1px solid #dce1e8; border-radius: 6px; margin: 12px 0; display: flex; gap: 10px; }
 .appearance-controls { flex-wrap: wrap; }
 .appearance-controls > .ui-form-control { flex: 1 1 85px; }
-.appearance-controls > button { font-size: calc(11px * var(--visual-text-scale, 1)); }
+.appearance-controls > button { font-size: calc(12px * var(--visual-text-scale, 1)); }
 .appearance-controls label { flex: 1; margin: 0; }
 .appearance-controls input[type="range"] { padding: 5px 0; }
 .node-options { position: absolute; z-index: 4; transform: translateX(-50%); display: flex; gap: 4px; padding: 3px; background: #182b40; border: 1px solid #8ba2bf; border-radius: 6px; visibility: hidden; }
@@ -400,9 +400,9 @@ button.active,
 .appearance-adjuster > .appearance-number { flex: 1; }
 .appearance-number { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .appearance-number input { min-width: 40px; width: 85px; }
-.appearance-number output { min-width: 2.5em; font-size: calc(10px * var(--visual-text-scale, 1)); }
+.appearance-number output { min-width: 2.5em; font-size: calc(12px * var(--visual-text-scale, 1)); }
 .appearance-row { display: flex; align-items: center; gap: 3px; min-height: 34px; padding-right: 2px; }
-.appearance-row-name { flex: 1; min-width: 55px; font-size: calc(11px * var(--visual-text-scale, 1)); overflow-wrap: anywhere; }
+.appearance-row-name { flex: 1; min-width: 55px; font-size: calc(12px * var(--visual-text-scale, 1)); overflow-wrap: anywhere; }
 .ui-editable-label { cursor: text; }
 .ui-bubble-drag { touch-action: none; }
 html.ui-pointer-dragging { cursor: grabbing !important; user-select: none !important; }
@@ -412,7 +412,7 @@ html[data-ui-hide-names] [data-ui-name-symbol] :is(input,select,textarea,output,
 html[data-ui-hide-names] [data-ui-name-symbol] .function-icon > span { font-size: calc(22px * var(--visual-text-scale, 1)) !important; }
 .appearance-row > .appearance-number { max-width: 85px; }
 .appearance-row > .appearance-number input { width: 50px; }
-.appearance-row > select { max-width: 110px; font-size: calc(10px * var(--visual-text-scale, 1)); }
+.appearance-row > select { max-width: 110px; font-size: calc(12px * var(--visual-text-scale, 1)); }
 .appearance-row button { min-width: 18px; padding: 2px; border: 0; background: transparent; }
 .appearance-target,.appearance-lock { flex: 0 0 auto; width: 22px; border-radius: 50%; }
 .appearance-row > .appearance-target { display: inline-grid; place-items: center; width: 22px; height: 22px; min-width: 22px; padding: 0; aspect-ratio: 1; text-shadow: none; box-shadow: none; }
@@ -533,10 +533,10 @@ html[data-ui-hide-names] [data-ui-name-symbol] .function-icon > span { font-size
 .property-node-children { display: grid; gap: 5px; }
 .property-node-editor { margin-bottom: 6px; }
 .property-options { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; max-height: 180px; overflow: auto; }
-.property-options button { padding: 3px 5px; font-size: calc(11px * var(--visual-text-scale, 1)); }
+.property-options button { padding: 3px 5px; font-size: calc(12px * var(--visual-text-scale, 1)); }
 .property-options button[aria-pressed="true"] { outline: 1px solid var(--omnium-accent); }
 .appearance-number { max-width: 100%; }
-.appearance-number input[type="number"].appearance-precise { width: 58px !important; min-width: 38px !important; padding: 2px; font-size: calc(11px * var(--visual-text-scale, 1)); }
+.appearance-number input[type="number"].appearance-precise { width: 58px !important; min-width: 38px !important; padding: 2px; font-size: calc(12px * var(--visual-text-scale, 1)); }
 :is(.floating-window .appearance-controller,.appearance-hierarchy) .appearance-row > .appearance-number { max-width: 118px !important; flex-basis: 118px; }
 .ui-inline-group { min-width: 0; max-width: 100%; width: max-content; }
 .ui-inline-group [data-ui-inline-handle] { cursor: grab; }
@@ -665,7 +665,7 @@ html[data-ui-edit-mode] .ui-field-edge:hover { background: color-mix(in srgb, va
 .range-spectrum-input::-webkit-slider-thumb { appearance: none; width: 8px; height: 8px; }
 .range-spectrum-input::-moz-range-thumb { width: 8px; height: 8px; border: 0; }
 
-.halving-picker{display:inline-flex;align-items:center;gap:3px;max-width:100%;font-size:calc(11px * var(--visual-text-scale, 1))}
+.halving-picker{display:inline-flex;align-items:center;gap:3px;max-width:100%;font-size:calc(12px * var(--visual-text-scale, 1))}
 .halving-picker button{padding:2px 4px;min-width:0;min-height:22px;white-space:nowrap}
 .halving-picker input{width:36px!important;min-width:0!important;padding:2px!important}
 .range-spectrum .range-halving{padding:1px 3px;margin-left:3px;min-width:18px;min-height:20px;font-size:calc(12px * var(--visual-text-scale, 1))}
