@@ -14,8 +14,8 @@ import {shortcuts,shortcutBinding} from '../ui/shortcuts';
 import {documentBindings,remapDocumentBindings} from './shortcutBindings';
 import {documentBrackets} from './brackets.ts';
 import {lexiconAnnotations,workspaceLexicon,refreshLexicon} from './lexicon.ts';
-import { EditorState, Transaction, Prec, Compartment, StateField, StateEffect, type StateCommand } from '@codemirror/state';
-import { EditorView, Decoration, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
+import { EditorState, Transaction, Prec, Compartment, type StateCommand } from '@codemirror/state';
+import { EditorView, drawSelection, keymap, scrollPastEnd } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { Strikethrough, Table, TaskList } from '@lezer/markdown';
@@ -40,32 +40,6 @@ import { documentMouseSelection } from './mouse.ts';
 import {createGlyphPresentation} from '../omnic/presentation.ts';
 import { documentPresentation,documentTablePresentation,refreshDocumentGlyphs } from './presentation.ts';
 import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
-
-// Decorations follow edits within this editor session.
-const markChatOutput=StateEffect.define<{from:number;to:number}>();
-const chatOutput=StateField.define({
- create(state){
-  // Recover the first paragraph of previously generated replies on reopen.
-  const text=state.doc.toString(),ranges=[];
-  const headings=/^\*\*ChatGPT\*\*\n\n/gm;
-  for(const match of text.matchAll(headings)){
-   const from=match.index!+match[0].length;
-   const end=text.indexOf('\n\n',from);
-   const to=end<0?text.length:end;
-   if(to>from)ranges.push(Decoration.mark({class:'cm-chat-output'}).range(from,to));
-  }
-  return Decoration.set(ranges,true);
- },
- update(value,tr){
-  value=value.map(tr.changes);
-  for(const effect of tr.effects)if(effect.is(markChatOutput)){
-   const {from,to}=effect.value;
-   if(to>from)value=value.update({add:[Decoration.mark({class:'cm-chat-output'}).range(from,to)]});
-  }
-  return value;
- },
- provide:field=>EditorView.decorations.from(field)
-});
 
 export function editDocument(origin: Origin, read: () => World, commit: (text: NodeText) => void, feedback: (message: string) => void, closed?: () => void) {
   const current = locate(read(), origin); if (!current) return;
@@ -262,7 +236,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(!node||JSON.stringify(inherited(node,read()).text??{version:1,content:[]})!==original||!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
       const insert=prefix+result.text+'\n\n';
       if(at+insert.length>200000)throw Error('Response exceeds the document size limit.');
-      target.dispatch({changes:{from:at,insert},effects:markChatOutput.of({from:at+prefix.length,to:at+prefix.length+result.text.length}),selection:{anchor:at+insert.length},scrollIntoView:true});
+      target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
       if(!failed){
         input.value='';send.disabled=true;send.textContent='Saving…';
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
@@ -292,7 +266,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     EditorState.transactionFilter.of(tr=>streaming&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), glyphField.init(() => source.glyphs), glyphHistory, history(),compactDocumentPaste,documentBrackets,lexiconAnnotations(read),
     EditorView.clickAddsSelectionRange.of(event => event.altKey), documentMouseSelection(), drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}), EditorView.lineWrapping, scrollPastEnd(),
-    markdown({ extensions:[Strikethrough,TaskList,Table],addKeymap:false }), documentTablePresentation(read), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,chatOutput,
+    markdown({ extensions:[Strikethrough,TaskList,Table],addKeymap:false }), documentTablePresentation(read), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,
     syntaxHighlighting(HighlightStyle.define([
       { tag:tags.strong,fontWeight:'var(--document-run-bold-weight)','--document-run-bold-weight':'var(--document-bold-weight, bold)',fontSynthesis:'weight','--document-run-bold-scale':'var(--document-bold-scale, 1)',fontSize:'calc(1em * var(--document-run-bold-scale))',WebkitTextStroke:'var(--document-bold-stroke, 0em currentColor)',paintOrder:'stroke fill' }, { tag:tags.emphasis,fontStyle:'italic' }, { tag:tags.strikethrough,textDecoration:'line-through' },
       { tag:tags.monospace,fontFamily:'ui-monospace, monospace',backgroundColor:'#ffffff08' },

@@ -288,9 +288,3 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-controls { flex-wrap:wrap; align-items:center; padding:2px 7px; }
 .document-chat-controls select { flex:1 1 85px; min-width:0; }
-
-.node-document-panel .cm-chat-output {
-  color:var(--document-text-color);
-  color:oklch(from var(--document-text-color) l calc(c * 2) h);
-}
-.node-document-panel .cm-chat-output * { color:inherit; }
