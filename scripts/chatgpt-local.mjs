@@ -282,7 +282,7 @@ async function openBrowser(url){
  const [command,args]=process.platform==='win32'?['rundll32.exe',['url.dll,FileProtocolHandler',url]]:process.platform==='darwin'?['open',[url]]:['xdg-open',[url]];
  try{await promisify(execFile)(command,args,{timeout:15000});}catch{throw Error('Could not open your browser for ChatGPT sign-in.');}
 }
-async function signIn(state,profile,onRegistration){
+export async function signIn(state,profile,onRegistration,signal){
  let attempt,resolveCallback,rejectCallback;
  const callback=new Promise((resolve,reject)=>{resolveCallback=resolve;rejectCallback=reject;});
  // Attach rejection handler immediately, even while the system browser opens.
@@ -295,19 +295,23 @@ async function signIn(state,profile,onRegistration){
   if(url.pathname!=='/auth/callback'){reply(404,'Not found');return;}
   if(consumed||!equal(url.searchParams.get('state'),attempt.state)){reply(400,'Invalid or expired callback');return;}
   consumed=true;
-  try{const value=readCallback(url,attempt);reply(200,'Authorization received. Return to the Omnia terminal for verification.');resolveCallback(value);}
+  try{const value=readCallback(url,attempt);reply(200,'Authorization received. Return to Omnia for verification.');resolveCallback(value);}
   catch(error){reply(400,'Authorization did not complete. Return to Omnia.');rejectCallback(error);}
  });
  await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok);});
  const timer=setTimeout(()=>rejectCallback(Error('ChatGPT sign-in timed out.')),600000);
+ const cancel=()=>rejectCallback(signal.reason);
+ signal?.addEventListener('abort',cancel,{once:true});
  try{
+  signal?.throwIfAborted();
   attempt=authorization({hostId:state.hostId,redirectUri:'http://127.0.0.1:'+server.address().port+'/auth/callback',profile});
   console.log('Continue with ChatGPT in your browser.');
   await openBrowser(attempt.url.href);
   const result=await callback;
+  signal?.throwIfAborted();
   await onRegistration(result.clientId);
   return await exchange(attempt,result,profile);
- }finally{clearTimeout(timer);server.closeAllConnections();server.close();}
+ }finally{signal?.removeEventListener('abort',cancel);clearTimeout(timer);server.closeAllConnections();server.close();}
 }
 // Each retry is explicitly initiated by the user; no duplicate automatic inference.
 export async function promptForInference(models,ask,request,{log=console.log,write=delta=>process.stdout.write(delta),report=console.error}={}){
@@ -357,10 +361,10 @@ async function main(){
   const terminal=createInterface({input:process.stdin,output:process.stdout});
   try{
    console.log('Omnia — local ChatGPT plan connection');
-   state.profiles.forEach((p,i)=>console.log((i+1)+'. Connection '+(i+1)+(p.email?' — '+p.email.replace(/[\x00-\x1f\x7f]/g,''):' (registration pending)')));
+   state.profiles.forEach((p,i)=>p.clientId&&console.log((i+1)+'. Connection '+(i+1)+(p.email?' — '+p.email.replace(/[\x00-\x1f\x7f]/g,''):' (registration pending)')));
    const choice=(await terminal.question('Select connection by number, or Enter to add a new one: ')).trim();
    const index=choice===''?state.profiles.length:Number(choice)-1;
-   assert(Number.isInteger(index)&&index>=0&&index<=state.profiles.length&&(choice===''||index<state.profiles.length),'Invalid connection choice.');
+   assert(Number.isInteger(index)&&index>=0&&index<=state.profiles.length&&(choice===''||Boolean(state.profiles[index]?.clientId)),'Invalid connection choice.');
    let profile=state.profiles[index];
    const persist=async value=>{state.profiles[index]=value;await save();};
    if(process.argv.includes('--sign-out')){

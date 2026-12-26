@@ -1,8 +1,10 @@
 type Turn={role:'user'|'assistant';content:string};
-type Account={index:number;name:string};
+type Account={index:number;name:string;connected:boolean};
+type Selection={account:number;model:string;effort:string};
+type Connections={accounts:Account[];selection:Selection|null;selected?:number;revoked?:boolean};
 type Model={slug:string;name:string;efforts:string[]};
-async function request<T>(body:object):Promise<T>{
- const response=await fetch('/api/local-chatgpt',{method:'POST',headers:{'content-type':'application/json','x-omnium-chatgpt':'1'},body:JSON.stringify(body)});
+async function request<T>(body:object,signal?:AbortSignal):Promise<T>{
+ const response=await fetch('/api/local-chatgpt',{method:'POST',headers:{'content-type':'application/json','x-omnium-chatgpt':'1'},body:JSON.stringify(body),signal});
  const result=await response.json();
  if(!response.ok)throw Error(result.error||'Local ChatGPT unavailable.');
  return result as T;
@@ -35,7 +37,9 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
 export function documentChat(){
  const history:Turn[]=[];
  return {
-  async accounts(){return (await request<{accounts:Account[]}>({action:'accounts'})).accounts;},
+  async accounts(){return request<Connections>({action:'accounts'});},
+  async connection(action:'add'|'reconnect'|'remove',account:number,signal:AbortSignal){return request<Connections>({action,account},signal);},
+  async selection(account:number,model:string,effort:string){return request<{ok:boolean}>({action:'selection',account,model,effort});},
   async models(account:number){return (await request<{models:Model[]}>({action:'models',account})).models;},
   reset(){history.length=0;},
   async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string){

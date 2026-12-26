@@ -46,11 +46,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let releaseActions:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
   let syncing=false,failed = false, editor: EditorView | undefined;
-  let streaming=false,chatAbort:AbortController|undefined;
+  let streaming=false,chatAbort:AbortController|undefined,connectionAbort:AbortController|undefined;
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    chatAbort?.abort();releaseActions?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
+    chatAbort?.abort();connectionAbort?.abort();releaseActions?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
@@ -94,48 +94,98 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
   const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
   account.setAttribute('aria-label','ChatGPT account');model.setAttribute('aria-label','ChatGPT model');effort.setAttribute('aria-label','Thinking effort');
-  const connect=document.createElement('button');connect.textContent='Connect';connect.type='button';
-  const fresh=document.createElement('button');fresh.textContent='New chat';fresh.type='button';
+  const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
+  const connect=makeButton('Refresh'),add=makeButton('Add account'),reconnect=makeButton('Reconnect'),remove=makeButton('Remove'),fresh=makeButton('New chat');
   const options=(select:HTMLSelectElement,items:{value:string;label:string}[])=>select.replaceChildren(...items.map(item=>new Option(item.label,item.value)));
-  let models:Awaited<ReturnType<typeof chat.models>>=[],loading=false;
+  let models:Awaited<ReturnType<typeof chat.models>>=[],accounts:Awaited<ReturnType<typeof chat.accounts>>['accounts']=[],loading=false;
+  const selectedAccount=()=>accounts.find(a=>String(a.index)===account.value);
   function updateControls(){
-    account.disabled=model.disabled=effort.disabled=connect.disabled=fresh.disabled=chatting||loading;
+    const busy=chatting||loading;
+    account.disabled=model.disabled=effort.disabled=connect.disabled=fresh.disabled=busy;
+    add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
+    reconnect.disabled=remove.disabled=busy||!selectedAccount();
     send.disabled=loading||(!chatting&&!model.value);
     send.textContent=chatting?'Stop':'Send';
   }
-  function selectModel(){
+  function selectModel(preferred=''){
     const selected=models.find(m=>m.slug===model.value);
     options(effort,[{value:'',label:'Provider default'},...(selected?.efforts??[]).map(value=>({value,label:({none:'No reasoning',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Maximum'} as Record<string,string>)[value]??value}))]);
+    if(selected?.efforts.includes(preferred))effort.value=preferred;
   }
-  async function loadModels(){
-    models=[];options(model,[]);selectModel();
-    if(!account.value)return;
+  function clearModels(){models=[];options(model,[]);selectModel();}
+  async function loadModels(preferredModel='',preferredEffort=''){
+    clearModels();
+    if(!selectedAccount()?.connected)return;
     models=await chat.models(Number(account.value));
     if(!view.root.isConnected)return;
-    options(model,models.map(m=>({value:m.slug,label:m.name})));selectModel();
+    options(model,models.map(m=>({value:m.slug,label:m.name})));
+    if(models.some(m=>m.slug===preferredModel))model.value=preferredModel;
+    selectModel(model.value===preferredModel?preferredEffort:'');
+  }
+  async function persistSelection(){
+    if(model.value&&selectedAccount()?.connected)await chat.selection(Number(account.value),model.value,effort.value);
+  }
+  function showAccounts(data:Awaited<ReturnType<typeof chat.accounts>>,preferred?:number){
+    accounts=data.accounts;
+    options(account,[{value:'',label:'Select account'},...accounts.map(a=>({value:String(a.index),label:a.name+(a.connected?'':' (sign in required)')}))]);
+    const next=preferred??data.selection?.account??accounts.find(a=>a.connected)?.index??accounts[0]?.index;
+    if(next!==undefined&&accounts.some(a=>a.index===next))account.value=String(next);
+    return data.selection?.account===Number(account.value)&&account.value?data.selection:null;
   }
   async function configure(reload:boolean){
     if(loading||chatting)return;
     loading=true;updateControls();
     try{
-      if(reload){
-        const accounts=await chat.accounts();
-        options(account,[{value:'',label:'Select account'},...accounts.map(a=>({value:String(a.index),label:a.name}))]);
-        if(!accounts.length)throw Error('Sign in using node scripts/chatgpt-local.mjs first, then exit with /quit.');
-        account.value=String(accounts[0].index);
-      }
-      chat.reset();await loadModels();
-    }catch(error){models=[];options(model,[]);selectModel();feedback(error instanceof Error?error.message:String(error));}
+      const data=await chat.accounts();
+      if(!view.root.isConnected)return;
+      const previous=account.value,preferred=showAccounts(data,reload?undefined:previous?Number(previous):undefined);
+      if(!reload&&!previous)account.value='';
+      if(!reload||previous!==account.value)chat.reset();
+      await loadModels(preferred?.model,preferred?.effort);
+      if(!view.root.isConnected)return;
+      if(!reload)await persistSelection();
+    }catch(error){clearModels();if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
+    finally{loading=false;updateControls();}
+  }
+  async function manage(action:'add'|'reconnect'|'remove'){
+    if(loading||chatting)return;
+    const selected=selectedAccount();
+    if(action!=='add'&&!selected)return;
+    if(action==='remove'&&!confirm('Remove this ChatGPT connection from Omnia?'))return;
+    const controller=new AbortController();
+    if(action!=='remove')connectionAbort=controller;
+    loading=true;updateControls();
+    try{
+      if(action!=='remove')feedback('Complete ChatGPT sign-in in your browser.');
+      const data=await chat.connection(action,selected?.index??0,controller.signal);
+      if(!view.root.isConnected)return;
+      chat.reset();
+      const preferred=showAccounts(data,data.selected);
+      await loadModels(preferred?.model,preferred?.effort);
+      await persistSelection();
+      if(action==='remove')feedback(data.revoked?'ChatGPT connection removed.':'Connection removed locally; remote revocation not confirmed.');
+      else feedback(selectedAccount()?.connected?'ChatGPT connected.':'Sign in again and approve ChatGPT plan usage.');
+    }catch(error){if(view.root.isConnected)feedback(controller.signal.aborted?'ChatGPT sign-in cancelled.':error instanceof Error?error.message:String(error));}
+    finally{connectionAbort=undefined;loading=false;updateControls();}
+  }
+  async function remember(){
+    if(loading||chatting)return;
+    loading=true;updateControls();
+    try{await persistSelection();}catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();}
   }
   connect.onclick=()=>{void configure(true);};
-  account.onchange=()=>{void configure(false);};
-  model.onchange=selectModel;
+  add.onclick=()=>{if(connectionAbort){connectionAbort.abort();return;}void manage('add');};
+  reconnect.onclick=()=>{void manage('reconnect');};
+  remove.onclick=()=>{void manage('remove');};
+  account.onchange=()=>{chat.reset();void configure(false);};
+  model.onchange=()=>{selectModel();void remember();};
+  effort.onchange=()=>{void remember();};
   fresh.onclick=()=>{chat.reset();feedback('New ChatGPT conversation. Existing document retained.');input.focus();};
-  controls.append(connect,account,model,effort,fresh);
+  controls.append(connect,account,add,reconnect,remove,model,effort,fresh);
   controls.addEventListener('keydown',event=>event.stopPropagation());
   composer.append(input,send);
-  if(localChat)view.body.append(controls,composer);
+  if(localChat){view.body.append(controls,composer);void configure(true);}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
   composer.addEventListener('keydown',event=>{
