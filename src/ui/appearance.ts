@@ -93,6 +93,7 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
 }
 :root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge){border-color:var(--omnium-spatial-hide-border,${UI_DECORATION.color}) !important;box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(.panel-edge)[data-spatial-border]{border-color:transparent !important}:root[data-visual-text] :is(${UI_SURFACE_SELECTOR}):not(.panel-edge){box-shadow:${UI_DECORATION.shadow} !important}:root[data-visual-text][data-focus-theme] :is(${UI_BORDER_SELECTOR}):where(.panel),:root[data-visual-text] :is(${UI_BORDER_SELECTOR}):where(.panel[data-focus-theme]){border-color:transparent !important}${scrollbarCSS}
 :root[data-visual-text] :is(${BUTTON_CONTOUR_SELECTOR}):not(.panel-edge){--omnium-contour-ink:var(--visual-button-border-color);--omnium-contour-halo:var(--visual-button-border-shadow)}
+:root[data-spatial-auto-buttonText] .value-range-box > input{color:var(--omnium-native-spatial-buttonText-ink) !important}
 :root[data-visual-text] :is(${UI_BORDER_SELECTOR}):not(:where(${BUTTON_CONTOUR_SELECTOR}))[data-spatial-native-read]{--omnium-contour-ink:var(--visual-text-border-base-color)}
 :root[data-visual-text] :is(${BUTTON_CONTOUR_SELECTOR})[data-spatial-native-read]{--omnium-contour-ink:var(--visual-button-border-base-color)}
 :root[data-spatial-auto-button-contour-glow] :is(${BUTTON_CONTOUR_SELECTOR})[data-spatial-gpu-border]:not([data-spatial-native-read]){--omnium-spatial-hide-shadow:var(--omnium-custom-shadow,0 0 0 transparent)}`;document.head.append(borderStyle);}
@@ -118,6 +119,11 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
    const tuning=effectivePaintTuning(palette,channel,automatic);
    root.setProperty('--omnium-native-spatial-'+channel+'-ink',automatic?paintColor({color:p.color,opacity:1-tuning.transparency}):'');
   }
+  const buttonTextAuto=!!palette?.colors.length&&ruleAuto(rule,'buttonText'),buttonTextSource=motifMapped(palette,'buttonText')?'motif':'ordinary';
+  document.documentElement.toggleAttribute('data-spatial-auto-buttonText',buttonTextAuto);
+  const buttonTextPaint=nativeACTextPaint(text,rule,palette,'text',{channel:'buttonText',source:buttonTextSource});
+  const buttonTextTuning=effectivePaintTuning(palette,'buttonText',buttonTextAuto);
+  root.setProperty('--omnium-native-spatial-buttonText-ink',buttonTextAuto?paintColor({color:buttonTextPaint.color,opacity:1-buttonTextTuning.transparency}):'');
   const iconTuning=effectivePaintTuning(palette,'icon',ruleAuto(rule,'icon'));
   root.setProperty('--omnium-native-spatial-icon-brightness',String(iconTuning.material?1:iconTuning.brightness));
   root.setProperty('--omnium-native-spatial-icon-opacity',String(1-iconTuning.transparency));
