@@ -288,3 +288,5 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-controls { flex-wrap:wrap; align-items:center; padding:2px 7px; }
 .document-chat-controls select { flex:1 1 85px; min-width:0; }
+
+.cm-chat-output { filter:saturate(2); display:inline-block; max-width:100%; vertical-align:baseline; }
