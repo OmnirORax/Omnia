@@ -3,9 +3,8 @@
 Work from the current active, open/unmerged PR's latest head, not stale `master`. Check existing PRs before choosing a branch; if multiple are plausible, resolve which is active with the user. If none is active, use current `master` as the baseline. V1 is obsolete; retrieve specific useful implementations from `archive/v1` or `v1-final`, not its architecture or instructions wholesale. Consult README.md for relevant intent/setup; verify current behavior and commands against code, package.json and workflows.
 
 ## Working principles
-
-New visual elements must participate in the shared appearance and auto-color systems where applicable. Reuse existing bindings and rendering paths.
-
+- Reuse existing system implementations where possible. New features belonging to existing systems must extend established mechanisms, not create redundant alternatives.
+- New visual elements must participate in the shared appearance and auto-color systems where applicable. Reuse existing bindings and rendering paths.
 - Challenge the framing: identify the underlying need, common rule behind recurring failures, and canonical owner before patching. Inspect closest related implementations, shared invariants and intended deltas.
 - One canonical, inheritable owner for reusable capabilities, behavior and appearance. Preserve shared behavior and resolved settings; derived representations store only explicit deltas. Reuse existing functions; extract local duplication implicated by the task before adding consumers. Consolidate relevant parallel implementations/registries; do not expand into unrelated refactors or speculative frameworks. Targets declare capabilities; selection, operations and contextual controls derive from them.
 - Keep active module paths unique when compared case-insensitively and without their file extensions. Use distinct descriptive names, never capitalization or extensions alone to distinguish modules. The module-path test enforces this across platforms.
