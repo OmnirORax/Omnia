@@ -3,7 +3,7 @@ import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_GLOW_COLOR_LIMIT,type ACGlowColorLimit} from '../properties/uiEmission.ts';
 import {sameValue} from '../core/equality.ts';
-import {intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
+import {AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
@@ -178,9 +178,10 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const tuningKeys=()=>sharedId()?sharedConsumers():selectedInkKeys();
  const tuningEditable=()=>!draft&&(!!sharedId()||selectedInkKeys().length>0);
  function tuningSlider(property:'brightness'|'transparency',label:string,max:number){
-  const row=slider(label,0,max,()=>Math.round((sharedId()?sharedInkFilterTuning(filters(),sharedId(),property):ink()[property])*100),n=>{
+  const transparency=property==='transparency';
+  const row=slider(label,0,max,()=>{const value=sharedId()?sharedInkFilterTuning(filters(),sharedId(),property):ink()[property];return transparency?acTransparencyPercent(value):Math.round(value*100);},n=>{
    if(tuningEditable())host.change(world=>applyAppearance(world,materialWorld(world,{[property]:n/100})));
-  },{step:1,format:n=>Math.round(n)+'%',mixed:()=>mixedTuning(property),preview:n=>{
+  },{step:1,integer:transparency?false:undefined,preferenceId:transparency&&!origin&&section==='ac'?AC_TRANSPARENCY_SLIDER_ID:undefined,format:transparency?formatACTransparencyPercent:n=>Math.round(n)+'%',mixed:()=>mixedTuning(property),preview:n=>{
    if(draft)return;
    const world=host.read(),next=n===undefined?world:materialWorld(world,{[property]:n/100});
    previewEditedPaint(world,next,tuningKeys());
@@ -870,3 +871,4 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  subscriptions.push(host.subscribe(sync));sync();
  return {header:balls.header,tail};
 }
+

@@ -4,7 +4,7 @@ import {createOperationNumber,type OperationNumber,type ConfirmedMathValue} from
 import {popupControlTarget} from '../composer/runtime/ui/popupPlacement.ts';
 import {confirmWindowWithin} from './windowDismissal.ts';
 let closeActive:(()=>void)|undefined;
-type ValueBoxOptions={deferTextPreview?:boolean;label:string;min:number|(()=>number);max:number|(()=>number);integer?:boolean;step:number|(()=>number);read:()=>number;preview:(n?:number)=>void;commit:(n:number,expression?:string)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};
+type ValueBoxOptions={deferTextPreview?:boolean;preferenceId?:string;label:string;min:number|(()=>number);max:number|(()=>number);integer?:boolean;step:number|(()=>number);read:()=>number;preview:(n?:number)=>void;commit:(n:number,expression?:string)=>void;feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('./operationMathDial.tsx')>;range?:HTMLElement;format?:(n:number)=>string;mixed?:()=>boolean};
 /** Display the same numeric owner as a compact button-fill range; no separate gesture or value. */
 function rangeProjection(input:HTMLInputElement,row:HTMLElement){
  const wrapper=document.createElement('span'),indicator=document.createElement('span'),fill=document.createElement('span');
@@ -68,7 +68,7 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
   remember(active);options.preview();
   return readDrag();
  };
- const stop=registerValueDrag(button,{preferenceLabel:options.label,refreshDisplay:()=>{
+ const stop=registerValueDrag(button,{preferenceLabel:options.label,preferenceId:options.preferenceId,refreshDisplay:()=>{
   if(button.disabled||session?.panel)return;
   display(session?.number.current??options.read(),session?.sliding);
  },read:readDrag,checkpoint,bounds:()=>({min:session?.number.min??minimum(),max:session?.number.max??maximum()}),
@@ -82,3 +82,4 @@ export function bindOperationValueControl(button:HTMLInputElement,options:ValueB
  sync();
  return Object.assign(()=>{if(disposed)return;stop();end();disposed=true;button.onclick=null;},{sync,cancel:end,element:projection?.element??button});
 }
+

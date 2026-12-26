@@ -55,6 +55,10 @@ export function acEditNeutralWorld(world:World,origin:Origin|undefined,delta:Par
  const edits=editInk?editInkResponses({...previous,inkFilters:response?.filters??previous.inkFilters},ink,material):undefined;
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),response?.profiles,edits?.paintTuning,edits?.inkFilters??response?.filters);
 }
+// Shared numerical identity of the global AC transparency field and its held shortcut.
+export const AC_TRANSPARENCY_SLIDER_ID='ac:global:transparency';
+export const acTransparencyPercent=(value:number)=>Number((value*100).toPrecision(12));
+export const formatACTransparencyPercent=(value:number)=>Number(value.toFixed(3))+'%';
 export function acBackgroundTransparency(world:World){
  const settings=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(undefined)]?.imageV2);
  return paintLeafTuning(settings,motifMapped(settings,'background')?'motif':'ordinary','background').transparency;
@@ -213,3 +217,4 @@ export function acEditedPaintVisible(before:World,after:World,origin:Origin|unde
   return !sameValue(resolve(rule),resolve(next));
  });
 }
+

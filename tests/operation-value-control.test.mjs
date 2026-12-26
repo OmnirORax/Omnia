@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {bindOperationValueControl} from '../src/ui/operationValueControl.ts';
-import {installValueDrag,defaultValueIncrement} from '../src/ui/valueDrag.ts';
+import {installValueDrag,defaultValueIncrement,setValueDragShortcutTarget,sliderMetric} from '../src/ui/valueDrag.ts';
 import {MB4_DENOMINATOR_KEY} from '../src/ui/fractionGridPreference.ts';
 
 test('default increment uses one percent of actual maximum, not scrub coordinates',()=>{
@@ -114,7 +114,41 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   assert.equal(settingFor(box).value,'0.1','the other field does not change the first field’s selected operator');
   send('pointerdown',{target:box,button:4,buttons:16});send('pointerup',{target:box,button:4,buttons:0});
   assert.equal(settingFor(box).value,'4/3','the first field retains its exact multiplier');
+  // The G projection uses the same real operation-number adapter, but
+  // captures the pointer even over another numeric field.
+  let transparency=0,transparencyCommits=0;
+  const panel=new Element(),shortcut=new Element();
+  const options={preferenceId:'test:global-transparency',label:'Transparency %',min:0,max:100,step:1,integer:false,read:()=>transparency,preview(){},commit:n=>{transparency=n;transparencyCommits++;},feedback:message=>assert.fail(message),loadDial};
+  let disposePanel=bindOperationValueControl(panel,options);
+  const disposeShortcut=bindOperationValueControl(shortcut,options);
+  hover=panel;send('pointermove',{target:panel});
+  const routedClick=(target,button)=>{send('pointerdown',{target,button,buttons:[1,4,2,8,16][button]});send('pointerup',{target,button,buttons:0});};
+  // Set a six-part grid on the actual slider, then continue it via G.
+  routedClick(panel,3);routedClick(panel,3);send('keydown',{key:'6'});send('keyup',{key:'6'});routedClick(panel,0);
+  routedClick(panel,2);assert.ok(Math.abs(transparency-100/6)<1e-8);
+  hover=other;send('pointermove',{target:other});
+  setValueDragShortcutTarget(shortcut,{x:120,y:110});
+  routedClick(other,2);assert.ok(Math.abs(transparency-100/3)<1e-8);assert.equal(otherValue,10);
+  routedClick(other,3);send('keydown',{key:'4'});send('keyup',{key:'4'});routedClick(other,0);
+  routedClick(other,0);assert.ok(Math.abs(transparency-25)<1e-8);
+  setValueDragShortcutTarget();
+  hover=panel;send('pointermove',{target:panel});routedClick(panel,2);assert.ok(Math.abs(transparency-100/3)<1e-8,'the panel continues the shortcut grid');
+  disposePanel();panel.isConnected=false;
+  setValueDragShortcutTarget(shortcut,{x:120,y:110});
+  hover=other;send('pointermove',{target:other});
+  send('pointerdown',{target:other,button:0,buttons:1});
+  const beforeRelease=transparencyCommits;
+  setValueDragShortcutTarget();
+  assert.equal(transparencyCommits,beforeRelease+1,'releasing the prefix commits the held edit exactly once');
+  send('pointerup',{target:other,button:0,buttons:0});
+  assert.equal(transparencyCommits,beforeRelease+1);
+  assert.ok(Math.abs(transparency-25)<1e-8);
+  const reopened=new Element();disposePanel=bindOperationValueControl(reopened,options);
+  hover=reopened;send('pointermove',{target:reopened});routedClick(reopened,2);
+  assert.ok(Math.abs(transparency-100/3)<1e-8,'reopening the panel preserves shared grid state');
+  disposePanel();disposeShortcut();
   disposeOther();
   dispose();
  }finally{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
 });
+

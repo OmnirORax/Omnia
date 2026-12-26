@@ -55,3 +55,20 @@ test('labelled window preferences survive reopening in a different window order'
   assert.equal(prefs.read(owner('Other',2)),undefined);
  }finally{if(previous)Object.defineProperty(globalThis,'localStorage',previous);else delete globalThis.localStorage;}
 });
+
+test('explicitly aliased slider projections share increments and reload them across sessions',()=>{
+ const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage'),data=new Map();
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)}});
+ try{
+  const owner=(id,alias)=>({id,alias,isConnected:true,tagName:'INPUT',getAttribute:()=>null,parentElement:null});
+  const panel=owner('panel','global-transparency'),shortcut=owner('shortcut','global-transparency'),other=owner('other');
+  const prefs=()=>sliderIncrementPreference(()=> 'Transparency %','increment',root=>root.alias);
+  const a=prefs();
+  a.save(panel,.1);
+  assert.equal(a.read(shortcut).value,.1);
+  a.save(shortcut,2);
+  assert.equal(a.read(panel).value,2);
+  assert.equal(a.read(other),undefined);
+  assert.equal(prefs().read(owner('new-panel','global-transparency')).value,2);
+ }finally{if(previous)Object.defineProperty(globalThis,'localStorage',previous);else delete globalThis.localStorage;}
+});

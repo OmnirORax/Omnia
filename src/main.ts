@@ -4,7 +4,7 @@ import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDrive
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
 import {createAutoColors} from './scene/autoColors.ts';
 import {glyphSmoothing,setGlyphSmoothing} from './scene/documentWallpaper.ts';
-import {acBackgroundTransparency,acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
+import {AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,acBackgroundTransparency,acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
 import {selectedDocumentText} from './text/export.ts';
 import {bindColorSession} from './ui/colorSession.ts';
@@ -44,7 +44,8 @@ import {watchFields,requestFormSync,syncLiveForms} from './ui/formState.ts';
 import {showTransientCursorReadout} from './ui/cursorReadout.ts';
 import {installCursorTracking,cursorPosition} from './composer/runtime/ui/cursorPosition.ts';
 import {installQuestPointer} from './ui/questPointer.ts';
-import {installValueDrag,valueDragHoldInterval,inheritedValueStepper} from './ui/valueDrag.ts';
+import {installValueDrag,setValueDragShortcutTarget} from './ui/valueDrag.ts';
+import {bindOperationValueControl} from './ui/operationValueControl.ts';
 import {closeActiveWindow} from './ui/windowDismissal.ts';
 import {uiPointerHeld} from './composer/runtime/ui/pointerOwnership.ts';
 import {universalHistory,travelGlobalHistory} from './core/universalHistory.ts';
@@ -102,29 +103,24 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
  flushLiveForms();releaseShortcuts.cancel();worldDegreeSession.cancel();view?.cancel();
 },feedback);
 installQuestPointer();
-// An active numeric session gets its inputs before scene and shortcut routing.
-installValueDrag(()=>import('./ui/operationMathDial.tsx'));
-installUIArrowNavigation(capturingShortcut);
 const SCREEN_COLOR_PICKER_ID='world:screen-color';
 // G is a held prefix; an unused press retains the screen picker.
-let gHeld=false,gUsed=false,gButton:number|undefined,gTimer:ReturnType<typeof setTimeout>|undefined,gGroup=0;
-const stopGRepeat=()=>{clearTimeout(gTimer);gTimer=undefined;};
+let gHeld=false,gUsed=false,gConsumedButtons=new Set<number>();
 const consumeG=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
-const resetG=()=>{gHeld=false;gUsed=false;gButton=undefined;stopGRepeat();};
+const endG=()=>{gHeld=false;setValueDragShortcutTarget();};
+const resetG=()=>{gHeld=false;gUsed=false;gConsumedButtons.clear();setValueDragShortcutTarget(undefined,undefined,true);};
 window.addEventListener('blur',resetG);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)resetG();});
-window.addEventListener('keyup',event=>{if(!gHeld||event.key.toLowerCase()!=='g')return;consumeG(event);gHeld=false;stopGRepeat();if(!gUsed)pickScreenColor();},true);
+window.addEventListener('keyup',event=>{if(!gHeld||event.key.toLowerCase()!=='g')return;consumeG(event);endG();if(!gUsed)pickScreenColor();},true);
+window.addEventListener('pointermove',event=>{if(gHeld)positionGTransparency(event.clientX,event.clientY);},true);
 window.addEventListener('pointerdown',event=>{
- if(!gHeld||![0,2].includes(event.button)||capturingShortcut())return;
- consumeG(event);gUsed=true;stopGRepeat();gButton=event.button;
- const direction=event.button===0?-1:1,group='background-transparency:'+ ++gGroup,step=inheritedValueStepper(0,100);
- const tick=()=>{if(!gHeld||gButton===undefined)return;adjustBackgroundTransparency(direction,group,step);};
- const repeat=()=>{if(!gHeld||gButton===undefined)return;tick();gTimer=setTimeout(repeat,valueDragHoldInterval());};
- tick();gTimer=setTimeout(repeat,180);
+ if(!gHeld){gConsumedButtons.clear();return;}
+ if(event.pointerType==='touch'||capturingShortcut())return;
+ gUsed=true;if(!(event.target instanceof Element&&event.target.closest('[data-input-owner]')))gConsumedButtons.add(event.button);
+ if(store.presentationWorld!==store.world){consumeG(event);return;}
+ const root=positionGTransparency(event.clientX,event.clientY);
+ setValueDragShortcutTarget(root,{x:event.clientX,y:event.clientY});
 },true);
-window.addEventListener('pointerup',event=>{if(event.button!==gButton)return;consumeG(event);stopGRepeat();gButton=undefined;},true);
-window.addEventListener('pointercancel',()=>{stopGRepeat();gButton=undefined;});
-for(const type of ['mousedown','mouseup','click','contextmenu','auxclick'])window.addEventListener(type,event=>{if(gHeld&&gUsed||gButton!==undefined)consumeG(event);},true);
 // Keep existing picker modifier commands.
 window.addEventListener('keydown',event=>{
  if(event.defaultPrevented||capturingShortcut()||event.isComposing)return;
@@ -139,14 +135,20 @@ window.addEventListener('keydown',event=>{
   }
  }
  if(gHeld&&event.key.toLowerCase()==='s'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat){setGlyphSmoothing(!glyphSmoothing().enabled);showTransientCursorReadout(`Smooth glyph colors · ${glyphSmoothing().enabled?'On':'Off'}`,cursorPosition());}return;}
- if(!matchesShortcut(event,binding))return;
+ if(!matchesShortcut(event,binding)){if(gHeld)gUsed=true;return;}
  if(!cancelWallpaperPicker){
   if(target?.closest('.cm-editor,textarea,select,[role=combobox],[role=textbox],[contenteditable]:not([contenteditable="false"]),input:not([type=color],[type=checkbox],[type=radio],[type=button],[type=range],[type=submit],[type=reset])'))return;
   if(target&&['Omnic','Document'].includes(shortcutContextFor(target)??''))return;
  }
  event.preventDefault();event.stopImmediatePropagation();
- if(!event.repeat){if(cancelWallpaperPicker||event.key.toLowerCase()!=='g')pickScreenColor();else{gHeld=true;gUsed=false;}}
+ if(!event.repeat){if(cancelWallpaperPicker||event.key.toLowerCase()!=='g')pickScreenColor();else{gHeld=true;gUsed=false;const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGTransparency(point.x,point.y),point);}}
 },true);
+// G establishes its target before the ordinary value-drag listener receives input.
+installValueDrag(()=>import('./ui/operationMathDial.tsx'));
+// The slider receives its click tail first so it can clear its own suppression.
+for(const type of ['click','contextmenu','auxclick'])window.addEventListener(type,event=>{if(gConsumedButtons.has((event as MouseEvent).button))consumeG(event);},true);
+window.addEventListener('pointerup',event=>{if(gConsumedButtons.has(event.button))consumeG(event);},true);
+installUIArrowNavigation(capturingShortcut);
 const questGripShortcut=new URLSearchParams(location.search).has('questGrip');
 const worldDegreeSession=createHoverPreview(()=>!document.documentElement.classList.contains('value-dragging'));
 installHoverPreviewDriver(worldDegreeSession);
@@ -260,12 +262,28 @@ const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadFor
 const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 function backgroundPickerKeys(_world:World){return ['ordinary:background'] as const;}
-function adjustBackgroundTransparency(direction:1|-1,group:string,step:(value:number,direction:1|-1)=>number){
- if(store.presentationWorld!==store.world)return;
- const previous=acBackgroundTransparency(store.world),next=step(previous*100,direction)/100;
- if(next===previous)return;
- attempt(()=>store.change(world=>acApplyAppearance(world,acEditMaterialWorld(world,undefined,backgroundPickerKeys(world),{transparency:next},true)),group));
- showTransientCursorReadout(`Window background transparency · ${Number((next*100).toPrecision(5))}%`,cursorPosition());
+let gTransparencyInput:HTMLInputElement|undefined;
+function positionGTransparency(x:number,y:number){
+ if(!gTransparencyInput){
+  const input=gTransparencyInput=document.createElement('input');
+  input.type='button';input.tabIndex=-1;input.setAttribute('aria-hidden','true');input.setAttribute('aria-label','Transparency %');
+  input.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;padding:0;border:0;';
+  document.body.append(input);
+  let previewing=false;
+  const read=()=>acTransparencyPercent(acBackgroundTransparency(store.world));
+  const edit=(world:World,n:number)=>acEditMaterialWorld(world,undefined,backgroundPickerKeys(world),{transparency:n/100},true);
+  const binding=bindOperationValueControl(input,{label:'Transparency %',preferenceId:AC_TRANSPARENCY_SLIDER_ID,min:0,max:100,step:1,integer:false,read,format:formatACTransparencyPercent,feedback,loadDial:()=>import('./ui/operationMathDial.tsx'),preview:n=>{
+   if(store.presentationWorld!==store.world)return;
+   if(n===undefined&&!previewing)return;
+   previewing=n!==undefined;
+   const candidate=n===undefined?store.world:edit(store.world,n);
+   if(view)showAppearancePreview(view.previewAppearance(candidate));
+   if(n!==undefined)showTransientCursorReadout('Window background transparency · '+input.value,cursorPosition());
+  },commit:n=>{if(store.presentationWorld===store.world&&n!==read())attempt(()=>store.change(world=>acApplyAppearance(world,edit(world,n))));}});
+  store.subscribe(()=>{if(gHeld)binding.sync();});
+ }
+ gTransparencyInput.style.left=x+'px';gTransparencyInput.style.top=y+'px';
+ return gTransparencyInput;
 }
 function toggleNativeWindowContourGlow(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit glow.');return;}
@@ -1267,3 +1285,4 @@ if(!hostedSharedDraft)restoreWorkspaceSession();
 
 const autoImageColors=createAutoColors({read:()=>store.world,change:edit=>store.change(edit,'derived:auto-palette'),sample:async image=>{const [{localSceneBlob},{sceneSourceSample}]=await Promise.all([import('./scene/library.ts'),import('./scene/normalizationCache.ts')]);return await sceneSourceSample(await localSceneBlob(image));},error:error=>feedback(String(error))});
 store.subscribe(autoImageColors.update);autoImageColors.update();
+
