@@ -15,17 +15,17 @@ test('new workspace starts with the website profile and no personal content',()=
  assert.equal(world.settings.names,'all');assert.equal(world.settings.mouseTrail.thickness,36);
  assert.equal(world.scene.source,'label');assert.equal(world.scene.image,DEFAULT_BACKGROUND.id);assert.equal(world.scene.autoColorPresets,undefined);
  assert.equal(world.appearance.imageColors.default.enabled,true);assert.equal(world.appearance.text.font,DEFAULT_TEXT_FONT);
- assert.equal(world.appearance.text.fontSize,16);
+ assert.equal(world.appearance.text.fontSize,14);assert.equal(world.appearance.text.glow,2);assert.equal(world.appearance.text.gradient.stops.length,22);
  const appearance=world.appearance.imageColors.default.imageV2,components=appearance.inkFilters.components;
- assert.equal(components.background.local.color,'#9900ff');
- assert.deepEqual(components.text.local.textColorLimit,{enabled:true,saturation:.55,brightness:1});
- assert.equal(glowLeafProfile(appearance,'ordinary','borderGlow').spread,120);
- assert.equal(components.ripple.local,undefined);
- assert.equal(world.appearance.text.gradient,undefined);
+ assert.equal(components.background.local.color,'#828b6d');
+ assert.deepEqual(components.text.local.textColorLimit,{enabled:true,saturation:.76,brightness:1});
+ assert.equal(glowLeafProfile(appearance,'ordinary','borderGlow').spread,70);
+ assert.deepEqual(components.ripple.local,{brightness:0,transparency:0,color:null,saturation:1,fillGain:1});
+ assert.equal(world.appearance.text.gradient.stops.length,22);assert.deepEqual(world.appearance.glyphSmoothing,{enabled:false,amount:50});assert.deepEqual(world.appearance.acEditor,{global:{intensity:'uniform',spread:'emission'}});
  assert.equal(world.appearance.text.palette,undefined);assert.deepEqual(world.nodes,[]);assert.deepEqual(world.assets,[]);assert.deepEqual(world.relationships,[]);assert.equal(world.session,undefined);assert.equal(world.camera,undefined);
  assert.deepEqual(validateWorld(JSON.parse(JSON.stringify(world))),world);
  const second=newWebsiteWorld();world.settings.mouseTrail.thickness=1;assert.equal(second.settings.mouseTrail.thickness,36);
- components.background.local.color='#123456';assert.equal(second.appearance.imageColors.default.imageV2.inkFilters.components.background.local.color,'#9900ff');
+ components.background.local.color='#123456';assert.equal(second.appearance.imageColors.default.imageV2.inkFilters.components.background.local.color,'#828b6d');
 });
 test('loaded worlds keep their own explicit settings rather than the website profile',()=>{
  const original=emptyWorld();original.scene.source='notes';original.settings.names='selection';original.appearance.text.color='#112233';
@@ -52,7 +52,7 @@ test('reset applies the latest profile to existing workspaces without replacing 
  const store=createStore(persistent,undefined,newWebsiteWorld);
  store.change(resetWebsiteSettings);
  const reset=store.world;
- assert.deepEqual(reset.settings,defaults.settings);assert.deepEqual(reset.appearance.text,defaults.appearance.text);
+ assert.deepEqual(reset.settings,defaults.settings);assert.deepEqual(reset.appearance.text,defaults.appearance.text);assert.deepEqual(reset.appearance.glyphSmoothing,defaults.appearance.glyphSmoothing);assert.deepEqual(reset.appearance.acEditor,defaults.appearance.acEditor);
  assert.deepEqual(reset.appearance.imageColors.default,defaults.appearance.imageColors.default);
  assert.deepEqual(reset.appearance.imageColors[key],before.appearance.imageColors[key]);
  assert.deepEqual(reset.scene,{...defaults.scene,image:before.scene.image,presets:before.scene.presets,autoColorPresets:before.scene.autoColorPresets});
