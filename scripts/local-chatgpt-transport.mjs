@@ -19,7 +19,16 @@ export function chatFailure(error,stage){
  return 'ChatGPT '+stage+': '+detail;
 }
 
+export function modelCatalog(load=listModels){
+ const catalogs=new Map();
+ return {
+  async refresh(profile){const models=await load(profile);catalogs.set(profile.subject,models);return models;},
+  allows(profile,model){return catalogs.get(profile.subject)?.some(m=>m.slug===model)??false;}
+ };
+}
+
 export function localChatGPTPlugin(){
+ const catalog=modelCatalog();
  return {name:'omnium-local-chatgpt',apply:'serve',configureServer(server){
   server.middlewares.use(async(req,res,next)=>{
    if(req.url!=='/api/local-chatgpt')return next();
@@ -39,12 +48,10 @@ export function localChatGPTPlugin(){
      const profile=await accessProfile(state.profiles[index],async value=>{state.profiles[index]=value;await save();});
      if(body.action==='models'){
       stage='model catalog';
-      const models=await listModels(profile);
+      const models=await catalog.refresh(profile);
       return reply(200,{models:models.map(m=>({...m,efforts:reasoningChoices(m.slug)}))});
      }
-     stage='model catalog';
-     const models=await listModels(profile);
-     if(body.action!=='chat'||!models.some(m=>m.slug===body.model)||!Array.isArray(body.input)||!body.input.length||body.input.length>200||body.input.some(m=>!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string'||!m.content.trim())||body.input.at(-1).role!=='user')return reply(400,{error:'Invalid chat request.'});
+     if(body.action!=='chat'||!catalog.allows(profile,body.model)||!Array.isArray(body.input)||!body.input.length||body.input.length>200||body.input.some(m=>!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string'||!m.content.trim())||body.input.at(-1).role!=='user')return reply(400,{error:'Invalid chat request.'});
      stage='inference';
      const result=await infer(profile,body.model,body.input,()=>{},fetch,body.effort);
      return reply(200,{text:result});
