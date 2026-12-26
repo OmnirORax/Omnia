@@ -98,3 +98,9 @@ a14038334cf1d7b49cc70294984f9d66855aeb7b	2026-12-23T15:04:34+01:00	undo-history,
 643d7eeae06fe64d79db3e64ec396fe3eaf89b4b	2026-12-23T16:24:44+01:00	sliders	126	Use window bounds for dial placement fallback
 0145a06e01520dd73f0dc61b0fcc5a47d04f9159	2026-12-23T16:26:48+01:00	sliders,development-workflow	126	Restore PR 126 to a140383
 d0263d84dc912e20b7856a3b04a82ba6cec31573	2026-12-23T16:44:24+01:00	sliders	126	Anchor Shift amount editor beside its value field
+8af54385b2ab5e56f0b8dc6f064e77ac3dfd6887	2026-12-26T19:40:00+01:00	auto-colorer	126	Allow slider text to own its color limit DOF
+666febb4489aa488b65436ec48b781e107b24628	2026-12-26T19:40:00+01:00	auto-colorer	126	Persist slider text color limit through native carrier response
+986ae75a7330acb88290b47ed1e8f54f05a52d12	2026-12-26T19:40:00+01:00	auto-colorer	126	Expose slider text color limit in AC panel
+e10d7f0e6f4b0a2afb1ecabf0080f9868a3f6cc3	2026-12-26T19:40:00+01:00	auto-colorer	126	Show slider text color limit only for slider text carrier
+930dac26bfc7e9183e6feb4f39943e0528ab9c36	2026-12-26T19:40:00+01:00	auto-colorer	126	Apply slider text color limit in native readout renderer
+9d1465f1c8abd8cd83ff6fbce534f326e1d9c2c7	2026-12-26T19:40:00+01:00	auto-colorer	126	Test slider text color limit capability
