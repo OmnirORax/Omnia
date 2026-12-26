@@ -49,7 +49,7 @@ function branchSnapshot(world:World,value=snapshot(world)){const {session:_,...r
  * transfer scaffolding continue to use the schema's neutral empty world. */
 export function newWebsiteWorld():World {
   const base=emptyWorld(), profile=structuredClone(WEBSITE_DEFAULTS);
-  return validateWorld({...base,settings:profile.settings,scene:{...base.scene,...profile.scene},appearance:{...profile.appearance,text:{...profile.appearance.text,font:base.appearance?.text?.font}}});
+  return validateWorld({...base,settings:profile.settings,scene:{...base.scene,...profile.scene},appearance:profile.appearance});
 }
 /** Opt in to the current website profile without replacing personal content. */
 export function resetWebsiteSettings(world:World):void {
