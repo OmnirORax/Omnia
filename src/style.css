@@ -285,3 +285,6 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .document-chat-composer { align-items:flex-end; padding:4px 7px; }
 .document-chat-composer textarea { flex:1; min-width:0; resize:vertical; max-height:25vh; font:inherit; color:inherit; background:transparent; border:1px solid currentColor; border-radius:4px; padding:5px; }
 .document-chat-composer button { flex:none; }
+
+.document-chat-controls { flex-wrap:wrap; align-items:center; padding:2px 7px; }
+.document-chat-controls select { flex:1 1 85px; min-width:0; }

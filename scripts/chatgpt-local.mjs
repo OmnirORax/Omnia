@@ -252,10 +252,10 @@ export function reasoningChoices(slug){
  return [];
 }
 const effortLabels={none:'No reasoning',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Maximum'};
-export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort){
+export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort,signal){
  assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');
  assert(profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
- const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:AbortSignal.timeout(180000),
+ const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
   headers:{authorization:'Bearer '+profile.accessToken,'content-type':'application/json',accept:'text/event-stream'},
   body:JSON.stringify({model,input:typeof input==='string'?[{role:'user',content:input}]:input,store:false,stream:true,...(effort===undefined?{}:{reasoning:{effort}})})});
  return streamText(response,onDelta,[profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.map(m=>m.content))]);

@@ -35,6 +35,7 @@ export function localChatGPTPlugin(){
    const reply=(status,data)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(data));};
    if(!trustedLocal(req)||req.method!=='POST'||req.headers['x-omnium-chatgpt']!=='1'||req.headers['content-type']!=='application/json')return reply(403,{error:'Local ChatGPT requires a same-origin workspace request.'});
    let stage='request';
+   const controller=new AbortController();res.once('close',()=>controller.abort());
    try{
     let size=0;const chunks=[];
     for await(const chunk of req.iterator({destroyOnReturn:false})){size+=chunk.length;if(size>1000000){req.resume();return reply(413,{error:'Chat request too large.'});}chunks.push(chunk);}
@@ -53,13 +54,14 @@ export function localChatGPTPlugin(){
      }
      if(body.action!=='chat'||!catalog.allows(profile,body.model)||!Array.isArray(body.input)||!body.input.length||body.input.length>200||body.input.some(m=>!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string'||!m.content.trim())||body.input.at(-1).role!=='user')return reply(400,{error:'Invalid chat request.'});
      stage='inference';
+     controller.signal.throwIfAborted();
      res.writeHead(200,{'content-type':'application/x-ndjson; charset=utf-8','cache-control':'no-store','x-accel-buffering':'no'});
      res.flushHeaders();
      const emit=data=>{if(!res.destroyed)res.write(JSON.stringify(data)+'\n');};
-     const result=await infer(profile,body.model,body.input,delta=>emit({delta}),undefined,body.effort);
+     const result=await infer(profile,body.model,body.input,delta=>emit({delta}),undefined,body.effort,controller.signal);
      emit({text:result});res.end();
     });
-   }catch(error){if(!res.headersSent)reply(502,{error:chatFailure(error,stage)});else if(!res.destroyed)res.end(JSON.stringify({error:chatFailure(error,stage)})+'\n');}
+   }catch(error){if(!res.destroyed&&!res.headersSent)reply(502,{error:chatFailure(error,stage)});else if(!res.destroyed)res.end(JSON.stringify({error:chatFailure(error,stage)})+'\n');}
   });
  }};
 }

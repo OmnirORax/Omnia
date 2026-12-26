@@ -91,15 +91,59 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const input=document.createElement('textarea');input.rows=2;input.placeholder='Message ChatGPT';input.setAttribute('aria-label','Message ChatGPT');
   const send=document.createElement('button');send.type='button';send.textContent='Send';
+  const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
+  const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
+  account.setAttribute('aria-label','ChatGPT account');model.setAttribute('aria-label','ChatGPT model');effort.setAttribute('aria-label','Thinking effort');
+  const connect=document.createElement('button');connect.textContent='Connect';connect.type='button';
+  const fresh=document.createElement('button');fresh.textContent='New chat';fresh.type='button';
+  const options=(select:HTMLSelectElement,items:{value:string;label:string}[])=>select.replaceChildren(...items.map(item=>new Option(item.label,item.value)));
+  let models:Awaited<ReturnType<typeof chat.models>>=[],loading=false;
+  function updateControls(){
+    account.disabled=model.disabled=effort.disabled=connect.disabled=fresh.disabled=chatting||loading;
+    send.disabled=loading||(!chatting&&!model.value);
+    send.textContent=chatting?'Stop':'Send';
+  }
+  function selectModel(){
+    const selected=models.find(m=>m.slug===model.value);
+    options(effort,[{value:'',label:'Provider default'},...(selected?.efforts??[]).map(value=>({value,label:({none:'No reasoning',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Maximum'} as Record<string,string>)[value]??value}))]);
+  }
+  async function loadModels(){
+    models=[];options(model,[]);selectModel();
+    if(!account.value)return;
+    models=await chat.models(Number(account.value));
+    if(!view.root.isConnected)return;
+    options(model,models.map(m=>({value:m.slug,label:m.name})));selectModel();
+  }
+  async function configure(reload:boolean){
+    if(loading||chatting)return;
+    loading=true;updateControls();
+    try{
+      if(reload){
+        const accounts=await chat.accounts();
+        options(account,[{value:'',label:'Select account'},...accounts.map(a=>({value:String(a.index),label:a.name}))]);
+        if(!accounts.length)throw Error('Sign in using node scripts/chatgpt-local.mjs first, then exit with /quit.');
+        account.value=String(accounts[0].index);
+      }
+      chat.reset();await loadModels();
+    }catch(error){models=[];options(model,[]);selectModel();feedback(error instanceof Error?error.message:String(error));}
+    finally{loading=false;updateControls();}
+  }
+  connect.onclick=()=>{void configure(true);};
+  account.onchange=()=>{void configure(false);};
+  model.onchange=selectModel;
+  fresh.onclick=()=>{chat.reset();feedback('New ChatGPT conversation. Existing document retained.');input.focus();};
+  controls.append(connect,account,model,effort,fresh);
+  controls.addEventListener('keydown',event=>event.stopPropagation());
   composer.append(input,send);
-  if(localChat)view.body.append(composer);
-  send.onclick=()=>{void sendChat();};
+  if(localChat)view.body.append(controls,composer);
+  updateControls();
+  send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
   composer.addEventListener('keydown',event=>{
     event.stopPropagation();
     if(event.target===input&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void sendChat();}
   });
   async function sendChat(){
-    if(!editor||chatting)return;
+    if(!editor||chatting||loading||!model.value)return;
     const target=editor;
     const prompt=input.value.trim();
     if(!prompt){input.focus();return;}
@@ -122,7 +166,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(shown&&view.root.isConnected){syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}finally{syncing=false;}}
       streaming=false;shown=false;
     }
-    chatting=true;send.disabled=true;input.readOnly=true;feedback('ChatGPT is responding…');
+    chatting=true;updateControls();input.readOnly=true;feedback('ChatGPT is responding…');
     try{
       let length=at+prefix.length;
       const result=await chat.send(prompt,delta=>{
@@ -130,9 +174,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
         length+=delta.length;if(length+2>200000)throw Error('Response exceeds the document size limit.');
         streaming=true;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
-      },controller.signal);
+      },controller.signal,Number(account.value),model.value,effort.value||undefined);
       restore();
-      if(!result||!view.root.isConnected)return;
+      if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
       if(!node||JSON.stringify(inherited(node,read()).text??{version:1,content:[]})!==original||!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
       const insert=prefix+result.text+'\n\n';
@@ -140,8 +184,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
       if(!failed){result.accept();input.value='';}
       input.focus();
-    }catch(error){restore();if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
-    finally{chatAbort=undefined;chatting=false;send.disabled=false;input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
+    }catch(error){restore();if(view.root.isConnected)feedback(controller.signal.aborted?'ChatGPT generation stopped.':error instanceof Error?error.message:String(error));}
+    finally{chatAbort=undefined;chatting=false;updateControls();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
   }
   const bindings: import('@codemirror/view').KeyBinding[] = [
       { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },

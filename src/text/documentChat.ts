@@ -33,29 +33,16 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 export function documentChat(){
- let account:number|undefined,model:string|undefined,effort:string|undefined;
  const history:Turn[]=[];
- async function choose(){
-  const {accounts}=await request<{accounts:Account[]}>({action:'accounts'});
-  if(!accounts.length)throw Error('Sign in using node scripts/chatgpt-local.mjs first, then exit with /quit.');
-  const choice=window.prompt(accounts.map((a,i)=> (i+1)+'. '+a.name).join('\n'),'1');
-  if(choice===null)return false;
-  const selected=accounts[Number(choice)-1];if(!selected)throw Error('Invalid connection.');
-  const {models}=await request<{models:Model[]}>({action:'models',account:selected.index});
-  const pick=window.prompt(models.map((m,i)=>(i+1)+'. '+m.name).join('\n'),'1');
-  if(pick===null)return false;
-  const chosen=models[Number(pick)-1];if(!chosen)throw Error('Invalid model.');
-  const thinking=chosen.efforts.length?window.prompt(['0. Provider default',...chosen.efforts.map((e,i)=>(i+1)+'. '+e)].join('\n'),'0'):'0';
-  if(thinking===null)return false;
-  const value=thinking==='0'?undefined:chosen.efforts[Number(thinking)-1];
-  if(thinking!=='0'&&!value)throw Error('Invalid thinking effort.');
-  account=selected.index;model=chosen.slug;effort=value;return true;
- }
- return {async send(prompt:string,onDelta:(delta:string)=>void,signal?:AbortSignal){
-  if(model===undefined&&!await choose())return;
-  const input:Turn[]=[...history,{role:'user',content:prompt}];
-  const text=await streamChat({action:'chat',account,model,effort,input},onDelta,signal);
-  if(!text.trim())throw Error('Empty ChatGPT response.');
-  return {text,accept(){history.push({role:'user',content:prompt},{role:'assistant',content:text});}};
- }};
+ return {
+  async accounts(){return (await request<{accounts:Account[]}>({action:'accounts'})).accounts;},
+  async models(account:number){return (await request<{models:Model[]}>({action:'models',account})).models;},
+  reset(){history.length=0;},
+  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string){
+   const input:Turn[]=[...history,{role:'user',content:prompt}];
+   const text=await streamChat({action:'chat',account,model,effort,input},onDelta,signal);
+   if(!text.trim())throw Error('Empty ChatGPT response.');
+   return {text,accept(){history.push({role:'user',content:prompt},{role:'assistant',content:text});}};
+  }
+ };
 }
