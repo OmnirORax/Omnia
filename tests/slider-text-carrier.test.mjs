@@ -41,6 +41,9 @@ test('slider text color limit renders inherited color without AC carrier enrollm
  const inherited=nativeSliderTextPaint({color:'#abcdef',opacity:1},rule(edited),settings);
  assert.notEqual(inherited.color,'#abcdef');
  assert.equal(paintLeafActive(rule(edited),'ordinary','sliderText'),false);
+ assert.equal(acEditedPaintVisible(w,edited,undefined,['ordinary:sliderText']),true);
+ const disabled=acEditMaterialWorld(w,undefined,['ordinary:sliderText'],{textColorLimit:{enabled:false,saturation:0,brightness:.5}},true);
+ assert.equal(acEditedPaintVisible(w,disabled,undefined,['ordinary:sliderText']),false);
 });
 test('native slider text shares selection, live material and glow preview without AC enrollment',()=>{
  const w=emptyWorld();configureImageColorRule(w,undefined,{},false,true);

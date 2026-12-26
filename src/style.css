@@ -130,9 +130,9 @@ header button.wordmark { width:auto; font-size:calc(15px * var(--visual-text-sca
   box-shadow:var(--visual-text-border-shadow);
 }
 :root[data-visual-text] :is(button, input, select, #tools .title, #tools .muted, #status, .panel output, .wordmark small, .cm-search) {
-  color:var(--visual-text-color);
+  color:var(--control-text-color,var(--visual-text-color));
   font-family:var(--visual-text-fontFamily,inherit);
-  text-shadow:var(--visual-text-textShadow,inherit);
+  text-shadow:var(--control-text-shadow,var(--visual-text-textShadow,inherit));
 }
 
 .transfer-parts { margin: 0; padding: 4px; min-width: 0; }
@@ -257,7 +257,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 /* Bounded numeric range indicator: existing value-box hit target and paint stay independent. */
 .value-range-box{position:relative;display:inline-grid;min-width:0;max-width:100%}
 .value-range-box>input{max-width:100%}
-:root[data-visual-text] .value-range-box>input{color:var(--visual-slider-text-color,var(--visual-text-color));text-shadow:var(--visual-slider-text-shadow,var(--visual-text-textShadow,inherit))}
+:root[data-visual-text] .value-range-box>input{--control-text-color:var(--visual-slider-text-color,var(--visual-text-color));--control-text-shadow:var(--visual-slider-text-shadow,var(--visual-text-textShadow,inherit))}
 .value-range-indicator{position:absolute;inset:1px;border-radius:3px;overflow:hidden;pointer-events:none}
 .value-range-fill{--omnium-spatial-background:button;display:block;height:100%;background-color:rgb(255 255 255 / .22);transform-origin:left center;pointer-events:none}
 

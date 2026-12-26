@@ -209,7 +209,13 @@ export function acEditedPaintVisible(before:World,after:World,origin:Origin|unde
   const [source,leaf]=paintKeyParts(k);
   if(isInkLeaf(leaf)&&(rule?.imageV2?.inkFilters?.components[leaf]||next?.imageV2?.inkFilters?.components[leaf])){
    const active=(['ordinary','motif'] as const).find(s=>paintLeafActive(rule,s,leaf));
-   return !!active&&!sameValue(paintLeafTuning(beforeSettings,active,leaf),paintLeafTuning(afterSettings,active,leaf));
+   if(active)return !sameValue(paintLeafTuning(beforeSettings,active,leaf),paintLeafTuning(afterSettings,active,leaf));
+   if(leaf==='sliderText'&&!origin){
+    const beforeLimit=paintLeafTuning(beforeSettings,source,leaf).material?.textColorLimit;
+    const afterLimit=paintLeafTuning(afterSettings,source,leaf).material?.textColorLimit;
+    return !sameValue(beforeLimit?.enabled?beforeLimit:undefined,afterLimit?.enabled?afterLimit:undefined);
+   }
+   return false;
   }
   if(isGlowLeaf(leaf)&&(rule?.imageV2?.glowProfiles?.[leaf]||next?.imageV2?.glowProfiles?.[leaf]||beforeSettings?.inkFilters?.components[leaf]||afterSettings?.inkFilters?.components[leaf])){
    const active=(['ordinary','motif'] as const).find(s=>paintLeafActive(rule,s,leaf));
