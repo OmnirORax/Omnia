@@ -281,3 +281,7 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 /* Caps Lock toggle routes hit testing through floating windows. */
 :root[data-window-pointer-bypass] [data-registered-window],
 :root[data-window-pointer-bypass] [data-registered-window] * { pointer-events:none !important; }
+
+.document-chat-composer { align-items:flex-end; padding:4px 7px; }
+.document-chat-composer textarea { flex:1; min-width:0; resize:vertical; max-height:25vh; font:inherit; color:inherit; background:transparent; border:1px solid currentColor; border-radius:4px; padding:5px; }
+.document-chat-composer button { flex:none; }
