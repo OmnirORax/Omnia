@@ -297,7 +297,6 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   button(targets,carrier('backgrounds').label,carrier('backgrounds').leaves,'').classList.add('ac-paint-background');
   button(targets,carrier('buttonContours').label,carrier('buttonContours').leaves,'').classList.add('ac-paint-button-contour');
   button(targets,carrier('buttonSurfaces').label,carrier('buttonSurfaces').leaves,'').classList.add('ac-paint-button');
-  if(!origin&&section==='ac')button(targets,carrier('sliderText').label,carrier('sliderText').leaves,carrier('sliderText').icon);
   button(targets,carrier('checkboxFill').label,carrier('checkboxFill').leaves,'▣');
   const world=document.createElement('div');world.className='ac-paint-world';targets.append(world);
   button(world,carrier('nodes').label,carrier('nodes').leaves,'').classList.add('ac-paint-circle');
