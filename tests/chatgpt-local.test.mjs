@@ -113,3 +113,17 @@ test('failed inference stays in the CLI for an explicit new model and prompt, wi
  assert.ok(messages.some(message=>message.includes('Completed.')));
  await promptForInference([{slug:'a',name:'A'}],async()=>'q',()=>assert.fail('must not infer'),{log:()=>{}});
 });
+
+test('valid SSE is accepted when the provider omits Content-Type, including split first chunks',async()=>{
+ const bytes=new TextEncoder().encode('data: {"type":"response.completed"}\\n\\n');
+ const body=new ReadableStream({start(controller){controller.enqueue(bytes.slice(0,2));controller.enqueue(bytes.slice(2,7));controller.enqueue(bytes.slice(7));controller.close();}});
+ const response=new Response(body);
+ assert.equal(await streamText(response),'');
+});
+test('missing Content-Type with a JSON body still reports structured diagnostics',async()=>{
+ const response=new Response('{"detail":"private payload"}');
+ await assert.rejects(streamText(response),error=>{
+  assert.match(error.message,/Content-Type=missing; body=JSON detail/);
+  assert.doesNotMatch(error.message,/private payload/);return true;
+ });
+});
