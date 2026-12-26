@@ -2,6 +2,7 @@
 // Protocol: https://developers.openai.com/siwc/token-sharing-open-source
 import {createHash, createPublicKey, randomBytes, randomUUID, timingSafeEqual, verify} from 'node:crypto';
 import {createServer} from 'node:http';
+import * as tls from 'node:tls';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {mkdir, open, readFile, rename, rm} from 'node:fs/promises';
@@ -9,6 +10,19 @@ import {homedir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline/promises';
+
+// Match platform trust without disabling certificate or hostname verification.
+// Initialize only on real ChatGPT network use, not on import or synthetic tests.
+let platformTrustReady=false;
+function platformFetch(url,options){
+ if(!platformTrustReady){
+  if(typeof tls.getCACertificates==='function'&&typeof tls.setDefaultCACertificates==='function'){
+   tls.setDefaultCACertificates([...new Set([...tls.getCACertificates('default'),...tls.getCACertificates('system')])]);
+  }
+  platformTrustReady=true;
+ }
+ return fetch(url,options);
+}
 
 const ISSUER='https://auth.openai.com';
 const RESOURCE='https://api.openai.com/v1';
@@ -61,7 +75,7 @@ export function verifyIdentity(token,keys,clientId,nonce,now=Date.now()/1000){
  return {subject:claims.sub,email:typeof claims.email==='string'?claims.email:''};
 }
 
-async function json(url,options={},fetcher=fetch){
+async function json(url,options={},fetcher=platformFetch){
  const response=await fetcher(url,{...options,redirect:'error',signal:options.signal??timeout()});
  if(!response.ok)throw Error(response.status===429?'ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.':'OpenAI request failed (HTTP '+response.status+').');
  return response.json();
@@ -75,14 +89,14 @@ export function credentials(data,previous,now=Date.now()){
  return {accessToken:data.access_token,refreshToken:data.refresh_token??previous?.refreshToken??null,
   idToken:data.id_token??previous?.idToken??null,expiresAt:now+data.expires_in*1000,scopes};
 }
-export async function exchange(attempt,callback,profile,fetcher=fetch){
+export async function exchange(attempt,callback,profile,fetcher=platformFetch){
  const data=await tokenRequest({grant_type:'authorization_code',client_id:callback.clientId,code:callback.code,code_verifier:attempt.verifier,redirect_uri:attempt.redirectUri},fetcher);
  const jwks=await json(ISSUER+'/.well-known/jwks.json',{},fetcher);
  const identity=verifyIdentity(data.id_token,jwks.keys,callback.clientId,attempt.nonce);
  assert(!profile?.subject||profile.subject===identity.subject,'The returned account differs from the selected account.');
  return {...identity,clientId:callback.clientId,...credentials(data)};
 }
-export async function accessProfile(profile,save,fetcher=fetch){
+export async function accessProfile(profile,save,fetcher=platformFetch){
  assert(profile?.scopes?.includes(PLAN),'ChatGPT plan permission is not enabled. Sign in again and approve plan usage.');
  if(profile.accessToken&&profile.expiresAt>Date.now()+60000)return profile;
  assert(nonempty(profile.refreshToken),'Sign in again to renew your ChatGPT connection.');
@@ -93,7 +107,7 @@ export async function accessProfile(profile,save,fetcher=fetch){
  assert(renewed.scopes.includes(PLAN),'ChatGPT plan permission is no longer enabled.');
  return renewed;
 }
-export async function signOut(profile,save,fetcher=fetch){
+export async function signOut(profile,save,fetcher=platformFetch){
  let revoked=false;
  if(profile.refreshToken){
   try{
@@ -107,7 +121,7 @@ export async function signOut(profile,save,fetcher=fetch){
  await save({clientId:profile.clientId,subject:profile.subject,email:profile.email});
  return revoked;
 }
-export async function listModels(profile,fetcher=fetch){
+export async function listModels(profile,fetcher=platformFetch){
  assert(profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const data=await json(RESOURCE+'/models',{headers:{authorization:'Bearer '+profile.accessToken}},fetcher);
  assert(Array.isArray(data.models),'Unexpected model catalog.');
@@ -238,7 +252,7 @@ export function reasoningChoices(slug){
  return [];
 }
 const effortLabels={none:'No reasoning',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Maximum'};
-export async function infer(profile,model,input,onDelta,fetcher=fetch,effort){
+export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort){
  assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');
  assert(profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:AbortSignal.timeout(180000),
@@ -366,7 +380,7 @@ async function main(){
    assert(models.length,'No eligible models were returned.');
    await promptForInference(models,question=>terminal.question(question),async(model,prompt,onDelta,effort,input)=>{
     profile=await accessProfile(profile,persist);
-    return infer(profile,model.slug,input,onDelta,fetch,effort);
+    return infer(profile,model.slug,input,onDelta,undefined,effort);
    });
   }finally{terminal.close();}
  });

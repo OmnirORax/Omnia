@@ -53,7 +53,7 @@ export function localChatGPTPlugin(){
      }
      if(body.action!=='chat'||!catalog.allows(profile,body.model)||!Array.isArray(body.input)||!body.input.length||body.input.length>200||body.input.some(m=>!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string'||!m.content.trim())||body.input.at(-1).role!=='user')return reply(400,{error:'Invalid chat request.'});
      stage='inference';
-     const result=await infer(profile,body.model,body.input,()=>{},fetch,body.effort);
+     const result=await infer(profile,body.model,body.input,()=>{},undefined,body.effort);
      return reply(200,{text:result});
     });
    }catch(error){if(!res.headersSent)reply(502,{error:chatFailure(error,stage)});}
