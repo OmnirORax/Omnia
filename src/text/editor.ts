@@ -1,3 +1,4 @@
+import {documentChat} from './documentChat.ts';
 import {ruleAuto} from '../scene/autoColors.ts';
 import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,useDocumentGpuGlow} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
@@ -45,15 +46,16 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let releaseActions:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
   let syncing=false,failed = false, editor: EditorView | undefined;
+  let streaming=false,chatAbort:AbortController|undefined,connectionAbort:AbortController|undefined;
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    releaseActions?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
+    chatAbort?.abort();connectionAbort?.abort();releaseActions?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
   function save() {
-    if (!editor||syncing) return;
+    if (!editor||syncing||streaming) return;
     try {
       const text = fromSource(sliceSource(editor.state));syncing=true;try{commit(text);failed=false;}finally{syncing=false;}
     } catch (error) { failed = true; feedback(error instanceof Error ? error.message : String(error)); }
@@ -84,8 +86,160 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if (cut) editor.dispatch(sourceTransaction(editor.state, ranges.map(r => ({ from:r.from,to:r.to,insert:toSource({version:1,content:[]}) }))));
     return true;
   };
+  const chat=documentChat();let chatting=false;
+  const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
+  const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
+  const input=document.createElement('textarea');input.rows=2;input.placeholder='Message ChatGPT';input.setAttribute('aria-label','Message ChatGPT');
+  const send=document.createElement('button');send.type='button';send.textContent='Send';
+  const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
+  const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
+  account.setAttribute('aria-label','ChatGPT account');model.setAttribute('aria-label','ChatGPT model');effort.setAttribute('aria-label','Thinking effort');
+  const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
+  const connect=makeButton('Refresh'),add=makeButton('Add account'),reconnect=makeButton('Reconnect'),remove=makeButton('Remove'),fresh=makeButton('New chat');
+  const options=(select:HTMLSelectElement,items:{value:string;label:string}[])=>select.replaceChildren(...items.map(item=>new Option(item.label,item.value)));
+  let models:Awaited<ReturnType<typeof chat.models>>=[],accounts:Awaited<ReturnType<typeof chat.accounts>>['accounts']=[],loading=false;
+  const selectedAccount=()=>accounts.find(a=>String(a.index)===account.value);
+  function updateControls(){
+    const busy=chatting||loading;
+    account.disabled=model.disabled=effort.disabled=connect.disabled=fresh.disabled=busy;
+    add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
+    reconnect.disabled=remove.disabled=busy||!selectedAccount();
+    send.disabled=loading||(!chatting&&!model.value);
+    send.textContent=chatting?'Stop':'Send';
+  }
+  function selectModel(preferred=''){
+    const selected=models.find(m=>m.slug===model.value);
+    options(effort,[{value:'',label:'Provider default'},...(selected?.efforts??[]).map(value=>({value,label:({none:'No reasoning',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Maximum'} as Record<string,string>)[value]??value}))]);
+    if(selected?.efforts.includes(preferred))effort.value=preferred;
+  }
+  function clearModels(){models=[];options(model,[]);selectModel();}
+  async function loadModels(preferredModel='',preferredEffort=''){
+    clearModels();
+    if(!selectedAccount()?.connected)return;
+    models=await chat.models(Number(account.value));
+    if(!view.root.isConnected)return;
+    options(model,models.map(m=>({value:m.slug,label:m.name})));
+    if(models.some(m=>m.slug===preferredModel))model.value=preferredModel;
+    selectModel(model.value===preferredModel?preferredEffort:'');
+  }
+  async function persistSelection(){
+    if(model.value&&selectedAccount()?.connected)await chat.selection(Number(account.value),model.value,effort.value);
+  }
+  function showAccounts(data:Awaited<ReturnType<typeof chat.accounts>>,preferred?:number){
+    accounts=data.accounts;
+    options(account,[{value:'',label:'Select account'},...accounts.map(a=>({value:String(a.index),label:a.name+(a.connected?'':' (sign in required)')}))]);
+    const next=preferred??data.selection?.account??accounts.find(a=>a.connected)?.index??accounts[0]?.index;
+    if(next!==undefined&&accounts.some(a=>a.index===next))account.value=String(next);
+    return data.selection?.account===Number(account.value)&&account.value?data.selection:null;
+  }
+  async function configure(reload:boolean){
+    if(loading||chatting)return;
+    loading=true;updateControls();
+    try{
+      const data=await chat.accounts();
+      if(!view.root.isConnected)return;
+      const previous=account.value,preferred=showAccounts(data,reload?undefined:previous?Number(previous):undefined);
+      if(!reload&&!previous)account.value='';
+      if(!reload||previous!==account.value)chat.reset();
+      await loadModels(preferred?.model,preferred?.effort);
+      if(!view.root.isConnected)return;
+      if(!reload)await persistSelection();
+    }catch(error){clearModels();if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
+    finally{loading=false;updateControls();}
+  }
+  async function manage(action:'add'|'reconnect'|'remove'){
+    if(loading||chatting)return;
+    const selected=selectedAccount();
+    if(action!=='add'&&!selected)return;
+    if(action==='remove'&&!confirm('Remove this ChatGPT connection from Omnia?'))return;
+    const controller=new AbortController();
+    if(action!=='remove')connectionAbort=controller;
+    loading=true;updateControls();
+    try{
+      if(action!=='remove')feedback('Complete ChatGPT sign-in in your browser.');
+      const data=await chat.connection(action,selected?.index??0,controller.signal);
+      if(!view.root.isConnected)return;
+      chat.reset();
+      const preferred=showAccounts(data,data.selected);
+      await loadModels(preferred?.model,preferred?.effort);
+      await persistSelection();
+      if(action==='remove')feedback(data.revoked?'ChatGPT connection removed.':'Connection removed locally; remote revocation not confirmed.');
+      else feedback(selectedAccount()?.connected?'ChatGPT connected.':'Sign in again and approve ChatGPT plan usage.');
+    }catch(error){if(view.root.isConnected)feedback(controller.signal.aborted?'ChatGPT sign-in cancelled.':error instanceof Error?error.message:String(error));}
+    finally{connectionAbort=undefined;loading=false;updateControls();}
+  }
+  async function remember(){
+    if(loading||chatting)return;
+    loading=true;updateControls();
+    try{await persistSelection();}catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
+    finally{loading=false;updateControls();}
+  }
+  connect.onclick=()=>{void configure(true);};
+  add.onclick=()=>{if(connectionAbort){connectionAbort.abort();return;}void manage('add');};
+  reconnect.onclick=()=>{void manage('reconnect');};
+  remove.onclick=()=>{void manage('remove');};
+  account.onchange=()=>{chat.reset();void configure(false);};
+  model.onchange=()=>{selectModel();void remember();};
+  effort.onchange=()=>{void remember();};
+  fresh.onclick=()=>{chat.reset();feedback('New ChatGPT conversation. Existing document retained.');input.focus();};
+  controls.append(connect,account,add,reconnect,remove,model,effort,fresh);
+  controls.addEventListener('keydown',event=>event.stopPropagation());
+  composer.append(input,send);
+  if(localChat){view.body.append(controls,composer);void configure(true);}
+  updateControls();
+  send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
+  composer.addEventListener('keydown',event=>{
+    event.stopPropagation();
+    if(event.target===input&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void sendChat();}
+  });
+  async function sendChat(){
+    if(!editor||chatting||loading||!model.value)return;
+    const target=editor;
+    const prompt=input.value.trim();
+    if(!prompt){input.focus();return;}
+    if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
+    const before=target.state.doc,at=before.length,selection=target.state.selection;
+    const prefix=(at?'\n\n':'')+'**You**\n\n'+prompt+'\n\n**ChatGPT**\n\n';
+    const original=JSON.stringify(fromSource(sliceSource(target.state)));
+    const controller=new AbortController();chatAbort=controller;
+    let pending='',shown=false,timer:ReturnType<typeof setTimeout>|undefined;
+    function transient(insert:string){
+      syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert},annotations:Transaction.addToHistory.of(false),selection:{anchor:at+insert.length},scrollIntoView:true});}finally{syncing=false;}
+    }
+    function flush(){
+      timer=undefined;if(!view.root.isConnected||controller.signal.aborted)return;
+      if(!shown){streaming=true;shown=true;transient(prefix);}
+      if(pending){const delta=pending;pending='';syncing=true;try{target.dispatch({changes:{from:target.state.doc.length,insert:delta},annotations:Transaction.addToHistory.of(false),selection:{anchor:target.state.doc.length+delta.length},scrollIntoView:true});}finally{syncing=false;}}
+    }
+    function restore(){
+      if(timer!==undefined)clearTimeout(timer);
+      if(shown&&view.root.isConnected){syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}finally{syncing=false;}}
+      streaming=false;shown=false;
+    }
+    chatting=true;updateControls();input.readOnly=true;feedback('ChatGPT is responding…');
+    try{
+      let length=at+prefix.length;
+      const result=await chat.send(prompt,delta=>{
+        if(!view.root.isConnected)return;
+        if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
+        length+=delta.length;if(length+2>200000)throw Error('Response exceeds the document size limit.');
+        streaming=true;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
+      },controller.signal,Number(account.value),model.value,effort.value||undefined);
+      restore();
+      if(controller.signal.aborted||!result||!view.root.isConnected)return;
+      const node=locate(read(),origin);
+      if(!node||JSON.stringify(inherited(node,read()).text??{version:1,content:[]})!==original||!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
+      const insert=prefix+result.text+'\n\n';
+      if(at+insert.length>200000)throw Error('Response exceeds the document size limit.');
+      target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
+      if(!failed){result.accept();input.value='';}
+      input.focus();
+    }catch(error){restore();if(view.root.isConnected)feedback(controller.signal.aborted?'ChatGPT generation stopped.':error instanceof Error?error.message:String(error));}
+    finally{chatAbort=undefined;chatting=false;updateControls();input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
+  }
   const bindings: import('@codemirror/view').KeyBinding[] = [
       { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
+      ...(localChat?[{key:'Mod-Enter',run:()=>{input.focus();return true;}}]:[]),
       ...documentFoldBindings,
       { key:'Mod-b',run:wrap('**') }, { key:'Mod-i',run:wrap('*') },
       { key:'Mod-ArrowUp',run:moveLines(-1) }, { key:'Mod-ArrowDown',run:moveLines(1) },
@@ -101,6 +255,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const shortcutMap=new Compartment();
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
+    EditorState.transactionFilter.of(tr=>streaming&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), glyphField.init(() => source.glyphs), glyphHistory, history(),compactDocumentPaste,documentBrackets,lexiconAnnotations(read),
     EditorView.clickAddsSelectionRange.of(event => event.altKey), documentMouseSelection(), drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}), EditorView.lineWrapping, scrollPastEnd(),
     markdown({ extensions:[Strikethrough,TaskList,Table],addKeymap:false }), documentTablePresentation(read), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,
@@ -142,12 +297,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let laidOutPalette=false,laidOutTypography='';
   let gpuGlow:typeof palettePaint.gpuPixelGlow;
   function refreshAppearance(){
-    if(editor&&!failed&&!syncing){
+    if(editor&&!failed&&!syncing&&!streaming){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
       if(latest)view.setTitle(latest.label||'Document');
       const current=fromSource(sliceSource(editor.state));
       if(node&&JSON.stringify(current)!==JSON.stringify(text??{version:1,content:[]})){
-        queueMicrotask(()=>{if(!view.root.isConnected||!editor)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,next),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
+        queueMicrotask(()=>{if(!view.root.isConnected||!editor||streaming)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,next),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
       }
     }
 
@@ -205,7 +360,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   refreshAppearance();queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,previewAppearance:refreshPaint};
 }
 
-const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};
+const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};
 export function documentShortcutCatalog(){
  const custom=Object.entries(DOCUMENT_SHORTCUT_LABELS).map(([key,label])=>({key,run:Object.assign(()=>true,{shortcutLabel:label})}));
  const headings=[1,2,3,4,5,6].map(n=>({key:`Mod-F${n}`,run:Object.assign(()=>true,{shortcutLabel:`Heading ${n}`})}));
