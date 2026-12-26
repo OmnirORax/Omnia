@@ -1,4 +1,4 @@
-export const AUTO_COLOR_CHANNELS=['text','textGlow','border','buttonBorder','background','button','icon','nodes','binders'] as const;
+export const AUTO_COLOR_CHANNELS=['text','textGlow','buttonText','border','buttonBorder','background','button','icon','nodes','binders'] as const;
 export type AutoColorChannel=typeof AUTO_COLOR_CHANNELS[number];
 
 /** Motif source routing can be more specific than the AC participation switches. */
@@ -21,7 +21,7 @@ export function motifAutoChannel(channel:MotifColorChannel):AutoColorChannel|und
  return MOTIF_GLOW_CHANNELS.some(c=>c===channel)?'textGlow':channel as AutoColorChannel;
 }
 export const AUTO_COLOR_LABELS:Record<AutoColorChannel,string>={
- text:'Text',textGlow:'Glow',border:'Window borders',buttonBorder:'Button contours',background:'Window backgrounds',
+ text:'Text',textGlow:'Glow',buttonText:'Button text',border:'Window borders',buttonBorder:'Button contours',background:'Window backgrounds',
  button:'Button surfaces',icon:'Icons',nodes:'Node surfaces',binders:'Binder surfaces',
 };
 export const MOTIF_GLOW_LABELS:Record<typeof MOTIF_GLOW_CHANNELS[number],string>={
@@ -35,11 +35,12 @@ export type PaintLeafKey=`${PaintSource}:${PaintLeaf}`;
 export type GlowLeafKey=`${PaintSource}:${GlowLeaf}`;
 export const PAINT_SOURCES=['ordinary','motif'] as const;
 export const PAINT_LEAVES:readonly PaintLeaf[]=MOTIF_COLOR_CHANNELS.filter((c):c is PaintLeaf=>c!=='textGlow');
-/** Node-scoped AC omits global-only mouse-trail and ripple carriers. */
-export const NODE_PAINT_LEAVES:readonly PaintLeaf[]=PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple');
+/** Node-scoped AC omits global-only native slider text, mouse-trail and ripple carriers. */
+export const NODE_PAINT_LEAVES:readonly PaintLeaf[]=PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple'&&leaf!=='buttonText');
 /** User-facing carriers group the ink and glow leaves edited by one AC target. */
 export const PAINT_CARRIERS=[
  {id:'text',label:'Text and icons',icon:'T',leaves:['text','icon','glyphGlow']},
+ {id:'buttonText',label:'Button text',icon:'▭ T',leaves:['buttonText']},
  {id:'textContour',label:'Text edge',icon:'T◌',leaves:['textContour']},
  {id:'windowContours',label:'Window contours',icon:'□',leaves:['border','borderGlow']},
  {id:'backgrounds',label:'Backgrounds',icon:'■',leaves:['background']},

@@ -1,4 +1,4 @@
-// Appearance-only website defaults captured from the approved workspace profile.
+// Appearance-only website defaults captured from the latest approved workspace profile.
 // Imported font binaries and image-derived palette samples are intentionally excluded.
 export const WEBSITE_APPEARANCE_DEFAULTS = {
   "text": {
@@ -263,7 +263,7 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
                 "brightness": 0,
                 "transparency": 0,
                 "color": null,
-                "saturation": 1,
+                "saturation": 0.33333333333000015,
                 "fillGain": 1
               }
             },
@@ -556,25 +556,27 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
         "nodeGlow",
         "binderGlow",
         "buttonBorderGlow",
-        "trailGlow"
+        "trailGlow",
+        "buttonText"
       ],
       "paintLocks": [
         "ordinary:text",
         "ordinary:border",
         "ordinary:buttonBorder",
+        "ordinary:background",
         "ordinary:button",
         "ordinary:icon",
         "ordinary:nodes",
         "ordinary:binders",
         "ordinary:textContour",
         "ordinary:checkbox",
-        "ordinary:ripple",
         "ordinary:glyphGlow",
         "ordinary:borderGlow",
         "ordinary:nodeGlow",
         "ordinary:binderGlow",
         "ordinary:buttonBorderGlow",
-        "ordinary:trailGlow"
+        "ordinary:trailGlow",
+        "ordinary:buttonText"
       ]
     }
   },

@@ -297,6 +297,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const all=availableCarrierLeaves;
   button(sources,'AC',all,'AC');
   button(targets,carrier('text').label,carrier('text').leaves,'T');
+  if(!origin)button(targets,carrier('buttonText').label,carrier('buttonText').leaves,'▭ T');
   button(targets,carrier('textContour').label,carrier('textContour').leaves,'T').classList.add('ac-paint-text-contour');
   button(targets,carrier('windowContours').label,carrier('windowContours').leaves,'').classList.add('ac-paint-contour');
   button(targets,carrier('backgrounds').label,carrier('backgrounds').leaves,'').classList.add('ac-paint-background');

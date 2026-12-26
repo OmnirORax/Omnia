@@ -1,4 +1,4 @@
-import {withoutRootPresentationPaint,spatialStyleChanges} from './spatialPresentationStyle.ts';
+import {withoutRootPresentationPaint,withoutSpatialOutputStyles,spatialStyleChanges} from './spatialPresentationStyle.ts';
 import {BUTTON_CONTOUR_SELECTOR,UI_BORDER_SELECTOR} from '../composer/runtime/appearance/registry.ts';
 import {nativeAppearance} from '../composer/runtime/historyBridge.ts';
 
@@ -32,7 +32,6 @@ function outerSvg(element:SVGElement){
 }
 export type PaintReporter=(entry:PaintElement,part:PaintPart)=>{status:'automatic'|'manual'|'excluded'|'unsupported';reason:string}|undefined;
 
-const withoutOutputStyles=(style:string)=>style.replace(/--omnium-native-spatial-(?:x|y|field|background-ink|button-ink|icon-opacity|icon-brightness):[^;]*;?/g,'').trim();
 export const spatialOutput=(node:Node)=>node instanceof Element&&node.hasAttribute('data-spatial-presentation');
 export const nativeArtwork=/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20E3\uFE0F]/u;
 
@@ -292,7 +291,7 @@ export function createSpatialPaintDiscovery(){
     continue;
    }
    if(attribute==='style'&&(target instanceof HTMLElement||target instanceof SVGSVGElement)){
-    let before=withoutOutputStyles(record.oldValue??''),after=withoutOutputStyles(target.style.cssText);
+    let before=withoutSpatialOutputStyles(record.oldValue??''),after=withoutSpatialOutputStyles(target.style.cssText);
     if(target===root){before=withoutRootPresentationPaint(before);after=withoutRootPresentationPaint(after);}
     if(before===after)continue;
     const change=spatialStyleChanges(before,after);

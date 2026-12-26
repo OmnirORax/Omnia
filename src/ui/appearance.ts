@@ -1,6 +1,6 @@
 import {sameValue} from '../core/equality.ts';
-import {createRootPaintRevision} from './spatialPresentationStyle.ts';
-import {ruleAuto,ruleAutoGlow,paintLeafActive,type AutoColorRule} from '../scene/autoColors.ts';
+import {createRootPaintRevision,NATIVE_SPATIAL_INK_CHANNELS} from './spatialPresentationStyle.ts';
+import {ruleAuto,ruleAutoGlow,paintLeafActive,paintCarrierActive,type AutoColorRule} from '../scene/autoColors.ts';
 import {activeUiEmission,activeACGlow,acCoreRadiance,acCoreHighlight,acHueRGB,acRawHueStrength,acHueShift,acRotateHueRGB,acTextEmissionEnabled} from '../properties/uiEmission.ts';
 import {acSourceInkRGB,acSourceTuning,acAdjustInkRGB,acMaterialDisplayRGB} from '../properties/acSourceInk.ts';
 import {acEmissionResponse,limitACEmissionColor} from '../text/uiEmissionACComposite.ts';
@@ -26,7 +26,7 @@ export function textStyle(paint?:Paint){const style={color:'',fontFamily:'',text
  * Resolve their uniform ink from AC, independently for fill and emission.
  * Spatially enrolled glyphs replace this native presentation, not its source settings.
  */
-export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undefined,palette:TextPalette|undefined,fillChannel:'text'|'checkbox'='text',preview?:{channel:MotifColorChannel;source:PaintSource;leaf?:GlowLeaf}){
+export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undefined,palette:TextPalette|undefined,fillChannel:'text'|'checkbox'='text',preview?:{channel:MotifColorChannel;source:PaintSource;leaf?:GlowLeaf;inkOnly?:boolean}){
  const base=renderedTextPaint(paint,false);
  const emission=activeUiEmission(palette),glow=activeACGlow(emission);
  if(!palette?.colors.length||!emission||!glow||!rule?.enabled)return base;
@@ -58,7 +58,7 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
   const limit=fillChannel==='text'&&(!previewChannel||previewChannel==='text')?material?.textColorLimit:undefined;
   color=hex(limit?.enabled?limitACEmissionColor(adjusted,adjusted,limit):adjusted);
  }
- if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
+ if(preview?.inkOnly||!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  const profile=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
  const mappedGlow=preview?.leaf==='borderGlow'?windowContourRenderGlow(palette,profile):profile;
  const inherited=preview?.leaf==='borderGlow'&&windowContourUsesNativeShadow(palette,true)?nativeWindowContourColor(palette,mappedGlow):undefined;
@@ -111,12 +111,15 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   const checkbox=nativeACTextPaint(text,rule,appearance?.text?.palette,'checkbox');
   root.setProperty('--visual-checkbox-ink',checkbox.opacity===undefined?checkbox.color:paintColor({color:checkbox.color,opacity:checkbox.opacity}));
   const palette=appearance?.text?.palette;
-  for(const channel of ['background','button'] as const){
-   const automatic=!!palette?.colors.length&&ruleAuto(rule,channel),source=motifMapped(palette,channel)?'motif':'ordinary';
+  for(const channel of NATIVE_SPATIAL_INK_CHANNELS){
+   const automatic=!!palette?.colors.length&&(channel==='buttonText'?paintCarrierActive(rule,channel):ruleAuto(rule,channel));
    document.documentElement.toggleAttribute('data-spatial-auto-'+channel,automatic);
-   const p=nativeACTextPaint(text,rule,palette,'text',{channel,source});
-   const tuning=effectivePaintTuning(palette,channel,automatic);
-   root.setProperty('--omnium-native-spatial-'+channel+'-ink',automatic?paintColor({color:p.color,opacity:1-tuning.transparency}):'');
+   const key=`--omnium-native-spatial-${channel}-ink`;
+   if(!automatic){root.removeProperty(key);continue;}
+   const source=motifMapped(palette,channel)?'motif':'ordinary';
+   const p=nativeACTextPaint(text,rule,palette,'text',{channel,source,inkOnly:true});
+   const value=paintColor({color:p.color,opacity:p.opacity??1});
+   if(root.getPropertyValue(key)!==value)root.setProperty(key,value);
   }
   const iconTuning=effectivePaintTuning(palette,'icon',ruleAuto(rule,'icon'));
   root.setProperty('--omnium-native-spatial-icon-brightness',String(iconTuning.material?1:iconTuning.brightness));

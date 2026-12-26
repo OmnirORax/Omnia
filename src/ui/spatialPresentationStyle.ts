@@ -1,3 +1,10 @@
+/** Native paint outputs are presentation only, not discovery inputs. The
+ * channel list drives both the root writer and the discovery filter. */
+export const NATIVE_SPATIAL_INK_CHANNELS=['background','button','buttonText'] as const;
+const nativeOutputNames=['x','y','field',...NATIVE_SPATIAL_INK_CHANNELS.map(channel=>`${channel}-ink`),'icon-opacity','icon-brightness'];
+const nativeOutputPattern=new RegExp(`--omnium-native-spatial-(?:${nativeOutputNames.join('|')}):[^;]*;?`,'g');
+export function withoutSpatialOutputStyles(css:string){return css.replace(nativeOutputPattern,'').trim();}
+
 /** Root output paint is already routed to its renderers. Only changes to native
  * coverage/geometry need discovery. Preserve unrelated custom and geometry
  * properties, even if they happen to have a visual-looking name. */

@@ -104,3 +104,9 @@
  syntax:"*";
  inherits:false;
 }
+
+/* Numeric values are native form-control ink, not reconstructed glyph masks.
+   Like other native spatial outputs, this changes paint without rediscovery. */
+:root[data-spatial-auto-buttonText] .value-range-box > input {
+ color:var(--omnium-native-spatial-buttonText-ink) !important;
+}
