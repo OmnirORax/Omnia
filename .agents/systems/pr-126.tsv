@@ -113,3 +113,4 @@ dcf2f4b8f2506513a10aafda9229e9eb3770f791	2026-12-26T20:35:00+01:00	auto-colorer	
 e847bc416aae2f3efcbefb10a02dcfa17d397193	2026-12-26T20:50:00+01:00	auto-colorer	126	Apply slider text color limit without carrier enrollment
 6bf5b211a36d19e201d32699b9a41232ee090c86	2026-12-26T20:50:00+01:00	auto-colorer	126	Load slider text settings when its independent color limit is enabled
 1a1cdf39e3eb3bccc9ea4c75041e40fc9cec4057	2026-12-26T20:50:00+01:00	auto-colorer	126	Test inherited slider text color limiting without enrollment
+3d652b824c534bd02c6be0b0cc60c0a6e62d24bb	2026-12-26T21:05:00+01:00	auto-colorer	126	Always resolve slider text settings for its independent limit
