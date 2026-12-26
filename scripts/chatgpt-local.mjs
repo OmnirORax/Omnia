@@ -230,11 +230,20 @@ export async function streamText(response,onDelta=()=>{},secrets=[]){
  assert(complete,'Inference stream ended before completion. ('+metadata.description+').');
  return text;
 }
-export async function infer(profile,model,input,onDelta,fetcher=fetch){
+// Public Responses API capabilities; unknown models retain provider default.
+export function reasoningChoices(slug){
+ const standard=['low','medium','high','xhigh','max'];
+ if(['gpt-6.3-astra','gpt-6.2-astra','gpt-6.2-sol'].includes(slug))return standard;
+ if(['gpt-6.1-terra','gpt-6-luna','gpt-6-sol'].includes(slug))return ['none',...standard];
+ return [];
+}
+const effortLabels={none:'No reasoning',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Maximum'};
+export async function infer(profile,model,input,onDelta,fetcher=fetch,effort){
+ assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');
  assert(profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:AbortSignal.timeout(180000),
   headers:{authorization:'Bearer '+profile.accessToken,'content-type':'application/json',accept:'text/event-stream'},
-  body:JSON.stringify({model,input:[{role:'user',content:input}],store:false,stream:true})});
+  body:JSON.stringify({model,input:[{role:'user',content:input}],store:false,stream:true,...(effort===undefined?{}:{reasoning:{effort}})})});
  return streamText(response,onDelta,[profile.accessToken,profile.refreshToken,profile.idToken,profile.email,input]);
 }
 
@@ -294,10 +303,22 @@ export async function promptForInference(models,ask,request,{log=console.log,wri
   if(selected.toLowerCase()==='q')return;
   const model=models[selected===''?0:Number(selected)-1];
   if(!model){report('Invalid model selection.');continue;}
+  const efforts=reasoningChoices(model.slug);
+  let effort;
+  if(efforts.length){
+   log('0. Provider default');
+   efforts.forEach((value,i)=>log((i+1)+'. '+effortLabels[value]+' ('+value+')'));
+   const choice=(await ask('Thinking effort [0, q to quit]: ')).trim();
+   if(choice.toLowerCase()==='q')return;
+   if(choice!==''&&choice!=='0'){
+    effort=efforts[Number(choice)-1];
+    if(!effort){report('Invalid thinking effort.');continue;}
+   }
+  }
   const prompt=await ask('Prompt [Reply exactly: Omnia is connected.]: ');
   log('Using ChatGPT plan:');
   try{
-   const result=await request(model,prompt||'Reply exactly: Omnia is connected.',delta=>write(delta.replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'')));
+   const result=await request(model,prompt||'Reply exactly: Omnia is connected.',delta=>write(delta.replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'')),effort);
    assert(result.trim(),'Completed response was empty.');
    log('\nCompleted. Manage usage: https://chatgpt.com/settings/usage');return;
   }catch(error){
@@ -333,9 +354,9 @@ async function main(){
    assert(profile.scopes.includes(PLAN),'Plan usage was not granted. Reauthorize to enable it.');
    const models=await listModels(profile);
    assert(models.length,'No eligible models were returned.');
-   await promptForInference(models,question=>terminal.question(question),async(model,prompt,onDelta)=>{
+   await promptForInference(models,question=>terminal.question(question),async(model,prompt,onDelta,effort)=>{
     profile=await accessProfile(profile,persist);
-    return infer(profile,model.slug,prompt,onDelta);
+    return infer(profile,model.slug,prompt,onDelta,fetch,effort);
    });
   }finally{terminal.close();}
  });

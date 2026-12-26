@@ -140,3 +140,16 @@ test('nested SSE errors report bounded messages without exposing credentials or 
 test('top-level SSE error message is surfaced when no code is supplied',async()=>{
  await assert.rejects(streamText(events(['data: {"type":"error","message":"Unsupported request parameter"}\n\n'])),/error code=none; message=Unsupported request parameter/);
 });
+
+ test('explicit thinking effort is transmitted without changing subscription request',async()=>{
+ const questions=['','1','hi'];
+ await promptForInference([{slug:'gpt-6.2-sol',name:'Sol'}],async()=>questions.shift(),async(model,prompt,delta,effort)=>{
+ assert.equal(effort,'low');
+ return infer(profile,model.slug,prompt,delta,async(url,req)=>{
+ assert.deepEqual(JSON.parse(req.body).reasoning,{effort:'low'});
+ return events(['data: {"type":"response.output_text.delta","delta":"ok"}\n\n','data: {"type":"response.completed"}\n\n']);
+ },effort);
+ },{log:()=>{},write:()=>{}});
+ assert.equal(questions.length,0);
+ await assert.rejects(infer(profile,'gpt-6.2-sol','hi',()=>{},()=>assert.fail(),'none'),/Unsupported reasoning/);
+ });
