@@ -78,6 +78,7 @@ import { TARGETS,spatialPaintChannel } from './composer/runtime/appearance/regis
 import { updateUIAppearance } from './ui/appearance.ts';
 import { resolvedInkSettings } from './scene/presetInkLibrary.ts';
 import { paintLeafActive } from './scene/autoColors.ts';
+import { paintLeafTuning } from './scene/imageV2Settings.ts';
 import { bind, locate, resolve, sameOrigin, setInvariant, type Binding, type Origin, type Vec3, type World } from './core/model.ts';
 import { capabilities, translate } from './core/capabilities.ts';
 import { createSelection } from './core/selection.ts';
@@ -477,7 +478,9 @@ window.addEventListener(SYSTEM_MESSAGE,event=>{message=(event as CustomEvent<str
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
 function nativeSliderSettings(world:World){
  const rule=world.appearance?.imageColors?.default;
- return paintLeafActive(rule,'ordinary','sliderText')||paintLeafActive(rule,'ordinary','sliderTextGlow')?resolvedInkSettings(world,rule?.imageV2):undefined;
+ const settings=resolvedInkSettings(world,rule?.imageV2);
+ const sliderTextLimit=settings&&paintLeafTuning(settings,'ordinary','sliderText').material?.textColorLimit;
+ return paintLeafActive(rule,'ordinary','sliderText')||paintLeafActive(rule,'ordinary','sliderTextGlow')||sliderTextLimit?.enabled?settings:undefined;
 }
 function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world),false,nativeSliderSettings(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
 function close(){if(viewHistory.rendering){renderClose();return;}viewHistory.hideMenu();}
