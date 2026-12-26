@@ -96,10 +96,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   account.setAttribute('aria-label','ChatGPT account');model.setAttribute('aria-label','ChatGPT model');effort.setAttribute('aria-label','Thinking effort');
   const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
   const icons:Record<string,string[]>={
-    Edit:['M12 20h9','M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z'],
     Regenerate:['M20 7v5h-5','M4 17v-5h5','M5.5 9A7 7 0 0 1 18 6l2 3','M4 15l2 3a7 7 0 0 0 12.5-3'],
-    Branches:['M6 3v12a4 4 0 0 0 4 4h2','M6 9h8a4 4 0 0 0 4-4','M18 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4','M15 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4'],
-    Copy:['M8 8h12v13H8z','M16 8V3H4v13h4'],
     Send:['M12 20V4','m5 11 7-7 7 7'],
     Stop:['M6 6h12v12H6z'],
     Account:['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']
@@ -112,7 +109,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     for(const d of icons[label]??[]){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);svg.append(path);}
     button.replaceChildren(svg);
   }
-  const connect=makeButton('Refresh'),add=makeButton('Add account'),reconnect=makeButton('Reconnect'),remove=makeButton('Remove'),fresh=makeButton('New chat');
+  const connect=makeButton('Refresh'),add=makeButton('Add account'),reconnect=makeButton('Reconnect'),remove=makeButton('Remove');
   const accountToggle=makeButton('Account'),accountPanel=document.createElement('div');
   accountPanel.className='document-chat-account';accountPanel.hidden=true;
   setIcon(accountToggle,'Account');accountToggle.setAttribute('aria-expanded','false');
@@ -125,7 +122,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   function updateControls(){
     const busy=chatting||loading;
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
-    fresh.disabled=busy||!selectedAccount()?.connected;
+    regenerate.disabled=busy||!selectedAccount()?.connected||!model.value;
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     reconnect.disabled=remove.disabled=busy||!selectedAccount();
     send.disabled=loading||(!chatting&&!model.value);
@@ -165,7 +162,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const previous=account.value,preferred=showAccounts(data,reload?undefined:previous?Number(previous):undefined);
       if(!reload&&!previous)account.value='';
       await loadModels(preferred?.model,preferred?.effort);
-      await refreshMessages();
       if(!view.root.isConnected)return;
       if(!reload)await persistSelection();
     }catch(error){clearModels();if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
@@ -204,17 +200,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   account.onchange=()=>{void configure(false);};
   model.onchange=()=>{selectModel();void remember();};
   effort.onchange=()=>{void remember();};
-  fresh.onclick=async()=>{
-    if(loading||chatting||!selectedAccount()?.connected)return;
-    loading=true;updateControls();
-    try{if(editor?.state.doc.length&&!confirm('Clear this document and start a new conversation?'))return;await chat.reset(Number(account.value));if(editor)editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:''}});await refreshMessages();if(view.root.isConnected){feedback('New ChatGPT conversation.');input.focus();}}
-    catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
-    finally{loading=false;updateControls();}
-  };
-  const messagePicker=document.createElement('select');messagePicker.setAttribute('aria-label','Conversation message');
-  const editMessage=makeButton('Edit'),regenerate=makeButton('Regenerate'),copyMessage=makeButton('Copy'),branches=makeButton('Branches');
-  setIcon(editMessage,'Edit');setIcon(regenerate,'Regenerate');setIcon(copyMessage,'Copy');setIcon(branches,'Branches');
-  let turns:{role:string;content:string}[]=[],savedBranches:{id:string;preview:string}[]=[];
+  const regenerate=makeButton('Regenerate');setIcon(regenerate,'Regenerate');
   function visibleMessages(source:string){
     const markers=[...source.matchAll(/^\*\*(You|ChatGPT)\*\*[ \t]*$/gm)];
     const result:{role:string;content:string;from:number}[]=[];
@@ -226,51 +212,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     markers.forEach((m,i)=>add(m[1]==='You'?'user':'assistant',m.index!,m.index!+m[0].length,markers[i+1]?.index??source.length));
     return result;
   }
-  function refreshVisible(){
-    const previous=messagePicker.value;
-    turns=visibleMessages(editor?.state.doc.toString()??'').map(({role,content})=>({role,content}));
-    options(messagePicker,turns.map((t,i)=>({value:String(i),label:(t.role==='user'?'You: ':'ChatGPT: ')+t.content.slice(0,50)})));
-    messagePicker.value=turns[Number(previous)]&&previous!==''?previous:String(turns.length-1);
-  }
-  async function refreshMessages(){
-    if(!selectedAccount()?.connected)return;
-    const state=await chat.inspect(Number(account.value));
-    if(!view.root.isConnected)return;
-    savedBranches=state.branches;refreshVisible();
-  }
-  copyMessage.onclick=()=>{const t=turns[Number(messagePicker.value)];if(t)void navigator.clipboard.writeText(t.content).catch(()=>feedback('Could not copy message.'));};
-  editMessage.onclick=()=>{
-    if(chatting||loading)return;
-    const n=Number(messagePicker.value),t=turns[n];
-    if(!t||t.role!=='user')return;
-    const value=window.prompt('Edit message and resend',t.content);
-    if(value?.trim())void sendChat(value.trim(),n);
-  };
   regenerate.onclick=()=>{
-    if(chatting||loading)return;
-    const n=Number(messagePicker.value),t=turns[n];
-    if(!t)return;
-    let p=n;while(p>=0&&turns[p].role!=='user')p--;
-    if(p>=0)void sendChat(turns[p].content,p);
+    if(!editor||chatting||loading)return;
+    const messages=visibleMessages(editor.state.doc.toString());
+    const cursor=editor.state.selection.main.head;
+    let p=messages.length-1;while(p>=0&&messages[p].from>cursor)p--;
+    while(p>=0&&messages[p].role!=='user')p--;
+    if(p<0){feedback('Place the cursor in a conversation message to regenerate.');return;}
+    if(p+2<messages.length&&!confirm('Regenerate from this message and replace all subsequent conversation text?'))return;
+    void sendChat(messages[p].content,p);
   };
-  branches.onclick=async()=>{
-    if(chatting||loading)return;
-    if(!savedBranches.length){feedback('No alternate conversation branches.');return;}
-    const pick=window.prompt(savedBranches.map((b,i)=>(i+1)+'. '+b.preview).join('\\n'),'1');
-    const b=savedBranches[Number(pick)-1];if(pick===null||!b)return;
-    try{
-      await chat.sync(Number(account.value),turns);
-      await chat.branch(Number(account.value),b.id);
-      const state=await chat.inspect(Number(account.value));
-      if(editor&&view.root.isConnected){
-        const insert=state.turns.map(t=>'**'+(t.role==='user'?'You':'ChatGPT')+'**\n\n'+t.content).join('\n\n');
-        editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert}});
-      }
-      await refreshMessages();feedback('Conversation branch switched.');
-    }
-    catch(error){feedback(error instanceof Error?error.message:String(error));}
-  };
-  controls.append(accountToggle,model,effort,fresh,messagePicker,editMessage,regenerate,copyMessage,branches,accountPanel);
+  controls.append(accountToggle,model,effort,regenerate,accountPanel);
   controls.addEventListener('keydown',event=>event.stopPropagation());
   composer.append(input,send);
   const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
@@ -278,7 +230,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
   for(let i=0;i<6;i++){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');path.setAttribute('transform','rotate('+(i*60)+' 16 16)');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2.1');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);}
   chatToggle.append(svg);
-  fresh.title='New chat';fresh.setAttribute('aria-label','New chat');fresh.classList.add('document-chat-icon');fresh.replaceChildren(svg.cloneNode(true));
   let chatConfigured=false;
   function showChat(open:boolean){chatPanel.hidden=!open;chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(chatPanel.hidden);
@@ -339,7 +290,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
         input.value='';send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
-        try{await result.accept();await refreshMessages();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
+        try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
       input.focus();
      }catch(error){
@@ -351,7 +302,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
             const insert=(replaceFrom?'\n\n':'')+'**You**\n\n'+prompt+(received?'\n\n**ChatGPT**\n\n'+received:'')+'\n\n';
             {
               target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
-              if(!failed){input.value='';refreshVisible();}
+              if(!failed){input.value='';}
             }
           }
           feedback('ChatGPT generation stopped.');
@@ -407,7 +358,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         } catch { return false; }
       },
     }),
-    EditorView.updateListener.of(update => { if (update.docChanged) {save();if(!streaming&&!syncing)refreshVisible();} }),
+    EditorView.updateListener.of(update => { if (update.docChanged) save(); }),
     EditorView.theme({ '&':{ backgroundColor:'transparent',fontSize:'inherit',color:'inherit' },'.cm-content':{fontFamily:'inherit',padding:'0',minHeight:'120px'},'.cm-scroller':{overflow:'auto',fontFamily:'inherit'},'&.cm-focused':{outline:'none'},'.cm-cursorLayer':{mixBlendMode:'difference'},'.cm-cursor, &.cm-focused .cm-cursor':{borderLeft:'2px solid #ffffff',marginLeft:'-1px',filter:'brightness(0) invert(1)'},'&.cm-editor .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor.cm-focused .cm-scroller > .cm-selectionLayer .cm-selectionBackground':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',outlineOffset:'-1px',boxShadow:'var(--document-highlight-glow)'},'&.cm-editor .cm-searchMatch':{backgroundColor:'color-mix(in srgb,var(--document-highlight-fill),transparent 50%)'},'&.cm-editor .cm-searchMatch-selected':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',boxShadow:'var(--document-highlight-glow)'},'.cm-panels':{backgroundColor:'#191c1b',color:'inherit'},'.cm-search':{fontSize:'calc(11px * var(--visual-text-scale, 1))',padding:'4px'},'.cm-search label':{display:'inline-flex'},'.cm-search input':{width:'90px'},'.cm-search input[type=checkbox]':{width:'auto'} }, {dark:true}),
   ] }) });
   releaseShortcuts=shortcuts.subscribe(()=>{if(editor)editor.dispatch({effects:shortcutMap.reconfigure(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings))))});});
