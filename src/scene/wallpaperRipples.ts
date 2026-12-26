@@ -52,12 +52,6 @@ export const rippleFragmentDeclarations=`
   if(rippleInk.a<.5){
    vec2 emitter=(rippleEventV.xy+direction*clamp(d,max(0.0,rippleEventV.z-halfWidth),rippleEventV.z+halfWidth))/rippleSize;
    sourceInk=ripplePatternEnabled?texture2D(ripplePattern,emitter).rgb:sampleStaticWallpaperDisplay(emitter,1.0/rippleSize);
-   // Wallpaper supplies hue/chroma, not the emission's brightness. Keep
-   // explicit motif/pattern colors and material brightness controls intact.
-   if(!ripplePatternEnabled){
-    float peak=uiPeak(sourceInk);
-    sourceInk=peak>0.00001?sourceInk/peak:vec3(1.0);
-   }
   }
   vec3 displayInk=rippleMaterialEnabled?acMaterialInk(sourceInk,rippleSourceMaterial,rippleMaterial,vec3(0.0),false,rippleInkTuning.x):sourceInk*rippleInkTuning.x;
   vec3 ink=linearColour(displayInk);

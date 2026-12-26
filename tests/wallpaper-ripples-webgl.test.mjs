@@ -59,13 +59,6 @@ test('wallpaper click and movement ripples compile and change pixels with sample
     now+=100;pointer('pointermove',8,32);now+=100;pointer('pointermove',48,32);now+=100;
     const moved=draw(),movement=wallpaper.rippleMetrics();
     if(!movement.activeWaves||!changed(moved,baseline))throw Error('Movement ripple did not render: '+JSON.stringify(movement));
-    // Sampled ripple ink retains its hue but does not inherit wallpaper darkness.
-    settings(false,false);
-    context.fillStyle='#080202';context.fillRect(0,0,64,64);
-    void wallpaper.setSource(source);settings(false,true);
-    const darkBase=draw();pointer('pointerdown',32,32);now+=200;
-    const darkRipple=draw();
-    if(!darkRipple.some((v,i)=>i%4===0&&v>darkBase[i]+100&&v>darkRipple[i+1]+40))throw Error('Dark wallpaper suppressed sampled ripple emission');
     // Refraction must actually resample a patterned wallpaper without emission.
     settings(false,false);
     for(let i=0;i<64;i+=8){context.fillStyle=i%16===0?'#ffffff':'#111111';context.fillRect(i,0,8,64);}
