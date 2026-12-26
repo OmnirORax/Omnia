@@ -167,14 +167,23 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const configuredCursor=(glyph:string,value='')=>{const key=glyph+':'+value;if(key!==lastCursorKey){lastCursorKey=key;lastCursorImage=cursorGlyph(glyph,value);}return lastCursorImage;};
   let cursorRoot:HTMLElement|undefined,previousCursor='',previousPriority='';
   let lastArithmeticRoot:HTMLElement|undefined;
+  const inheritedAmounts=new WeakMap<HTMLElement,Record<SelectionMode,number>>();
   inheritedValueStepper=(low,high)=>{
-    const root=cursorRoot??lastArithmeticRoot,mode=modeFor(root),increment=root?amountFor(root,'increment'):1,multiply=root?amountFor(root,'multiply'):2;
-    const denominator=mode==='multiply'?undefined:mode==='fraction'&&root?Math.max(1,Math.round(amountFor(root,'fraction'))):root?grids.get(root)?.denominator:undefined;
-    const bounds={low,high},grid=denominator?new FractionGrid(denominator,bounds):undefined;
+    const source=cursorRoot??lastArithmeticRoot,mode=modeFor(source),root=document.createElement('span');
+    const amounts={increment:source?amountFor(source,'increment'):1,multiply:source?amountFor(source,'multiply'):2,fraction:source?amountFor(source,'fraction'):2};
+    inheritedAmounts.set(root,amounts);
+    if(mode)buttonModes.set(root,mode);
+    const sourceGrid=source?grids.get(source):undefined;
+    if(sourceGrid&&mode!=='multiply')grids.set(root,new FractionGrid(sourceGrid.denominator,undefined,sourceGrid.direct));
+    let actual=low;
+    const write=(n:number)=>{actual=Math.max(low,Math.min(high,Number(n.toPrecision(12))));return true;};
+    const config=()=>({value:actual,min:low,max:high});
+    const adapter:ValueDragAdapter={actual:()=>actual,bounds:()=>({min:low,max:high}),read:config,input:write,subdivide:write,increment:n=>{write(actual+n);return config();},scale:n=>{write(actual*n);return config();},commit:()=>{},cancel:()=>{}};
+    const current:Drag={id:-1,root,adapter,config:config(),x:0,y:0,active:true,selected:mode,configuring:false,baseline:low,released:true,next:low};
     return (value,direction)=>{
-      if(grid){const target=grid.step(value,bounds,direction,Math.max(1,Math.round(increment)));grid.apply(target,()=>true,()=>target.target);return target.target;}
-      const step=arithmeticStep(direction,mode,increment,multiply);
-      return Math.max(low,Math.min(high,Number((step.delta!==undefined?value+step.delta:value*step.factor).toPrecision(12))));
+      actual=value;current.next=value;current.config=config();
+      adjustActiveValueDrag(direction>0?2:.5,1,false,current);
+      return actual;
     };
   };
   const refreshCursor=(force=true)=>{
@@ -259,7 +268,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     multiply:sliderIncrementPreference(labelFor,'multiply'),
     fraction:sliderIncrementPreference(labelFor,'fraction'),
   };
-  const amountFor=(root:HTMLElement,kind:SelectionMode)=>amountPreferences[kind].read(root)?.value??(kind==='increment'?1:2);
+  const amountFor=(root:HTMLElement,kind:SelectionMode)=>inheritedAmounts.get(root)?.[kind]??amountPreferences[kind].read(root)?.value??(kind==='increment'?1:2);
   const expressionFor=(root:HTMLElement,kind:SelectionMode)=>amountPreferences[kind].read(root)?.expression;
   const saveAmount=(root:HTMLElement,kind:SelectionMode,n:number,expression?:string)=>amountPreferences[kind].save(root,n,expression);
   const incrementAmount=(current:Drag)=>amountFor(current.root,'increment');
@@ -591,10 +600,10 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const value=current.adapter.actual?.()??current.next;
     return applyGrid(current,grid,grid.step(value,bounds,direction,count*Math.max(1,Math.round(incrementAmount(current)))));
   };
-  const adjustActiveValueDrag=(factor:number,count=1,rebase=true)=>{
-   const current=drag;if(amountDial&&current===amountOwner||!current?.active||current.configuring)return false;
-   if(!current.root.isConnected){finish(true);return false;}
-   if(multiplierEdit){
+  const adjustActiveValueDrag=(factor:number,count=1,rebase=true,external?:Drag)=>{
+   const current=external??drag;if(amountDial&&current===amountOwner||!current?.active||current.configuring)return false;
+   if(!external&&!current.root.isConnected){finish(true);return false;}
+   if(!external&&multiplierEdit){
     multiplier=Math.max(amountConfig().min,Math.min(amountConfig().max,Number((multiplier*factor).toPrecision(12))));
     multiplierEdit.text=undefined;multiplierEdit.baseline=multiplier;multiplierEdit.x=relative.locked?relative.sample({clientX:0,clientY:0}).x:lastPoint.x;
     showMultiplier();return true;
@@ -610,7 +619,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       axis.index=index;current.next=next;
       if(before!==next)recent.set(current.root,[before,next]);
     }
-    if(operationLocked&&!relative.active)checkpoint(current);
+    if(!external&&operationLocked&&!relative.active)checkpoint(current);
     if(rebase){const point=relative.position;current.x=point.x;current.y=point.y;}return true;
    }
    const dynamic=current.selected==='fraction'||buttonDriven(current)&&modeFor(current.root)==='fraction';
@@ -620,7 +629,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     let grid=grids.get(current.root);
     if(!grid||grid.denominator!==denominator){grid=new FractionGrid(denominator,undefined,false);}
     if(!stepGrid(current,grid,factor>1?1:-1,count))return true;
-    if(operationLocked&&!relative.active)checkpoint(current);return true;
+    if(!external&&operationLocked&&!relative.active)checkpoint(current);return true;
    }
    grids.get(current.root)?.forget();
    const before=current.adapter.actual?.()??current.next;
@@ -643,7 +652,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     current.next=next;current.config={...config,value:next};current.adapter.input(next);
    }
    const actual=current.adapter.actual?.()??current.next;if(before!==actual)recent.set(current.root,[before,actual]);
-   if(operationLocked&&!relative.active)checkpoint(current);
+   if(!external&&operationLocked&&!relative.active)checkpoint(current);
    if(rebase){current.x=point.x;current.y=point.y;}return true;
   };
   scaleActiveValueDrag=factor=>buttonDriven(drag)?false:subdivision?.root===drag?.root&&!!subdivision?true:adjustActiveValueDrag(factor);
