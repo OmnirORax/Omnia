@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,sign,createHash} from 'node:crypto';
+import {mkdtemp,readFile,stat,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {authorization,readCallback,verifyIdentity,credentials,accessProfile,signOut,listModels,infer,streamText,withLocalStore} from '../scripts/chatgpt-local.mjs';
+
+const plan='chatgpt.tokens.use.direct',now=1700000000;
+const profile={clientId:'oaiapp_test',accessToken:'synthetic',refreshToken:'old',idToken:'id',scopes:[plan],expiresAt:0,subject:'subject'};
+test('registration uses PKCE and accepts only its own issued callback',()=>{
+ const attempt=authorization({hostId:'urn:uuid:test',redirectUri:'http://127.0.0.1:1024/auth/callback'});
+ const params=attempt.url.searchParams;
+ assert.equal(params.get('client_id'),'dynamic_agent_client');
+ assert.equal(params.get('agent_name_hint'),'Omnia');
+ assert.equal(params.get('code_challenge'),createHash('sha256').update(attempt.verifier).digest('base64url'));
+ assert.equal(params.get('redirect_uri'),attempt.redirectUri);
+ const cb=new URL(attempt.redirectUri);
+ cb.search=new URLSearchParams({state:attempt.state,code:'code',client_id:'oaiapp_test'});
+ assert.deepEqual(readCallback(cb,attempt),{code:'code',clientId:'oaiapp_test'});
+ cb.searchParams.set('state','wrong');assert.throws(()=>readCallback(cb,attempt),/state/);
+ const again=authorization({hostId:'urn:uuid:test',redirectUri:attempt.redirectUri,profile});
+ assert.equal(again.url.searchParams.has('agent_name_hint'),false);
+ cb.search=new URLSearchParams({state:again.state,code:'code',client_id:'other'});assert.throws(()=>readCallback(cb,again),/registration/);
+});
+test('ID token verifies signature, nonce, issuer, audience and expiration',()=>{
+ const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const jwk={...publicKey.export({format:'jwk'}),kid:'test',alg:'RS256'};
+ const encode=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
+ const token=overrides=>{
+  const data=encode({alg:'RS256',kid:'test'})+'.'+encode({iss:'https://auth.openai.com',aud:'oaiapp_test',sub:'subject',nonce:'nonce',iat:now,exp:now+60,...overrides});
+  return data+'.'+sign('RSA-SHA256',Buffer.from(data),privateKey).toString('base64url');
+ };
+ assert.equal(verifyIdentity(token({}),[jwk],profile.clientId,'nonce',now).subject,'subject');
+ for(const change of [{nonce:'wrong'},{iss:'wrong'},{aud:'wrong'},{exp:now-1},{azp:'other'},{iat:now+100}])assert.throws(()=>verifyIdentity(token(change),[jwk],profile.clientId,'nonce',now),/claims/);
+ const parts=token({}).split('.');parts[1]=encode({sub:'forged'});assert.throws(()=>verifyIdentity(parts.join('.'),[jwk],profile.clientId,'nonce',now),/signature/);
+});
+test('refresh persists rotating credentials before use and respects plan permission',async()=>{
+ let saved;
+ const result=await accessProfile(profile,async value=>{saved=value;},async(url,request)=>{
+  assert.equal(request.body.get('client_id'),'oaiapp_test');
+  assert.equal(request.body.get('refresh_token'),'old');
+  assert.equal(request.body.has('scope'),false);
+  return Response.json({access_token:'new',refresh_token:'rotated',token_type:'Bearer',expires_in:3600});
+ });
+ assert.equal(result.refreshToken,'rotated');assert.deepEqual(saved,result);
+ assert.equal(credentials({access_token:'test',token_type:'Bearer',expires_in:1},undefined).scopes.length,0);
+ await assert.rejects(accessProfile({...profile,scopes:[]},()=>{},()=>assert.fail()),/permission/);
+});
+test('model picker uses visible models in provider order; inference uses required stateless request',async()=>{
+ const models=await listModels(profile,async()=>Response.json({models:[{slug:'a',display_name:'A',visibility:'list'},{slug:'b',display_name:'B',visibility:'hidden'}]}));
+ assert.deepEqual(models,[{slug:'a',name:'A'}]);
+ let delta='';
+ const output=await infer(profile,'a','hi',s=>{delta+=s;},async(url,req)=>{
+  assert.equal(url,'https://api.openai.com/v1/responses');
+  assert.equal(req.headers.authorization,'Bearer synthetic');
+  assert.deepEqual(JSON.parse(req.body),{model:'a',input:[{role:'user',content:'hi'}],store:false,stream:true});
+  return events(['data: {"type":"response.output_text.delta","delta":"he','llo"}\r\n\r\n','data: {"type":"response.completed"}\n\n']);
+ });
+ assert.equal(output,'hello');assert.equal(delta,output);
+});
+function events(chunks){return new Response(new ReadableStream({start(c){for(const chunk of chunks)c.enqueue(new TextEncoder().encode(chunk));c.close();}}),{headers:{'content-type':'text/event-stream'}});}
+test('partial and failed streams are never successful',async()=>{
+ await assert.rejects(streamText(events(['data: {"type":"response.output_text.delta","delta":"partial"}\n\n'])),/before completion/);
+ await assert.rejects(streamText(events(['data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}\n\n'])),/Manage usage/);
+});
+test('synthetic local profiles and host persist separately with owner-only file and exclusive lock',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'omnia-chatgpt-test-'));let host;
+ try{
+  await withLocalStore(directory,async(state,save)=>{
+   host=state.hostId;state.profiles.push(profile);await save();
+   await assert.rejects(withLocalStore(directory,()=>assert.fail()),/active/);
+  });
+  await withLocalStore(directory,async state=>{assert.equal(state.hostId,host);assert.deepEqual(state.profiles,[profile]);});
+  assert.equal(JSON.parse(await readFile(join(directory,'connections.json'),'utf8')).version,1);
+  if(process.platform!=='win32')assert.equal((await stat(join(directory,'connections.json'))).mode&0o777,0o600);
+ }finally{await rm(directory,{recursive:true,force:true});}
+});
+
+test('sign out clears credentials while retaining registration even when revocation fails',async()=>{
+ let saved;
+ const result=await signOut(profile,value=>{saved=value;},async()=>{throw Error('offline');});
+ assert.equal(result,false);assert.equal(saved.clientId,profile.clientId);assert.equal(saved.subject,profile.subject);
+ assert.equal('accessToken' in saved,false);assert.equal('refreshToken' in saved,false);
+});
