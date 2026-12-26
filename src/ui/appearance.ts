@@ -113,21 +113,13 @@ export function updateUIAppearance(appearance?: Appearance,text=appearance?.text
   const checkbox=nativeACTextPaint(text,rule,appearance?.text?.palette,'checkbox');
   root.setProperty('--visual-checkbox-ink',checkbox.opacity===undefined?checkbox.color:paintColor({color:checkbox.color,opacity:checkbox.opacity}));
   const palette=appearance?.text?.palette;
-  for(const channel of ['background','button'] as const){
+  for(const channel of ['background','button','buttonText'] as const){
    const automatic=!!palette?.colors.length&&ruleAuto(rule,channel),source=motifMapped(palette,channel)?'motif':'ordinary';
    document.documentElement.toggleAttribute('data-spatial-auto-'+channel,automatic);
    const p=nativeACTextPaint(text,rule,palette,'text',{channel,source});
    const tuning=effectivePaintTuning(palette,channel,automatic);
    root.setProperty('--omnium-native-spatial-'+channel+'-ink',automatic?paintColor({color:p.color,opacity:1-tuning.transparency}):'');
   }
-  const buttonTextAuto=!!palette?.colors.length&&ruleAuto(rule,'buttonText');
-  document.documentElement.toggleAttribute('data-spatial-auto-buttonText',buttonTextAuto);
-  if(buttonTextAuto){
-   const buttonTextSource=motifMapped(palette,'buttonText')?'motif':'ordinary';
-   const buttonTextPaint=nativeACTextPaint(text,rule,palette,'text',{channel:'buttonText',source:buttonTextSource});
-   const buttonTextTuning=effectivePaintTuning(palette,'buttonText',true);
-   root.setProperty('--omnium-native-spatial-buttonText-ink',paintColor({color:buttonTextPaint.color,opacity:1-buttonTextTuning.transparency}));
-  }else root.setProperty('--omnium-native-spatial-buttonText-ink','');
   const iconTuning=effectivePaintTuning(palette,'icon',ruleAuto(rule,'icon'));
   root.setProperty('--omnium-native-spatial-icon-brightness',String(iconTuning.material?1:iconTuning.brightness));
   root.setProperty('--omnium-native-spatial-icon-opacity',String(1-iconTuning.transparency));
