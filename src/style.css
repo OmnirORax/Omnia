@@ -288,8 +288,3 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 
 .document-chat-controls { flex-wrap:wrap; align-items:center; padding:2px 7px; }
 .document-chat-controls select { flex:1 1 85px; min-width:0; }
-
-/* Ordinary document text remains private until explicitly attached. */
-.node-document-panel .cm-content { filter:saturate(2); }
-.document-chat-attachment:not([hidden]) { display:flex; align-items:center; gap:8px; padding:4px 7px; }
-.document-chat-attachment span { flex:1; min-width:0; overflow-wrap:anywhere; }

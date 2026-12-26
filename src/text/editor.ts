@@ -90,21 +90,6 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const input=document.createElement('textarea');input.rows=2;input.placeholder='Message ChatGPT';input.setAttribute('aria-label','Message ChatGPT');
-  let attachment='';
-  const attach=document.createElement('button');attach.type='button';attach.textContent='Attach selection';
-  const attachmentPreview=document.createElement('div');attachmentPreview.className='document-chat-attachment';attachmentPreview.hidden=true;
-  const attachmentText=document.createElement('span');
-  const detach=document.createElement('button');detach.type='button';detach.textContent='Remove';
-  attachmentPreview.append(attachmentText,detach);
-  detach.onclick=()=>{attachment='';attachmentPreview.hidden=true;};
-  attach.onclick=()=>{
-    if(!editor)return;
-    const selection=editor.state.selection.main;
-    const text=editor.state.sliceDoc(selection.from,selection.to);
-    if(!text.trim()||text.includes('\ufffc')){feedback('Select plain document text to attach.');return;}
-    attachment=text;attachmentText.textContent='Shared selection: '+(text.length>160?text.slice(0,160)+'…':text);
-    attachmentPreview.hidden=false;
-  };
   const send=document.createElement('button');send.type='button';send.textContent='Send';
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
   const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
@@ -204,8 +189,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
   controls.append(connect,account,add,reconnect,remove,model,effort,fresh);
   controls.addEventListener('keydown',event=>event.stopPropagation());
-  composer.append(attach,input,send);
-  if(localChat){view.body.append(controls,attachmentPreview,composer);void configure(true);}
+  composer.append(input,send);
+  if(localChat){view.body.append(controls,composer);void configure(true);}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
   composer.addEventListener('keydown',event=>{
@@ -215,10 +200,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   async function sendChat(){
     if(!editor||chatting||loading||!model.value)return;
     const target=editor;
-    const message=input.value.trim();
-    const attached=attachment;
-    const prompt=message+(attached?'\n\nAttached document selection:\n'+attached:'');
-    if(!message){input.focus();return;}
+    const prompt=input.value.trim();
+    if(!prompt){input.focus();return;}
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
     const before=target.state.doc,at=before.length,selection=target.state.selection;
     const prefix=(at?'\n\n':'')+'**You**\n\n'+prompt+'\n\n**ChatGPT**\n\n';
@@ -255,7 +238,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(at+insert.length>200000)throw Error('Response exceeds the document size limit.');
       target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
       if(!failed){
-        input.value='';attachment='';attachmentPreview.hidden=true;send.disabled=true;send.textContent='Saving…';
+        input.value='';send.disabled=true;send.textContent='Saving…';
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
       input.focus();
