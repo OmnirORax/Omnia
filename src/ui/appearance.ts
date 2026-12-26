@@ -76,16 +76,16 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
  * same material resolver and native halo response as other solid paint. */
 export function nativeSliderTextPaint(base:ReturnType<typeof nativeACTextPaint>,rule:AutoColorRule|undefined,settings?:PaletteSettings){
  const inkActive=paintLeafActive(rule,'ordinary','sliderText'),glowActive=paintLeafActive(rule,'ordinary','sliderTextGlow');
- if(!inkActive&&!glowActive)return {color:undefined,shadow:undefined};
  const tuning=paintLeafTuning(settings,'ordinary','sliderText');
+ const limit=tuning.material?.textColorLimit;
+ if(!inkActive&&!glowActive&&!limit?.enabled)return {color:undefined,shadow:undefined};
  const raw=paletteRGB(base.color).map(v=>v/255);
  const rgb=inkActive?acMaterialDisplayRGB(raw,tuning.material??acInkMaterial(),tuning.brightness):raw;
- const limit=tuning.material?.textColorLimit;
- const limited=inkActive&&limit?.enabled?limitACEmissionColor(rgb,rgb,limit):rgb;
- const color=inkActive?hex(limited):base.color;
+ const limited=limit?.enabled?limitACEmissionColor(rgb,rgb,limit):rgb;
+ const color=inkActive||limit?.enabled?hex(limited):base.color;
  const opacity=inkActive?1-tuning.transparency:base.opacity;
  const halo=glowActive?nativeGlowPaint(rgb,glowLeafProfile(settings,'ordinary','sliderTextGlow')):base;
- return {color:inkActive?paintColor({color,opacity}):undefined,shadow:glowActive?textGlowShadow(halo.glow,halo.glowColor,halo.glowSpread):undefined};
+ return {color:inkActive||limit?.enabled?paintColor({color,opacity}):undefined,shadow:glowActive?textGlowShadow(halo.glow,halo.glowColor,halo.glowSpread):undefined};
 }
 export function textBorderStyle(paint:Paint={}){const value=renderedTextPaint(paint),halo=textGlowShadow(value.glow,value.glowColor,value.glowSpread);return {borderColor:value.color,boxShadow:halo==='none'?'var(--omnium-custom-shadow,0 0 0 transparent)':`var(--omnium-custom-shadow,0 0 0 transparent),${halo}`};}
 const scrollbarCSS=`
