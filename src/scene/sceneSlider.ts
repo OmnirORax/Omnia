@@ -3,11 +3,20 @@ import {bindOperationValueControl} from '../ui/operationValueControl.ts';
 export type SceneValueBoxBinding={feedback:(message:string)=>void;loadDial:()=>Promise<typeof import('../ui/operationMathDial.tsx')>};
 export type SceneNumericRow=HTMLLabelElement&{cancelValueEdit:()=>void;selectEndpoint:(index:number)=>void;valueBox?:HTMLElement};
 
+export type SceneSliderOptions={
+ preferenceId?:string;shareRetained?:boolean;integer?:boolean;format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number|(()=>number);previewInterval?:number;mixed?:()=>boolean;
+};
+export type SceneSliderBinding=SceneSliderOptions&{
+ label:string;min:number|(()=>number);max:number|(()=>number);read:()=>number;commit:(n:number)=>void;
+};
+/** A visible row and an off-panel projection receive the same numeric descriptor. */
+export function sceneSliderArgs(binding:SceneSliderBinding):[string,SceneSliderBinding['min'],SceneSliderBinding['max'],()=>number,(n:number)=>void,SceneSliderOptions]{
+ return [binding.label,binding.min,binding.max,binding.read,binding.commit,binding];
+}
+
 export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,numberSync:(()=>void)[],register:(input:HTMLInputElement)=>void,usesPixels:()=>boolean,box?:SceneValueBoxBinding){
- return function slider(label:string,min:number|(()=>number),max:number|(()=>number),read:()=>number,commit:(n:number)=>void,options:{
-    preferenceId?:string;integer?:boolean;format?:(n:number)=>string;preview?:(n?:number)=>void;bitmap?:boolean;parent?:HTMLElement;step?:number|(()=>number);previewInterval?:number;mixed?:()=>boolean;
-  }={}){
-    const {format=(n:number)=>String(Number(n.toPrecision(12))),preview,bitmap,parent=body,step=1,previewInterval=0,mixed,preferenceId,integer}=options;
+ return function slider(label:string,min:number|(()=>number),max:number|(()=>number),read:()=>number,commit:(n:number)=>void,options:SceneSliderOptions={}){
+    const {format=(n:number)=>String(Number(n.toPrecision(12))),preview,bitmap,parent=body,step=1,previewInterval=0,mixed,preferenceId,shareRetained,integer}=options;
     const minimum=()=>typeof min==='number'?min:min();
     const increment=()=>typeof step==='number'?step:step();
     const row=document.createElement('label') as SceneNumericRow,input=document.createElement('input'),value=box?undefined:document.createElement('output');
@@ -44,9 +53,9 @@ export function sceneSlider(body:HTMLElement,subscriptions:(()=>void)[],attempt:
       const delay=previewInterval-(performance.now()-lastSent);
       if(timer===undefined){if(delay<=0)show();else timer=setTimeout(show,delay);}
     };
-    const apply=(n:number)=>attempt(()=>{try{finish();if(!input.disabled&&n!==read())commit(n);}finally{sync();}});
+    const apply=(n:number)=>attempt(()=>{try{finish();if(!input.disabled&&(n!==read()||mixed?.()))commit(n);}finally{sync();}});
     if(box){
-      binding=bindOperationValueControl(input,{label,min,max,step,preferenceId,integer:integer??(Number.isInteger(increment())&&Number.isInteger(minimum())),read,format,mixed,range:row,...box,preview:n=>n===undefined?finish():sample(n),commit:apply});
+      binding=bindOperationValueControl(input,{label,min,max,step,preferenceId,shareRetained,integer:integer??(Number.isInteger(increment())&&Number.isInteger(minimum())),read,format,mixed,range:row,...box,preview:n=>n===undefined?finish():sample(n),commit:apply});
       row.valueBox=binding.element;
       row.cancelValueEdit=()=>{binding?.cancel();finish();sync();};
       subscriptions.push(()=>{binding?.();finish();});
