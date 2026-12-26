@@ -115,7 +115,7 @@ test('failed inference stays in the CLI for an explicit new model and prompt, wi
 });
 
 test('valid SSE is accepted when the provider omits Content-Type, including split first chunks',async()=>{
- const bytes=new TextEncoder().encode('data: {"type":"response.completed"}\\n\\n');
+ const bytes=new TextEncoder().encode('data: {"type":"response.completed"}\n\n');
  const body=new ReadableStream({start(controller){controller.enqueue(bytes.slice(0,2));controller.enqueue(bytes.slice(2,7));controller.enqueue(bytes.slice(7));controller.close();}});
  const response=new Response(body);
  assert.equal(await streamText(response),'');
