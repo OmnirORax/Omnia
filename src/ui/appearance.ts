@@ -58,6 +58,7 @@ export function nativeACTextPaint(paint:Paint|undefined,rule:AutoColorRule|undef
   const limit=fillChannel==='text'&&(!previewChannel||previewChannel==='text')?material?.textColorLimit:undefined;
   color=hex(limit?.enabled?limitACEmissionColor(adjusted,adjusted,limit):adjusted);
  }
+ if(previewChannel==='buttonText')return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  if(!preview&&!ruleAutoGlow(rule,'glyphGlow'))return {...base,color,opacity:1-tuning.transparency,glow:authored.glow,glowColor:authored.glowColor,glowSpread:authored.glowSpread};
  const profile=preview?previewGlow:effectiveMotifGlow(palette,'textGlow')??glow;
  const mappedGlow=preview?.leaf==='borderGlow'?windowContourRenderGlow(palette,profile):profile;
