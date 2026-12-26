@@ -1,5 +1,3 @@
-import {DEFAULT_TEXT_FONT} from '../properties/defaultFont.ts';
-import {isImportedFont} from '../properties/importedFont.ts';
 import {effectivePaintTuning} from '../scene/imageV2Settings.ts';
 import {patternSourceActive,ruleAutoGlow,textContourActive} from '../scene/autoColors.ts';
 import {NODE_VISUAL_DEFAULTS,validateNodePaint,type NodePaint} from '../properties/nodeVisuals.ts';
@@ -48,25 +46,8 @@ function unresolvedPaint(world: World, target: VisualTarget, origin?: Origin): N
  return resolvedNodeTextPaint(world,actual);
 }
 export function readPaint(world:World,target:VisualTarget,origin?:Origin):NodePaint&ResolvedPaint{const paint=unresolvedPaint(world,target,origin);return {...paint,glowColor:paint.glowColor??paint.color};}
-// Embedded font data remains portable in legacy paint and preset fields. The
-// library keeps previously imported choices even when no paint selects them.
-export function rememberImportedFont(world:World,paint:Pick<ResolvedPaint,'font'|'fontName'>|undefined){
- const id=paint?.font;if(!id||id===DEFAULT_TEXT_FONT||!isImportedFont(id))return;
- const library=world.appearance?.importedFonts??[];
- if(library.some(font=>font.id===id))return;
- world.appearance={...world.appearance,importedFonts:[...library,{id,label:paint?.fontName??'Imported font'}]};
-}
-function retainTextFonts(world:World,target:VisualTarget,origins:readonly Origin[]){
- if(target==='text')rememberImportedFont(world,world.appearance?.text);
- else if(target==='nodeText')for(const origin of origins)rememberImportedFont(world,locate(world,origin)?.textAppearance);
-}
 export function writePaint(world: World, target: VisualTarget, origins: readonly Origin[], patch: NodePaint,mode:'manual'|'automatic'='manual') {
   if(target==='nodes'||target==='nodeDefaults')validateNodePaint(patch);else validatePaint(patch,target==='nodeText'||target==='text');
-  if((target==='text'||target==='nodeText')&&patch.font!==undefined){
-   retainTextFonts(world,target,origins);
-   const name=patch.fontName??(!Object.hasOwn(patch,'fontName')?world.appearance?.importedFonts?.find(font=>font.id===patch.font)?.label:undefined);
-   patch={...patch,...(name!==undefined?{fontName:name}:{})};rememberImportedFont(world,patch);
-  }
   if(mode==='manual'&&(target==='text'||target==='nodeText'))for(const origin of target==='nodeText'?origins:[undefined]){
    const key=origin?JSON.stringify(origin):'default',existing=world.appearance?.imageColors?.[key],rule=existing??(origin&&world.appearance?.imageColors?.default?.enabled?{enabled:false,inherit:true,manual:[]}:undefined);
    if(!rule?.enabled&&!rule?.inherit)continue;
@@ -91,14 +72,13 @@ export function writePaint(world: World, target: VisualTarget, origins: readonly
       const bindings=capabilities(node).flatMap(capability=>capability.properties);
       for(const [key,value] of Object.entries(patch))if(typeof value==='number'||typeof value==='string')bindings.find(binding=>binding.property.key===key)?.write(value);
     }else{
-      node.textAppearance={...inherited(node,world).textAppearance,...patch};if(patch.font!==undefined&&patch.fontName===undefined)delete node.textAppearance.fontName;if(clearPalette(origin))delete node.textAppearance.palette;
+      node.textAppearance={...inherited(node,world).textAppearance,...patch};if(clearPalette(origin))delete node.textAppearance.palette;
       if(node.variantOf)node.overrides=[...new Set([...(node.overrides??[]),'textAppearance'])];
     }
   }
-  else {world.appearance??={};const key=target==='nodeDefaults'?'nodes':target==='text'?'text':'background';world.appearance[key]={...world.appearance[key],...patch};if(key==='text'&&patch.font!==undefined&&patch.fontName===undefined)delete world.appearance.text!.fontName;if(clearPalette())delete world.appearance[key]!.palette;}
+  else {world.appearance??={};const key=target==='nodeDefaults'?'nodes':target==='text'?'text':'background';world.appearance[key]={...world.appearance[key],...patch};if(clearPalette())delete world.appearance[key]!.palette;}
 }
 export function resetPaint(world: World,target: VisualTarget,origins: readonly Origin[]) {
-  retainTextFonts(world,target,origins);
   if(target==='nodes'||target==='nodeText')for(const origin of origins){
     const node=locate(world,origin);if(!node)continue;
     const keys=target==='nodeText'?['textAppearance']:['color','brightness','opacity','glow','glowColor','translucency','translucencyRadius'];

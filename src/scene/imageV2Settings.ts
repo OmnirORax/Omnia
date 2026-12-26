@@ -1,13 +1,13 @@
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_UI_EMISSION,activeUiEmission,activeACGlow,resolveACGlow,acTextureSpread,acEdgeThickness,AC_HUE_SHIFT,AC_RAW_HUE_STRENGTH,acRawHueStrength,acTextEmissionEnabled,acTextureGlowEnabled,acGlowNeutralFilter,acRotateHueRGB,uiVisibleChromatic,type UiEmissionSettings,type ACGlowSettings,type ACGlowRenderSettings} from '../properties/uiEmission.ts';
-import {motifChannelSelected,glowLeafKey,type GlowLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
+import {motifChannelSelected,glowLeafKey,isNativePaintLeaf,type GlowLeaf,type PaintLeaf,type GlowLeafKey,type PaintSource,type MotifColorChannel,type InkLeaf,type InkLeafKey} from './autoColorChannels.ts';
 import {FIELD_GLOW_TECHNIQUES,type FieldGlowTechnique} from '../properties/textGlow.ts';
 import {validPaletteSettings,type PaletteSettings,type TextPalette,type MotifGlowSettings,type GlowLeafProfiles,type PaintTuning,type PaintTunings} from '../properties/textPalette.ts';
 import {paletteRGB,paletteHex} from './palette.ts';
 import {sameValue} from '../core/equality.ts';
 import {resolveInkFilter,resolveInkFilterTuning,resolveGlowFilterTuning,glowTuningEdit,editLocalInkFilter,captureInkConfig,supportsInkTuning,supportsGlowDof,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkFilterProfiles} from './inkFilterProfiles.ts';
 
-export type ImageV2Settings=Omit<PaletteSettings,'pixelEndpointFlood'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
+export type ImageV2Settings=Pick<PaletteSettings,'inkFilters'|'paintTuning'|'uiEmissionV4'|'uiEmission'|'motifMapping'|'autoMotifColor'|'autoMotifCount'|'autoMotifMode'|'autoMotifPercent'|'excludeNeutralMotifs'|'motifCustomColor'|'motifChannels'|'motifGlow'|'glowProfiles'|'glowAboveFill'|'diagnosticContrast'|'diagnosticContour'|'diagnosticClassification'|'diagnosticLinear'|'diagnosticNative'|'selectiveContrast'|'selectiveContrastRatio'|'selectiveShadow'|'paleAmount'|'absolutePixelSaturation'|'scale'|'inverseOccupation'|'debugPattern'|'motifOverrides'|'motifRanks'|'repeatMotifs'|'centerImagePixels'|'motifFit'|'motifCrop'|'motifCopies'|'motifExtent'|'motifGrouping'|'motifTuning'|'pixelContourTuning'>&{glowTechnique?:FieldGlowTechnique;blackWhiteFlood?:boolean};
 
 export const uiEmissionPalette=(emission:UiEmissionSettings):PaletteSettings=>({uiEmission:emission,paleAmount:emission.paleAmount,absolutePixelSaturation:emission.saturation,pixelEndpointFlood:false});
 /** Classification and selected geometry survive independently of AC settings. */
@@ -21,7 +21,7 @@ export function motifSourceSettings(settings:ImageV2Settings={}):PaletteSettings
  };
 }
 /** Legacy workspace source flags are read-only compatibility; AC edits use canonical carrier DOFs. */
-export function motifMapped(settings:PaletteSettings|undefined,channel:MotifColorChannel){
+export function motifMapped(settings:PaletteSettings|undefined,channel:MotifColorChannel|PaintLeaf){
  return !!settings?.motifMapping&&motifChannelSelected(settings.motifChannels,channel);
 }
 /** Old workspaces follow AC until the first motif glow edit captures all three values. */
@@ -47,7 +47,7 @@ export function editGlowProfiles(settings:PaletteSettings|undefined,targets:Glow
 }
 /** Source-specific profiles are a legacy read fallback. New edits own the carrier. */
 function storedGlowLeafProfile(settings:PaletteSettings|undefined,source:PaintSource,leaf:GlowLeaf):ACGlowSettings{
- return settings?.glowProfiles?.[leaf]??settings?.glowProfiles?.[glowLeafKey(source,leaf)]??(source==='motif'?motifGlowProfile(settings):resolveACGlow(settings?.uiEmission?.glow));
+ return settings?.glowProfiles?.[leaf]??settings?.glowProfiles?.[glowLeafKey(source,leaf)]??(isNativePaintLeaf(leaf)?resolveACGlow():source==='motif'?motifGlowProfile(settings):resolveACGlow(settings?.uiEmission?.glow));
 }
 export function glowLeafProfile(settings:PaletteSettings|undefined,source:PaintSource,leaf:GlowLeaf):ACGlowSettings{
  const base=storedGlowLeafProfile(settings,source,leaf),tuning=resolveGlowFilterTuning(settings?.inkFilters,leaf);
@@ -85,7 +85,7 @@ export function editGlowResponses(settings:PaletteSettings|undefined,keys:readon
   }
   // Non-DOF renderer controls retain their historical carrier-local storage.
   const other=Object.fromEntries(Object.entries(patch).filter(([key])=>!Object.hasOwn(dofs,key)&&!coreKeys.includes(key as typeof coreKeys[number])));
-  if(Object.keys(other).length){
+  if(!isNativePaintLeaf(leaf)&&Object.keys(other).length){
    const raw=storedGlowLeafProfile(currentSettings,source,leaf),updated=resolveACGlow({...raw,...other});
    if(!sameValue(updated,raw))profiles={...profiles,[leaf]:updated};
   }
@@ -125,7 +125,7 @@ export function effectivePaintTuning(settings:PaletteSettings|undefined,leaf:Ink
 /** Resolve the linked material, or the legacy snapshot/default when unbound. */
 export function paintLeafMaterial(settings:PaletteSettings|undefined,source:PaintSource,leaf:InkLeaf):ACInkMaterial{
  const material=paintLeafTuning(settings,source,leaf).material;
- return material?{...material,color:material.color??null,adaptiveContrastRestore:material.adaptiveContrastRestore??false,adaptiveContrastThreshold:material.adaptiveContrastThreshold??.5}:acInkMaterial(settings?.uiEmission);
+ return material?{...material,color:material.color??null,adaptiveContrastRestore:material.adaptiveContrastRestore??false,adaptiveContrastThreshold:material.adaptiveContrastThreshold??.5}:acInkMaterial(isNativePaintLeaf(leaf)?undefined:settings?.uiEmission);
 }
 /** Match AC's brightness/chroma classifier, not the motif family's fixed label.
  * A zero B/W setting uses a stronger default for this whole-window selection. */
@@ -223,7 +223,7 @@ export function editInkResponses(settings:PaletteSettings|undefined,keys:readonl
   const source=motifMapped(settings,leaf)?'motif':'ordinary';
   const base=captureInkResponse({...settings,inkFilters:profiles},source,leaf);
   const projected=Object.fromEntries(Object.entries(delta).filter(([key,value])=>
-   value!==undefined&&(Object.hasOwn(base,key)||key==='textColorLimit'&&leaf==='text')
+   value!==undefined&&(Object.hasOwn(base,key)||key==='textColorLimit'&&(leaf==='text'||leaf==='sliderText'))
   )) as InkFilterEdit;
   if(!Object.entries(projected).some(([key,value])=>!sameValue(base[key as keyof InkFilterEdit],value)))continue;
   if(!profiles?.components[leaf]){
@@ -279,7 +279,7 @@ export function imageV2Palette(settings:ImageV2Settings={}):PaletteSettings{
 export function validImageV2Settings(value:ImageV2Settings){
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const {glowTechnique:_glow,blackWhiteFlood:_flood,...palette}=value;
- return !Object.hasOwn(value,'pixelEndpointFlood')&&
+ return Object.keys(value).every(key=>['inkFilters','paintTuning','uiEmissionV4','uiEmission','motifMapping','autoMotifColor','autoMotifCount','autoMotifMode','autoMotifPercent','excludeNeutralMotifs','motifCustomColor','motifChannels','motifGlow','glowProfiles','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','paleAmount','absolutePixelSaturation','scale','inverseOccupation','debugPattern','motifOverrides','motifRanks','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','pixelContourTuning','glowTechnique','blackWhiteFlood'].includes(key))&&
   (value.blackWhiteFlood===undefined||typeof value.blackWhiteFlood==='boolean')&&
   (value.glowTechnique===undefined||FIELD_GLOW_TECHNIQUES.some(([id])=>id===value.glowTechnique))&&validPaletteSettings(palette);
 }

@@ -189,10 +189,10 @@ workspaceFixtures.push({id:'automatic-background-color',edit:world=>{
 }});
 
 
-import {setGlyphSmoothing} from '../../src/scene/glyphSmoothingSettings.ts';
-workspaceFixtures.push({id:'global-glyph-smoothing',edit:world=>setGlyphSmoothing(world,{enabled:false,amount:42.375})});
-import {setACSliderModes} from '../../src/scene/acEditorSettings.ts';
-workspaceFixtures.push({id:'ac-editor-selection-modes',edit:world=>{
- setACSliderModes(world,{intensity:'uniform',spread:'both'});
- setACSliderModes(world,{intensity:'proportional',spread:'texture'},{born:1,at:[0,0,0]});
+workspaceFixtures.push({id:'native-slider-text-carrier',edit:world=>{
+ const keys=paintHierarchyKeys('ordinary',['sliderText','sliderTextGlow']);
+ configureImageColorRule(world,undefined,{},false,true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const created=createLibraryInkPreset(world,{color:'#12ab34',brightness:.5,transparency:.3,stops:2,spread:7});
+ acApplyAppearance(world,created.world);acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,created.id));
 }});

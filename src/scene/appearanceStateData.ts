@@ -16,7 +16,7 @@ export function validateAppearanceState(value:unknown):asserts value is Appearan
  if(!s||typeof s!=='object'||Array.isArray(s)||s.kind!=='ac'||s.version!==1||!Object.hasOwn(s,'rule')||Object.keys(s).some(k=>!['kind','version','rule','typography'].includes(k))||
   !s.typography||typeof s.typography!=='object'||Array.isArray(s.typography)||Object.keys(s.typography).some(k=>!['font','fontName','fontSize','embolden'].includes(k)))throw Error('Invalid saved appearance state.');
  if(s.rule!==null){
-  if(!s.rule||typeof s.rule!=='object'||Array.isArray(s.rule)||Object.keys(s.rule).some(k=>!['enabled','inherit','manual','inactiveManual','imageV2','acChannels','paintLocks'].includes(k)))throw Error('Invalid saved appearance rule.');
+  if(!s.rule||typeof s.rule!=='object'||Array.isArray(s.rule)||Object.keys(s.rule).some(k=>!['enabled','inherit','manual','inactiveManual','imageV2','acChannels','paintLocks','paintLocksVersion'].includes(k)))throw Error('Invalid saved appearance rule.');
   validateAppearance({imageColors:{default:s.rule}});
   const profiles=s.rule.imageV2?.inkFilters;
   if(profiles&&(Object.keys(profiles.shared).some(libraryInkId)||Object.values(profiles.components).flatMap(inkBindingIds).some(libraryInkId)))throw Error('Saved appearance state must be independent of workspace preset references.');

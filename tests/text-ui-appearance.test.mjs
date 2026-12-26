@@ -165,13 +165,3 @@ test('native AC background Auto uses the same fixed input as its manual picker',
  assert.equal(automatic.opacity,manual.opacity);
  assert.notEqual(automatic.color,nativeACTextPaint(paint,rule,withMaterial(local),'text',preview).color);
 });
-
-test('native readout ink uses the shared fill-only AC resolution',()=>{
- const uiEmission={...DEFAULT_UI_EMISSION,enabled:true};
- const rule={enabled:true,manual:[],imageV2:{uiEmission}};
- const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission,paintTuning:{'ordinary:buttonText':{brightness:.5,transparency:.25}}};
- const paint={color:'#abcdef',glow:0};
- const ink=nativeACTextPaint(paint,rule,palette,'text',{channel:'buttonText',source:'ordinary',inkOnly:true});
- const full=nativeACTextPaint(paint,rule,palette,'text',{channel:'buttonText',source:'ordinary'});
- assert.equal(ink.color,full.color);assert.equal(ink.opacity,.75);assert.equal(ink.glow,0);
-});

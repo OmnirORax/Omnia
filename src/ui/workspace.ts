@@ -3,7 +3,7 @@ import {withWorkspaceImages,prepareWorkspaceImages,prepareBinaryWorkspaceImages,
   localWorkspaceImages,withBinaryWorkspaceImages,type WorkspaceImage} from '../core/workspaceImages.ts';
 import { panel } from './panel.ts';
 import { checkedWorld, sceneReferences, TRANSFER_BYTES } from '../core/transfer.ts';
-import { availableChoice, createPartsFile, fullChoice, hasChoice, inspectPartsFile, preparePartsImport, scenesForChoice, missingAppearanceParts, type PartsFile, type TransferChoice, type ExcludedTransferPart } from '../core/transferParts.ts';
+import { availableChoice, createPartsFile, fullChoice, hasChoice, inspectPartsFile, preparePartsImport, scenesForChoice, type PartsFile, type TransferChoice, type ExcludedTransferPart } from '../core/transferParts.ts';
 import type { World } from '../core/model.ts';
 import { listLocalScenes, saveLocalScenes, downloadScene, deleteLocalScene } from '../scene/library.ts';
 import {IMAGE_ID} from '../scene/imageIdentity.ts';
@@ -69,7 +69,6 @@ export function workspacePanel(host: Host) {
   }
   function button(label: string, action: () => void) { const b = document.createElement('button'); b.textContent = label; b.onclick = action; buttons.push(b); actions.append(b); }
   if(host.omnic)button('Omnic',host.omnic);if(host.atlas)button('Atlas',host.atlas);
-  function appearanceNotice(file:PartsFile){const missing=missingAppearanceParts(file);return missing.length?' · Missing '+missing.join(' and ')+': re-export Appearance from the original workspace.':'';}
   function selectedFile(){
     const file=createPartsFile(structuredClone(checkedWorld(source?.world??host.read())),choice);
     if(source){const required=scenesForChoice(source,choice);file.scenes=source.scenes.filter(image=>required.has(image.id));if(source.parts?.complete===false)file.parts!.complete=false;return file;}
@@ -93,13 +92,13 @@ export function workspacePanel(host: Host) {
       }
       pictures??=await localWorkspaceImages(sceneReferences(file.world));
       await savePrivateWorkspace(context.client,id,file,pictures,expected,crypto.randomUUID(),()=>live&&valid());
-      if(valid())output.textContent='Saved'+appearanceNotice(file);
+      if(valid())output.textContent='Saved';
       return;
     }
     if(sourcePictures)await withBinaryWorkspaceImages(file,sourcePictures);
     else if(!source)await withWorkspaceImages(file);
     const blob=new Blob([JSON.stringify(file)],{type:'application/json'});if(blob.size>TRANSFER_BYTES)throw Error('Workspace file exceeds 145 MiB.');
-    downloadScene(blob,`${filename.value.trim().replace(/[^a-zA-Z0-9 _.-]/g,'_').replace(/\.json$/i,'')||'omnium-workspace'}.json`);output.textContent='Saved'+appearanceNotice(file);
+    downloadScene(blob,`${filename.value.trim().replace(/[^a-zA-Z0-9 _.-]/g,'_').replace(/\.json$/i,'')||'omnium-workspace'}.json`);output.textContent='Saved';
   }));
   const input = document.createElement('input'); input.type = 'file'; input.accept = '.json,application/json'; input.hidden = true; view.body.append(input);
   button('Load', () => {if(destination.value==='file'){input.click();return;}void run(async()=>{const context=cloudContext,id=context?.state.id;if(!context||!id)throw Error('Choose an account workspace.');const valid=context.current(),{openPrivateWorkspace}=await import('../backend/workspaces.ts'),{file,pictures}=await openPrivateWorkspace(context.client,id);if(live&&valid())stage(file,pictures);});});
@@ -110,7 +109,7 @@ export function workspacePanel(host: Host) {
       const inspected=inspectPartsFile(await file.text());stage(inspected.file,undefined,inspected.excluded);
     });
   };
-  function stage(candidate:PartsFile,pictures?:ReadonlyMap<string,WorkspaceImage>,rejected:ExcludedTransferPart[]=[]){if(!live)return;source=candidate;sourcePictures=pictures;baseline=host.read();replace=false;excluded=rejected;choices();output.textContent=rejected.length?(hasChoice(choice)?'Choose compatible parts. Incompatible categories are excluded: ':'No compatible transferable categories: ')+rejected.map(part=>part.label+' ('+part.reason+')').join('; '):'Choose parts, then Import selected';output.textContent+=appearanceNotice(candidate);}
+  function stage(candidate:PartsFile,pictures?:ReadonlyMap<string,WorkspaceImage>,rejected:ExcludedTransferPart[]=[]){if(!live)return;source=candidate;sourcePictures=pictures;baseline=host.read();replace=false;excluded=rejected;choices();output.textContent=rejected.length?(hasChoice(choice)?'Choose compatible parts. Incompatible categories are excluded: ':'No compatible transferable categories: ')+rejected.map(part=>part.label+' ('+part.reason+')').join('; '):'Choose parts, then Import selected';}
   button('Current workspace', () => { source = undefined; sourcePictures=undefined; baseline = undefined; excluded=[];replace=false; choices(); output.textContent = ''; });
   button('Import selected', () => void run(async () => {
       if (!source || !baseline) throw Error('Open an import file first.');
@@ -125,7 +124,7 @@ export function workspacePanel(host: Host) {
       await saveLocalScenes(prepared);
       try {
         if (host.read() !== baseline) throw Error('Workspace changed during import. Retry.');
-        host.beforeReplace(); host.replace(world); baseline = host.read(); output.textContent = 'Imported'+(choice.appearance?appearanceNotice(selectedFile):'');
+        host.beforeReplace(); host.replace(world); baseline = host.read(); output.textContent = 'Imported';
       } catch (error) {
         if (host.read() === baseline) await Promise.allSettled([...new Set(prepared.map(item => item.id))].filter(id => !existing.has(id)).map(id=>deleteLocalScene(id)));
         throw error;

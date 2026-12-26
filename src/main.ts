@@ -4,8 +4,7 @@ import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
 import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
 import {createAutoColors} from './scene/autoColors.ts';
-import {presentGlyphSmoothing} from './scene/documentWallpaper.ts';
-import {glyphSmoothing,setGlyphSmoothing} from './scene/glyphSmoothingSettings.ts';
+import {glyphSmoothing,setGlyphSmoothing} from './scene/documentWallpaper.ts';
 import {acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
 import {selectedDocumentText} from './text/export.ts';
@@ -77,6 +76,7 @@ import { installPrimaryClickGate } from './ui/primaryClick.ts';
 import { paintForm } from './ui/visualControls.ts';
 import { TARGETS,spatialPaintChannel } from './composer/runtime/appearance/registry.ts';
 import { updateUIAppearance } from './ui/appearance.ts';
+import { resolvedInkSettings } from './scene/presetInkLibrary.ts';
 import { bind, locate, resolve, sameOrigin, setInvariant, type Binding, type Origin, type Vec3, type World } from './core/model.ts';
 import { capabilities, translate } from './core/capabilities.ts';
 import { createSelection } from './core/selection.ts';
@@ -111,7 +111,7 @@ const SCREEN_COLOR_PICKER_ID='world:screen-color';
 let gGlowKey:'i'|'o'|undefined;
 let gHeld=false,gUsed=false,gS=false,gSClicked=false,gConsumedButtons=new Set<number>();
 const consumeG=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
-const finishGS=()=>{if(gS&&!gSClicked&&store.presentationWorld===store.world){attempt(()=>store.change(world=>setGlyphSmoothing(world,{enabled:!glyphSmoothing(world).enabled})));showTransientCursorReadout(`Smooth glyph colors · ${glyphSmoothing(store.world).enabled?'On':'Off'}`,cursorPosition());}gS=false;gSClicked=false;};
+const finishGS=()=>{if(gS&&!gSClicked){setGlyphSmoothing(!glyphSmoothing().enabled);showTransientCursorReadout(`Smooth glyph colors · ${glyphSmoothing().enabled?'On':'Off'}`,cursorPosition());}gS=false;gSClicked=false;};
 const endG=()=>{setValueDragShortcutTarget();finishGS();gGlowKey=undefined;gHeld=false;};
 const resetG=()=>{gGlowKey=undefined;gHeld=false;gUsed=false;gS=false;gSClicked=false;gConsumedButtons.clear();setValueDragShortcutTarget(undefined,undefined,true);};
 window.addEventListener('blur',resetG);
@@ -474,7 +474,12 @@ function pickScreenColor(){
 // Status-only browser input diagnostics must not rebuild the scene or forms.
 window.addEventListener(SYSTEM_MESSAGE,event=>{message=(event as CustomEvent<string>).detail;statusText.data=store.message||message;});
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
-function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
+function nativeSliderSettings(world:World){
+ const rule=world.appearance?.imageColors?.default;
+ // The independent slider-text limit must be resolved even while its AC carrier is inactive.
+ return resolvedInkSettings(world,rule?.imageV2);
+}
+function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world),false,nativeSliderSettings(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
 function close(){if(viewHistory.rendering){renderClose();return;}viewHistory.hideMenu();}
 const menuFactories=new Map<string,(args:unknown[])=>void>();
 function defineMenu<Args extends unknown[]>(kind:string,render:(...args:Args)=>void,atCursor=false,dismissOnOutside=true){
@@ -548,16 +553,15 @@ function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint
 function showAppearancePreview(candidate:World){
  if(store.presentationWorld!==store.world)return;
  updateSpatialInk?.(candidate);
- updateUIAppearance(candidate.appearance,worldTextPaint(candidate),candidate!==store.world);for(const document of documents.values())document?.previewAppearance(candidate);
+ updateUIAppearance(candidate.appearance,worldTextPaint(candidate),candidate!==store.world,nativeSliderSettings(candidate));for(const document of documents.values())document?.previewAppearance(candidate);
 }
 let comparisonCamera:ReturnType<NonNullable<typeof view>['cameraState']>|undefined;
 function refresh(reason?:'document') {
   const world=store.presentationWorld,comparing=world!==store.world,entering=comparing&&!comparisonCamera,leaving=!comparing&&!!comparisonCamera;
   if(entering)comparisonCamera=view?.cameraState();
-  presentGlyphSmoothing(glyphSmoothing(world));
   refreshContextActions();
   requestFormSync();
-  updateUIAppearance(world.appearance,worldTextPaint(world));
+  updateUIAppearance(world.appearance,worldTextPaint(world),false,nativeSliderSettings(world));
   for (const document of documents.values()) document?.refreshAppearance();
   const query = nodeSearchScope==='names'?search.value.trim().toLocaleLowerCase():'';
   const atlas=visibleInAtlas(world);

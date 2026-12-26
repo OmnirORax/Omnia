@@ -1,3 +1,4 @@
+import {WEBSITE_DEFAULTS} from '../core/websiteDefaults.ts';
 import type {World} from '../core/model.ts';
 import {sameValue} from '../core/equality.ts';
 import type {ACGlowSettings} from '../properties/uiEmission.ts';
@@ -7,9 +8,11 @@ import type {GlowEdit} from './imageV2Settings.ts';
 import type {PaintLeafKey} from './autoColorChannels.ts';
 import type {SceneSliderBinding} from './sceneSlider.ts';
 
-import {acSliderModes,type ACSpreadTarget} from './acEditorSettings.ts';
-export type {ACSpreadTarget} from './acEditorSettings.ts';
+export type ACSpreadTarget='emission'|'texture'|'both';
 export type ACSliderField='transparency'|'saturation'|'intensity'|'spread';
+export const createACSliderModes=()=>({intensity:'proportional' as IntensityMode,spread:'emission' as ACSpreadTarget});
+// Global AC mode selection belongs to the field, not to the lifetime of a panel.
+export const globalACSliderModes:{intensity:IntensityMode;spread:ACSpreadTarget}={...WEBSITE_DEFAULTS.editor.acSliderModes};
 
 type DeltaHost<D>={commit:(delta:D)=>void;preview:(delta?:D)=>void};
 type NumericHost<D>=DeltaHost<D>&{mixed?:()=>boolean};
@@ -67,7 +70,7 @@ type ShortcutHost={read:()=>World;change:(edit:(world:World)=>void)=>void;previe
  * same one used by the AC slider; no panel or selection mutation is required. */
 export function globalACShortcutBinding(field:ACSliderField,host:ShortcutHost):SceneSliderBinding{
  const background=['ordinary:background'] as const,text=['ordinary:text','ordinary:icon'] as const,glyph=['ordinary:glyphGlow'] as const;
- const modes=()=>acSliderModes(host.read());
+ const modes=globalACSliderModes;
  const previewPaint=createACPaintPreview(host.preview,(before,after,keys)=>acEditedPaintVisible(before,after,undefined,keys));
  const editHost=<D,>(keys:readonly PaintLeafKey[],edit:(world:World,delta:D)=>World):DeltaHost<D>=>({
   commit:delta=>{if(host.canEdit())host.change(world=>acApplyAppearance(world,edit(world,delta)));},
@@ -80,6 +83,6 @@ export function globalACShortcutBinding(field:ACSliderField,host:ShortcutHost):S
  },true);
  const glow=()=>acReadGlow(host.read(),undefined,glyph);
  const edit=editHost(glyph,(world,delta:GlowEdit)=>acEditGlowWorld(world,undefined,glyph,delta,true));
- if(field==='intensity')return acIntensityBinding(()=>modes().intensity,glow,edit,true).binding;
- return acSpreadBinding(()=>modes().spread,glow,()=>acSpreadValues(glow(),modes().spread),edit,true).binding;
+ if(field==='intensity')return acIntensityBinding(()=>modes.intensity,glow,edit,true).binding;
+ return acSpreadBinding(()=>modes.spread,glow,()=>acSpreadValues(glow(),modes.spread),edit,true).binding;
 }

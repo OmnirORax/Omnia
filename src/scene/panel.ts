@@ -1,4 +1,3 @@
-import {worldRipples,editWorldRipples} from './rippleWorldSettings.ts';
 import {dropdown} from '../ui/dropdown.ts';
 import type {PaletteSettings} from '../properties/textPalette.ts';
 import {uiEmissionControls} from './uiEmissionControls.ts';
@@ -12,7 +11,7 @@ import {watchFields} from '../ui/formState.ts';
 import {VIEW_ROUTE} from '../ui/viewHistory.ts';
 import { DEFAULT_BACKGROUND } from './defaultBackground.ts';
 import { audioControls } from './audioControls.ts';
-import {RIPPLE_CONTROLS,isRefractionSharedKey,isRefractionControlKey,refractionControlValue,rippleLinkMode,setRippleLinkMode,setRippleControl,setRippleEffectEnabled,type RippleKey} from './rippleSettings.ts';
+import {normalizeRipples,RIPPLE_CONTROLS,isRefractionSharedKey,isRefractionControlKey,refractionControlValue,rippleLinkMode,setRippleLinkMode,setRippleControl,setRippleEffectEnabled,type RippleKey} from './rippleSettings.ts';
 import {resolveMouseTrailSettings,MOUSE_TRAIL_LIMITS,type MouseTrailSettings} from '../properties/mouseTrailSettings.ts';
 import {ruleAutoGlow,paintHierarchyKeys,setPaintHierarchyActive} from './autoColors.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -238,7 +237,7 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       }
       bindSync();return;
     }
-    const readAll=()=>worldRipples(host.read());
+    const readAll=()=>normalizeRipples(host.read().scene?.vfx.ripples);
     const read=()=>readAll()[mode];
     const activation=document.createElement('form');activation.className='preset-row';
     const effectEnabled=(kind:'movement'|'click')=>{const p=readAll()[kind];return p.enabled&&p[effect];};
@@ -246,24 +245,29 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       const control=field({key:'scene.ripples.'+kind+'.'+effect,label:kind==='movement'?'Movement enabled':'Click enabled',kind:'toggle'},effectEnabled(kind));
       activation.append(control.row);return {kind,control};
     });
-    subscriptions.push(liveForm(activation,group=>host.change(world=>editWorldRipples(world,next=>{for(const {kind,control} of toggles){const p=next[kind],enabled=Boolean(control.value());if(enabled!==(p.enabled&&p[effect]))setRippleEffectEnabled(p,effect,enabled);}}),group)));
+    subscriptions.push(liveForm(activation,group=>update(settings=>{const next=normalizeRipples(settings.vfx.ripples);for(const {kind,control} of toggles){const p=next[kind],enabled=Boolean(control.value());if(enabled!==(p.enabled&&p[effect]))setRippleEffectEnabled(p,effect,enabled);}settings.vfx={...settings.vfx,ripples:next};},group)));
     subscriptions.push(watchFields(activation,toggles.map(({kind,control})=>({input:control.input,read:()=>effectEnabled(kind)}))));
     body.append(activation);
     const independent=()=>read().refractionConfig?.mode==='independent';
     const modes=document.createElement('div');modes.className='preset-row';body.append(modes);
-    const choose=(selection:'linked'|'independent')=>host.change(world=>editWorldRipples(world,next=>setRippleLinkMode(next,selection)));
+    const choose=(selection:'linked'|'independent')=>update(settings=>{const next=normalizeRipples(settings.vfx.ripples);setRippleLinkMode(next,selection);settings.vfx={...settings.vfx,ripples:next};});
     const linked=button('Linked',()=>choose('linked'),modes),separate=button('Independent',()=>choose('independent'),modes);
     syncs.push(()=>{const link=rippleLinkMode(readAll());linked.textContent=link==='linked'?'✓ Linked':'Linked';separate.textContent=link==='independent'?'✓ Independent':'Independent';});
-    const editControl=(world:World,key:RippleKey,n:number)=>editWorldRipples(world,next=>{setRippleControl(next[mode],effect,key,n);});
+    const editedVfx=(settings:SceneSettings,key:RippleKey,n:number)=>{
+      const next=normalizeRipples(settings.vfx.ripples);
+      if(!setRippleControl(next[mode],effect,key,n))return settings.vfx;
+      return {...settings.vfx,ripples:normalizeRipples(next)};
+    };
     for(const {key,label,min,max,step} of RIPPLE_CONTROLS){
       if(mode==='click'&&(key==='spacing'||key==='velocity'))continue;
       if(effect==='emission'&&key==='distortion')continue;
       if(effect==='refraction'&&!isRefractionControlKey(key))continue;
       const readValue=()=>{const p=read();return effect==='refraction'&&isRefractionControlKey(key)?refractionControlValue(p,key):p[key];};
-      const row=slider(label,min,max,readValue,n=>host.change(world=>editControl(world,key,n)),{step,preferenceId:'scene:ripples:'+mode+':'+effect+':'+key,preview:n=>{
+      const row=slider(label,min,max,readValue,n=>update(settings=>{settings.vfx=editedVfx(settings,key,n);}),{step,preferenceId:'scene:ripples:'+mode+':'+effect+':'+key,preview:n=>{
         const world=host.read();
         if(n===undefined){host.preview(world);return;}
-        const candidate={...world};editControl(candidate,key,n);host.preview(candidate);
+        const scene=world.scene??defaultScene();
+        host.preview({...world,scene:{...scene,vfx:editedVfx(scene,key,n)}});
       }});
       if(effect==='refraction'&&isRefractionSharedKey(key))syncs.push(()=>{const hidden=!independent();row.hidden=hidden;row.querySelector('input')!.disabled=hidden;});
     }
