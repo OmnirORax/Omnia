@@ -19,7 +19,8 @@ test('new workspace starts with the website profile and no personal content',()=
  const appearance=world.appearance.imageColors.default.imageV2,components=appearance.inkFilters.components;
  assert.equal(components.background.local.color,'#828b6d');
  assert.deepEqual(components.text.local.textColorLimit,{enabled:true,saturation:.76,brightness:1});
- assert.equal(components.borderGlow.local.spread,70);assert.equal(glowLeafProfile(appearance,'ordinary','borderGlow').spread,90);
+ assert.equal(components.borderGlow.local.spread,70);
+ assert.deepEqual(world.appearance.imageColors.default.paintLocks,['ordinary:text','ordinary:border','ordinary:buttonBorder','ordinary:button','ordinary:icon','ordinary:nodes','ordinary:binders','ordinary:textContour','ordinary:checkbox','ordinary:ripple','ordinary:glyphGlow','ordinary:borderGlow','ordinary:nodeGlow','ordinary:binderGlow','ordinary:buttonBorderGlow','ordinary:trailGlow']);assert.equal(glowLeafProfile(appearance,'ordinary','borderGlow').spread,90);
  assert.deepEqual(components.ripple.local,{brightness:0,transparency:0,color:null,saturation:1,fillGain:1});
  assert.equal(world.appearance.text.gradient.stops.length,22);assert.deepEqual(world.appearance.glyphSmoothing,{enabled:true,amount:50});
  assert.deepEqual(world.scene.vfx.ripples.movement.refractionConfig,{mode:'independent',width:50.05,timing:{speed:470,life:1,waves:2,wavelength:30,dissipation:4},motion:{spacing:35.3333333333,velocity:0}});
