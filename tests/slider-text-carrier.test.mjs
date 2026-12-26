@@ -34,6 +34,14 @@ test('Text AC contextual control can write the independently owned slider text l
  assert.notEqual(present(limited).color,before);
  assert.deepEqual(rule(limited).imageV2.inkFilters.components.sliderText.local.textColorLimit,{enabled:true,saturation:0,brightness:.5});
 });
+test('slider text color limit renders inherited color without AC carrier enrollment',()=>{
+ const w=emptyWorld();configureImageColorRule(w,undefined,{},false,true);
+ const edited=acEditMaterialWorld(w,undefined,['ordinary:sliderText'],{textColorLimit:{enabled:true,saturation:0,brightness:.5}},true);
+ const settings=resolvedInkSettings(edited,rule(edited).imageV2);
+ const inherited=nativeSliderTextPaint({color:'#abcdef',opacity:1},rule(edited),settings);
+ assert.notEqual(inherited.color,'#abcdef');
+ assert.equal(paintLeafActive(rule(edited),'ordinary','sliderText'),false);
+});
 test('native slider text shares selection, live material and glow preview without AC enrollment',()=>{
  const w=emptyWorld();configureImageColorRule(w,undefined,{},false,true);
  rule(w).paintLocks=[]; // legacy lock list
