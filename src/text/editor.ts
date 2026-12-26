@@ -267,6 +267,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     chatting=true;updateControls();input.readOnly=true;feedback('ChatGPT is responding…');
     try{
+      // Only send context that is still represented by this document.
+      // Manual edits or clearing the transcript invalidate the saved context.
+      if(turns.length){
+        const suffix=Array.from({length:turns.length/2},(_,i)=>
+          '**You**\\n\\n'+turns[i*2].content+'\\n\\n**ChatGPT**\\n\\n'+turns[i*2+1].content+'\\n\\n'
+        ).join('\\n\\n');
+        if(!before.toString().endsWith(suffix)){
+          await chat.reset(Number(account.value));
+          await refreshMessages();
+          if(position!==undefined){feedback('Conversation changed. Select a message from the current document.');return;}
+        }
+      }
       let length=at+prefix.length;
       const result=await chat.send(prompt,delta=>{
         if(!view.root.isConnected)return;
