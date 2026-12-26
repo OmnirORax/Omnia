@@ -480,11 +480,11 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const sliderTextColorKeys=()=>selectedInkKeys().filter(k=>paintKeyParts(k)[1]==='sliderText');
  const sliderTextColorMaterial=()=>acReadMaterial(host.read(),origin,sliderTextColorKeys());
  const sliderTextColorLimitWorld=(world:World,limit:ACGlowColorLimit)=>acEditMaterialWorld(world,origin,sliderTextColorKeys(),{textColorLimit:limit});
- const [sliderTextColorLimitRow]=colorLimitPicker('Limit slider text color',()=>sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT,
+ const [sliderTextColorLimitRow,sliderTextColorLimitControls]=colorLimitPicker('Limit slider text color',()=>sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT,
   limit=>host.change(world=>applyAppearance(world,sliderTextColorLimitWorld(world,limit))),
   limit=>{const world=host.read();previewEditedPaint(world,limit?sliderTextColorLimitWorld(world,limit):world,sliderTextColorKeys());},
   ()=>!!draft||!!sharedId()||!sliderTextColorKeys().length||!supportsSelectedDof('textColorLimit'));
- syncs.push(()=>{sliderTextColorLimitRow.hidden=section!=='ac'||!sliderTextColorKeys().length;});
+ syncs.push(()=>{const visible=section==='ac'&&sliderTextColorKeys().length>0;sliderTextColorLimitRow.hidden=!visible;sliderTextColorLimitControls.hidden=!visible||!(sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT).enabled;});
  if(section==='text'){
  addTextColorLimit();
  const localBrightness=slider('Near-text brightness %',0,100,()=>Math.round((current().nearTextBrightness??1)*100),n=>{
