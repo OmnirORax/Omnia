@@ -24,6 +24,16 @@ test('slider text color limit is applied by its native renderer and survives wor
  const saved=checkedWorld(JSON.parse(JSON.stringify(limited)));
  assert.equal(present(saved).color,present(limited).color);
 });
+test('Text AC contextual control can write the independently owned slider text limit',()=>{
+ const w=emptyWorld();configureImageColorRule(w,undefined,{},false,true);
+ setPaintCarrierActive(w,undefined,keys,true);
+ togglePaintCarrierEditing(w,undefined,paintHierarchyKeys('ordinary',['text']));
+ assert.equal(paintCarrierLocked(rule(w),'sliderText'),true);
+ const before=present(w).color;
+ const limited=acEditMaterialWorld(w,undefined,['ordinary:sliderText'],{textColorLimit:{enabled:true,saturation:0,brightness:.5}},true);
+ assert.notEqual(present(limited).color,before);
+ assert.deepEqual(rule(limited).imageV2.inkFilters.components.sliderText.local.textColorLimit,{enabled:true,saturation:0,brightness:.5});
+});
 test('native slider text shares selection, live material and glow preview without AC enrollment',()=>{
  const w=emptyWorld();configureImageColorRule(w,undefined,{},false,true);
  rule(w).paintLocks=[]; // legacy lock list
