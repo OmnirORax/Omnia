@@ -56,6 +56,8 @@ export function acEditNeutralWorld(world:World,origin:Origin|undefined,delta:Par
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),response?.profiles,edits?.paintTuning,edits?.inkFilters??response?.filters);
 }
 // Shared numerical identity of the global AC transparency field and its held shortcut.
+export const AC_TEXT_INTENSITY_SLIDER_ID='ac:global:text-intensity';
+export const AC_TEXT_SPREAD_SLIDER_ID='ac:global:text-spread';
 export const AC_TEXT_SATURATION_SLIDER_ID='ac:global:text-saturation';
 export const AC_TRANSPARENCY_SLIDER_ID='ac:global:transparency';
 export const acTransparencyPercent=(value:number)=>Number((value*100).toPrecision(12));

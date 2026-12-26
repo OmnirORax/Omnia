@@ -1,11 +1,11 @@
-import {acTextureGlowEnabled} from './properties/uiEmission.ts';
+import {AC_GLOW_MAX_SPREAD,acTextureGlowEnabled} from './properties/uiEmission.ts';
 import {functionalDegree,hasFunctionalDegree,exposeACIntensity,acIntensityOrigins,functionalCaption,functionalSelection} from './scene/functionalNodes.ts';
 import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
 import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
 import {createAutoColors} from './scene/autoColors.ts';
 import {glyphSmoothing,setGlyphSmoothing} from './scene/documentWallpaper.ts';
-import {AC_TEXT_SATURATION_SLIDER_ID,AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,acBackgroundTransparency,acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
+import {intensityDomain,AC_TEXT_INTENSITY_SLIDER_ID,AC_TEXT_SPREAD_SLIDER_ID,AC_TEXT_SATURATION_SLIDER_ID,AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,acBackgroundTransparency,acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
 import {selectedDocumentText} from './text/export.ts';
 import {bindColorSession} from './ui/colorSession.ts';
@@ -106,14 +106,15 @@ const comparisonControls=installComparisonControls(universalHistory.comparison,u
 installQuestPointer();
 const SCREEN_COLOR_PICKER_ID='world:screen-color';
 // G is a held prefix; an unused press retains the screen picker.
+let gGlowKey:'i'|'o'|undefined;
 let gHeld=false,gUsed=false,gS=false,gSClicked=false,gConsumedButtons=new Set<number>();
 const consumeG=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
 const finishGS=()=>{if(gS&&!gSClicked){setGlyphSmoothing(!glyphSmoothing().enabled);showTransientCursorReadout(`Smooth glyph colors · ${glyphSmoothing().enabled?'On':'Off'}`,cursorPosition());}gS=false;gSClicked=false;};
-const endG=()=>{setValueDragShortcutTarget();finishGS();gHeld=false;};
-const resetG=()=>{gHeld=false;gUsed=false;gS=false;gSClicked=false;gConsumedButtons.clear();setValueDragShortcutTarget(undefined,undefined,true);};
+const endG=()=>{setValueDragShortcutTarget();finishGS();gGlowKey=undefined;gHeld=false;};
+const resetG=()=>{gGlowKey=undefined;gHeld=false;gUsed=false;gS=false;gSClicked=false;gConsumedButtons.clear();setValueDragShortcutTarget(undefined,undefined,true);};
 window.addEventListener('blur',resetG);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)resetG();});
-window.addEventListener('keyup',event=>{if(!gHeld)return;if(event.key.toLowerCase()==='s'&&gS){consumeG(event);setValueDragShortcutTarget();finishGS();const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGTransparency(point.x,point.y),point);return;}if(event.key.toLowerCase()!=='g')return;consumeG(event);endG();if(!gUsed)pickScreenColor();},true);
+window.addEventListener('keyup',event=>{if(!gHeld)return;if(gGlowKey&&event.key.toLowerCase()===gGlowKey){consumeG(event);setValueDragShortcutTarget();gGlowKey=undefined;const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGTransparency(point.x,point.y,gS),point);return;}if(event.key.toLowerCase()==='s'&&gS){consumeG(event);setValueDragShortcutTarget();finishGS();const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGTransparency(point.x,point.y),point);return;}if(event.key.toLowerCase()!=='g')return;consumeG(event);endG();if(!gUsed)pickScreenColor();},true);
 window.addEventListener('pointermove',event=>{if(gHeld)positionGTransparency(event.clientX,event.clientY,gS);},true);
 window.addEventListener('pointerdown',event=>{
  if(!gHeld){gConsumedButtons.clear();return;}
@@ -136,6 +137,7 @@ window.addEventListener('keydown',event=>{
    return;
   }
  }
+ if(gHeld&&['i','o'].includes(event.key.toLowerCase())&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat){setValueDragShortcutTarget();gGlowKey=event.key.toLowerCase() as 'i'|'o';const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGTransparency(point.x,point.y,gS),point);}return;}
  if(gHeld&&event.key.toLowerCase()==='s'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat&&!gS){gS=true;gSClicked=false;const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGTransparency(point.x,point.y,true),point);}return;}
  if(gHeld&&event.key.toLowerCase()==='t'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat&&store.presentationWorld===store.world){const keys=['ordinary:glyphGlow'] as const;attempt(()=>store.change(world=>{const enabled=!acTextureGlowEnabled(acReadGlow(world,undefined,keys));acApplyAppearance(world,acEditGlowWorld(world,undefined,keys,{textureGlowEnabled:enabled},true));showTransientCursorReadout(`Texture glow · ${enabled?'On':'Off'}`,cursorPosition());}));}return;}
  if(!matchesShortcut(event,binding)){if(gHeld)gUsed=true;return;}
@@ -269,25 +271,27 @@ const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadFor
 const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 function backgroundPickerKeys(_world:World){return ['ordinary:background'] as const;}
-const gInputs=new Map<boolean,HTMLInputElement>();
+const gInputs=new Map<boolean|'i'|'o',HTMLInputElement>();
 function positionGTransparency(x:number,y:number,saturation=false){
- let input=gInputs.get(saturation);
+ const target=gGlowKey??saturation;
+ const glowKeys=['ordinary:glyphGlow'] as const,domain=intensityDomain('proportional');
+ let input=gInputs.get(target);
  if(!input){
-  const control=input=document.createElement('input');gInputs.set(saturation,input);
-  const label=saturation?'Saturation %':'Transparency %';
+  const control=input=document.createElement('input');gInputs.set(target,input);
+  const label=target==='i'?'Intensity':target==='o'?'Glow spread (px)':saturation?'Saturation %':'Transparency %';
   input.type='button';input.tabIndex=-1;input.setAttribute('aria-hidden','true');input.setAttribute('aria-label',label);
   input.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;padding:0;border:0;';
   document.body.append(input);
   let previewing=false;
-  const read=()=>acTransparencyPercent(saturation?acReadMaterial(store.world,undefined,['ordinary:text']).saturation:acBackgroundTransparency(store.world));
-  const edit=(world:World,n:number)=>saturation?acEditMaterialWorld(world,undefined,['ordinary:text','ordinary:icon'],{saturation:n/100},true):acEditMaterialWorld(world,undefined,backgroundPickerKeys(world),{transparency:n/100},true);
-  const binding=bindOperationValueControl(input,{label,preferenceId:saturation?AC_TEXT_SATURATION_SLIDER_ID:AC_TRANSPARENCY_SLIDER_ID,min:0,max:saturation?200:100,step:1,integer:false,read,format:formatACTransparencyPercent,feedback,loadDial:()=>import('./ui/operationMathDial.tsx'),preview:n=>{
+  const read=()=>target==='i'?domain.read(acReadGlow(store.world,undefined,glowKeys)):target==='o'?acReadGlow(store.world,undefined,glowKeys).spread:acTransparencyPercent(saturation?acReadMaterial(store.world,undefined,['ordinary:text']).saturation:acBackgroundTransparency(store.world));
+  const edit=(world:World,n:number)=>target==='i'||target==='o'?acEditGlowWorld(world,undefined,glowKeys,target==='i'?domain.delta(n):{spread:n},true):saturation?acEditMaterialWorld(world,undefined,['ordinary:text','ordinary:icon'],{saturation:n/100},true):acEditMaterialWorld(world,undefined,backgroundPickerKeys(world),{transparency:n/100},true);
+  const binding=bindOperationValueControl(input,{label,preferenceId:target==='i'?AC_TEXT_INTENSITY_SLIDER_ID:target==='o'?AC_TEXT_SPREAD_SLIDER_ID:saturation?AC_TEXT_SATURATION_SLIDER_ID:AC_TRANSPARENCY_SLIDER_ID,min:target==='i'?domain.min:0,max:target==='i'?domain.max:target==='o'?AC_GLOW_MAX_SPREAD:saturation?200:100,step:target==='i'?domain.step:1,integer:target==='o',read,format:target==='i'?domain.format:target==='o'?n=>String(n):formatACTransparencyPercent,feedback,loadDial:()=>import('./ui/operationMathDial.tsx'),preview:n=>{
    if(store.presentationWorld!==store.world)return;
    if(n===undefined&&!previewing)return;
    previewing=n!==undefined;
    const candidate=n===undefined?store.world:edit(store.world,n);
    if(view)showAppearancePreview(view.previewAppearance(candidate));
-   if(n!==undefined)showTransientCursorReadout((saturation?'Text saturation · ':'Window background transparency · ')+control.value,cursorPosition());
+   if(n!==undefined)showTransientCursorReadout((target==='i'?'Text intensity · ':target==='o'?'Text spread · ':saturation?'Text saturation · ':'Window background transparency · ')+control.value,cursorPosition());
   },commit:n=>{if(store.presentationWorld===store.world&&n!==read())attempt(()=>store.change(world=>acApplyAppearance(world,edit(world,n))));}});
   store.subscribe(()=>{if(gHeld)binding.sync();});
  }

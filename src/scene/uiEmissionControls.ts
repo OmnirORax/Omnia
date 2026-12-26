@@ -3,7 +3,7 @@ import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
 import {DEFAULT_GLOW_COLOR_LIMIT,type ACGlowColorLimit} from '../properties/uiEmission.ts';
 import {sameValue} from '../core/equality.ts';
-import {AC_TEXT_SATURATION_SLIDER_ID,AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
+import {AC_TEXT_INTENSITY_SLIDER_ID,AC_TEXT_SPREAD_SLIDER_ID,AC_TEXT_SATURATION_SLIDER_ID,AC_TRANSPARENCY_SLIDER_ID,acTransparencyPercent,formatACTransparencyPercent,intensityDomain,acEditableGlowCarrierKeys,acEditableNeutralGlowCarrierKeys,acEditNeutralWorld,acEditableMaterialCarrierKeys,acReadMaterial,acEditMaterialWorld,acEditContourWidthWorld,acReadGlow,acGlowWorld,acApplyAppearance,acEditGlowWorld,acEditedPaintVisible,acEditSharedInkFilterWorld,acAssignInkFilterWorld,acResetCarrierResponses} from './acIntensity.ts';
 import {paintSelectorInk} from './paintSelectorInk.ts';
 import {dropdown, setDropdownValue} from '../ui/dropdown.ts';
 import {bindColorSession} from '../ui/colorSession.ts';
@@ -656,7 +656,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  const intensityRead=()=>intensity().read(glow());
  const intensityDelta=(n:number)=>intensity().delta(n);
  const intensityRow=slider('Intensity',()=>intensity().min,intensityMax,intensityRead,n=>updateGlow(intensityDelta(n)),{
-  step:()=>intensity().step,format:n=>intensity().format(n),mixed:()=>mixedGlow(g=>intensity().read(g),uniformMode?'uniform':'stops'),
+  preferenceId:!origin&&section==='text'?AC_TEXT_INTENSITY_SLIDER_ID:undefined,step:()=>intensity().step,format:n=>intensity().format(n),mixed:()=>mixedGlow(g=>intensity().read(g),uniformMode?'uniform':'stops'),
   preview:n=>previewGlow(n===undefined?undefined:intensityDelta(n)),
  });
  const intensityInput=intensityRow.querySelector('input')!;
@@ -700,7 +700,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const spreadSupported=()=>{const target=spreadSelectionTarget();return target==='both'?supportsSelectedDof('spread')&&supportsSelectedDof('textureSpread'):supportsSelectedDof(target==='texture'?'textureSpread':'spread');};
  const spreadDelta=(n:number):GlowEdit=>g=>{const target=effectiveSpreadTarget(g);return target==='both'?{spread:n,textureSpread:n}:acSpreadDelta(g,target,n);};
  const spreadRow=slider('Glow spread (px)',0,AC_GLOW_MAX_SPREAD,spreadRead,n=>updateGlow(spreadDelta(n)),{
-  step:1,mixed:()=>selectedValueState(spreadValues()).mixed,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
+  preferenceId:!origin&&section==='text'?AC_TEXT_SPREAD_SLIDER_ID:undefined,step:1,mixed:()=>selectedValueState(spreadValues()).mixed,preview:n=>previewGlow(n===undefined?undefined:spreadDelta(n)),
  });
  const spreadInput=spreadRow.querySelector('input')!,spreadModes=document.createElement('span');
  spreadModes.style.cssText='display:inline-flex;align-items:center;gap:3px;white-space:nowrap';
