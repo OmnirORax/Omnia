@@ -223,7 +223,7 @@ export function editInkResponses(settings:PaletteSettings|undefined,keys:readonl
   const source=motifMapped(settings,leaf)?'motif':'ordinary';
   const base=captureInkResponse({...settings,inkFilters:profiles},source,leaf);
   const projected=Object.fromEntries(Object.entries(delta).filter(([key,value])=>
-   value!==undefined&&(Object.hasOwn(base,key)||key==='textColorLimit'&&leaf==='text')
+   value!==undefined&&(Object.hasOwn(base,key)||key==='textColorLimit'&&(leaf==='text'||leaf==='sliderText'))
   )) as InkFilterEdit;
   if(!Object.entries(projected).some(([key,value])=>!sameValue(base[key as keyof InkFilterEdit],value)))continue;
   if(!profiles?.components[leaf]){
