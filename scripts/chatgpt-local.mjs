@@ -113,20 +113,69 @@ export async function listModels(profile,fetcher=fetch){
  assert(Array.isArray(data.models),'Unexpected model catalog.');
  return data.models.filter(m=>m.visibility==='list'&&nonempty(m.slug)&&nonempty(m.display_name)).map(m=>({slug:m.slug,name:m.display_name}));
 }
+// Diagnostics include only response metadata and recognized structured fields.
+// Never print raw response bodies, arbitrary provider messages or request headers.
+const knownCodes=new Set([
+ 'subscription_sharing_user_not_eligible','subscription_sharing_usage_limit_exceeded',
+ 'subscription_sharing_usage_unavailable','subscription_sharing_unsupported_capability',
+ 'subscription_sharing_route_not_supported','subscription_sharing_invalid_user',
+ 'chatpass_v2_scope_not_authorized','chatpass_v2_invalid_authorization_context',
+ 'subscription_sharing_user_unavailable','invalid_request_error','invalid_api_key',
+ 'model_not_found','rate_limit_exceeded','insufficient_quota','server_error',
+]);
+function errorCode(code){return knownCodes.has(code)?code:code==null?'none':'unrecognized';}
+function responseMetadata(response){
+ const value=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+ const media=value&&/^[a-z0-9][a-z0-9.+-]{0,50}\/[a-z0-9][a-z0-9.+-]{0,70}$/.test(value)?value:value?'unrecognized':'missing';
+ const id=response.headers.get('x-request-id');
+ const requestId=id&&/^req_[a-zA-Z0-9-]{1,80}$/.test(id)?'; request ID='+id:'';
+ return {media,description:'HTTP '+response.status+'; Content-Type='+media+requestId};
+}
+async function unexpectedResponse(response,metadata){
+ let shape='empty',code='none';
+ if(response.body){
+  const reader=response.body.getReader(),decoder=new TextDecoder();
+  const limit=16384;let size=0,prefix='',complete=false;
+  try{
+   while(size<limit){
+    const {value,done}=await reader.read();
+    if(done){complete=true;prefix+=decoder.decode();break;}
+    const slice=value.subarray(0,limit-size);size+=slice.length;
+    prefix+=decoder.decode(slice,{stream:true});
+    if(/^\s*(?:data:|event:|:)/.test(prefix)||/^\s*<(?:!doctype|html)/i.test(prefix))break;
+   }
+   if(/^\s*(?:data:|event:|:)/.test(prefix))shape='SSE-like';
+   else if(/^\s*</.test(prefix))shape='HTML/XML-like';
+   else if(/^\s*[\[{]/.test(prefix)){
+    shape='JSON-like';
+    if(complete){try{
+     const body=JSON.parse(prefix);
+     if(body&&typeof body==='object'){
+      shape=Array.isArray(body)?'JSON array':body.error?'JSON error':Object.hasOwn(body,'detail')?'JSON detail':body.object==='response'?'JSON response':'JSON object';
+      code=errorCode(body.error?.code??body.code);
+     }
+    }catch{shape='invalid JSON';}}
+   }else if(prefix.trim())shape='non-JSON text/binary';
+  }catch{shape='unreadable';}finally{await reader.cancel().catch(()=>{});}
+ }
+ const usage=response.status===429||code==='subscription_sharing_usage_limit_exceeded'||code==='subscription_sharing_usage_unavailable';
+ return Error((response.ok?'Expected an inference event stream.':'Inference request failed.')+' ('+metadata.description+'; body='+shape+'; error code='+code+').'+(usage?' Manage usage at https://chatgpt.com/settings/usage.':''));
+}
 export async function streamText(response,onDelta=()=>{}){
- assert(response.ok,response.status===429?'ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.':'Inference failed (HTTP '+response.status+').');
- assert(response.body&&response.headers.get('content-type')?.includes('text/event-stream'),'Expected an inference event stream.');
+ const metadata=responseMetadata(response);
+ if(!response.ok||!response.body||metadata.media!=='text/event-stream')throw await unexpectedResponse(response,metadata);
  const decoder=new TextDecoder();let buffer='',lines=[],text='',complete=false;
  function event(){
   if(!lines.length)return;
   const data=lines.join('\n');lines=[];
   if(data==='[DONE]')return;
-  const item=JSON.parse(data);
+  let item;try{item=JSON.parse(data);}catch{throw Error('Invalid inference event JSON. ('+metadata.description+').');}
   if(item.type==='response.output_text.delta'&&typeof item.delta==='string'){text+=item.delta;onDelta(item.delta);}
   if(item.type==='response.completed')complete=true;
   if(['response.failed','response.incomplete','error'].includes(item.type)){
    const code=item.response?.error?.code??item.code;
-   throw Error(['subscription_sharing_usage_limit_exceeded','subscription_sharing_usage_unavailable'].includes(code)?'ChatGPT plan usage unavailable. Manage usage at https://chatgpt.com/settings/usage.':'Inference did not complete successfully.');
+   const usage=['subscription_sharing_usage_limit_exceeded','subscription_sharing_usage_unavailable'].includes(code);
+   throw Error('Inference did not complete successfully. ('+metadata.description+'; event='+item.type+'; error code='+errorCode(code)+').'+(usage?' Manage usage at https://chatgpt.com/settings/usage.':''));
   }
  }
  function line(value){if(value.endsWith('\r'))value=value.slice(0,-1);if(value==='')event();else if(value.startsWith('data:'))lines.push(value.slice(5).replace(/^ /,''));}
@@ -136,7 +185,7 @@ export async function streamText(response,onDelta=()=>{}){
   assert(buffer.length<1024*1024&&lines.join('').length<1024*1024,'Inference event too large.');
  }
  buffer+=decoder.decode();if(buffer)line(buffer);event();
- assert(complete,'Inference stream ended before completion.');
+ assert(complete,'Inference stream ended before completion. ('+metadata.description+').');
  return text;
 }
 export async function infer(profile,model,input,onDelta,fetcher=fetch){
@@ -195,6 +244,26 @@ async function signIn(state,profile,onRegistration){
   return await exchange(attempt,result,profile);
  }finally{clearTimeout(timer);server.closeAllConnections();server.close();}
 }
+// Each retry is explicitly initiated by the user; no duplicate automatic inference.
+export async function promptForInference(models,ask,request,{log=console.log,write=delta=>process.stdout.write(delta),report=console.error}={}){
+ while(true){
+  models.forEach((m,i)=>log((i+1)+'. '+m.name.replace(/[\x00-\x1f\x7f]/g,'')));
+  const selected=(await ask('Model [1, q to quit]: ')).trim();
+  if(selected.toLowerCase()==='q')return;
+  const model=models[selected===''?0:Number(selected)-1];
+  if(!model){report('Invalid model selection.');continue;}
+  const prompt=await ask('Prompt [Reply exactly: Omnia is connected.]: ');
+  log('Using ChatGPT plan:');
+  try{
+   const result=await request(model,prompt||'Reply exactly: Omnia is connected.',delta=>write(delta.replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'')));
+   assert(result.trim(),'Completed response was empty.');
+   log('\nCompleted. Manage usage: https://chatgpt.com/settings/usage');return;
+  }catch(error){
+   report('\nOmnia ChatGPT: '+(error instanceof SyntaxError?'Invalid response or local credential data.':error.message));
+   log('Connection kept. Choose a model to try again, or q to quit.');
+  }
+ }
+}
 async function main(){
  const directory=join(homedir(),'.omnia-chatgpt');
  await withLocalStore(directory,async(state,save)=>{
@@ -222,13 +291,10 @@ async function main(){
    assert(profile.scopes.includes(PLAN),'Plan usage was not granted. Reauthorize to enable it.');
    const models=await listModels(profile);
    assert(models.length,'No eligible models were returned.');
-   models.forEach((m,i)=>console.log((i+1)+'. '+m.name.replace(/[\x00-\x1f\x7f]/g,'')));
-   const selected=(await terminal.question('Model [1]: ')).trim();
-   const model=models[selected===''?0:Number(selected)-1];assert(model,'Invalid model selection.');
-   const prompt=await terminal.question('Prompt [Reply exactly: Omnia is connected.]: ');
-   console.log('Using ChatGPT plan:');
-   const result=await infer(profile,model.slug,prompt||'Reply exactly: Omnia is connected.',delta=>process.stdout.write(delta.replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'')));
-   assert(result.trim(),'Completed response was empty.');console.log('\nCompleted. Manage usage: https://chatgpt.com/settings/usage');
+   await promptForInference(models,question=>terminal.question(question),async(model,prompt,onDelta)=>{
+    profile=await accessProfile(profile,persist);
+    return infer(profile,model.slug,prompt,onDelta);
+   });
   }finally{terminal.close();}
  });
 }

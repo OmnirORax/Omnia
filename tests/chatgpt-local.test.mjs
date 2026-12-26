@@ -4,7 +4,7 @@ import {generateKeyPairSync,sign,createHash} from 'node:crypto';
 import {mkdtemp,readFile,stat,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {authorization,readCallback,verifyIdentity,credentials,accessProfile,signOut,listModels,infer,streamText,withLocalStore} from '../scripts/chatgpt-local.mjs';
+import {authorization,readCallback,verifyIdentity,credentials,accessProfile,signOut,listModels,infer,streamText,promptForInference,withLocalStore} from '../scripts/chatgpt-local.mjs';
 
 const plan='chatgpt.tokens.use.direct',now=1700000000;
 const profile={clientId:'oaiapp_test',accessToken:'synthetic',refreshToken:'old',idToken:'id',scopes:[plan],expiresAt:0,subject:'subject'};
@@ -82,4 +82,34 @@ test('sign out clears credentials while retaining registration even when revocat
  const result=await signOut(profile,value=>{saved=value;},async()=>{throw Error('offline');});
  assert.equal(result,false);assert.equal(saved.clientId,profile.clientId);assert.equal(saved.subject,profile.subject);
  assert.equal('accessToken' in saved,false);assert.equal('refreshToken' in saved,false);
+});
+
+
+test('non-SSE success exposes bounded safe diagnostics instead of claiming completion',async()=>{
+ const result=Response.json({detail:'Bearer secret-token and private prompt'}, {headers:{'x-request-id':'req_test123'}});
+ await assert.rejects(streamText(result),error=>{
+  assert.match(error.message,/HTTP 200; Content-Type=application\/json; request ID=req_test123; body=JSON detail/);
+  assert.doesNotMatch(error.message,/secret-token|private prompt/);return true;
+ });
+ const wrongType=new Response('data: {"type":"response.completed"}\n\n',{headers:{'content-type':'text/plain'}});
+ await assert.rejects(streamText(wrongType),/Content-Type=text\/plain; body=SSE-like/);
+});
+test('structured errors retain status and known codes without raw body or arbitrary header content',async()=>{
+ const result=Response.json({error:{code:'subscription_sharing_usage_limit_exceeded',message:'private token'}},{status:429,headers:{'x-request-id':'arbitrary private header'}});
+ await assert.rejects(streamText(result),error=>{
+  assert.match(error.message,/HTTP 429; Content-Type=application\/json; body=JSON error; error code=subscription_sharing_usage_limit_exceeded/);
+  assert.match(error.message,/Manage usage/);assert.doesNotMatch(error.message,/private/);return true;
+ });
+ await assert.rejects(streamText(new Response('<html>private content</html>',{status:503,headers:{'content-type':'text/html'}})),/HTTP 503; Content-Type=text\/html; body=HTML\/XML-like/);
+ await assert.rejects(streamText(events(['data: {broken private JSON}\n\n'])),error=>{assert.match(error.message,/Invalid inference event JSON/);assert.doesNotMatch(error.message,/private/);return true;});
+});
+test('failed inference stays in the CLI for an explicit new model and prompt, without automatic retry',async()=>{
+ const questions=['','first','2','second'];const seen=[],messages=[];
+ await promptForInference([{slug:'a',name:'A'},{slug:'b',name:'B'}],async()=>questions.shift(),async(model,prompt)=>{
+  seen.push([model.slug,prompt]);if(seen.length===1)throw Error('HTTP 200 unexpected stream');return 'ok';
+ },{log:message=>messages.push(message),write:()=>{},report:message=>messages.push(message)});
+ assert.deepEqual(seen,[['a','first'],['b','second']]);assert.equal(questions.length,0);
+ assert.ok(messages.some(message=>message.includes('Connection kept')));
+ assert.ok(messages.some(message=>message.includes('Completed.')));
+ await promptForInference([{slug:'a',name:'A'}],async()=>'q',()=>assert.fail('must not infer'),{log:()=>{}});
 });
