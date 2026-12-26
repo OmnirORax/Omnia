@@ -148,6 +148,12 @@ export function preparePartsImport(current: World, file: PartsFile, choice: Tran
     const positionMap=new Map(incoming.nodes.map(node=>[JSON.stringify(node.position),reused.has(node)?canonical.get(originalSpecs.get(node)!)!.position:[node.position[0]+offset,node.position[1],node.position[2]] as Vec3]));
     const position = (at: Vec3): Vec3 => positionMap.get(JSON.stringify(at))??[at[0] + offset, at[1], at[2]];
     const origin = (value: Origin) => { const mapped = ids.get(key(value)); if (!mapped) throw Error('Cannot add content with unresolved references.'); return structuredClone(mapped); };
+    if(choice.appearance&&incoming.appearance?.imageColors){
+      // A copied node receives a new origin; its AC rule must follow it rather
+      // than staying under an unreachable source-workspace address.
+      incoming.appearance.imageColors=Object.fromEntries(Object.entries(incoming.appearance.imageColors).map(([id,rule])=>[ids.has(id)?key(ids.get(id)!):id,rule]));
+    }
+
     const binding = (value: Binding): Binding => value.mode === 'follow' ? { ...value, origin: origin(value.origin) } : value.mode === 'position' ? { ...value, at: position(value.at) } : value;
     const prepared = original;
     for (const node of incoming.nodes) for (const value of node.parts) if (!prepared.resolve(value).length) throw Error('Cannot add content with unresolved references.');

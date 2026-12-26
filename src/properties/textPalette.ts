@@ -1,3 +1,4 @@
+import {persistedKeys} from '../core/persistedKeys.ts';
 import {validACInkMaterial,type ACInkMaterial} from './acSourceInk.ts';
 import {validInkFilterProfiles,type InkFilterProfiles} from '../scene/inkFilterProfiles.ts';
 import {validUiEmissionV4,type UiEmissionV4Settings} from '../core/compatibility/uiEmissionV4.ts';
@@ -17,7 +18,7 @@ export type PaletteSettings={inkFilters?:InkFilterProfiles;paintTuning?:PaintTun
 /** A chosen color only participates in the manual motif mode. */
 export const activeCustomMotifColor=(p?:PaletteSettings)=>p?.motifMapping&&p.autoMotifColor===false?p.motifCustomColor:undefined;
 export type TextPalette=PaletteSettings&{version:2;dominantColor?:string;dominantChromaticColor?:string;backgroundColorCandidates?:readonly string[];pixelMotifs?:PixelMotifs;mode:'text';colors:readonly string[];pixelSources?:readonly string[];weights?:readonly number[];strength?:number};
-const settingKeys=['inkFilters','paintTuning','glowProfiles','motifGlow','motifMapping','autoMotifColor','autoMotifCount','autoMotifMode','autoMotifPercent','excludeNeutralMotifs','motifCustomColor','motifChannels','uiEmissionV4','uiEmission','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','pixelEndpointFlood','pixelContourTuning','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','paleAmount','debugPattern','motifOverrides','motifRanks','inverseOccupation','scale','absolutePixelSaturation'];
+const settingKeys=persistedKeys<PaletteSettings>()(['inkFilters','paintTuning','glowProfiles','motifGlow','motifMapping','autoMotifColor','autoMotifCount','autoMotifMode','autoMotifPercent','excludeNeutralMotifs','motifCustomColor','motifChannels','uiEmissionV4','uiEmission','glowAboveFill','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative','selectiveContrast','selectiveContrastRatio','selectiveShadow','pixelEndpointFlood','pixelContourTuning','repeatMotifs','centerImagePixels','motifFit','motifCrop','motifCopies','motifExtent','motifGrouping','motifTuning','paleAmount','debugPattern','motifOverrides','motifRanks','inverseOccupation','scale','absolutePixelSaturation']);
 const derivedKeys=['version','pixelMotifs','mode','colors','pixelSources','weights','strength','dominantColor','dominantChromaticColor','backgroundColorCandidates'];
 export function validPaletteSettings(p:PaletteSettings){return !!p&&typeof p==='object'&&!Array.isArray(p)&&Object.keys(p).every(key=>settingKeys.includes(key))&&validPaletteValues(p);}
 export function validMotifGlow(value:unknown):value is MotifGlowSettings{

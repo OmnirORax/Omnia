@@ -1,3 +1,4 @@
+import {acSliderModes,setACSliderModes,type ACSliderModes} from './acEditorSettings.ts';
 import {paletteHex} from './palette.ts';
 import {claimUIPress} from '../composer/runtime/ui/pointerOwnership.ts';
 import {acInkMaterial,type ACInkMaterial} from '../properties/acSourceInk.ts';
@@ -13,8 +14,9 @@ import {configureImageColorRule,autoColorKey,paintHierarchyKeys,paintKeyParts,pa
 import {MOTIF_GLOW_CHANNELS,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeafKey,type GlowLeafKey,type GlowLeaf,type PaintLeaf,isInkLeaf,type InkLeaf} from './autoColorChannels.ts';
 import {nativeWindowContourColor,windowContourUsesNativeShadow,effectiveMotifGlow,imageV2Palette,glowLeafProfile,motifMapped,paintLeafTuning,paintLeafMaterial,paintLeafContourWidth,backgroundMaterialColor,BACKGROUND_AUTO_BW_DEFAULT,carrierPickerColorEdit,captureInkResponse,captureGlowResponse,DEFAULT_PAINT_TUNING,type GlowEdit} from './imageV2Settings.ts';
 import {sceneSlider,sceneSliderArgs,type SceneNumericRow} from './sceneSlider.ts';
-import {acTransparencyBinding,acSaturationBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,createACSliderModes,globalACSliderModes,createACPaintPreview} from './acSliderBindings.ts';
-import {glyphSmoothing,setGlyphSmoothing,subscribeGlyphSmoothing,previewGlyphSmoothing} from './documentWallpaper.ts';
+import {acTransparencyBinding,acSaturationBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,createACPaintPreview} from './acSliderBindings.ts';
+import {previewGlyphSmoothing} from './documentWallpaper.ts';
+import {glyphSmoothing,setGlyphSmoothing} from './glyphSmoothingSettings.ts';
 import {libraryInkId,inkBindingIds,sharedInkFilterMaterial,sharedInkFilterTuning,sharedGlowTuning,glowTuningEdit,supportsGlowDof,supportsInkDof,supportedInkDofs,type GlowValueKey,type GlowTuningKey,type InkFilterEdit,type InkDof} from './inkFilterProfiles.ts';
 import {availableInkFilters,createLibraryInkPreset,deleteLibraryInkPreset,resolvedInkSettings,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acCoverageMass} from './uiEmissionPropagationMath.mjs';
@@ -34,7 +36,9 @@ export function selectedValueState<T>(values:readonly T[]){
 /** Global AC controls, ordered by editing frequency. */
 export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=>void)[],attempt:(action:()=>void)=>void,section:'ac'|'text'='ac',origin?:Origin){
  const key=autoColorKey(origin),rule=()=>host.read().appearance?.imageColors?.[key];
- const sliderModes=origin?createACSliderModes():globalACSliderModes;
+ let previewModes:ACSliderModes|undefined;
+ const sliderModes=()=>previewModes??acSliderModes(host.read(),origin);
+ const editModes=(delta:Partial<ACSliderModes>)=>{if(previewModes){previewModes={...previewModes,...delta};sync();}else host.change(world=>setACSliderModes(world,delta,origin));};
  const sceneSettings=()=>resolveUiEmissionBackground(rule()?.imageV2?.uiEmission??DEFAULT_UI_EMISSION);
  let draft:UiEmissionSettings|undefined;
  let sharedEdit='';
@@ -58,6 +62,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   if(on===!!draft)return;
   const scene=sceneSettings();
   draft=on?{...scene,...material(),glow:glow()}:undefined;
+  previewModes=on?{...acSliderModes(host.read(),origin)}:undefined;
   ballDelta=undefined;sync();
  },box):undefined;if(balls)subscriptions.push(()=>balls.dispose());
  let ballDelta:Partial<UiEmissionSettings>|undefined;
@@ -600,10 +605,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   glowRawHueRow.style.display=usesRawHue?'':'none';glowRawHueRow.style.opacity=available?'':'.42';
   glowRawHueRow.querySelector('input')!.disabled=!numericGlowEditable()||!available||!profiles.some(g=>acTextEmissionEnabled(g)||acTextureGlowEnabled(g));
  });
- const smoothingToggle=checkbox('Smooth glyph colors',()=>glyphSmoothing().enabled,on=>setGlyphSmoothing(on),()=>!!draft);
- const smoothingRow=slider('Smoothing %',0,99,()=>glyphSmoothing().amount,n=>setGlyphSmoothing(glyphSmoothing().enabled,n),{format:n=>Math.round(n)+'%',preview:previewGlyphSmoothing});
- syncs.push(()=>{smoothingRow.querySelector('input')!.disabled=!!draft||!glyphSmoothing().enabled;});
- subscriptions.push(subscribeGlyphSmoothing(sync));
+ const smoothingToggle=checkbox('Smooth glyph colors',()=>glyphSmoothing(host.read()).enabled,on=>host.change(world=>setGlyphSmoothing(world,{enabled:on})),()=>!!draft);
+ const smoothingRow=slider('Smoothing %',0,99,()=>glyphSmoothing(host.read()).amount,n=>host.change(world=>setGlyphSmoothing(world,{amount:n})),{integer:false,format:n=>Math.round(n)+'%',preview:previewGlyphSmoothing});
+ syncs.push(()=>{smoothingRow.querySelector('input')!.disabled=!!draft||!glyphSmoothing(host.read()).enabled;});
  const bwRow=slider('b/w %',0,100,()=>Math.round(neutralCutoff()*100),n=>editNeutral({cutoff:n/100}),{
   step:1,format:n=>Math.round(n)+'%',mixed:()=>selectedValueState(neutralCutoffValues()).mixed,preview:n=>{
    if(n!==undefined)editNeutral({cutoff:n/100},true);
@@ -647,9 +651,8 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(()=>{const values=selectedGlowProfiles().map(g=>g.propagation??'joint'),state=selectedValueState(values),available=supportsSelectedDof('textEmissionEnabled');selectReadback(backend,state.value??glow().propagation??'joint',state.mixed);backend.disabled=!!draft||!editable()||!available||!selectedGlowDofProfiles('textEmissionEnabled').some(acTextEmissionEnabled);backendRow.style.opacity=available?'':'.42';});
  // A single visible control with two independently stored values.
  // Preserve the original slider positions and increments, not just endpoints.
- const uniformMode=()=>sliderModes.intensity==='uniform';
- const intensityIndex=syncs.length;
- const {binding:intensityBinding,domain:intensity,delta:intensityDelta}=acIntensityBinding(()=>sliderModes.intensity,glow,{
+ const uniformMode=()=>sliderModes().intensity==='uniform';
+ const {binding:intensityBinding,domain:intensity,delta:intensityDelta}=acIntensityBinding(()=>sliderModes().intensity,glow,{
   commit:updateGlow,preview:previewGlow,profiles:()=>selectedGlowDofProfiles(uniformMode()?'uniform':'stops')
  },!origin);
  const intensityMax=()=>intensity().max;
@@ -661,7 +664,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const button=document.createElement('button');
   button.type='button';button.textContent=symbol;button.title=title;button.setAttribute('aria-label',title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();if(uniformMode()===uniform)return;intensityRow.cancelValueEdit();sliderModes.intensity=uniform?'uniform':'proportional';syncs[intensityIndex]();syncIntensityMode();syncBalls();};
+  button.onclick=event=>{event.preventDefault();if(uniformMode()===uniform)return;intensityRow.cancelValueEdit();editModes({intensity:uniform?'uniform':'proportional'});};
   modeLabel.append(button);
   return {button,uniform};
  });
@@ -681,9 +684,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  syncs.push(syncIntensityMode);
  const spreadValues=()=>{
   const targets:(GlowLeafKey|undefined)[]=draft||sharedId()?[undefined]:selectedGlowKeys();
-  return targets.flatMap(k=>acSpreadValues(k?profile(k):glow(),sliderModes.spread,!k||supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,'textureSpread')));
+  return targets.flatMap(k=>acSpreadValues(k?profile(k):glow(),sliderModes().spread,!k||supportsGlowDof(paintKeyParts(k)[1] as GlowLeaf,'textureSpread')));
  };
- const {binding:spreadBinding,effectiveTarget:effectiveSpreadTarget}=acSpreadBinding(()=>sliderModes.spread,glow,spreadValues,{commit:updateGlow,preview:previewGlow},!origin);
+ const {binding:spreadBinding,effectiveTarget:effectiveSpreadTarget}=acSpreadBinding(()=>sliderModes().spread,glow,spreadValues,{commit:updateGlow,preview:previewGlow},!origin);
  const spreadSelectionTarget=()=>{const targets=selectedGlowProfiles().map(effectiveSpreadTarget);return targets.length&&targets.every(t=>t===targets[0])?targets[0]:targets.length?'both':effectiveSpreadTarget();};
   const spreadSupported=()=>{const target=spreadSelectionTarget();return target==='both'?supportsSelectedDof('spread')&&supportsSelectedDof('textureSpread'):supportsSelectedDof(target==='texture'?'textureSpread':'spread');};
  const spreadRow=slider(...sceneSliderArgs(spreadBinding));
@@ -693,7 +696,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   const button=document.createElement('button');button.type='button';button.textContent=target==='emission'?'E':'T';
   button.title=target==='emission'?'Edit emission field':'Edit texture field';button.setAttribute('aria-label',button.title);
   button.style.cssText='padding:0 4px;min-width:0;line-height:1.2;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;color:inherit;cursor:pointer';
-  button.onclick=event=>{event.preventDefault();spreadRow.cancelValueEdit();const selected=spreadSelectionTarget();sliderModes.spread=selected==='both'?(target==='emission'?'texture':'emission'):selected===target?target:'both';sync();};
+  button.onclick=event=>{event.preventDefault();spreadRow.cancelValueEdit();const selected=spreadSelectionTarget();editModes({spread:selected==='both'?(target==='emission'?'texture':'emission'):selected===target?'both':target});};
   spreadModes.append(button);return {button,target};
  });
  // Existing ball icons illustrate emission, not a wallpaper texture.

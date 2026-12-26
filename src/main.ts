@@ -4,7 +4,8 @@ import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
 import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
 import {createAutoColors} from './scene/autoColors.ts';
-import {glyphSmoothing,setGlyphSmoothing} from './scene/documentWallpaper.ts';
+import {presentGlyphSmoothing} from './scene/documentWallpaper.ts';
+import {glyphSmoothing,setGlyphSmoothing} from './scene/glyphSmoothingSettings.ts';
 import {acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
 import {selectedDocumentText} from './text/export.ts';
@@ -110,7 +111,7 @@ const SCREEN_COLOR_PICKER_ID='world:screen-color';
 let gGlowKey:'i'|'o'|undefined;
 let gHeld=false,gUsed=false,gS=false,gSClicked=false,gConsumedButtons=new Set<number>();
 const consumeG=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
-const finishGS=()=>{if(gS&&!gSClicked){setGlyphSmoothing(!glyphSmoothing().enabled);showTransientCursorReadout(`Smooth glyph colors · ${glyphSmoothing().enabled?'On':'Off'}`,cursorPosition());}gS=false;gSClicked=false;};
+const finishGS=()=>{if(gS&&!gSClicked&&store.presentationWorld===store.world){attempt(()=>store.change(world=>setGlyphSmoothing(world,{enabled:!glyphSmoothing(world).enabled})));showTransientCursorReadout(`Smooth glyph colors · ${glyphSmoothing(store.world).enabled?'On':'Off'}`,cursorPosition());}gS=false;gSClicked=false;};
 const endG=()=>{setValueDragShortcutTarget();finishGS();gGlowKey=undefined;gHeld=false;};
 const resetG=()=>{gGlowKey=undefined;gHeld=false;gUsed=false;gS=false;gSClicked=false;gConsumedButtons.clear();setValueDragShortcutTarget(undefined,undefined,true);};
 window.addEventListener('blur',resetG);
@@ -553,6 +554,7 @@ let comparisonCamera:ReturnType<NonNullable<typeof view>['cameraState']>|undefin
 function refresh(reason?:'document') {
   const world=store.presentationWorld,comparing=world!==store.world,entering=comparing&&!comparisonCamera,leaving=!comparing&&!!comparisonCamera;
   if(entering)comparisonCamera=view?.cameraState();
+  presentGlyphSmoothing(glyphSmoothing(world));
   refreshContextActions();
   requestFormSync();
   updateUIAppearance(world.appearance,worldTextPaint(world));

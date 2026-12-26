@@ -51,5 +51,22 @@ export function rebindScenes(world: World, images: ReadonlyMap<string, string>):
   function remap(id: string) { const mapped = images.get(id); if (!mapped) throw Error('Scene image was not restored.'); return mapped; }
   if (typeof next.scene?.image === 'string') next.scene.image = remap(next.scene.image);
   for (const node of next.nodes) if (typeof node.scene === 'string') node.scene = remap(node.scene);
+  // The chosen pattern is authored against the same image identity. A legacy
+  // image alias must move with its crop, even when stored inside a preset.
+  const settings=(value?:{motifCrop?:{image:string};pixelMotifs?:{image?:string}})=>{
+    if(value?.motifCrop&&images.has(value.motifCrop.image))value.motifCrop.image=remap(value.motifCrop.image);
+    if(value?.pixelMotifs?.image&&images.has(value.pixelMotifs.image))value.pixelMotifs.image=remap(value.pixelMotifs.image);
+  };
+  for(const rule of Object.values(next.appearance?.imageColors??{}))settings(rule.imageV2);
+  settings(next.appearance?.text?.palette);
+  for(const node of next.nodes){
+    settings(node.textAppearance?.palette);
+    settings(node.appearanceState?.rule?.imageV2);
+  }
+  for(const presets of Object.values(next.scene?.autoColorPresets??{}))for(const preset of presets??[]){
+    if(preset.appearance)settings(preset.appearance.rule?.imageV2);
+    else {settings(preset.settings);settings(preset.paint.palette);}
+  }
+
   return checkedWorld(next);
 }

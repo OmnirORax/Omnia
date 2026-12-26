@@ -1,9 +1,10 @@
+import {acSliderModes,setACSliderModes} from '../src/scene/acEditorSettings.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyWorld} from '../src/core/model.ts';
 import {paintHierarchyKeys,setPaintHierarchyActive} from '../src/scene/autoColors.ts';
 import {acReadGlow,acReadMaterial,acBackgroundTransparency,acEditGlowWorld,acApplyAppearance} from '../src/scene/acIntensity.ts';
-import {acTransparencyBinding,acSaturationBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,globalACSliderModes,globalACShortcutBinding} from '../src/scene/acSliderBindings.ts';
+import {acTransparencyBinding,acSaturationBinding,acIntensityBinding,acSpreadBinding,acSpreadValues,globalACShortcutBinding} from '../src/scene/acSliderBindings.ts';
 
 const value=n=>typeof n==='function'?n():n;
 const domain=b=>[value(b.min),value(b.max),value(b.step),b.integer,b.preferenceId,b.shareRetained];
@@ -33,11 +34,10 @@ test('intensity and spread inherit live modes and preserve independent fields',(
  const host={read:()=>world,change:edit=>edit(world),preview:next=>{preview=next;},canEdit:()=>true};
  const glyph=['ordinary:glyphGlow'],glow=()=>acReadGlow(world,undefined,glyph),noop={commit(){},preview(){}};
  const intensity=globalACShortcutBinding('intensity',host),spread=globalACShortcutBinding('spread',host);
- const original={...globalACSliderModes};
- try{
+ {
   for(const mode of ['proportional','uniform']){
-   globalACSliderModes.intensity=mode;
-   const panel=acIntensityBinding(()=>globalACSliderModes.intensity,glow,noop,true).binding;
+   setACSliderModes(world,{intensity:mode});
+   const panel=acIntensityBinding(()=>acSliderModes(world).intensity,glow,noop,true).binding;
    assert.deepEqual(domain(intensity),domain(panel));
    assert.equal(intensity.read(),panel.read());
    const n=mode==='uniform'?4.25:1.75,other=mode==='uniform'?'stops':'uniform',before=glow()[other];
@@ -50,11 +50,11 @@ test('intensity and spread inherit live modes and preserve independent fields',(
   acApplyAppearance(world,acEditGlowWorld(world,undefined,glyph,{textEmissionEnabled:true,textureGlowEnabled:true,spread:25,textureSpread:42},true));
   const profile=glow();
   let current=profile;
-  const panel=acSpreadBinding(()=>globalACSliderModes.spread,()=>current,()=>acSpreadValues(current,globalACSliderModes.spread),{commit:delta=>{current={...current,...delta(current)};},preview(){}},true).binding;
+  const panel=acSpreadBinding(()=>acSliderModes(world).spread,()=>current,()=>acSpreadValues(current,acSliderModes(world).spread),{commit:delta=>{current={...current,...delta(current)};},preview(){}},true).binding;
   assert.deepEqual(domain(spread),domain(panel));
-  globalACSliderModes.spread='texture';assert.equal(panel.read(),42);assert.equal(spread.read(),42);panel.commit(50);spread.commit(50);assert.equal(current.spread,25);assert.equal(current.textureSpread,50);assert.equal(glow().spread,25);assert.equal(glow().textureSpread,50);
-  globalACSliderModes.spread='both';assert.equal(spread.mixed(),true);panel.commit(65);spread.commit(65);assert.equal(current.spread,65);assert.equal(current.textureSpread,65);assert.equal(glow().spread,65);assert.equal(glow().textureSpread,65);
-  current={...current,textureGlowEnabled:false};acApplyAppearance(world,acEditGlowWorld(world,undefined,glyph,{textureGlowEnabled:false},true));globalACSliderModes.spread='texture';
+  setACSliderModes(world,{spread:'texture'});assert.equal(panel.read(),42);assert.equal(spread.read(),42);panel.commit(50);spread.commit(50);assert.equal(current.spread,25);assert.equal(current.textureSpread,50);assert.equal(glow().spread,25);assert.equal(glow().textureSpread,50);
+  setACSliderModes(world,{spread:'both'});assert.equal(spread.mixed(),true);panel.commit(65);spread.commit(65);assert.equal(current.spread,65);assert.equal(current.textureSpread,65);assert.equal(glow().spread,65);assert.equal(glow().textureSpread,65);
+  current={...current,textureGlowEnabled:false};acApplyAppearance(world,acEditGlowWorld(world,undefined,glyph,{textureGlowEnabled:false},true));setACSliderModes(world,{spread:'texture'});
   assert.equal(panel.read(),65);assert.equal(spread.read(),65);panel.commit(33);spread.commit(33);assert.equal(current.spread,33);assert.equal(current.textureSpread,65);assert.equal(glow().spread,33);assert.equal(glow().textureSpread,65);
- }finally{Object.assign(globalACSliderModes,original);}
+ }
 });
