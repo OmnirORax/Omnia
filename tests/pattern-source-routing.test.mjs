@@ -1,21 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {patternSourceActive,patternSourceTargets} from '../src/scene/autoColors.ts';
-import {PAINT_LEAVES,selectedPaintCarrierGroups} from '../src/scene/autoColorChannels.ts';
+import {PAINT_LEAVES,isNativePaintLeaf,selectedPaintCarrierGroups} from '../src/scene/autoColorChannels.ts';
 
 const palette={centerImagePixels:true};
 const activeRule=(patch={})=>({
- enabled:true,manual:[],imageV2:{},acChannels:[...PAINT_LEAVES],paintLocks:[],...patch,
+ enabled:true,manual:[],imageV2:{},acChannels:[...PAINT_LEAVES],paintLocks:[],paintLocksVersion:1,...patch,
 });
 
 test('one shared pattern source targets every active, unlocked AC carrier',()=>{
  const rule=activeRule();
- assert.deepEqual([...patternSourceTargets(rule,palette)],[...PAINT_LEAVES]);
+ assert.deepEqual([...patternSourceTargets(rule,palette)],PAINT_LEAVES.filter(leaf=>!isNativePaintLeaf(leaf)));
 });
 
-test('pattern source is geometry-independent and includes every carrier in the catalog',()=>{
+test('pattern source is geometry-independent and includes every automatic carrier, not native readouts',()=>{
  const rule=activeRule();
- for(const leaf of PAINT_LEAVES)assert.equal(patternSourceActive(rule,palette,leaf),true,leaf);
+ for(const leaf of PAINT_LEAVES)assert.equal(patternSourceActive(rule,palette,leaf),!isNativePaintLeaf(leaf),leaf);
  assert.ok(patternSourceTargets(rule,palette).has('ripple'));
  assert.ok(patternSourceTargets(rule,palette).has('trailGlow'));
  assert.ok(patternSourceTargets(rule,palette).has('checkbox'));

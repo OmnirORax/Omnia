@@ -12,7 +12,7 @@ import {validateAppearanceState,appearanceStateTypography,DEFAULT_STATE_FONT,typ
 const diagnosticKeys=['debugPattern','diagnosticContrast','diagnosticContour','diagnosticClassification','diagnosticLinear','diagnosticNative'] as const;
 function appearanceRuleConfig(rule:AutoColorRule|null|undefined):AutoColorRule|null{
  if(!rule)return null;
- const {paintLocks:_locks,...config}=rule;
+ const {paintLocks:_locks,paintLocksVersion:_locksVersion,...config}=rule;
  if(!config.imageV2)return config;
  const imageV2={...config.imageV2};
  for(const key of diagnosticKeys)delete imageV2[key];
@@ -21,6 +21,7 @@ function appearanceRuleConfig(rule:AutoColorRule|null|undefined):AutoColorRule|n
 function restoreAppearanceRule(saved:AutoColorRule|null,before?:AutoColorRule):AutoColorRule|null{
  const rule=appearanceRuleConfig(saved);if(!rule)return null;
  if(before?.paintLocks!==undefined)rule.paintLocks=before.paintLocks;
+ if(before?.paintLocksVersion!==undefined)rule.paintLocksVersion=before.paintLocksVersion;
  if(rule.imageV2&&before?.imageV2)for(const key of diagnosticKeys)
   if(before.imageV2[key]!==undefined)rule.imageV2[key]=before.imageV2[key];
  return rule;

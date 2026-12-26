@@ -76,6 +76,8 @@ import { installPrimaryClickGate } from './ui/primaryClick.ts';
 import { paintForm } from './ui/visualControls.ts';
 import { TARGETS,spatialPaintChannel } from './composer/runtime/appearance/registry.ts';
 import { updateUIAppearance } from './ui/appearance.ts';
+import { resolvedInkSettings } from './scene/presetInkLibrary.ts';
+import { paintLeafActive } from './scene/autoColors.ts';
 import { bind, locate, resolve, sameOrigin, setInvariant, type Binding, type Origin, type Vec3, type World } from './core/model.ts';
 import { capabilities, translate } from './core/capabilities.ts';
 import { createSelection } from './core/selection.ts';
@@ -473,7 +475,11 @@ function pickScreenColor(){
 // Status-only browser input diagnostics must not rebuild the scene or forms.
 window.addEventListener(SYSTEM_MESSAGE,event=>{message=(event as CustomEvent<string>).detail;statusText.data=store.message||message;});
 function attempt(action: () => void) { try { universalHistory.transaction(()=>{view?.commitSelection();action();}); } catch (error) { feedback(error instanceof Error ? error.message : String(error)); } }
-function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
+function nativeSliderSettings(world:World){
+ const rule=world.appearance?.imageColors?.default;
+ return paintLeafActive(rule,'ordinary','sliderText')||paintLeafActive(rule,'ordinary','sliderTextGlow')?resolvedInkSettings(world,rule?.imageV2):undefined;
+}
+function renderClose() { disposeTools?.();disposeTools=undefined;tools.hidden = true;if(store.presentationWorld!==store.world){refresh();return;}updateSpatialInk?.(store.world);updateUIAppearance(store.world.appearance,worldTextPaint(store.world),false,nativeSliderSettings(store.world));for(const document of documents.values())document?.previewAppearance(store.world); view?.update(store.world, selectedOrigins(), shown, selection.targets.filter((target): target is Edge => !isNode(target))); }
 function close(){if(viewHistory.rendering){renderClose();return;}viewHistory.hideMenu();}
 const menuFactories=new Map<string,(args:unknown[])=>void>();
 function defineMenu<Args extends unknown[]>(kind:string,render:(...args:Args)=>void,atCursor=false,dismissOnOutside=true){
@@ -547,7 +553,7 @@ function previewPaint(target:VisualTarget,origins:readonly Origin[],patch?:Paint
 function showAppearancePreview(candidate:World){
  if(store.presentationWorld!==store.world)return;
  updateSpatialInk?.(candidate);
- updateUIAppearance(candidate.appearance,worldTextPaint(candidate),candidate!==store.world);for(const document of documents.values())document?.previewAppearance(candidate);
+ updateUIAppearance(candidate.appearance,worldTextPaint(candidate),candidate!==store.world,nativeSliderSettings(candidate));for(const document of documents.values())document?.previewAppearance(candidate);
 }
 let comparisonCamera:ReturnType<NonNullable<typeof view>['cameraState']>|undefined;
 function refresh(reason?:'document') {
@@ -555,7 +561,7 @@ function refresh(reason?:'document') {
   if(entering)comparisonCamera=view?.cameraState();
   refreshContextActions();
   requestFormSync();
-  updateUIAppearance(world.appearance,worldTextPaint(world));
+  updateUIAppearance(world.appearance,worldTextPaint(world),false,nativeSliderSettings(world));
   for (const document of documents.values()) document?.refreshAppearance();
   const query = nodeSearchScope==='names'?search.value.trim().toLocaleLowerCase():'';
   const atlas=visibleInAtlas(world);

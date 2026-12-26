@@ -10,7 +10,7 @@ import {resolvedTextPaint,type Paint} from '../properties/visual.ts';
 import {locate,type World,type Origin} from '../core/model.ts';
 import {defaultScene} from './state.ts';
 import {captureInkConfig,editInkConfig,recallInkConfig,type InkDof,type InkFilterEdit,type InkFilterProfiles,INK_DOF_KEYS,supportedInkDofs,supportsInkDof} from './inkFilterProfiles.ts';
-import {isInkLeaf,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
+import {isInkLeaf,isNativePaintLeaf,PAINT_LEAVES,NODE_PAINT_LEAVES,PAINT_CARRIERS,selectedPaintCarrierGroups,type PaintLeaf,type GlowLeaf} from './autoColorChannels.ts';
 import type {GlowLeafProfiles} from '../properties/textPalette.ts';
 import {resolvedInkSettings,snapshotInkFilters,inkPresetConsumers} from './presetInkLibrary.ts';
 import {acGlowWorld,acApplyAppearance,acAssignInkFilterWorld,acEditableMaterialCarrierKeys,acEditableGlowCarrierKeys} from './acIntensity.ts';
@@ -29,6 +29,7 @@ function rendererGlowProfile(settings:ImageV2Settings,source:'ordinary'|'motif',
 function presetResponseFilters(world:World,settings:ImageV2Settings):Pick<ImageV2Settings,'inkFilters'|'glowProfiles'>{
  const resolved=snapshotInkFilters(world,settings.inkFilters??{shared:{},components:{}}),components={...resolved.components},glowProfiles:GlowLeafProfiles={};
  for(const leaf of PAINT_LEAVES){
+  if(isNativePaintLeaf(leaf)&&!components[leaf])continue;
   const source=motifMapped(settings,leaf)?'motif':'ordinary';
   const values=isInkLeaf(leaf)?captureInkResponse(settings,source,leaf):captureGlowResponse(settings,source,leaf);
   const binding=components[leaf],shared=binding?.shared?resolved.shared[binding.shared]?.delta:undefined;

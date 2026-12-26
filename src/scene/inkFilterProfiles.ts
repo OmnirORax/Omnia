@@ -23,10 +23,10 @@ export const GLOW_TUNING_DOFS={
 const scalarDofs={...INK_TUNING_DOFS,...GLOW_TUNING_DOFS};
 export type GlowTuningKey=keyof typeof GLOW_TUNING_DOFS;
 type ScalarDof=keyof typeof scalarDofs;
-const ALL_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow','trailGlow'] as const satisfies readonly GlowLeaf[];
+const ALL_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow','nodeGlow','binderGlow','trailGlow','sliderTextGlow'] as const satisfies readonly GlowLeaf[];
 const TEXT_GLOW_LEAVES=['glyphGlow','borderGlow','buttonBorderGlow'] as const satisfies readonly GlowLeaf[];
 // World node/binder materials already consume the same core-response uniforms.
-const CORE_GLOW_LEAVES=ALL_GLOW_LEAVES;
+const CORE_GLOW_LEAVES=ALL_GLOW_LEAVES.filter(leaf=>leaf!=='sliderTextGlow');
 export type ACCoreDof=
  |{mode:'protected'}
  |{mode:'protectedCurrent';coreLock:boolean;protected:NonNullable<ACGlowSettings['coreProtected']>}
@@ -35,7 +35,7 @@ export type ACCoreDof=
 export const GLOW_VALUE_DOFS={
  sourceMode:{kind:'enum',values:['rgb','hue','hueShift'],supports:ALL_GLOW_LEAVES},
  hueShiftReverse:{kind:'boolean',supports:ALL_GLOW_LEAVES},
- sharp:{kind:'boolean',supports:ALL_GLOW_LEAVES},
+ sharp:{kind:'boolean',supports:CORE_GLOW_LEAVES},
  clipInterior:{kind:'boolean',supports:['borderGlow'] as const},
  clipInteriorMode:{kind:'enum',values:['native','spatial'],supports:['borderGlow'] as const},
  textEmissionEnabled:{kind:'boolean',supports:ALL_GLOW_LEAVES},
@@ -57,6 +57,7 @@ const TEXT_GLOW_TUNING_KEYS=[...COMMON_GLOW_TUNING_KEYS,'textureSpread'] as cons
 export const GLOW_TUNING_SUPPORT:Readonly<Record<GlowLeaf,readonly GlowTuningKey[]>>={
  glyphGlow:TEXT_GLOW_TUNING_KEYS,borderGlow:TEXT_GLOW_TUNING_KEYS,buttonBorderGlow:TEXT_GLOW_TUNING_KEYS,
  nodeGlow:COMMON_GLOW_TUNING_KEYS,binderGlow:COMMON_GLOW_TUNING_KEYS,trailGlow:COMMON_GLOW_TUNING_KEYS,
+ sliderTextGlow:['stops','uniform','spread','highlight','rawHueStrength','hueShift'],
 };
 const CORE_SETTING_KEYS=['coreLock','coreIndependent','coreStops','coreUniform','coreLevel','coreProtected'] as const;
 function coreDofFromGlow(glow:ACGlowSettings):ACCoreDof{

@@ -2,7 +2,7 @@
  * coverage/geometry need discovery. Preserve unrelated custom and geometry
  * properties, even if they happen to have a visual-looking name. */
 const rootPaintProperties=[
- '--visual-text-color','--visual-text-textShadow','--visual-checkbox-ink','--visual-checkbox-auto-ink',
+ '--visual-text-color','--visual-text-textShadow','--visual-slider-text-color','--visual-slider-text-shadow','--visual-checkbox-ink','--visual-checkbox-auto-ink',
  '--visual-text-border-base-color','--visual-text-border-color','--visual-text-border-shadow',
  '--visual-button-border-base-color','--visual-button-border-color','--visual-button-border-shadow',
  '--visual-background',

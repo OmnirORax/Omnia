@@ -188,3 +188,11 @@ workspaceFixtures.push({id:'automatic-background-color',edit:world=>{
  writePaint(world,'text',[],{palette:{...imageV2Palette(world.appearance.imageColors.default.imageV2),version:2,mode:'text',colors:['#fedcba'],dominantColor:'#abcdef'}},'automatic');
 }});
 
+
+workspaceFixtures.push({id:'native-slider-text-carrier',edit:world=>{
+ const keys=paintHierarchyKeys('ordinary',['sliderText','sliderTextGlow']);
+ configureImageColorRule(world,undefined,{},false,true);
+ setPaintHierarchyActive(world,undefined,keys,true);togglePaintHierarchyEditing(world,undefined,keys);
+ const created=createLibraryInkPreset(world,{color:'#12ab34',brightness:.5,transparency:.3,stops:2,spread:7});
+ acApplyAppearance(world,created.world);acApplyAppearance(world,acAssignInkFilterWorld(world,undefined,keys,created.id));
+}});
