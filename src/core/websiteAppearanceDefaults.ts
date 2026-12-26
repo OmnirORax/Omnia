@@ -1,4 +1,4 @@
-// Appearance-only website defaults captured from the approved workspace profile.
+// Appearance-only website defaults captured from the latest approved workspace profile.
 // Imported font binaries and image-derived palette samples are intentionally excluded.
 export const WEBSITE_APPEARANCE_DEFAULTS = {
   "text": {
@@ -125,7 +125,7 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
         "motifRanks": [
           2
         ],
-        "paleAmount": 0.51,
+        "paleAmount": 0,
         "motifMapping": false,
         "autoMotifMode": "count",
         "glowAboveFill": false,
@@ -147,7 +147,7 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
         },
         "excludeNeutralMotifs": true,
         "selectiveContrastRatio": 7,
-        "absolutePixelSaturation": 2,
+        "absolutePixelSaturation": 1.31,
         "diagnosticClassification": true,
         "motifFit": true,
         "uiEmission": {
@@ -263,7 +263,7 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
                 "brightness": 0,
                 "transparency": 0,
                 "color": null,
-                "saturation": 1,
+                "saturation": 0.33333333333000015,
                 "fillGain": 1
               }
             },
@@ -538,7 +538,8 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
             "sharp": true,
             "coreLock": true
           }
-        }
+        },
+        "pixelEndpointFlood": false
       },
       "acChannels": [
         "text",
@@ -562,13 +563,13 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
         "ordinary:text",
         "ordinary:border",
         "ordinary:buttonBorder",
+        "ordinary:background",
         "ordinary:button",
         "ordinary:icon",
         "ordinary:nodes",
         "ordinary:binders",
         "ordinary:textContour",
         "ordinary:checkbox",
-        "ordinary:ripple",
         "ordinary:glyphGlow",
         "ordinary:borderGlow",
         "ordinary:nodeGlow",
