@@ -243,8 +243,8 @@ export async function infer(profile,model,input,onDelta,fetcher=fetch,effort){
  assert(profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:AbortSignal.timeout(180000),
   headers:{authorization:'Bearer '+profile.accessToken,'content-type':'application/json',accept:'text/event-stream'},
-  body:JSON.stringify({model,input:[{role:'user',content:input}],store:false,stream:true,...(effort===undefined?{}:{reasoning:{effort}})})});
- return streamText(response,onDelta,[profile.accessToken,profile.refreshToken,profile.idToken,profile.email,input]);
+  body:JSON.stringify({model,input:typeof input==='string'?[{role:'user',content:input}]:input,store:false,stream:true,...(effort===undefined?{}:{reasoning:{effort}})})});
+ return streamText(response,onDelta,[profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.map(m=>m.content))]);
 }
 
 // A single CLI process owns one credential store at a time; the lock prevents
@@ -297,6 +297,7 @@ async function signIn(state,profile,onRegistration){
 }
 // Each retry is explicitly initiated by the user; no duplicate automatic inference.
 export async function promptForInference(models,ask,request,{log=console.log,write=delta=>process.stdout.write(delta),report=console.error}={}){
+ const history=[];
  while(true){
   models.forEach((m,i)=>log((i+1)+'. '+m.name.replace(/[\x00-\x1f\x7f]/g,'')));
   const selected=(await ask('Model [1, q to quit]: ')).trim();
@@ -315,15 +316,24 @@ export async function promptForInference(models,ask,request,{log=console.log,wri
     if(!effort){report('Invalid thinking effort.');continue;}
    }
   }
-  const prompt=await ask('Prompt [Reply exactly: Omnia is connected.]: ');
-  log('Using ChatGPT plan:');
-  try{
-   const result=await request(model,prompt||'Reply exactly: Omnia is connected.',delta=>write(delta.replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'')),effort);
-   assert(result.trim(),'Completed response was empty.');
-   log('\nCompleted. Manage usage: https://chatgpt.com/settings/usage');return;
-  }catch(error){
-   report('\nOmnia ChatGPT: '+(error instanceof SyntaxError?'Invalid response or local credential data.':error.message));
-   log('Connection kept. Choose a model to try again, or q to quit.');
+  while(true){
+   const raw=await ask(history.length?'You [/quit, /new, /model]: ':'Prompt [Reply exactly: Omnia is connected.; /quit, /model]: ');
+   if(raw===undefined||raw.trim()==='/quit')return;
+   if(raw.trim()==='/model')break;
+   if(raw.trim()==='/new'){history.length=0;log('New conversation.');continue;}
+   if(!raw.trim()&&history.length)continue;
+   const prompt=raw||'Reply exactly: Omnia is connected.';
+   const input=[...history,{role:'user',content:prompt}];
+   log('Using ChatGPT plan:');
+   try{
+    const result=await request(model,prompt,delta=>write(delta.replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'')),effort,input);
+    assert(result.trim(),'Completed response was empty.');
+    history.push({role:'user',content:prompt},{role:'assistant',content:result});
+    log('\nCompleted. Manage usage: https://chatgpt.com/settings/usage');
+   }catch(error){
+    report('\nOmnia ChatGPT: '+(error instanceof SyntaxError?'Invalid response or local credential data.':error.message));
+    log('Connection kept. Conversation unchanged. Send another message or /model to change model.');
+   }
   }
  }
 }
@@ -354,9 +364,9 @@ async function main(){
    assert(profile.scopes.includes(PLAN),'Plan usage was not granted. Reauthorize to enable it.');
    const models=await listModels(profile);
    assert(models.length,'No eligible models were returned.');
-   await promptForInference(models,question=>terminal.question(question),async(model,prompt,onDelta,effort)=>{
+   await promptForInference(models,question=>terminal.question(question),async(model,prompt,onDelta,effort,input)=>{
     profile=await accessProfile(profile,persist);
-    return infer(profile,model.slug,prompt,onDelta,fetch,effort);
+    return infer(profile,model.slug,input,onDelta,fetch,effort);
    });
   }finally{terminal.close();}
  });

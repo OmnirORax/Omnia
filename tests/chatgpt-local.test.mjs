@@ -104,7 +104,7 @@ test('structured errors retain status and known codes without raw body or arbitr
  await assert.rejects(streamText(events(['data: {broken private JSON}\n\n'])),error=>{assert.match(error.message,/Invalid inference event JSON/);assert.doesNotMatch(error.message,/private/);return true;});
 });
 test('failed inference stays in the CLI for an explicit new model and prompt, without automatic retry',async()=>{
- const questions=['','first','2','second'];const seen=[],messages=[];
+ const questions=['','first','/model','2','second','/quit'];const seen=[],messages=[];
  await promptForInference([{slug:'a',name:'A'},{slug:'b',name:'B'}],async()=>questions.shift(),async(model,prompt)=>{
   seen.push([model.slug,prompt]);if(seen.length===1)throw Error('HTTP 200 unexpected stream');return 'ok';
  },{log:message=>messages.push(message),write:()=>{},report:message=>messages.push(message)});
@@ -142,7 +142,7 @@ test('top-level SSE error message is surfaced when no code is supplied',async()=
 });
 
  test('explicit thinking effort is transmitted without changing subscription request',async()=>{
- const questions=['','1','hi'];
+ const questions=['','1','hi','/quit'];
  await promptForInference([{slug:'gpt-6.2-sol',name:'Sol'}],async()=>questions.shift(),async(model,prompt,delta,effort)=>{
  assert.equal(effort,'low');
  return infer(profile,model.slug,prompt,delta,async(url,req)=>{
@@ -153,3 +153,21 @@ test('top-level SSE error message is surfaced when no code is supplied',async()=
  assert.equal(questions.length,0);
  await assert.rejects(infer(profile,'gpt-6.2-sol','hi',()=>{},()=>assert.fail(),'none'),/Unsupported reasoning/);
  });
+
+test('continuous conversation retains successful turns, resets explicitly, and excludes failed turns',async()=>{
+ const questions=['','first','failed','follow','/new','fresh','/quit'];
+ const seen=[];
+ await promptForInference([{slug:'a',name:'A'}],async()=>questions.shift(),async(model,prompt,delta,effort,input)=>{
+  seen.push(input);
+  if(prompt==='failed')throw Error('offline');
+  return 'answer '+prompt;
+ },{log:()=>{},write:()=>{},report:()=>{}});
+ assert.deepEqual(seen[2],[{role:'user',content:'first'},{role:'assistant',content:'answer first'},{role:'user',content:'follow'}]);
+ assert.deepEqual(seen[3],[{role:'user',content:'fresh'}]);
+ assert.equal(questions.length,0);
+ await infer(profile,'a',seen[2],()=>{},async(url,req)=>{
+  assert.deepEqual(JSON.parse(req.body).input,seen[2]);
+  assert.equal(JSON.parse(req.body).store,false);
+  return events(['data: {"type":"response.completed"}\n\n']);
+ });
+});
