@@ -142,6 +142,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       const previous=account.value,preferred=showAccounts(data,reload?undefined:previous?Number(previous):undefined);
       if(!reload&&!previous)account.value='';
       await loadModels(preferred?.model,preferred?.effort);
+      await refreshMessages();
       if(!view.root.isConnected)return;
       if(!reload)await persistSelection();
     }catch(error){clearModels();if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
@@ -183,11 +184,43 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   fresh.onclick=async()=>{
     if(loading||chatting||!selectedAccount()?.connected)return;
     loading=true;updateControls();
-    try{await chat.reset(Number(account.value));if(view.root.isConnected){feedback('New ChatGPT conversation. Existing document retained.');input.focus();}}
+    try{await chat.reset(Number(account.value));await refreshMessages();if(view.root.isConnected){feedback('New ChatGPT conversation. Existing document retained.');input.focus();}}
     catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();}
   };
-  controls.append(connect,account,add,reconnect,remove,model,effort,fresh);
+  const messagePicker=document.createElement('select');messagePicker.setAttribute('aria-label','Conversation message');
+  const editMessage=makeButton('Edit'),regenerate=makeButton('Regenerate'),copyMessage=makeButton('Copy'),branches=makeButton('Branches');
+  let turns:{role:string;content:string}[]=[],savedBranches:{id:string;preview:string}[]=[];
+  async function refreshMessages(){
+    if(!selectedAccount()?.connected)return;
+    const state=await chat.inspect(Number(account.value));
+    if(!view.root.isConnected)return;
+    turns=state.turns;savedBranches=state.branches;
+    options(messagePicker,turns.map((t,i)=>({value:String(i),label:(t.role==='user'?'You: ':'ChatGPT: ')+t.content.slice(0,50)})));
+    messagePicker.value=String(turns.length-1);
+  }
+  copyMessage.onclick=()=>{const t=turns[Number(messagePicker.value)];if(t)void navigator.clipboard.writeText(t.content).catch(()=>feedback('Could not copy message.'));};
+  editMessage.onclick=()=>{
+    if(chatting||loading)return;
+    const n=Number(messagePicker.value),t=turns[n];
+    if(!t||t.role!=='user')return;
+    const value=window.prompt('Edit message and resend',t.content);
+    if(value?.trim())void sendChat(value.trim(),Math.floor(n/2));
+  };
+  regenerate.onclick=()=>{
+    if(chatting||loading)return;
+    const n=Number(messagePicker.value),t=turns[n];
+    if(t&&n>=0)void sendChat(turns[n-n%2].content,Math.floor(n/2));
+  };
+  branches.onclick=async()=>{
+    if(chatting||loading)return;
+    if(!savedBranches.length){feedback('No alternate conversation branches.');return;}
+    const pick=window.prompt(savedBranches.map((b,i)=>(i+1)+'. '+b.preview).join('\\n'),'1');
+    const b=savedBranches[Number(pick)-1];if(pick===null||!b)return;
+    try{await chat.branch(Number(account.value),b.id);await refreshMessages();feedback('Conversation branch switched.');}
+    catch(error){feedback(error instanceof Error?error.message:String(error));}
+  };
+  controls.append(connect,account,add,reconnect,remove,model,effort,fresh,messagePicker,editMessage,regenerate,copyMessage,branches);
   controls.addEventListener('keydown',event=>event.stopPropagation());
   composer.append(input,send);
   if(localChat){view.body.append(controls,composer);void configure(true);}
@@ -197,10 +230,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     event.stopPropagation();
     if(event.target===input&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();void sendChat();}
   });
-  async function sendChat(){
+  async function sendChat(override?:string,position?:number){
     if(!editor||chatting||loading||!model.value)return;
     const target=editor;
-    const prompt=input.value.trim();
+    const prompt=override??input.value.trim();
     if(!prompt){input.focus();return;}
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
     const before=target.state.doc,at=before.length,selection=target.state.selection;
@@ -229,7 +262,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
         length+=delta.length;if(length+2>200000)throw Error('Response exceeds the document size limit.');
         streaming=true;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
-      },controller.signal,Number(account.value),model.value,effort.value||undefined);
+      },controller.signal,Number(account.value),model.value,effort.value||undefined,position);
       restore();
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
@@ -239,7 +272,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
       if(!failed){
         input.value='';send.disabled=true;send.textContent='Saving…';
-        try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
+        try{await result.accept();await refreshMessages();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
       input.focus();
     }catch(error){restore();if(view.root.isConnected)feedback(controller.signal.aborted?'ChatGPT generation stopped.':error instanceof Error?error.message:String(error));}

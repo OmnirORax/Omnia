@@ -25,14 +25,17 @@ export function localConversation(directory,index,profile,document){
   if(value?.version!==1||!validRevision(value.revision)||!validTurns(value.turns)||Buffer.byteLength(JSON.stringify(value.turns))>MAX_BYTES)throw Error('Invalid local ChatGPT conversation history.');
   return value;
  }
- async function write(turns){
+ async function write(turns,branches=[]){
   await mkdir(folder,{recursive:true,mode:0o700});
-  const value={version:1,revision:randomUUID(),turns};await writeLocalJSON(path,value);return value;
+  const value={version:1,revision:randomUUID(),turns,branches};await writeLocalJSON(path,value);return value;
  }
  return {
-  async input(prompt){
+  async input(prompt,position){
    if(!validText(prompt))throw Error('Invalid ChatGPT message.');
-   const {revision,turns}=await read();
+   const current=await read();
+   const {revision}=current;
+   if(position!==undefined&&(!Number.isInteger(position)||position<0||position>=current.turns.length/2))throw Error('Invalid ChatGPT message.');
+   const turns=position===undefined?current.turns:current.turns.slice(0,position*2);
    // Keep the newest complete turns inside the existing local input budget.
    const message={role:'user',content:prompt};
    const sizes=turns.map(t=>Buffer.byteLength(JSON.stringify(t))+1);
@@ -40,17 +43,22 @@ export function localConversation(directory,index,profile,document){
    while(start<turns.length&&(turns.length-start>=MAX_TURNS||size>MAX_BYTES)){size-=sizes[start]+sizes[start+1];start+=2;}
    return {revision,input:[...turns.slice(start),message]};
   },
-  async accept(revision,prompt,text){
+  async accept(revision,prompt,text,position){
    if(!validRevision(revision)||!validText(prompt)||!validText(text))throw Error('Invalid ChatGPT message.');
    const current=await read();
    if(current.revision!==revision)throw Error('ChatGPT conversation changed in another editor. Message not added to context.');
-   const turns=[...current.turns,{role:'user',content:prompt},{role:'assistant',content:text}];
+   if(position!==undefined&&(!Number.isInteger(position)||position<0||position>=current.turns.length/2))throw Error('Invalid ChatGPT message.');
+   const branches=Array.isArray(current.branches)?current.branches:[];
+   if(position!==undefined)branches.push({id:randomUUID(),turns:current.turns});
+   const turns=[...(position===undefined?current.turns:current.turns.slice(0,position*2)),{role:'user',content:prompt},{role:'assistant',content:text}];
    const sizes=turns.map(t=>Buffer.byteLength(JSON.stringify(t))+1);
    let size=1+sizes.reduce((a,b)=>a+b,0),start=0;
    while(start<turns.length-2&&(turns.length-start>MAX_TURNS||size>MAX_BYTES)){size-=sizes[start]+sizes[start+1];start+=2;}
    if(size>MAX_BYTES)throw Error('ChatGPT conversation message exceeds the local history limit.');
-   await write(turns.slice(start));
+   await write(turns.slice(start),branches.slice(-8));
   },
+  async inspect(){const current=await read();return {revision:current.revision,turns:current.turns,branches:(current.branches??[]).map(b=>({id:b.id,preview:b.turns[0]?.content?.slice(0,80)??'Conversation'}))};},
+  async switchBranch(id){const current=await read();const branches=current.branches??[];const branch=branches.find(b=>b.id===id);if(!branch||!validTurns(branch.turns))throw Error('Invalid ChatGPT message.');await write(branch.turns,[...branches.filter(b=>b.id!==id),{id:randomUUID(),turns:current.turns}].slice(-8));},
   async reset(){await write([]);}
  };
 }

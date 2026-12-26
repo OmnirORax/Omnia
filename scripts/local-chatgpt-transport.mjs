@@ -81,12 +81,14 @@ export function localChatGPTPlugin(){
      }
      const index=body.account;
      if(!Number.isInteger(index)||!state.profiles[index]?.accessToken)return {status:400,data:{error:'Select a saved ChatGPT connection.'}};
-     if(body.action==='accept'||body.action==='reset'){
+     if(['accept','reset','inspect','branch'].includes(body.action)){
       stage='conversation history';
       if(!connected(state.profiles[index])||!validDocument(body.document))return {status:400,data:{error:'Invalid ChatGPT conversation.'}};
       const conversation=localConversation(directory,index,state.profiles[index],body.document);
+      if(body.action==='inspect')return {data:await conversation.inspect()};
+      if(body.action==='branch'){await conversation.switchBranch(body.id);return {data:{ok:true}};}
       if(body.action==='reset')await conversation.reset();
-      else await conversation.accept(body.revision,body.prompt,body.text);
+      else await conversation.accept(body.revision,body.prompt,body.text,body.position);
       return {data:{ok:true}};
      }
      stage='authorization';
@@ -98,7 +100,7 @@ export function localChatGPTPlugin(){
      }
      if(body.action!=='chat'||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt))return {status:400,data:{error:'Invalid chat request.'}};
      stage='conversation history';
-     const {input,revision}=await localConversation(directory,index,profile,body.document).input(body.prompt);
+     const {input,revision}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position);
      stage='inference';
      controller.signal.throwIfAborted();
      res.writeHead(200,{'content-type':'application/x-ndjson; charset=utf-8','cache-control':'no-store','x-accel-buffering':'no'});
