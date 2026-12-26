@@ -12,7 +12,8 @@ const formattingMarker=/^(EmphasisMark|StrikethroughMark|HeaderMark|CodeMark)$/;
 const escapeHTML=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]!);
 
 class ChatRoleWidget extends WidgetType {
-  constructor(readonly role:string){super();}
+  readonly role:string;
+  constructor(role:string){super();this.role=role;}
   eq(other:ChatRoleWidget){return this.role===other.role;}
   toDOM(){
     const span=document.createElement('span');span.className='document-chat-role';span.setAttribute('aria-label',this.role);span.title=this.role;
