@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {withoutRootPresentationPaint,createRootPaintRevision,spatialStyleChanges} from '../src/ui/spatialPresentationStyle.ts';
+import {withoutRootPresentationPaint,withoutSpatialOutputStyles,NATIVE_SPATIAL_INK_CHANNELS,createRootPaintRevision,spatialStyleChanges} from '../src/ui/spatialPresentationStyle.ts';
 test('root paint preview is not a geometry or discovery mutation',()=>{
  const before='--visual-text-color: red; --visual-button-border-shadow: none; --visual-text-scale: 1; --external-color: red;';
  const after='--visual-text-color: blue; --visual-button-border-shadow: 0 0 4px red; --visual-text-scale: 1; --external-color: red;';
@@ -27,4 +27,13 @@ test('a fraction confirmation moving a window and restoring its cursor still pub
  assert.deepEqual(spatialStyleChanges(before,before.replace('100px','280px')),{placement:true,other:false});
  assert.deepEqual(spatialStyleChanges(before,before.replace('240px','320px').replace('100px','280px')),{placement:true,other:true});
  assert.deepEqual(spatialStyleChanges('transform: translate(1px, 2px);','transform: translate(3px, 4px);'),{placement:true,other:false});
+});
+
+test('native ink channels change presentation without changing discovery inputs',()=>{
+ for(const channel of NATIVE_SPATIAL_INK_CHANNELS){
+  const before=`--omnium-native-spatial-${channel}-ink: red; --visual-text-scale: 1;`;
+  const after=before.replace('red','blue');
+  assert.equal(withoutSpatialOutputStyles(before),withoutSpatialOutputStyles(after));
+  assert.notEqual(withoutSpatialOutputStyles(before),withoutSpatialOutputStyles(after.replace('scale: 1','scale: 2')));
+ }
 });

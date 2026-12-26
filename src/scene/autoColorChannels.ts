@@ -35,8 +35,8 @@ export type PaintLeafKey=`${PaintSource}:${PaintLeaf}`;
 export type GlowLeafKey=`${PaintSource}:${GlowLeaf}`;
 export const PAINT_SOURCES=['ordinary','motif'] as const;
 export const PAINT_LEAVES:readonly PaintLeaf[]=MOTIF_COLOR_CHANNELS.filter((c):c is PaintLeaf=>c!=='textGlow');
-/** Node-scoped AC omits global-only mouse-trail and ripple carriers. */
-export const NODE_PAINT_LEAVES:readonly PaintLeaf[]=PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple');
+/** Node-scoped AC omits global-only native slider text, mouse-trail and ripple carriers. */
+export const NODE_PAINT_LEAVES:readonly PaintLeaf[]=PAINT_LEAVES.filter(leaf=>leaf!=='trailGlow'&&leaf!=='ripple'&&leaf!=='buttonText');
 /** User-facing carriers group the ink and glow leaves edited by one AC target. */
 export const PAINT_CARRIERS=[
  {id:'text',label:'Text and icons',icon:'T',leaves:['text','icon','glyphGlow']},

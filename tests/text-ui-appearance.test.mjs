@@ -7,13 +7,7 @@ import {textStyle,textBorderStyle,updateUIAppearance,nativeACTextPaint} from '..
 import {DEFAULT_UI_EMISSION,resolveACGlow} from '../src/properties/uiEmission.ts';
 import {visualProperties} from '../src/properties/visual.ts';
 import {TARGETS,sharedUIDecoration} from '../src/composer/runtime/appearance/registry.ts';
-import {PAINT_CARRIERS} from '../src/scene/autoColorChannels.ts';
 
-test('slider readout text is an independent AC carrier',()=>{
- const carrier=PAINT_CARRIERS.find(item=>item.id==='buttonText');
- assert.deepEqual(carrier?.leaves,['buttonText']);
- assert.equal(carrier?.icon,'▭ T');
-});
 test('old text channels and background glow retire on import without changing node body or fill settings',()=>{
  const world=emptyWorld(),node=addStructure(world,[0,0,0],1);node.opacity=.4;node.brightness=2;
  world.appearance.text={color:'#204060',glow:2,brightness:0,brightnessEnabled:true,opacity:0,translucency:1};
@@ -170,4 +164,14 @@ test('native AC background Auto uses the same fixed input as its manual picker',
  assert.equal(automatic.color,manual.color);
  assert.equal(automatic.opacity,manual.opacity);
  assert.notEqual(automatic.color,nativeACTextPaint(paint,rule,withMaterial(local),'text',preview).color);
+});
+
+test('native readout ink uses the shared fill-only AC resolution',()=>{
+ const uiEmission={...DEFAULT_UI_EMISSION,enabled:true};
+ const rule={enabled:true,manual:[],imageV2:{uiEmission}};
+ const palette={version:2,mode:'text',colors:['#ff0000'],dominantColor:'#006600',uiEmission,paintTuning:{'ordinary:buttonText':{brightness:.5,transparency:.25}}};
+ const paint={color:'#abcdef',glow:0};
+ const ink=nativeACTextPaint(paint,rule,palette,'text',{channel:'buttonText',source:'ordinary',inkOnly:true});
+ const full=nativeACTextPaint(paint,rule,palette,'text',{channel:'buttonText',source:'ordinary'});
+ assert.equal(ink.color,full.color);assert.equal(ink.opacity,.75);assert.equal(ink.glow,0);
 });

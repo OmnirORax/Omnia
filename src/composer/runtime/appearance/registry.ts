@@ -326,9 +326,6 @@ for (const [id, label, selector] of [
     { selector, css: "color", legacy: "textColor", text: true },
     text,
   );
-// Slider readouts expose the complete AC ink controls, including saturation.
-const sliderReadoutTarget=entries.find(target=>target.id==="text.ui.sliderValues");
-if(sliderReadoutTarget?.properties&&!sliderReadoutTarget.properties.includes("saturation"))sliderReadoutTarget.properties.push("saturation");
 part(
   "text.nodes",
   "omnium.nodes",
