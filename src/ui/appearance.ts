@@ -80,7 +80,9 @@ export function nativeSliderTextPaint(base:ReturnType<typeof nativeACTextPaint>,
  const tuning=paintLeafTuning(settings,'ordinary','sliderText');
  const raw=paletteRGB(base.color).map(v=>v/255);
  const rgb=inkActive?acMaterialDisplayRGB(raw,tuning.material??acInkMaterial(),tuning.brightness):raw;
- const color=inkActive?hex(rgb):base.color;
+ const limit=tuning.material?.textColorLimit;
+ const limited=inkActive&&limit?.enabled?limitACEmissionColor(rgb,rgb,limit):rgb;
+ const color=inkActive?hex(limited):base.color;
  const opacity=inkActive?1-tuning.transparency:base.opacity;
  const halo=glowActive?nativeGlowPaint(rgb,glowLeafProfile(settings,'ordinary','sliderTextGlow')):base;
  return {color:inkActive?paintColor({color,opacity}):undefined,shadow:glowActive?textGlowShadow(halo.glow,halo.glowColor,halo.glowSpread):undefined};
