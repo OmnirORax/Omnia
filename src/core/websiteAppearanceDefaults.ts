@@ -556,7 +556,8 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
         "nodeGlow",
         "binderGlow",
         "buttonBorderGlow",
-        "trailGlow"
+        "trailGlow",
+        "buttonText"
       ],
       "paintLocks": [
         "ordinary:text",
@@ -574,7 +575,8 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
         "ordinary:nodeGlow",
         "ordinary:binderGlow",
         "ordinary:buttonBorderGlow",
-        "ordinary:trailGlow"
+        "ordinary:trailGlow",
+        "ordinary:buttonText"
       ]
     }
   },
