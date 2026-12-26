@@ -125,7 +125,7 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
         "motifRanks": [
           2
         ],
-        "paleAmount": 0,
+        "paleAmount": 0.51,
         "motifMapping": false,
         "autoMotifMode": "count",
         "glowAboveFill": false,
@@ -147,7 +147,7 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
         },
         "excludeNeutralMotifs": true,
         "selectiveContrastRatio": 7,
-        "absolutePixelSaturation": 1.31,
+        "absolutePixelSaturation": 2,
         "diagnosticClassification": true,
         "motifFit": true,
         "uiEmission": {
@@ -538,8 +538,7 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
             "sharp": true,
             "coreLock": true
           }
-        },
-        "pixelEndpointFlood": false
+        }
       },
       "acChannels": [
         "text",
