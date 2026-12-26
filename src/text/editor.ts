@@ -238,6 +238,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
     const before=target.state.doc,at=before.length,selection=target.state.selection;
     const prefix=(at?'\n\n':'')+'**You**\n\n'+prompt+'\n\n**ChatGPT**\n\n';
+    // Locate the exact saved transcript suffix before replacing a branch.
+    let replaceFrom=at;
+    if(position!==undefined){
+      const suffix=Array.from({length:turns.length/2-position},(_,i)=>{
+        const n=(position+i)*2;
+        return '**You**\n\n'+turns[n].content+'\n\n**ChatGPT**\n\n'+turns[n+1].content+'\n\n';
+      }).join('\n\n');
+      const source=target.state.doc.toString();
+      if(!suffix||!source.endsWith(suffix)){feedback('The conversation text changed. Restore the original transcript before editing this branch.');return;}
+      replaceFrom=source.length-suffix.length;
+    }
     const original=JSON.stringify(fromSource(sliceSource(target.state)));
     const controller=new AbortController();chatAbort=controller;
     let pending='',shown=false,timer:ReturnType<typeof setTimeout>|undefined;
@@ -267,9 +278,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
       if(!node||JSON.stringify(inherited(node,read()).text??{version:1,content:[]})!==original||!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
-      const insert=prefix+result.text+'\n\n';
-      if(at+insert.length>200000)throw Error('Response exceeds the document size limit.');
-      target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
+      const insert=(replaceFrom?'\n\n':'')+'**You**\n\n'+prompt+'\n\n**ChatGPT**\n\n'+result.text+'\n\n';
+      if(replaceFrom+insert.length>200000)throw Error('Response exceeds the document size limit.');
+      target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
         input.value='';send.disabled=true;send.textContent='Saving…';
         try{await result.accept();await refreshMessages();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
