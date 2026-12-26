@@ -3,7 +3,8 @@ import {createHoverPreview} from './composer/runtime/ui/hoverPreview.ts';
 import {installHoverPreviewDriver} from './composer/runtime/ui/hoverPreviewDriver.ts';
 import {createScalarDegreeHover} from './composer/runtime/omnic/degreeHover.ts';
 import {createAutoColors} from './scene/autoColors.ts';
-import {acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
+import {glyphSmoothing,setGlyphSmoothing} from './scene/documentWallpaper.ts';
+import {acBackgroundTransparency,acReadMaterial,acEditMaterialWorld,acApplyAppearance,acReadGlow,acEditGlowWorld} from './scene/acIntensity.ts';
 import {carrierPickerColorEdit} from './scene/imageV2Settings.ts';
 import {selectedDocumentText} from './text/export.ts';
 import {bindColorSession} from './ui/colorSession.ts';
@@ -43,7 +44,7 @@ import {watchFields,requestFormSync,syncLiveForms} from './ui/formState.ts';
 import {showTransientCursorReadout} from './ui/cursorReadout.ts';
 import {installCursorTracking,cursorPosition} from './composer/runtime/ui/cursorPosition.ts';
 import {installQuestPointer} from './ui/questPointer.ts';
-import {installValueDrag} from './ui/valueDrag.ts';
+import {installValueDrag,valueDragHoldInterval} from './ui/valueDrag.ts';
 import {closeActiveWindow} from './ui/windowDismissal.ts';
 import {uiPointerHeld} from './composer/runtime/ui/pointerOwnership.ts';
 import {universalHistory,travelGlobalHistory} from './core/universalHistory.ts';
@@ -105,7 +106,26 @@ installQuestPointer();
 installValueDrag(()=>import('./ui/operationMathDial.tsx'));
 installUIArrowNavigation(capturingShortcut);
 const SCREEN_COLOR_PICKER_ID='world:screen-color';
-// Native sampling must start on the trusted keydown, before release replay.
+// G is a held prefix; an unused press retains the screen picker.
+let gHeld=false,gUsed=false,gButton:number|undefined,gTimer:ReturnType<typeof setTimeout>|undefined,gGroup=0;
+const stopGRepeat=()=>{clearTimeout(gTimer);gTimer=undefined;};
+const consumeG=(event:Event)=>{event.preventDefault();event.stopImmediatePropagation();};
+const resetG=()=>{gHeld=false;gUsed=false;gButton=undefined;stopGRepeat();};
+window.addEventListener('blur',resetG);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetG();});
+window.addEventListener('keyup',event=>{if(!gHeld||event.key.toLowerCase()!=='g')return;consumeG(event);gHeld=false;stopGRepeat();if(!gUsed)pickScreenColor();},true);
+window.addEventListener('pointerdown',event=>{
+ if(!gHeld||![0,2].includes(event.button)||capturingShortcut())return;
+ consumeG(event);gUsed=true;stopGRepeat();gButton=event.button;
+ const direction=event.button===0?1:-1,group='background-transparency:'+ ++gGroup;
+ const tick=()=>{if(!gHeld||gButton===undefined)return;adjustBackgroundTransparency(direction,group);};
+ const repeat=()=>{if(!gHeld||gButton===undefined)return;tick();gTimer=setTimeout(repeat,valueDragHoldInterval());};
+ tick();gTimer=setTimeout(repeat,180);
+},true);
+window.addEventListener('pointerup',event=>{if(event.button!==gButton)return;consumeG(event);stopGRepeat();gButton=undefined;},true);
+window.addEventListener('pointercancel',()=>{stopGRepeat();gButton=undefined;});
+for(const type of ['mousedown','mouseup','click','contextmenu','auxclick'])window.addEventListener(type,event=>{if(gHeld&&gUsed||gButton!==undefined)consumeG(event);},true);
+// Keep existing picker modifier commands.
 window.addEventListener('keydown',event=>{
  if(event.defaultPrevented||capturingShortcut()||event.isComposing)return;
  const target=event.target instanceof Element?event.target:undefined;
@@ -118,13 +138,14 @@ window.addEventListener('keydown',event=>{
    return;
   }
  }
+ if(gHeld&&event.key.toLowerCase()==='s'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey){consumeG(event);gUsed=true;if(!event.repeat){setGlyphSmoothing(!glyphSmoothing().enabled);showTransientCursorReadout(`Smooth glyph colors · ${glyphSmoothing().enabled?'On':'Off'}`,cursorPosition());}return;}
  if(!matchesShortcut(event,binding))return;
  if(!cancelWallpaperPicker){
   if(target?.closest('.cm-editor,textarea,select,[role=combobox],[role=textbox],[contenteditable]:not([contenteditable="false"]),input:not([type=color],[type=checkbox],[type=radio],[type=button],[type=range],[type=submit],[type=reset])'))return;
   if(target&&['Omnic','Document'].includes(shortcutContextFor(target)??''))return;
  }
  event.preventDefault();event.stopImmediatePropagation();
- if(!event.repeat)pickScreenColor();
+ if(!event.repeat){if(cancelWallpaperPicker||event.key.toLowerCase()!=='g')pickScreenColor();else{gHeld=true;gUsed=false;}}
 },true);
 const questGripShortcut=new URLSearchParams(location.search).has('questGrip');
 const worldDegreeSession=createHoverPreview(()=>!document.documentElement.classList.contains('value-dragging'));
@@ -239,6 +260,13 @@ const loadEditor=<T,>(load:()=>Promise<T>)=>loadEditorModule(load,()=>{reloadFor
 const key = (origin: Origin) => JSON.stringify(origin);
 function feedback(text: string) { message = text; refresh(); }
 function backgroundPickerKeys(_world:World){return ['ordinary:background'] as const;}
+function adjustBackgroundTransparency(direction:number,group:string){
+ if(store.presentationWorld!==store.world)return;
+ const previous=acBackgroundTransparency(store.world),next=Math.max(0,Math.min(1,Math.round((previous+direction*.01)*100)/100));
+ if(next===previous)return;
+ attempt(()=>store.change(world=>acApplyAppearance(world,acEditMaterialWorld(world,undefined,backgroundPickerKeys(world),{transparency:next},true)),group));
+ showTransientCursorReadout(`Window background opacity · ${Math.round((1-next)*100)}%`,cursorPosition());
+}
 function toggleNativeWindowContourGlow(){
  if(store.presentationWorld!==store.world){feedback('Return to B to edit glow.');return;}
  const keys=['ordinary:borderGlow'] as const;

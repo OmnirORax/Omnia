@@ -111,6 +111,8 @@ function inputAdapter(field:HTMLInputElement):ValueDragAdapter{
   return {buttonStep:true,read,text:{input:text=>{typed(text);field.value=text;},accept:text=>typed(text,true)},input:write,commit:value=>{if(field.value!==String(value))write(value);field.dispatchEvent(new Event('change',{bubbles:true}));field.blur();},cancel:value=>{field.setCustomValidity('');write(value);field.dispatchEvent(new Event('change',{bubbles:true}));}};
 }
 export let scaleActiveValueDrag=(_factor:number):boolean=>false;
+let iterationRate=25,previewRate:number|undefined;
+export const valueDragHoldInterval=()=>1000/(previewRate??iterationRate);
 export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./operationMathDial.tsx')>){
   type Drag={id:number;root:HTMLElement;adapter:ValueDragAdapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   const adapterFor=(root:HTMLElement):ValueDragAdapter|undefined=>{const spatial=getSpatialValueDrag();return spatial?.root===root?spatial.adapter:adapters.get(root);};
@@ -144,8 +146,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   const buttonDriven=(current:Drag|undefined)=>!!current&&(!!current.adapter.actual||!!current.adapter.buttonStep);
   let typingTimer:ReturnType<typeof setTimeout>|undefined;
   const clearTyping=()=>{if(typingTimer!==undefined){clearTimeout(typingTimer);typingTimer=undefined;}};
-  let iterationRate=25,previewRate:number|undefined;
-  const holdInterval=()=>1000/(previewRate??iterationRate);
+  const holdInterval=valueDragHoldInterval;
   let speedLabel:HTMLElement|undefined;
   let pendingSettingShift=false,amountSetting=false,cancelSettingDial:(()=>void)|undefined;
   let speedReadout:HTMLInputElement|undefined,speedDispose:(()=>void)|undefined;

@@ -55,6 +55,10 @@ export function acEditNeutralWorld(world:World,origin:Origin|undefined,delta:Par
  const edits=editInk?editInkResponses({...previous,inkFilters:response?.filters??previous.inkFilters},ink,material):undefined;
  return acGlowWorld(world,origin,resolveUiEmissionBackground(previous.uiEmission??DEFAULT_UI_EMISSION),response?.profiles,edits?.paintTuning,edits?.inkFilters??response?.filters);
 }
+export function acBackgroundTransparency(world:World){
+ const settings=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(undefined)]?.imageV2);
+ return paintLeafTuning(settings,motifMapped(settings,'background')?'motif':'ordinary','background').transparency;
+}
 export function acReadMaterial(world:World,origin:Origin|undefined,keys:readonly InkLeafKey[],source:PaintSource='ordinary'){
  const settings=resolvedInkSettings(world,world.appearance?.imageColors?.[autoColorKey(origin)]?.imageV2);
  const selected=keys.find(k=>paintKeyParts(k)[0]===source)??keys[0];
