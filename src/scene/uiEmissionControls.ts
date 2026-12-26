@@ -483,10 +483,9 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
   limit=>host.change(world=>applyAppearance(world,sliderTextColorLimitWorld(world,limit))),
   limit=>{const world=host.read();previewEditedPaint(world,limit?sliderTextColorLimitWorld(world,limit):world,sliderTextColorKeys());},
   ()=>!!draft||!!sharedId()||!supportsInkDof('sliderText','textColorLimit'));
- syncs.push(()=>{const visible=section==='text';sliderTextColorLimitRow.hidden=!visible;sliderTextColorLimitControls.hidden=!visible||!(sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT).enabled;});
+ syncs.push(()=>{const visible=section==='ac'&&textColorKeys().length>0;sliderTextColorLimitRow.hidden=!visible;sliderTextColorLimitControls.hidden=!visible||!(sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT).enabled;});
  if(section==='text'){
  addTextColorLimit();
- body.append(sliderTextColorLimitRow,sliderTextColorLimitControls);
  const localBrightness=slider('Near-text brightness %',0,100,()=>Math.round((current().nearTextBrightness??1)*100),n=>{
   host.change(world=>applyAppearance(world,glowWorld(world,{...current(),nearTextBrightness:n/100})));
  },{preview:n=>{const world=host.read();if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextBrightness:n/100}));else preview(n===undefined?undefined:{nearTextBrightness:n/100});}});
@@ -795,7 +794,7 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
  }
  // Move the existing controls as one compact editing group.
  // This preserves their handlers, preview state and subscriptions.
- paleRow.before(sourceRow,glowRawHueRow,smoothingToggle,smoothingRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,clipInteriorRow,clipModeRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sharpRow,coreRow,coreIntensityRow);
+ paleRow.before(sourceRow,glowRawHueRow,smoothingToggle,smoothingRow,hueShiftRow,backgroundRow,saturationRow,brightnessRow,transparencyRow,textEmissionRow,textureGlowRow,textureIntensityRow,intensityRow,spreadRow,clipInteriorRow,clipModeRow,limitRow,colorLimitRow,colorLimitControls,fillIntensityRow,fillBlackLiftRow,...addTextColorLimit(),sliderTextColorLimitRow,sliderTextColorLimitControls,sharpRow,coreRow,coreIntensityRow);
  const effectRow=document.createElement('label'),effect=document.createElement('select');
  for(const [id,label] of AC_TEXT_EFFECTS)effect.add(new Option(label,id));
  effectRow.append('Text effect',dropdown(effect));body.append(effectRow);
