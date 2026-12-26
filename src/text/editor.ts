@@ -184,20 +184,35 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   fresh.onclick=async()=>{
     if(loading||chatting||!selectedAccount()?.connected)return;
     loading=true;updateControls();
-    try{await chat.reset(Number(account.value));await refreshMessages();if(view.root.isConnected){feedback('New ChatGPT conversation. Existing document retained.');input.focus();}}
+    try{if(editor?.state.doc.length&&!confirm('Clear this document and start a new conversation?'))return;await chat.reset(Number(account.value));if(editor)editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:''}});await refreshMessages();if(view.root.isConnected){feedback('New ChatGPT conversation.');input.focus();}}
     catch(error){if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();}
   };
   const messagePicker=document.createElement('select');messagePicker.setAttribute('aria-label','Conversation message');
   const editMessage=makeButton('Edit'),regenerate=makeButton('Regenerate'),copyMessage=makeButton('Copy'),branches=makeButton('Branches');
   let turns:{role:string;content:string}[]=[],savedBranches:{id:string;preview:string}[]=[];
+  function visibleMessages(source:string){
+    const markers=[...source.matchAll(/^\*\*(You|ChatGPT)\*\*[ \t]*$/gm)];
+    const result:{role:string;content:string;from:number}[]=[];
+    const add=(role:string,from:number,start:number,end:number)=>{
+      const content=source.slice(start,end).trim();
+      if(content)result.push({role,content,from});
+    };
+    add('user',0,0,markers[0]?.index??source.length);
+    markers.forEach((m,i)=>add(m[1]==='You'?'user':'assistant',m.index!,m.index!+m[0].length,markers[i+1]?.index??source.length));
+    return result;
+  }
+  function refreshVisible(){
+    const previous=messagePicker.value;
+    turns=visibleMessages(editor?.state.doc.toString()??'').map(({role,content})=>({role,content}));
+    options(messagePicker,turns.map((t,i)=>({value:String(i),label:(t.role==='user'?'You: ':'ChatGPT: ')+t.content.slice(0,50)})));
+    messagePicker.value=turns[Number(previous)]&&previous!==''?previous:String(turns.length-1);
+  }
   async function refreshMessages(){
     if(!selectedAccount()?.connected)return;
     const state=await chat.inspect(Number(account.value));
     if(!view.root.isConnected)return;
-    turns=state.turns;savedBranches=state.branches;
-    options(messagePicker,turns.map((t,i)=>({value:String(i),label:(t.role==='user'?'You: ':'ChatGPT: ')+t.content.slice(0,50)})));
-    messagePicker.value=String(turns.length-1);
+    savedBranches=state.branches;refreshVisible();
   }
   copyMessage.onclick=()=>{const t=turns[Number(messagePicker.value)];if(t)void navigator.clipboard.writeText(t.content).catch(()=>feedback('Could not copy message.'));};
   editMessage.onclick=()=>{
@@ -205,19 +220,30 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const n=Number(messagePicker.value),t=turns[n];
     if(!t||t.role!=='user')return;
     const value=window.prompt('Edit message and resend',t.content);
-    if(value?.trim())void sendChat(value.trim(),Math.floor(n/2));
+    if(value?.trim())void sendChat(value.trim(),n);
   };
   regenerate.onclick=()=>{
     if(chatting||loading)return;
     const n=Number(messagePicker.value),t=turns[n];
-    if(t&&n>=0)void sendChat(turns[n-n%2].content,Math.floor(n/2));
+    if(!t)return;
+    let p=n;while(p>=0&&turns[p].role!=='user')p--;
+    if(p>=0)void sendChat(turns[p].content,p);
   };
   branches.onclick=async()=>{
     if(chatting||loading)return;
     if(!savedBranches.length){feedback('No alternate conversation branches.');return;}
     const pick=window.prompt(savedBranches.map((b,i)=>(i+1)+'. '+b.preview).join('\\n'),'1');
     const b=savedBranches[Number(pick)-1];if(pick===null||!b)return;
-    try{await chat.branch(Number(account.value),b.id);await refreshMessages();feedback('Conversation branch switched.');}
+    try{
+      await chat.sync(Number(account.value),turns);
+      await chat.branch(Number(account.value),b.id);
+      const state=await chat.inspect(Number(account.value));
+      if(editor&&view.root.isConnected){
+        const insert=state.turns.map(t=>'**'+(t.role==='user'?'You':'ChatGPT')+'**\n\n'+t.content).join('\n\n');
+        editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert}});
+      }
+      await refreshMessages();feedback('Conversation branch switched.');
+    }
     catch(error){feedback(error instanceof Error?error.message:String(error));}
   };
   controls.append(connect,account,add,reconnect,remove,model,effort,fresh,messagePicker,editMessage,regenerate,copyMessage,branches);
@@ -238,17 +264,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
     const before=target.state.doc,at=before.length,selection=target.state.selection;
     const prefix=(at?'\n\n':'')+'**You**\n\n'+prompt+'\n\n**ChatGPT**\n\n';
-    // Locate the exact saved transcript suffix before replacing a branch.
-    let replaceFrom=at;
-    if(position!==undefined){
-      const suffix=Array.from({length:turns.length/2-position},(_,i)=>{
-        const n=(position+i)*2;
-        return '**You**\n\n'+turns[n].content+'\n\n**ChatGPT**\n\n'+turns[n+1].content+'\n\n';
-      }).join('\n\n');
-      const source=target.state.doc.toString();
-      if(!suffix||!source.endsWith(suffix)){feedback('The conversation text changed. Restore the original transcript before editing this branch.');return;}
-      replaceFrom=source.length-suffix.length;
-    }
+    const messages=visibleMessages(before.toString());
+    const visible=messages.map(({role,content})=>({role,content}));
+    const replaceFrom=position===undefined?at:messages[position]?.from;
+    if(replaceFrom===undefined)return;
     const original=JSON.stringify(fromSource(sliceSource(target.state)));
     const controller=new AbortController();chatAbort=controller;
     let pending='',shown=false,timer:ReturnType<typeof setTimeout>|undefined;
@@ -267,21 +286,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     chatting=true;updateControls();input.readOnly=true;feedback('ChatGPT is responding…');
     try{
-      // Read the visible transcript immediately before sending.
-      const source=before.toString();
-      const parts=source.split(/(?:^|\n\n)\*\*You\*\*\n\n/).slice(1);
-      const visible:{role:string;content:string}[]=[];
-      for(const part of parts){
-        const marker='\n\n**ChatGPT**\n\n',index=part.indexOf(marker);
-        if(index<0)continue;
-        const user=part.slice(0,index).trim(),assistant=part.slice(index+marker.length).trim();
-        if(user&&assistant)visible.push({role:'user',content:user},{role:'assistant',content:assistant});
-      }
-      if(JSON.stringify(visible)!==JSON.stringify(turns)){
-        await chat.sync(Number(account.value),visible);
-        await refreshMessages();
-        if(position!==undefined){feedback('Transcript updated. Select the message again.');return;}
-      }
+      await chat.sync(Number(account.value),visible);
       let length=at+prefix.length;
       const result=await chat.send(prompt,delta=>{
         if(!view.root.isConnected)return;
@@ -351,7 +356,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         } catch { return false; }
       },
     }),
-    EditorView.updateListener.of(update => { if (update.docChanged) save(); }),
+    EditorView.updateListener.of(update => { if (update.docChanged) {save();if(!streaming&&!syncing)refreshVisible();} }),
     EditorView.theme({ '&':{ backgroundColor:'transparent',fontSize:'inherit',color:'inherit' },'.cm-content':{fontFamily:'inherit',padding:'0',minHeight:'120px'},'.cm-scroller':{overflow:'auto',fontFamily:'inherit'},'&.cm-focused':{outline:'none'},'.cm-cursorLayer':{mixBlendMode:'difference'},'.cm-cursor, &.cm-focused .cm-cursor':{borderLeft:'2px solid #ffffff',marginLeft:'-1px',filter:'brightness(0) invert(1)'},'&.cm-editor .cm-scroller > .cm-selectionLayer .cm-selectionBackground, &.cm-editor.cm-focused .cm-scroller > .cm-selectionLayer .cm-selectionBackground':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',outlineOffset:'-1px',boxShadow:'var(--document-highlight-glow)'},'&.cm-editor .cm-searchMatch':{backgroundColor:'color-mix(in srgb,var(--document-highlight-fill),transparent 50%)'},'&.cm-editor .cm-searchMatch-selected':{backgroundColor:'var(--document-highlight-fill)',outline:'1px solid var(--document-highlight-edge)',boxShadow:'var(--document-highlight-glow)'},'.cm-panels':{backgroundColor:'#191c1b',color:'inherit'},'.cm-search':{fontSize:'calc(11px * var(--visual-text-scale, 1))',padding:'4px'},'.cm-search label':{display:'inline-flex'},'.cm-search input':{width:'90px'},'.cm-search input[type=checkbox]':{width:'auto'} }, {dark:true}),
   ] }) });
   releaseShortcuts=shortcuts.subscribe(()=>{if(editor)editor.dispatch({effects:shortcutMap.reconfigure(Prec.highest(keymap.of(remapDocumentBindings(effectiveBindings))))});});
