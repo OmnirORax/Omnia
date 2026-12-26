@@ -46,15 +46,16 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let releaseActions:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
   let syncing=false,failed = false, editor: EditorView | undefined;
+  let streaming=false,chatAbort:AbortController|undefined;
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
     if (failed) { save(); if (failed && !confirm('These document changes could not be saved. Close and discard them?')) return false; }
-    releaseActions?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
+    chatAbort?.abort();releaseActions?.();releaseShortcuts?.();releasePalette?.();editor?.destroy(); closed?.();
   },'default','edge');
   view.root.classList.add('node-document-panel');
   requestAnimationFrame(()=>placeDocumentPanel(view.root));
   function save() {
-    if (!editor||syncing) return;
+    if (!editor||syncing||streaming) return;
     try {
       const text = fromSource(sliceSource(editor.state));syncing=true;try{commit(text);failed=false;}finally{syncing=false;}
     } catch (error) { failed = true; feedback(error instanceof Error ? error.message : String(error)); }
@@ -103,19 +104,44 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const prompt=input.value.trim();
     if(!prompt){input.focus();return;}
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
-    const before=target.state.doc;
+    const before=target.state.doc,at=before.length,selection=target.state.selection;
+    const prefix=(at?'\n\n':'')+'**You**\n\n'+prompt+'\n\n**ChatGPT**\n\n';
+    const original=JSON.stringify(fromSource(sliceSource(target.state)));
+    const controller=new AbortController();chatAbort=controller;
+    let pending='',shown=false,timer:ReturnType<typeof setTimeout>|undefined;
+    function transient(insert:string){
+      syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert},annotations:Transaction.addToHistory.of(false),selection:{anchor:at+insert.length},scrollIntoView:true});}finally{syncing=false;}
+    }
+    function flush(){
+      timer=undefined;if(!view.root.isConnected||controller.signal.aborted)return;
+      if(!shown){streaming=true;shown=true;transient(prefix);}
+      if(pending){const delta=pending;pending='';syncing=true;try{target.dispatch({changes:{from:target.state.doc.length,insert:delta},annotations:Transaction.addToHistory.of(false),selection:{anchor:target.state.doc.length+delta.length},scrollIntoView:true});}finally{syncing=false;}}
+    }
+    function restore(){
+      if(timer!==undefined)clearTimeout(timer);
+      if(shown&&view.root.isConnected){syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}finally{syncing=false;}}
+      streaming=false;shown=false;
+    }
     chatting=true;send.disabled=true;input.readOnly=true;feedback('ChatGPT is responding…');
     try{
-      const result=await chat.send(prompt);
+      let length=at+prefix.length;
+      const result=await chat.send(prompt,delta=>{
+        if(!view.root.isConnected)return;
+        if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
+        length+=delta.length;if(length+2>200000)throw Error('Response exceeds the document size limit.');
+        streaming=true;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
+      },controller.signal);
+      restore();
       if(!result||!view.root.isConnected)return;
-      if(!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
-      const insert=(target.state.doc.length?'\n\n':'')+'**You**\n\n'+prompt+'\n\n**ChatGPT**\n\n'+result.text+'\n\n',at=target.state.doc.length;
+      const node=locate(read(),origin);
+      if(!node||JSON.stringify(inherited(node,read()).text??{version:1,content:[]})!==original||!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
+      const insert=prefix+result.text+'\n\n';
       if(at+insert.length>200000)throw Error('Response exceeds the document size limit.');
       target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
       if(!failed){result.accept();input.value='';}
       input.focus();
-    }catch(error){feedback(error instanceof Error?error.message:String(error));}
-    finally{chatting=false;send.disabled=false;input.readOnly=false;}
+    }catch(error){restore();if(view.root.isConnected)feedback(error instanceof Error?error.message:String(error));}
+    finally{chatAbort=undefined;chatting=false;send.disabled=false;input.readOnly=false;if(view.root.isConnected)refreshAppearance();}
   }
   const bindings: import('@codemirror/view').KeyBinding[] = [
       { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
@@ -135,6 +161,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const shortcutMap=new Compartment();
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
+    EditorState.transactionFilter.of(tr=>streaming&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), glyphField.init(() => source.glyphs), glyphHistory, history(),compactDocumentPaste,documentBrackets,lexiconAnnotations(read),
     EditorView.clickAddsSelectionRange.of(event => event.altKey), documentMouseSelection(), drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}), EditorView.lineWrapping, scrollPastEnd(),
     markdown({ extensions:[Strikethrough,TaskList,Table],addKeymap:false }), documentTablePresentation(read), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,
@@ -176,12 +203,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let laidOutPalette=false,laidOutTypography='';
   let gpuGlow:typeof palettePaint.gpuPixelGlow;
   function refreshAppearance(){
-    if(editor&&!failed&&!syncing){
+    if(editor&&!failed&&!syncing&&!streaming){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
       if(latest)view.setTitle(latest.label||'Document');
       const current=fromSource(sliceSource(editor.state));
       if(node&&JSON.stringify(current)!==JSON.stringify(text??{version:1,content:[]})){
-        queueMicrotask(()=>{if(!view.root.isConnected||!editor)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,next),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
+        queueMicrotask(()=>{if(!view.root.isConnected||!editor||streaming)return;const world=read(),currentNode=locate(world,origin);if(!currentNode)return;const next=toSource(inherited(currentNode,world).text??{version:1,content:[]});syncing=true;try{editor.dispatch(editor.state.update(sourceRefreshSpec(editor.state,next),{annotations:Transaction.addToHistory.of(false)}));}finally{syncing=false;}});
       }
     }
 
