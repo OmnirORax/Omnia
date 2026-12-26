@@ -208,7 +208,7 @@ function safeInferenceMessage(value,secrets){
   .replace(/\b[A-Za-z0-9_+\/=-]{24,}\b/g,'[redacted]')
   .slice(0,240);
 }
-export async function streamText(response,onDelta=()=>{},secrets=[]){
+export async function streamText(response,onDelta=()=>{},secrets=[],onUsage=()=>{}){
  let metadata=responseMetadata(response);
  if(response.ok&&response.body&&metadata.media==='missing'){
   const inspected=await inspectMissingContentType(response);
@@ -225,7 +225,7 @@ export async function streamText(response,onDelta=()=>{},secrets=[]){
   if(data==='[DONE]')return;
   let item;try{item=JSON.parse(data);}catch{throw Error('Invalid inference event JSON. ('+metadata.description+').');}
   if(item.type==='response.output_text.delta'&&typeof item.delta==='string'){text+=item.delta;onDelta(item.delta);}
-  if(item.type==='response.completed')complete=true;
+  if(item.type==='response.completed'){complete=true;const u=item.response?.usage;if(u){const count=v=>Number.isSafeInteger(v)&&v>=0?v:undefined;onUsage({input:count(u.input_tokens),output:count(u.output_tokens),cached:count(u.input_tokens_details?.cached_tokens),reasoning:count(u.output_tokens_details?.reasoning_tokens),total:count(u.total_tokens)});}}
   if(['response.failed','response.incomplete','error'].includes(item.type)){
    const nested=item.response?.error??item.error;
    const code=nested?.code??item.code;
@@ -252,13 +252,13 @@ export function reasoningChoices(slug){
  return [];
 }
 const effortLabels={none:'No reasoning',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Maximum'};
-export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort,signal){
+export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort,signal,onUsage){
  assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');
  assert(profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
   headers:{authorization:'Bearer '+profile.accessToken,'content-type':'application/json',accept:'text/event-stream'},
   body:JSON.stringify({model,input:typeof input==='string'?[{role:'user',content:input}]:input,store:false,stream:true,...(effort===undefined?{}:{reasoning:{effort}})})});
- return streamText(response,onDelta,[profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:m.content.flatMap(part=>[part.text,part.image_url])))]);
+ return streamText(response,onDelta,[profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:m.content.flatMap(part=>[part.text,part.image_url])))],onUsage);
 }
 
 // A single CLI process owns one credential store at a time; the lock prevents

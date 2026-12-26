@@ -42,19 +42,19 @@ export function localConversation(directory,index,profile,document){
    // UTF-8 bytes plus JSON framing are a conservative token proxy, not a tokenizer.
    let remaining=budget-2-Buffer.byteLength(JSON.stringify(message)),start=turns.length;
    if(remaining<0)throw Error('Current message exceeds the estimated model input budget.');
-   const selected=[];
+   const selected=[];let offset=0;
    for(let i=turns.length-1;i>=0;i--){
     const turn=turns[i],size=Buffer.byteLength(JSON.stringify(turn))+1;
     if(size<=remaining){selected.unshift(turn);remaining-=size;start=i;continue;}
     if(remaining>128){
      let lo=0,hi=turn.content.length;
      while(lo<hi){const mid=Math.ceil((lo+hi)/2);const part={role:turn.role,content:turn.content.slice(-mid)};if(Buffer.byteLength(JSON.stringify(part))+1<=remaining)lo=mid;else hi=mid-1;}
-     if(lo)selected.unshift({role:turn.role,content:turn.content.slice(-lo)});
+     if(lo){selected.unshift({role:turn.role,content:turn.content.slice(-lo)});offset=turn.content.length-lo;}
     }
     break;
    }
    const input=[...selected,message];
-   return {revision,input,omitted:start,...(contextWindow===undefined?{}:{context:{used:Buffer.byteLength(JSON.stringify(input)),budget,window:contextWindow}})};
+   return {revision,input,omitted:start,...(contextWindow===undefined?{}:{context:{used:Buffer.byteLength(JSON.stringify(input)),budget,window:contextWindow,start:turns.length-selected.length,offset}})};
   },
   async accept(revision,prompt,text,position){
    if(!validRevision(revision)||!validText(prompt)||!validText(text))throw Error('Invalid ChatGPT message.');

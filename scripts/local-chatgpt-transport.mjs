@@ -113,7 +113,7 @@ export function localChatGPTPlugin(){
      res.flushHeaders();
      const emit=data=>{if(!res.destroyed)res.write(JSON.stringify(data)+'\n');};
      emit({omitted,context});
-     const result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal);
+     const result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,usage=>emit({usage}));
      emit({text:result,revision});
     });
     if(!res.destroyed){if(result)reply(result.status??200,result.data);else res.end();}

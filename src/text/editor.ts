@@ -223,7 +223,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(p+2<messages.length&&!confirm('Regenerate from this message and replace all subsequent conversation text?'))return;
     void sendChat(messages[p].content,p);
   };
-  controls.append(accountToggle,model,effort,regenerate,accountPanel);
+  const contextButton=makeButton('Context');contextButton.disabled=true;
+  const usageButton=makeButton('Usage');usageButton.title='Open official ChatGPT allowance and usage';usageButton.onclick=()=>window.open('https://chatgpt.com/settings/usage','_blank','noopener,noreferrer');
+  let contextAnchor:number|undefined,contextSource:string|undefined;
+  contextButton.onclick=()=>{if(!editor||contextAnchor===undefined||contextSource===undefined)return;const current=editor.state.doc.toString();if(!current.startsWith(contextSource)){feedback('Document changed. Send another message to refresh context.');return;}editor.dispatch({selection:{anchor:Math.min(contextAnchor,current.length)},scrollIntoView:true});editor.focus();};
+  const usageDetail=document.createElement('span');usageDetail.className='document-chat-usage';usageDetail.textContent='Request usage unavailable';
+  controls.append(accountToggle,model,effort,regenerate,contextButton,usageButton,usageDetail,accountPanel);
   controls.addEventListener('keydown',event=>event.stopPropagation());
   const attach=makeButton('Attach');setIcon(attach,'Attach');
   const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
@@ -300,7 +305,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(shown&&view.root.isConnected){syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}finally{syncing=false;}}
       streaming=false;shown=false;
     }
-    chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback('ChatGPT is responding…');
+    usageDetail.textContent='Request usage pending';chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback('ChatGPT is responding…');
     try{
       await chat.sync(Number(account.value),visible);
       controller.signal.throwIfAborted();
@@ -310,7 +315,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
         length+=delta.length;if(length>200000)throw Error('Response exceeds the document size limit.');
         streaming=true;received+=delta;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
-      },controller.signal,Number(account.value),model.value,effort.value||undefined,position,(omitted,context)=>{feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images);
+      },controller.signal,Number(account.value),model.value,effort.value||undefined,position,(omitted,context)=>{if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{usageDetail.textContent='Input '+(usage.input??'—')+' · Cached '+(usage.cached??'—')+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—');});
       restore();
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
