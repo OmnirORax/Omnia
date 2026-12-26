@@ -294,3 +294,9 @@ input[type="number"]:enabled:not([readonly]), input[inputmode="numeric"]:enabled
 .node-document-panel .document-chat-toggle { position:absolute; right:8px; bottom:8px; z-index:5; width:32px; height:32px; display:grid; place-items:center; padding:4px; border:1px solid currentColor; border-radius:50%; color:inherit; background:var(--panel-bg, #222); cursor:pointer; }
 .document-chat-toggle svg { width:100%; height:100%; }
 .document-chat-toggle[aria-expanded="true"] { box-shadow:0 0 0 1px currentColor; }
+
+.document-chat-icon { display:inline-grid; place-items:center; padding:4px; min-width:28px; min-height:28px; }
+.document-chat-icon svg { width:17px; height:17px; }
+.document-chat-icon svg path { fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.document-chat-account:not([hidden]) { display:flex; flex:1 0 100%; flex-wrap:wrap; align-items:center; gap:4px; }
+.document-chat-account[hidden] { display:none; }

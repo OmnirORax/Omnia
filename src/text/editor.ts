@@ -90,12 +90,35 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
   const input=document.createElement('textarea');input.rows=2;input.placeholder='Message ChatGPT';input.setAttribute('aria-label','Message ChatGPT');
-  const send=document.createElement('button');send.type='button';send.textContent='Send';
+  const send=document.createElement('button');send.type='button';
   const controls=document.createElement('div');controls.className='document-tools document-chat-controls';
   const account=document.createElement('select'),model=document.createElement('select'),effort=document.createElement('select');
   account.setAttribute('aria-label','ChatGPT account');model.setAttribute('aria-label','ChatGPT model');effort.setAttribute('aria-label','Thinking effort');
   const makeButton=(label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;return button;};
+  const icons:Record<string,string[]>={
+    Edit:['M12 20h9','M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z'],
+    Regenerate:['M20 7v5h-5','M4 17v-5h5','M5.5 9A7 7 0 0 1 18 6l2 3','M4 15l2 3a7 7 0 0 0 12.5-3'],
+    Branches:['M6 3v12a4 4 0 0 0 4 4h2','M6 9h8a4 4 0 0 0 4-4','M18 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4','M15 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4'],
+    Copy:['M8 8h12v13H8z','M16 8V3H4v13h4'],
+    Send:['M12 20V4','m5 11 7-7 7 7'],
+    Stop:['M6 6h12v12H6z'],
+    Account:['M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8','M4 21a8 8 0 0 1 16 0']
+  };
+  function setIcon(button:HTMLButtonElement,label:string){
+    if(button.getAttribute('aria-label')===label&&button.firstElementChild?.tagName.toLowerCase()==='svg')return;
+    button.title=label;button.setAttribute('aria-label',label);button.classList.add('document-chat-icon');
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+    for(const d of icons[label]??[]){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);svg.append(path);}
+    button.replaceChildren(svg);
+  }
   const connect=makeButton('Refresh'),add=makeButton('Add account'),reconnect=makeButton('Reconnect'),remove=makeButton('Remove'),fresh=makeButton('New chat');
+  const accountToggle=makeButton('Account'),accountPanel=document.createElement('div');
+  accountPanel.className='document-chat-account';accountPanel.hidden=true;
+  setIcon(accountToggle,'Account');accountToggle.setAttribute('aria-expanded','false');
+  accountToggle.onclick=()=>{accountPanel.hidden=!accountPanel.hidden;accountToggle.setAttribute('aria-expanded',String(!accountPanel.hidden));};
+  accountPanel.append(connect,account,add,reconnect,remove);
+  setIcon(send,'Send');
   const options=(select:HTMLSelectElement,items:{value:string;label:string}[])=>select.replaceChildren(...items.map(item=>new Option(item.label,item.value)));
   let models:Awaited<ReturnType<typeof chat.models>>=[],accounts:Awaited<ReturnType<typeof chat.accounts>>['accounts']=[],loading=false;
   const selectedAccount=()=>accounts.find(a=>String(a.index)===account.value);
@@ -106,7 +129,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     reconnect.disabled=remove.disabled=busy||!selectedAccount();
     send.disabled=loading||(!chatting&&!model.value);
-    send.textContent=chatting?'Stop':'Send';
+    setIcon(send,chatting?'Stop':'Send');
   }
   function selectModel(preferred=''){
     const selected=models.find(m=>m.slug===model.value);
@@ -190,6 +213,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   };
   const messagePicker=document.createElement('select');messagePicker.setAttribute('aria-label','Conversation message');
   const editMessage=makeButton('Edit'),regenerate=makeButton('Regenerate'),copyMessage=makeButton('Copy'),branches=makeButton('Branches');
+  setIcon(editMessage,'Edit');setIcon(regenerate,'Regenerate');setIcon(copyMessage,'Copy');setIcon(branches,'Branches');
   let turns:{role:string;content:string}[]=[],savedBranches:{id:string;preview:string}[]=[];
   function visibleMessages(source:string){
     const markers=[...source.matchAll(/^\*\*(You|ChatGPT)\*\*[ \t]*$/gm)];
@@ -246,7 +270,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }
     catch(error){feedback(error instanceof Error?error.message:String(error));}
   };
-  controls.append(connect,account,add,reconnect,remove,model,effort,fresh,messagePicker,editMessage,regenerate,copyMessage,branches);
+  controls.append(accountToggle,model,effort,fresh,messagePicker,editMessage,regenerate,copyMessage,branches,accountPanel);
   controls.addEventListener('keydown',event=>event.stopPropagation());
   composer.append(input,send);
   const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
@@ -254,6 +278,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
   for(let i=0;i<6;i++){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');path.setAttribute('transform','rotate('+(i*60)+' 16 16)');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2.1');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);}
   chatToggle.append(svg);
+  fresh.title='New chat';fresh.setAttribute('aria-label','New chat');fresh.classList.add('document-chat-icon');fresh.replaceChildren(svg.cloneNode(true));
   let chatConfigured=false;
   function showChat(open:boolean){chatPanel.hidden=!open;chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(chatPanel.hidden);
@@ -313,7 +338,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
-        input.value='';send.disabled=true;send.textContent='Saving…';
+        input.value='';send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
         try{await result.accept();await refreshMessages();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }
       input.focus();
