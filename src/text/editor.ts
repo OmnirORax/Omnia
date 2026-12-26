@@ -249,7 +249,16 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   controls.append(connect,account,add,reconnect,remove,model,effort,fresh,messagePicker,editMessage,regenerate,copyMessage,branches);
   controls.addEventListener('keydown',event=>event.stopPropagation());
   composer.append(input,send);
-  if(localChat){view.body.append(controls,composer);void configure(true);}
+  const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
+  const chatToggle=makeButton('');chatToggle.className='document-chat-toggle';chatToggle.title='ChatGPT';chatToggle.setAttribute('aria-label','Toggle ChatGPT');chatToggle.setAttribute('aria-expanded','false');
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
+  for(let i=0;i<6;i++){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');path.setAttribute('transform','rotate('+(i*60)+' 16 16)');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2.1');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);}
+  chatToggle.append(svg);
+  let chatConfigured=false;
+  function showChat(open:boolean){chatPanel.hidden=!open;chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
+  chatToggle.onclick=()=>showChat(chatPanel.hidden);
+  chatPanel.append(controls,composer);
+  if(localChat){view.body.append(chatPanel,chatToggle);}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
   view.root.addEventListener('keydown',event=>{if(event.key==='Escape'&&chatting&&chatAbort){event.preventDefault();event.stopPropagation();chatAbort.abort();}},true);
@@ -328,7 +337,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   const bindings: import('@codemirror/view').KeyBinding[] = [
       { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
-      ...(localChat?[{key:'Mod-Enter',run:()=>{input.focus();return true;}}]:[]),
+      ...(localChat?[{key:'Mod-Enter',run:()=>{showChat(true);input.focus();return true;}}]:[]),
       ...documentFoldBindings,
       { key:'Mod-b',run:wrap('**') }, { key:'Mod-i',run:wrap('*') },
       { key:'Mod-ArrowUp',run:moveLines(-1) }, { key:'Mod-ArrowDown',run:moveLines(1) },

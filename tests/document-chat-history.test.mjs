@@ -17,7 +17,7 @@ test('completed context survives reopening, stays isolated, and resets without a
   // Existing credential stores have no conversation files.
   await run(0,profile,doc,async chat=>{
    const first=await chat.input('remember blue');
-   assert.deepEqual(first,{revision:'empty',input:[{role:'user',content:'remember blue'}]});
+   assert.deepEqual(first,{revision:'empty',input:[{role:'user',content:'remember blue'}],omitted:0});
    await chat.accept(first.revision,'remember blue','I will.');
   });
   const expected=[{role:'user',content:'remember blue'},{role:'assistant',content:'I will.'},{role:'user',content:'what color?'}];
@@ -46,7 +46,7 @@ test('completed context survives reopening, stays isolated, and resets without a
  }finally{await rm(directory,{recursive:true,force:true});}
 });
 
-test('history retains newest complete exchanges within the input size limit',async()=>{
+test('history preserves the full transcript while bounding inference input',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'omnium-context-limit-'));
  try{
   const chat=localConversation(directory,0,profile,doc);
@@ -55,10 +55,17 @@ test('history retains newest complete exchanges within the input size limit',asy
   current=await chat.input(b);await chat.accept(current.revision,b,b);
   current=await chat.input(c);await chat.accept(current.revision,c,c);
   const next=await chat.input('next');
-  assert.equal(next.input.length,5);
-  assert.deepEqual(next.input.map(t=>t.role),['user','assistant','user','assistant','user']);
-  assert.equal(next.input[0].content,b);
-  assert.equal(next.input[2].content,c);
+  assert.equal(next.input.length,7);
+  assert.ok(next.omitted>0);
+  assert.ok(a.endsWith(next.input[0].content));
+  assert.ok(next.input[0].content.length<a.length);
+  assert.equal(next.input[2].content,b);
+  assert.equal(next.input[4].content,c);
+  assert.equal((await chat.inspect()).turns.length,6);
+  const large=[{role:'user',content:'x'.repeat(400000)},...Array.from({length:220},()=>({role:'assistant',content:'y'}))];
+  await chat.sync(large);
+  assert.deepEqual((await chat.inspect()).turns,large);
+  assert.equal((await chat.input('next')).input.length,222);
   assert.ok(Buffer.byteLength(JSON.stringify(next.input))<=1000000);
   assert.throws(()=>localConversation(directory,0,profile,['../bad',0,0,0]),/identity/);
  }finally{await rm(directory,{recursive:true,force:true});}
