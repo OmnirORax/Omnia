@@ -71,6 +71,13 @@ test('wallpaper click and movement ripples compile and change pixels with sample
      pointer('pointerdown',32,32);now+=200;
      if(!changed(draw(),patterned))throw Error('Refraction did not distort wallpaper in '+mode+' mode');
     }
+    // Independent movement spacing must actually create its own events,
+    // not merely store a separate number in the settings panel.
+    settings(false,false);
+    wallpaper.configure(normalizeSceneVfx({waves:false,ripples:{movement:{enabled:true,emission:true,refraction:true,speed:100,life:1,waves:1,spacing:40,velocity:0,refractionConfig:{mode:'independent',motion:{spacing:10,velocity:1}}},click:{enabled:false}}}));
+    now+=100;pointer('pointermove',8,32);now+=100;pointer('pointermove',48,32);now+=200;draw();
+    const independentMovement=wallpaper.rippleMetrics();
+    if(independentMovement.activeEvents!==4)throw Error('Independent refraction movement did not use its own spacing: '+JSON.stringify(independentMovement));
     wallpaper.dispose();transparent.dispose();renderer.dispose();renderer.domElement.remove();
     document.body.textContent=JSON.stringify({clicks:click.clicks,movementWaves:movement.activeWaves});
    }catch(error){document.body.textContent=JSON.stringify({error:String(error),stack:error.stack});}
@@ -84,3 +91,4 @@ test('wallpaper click and movement ripples compile and change pixels with sample
   assert.ok(result.movementWaves>0);
  }finally{rmSync(folder,{recursive:true,force:true});}
 });
+

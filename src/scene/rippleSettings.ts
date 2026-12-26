@@ -17,8 +17,15 @@ export const RIPPLE_CONTROLS=[
 export type RippleKey=typeof RIPPLE_CONTROLS[number]['key'];
 export const REFRACTION_TIMING_KEYS=['speed','life','waves','wavelength','dissipation'] as const;
 export type RefractionTimingKey=typeof REFRACTION_TIMING_KEYS[number];
+export const REFRACTION_MOTION_KEYS=['spacing','velocity'] as const;
+export type RefractionMotionKey=typeof REFRACTION_MOTION_KEYS[number];
+export type RefractionMotion=Record<RefractionMotionKey,number>;
+export type RefractionSharedKey=RefractionTimingKey|RefractionMotionKey;
+export type RefractionControlKey=RefractionSharedKey|'width'|'distortion';
+export const isRefractionSharedKey=(key:RippleKey):key is RefractionSharedKey=>(REFRACTION_TIMING_KEYS as readonly RippleKey[]).includes(key)||(REFRACTION_MOTION_KEYS as readonly RippleKey[]).includes(key);
+export const isRefractionControlKey=(key:RippleKey):key is RefractionControlKey=>key==='width'||key==='distortion'||isRefractionSharedKey(key);
 export type RippleShape=Pick<Record<RippleKey,number>,RefractionTimingKey|'width'>;
-export type RefractionConfig={mode:'linked'|'independent';width?:number;timing?:Record<RefractionTimingKey,number>};
+export type RefractionConfig={mode:'linked'|'independent';width?:number;timing?:Record<RefractionTimingKey,number>;motion?:RefractionMotion};
 export type RipplePreset=Record<RippleKey,number>&{enabled:boolean;refraction:boolean;emission:boolean;refractionConfig?:RefractionConfig};
 export type RippleSettings={movement:RipplePreset;click:RipplePreset};
 const movement:RipplePreset={enabled:false,refraction:true,emission:true,speed:260,life:.85,width:17,waves:1,wavelength:32,dissipation:1.3,distortion:10,spread:22,stops:-.5,distribution:-.6,highlight:.15,spacing:45,velocity:.45};
@@ -30,13 +37,14 @@ function normalizePreset(raw:unknown,defaults:RipplePreset):RipplePreset{
  const config=r.refractionConfig;
  if(config&&typeof config==='object'){
   const mode=config.mode==='independent'?'independent':'linked';
-  const bounded=(key:RefractionTimingKey|'width',n:unknown)=>{
+  const bounded=(key:RefractionSharedKey|'width',n:unknown)=>{
    const {min,max}=RIPPLE_CONTROLS.find(control=>control.key===key)!;
    return typeof n==='number'&&Number.isFinite(n)?key==='waves'?Math.round(Math.max(min,Math.min(max,n))):Math.max(min,Math.min(max,n)):result[key];
   };
   const width=typeof config.width==='number'&&Number.isFinite(config.width)?bounded('width',config.width):mode==='independent'?result.width:undefined;
   const timing=mode==='independent'||config.timing?Object.fromEntries(REFRACTION_TIMING_KEYS.map(key=>[key,bounded(key,config.timing?.[key])])) as Record<RefractionTimingKey,number>:undefined;
-  result.refractionConfig={mode,...(width===undefined?{}:{width}),...(timing?{timing}:{})};
+  const motion=mode==='independent'||config.motion?{spacing:bounded('spacing',config.motion?.spacing),velocity:bounded('velocity',config.motion?.velocity)}:undefined;
+  result.refractionConfig={mode,...(width===undefined?{}:{width}),...(timing?{timing}:{}),...(motion?{motion}:{})};
  }
  return result;
 }
@@ -49,19 +57,32 @@ export function refractionShape(p:RipplePreset):RippleShape{
  const config=p.refractionConfig;
  return {speed:p.speed,life:p.life,waves:p.waves,wavelength:p.wavelength,dissipation:p.dissipation,...(config?.mode==='independent'?config.timing:undefined),width:config?.width??p.width};
 }
+export function refractionMotion(p:RipplePreset):RefractionMotion{
+ const motion=p.refractionConfig?.mode==='independent'?p.refractionConfig.motion:undefined;
+ return {spacing:motion?.spacing??p.spacing,velocity:motion?.velocity??p.velocity};
+}
+export function refractionControlValue(p:RipplePreset,key:RefractionControlKey){
+ if(key==='distortion')return p.distortion;
+ if(key==='spacing'||key==='velocity')return refractionMotion(p)[key];
+ return refractionShape(p)[key];
+}
 export function setRefractionMode(p:RipplePreset,mode:RefractionConfig['mode']){
  const previous=p.refractionConfig;
  if(mode==='linked'&&!previous)return;
  const timing=previous?.timing??(mode==='independent'?Object.fromEntries(REFRACTION_TIMING_KEYS.map(key=>[key,p[key]])) as Record<RefractionTimingKey,number>:undefined);
- p.refractionConfig={...previous,mode,...(mode==='independent'&&previous?.width===undefined?{width:p.width}:{}),...(timing?{timing}:{})};
+ const motion=previous?.motion??(mode==='independent'?{spacing:p.spacing,velocity:p.velocity}:undefined);
+ p.refractionConfig={...previous,mode,...(mode==='independent'&&previous?.width===undefined?{width:p.width}:{}),...(timing?{timing}:{}),...(motion?{motion}:{})};
 }
-export function setRefractionValue(p:RipplePreset,key:RefractionTimingKey|'width'|'distortion',value:number){
+export function setRefractionValue(p:RipplePreset,key:RefractionControlKey,value:number){
  if(key==='distortion'){p.distortion=value;return;}
  if(key==='width'){p.refractionConfig={mode:'linked',...p.refractionConfig,width:value};return;}
- setRefractionMode(p,'independent');p.refractionConfig!.timing![key]=value;
+ setRefractionMode(p,'independent');
+ if(key==='spacing'||key==='velocity')p.refractionConfig!.motion![key]=value;
+ else p.refractionConfig!.timing![key]=value;
 }
 export function setRippleEffectEnabled(p:RipplePreset,effect:'emission'|'refraction',enabled:boolean){
  if(enabled&&!p.enabled){p[effect==='emission'?'refraction':'emission']=false;p.enabled=true;}
  p[effect]=enabled;
  if(!p.refraction&&!p.emission)p.enabled=false;
 }
+

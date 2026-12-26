@@ -5,11 +5,11 @@ import {acTrailProfile} from './uiEmissionPropagationMath.mjs';
 import {paletteRGB} from './palette.ts';
 import type {ripplePaint} from './ripplePaint.ts';
 import {AC_GLOW_MAX_SPREAD} from '../properties/uiEmission.ts';
-import {normalizeRipples,refractionShape,type RippleSettings,type RipplePreset} from './rippleSettings.ts';
-import {writeRippleBands,rippleLifetime,RIPPLE_INSTANCE_STRIDE,RIPPLE_MAX_WAVES} from './rippleBands.ts';
+import {normalizeRipples,refractionShape,refractionMotion,type RippleSettings,type RipplePreset} from './rippleSettings.ts';
+import {writeRippleBands,rippleLifetime,sampleRippleMovement,RIPPLE_INSTANCE_STRIDE,RIPPLE_MAX_WAVES} from './rippleBands.ts';
 import {acquireTextWallpaper} from './documentWallpaper.ts';
 
-const CAP=128,STRIDE=5,INSTANCE_STRIDE=RIPPLE_INSTANCE_STRIDE,SAMPLES=2*AC_GLOW_MAX_SPREAD+1;
+const CAP=128,STRIDE=6,INSTANCE_STRIDE=RIPPLE_INSTANCE_STRIDE,SAMPLES=2*AC_GLOW_MAX_SPREAD+1;
 // 192 sides keep the chord error below half a CSS pixel even at the maximum authored radius.
 const SEGMENTS=192;
 export const rippleFragmentDeclarations=`
@@ -81,7 +81,8 @@ void main(){
 export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMaterial,request:()=>void){
  let settings=normalizeRipples(undefined),listening=false,closed=false;
  let refractions=[refractionShape(settings.movement),refractionShape(settings.click)];
- let head=0,count=0,lastX=NaN,lastY=NaN,lastTime=0,carry=0;
+ let refractionSampling=refractionMotion(settings.movement);
+ let head=0,count=0,lastX=NaN,lastY=NaN,lastTime=0;const carry={emission:0,refraction:0};
  let width=1,height=1,left=0,top=0;
  const events=new Float64Array(CAP*STRIDE),data=new Float32Array(CAP*RIPPLE_MAX_WAVES*2*INSTANCE_STRIDE);
  const size=new T.Vector2(1,1),ink=new T.Vector4(),inkTuning=new T.Vector2(1,1);
@@ -97,12 +98,12 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const preset=(kind:number)=>kind===0?settings.movement:settings.click;
  const active=(p:RipplePreset)=>p.enabled&&(p.refraction||p.emission);
- const resetMotion=()=>{lastX=lastY=NaN;lastTime=carry=0;};
+ const resetMotion=()=>{lastX=lastY=NaN;lastTime=carry.emission=carry.refraction=0;};
  const reset=()=>{const had=count>0;head=count=0;metrics.activeEvents=metrics.activeWaves=0;resetMotion();if(had&&!closed)request();};
- const add=(x:number,y:number,t:number,k:number,power:number)=>{
+ const add=(x:number,y:number,t:number,k:number,power:number,refractionPower=power)=>{
   if(!active(preset(k))||reduced.matches||document.hidden||!base.uniforms.image.value)return false;
   const i=((head+count)%CAP)*STRIDE;if(count===CAP)head=(head+1)%CAP;else count++;
-  events[i]=x;events[i+1]=y;events[i+2]=t;events[i+3]=k;events[i+4]=power;return true;
+  events[i]=x;events[i+1]=y;events[i+2]=t;events[i+3]=k;events[i+4]=power;events[i+5]=refractionPower;return true;
  };
  function move(e:PointerEvent){
   if(e.pointerType!=='mouse'||!active(settings.movement)||reduced.matches||document.hidden||!base.uniforms.image.value)return;
@@ -111,11 +112,10 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   if(Number.isFinite(lastX)){
    const dx=x-lastX,dy=y-lastY,d=Math.hypot(dx,dy);
    if(d>0){
-    const speed=d/Math.max(.001,now-lastTime),power=1-s.velocity+s.velocity*Math.min(1.4,.35+speed/800);
-    const first=s.spacing-carry,skipped=Math.max(0,Math.floor((d-first)/s.spacing)-CAP+1);
+    const speed=d/Math.max(.001,now-lastTime);
     let added=false;
-    for(let a=first+skipped*s.spacing;a<=d;a+=s.spacing){const f=a/d;add(lastX+dx*f,lastY+dy*f,lastTime+(now-lastTime)*f,0,power);added=true;}
-    carry=(carry+d)%s.spacing;if(added)request();
+    sampleRippleMovement(d,speed,s,refractionSampling,carry,CAP,(a,power,refractionPower)=>{const f=a/d;if(add(lastX+dx*f,lastY+dy*f,lastTime+(now-lastTime)*f,0,power,refractionPower))added=true;});
+    if(added)request();
    }
   }
   lastX=x;lastY=y;lastTime=now;
@@ -202,8 +202,9 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   },
   configure(value?:RippleSettings){
    const next=normalizeRipples(value);
-   const spacingChanged=next.movement.spacing!==settings.movement.spacing;
-   settings=next;refractions=[refractionShape(next.movement),refractionShape(next.click)];if(spacingChanged)resetMotion();
+   const nextMotion=refractionMotion(next.movement),previous=settings.movement;
+   const spacingChanged=next.movement.spacing!==previous.spacing||nextMotion.spacing!==refractionSampling.spacing||next.movement.emission!==previous.emission||next.movement.refraction!==previous.refraction||next.movement.enabled!==previous.enabled;
+   settings=next;refractionSampling=nextMotion;refractions=[refractionShape(next.movement),refractionShape(next.click)];if(spacingChanged)resetMotion();
    const enabled=active(settings.movement)||active(settings.click);
    listen(enabled);if(!enabled){reset();runtime?.dispose();runtime=undefined;return;}
    runtime?.configure();if(count)request();
@@ -215,10 +216,10 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    const now=performance.now()/1000;let kept=0,offset=0;
    for(let j=0;j<count;j++){
     const i=((head+j)%CAP)*STRIDE,k=events[i+3],p=preset(k),birth=events[i+2],ref=refractions[k],age=now-birth;
-    if(!active(p)||age>=rippleLifetime(p,ref))continue;
+    if(!active(p)||age>=rippleLifetime(p,ref,events[i+4]>0,events[i+5]>0))continue;
     const target=((head+kept++)%CAP)*STRIDE;
     for(let a=0;a<STRIDE;a++)events[target+a]=events[i+a];
-    offset=writeRippleBands(data,offset,events[target],events[target+1],k,age,events[target+4],p,ref);
+    offset=writeRippleBands(data,offset,events[target],events[target+1],k,age,events[target+4],p,ref,events[target+5]);
    }
    const n=offset/INSTANCE_STRIDE;
    count=kept;metrics.activeEvents=count;metrics.activeWaves=n;
@@ -229,3 +230,4 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   dispose(){if(closed)return;closed=true;listen(false);reset();runtime?.dispose();runtime=undefined;patternFrame?.release();patternFrame=undefined;patternTexture=undefined;},
  };
 }
+

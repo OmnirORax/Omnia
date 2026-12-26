@@ -11,7 +11,7 @@ import {watchFields} from '../ui/formState.ts';
 import {VIEW_ROUTE} from '../ui/viewHistory.ts';
 import { DEFAULT_BACKGROUND } from './defaultBackground.ts';
 import { audioControls } from './audioControls.ts';
-import {normalizeRipples,RIPPLE_CONTROLS,REFRACTION_TIMING_KEYS,refractionShape,setRefractionMode,setRefractionValue,setRippleEffectEnabled,type RippleKey,type RefractionTimingKey} from './rippleSettings.ts';
+import {normalizeRipples,RIPPLE_CONTROLS,isRefractionSharedKey,isRefractionControlKey,refractionControlValue,setRefractionMode,setRefractionValue,setRippleEffectEnabled,type RippleKey} from './rippleSettings.ts';
 import {resolveMouseTrailSettings,MOUSE_TRAIL_LIMITS,type MouseTrailSettings} from '../properties/mouseTrailSettings.ts';
 import {ruleAutoGlow,paintHierarchyKeys,setPaintHierarchyActive} from './autoColors.ts';
 import {sceneSlider} from './sceneSlider.ts';
@@ -255,25 +255,25 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
       const linked=button('Linked',()=>choose('linked'),modes),separate=button('Independent',()=>choose('independent'),modes);
       syncs.push(()=>{linked.textContent=independent()?'Linked':'✓ Linked';separate.textContent=independent()?'✓ Independent':'Independent';});
     }
-    const timing=(key:RippleKey):key is RefractionTimingKey=>(REFRACTION_TIMING_KEYS as readonly RippleKey[]).includes(key);
     const editedVfx=(settings:SceneSettings,key:RippleKey,n:number)=>{
       const next=normalizeRipples(settings.vfx.ripples);
-      if(effect==='refraction'&&(key==='width'||key==='distortion'||timing(key)))setRefractionValue(next[mode],key,n);
+      if(effect==='refraction'&&isRefractionSharedKey(key)&&next[mode].refractionConfig?.mode!=='independent')return settings.vfx;
+      if(effect==='refraction'&&isRefractionControlKey(key))setRefractionValue(next[mode],key,n);
       else next[mode][key]=n;
       return {...settings.vfx,ripples:normalizeRipples(next)};
     };
     for(const {key,label,min,max,step} of RIPPLE_CONTROLS){
       if(mode==='click'&&(key==='spacing'||key==='velocity'))continue;
       if(effect==='emission'&&key==='distortion')continue;
-      if(effect==='refraction'&&!(key==='width'||key==='distortion'||key==='spacing'||key==='velocity'||timing(key)))continue;
-      const readValue=()=>{const p=read();return effect==='refraction'&&(key==='width'||timing(key))?refractionShape(p)[key]:p[key];};
-      const row=slider(label,min,max,readValue,n=>update(settings=>{settings.vfx=editedVfx(settings,key,n);}),{step,preview:n=>{
+      if(effect==='refraction'&&!isRefractionControlKey(key))continue;
+      const readValue=()=>{const p=read();return effect==='refraction'&&isRefractionControlKey(key)?refractionControlValue(p,key):p[key];};
+      const row=slider(label,min,max,readValue,n=>update(settings=>{settings.vfx=editedVfx(settings,key,n);}),{step,preferenceId:'scene:ripples:'+mode+':'+effect+':'+key,preview:n=>{
         const world=host.read();
         if(n===undefined){host.preview(world);return;}
         const scene=world.scene??defaultScene();
         host.preview({...world,scene:{...scene,vfx:editedVfx(scene,key,n)}});
       }});
-      if(effect==='refraction'&&timing(key))syncs.push(()=>{row.hidden=!independent();});
+      if(effect==='refraction'&&isRefractionSharedKey(key))syncs.push(()=>{const hidden=!independent();row.hidden=hidden;row.querySelector('input')!.disabled=hidden;});
     }
     bindSync();
   }
@@ -306,3 +306,4 @@ export function scenePanel(host: Host,initialTab:SceneTab='image') {
   for(const [tab,label]of SCENE_TABS)button(label,()=>show(tab),navigation);
   show(initialTab);return view;
 }
+
