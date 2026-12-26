@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createStore} from '../src/core/store.ts';
+import {createStore,newWebsiteWorld,resetWebsiteSettings} from '../src/core/store.ts';
 import {emptyWorld} from '../src/core/model.ts';
 import {createPartsFile,fullChoice,inspectPartsFile,preparePartsImport} from '../src/core/transferParts.ts';
 import {glyphSmoothing,setGlyphSmoothing} from '../src/scene/glyphSmoothingSettings.ts';
@@ -26,7 +26,7 @@ function roundTrip(store,disk){
 
 test('global AC smoothing uses the workspace, survives JSON, reload, undo and redo with its inactive fractional value',()=>{
  const disk=storage(),store=createStore(disk,undefined,initial);
- assert.deepEqual(glyphSmoothing(store.world),{enabled:false,amount:50});
+ assert.deepEqual(glyphSmoothing(store.world),{enabled:true,amount:75});
  store.change(world=>setGlyphSmoothing(world,{enabled:false,amount:42.375}));
  assert.deepEqual(glyphSmoothing(roundTrip(store,disk)),{enabled:false,amount:42.375});
  store.undo();assert.deepEqual(glyphSmoothing(store.world),{enabled:true,amount:75});
@@ -138,21 +138,27 @@ test('pattern crop remains attached to its source when a legacy image alias is n
 
 import {MOTIF_TUNING} from '../src/properties/pixelMotifs.ts';
 import {MOUSE_TRAIL_LIMITS} from '../src/properties/mouseTrailSettings.ts';
-import {resetWebsiteSettings} from '../src/core/store.ts';
 test('pattern tuning and every trail control survive the full JSON; resetting the workspace restores new defaults',()=>{
  const disk=storage(),store=createStore(disk,undefined,initial);
+ const defaults=newWebsiteWorld();
+ const defaultSmoothing=glyphSmoothing(defaults),defaultModes=acSliderModes(defaults);
  const motifTuning=Object.fromEntries(Object.entries(MOTIF_TUNING).map(([key,{min,max}])=>[key,Math.round(min+(max-min)*.5)]));
  const trail={enabled:true,...Object.fromEntries(Object.entries(MOUSE_TRAIL_LIMITS).map(([key,[min,max]])=>[key,min+(max-min)*.5]))};
  store.change(world=>{
   configureImageColorRule(world,undefined,{centerImagePixels:true,motifFit:true,scale:1.75,motifTuning,motifCrop:{image:'source',rect:[.1,.2,.3,.4]}},true);
   world.settings.mouseTrail=trail;
-  setGlyphSmoothing(world,{enabled:false,amount:20});
-  setACSliderModes(world,{spread:'both'});
+  setGlyphSmoothing(world,{enabled:!defaultSmoothing.enabled,amount:defaultSmoothing.amount===20?30:20});
+  setACSliderModes(world,{spread:defaultModes.spread==='both'?'texture':'both'});
  });
  const restored=roundTrip(store,disk);
  assert.deepEqual(restored.appearance.imageColors.default.imageV2.motifTuning,motifTuning);
  assert.deepEqual(restored.settings.mouseTrail,trail);
+ assert.notDeepEqual(glyphSmoothing(restored),glyphSmoothing(defaults));
+ assert.notDeepEqual(acSliderModes(restored),acSliderModes(defaults));
  store.change(resetWebsiteSettings);
- assert.deepEqual(glyphSmoothing(store.world),{enabled:true,amount:75});
- assert.deepEqual(acSliderModes(store.world),{intensity:'uniform',spread:'emission'});
+ assert.deepEqual(glyphSmoothing(store.world),glyphSmoothing(defaults));
+ assert.deepEqual(acSliderModes(store.world),acSliderModes(defaults));
+ const reset=roundTrip(store,disk);
+ assert.deepEqual(glyphSmoothing(reset),glyphSmoothing(defaults));
+ assert.deepEqual(acSliderModes(reset),acSliderModes(defaults));
 });
