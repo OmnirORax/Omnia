@@ -77,7 +77,6 @@ import { paintForm } from './ui/visualControls.ts';
 import { TARGETS,spatialPaintChannel } from './composer/runtime/appearance/registry.ts';
 import { updateUIAppearance } from './ui/appearance.ts';
 import { resolvedInkSettings } from './scene/presetInkLibrary.ts';
-import { paintLeafActive } from './scene/autoColors.ts';
 import { bind, locate, resolve, sameOrigin, setInvariant, type Binding, type Origin, type Vec3, type World } from './core/model.ts';
 import { capabilities, translate } from './core/capabilities.ts';
 import { createSelection } from './core/selection.ts';
