@@ -128,9 +128,28 @@ function arithmeticStep(direction:1|-1,mode:SelectionMode|undefined,increment:nu
  const delta=mode!=='multiply'?direction*increment*count:base!==undefined?base.value*(base.direction==='multiply'?direction*(multiply-1):base.direction==='divide'?direction*(1-1/multiply):(direction>0?multiply:1/multiply)-1)*count:undefined;
  return {delta,factor:(direction>0?multiply:1/multiply)**count};
 }
-export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./operationMathDial.tsx')>){
+export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./operationMathDial.tsx')>,lastSliderPress?:(event:PointerEvent)=>boolean){
   type Drag={id:number;root:HTMLElement;adapter:ValueDragAdapter;config:NumberDrag;x:number;y:number;active:boolean;selected?:SelectionMode;configuring:boolean;text?:string;baseline:number;released:boolean;next:number};
   let shortcutRoot:HTMLElement|undefined;
+  let lastSlider:{root:WeakRef<HTMLElement>;identity?:string;registered:boolean}|undefined;
+  let routedPress:{id:number;button:number;modifiers:number}|undefined;
+  const modifiers=(event:Pick<MouseEvent,'ctrlKey'|'altKey'|'shiftKey'|'metaKey'>)=>Number(!!event.ctrlKey)+2*Number(!!event.altKey)+4*Number(!!event.shiftKey)+8*Number(!!event.metaKey);
+  const rememberSlider=(root:HTMLElement)=>{
+    if(root===speedReadout||amountDial?.contains(root)||getSpatialValueDrag()?.root===root||!root.isConnected)return;
+    const adapter=adapters.get(root),registered=!!adapter;
+    if(!adapter?.actual&&!adapter?.buttonStep&&!numericInput(root))return;
+    lastSlider={root:new WeakRef(root),identity:registered?sliderStates.identity(root):undefined,registered};
+  };
+  const lastSliderRoot=()=>{
+    if(!lastSlider)return;
+    const root=lastSlider.root.deref();
+    if(root?.isConnected&&(lastSlider.registered?adapters.has(root)&&sliderStates.identity(root)===lastSlider.identity:!!numericInput(root)))return root;
+    // A rebuilt panel may have a new element for the same stable field. Never
+    // invoke a disposed adapter or silently select a different field.
+    const identity=lastSlider.identity;if(!identity)return;
+    const matches=Array.from(document.querySelectorAll<HTMLElement>('[data-value-drag]')).filter(node=>adapters.has(node)&&sliderStates.identity(node)===identity);
+    if(matches.length===1){lastSlider.root=new WeakRef(matches[0]);return matches[0];}
+  };
   const spatialForInput=()=>shortcutRoot?undefined:getSpatialValueDrag();
   const adapterFor=(root:HTMLElement):ValueDragAdapter|undefined=>{const spatial=spatialForInput();return spatial?.root===root?spatial.adapter:adapters.get(root);};
   const rootFor=(target:EventTarget|null,field?:HTMLInputElement)=>{
@@ -232,7 +251,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         const next=Number((low+high-value).toPrecision(12));
         grids.get(owner)?.forget();
         if(adapter.subdivide?adapter.subdivide(next):adapter.text?adapter.text.accept(String(next)):(adapter.input(next),true)){
-          adapter.commit(next);const after=adapter.actual?.()??next;if(after!==value)recent.set(owner,[value,after]);if(grids.has(owner))saveSliderState(owner);adapter.refreshDisplay?.();
+          rememberSlider(owner);adapter.commit(next);const after=adapter.actual?.()??next;if(after!==value)recent.set(owner,[value,after]);if(grids.has(owner))saveSliderState(owner);adapter.refreshDisplay?.();
         }else adapter.cancel(config.value);
         return;
 
@@ -247,7 +266,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const remembered=fullRange!==undefined?mb4Count(root):undefined;
     if(remembered!==undefined&&(!grids.has(root)||mb4Active.get(root)!==grids.get(root))){
       const grid=new FractionGrid(remembered,{low,high});grid.hidden=true;grid.anchor(value,{low,high});
-      if(!selected){referenceBounds.delete(root);customGridBounds.delete(root);}buttonAxes.delete(root);grids.set(root,grid);mb4Active.set(root,grid);setMode(root);adapter.refreshDisplay?.();return;
+      if(!selected){referenceBounds.delete(root);customGridBounds.delete(root);}buttonAxes.delete(root);grids.set(root,grid);mb4Active.set(root,grid);setMode(root);rememberSlider(root);adapter.refreshDisplay?.();return;
     }
     gridEdit={root,digits:'',bounded:{low,high},mouse:fullRange!==undefined};showGrid();
   };
@@ -332,7 +351,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     if(current.active)suppressClick=!cancel||!current.released;
     try{if(current.active){
       const grid=grids.get(current.root),before=current.adapter.actual?.()??current.next;
-      if(cancel)current.adapter.cancel(current.baseline);else current.adapter.commit(current.next);
+      if(cancel)current.adapter.cancel(current.baseline);else{rememberSlider(current.root);current.adapter.commit(current.next);}
       grid?.complete(before,current.adapter.actual?.()??current.next,cancel);
       if(grid){if(!cancel)saveSliderState(current.root);current.adapter.refreshDisplay?.();}
     }}
@@ -364,7 +383,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
   };
   const checkpoint=(current:Drag)=>{
     const before=current.adapter.actual?.()??current.next,config=current.adapter.checkpoint?.(current.next);
-    if(config&&drag===current){current.config=config;current.next=current.baseline=config.value;const grid=grids.get(current.root);grid?.complete(before,current.adapter.actual?.()??config.value);if(grid){saveSliderState(current.root);grid.begin();current.adapter.refreshDisplay?.();}}
+    if(config&&drag===current){rememberSlider(current.root);current.config=config;current.next=current.baseline=config.value;const grid=grids.get(current.root);grid?.complete(before,current.adapter.actual?.()??config.value);if(grid){saveSliderState(current.root);grid.begin();current.adapter.refreshDisplay?.();}}
   };
   const confirmSliding=()=>{
     clearTyping();
@@ -420,7 +439,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
         const before=adapter.actual?.()??config.value;
         if(adapter.subdivide){if(!adapter.subdivide(target)){adapter.cancel(config.value);return;}}else if(adapter.text){if(!adapter.text.accept(String(target))){adapter.cancel(config.value);return;}}
         else adapter.input(target);
-        adapter.commit(target);const after=adapter.actual?.()??target;if(before!==after)recent.set(root,[before,after]);if(grids.has(root))saveSliderState(root);return;
+        rememberSlider(root);adapter.commit(target);const after=adapter.actual?.()??target;if(before!==after)recent.set(root,[before,after]);if(grids.has(root))saveSliderState(root);return;
       }
     }
   }finally{refreshCursor();}},{capture:true,passive:false});
@@ -457,12 +476,13 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     }
     if(seen!==16)return true;
     clearGridEdit();setMode(root,modeFor(root)==='multiply'?undefined:'multiply',false);subdivision=undefined;buttonAxes.delete(root);directDigits=undefined;
-    if(!modeFor(root)){grids.delete(root);mb4Active.delete(root);adapter.refreshDisplay?.();}saveSliderState(root);
+    if(!modeFor(root)){grids.delete(root);mb4Active.delete(root);adapter.refreshDisplay?.();}saveSliderState(root);rememberSlider(root);
     return true;
   };
   interactionEvent('mousedown',event=>{sideDown(event);});
   interactionEvent('mouseup',event=>{sideUp(event);});
   interactionEvent('pointerdown',event=>{
+    routedPress=undefined;
     if(!relative.locked){lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;}
     
     if(periodPress&&event.pointerType!=='touch'&&(event.button===0||event.button===2)&&periodPress.root.isConnected&&(spatialForInput()?.root??rootFor(event.target,numericInput(event.target))??cursorRoot)===periodPress.root){
@@ -504,17 +524,21 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
       }
       buttonAxes.delete(edit.root);subdivision=undefined;setMode(edit.root,undefined,false);directDigits=undefined;
       clearGridEdit();
-      if(edit.mouse&&!stepOnConfirm){const before=adapter.actual?.()??config.value;adapter.cancel(config.value);grid.complete(before,adapter.actual?.()??config.value);}
-      else{adapter.commit(current.next);grid.complete(current.next,adapter.actual?.()??current.next);}
+      if(edit.mouse&&!stepOnConfirm){const before=adapter.actual?.()??config.value;adapter.cancel(config.value);grid.complete(before,adapter.actual?.()??config.value);rememberSlider(edit.root);}
+      else{rememberSlider(edit.root);adapter.commit(current.next);grid.complete(current.next,adapter.actual?.()??current.next);}
       if(edit.mouse){mb4Counts.set(edit.root,value);mb4Preferences.save(edit.root,value);mb4Active.set(edit.root,grid);lastGridDenominator=value;saveMB4Denominator(value);}
       saveSliderState(edit.root);adapter.refreshDisplay?.();return;
     }
     if(event.pointerType!=='touch'&&(event.button===0||event.button===2)&&!amountDial){
-      const field=numericInput(event.target),root=rootFor(event.target,field);
-      const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(field?inputAdapter(field):undefined)):undefined;
+      const field=numericInput(event.target),local=rootFor(event.target,field);
+      const remote=!local&&!shortcutRoot&&!speedReadout&&!spatial&&!drag?.configuring&&!operationLocked&&!multiplierEdit&&lastSliderPress?.(event)?lastSliderRoot():undefined;
+      const root=remote??local,source=remote?numericInput(remote):field;
+      if(remote&&restoreSliderState(remote))adapters.get(remote)?.refreshDisplay?.();
+      const adapter=root&&!root.closest('[data-range-control]')?(adapterFor(root)??(source?inputAdapter(source):undefined)):undefined;
       if(root&&adapter&&(adapter.actual||adapter.buttonStep)&&!drag?.configuring){
         if(drag?.root!==root){if(drag)finish();const config=adapter.read();if(!config)return;lastPoint={x:event.clientX,y:event.clientY};pointerKnown=true;drag={id:event.pointerId,root,adapter,config,x:lastPoint.x,y:lastPoint.y,active:false,selected:modeFor(root),configuring:false,baseline:config.value,released:false,next:config.value};activate(drag,event);}
         const current=drag!;if(modeFor(root)==='multiply')subdivision=undefined;else if(!subdivision){const axis=buttonAxes.get(root);if(axis){axis.root=root;subdivision=axis;}}stop(event);claimUIPress(event.pointerId,event.pointerType,event.buttons);stopHold();current.released=false;
+        if(remote)routedPress={id:event.pointerId,button:event.button,modifiers:modifiers(event)};
         const factor=event.button===2?2:.5;
         if(modeFor(root)==='fraction')current.selected='fraction';
         const tick=()=>{if(drag!==current||!current.root.isConnected){stopHold();return;}adjustActiveValueDrag(factor);};
@@ -565,7 +589,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     const next=horizontalValue(config,bounded);if(next!==current.next){const before=current.adapter.actual?.()??current.next;current.next=next;current.adapter.input(next);const actual=current.adapter.actual?.()??next;if(before!==actual)recent.set(current.root,[before,actual]);}
   };
   relative.observeMove(move);
-  interactionEvent('pointerup',event=>{if(event.pointerType!=='touch'&&sideUp(event))return;if(held&&event.button===held.button){const current=held.owner;stopHold();stop(event);suppressClick=true;current.released=true;if(drag===current&&!multiplierEdit)confirmSliding();return;}if(buttonDriven(drag))return;if(amountDial&&drag===amountOwner||operationLocked&&!relative.active||drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);});
+  interactionEvent('pointerup',event=>{if(event.pointerType!=='touch'&&sideUp(event))return;if(held&&event.button===held.button){const current=held.owner;stopHold();stop(event);suppressClick=true;current.released=true;if(drag===current&&!multiplierEdit)confirmSliding();return;}if(routedPress?.id===event.pointerId&&routedPress.button===event.button){stop(event);suppressClick=true;return;}if(buttonDriven(drag))return;if(amountDial&&drag===amountOwner||operationLocked&&!relative.active||drag?.configuring||drag?.id!==event.pointerId||event.button!==0)return;if(drag.selected&&drag.released)return;if(!drag.active){finish();return;}stop(event);drag.released=true;suppressClick=true;if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);});
   window.addEventListener('mouseup',event=>{if(buttonDriven(drag))return;if((!amountDial||drag!==amountOwner)&&drag?.active&&relative.active&&!drag.selected&&!drag.configuring&&event.button===0){drag.released=true;suppressClick=true;stop(event);if(drag.root.hasPointerCapture(drag.id))drag.root.releasePointerCapture(drag.id);}},true);
   window.addEventListener('mousedown',event=>{if(buttonDriven(drag))return;if(amountDial&&drag===amountOwner)return;if(event.button===0&&multiplierEdit){stop(event);acceptMultiplier();suppressClick=true;return;}if(relative.locked&&drag?.active&&!drag.configuring&&event.button===0){stop(event);if(drag.released)confirmSliding();}},true);
   window.addEventListener('dragstart',event=>{if(!amountDial&&drag&&!drag.selected)stop(event);},true);
@@ -661,6 +685,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     typingTimer=setTimeout(()=>{typingTimer=undefined;if(drag===current&&current.text!==undefined)confirmSliding();},800);
   };
   interactionEvent('keyup',event=>{
+    if(routedPress&&held&&modifiers(event)!==routedPress.modifiers){const current=held.owner;stopHold();current.released=true;if(drag===current)finish();}
     if(event.key==='.'&&periodPress){const press=periodPress;periodPress=undefined;stop(event);if(!press.chosen&&press.root.isConnected){if(arithmeticBases.has(press.root))arithmeticBases.delete(press.root);else arithmeticBases.set(press.root,{value:press.value});saveSliderState(press.root);refreshCursor();}return;}
     if(event.key==='Shift'&&pendingSettingShift){
       pendingSettingShift=false;stop(event);
@@ -853,7 +878,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
    if(event.key==='Escape'){stop(event);finish(true);}
   }
   interactionEvent('keydown',event=>handleSliderKey(event));
-  window.addEventListener('contextmenu',event=>{const target=event.target;const field=numericInput(target),root=rootFor(target,field);const adapter=root?adapterFor(root):undefined;if(root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter))stop(event);},true);
+  window.addEventListener('contextmenu',event=>{if(routedPress?.button===2){stop(event);return;}const target=event.target;const field=numericInput(target),root=rootFor(target,field);const adapter=root?adapterFor(root):undefined;if(root&&!root.closest('[data-range-control]')&&(adapter?.actual||adapter?.buttonStep||field&&!adapter))stop(event);},true);
   window.addEventListener('click',event=>{if((!amountDial||drag!==amountOwner)&&suppressClick&&event.detail>0){suppressClick=false;stop(event);}},true);
   setValueDragShortcutTarget=(root,point,cancel=false)=>{
     if(point){lastPoint=point;pointerKnown=true;}
@@ -867,7 +892,7 @@ export function installValueDrag(loadAmountDial?:()=>Promise<typeof import('./op
     }
     refreshCursor();
   };
-  const cancelAll=()=>{periodPress=undefined;sidePress=undefined;pendingSettingShift=false;clearGridEdit();stopHold();enterHeld=false;altConsumed=false;endMultiplier(true);while(drag)finish(true);getSpatialValueDrag()?.finish(true);};
+  const cancelAll=()=>{routedPress=undefined;periodPress=undefined;sidePress=undefined;pendingSettingShift=false;clearGridEdit();stopHold();enterHeld=false;altConsumed=false;endMultiplier(true);while(drag)finish(true);getSpatialValueDrag()?.finish(true);};
   window.addEventListener('blur',cancelAll);window.addEventListener(PAGE_INPUT_SUSPEND,cancelAll);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});
   observeSpatialValueDrag(previous=>{

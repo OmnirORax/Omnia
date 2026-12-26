@@ -13,7 +13,7 @@ import {DEFAULT_ORIGIN_DIRECTIONS,planarOriginDirections,originSides,sideAxes,to
 import {ARROW_NUDGES} from './world/axisNudge.ts';
 import {selectionLatch} from './ui/selectionLatch.ts';
 import {capturingShortcut,validateShortcutOverrides} from './ui/shortcuts.ts';
-import {installPointerBindings,pointerActivation} from './ui/pointerBindings.ts';
+import {installPointerBindings,pointerActivation,lastSliderModifier} from './ui/pointerBindings.ts';
 import {nativeLayout,nativeAppearance} from './composer/runtime/historyBridge.ts';
 import {navigationState} from './ui/navigationState.ts';
 import {releaseShortcuts,installReleaseShortcuts,createHeldCommands} from './ui/releaseShortcuts';
@@ -144,7 +144,11 @@ window.addEventListener('keydown',event=>{
  if(!event.repeat){if(cancelWallpaperPicker||event.key.toLowerCase()!=='g')pickScreenColor();else{gHeld=true;gUsed=false;const point=cursorPosition();if(store.presentationWorld===store.world)setValueDragShortcutTarget(positionGTransparency(point.x,point.y),point);}}
 },true);
 // G establishes its target before the ordinary value-drag listener receives input.
-installValueDrag(()=>import('./ui/operationMathDial.tsx'));
+installValueDrag(()=>import('./ui/operationMathDial.tsx'),event=>{
+ if(capturingShortcut()||cancelWallpaperPicker||view?.inputContext!=='world'||store.presentationWorld!==store.world||!(event.target instanceof Element)||!event.target.closest('#world')||event.target.closest('input,textarea,select,button,[contenteditable],[data-input-owner],.cm-editor'))return false;
+ const modifier=[event.ctrlKey?'Ctrl':'',event.altKey?'Alt':'',event.shiftKey?'Shift':''].filter(Boolean).join('+');
+ return !event.metaKey&&!!modifier&&modifier===lastSliderModifier();
+});
 // The slider receives its click tail first so it can clear its own suppression.
 for(const type of ['click','contextmenu','auxclick'])window.addEventListener(type,event=>{if(gConsumedButtons.has((event as MouseEvent).button))consumeG(event);},true);
 window.addEventListener('pointerup',event=>{if(gConsumedButtons.has(event.button))consumeG(event);},true);

@@ -23,6 +23,7 @@ export function sliderPreference<T>(labelFor:(root:HTMLElement)=>string|undefine
   const result={label,id,legacy};keys.set(root,result);return result;
  };
  return {
+  identity:(root:HTMLElement)=>key(root)?.id,
   read(root:HTMLElement):T|undefined{
    const identity=key(root),id=identity?.id,cached=cachedValue(root,id);if(cached&&cached.id===id)return cached.entry??undefined;
    if(!identity||!id)return;

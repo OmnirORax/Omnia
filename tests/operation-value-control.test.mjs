@@ -21,7 +21,7 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
  try{
   let dialNumber;
   const loadDial=async()=>({mountOperationMathDial(_host,number){dialNumber=number;return()=>{dialNumber=undefined;};}});
-  installValueDrag(loadDial);
+  installValueDrag(loadDial,event=>!!event.ctrlKey&&!!event.altKey&&!event.shiftKey&&!event.metaKey);
   let value=3;const box=new Element(),commits=[];doc.elementFromPoint=()=>box;
   const dispose=bindOperationValueControl(box,{label:'Value',min:0,max:100,step:1,read:()=>value,preview(){},commit:next=>{value=next;commits.push(next);},feedback:message=>assert.fail(message),loadDial});
   const send=(type,extra={})=>{const event={type,target:box,button:0,buttons:1,pointerType:'mouse',pointerId:1,clientX:120,clientY:110,movementX:0,movementY:0,detail:0,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...extra};for(const fn of handlers.get(type)??[]){fn(event);if(event.stopped)break;}return event;};
@@ -146,7 +146,32 @@ test('MB4+MB5 setting accepts 4/3 as one expression and confirms its exact notat
   const reopened=new Element();disposePanel=bindOperationValueControl(reopened,options);
   hover=reopened;send('pointermove',{target:reopened});routedClick(reopened,2);
   assert.ok(Math.abs(transparency-100/3)<1e-8,'reopening the panel preserves shared grid state');
-  disposePanel();disposeShortcut();
+  // Remote clicks use the last actual field and its existing fractions.
+  const background=new Element();hover=background;send('pointermove',{target:background});
+  const remoteClick=button=>{const event=send('pointerdown',{target:background,button,buttons:[1,4,2][button],ctrlKey:true,altKey:true});send('pointerup',{target:background,button,buttons:0,ctrlKey:true,altKey:true});return event;};
+  assert.ok(remoteClick(2).prevented);assert.ok(Math.abs(transparency-125/3)<1e-8);
+  assert.ok(remoteClick(0).prevented);assert.ok(Math.abs(transparency-100/3)<1e-8);
+  const unrelated=send('pointerdown',{target:background,button:0,ctrlKey:true});
+  assert.equal(unrelated.prevented,undefined,'the assigned Ctrl gesture is not stolen');
+  send('pointerup',{target:background,buttons:0,ctrlKey:true});
+  send('pointerdown',{target:background,button:2,buttons:2,ctrlKey:true,altKey:true});
+  const beforeRemoteRelease=transparencyCommits;
+  send('keyup',{key:'Alt',target:background,ctrlKey:true});
+  assert.equal(transparencyCommits,beforeRemoteRelease+1,'releasing the modifier commits and stops repeating');
+  send('pointerup',{target:background,button:2,buttons:0,ctrlKey:true});
+  assert.equal(transparencyCommits,beforeRemoteRelease+1);
+  assert.ok(send('contextmenu',{target:background,button:2}).prevented);
+  disposePanel();reopened.isConnected=false;
+  doc.querySelectorAll=()=>[shortcut,other];
+  remoteClick(0);assert.ok(Math.abs(transparency-100/3)<1e-8,'an existing alias replaces a disposed projection');
+  disposeShortcut();shortcut.isConnected=false;
+  doc.querySelectorAll=()=>[other];
+  const missing=remoteClick(2);assert.equal(missing.prevented,undefined,'unavailable fields never fall back to another slider');
+  assert.equal(otherValue,10);
+  const returned=new Element(),disposeReturned=bindOperationValueControl(returned,options);
+  doc.querySelectorAll=()=>[returned,other];
+  remoteClick(2);assert.ok(Math.abs(transparency-125/3)<1e-8,'recreated field is identified by its stable owner');
+  disposeReturned();
   disposeOther();
   dispose();
  }finally{if(storageDescriptor)Object.defineProperty(globalThis,'localStorage',storageDescriptor);else delete globalThis.localStorage;for(const [key,value]of Object.entries(saved))if(value===undefined)delete globalThis[key];else globalThis[key]=value;}
