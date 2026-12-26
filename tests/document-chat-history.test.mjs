@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {localConversation,removeAccountConversations} from '../scripts/document-chat-history.mjs';
+import {withLocalStore} from '../scripts/chatgpt-local.mjs';
+
+const profile={clientId:'client',subject:'subject',accessToken:'synthetic-secret'};
+const other={...profile,subject:'other'};
+const doc=[123,0,1,2],second=[124,0,1,2];
+
+test('completed context survives reopening, stays isolated, and resets without accepting stale results',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'omnium-context-'));
+ const run=(index,account,document,fn)=>withLocalStore(directory,()=>fn(localConversation(directory,index,account,document)));
+ try{
+  // Existing credential stores have no conversation files.
+  await run(0,profile,doc,async chat=>{
+   const first=await chat.input('remember blue');
+   assert.deepEqual(first,{revision:'empty',input:[{role:'user',content:'remember blue'}]});
+   await chat.accept(first.revision,'remember blue','I will.');
+  });
+  const expected=[{role:'user',content:'remember blue'},{role:'assistant',content:'I will.'},{role:'user',content:'what color?'}];
+  let pending;
+  await run(0,profile,doc,async chat=>{
+   pending=await chat.input('what color?');
+   assert.deepEqual(pending.input,expected);
+   // A streamed result without acceptance never becomes context.
+  });
+  await run(0,profile,doc,async chat=>assert.deepEqual((await chat.input('what color?')).input,expected));
+  for(const [index,account,document] of [[0,profile,second],[1,profile,doc],[0,other,doc]])await run(index,account,document,async chat=>{
+   assert.deepEqual((await chat.input('what color?')).input,[{role:'user',content:'what color?'}]);
+  });
+  await run(0,profile,doc,async chat=>{
+   await chat.reset();
+   await assert.rejects(chat.accept(pending.revision,'what color?','blue'),/changed in another editor/);
+   assert.deepEqual((await chat.input('what color?')).input,[{role:'user',content:'what color?'}]);
+  });
+  await run(1,profile,doc,async chat=>{
+   const first=await chat.input('different account');
+   await chat.accept(first.revision,'different account','separate');
+  });
+  await withLocalStore(directory,()=>removeAccountConversations(directory,0,profile));
+  await run(0,profile,doc,async chat=>assert.equal((await chat.input('fresh')).revision,'empty'));
+  await run(1,profile,doc,async chat=>assert.equal((await chat.input('fresh')).input.length,3));
+ }finally{await rm(directory,{recursive:true,force:true});}
+});
+
+test('history retains newest complete exchanges within the input size limit',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'omnium-context-limit-'));
+ try{
+  const chat=localConversation(directory,0,profile,doc);
+  const a='a'.repeat(180000),b='b'.repeat(180000),c='c'.repeat(180000);
+  let current=await chat.input(a);await chat.accept(current.revision,a,a);
+  current=await chat.input(b);await chat.accept(current.revision,b,b);
+  current=await chat.input(c);await chat.accept(current.revision,c,c);
+  const next=await chat.input('next');
+  assert.equal(next.input.length,5);
+  assert.deepEqual(next.input.map(t=>t.role),['user','assistant','user','assistant','user']);
+  assert.equal(next.input[0].content,b);
+  assert.equal(next.input[2].content,c);
+  assert.ok(Buffer.byteLength(JSON.stringify(next.input))<=1000000);
+  assert.throws(()=>localConversation(directory,0,profile,['../bad',0,0,0]),/identity/);
+ }finally{await rm(directory,{recursive:true,force:true});}
+});

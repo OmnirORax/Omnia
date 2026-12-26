@@ -2,12 +2,13 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {withLocalStore,accessProfile,listModels,infer,reasoningChoices,signIn,signOut} from './chatgpt-local.mjs';
 import {trustedLocal} from './local-draft-transport.mjs';
+import {localConversation,validDocument,validText,removeAccountConversations} from './document-chat-history.mjs';
 
 // Only known runtime messages cross the local HTTP boundary. Never return raw
 // filesystem errors, credentials, request payloads or arbitrary exception text.
 export function chatFailure(error,stage){
  const message=error instanceof Error?error.message:'';
- const known=['Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.'];
+ const known=['Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
  let detail;
  if(error instanceof SyntaxError)detail='Invalid JSON in local or provider response.';
  else if(known.includes(message)||/^OpenAI request failed \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
@@ -34,12 +35,13 @@ export function connectionSnapshot(state){
  return {accounts,selection:selection&&typeof selection.model==='string'&&typeof selection.effort==='string'&&accounts.some(a=>a.index===selection.account&&a.connected)?{account:selection.account,model:selection.model,effort:selection.effort}:null};
 }
 // Keep profile indices stable across open documents. Empty slots carry no credentials.
-export async function changeConnection(state,save,body,signal,{login=signIn,logout=signOut}={}){
+export async function changeConnection(state,save,body,signal,{login=signIn,logout=signOut,removeHistory=async()=>{}}={}){
  const index=body.action==='add'?state.profiles.length:body.account;
  if(!Number.isInteger(index)||index<0||(body.action!=='add'&&!state.profiles[index]?.clientId))return null;
  const profile=state.profiles[index];
  const persist=async value=>{state.profiles[index]=value;await save();};
  if(body.action==='remove'){
+  await removeHistory(index,profile);
   const revoked=await logout(profile,async()=>{state.profiles[index]={};if(state.selection?.account===index)delete state.selection;await save();});
   return {...connectionSnapshot(state),revoked};
  }
@@ -53,7 +55,7 @@ export async function saveSelection(state,save,body,catalog){
  state.selection={account,model,effort};await save();return true;
 }
 export function localChatGPTPlugin(){
- const catalog=modelCatalog();
+ const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt');
  return {name:'omnium-local-chatgpt',apply:'serve',configureServer(server){
   server.middlewares.use(async(req,res,next)=>{
    if(req.url!=='/api/local-chatgpt')return next();
@@ -66,11 +68,11 @@ export function localChatGPTPlugin(){
     for await(const chunk of req.iterator({destroyOnReturn:false})){size+=chunk.length;if(size>1000000){req.resume();return reply(413,{error:'Chat request too large.'});}chunks.push(chunk);}
     const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
     stage='credential store';
-    const result=await withLocalStore(join(homedir(),'.omnia-chatgpt'),async(state,save)=>{
+    const result=await withLocalStore(directory,async(state,save)=>{
      if(body.action==='accounts')return {data:connectionSnapshot(state)};
      if(['add','reconnect','remove'].includes(body.action)){
       stage=body.action==='remove'?'sign-out':'sign-in';
-      const data=await changeConnection(state,save,body,controller.signal);
+      const data=await changeConnection(state,save,body,controller.signal,{removeHistory:(index,profile)=>removeAccountConversations(directory,index,profile)});
       return data?{data}:{status:400,data:{error:'Select a saved ChatGPT connection.'}};
      }
      if(body.action==='selection'){
@@ -79,6 +81,14 @@ export function localChatGPTPlugin(){
      }
      const index=body.account;
      if(!Number.isInteger(index)||!state.profiles[index]?.accessToken)return {status:400,data:{error:'Select a saved ChatGPT connection.'}};
+     if(body.action==='accept'||body.action==='reset'){
+      stage='conversation history';
+      if(!connected(state.profiles[index])||!validDocument(body.document))return {status:400,data:{error:'Invalid ChatGPT conversation.'}};
+      const conversation=localConversation(directory,index,state.profiles[index],body.document);
+      if(body.action==='reset')await conversation.reset();
+      else await conversation.accept(body.revision,body.prompt,body.text);
+      return {data:{ok:true}};
+     }
      stage='authorization';
      const profile=await accessProfile(state.profiles[index],async value=>{state.profiles[index]=value;await save();});
      if(body.action==='models'){
@@ -86,14 +96,16 @@ export function localChatGPTPlugin(){
       const models=await catalog.refresh(profile);
       return {data:{models:models.map(m=>({...m,efforts:reasoningChoices(m.slug)}))}};
      }
-     if(body.action!=='chat'||!catalog.allows(profile,body.model)||!Array.isArray(body.input)||!body.input.length||body.input.length>200||body.input.some(m=>!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string'||!m.content.trim())||body.input.at(-1).role!=='user')return {status:400,data:{error:'Invalid chat request.'}};
+     if(body.action!=='chat'||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt))return {status:400,data:{error:'Invalid chat request.'}};
+     stage='conversation history';
+     const {input,revision}=await localConversation(directory,index,profile,body.document).input(body.prompt);
      stage='inference';
      controller.signal.throwIfAborted();
      res.writeHead(200,{'content-type':'application/x-ndjson; charset=utf-8','cache-control':'no-store','x-accel-buffering':'no'});
      res.flushHeaders();
      const emit=data=>{if(!res.destroyed)res.write(JSON.stringify(data)+'\n');};
-     const result=await infer(profile,body.model,body.input,delta=>emit({delta}),undefined,body.effort,controller.signal);
-     emit({text:result});
+     const result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal);
+     emit({text:result,revision});
     });
     if(!res.destroyed){if(result)reply(result.status??200,result.data);else res.end();}
    }catch(error){if(!res.destroyed&&!res.headersSent)reply(502,{error:chatFailure(error,stage)});else if(!res.destroyed)res.end(JSON.stringify({error:chatFailure(error,stage)})+'\n');}

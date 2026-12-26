@@ -1,4 +1,4 @@
-type Turn={role:'user'|'assistant';content:string};
+import type {Origin} from '../core/model.ts';
 type Account={index:number;name:string;connected:boolean};
 type Selection={account:number;model:string;effort:string};
 type Connections={accounts:Account[];selection:Selection|null;selected?:number;revoked?:boolean};
@@ -9,18 +9,18 @@ async function request<T>(body:object,signal?:AbortSignal):Promise<T>{
  if(!response.ok)throw Error(result.error||'Local ChatGPT unavailable.');
  return result as T;
 }
-async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:AbortSignal):Promise<string>{
+async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:AbortSignal):Promise<{text:string;revision:string}>{
  const response=await fetch('/api/local-chatgpt',{method:'POST',headers:{'content-type':'application/json','x-omnium-chatgpt':'1'},body:JSON.stringify(body),signal});
  if(!response.ok){const result=await response.json();throw Error(result.error||'Local ChatGPT unavailable.');}
  if(!response.body)throw Error('ChatGPT stream unavailable.');
  const reader=response.body.getReader(),decoder=new TextDecoder();
- let buffer='',text:string|undefined;
+ let buffer='',text:string|undefined,revision:string|undefined;
  function line(value:string){
   if(!value.trim())return;
   const item=JSON.parse(value);
   if(typeof item.error==='string')throw Error(item.error);
   if(typeof item.delta==='string')onDelta(item.delta);
-  if(typeof item.text==='string')text=item.text;
+  if(typeof item.text==='string'&&typeof item.revision==='string'){text=item.text;revision=item.revision;}
  }
  try{
   while(true){
@@ -30,23 +30,22 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
    if(buffer.length>2000000)throw Error('ChatGPT stream too large.');
   }
   buffer+=decoder.decode();if(buffer)line(buffer);
-  if(text===undefined)throw Error('ChatGPT stream ended before completion.');
-  return text;
+  if(text===undefined||revision===undefined)throw Error('ChatGPT stream ended before completion.');
+  return {text,revision};
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
-export function documentChat(){
- const history:Turn[]=[];
+export function documentChat(origin:Origin){
+ const document=[origin.born,...origin.at];
  return {
   async accounts(){return request<Connections>({action:'accounts'});},
   async connection(action:'add'|'reconnect'|'remove',account:number,signal:AbortSignal){return request<Connections>({action,account},signal);},
   async selection(account:number,model:string,effort:string){return request<{ok:boolean}>({action:'selection',account,model,effort});},
   async models(account:number){return (await request<{models:Model[]}>({action:'models',account})).models;},
-  reset(){history.length=0;},
+  async reset(account:number){await request<{ok:boolean}>({action:'reset',account,document});},
   async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string){
-   const input:Turn[]=[...history,{role:'user',content:prompt}];
-   const text=await streamChat({action:'chat',account,model,effort,input},onDelta,signal);
+   const {text,revision}=await streamChat({action:'chat',account,model,effort,document,prompt},onDelta,signal);
    if(!text.trim())throw Error('Empty ChatGPT response.');
-   return {text,accept(){history.push({role:'user',content:prompt},{role:'assistant',content:text});}};
+   return {text,async accept(){await request<{ok:boolean}>({action:'accept',account,document,prompt,text,revision});}};
   }
  };
 }

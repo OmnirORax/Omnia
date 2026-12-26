@@ -263,15 +263,16 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
 
 // A single CLI process owns one credential store at a time; the lock prevents
 // concurrent refreshes from racing the provider's rotating refresh tokens.
+export async function writeLocalJSON(path,value){
+ const temp=path+'.'+randomUUID()+'.tmp';
+ try{const file=await open(temp,'wx',0o600);try{await file.writeFile(JSON.stringify(value));await file.sync();}finally{await file.close();}await rename(temp,path);}finally{await rm(temp,{force:true});}
+}
 export async function withLocalStore(directory,run){
  await mkdir(directory,{recursive:true,mode:0o700});
  const lock=join(directory,'session.lock');const handle=await open(lock,'wx',0o600).catch(()=>{throw Error('Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.');});
  const path=join(directory,'connections.json');
  let state;
- async function save(){
-  const temp=path+'.'+randomUUID()+'.tmp';
-  try{const file=await open(temp,'wx',0o600);try{await file.writeFile(JSON.stringify(state));await file.sync();}finally{await file.close();}await rename(temp,path);}finally{await rm(temp,{force:true});}
- }
+ const save=()=>writeLocalJSON(path,state);
  try{
   try{state=JSON.parse(await readFile(path,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;state={version:1,hostId:'urn:uuid:'+randomUUID(),profiles:[]};await save();}
   assert(state.version===1&&nonempty(state.hostId)&&Array.isArray(state.profiles),'Invalid local ChatGPT connection store.');
