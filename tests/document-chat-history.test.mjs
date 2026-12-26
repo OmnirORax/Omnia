@@ -10,7 +10,7 @@ const profile={clientId:'client',subject:'subject',accessToken:'synthetic-secret
 const other={...profile,subject:'other'};
 const doc=[123,0,1,2],second=[124,0,1,2];
 
-test('completed context survives reopening, stays isolated, and resets without accepting stale results',async()=>{
+test('completed context survives reopening, stays isolated, and clears through document sync without accepting stale results',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'omnium-context-'));
  const run=(index,account,document,fn)=>withLocalStore(directory,()=>fn(localConversation(directory,index,account,document)));
  try{
@@ -32,7 +32,7 @@ test('completed context survives reopening, stays isolated, and resets without a
    assert.deepEqual((await chat.input('what color?')).input,[{role:'user',content:'what color?'}]);
   });
   await run(0,profile,doc,async chat=>{
-   await chat.reset();
+   await chat.sync([]);
    await assert.rejects(chat.accept(pending.revision,'what color?','blue'),/changed in another editor/);
    assert.deepEqual((await chat.input('what color?')).input,[{role:'user',content:'what color?'}]);
   });
@@ -68,5 +68,18 @@ test('history preserves the full transcript while bounding inference input',asyn
   assert.equal((await chat.input('next')).input.length,222);
   assert.ok(Buffer.byteLength(JSON.stringify(next.input))<=1000000);
   assert.throws(()=>localConversation(directory,0,profile,['../bad',0,0,0]),/identity/);
+ }finally{await rm(directory,{recursive:true,force:true});}
+});
+
+test('regeneration replaces context without retaining alternate branches',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'omnium-context-regenerate-'));
+ try{
+  const chat=localConversation(directory,0,profile,doc);
+  await chat.sync([{role:'user',content:'old'},{role:'assistant',content:'old reply'}]);
+  const next=await chat.input('edited',0);
+  await chat.accept(next.revision,'edited','new reply',0);
+  assert.deepEqual((await chat.inspect()).turns,[{role:'user',content:'edited'},{role:'assistant',content:'new reply'}]);
+  assert.equal(chat.switchBranch,undefined);
+  assert.equal(chat.reset,undefined);
  }finally{await rm(directory,{recursive:true,force:true});}
 });

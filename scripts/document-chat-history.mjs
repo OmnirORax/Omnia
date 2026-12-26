@@ -25,9 +25,9 @@ export function localConversation(directory,index,profile,document){
   if(value?.version!==1||!validRevision(value.revision)||!validTurns(value.turns)||Buffer.byteLength(JSON.stringify(value.turns))>MAX_STORAGE)throw Error('Invalid local ChatGPT conversation history.');
   return value;
  }
- async function write(turns,branches=[]){
+ async function write(turns){
   await mkdir(folder,{recursive:true,mode:0o700});
-  const value={version:1,revision:randomUUID(),turns,branches};await writeLocalJSON(path,value);return value;
+  const value={version:1,revision:randomUUID(),turns};await writeLocalJSON(path,value);return value;
  }
  return {
   async input(prompt,position){
@@ -57,16 +57,12 @@ export function localConversation(directory,index,profile,document){
    const current=await read();
    if(current.revision!==revision)throw Error('ChatGPT conversation changed in another editor. Message not added to context.');
    if(position!==undefined&&(!Number.isInteger(position)||position<0||position>=current.turns.length))throw Error('Invalid ChatGPT message.');
-   const branches=Array.isArray(current.branches)?current.branches:[];
-   if(position!==undefined)branches.push({id:randomUUID(),turns:current.turns});
    const turns=[...(position===undefined?current.turns:current.turns.slice(0,position)),{role:'user',content:prompt},{role:'assistant',content:text}];
    if(Buffer.byteLength(JSON.stringify(turns))>MAX_STORAGE)throw Error('ChatGPT conversation message exceeds the local history limit.');
-   await write(turns,branches.slice(-8));
+   await write(turns);
   },
-  async sync(turns){if(!validTurns(turns)||Buffer.byteLength(JSON.stringify(turns))>MAX_STORAGE)throw Error('Invalid ChatGPT message.');const current=await read();if(JSON.stringify(current.turns)!==JSON.stringify(turns))await write(turns,current.branches??[]);},
-  async inspect(){const current=await read();return {revision:current.revision,turns:current.turns,branches:(current.branches??[]).map(b=>({id:b.id,preview:b.turns[0]?.content?.slice(0,80)??'Conversation'}))};},
-  async switchBranch(id){const current=await read();const branches=current.branches??[];const branch=branches.find(b=>b.id===id);if(!branch||!validTurns(branch.turns))throw Error('Invalid ChatGPT message.');await write(branch.turns,[...branches.filter(b=>b.id!==id),{id:randomUUID(),turns:current.turns}].slice(-8));},
-  async reset(){await write([]);}
+  async sync(turns){if(!validTurns(turns)||Buffer.byteLength(JSON.stringify(turns))>MAX_STORAGE)throw Error('Invalid ChatGPT message.');const current=await read();if('branches' in current||JSON.stringify(current.turns)!==JSON.stringify(turns))await write(turns);},
+  async inspect(){const current=await read();return {revision:current.revision,turns:current.turns};}
  };
 }
 export async function removeAccountConversations(directory,index,profile){
