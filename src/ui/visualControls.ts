@@ -2,17 +2,28 @@ import {setDropdownValue} from './dropdown.ts';
 import {bindOperationValueControl} from './operationValueControl.ts';
 import {bindColorSession} from './colorSession.ts';
 import {watchFields} from './formState.ts';
-import {importFont,isImportedFont} from '../properties/importedFont.ts';
+import {importFont} from '../properties/importedFont.ts';
 import type { Origin, World } from '../core/model.ts';
 import { readPaint, writePaint, resetPaint, type VisualTarget } from '../core/appearance.ts';
-import { visualProperties, glowSpread, type Paint,type PaintField } from '../properties/visual.ts';
+import { visualProperties,fontOptions, glowSpread, type Paint,type PaintField } from '../properties/visual.ts';
+import {sameValue} from '../core/equality.ts';
+import {WORLD_BYTES} from '../core/transfer.ts';
 import { field } from './fields.ts';
 import { liveForm } from './liveForm.ts';
 
 export function paintForm(target: VisualTarget, origins: readonly Origin[], read:()=>World, change:(edit:(world:World)=>void,group?:string)=>void, feedback:(message:string)=>void,preview?:(patch?:Paint)=>void,loadDial=()=>import('./operationMathDial.tsx'),fields?:readonly PaintField[],rangeValues=false) {
   let disposed=false;
   const form=document.createElement('form'),initial=readPaint(read(),target,origins[0]);
-  const inputs=visualProperties(target==='nodeText'||target==='text',initial).filter(definition=>definition!==glowSpread&&(!fields||fields.includes(definition.key as PaintField))).map(definition=>{
+  let previousFontLibrary:NonNullable<World['appearance']>['importedFonts'],previousFont:string|undefined,previousFontName:string|undefined;
+  const syncFonts=(select:HTMLSelectElement,world:World,paint:Paint)=>{
+   if(sameValue(previousFontLibrary,world.appearance?.importedFonts)&&previousFont===paint.font&&previousFontName===paint.fontName)return;
+   previousFontLibrary=world.appearance?.importedFonts;previousFont=paint.font;previousFontName=paint.fontName;
+   const selected=select.value,choices=fontOptions(paint,world.appearance?.importedFonts),existing=new Map(Array.from(select.options).map(option=>[option.value,option]));
+   for(const choice of choices){let option=existing.get(choice.id);if(!option){option=document.createElement('option');option.value=choice.id;select.append(option);}if(option.textContent!==choice.label)option.textContent=choice.label;existing.delete(choice.id);}
+   for(const option of existing.values())option.remove();
+   setDropdownValue(select,choices.some(choice=>choice.id===selected)?selected:paint.font??'system');
+  };
+  const inputs=visualProperties(target==='nodeText'||target==='text',initial,read().appearance?.importedFonts).filter(definition=>definition!==glowSpread&&(!fields||fields.includes(definition.key as PaintField))).map(definition=>{
     const key=definition.key as PaintField,entry=field(definition,initial[key]!);
     form.append(entry.row);return {key,entry,definition,previous:entry.value(),syncValue:undefined as (()=>void)|undefined};
   });
@@ -31,7 +42,7 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
   const stopLive=liveForm(form, group=>{
     const changed=inputs.filter(input=>!input.syncValue&&input.entry.value()!==input.previous);if(!changed.length)return;
     const patch=Object.fromEntries(changed.map(input=>[input.key,input.entry.value()])) as Paint;
-    try{change(world=>writePaint(world,target,origins,patch),group);for(const input of changed)input.previous=input.entry.value();}
+    try{change(world=>{writePaint(world,target,origins,patch);if(patch.font!==undefined&&new TextEncoder().encode(JSON.stringify(world)).length>WORLD_BYTES)throw Error('Selected font would exceed the 4 MB workspace limit.');},group);for(const input of changed)input.previous=input.entry.value();}
     catch(error){feedback(error instanceof Error?error.message:String(error));}
   });
   const reset=document.createElement('button');reset.type='button';reset.textContent='Reset';
@@ -45,12 +56,12 @@ export function paintForm(target: VisualTarget, origins: readonly Origin[], read
     const button=document.createElement('button');button.type='button';button.textContent='Import font';
     button.onclick=()=>{const input=document.createElement('input');input.type='file';input.accept='.woff,.woff2,.ttf,.otf';input.onchange=async()=>{
       if(!input.files?.[0])return;
-      try{const value=await importFont(input.files[0]);if(disposed||!form.isConnected)return;const name=input.files[0].name.replace(/\.(woff2?|ttf|otf)$/i,'').slice(0,160)||'Imported font';change(world=>writePaint(world,target,origins,{font:value,fontName:name}));
-        const field=inputs.find(input=>input.key==='font')!;for(const option of Array.from((field.entry.input as HTMLSelectElement).options))if(isImportedFont(option.value))option.remove();const option=document.createElement('option');option.value=value;option.textContent=name;field.entry.input.append(option);setDropdownValue(field.entry.input,value);field.previous=value;
+      try{const value=await importFont(input.files[0]);if(disposed||!form.isConnected)return;const name=input.files[0].name.replace(/\.(woff2?|ttf|otf)$/i,'').slice(0,160)||'Imported font';change(world=>{writePaint(world,target,origins,{font:value,fontName:name});if(new TextEncoder().encode(JSON.stringify(world)).length>WORLD_BYTES)throw Error('Imported font would exceed the 4 MB workspace limit.');});
+        if(disposed||!form.isConnected)return;const field=inputs.find(input=>input.key==='font')!;syncFonts(field.entry.input as HTMLSelectElement,read(),readPaint(read(),target,origins[0]));setDropdownValue(field.entry.input,value);field.previous=value;
       }catch(error){feedback(error instanceof Error?error.message:String(error));}
     };input.click();};form.append(button);
   }
-  const stopFields=watchFields(form,inputs.map(input=>({input:input.entry.input,read:()=>{const paint=readPaint(read(),target,origins[0]);if(input.key==='font'&&isImportedFont(String(paint.font))){let option=Array.from((input.entry.input as HTMLSelectElement).options).find(option=>option.value===paint.font);if(!option){option=document.createElement('option');option.value=paint.font!;input.entry.input.append(option);}const name=paint.fontName??'Imported font';if(option.textContent!==name)option.textContent=name;}return paint[input.key];},onSync:()=>{input.previous=input.entry.value();input.syncValue?.();}})));
+  const stopFields=watchFields(form,inputs.map(input=>({input:input.entry.input,read:()=>{const paint=readPaint(read(),target,origins[0]);if(input.key==='font')syncFonts(input.entry.input as HTMLSelectElement,read(),paint);return paint[input.key];},onSync:()=>{input.previous=input.entry.value();input.syncValue?.();}})));
   if(!fields)form.append(reset);
   return {root:form,dispose(){if(disposed)return;disposed=true;for(const stop of stopValues)stop();stopLive();stopFields();}};
 }
