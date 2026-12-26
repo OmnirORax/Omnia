@@ -7,7 +7,13 @@ import {textStyle,textBorderStyle,updateUIAppearance,nativeACTextPaint} from '..
 import {DEFAULT_UI_EMISSION,resolveACGlow} from '../src/properties/uiEmission.ts';
 import {visualProperties} from '../src/properties/visual.ts';
 import {TARGETS,sharedUIDecoration} from '../src/composer/runtime/appearance/registry.ts';
+import {PAINT_CARRIERS} from '../src/scene/autoColorChannels.ts';
 
+test('slider readout text is an independent AC carrier',()=>{
+ const carrier=PAINT_CARRIERS.find(item=>item.id==='buttonText');
+ assert.deepEqual(carrier?.leaves,['buttonText']);
+ assert.equal(carrier?.icon,'▭ T');
+});
 test('old text channels and background glow retire on import without changing node body or fill settings',()=>{
  const world=emptyWorld(),node=addStructure(world,[0,0,0],1);node.opacity=.4;node.brightness=2;
  world.appearance.text={color:'#204060',glow:2,brightness:0,brightnessEnabled:true,opacity:0,translucency:1};
