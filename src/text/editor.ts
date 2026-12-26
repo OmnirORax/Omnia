@@ -44,7 +44,18 @@ import { documentSearchPattern,firstDocumentMatch } from './worldSearch.ts';
 // Decorations follow edits within this editor session.
 const markChatOutput=StateEffect.define<{from:number;to:number}>();
 const chatOutput=StateField.define({
- create:()=>Decoration.none,
+ create(state){
+  // Recover the first paragraph of previously generated replies on reopen.
+  const text=state.doc.toString(),ranges=[];
+  const headings=/^\*\*ChatGPT\*\*\n\n/gm;
+  for(const match of text.matchAll(headings)){
+   const from=match.index!+match[0].length;
+   const end=text.indexOf('\n\n',from);
+   const to=end<0?text.length:end;
+   if(to>from)ranges.push(Decoration.mark({class:'cm-chat-output'}).range(from,to));
+  }
+  return Decoration.set(ranges,true);
+ },
  update(value,tr){
   value=value.map(tr.changes);
   for(const effect of tr.effects)if(effect.is(markChatOutput)){
