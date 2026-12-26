@@ -477,16 +477,17 @@ export function uiEmissionControls(host:Host,body:HTMLElement,subscriptions:(()=
    const world=host.read();
    previewEditedPaint(world,limit?textColorLimitWorld(world,limit):world,sharedId()?sharedConsumers():textColorKeys());
   },()=>!!draft||(sharedId()?!(supportsSelectedDof('textColorLimit')||sharedConsumers().some(k=>paintKeyParts(k)[1]==='text')):!textColorKeys().length));
- const sliderTextColorKeys=()=>selectedInkKeys().filter(k=>paintKeyParts(k)[1]==='sliderText');
+ const sliderTextColorKeys=()=>paintHierarchyKeys('ordinary',['sliderText']);
  const sliderTextColorMaterial=()=>acReadMaterial(host.read(),origin,sliderTextColorKeys());
  const sliderTextColorLimitWorld=(world:World,limit:ACGlowColorLimit)=>acEditMaterialWorld(world,origin,sliderTextColorKeys(),{textColorLimit:limit});
  const [sliderTextColorLimitRow,sliderTextColorLimitControls]=colorLimitPicker('Limit slider text color',()=>sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT,
   limit=>host.change(world=>applyAppearance(world,sliderTextColorLimitWorld(world,limit))),
   limit=>{const world=host.read();previewEditedPaint(world,limit?sliderTextColorLimitWorld(world,limit):world,sliderTextColorKeys());},
-  ()=>!!draft||!!sharedId()||!sliderTextColorKeys().length||!supportsSelectedDof('textColorLimit'));
- syncs.push(()=>{const visible=section==='ac'&&sliderTextColorKeys().length>0;sliderTextColorLimitRow.hidden=!visible;sliderTextColorLimitControls.hidden=!visible||!(sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT).enabled;});
+  ()=>!!draft||!!sharedId()||!supportsInkDof('sliderText','textColorLimit'));
+ syncs.push(()=>{const visible=section==='text';sliderTextColorLimitRow.hidden=!visible;sliderTextColorLimitControls.hidden=!visible||!(sliderTextColorMaterial().textColorLimit??DEFAULT_GLOW_COLOR_LIMIT).enabled;});
  if(section==='text'){
  addTextColorLimit();
+ body.append(sliderTextColorLimitRow,sliderTextColorLimitControls);
  const localBrightness=slider('Near-text brightness %',0,100,()=>Math.round((current().nearTextBrightness??1)*100),n=>{
   host.change(world=>applyAppearance(world,glowWorld(world,{...current(),nearTextBrightness:n/100})));
  },{preview:n=>{const world=host.read();if(host.previewAppearance)host.previewAppearance(n===undefined?world:glowWorld(world,{...current(),nearTextBrightness:n/100}));else preview(n===undefined?undefined:{nearTextBrightness:n/100});}});
