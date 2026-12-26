@@ -181,7 +181,20 @@ async function inspectMissingContentType(response){
  });
  return {response:new Response(body,{status:response.status,statusText:response.statusText,headers:response.headers}),isSse};
 }
-export async function streamText(response,onDelta=()=>{}){
+// Only the provider's error message is eligible for display; never dump event payloads.
+function safeInferenceMessage(value,secrets){
+ if(typeof value!=='string')return '';
+ let result=value.slice(0,4096);
+ for(const secret of secrets)if(typeof secret==='string'&&secret.length)result=result.split(secret).join('[redacted]');
+ return result.replace(/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,' ')
+  .replace(/\bBearer\s+\S+/gi,'Bearer [redacted]')
+  .replace(/https?:\/\/\S+/gi,'[redacted URL]')
+  .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'[redacted email]')
+  .replace(/\b(?:sk-|eyJ|oaiapp_|sess-|token_)[\w.-]+/gi,'[redacted]')
+  .replace(/\b[A-Za-z0-9_+\/=-]{24,}\b/g,'[redacted]')
+  .slice(0,240);
+}
+export async function streamText(response,onDelta=()=>{},secrets=[]){
  let metadata=responseMetadata(response);
  if(response.ok&&response.body&&metadata.media==='missing'){
   const inspected=await inspectMissingContentType(response);
@@ -200,9 +213,11 @@ export async function streamText(response,onDelta=()=>{}){
   if(item.type==='response.output_text.delta'&&typeof item.delta==='string'){text+=item.delta;onDelta(item.delta);}
   if(item.type==='response.completed')complete=true;
   if(['response.failed','response.incomplete','error'].includes(item.type)){
-   const code=item.response?.error?.code??item.code;
+   const nested=item.response?.error??item.error;
+   const code=nested?.code??item.code;
+   const message=safeInferenceMessage(nested?.message??item.message??item.detail?.message??item.detail??(typeof nested==='string'?nested:undefined),secrets);
    const usage=['subscription_sharing_usage_limit_exceeded','subscription_sharing_usage_unavailable'].includes(code);
-   throw Error('Inference did not complete successfully. ('+metadata.description+'; event='+item.type+'; error code='+errorCode(code)+').'+(usage?' Manage usage at https://chatgpt.com/settings/usage.':''));
+   throw Error('Inference did not complete successfully. ('+metadata.description+'; event='+item.type+'; error code='+errorCode(code)+(message?'; message='+message:'')+').'+(usage?' Manage usage at https://chatgpt.com/settings/usage.':''));
   }
  }
  function line(value){if(value.endsWith('\r'))value=value.slice(0,-1);if(value==='')event();else if(value.startsWith('data:'))lines.push(value.slice(5).replace(/^ /,''));}
@@ -220,7 +235,7 @@ export async function infer(profile,model,input,onDelta,fetcher=fetch){
  const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:AbortSignal.timeout(180000),
   headers:{authorization:'Bearer '+profile.accessToken,'content-type':'application/json',accept:'text/event-stream'},
   body:JSON.stringify({model,input:[{role:'user',content:input}],store:false,stream:true})});
- return streamText(response,onDelta);
+ return streamText(response,onDelta,[profile.accessToken,profile.refreshToken,profile.idToken,profile.email,input]);
 }
 
 // A single CLI process owns one credential store at a time; the lock prevents

@@ -128,3 +128,15 @@ test('missing Content-Type with a JSON body still reports structured diagnostics
   assert.doesNotMatch(error.message,/private payload/);return true;
  });
 });
+
+test('nested SSE errors report bounded messages without exposing credentials or prompt',async()=>{
+ const item={type:'error',error:{code:'subscription_sharing_usage_unavailable',message:'Request rejected: Bearer abc123 user@example.com private prompt https://example.com/secret'}};
+ await assert.rejects(streamText(events(['data: '+JSON.stringify(item)+'\n\n']),()=>{},['private prompt']),error=>{
+  assert.match(error.message,/error code=subscription_sharing_usage_unavailable; message=Request rejected/);
+  assert.match(error.message,/Manage usage/);
+  assert.doesNotMatch(error.message,/abc123|user@example.com|private prompt|example.com/);return true;
+ });
+});
+test('top-level SSE error message is surfaced when no code is supplied',async()=>{
+ await assert.rejects(streamText(events(['data: {"type":"error","message":"Unsupported request parameter"}\n\n'])),/error code=none; message=Unsupported request parameter/);
+});
