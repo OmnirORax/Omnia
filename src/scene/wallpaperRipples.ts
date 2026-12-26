@@ -84,7 +84,7 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
  let refractionSampling=refractionMotion(settings.movement);
  let head=0,count=0,lastX=NaN,lastY=NaN,lastTime=0;const carry={emission:0,refraction:0};
  let width=1,height=1,left=0,top=0;
- const events=new Float64Array(CAP*STRIDE),data=new Float32Array(CAP*RIPPLE_MAX_WAVES*2*INSTANCE_STRIDE);
+ const events=new Float64Array(CAP*STRIDE),data=new Float32Array(CAP*RIPPLE_MAX_WAVES*INSTANCE_STRIDE),refractionData=new Float32Array(data.length);
  const size=new T.Vector2(1,1),ink=new T.Vector4(),inkTuning=new T.Vector2(1,1);
  const sourceMaterial=new T.Vector4(1,0,1,0),materialTuning=new T.Vector4(),materialEnabled={value:false};
  let inkKey='',patternKey='';
@@ -171,12 +171,12 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
    }
   }
   configure();
-  return {configure,draw(n:number){
+  return {configure,draw(n:number,source:Float32Array){
    const ac=Boolean(base.defines?.WORLD_AC);
    if(ac!==Boolean(material.defines.WORLD_AC)){material.defines=ac?{WALLPAPER_RIPPLE:1,WORLD_AC:1}:{WALLPAPER_RIPPLE:1};material.needsUpdate=true;}
    // World textures can be replaced by a real graph render, but are never rebuilt here.
    Object.assign(material.uniforms,base.uniforms);
-   geometry.instanceCount=n;instances.clearUpdateRanges();instances.addUpdateRange(0,n*INSTANCE_STRIDE);instances.needsUpdate=true;
+   instances.array=source;geometry.instanceCount=n;instances.clearUpdateRanges();instances.addUpdateRange(0,n*INSTANCE_STRIDE);instances.needsUpdate=true;
    const auto=renderer.autoClear;renderer.autoClear=false;
    try{renderer.render(scene,camera);metrics.draws++;}finally{renderer.autoClear=auto;}
   },configurePattern(texture:T.Texture|undefined,enabled:boolean){material.uniforms.ripplePattern.value=texture??base.uniforms.image.value;material.uniforms.ripplePatternEnabled.value=enabled;},
@@ -213,17 +213,24 @@ export function createWallpaperRipples(renderer:T.WebGLRenderer,base:T.ShaderMat
   reset,
   render(){
    if(!count||closed||!base.uniforms.image.value)return;
-   const now=performance.now()/1000;let kept=0,offset=0;
+   const now=performance.now()/1000;let kept=0,offset=0,refractionOffset=0;
    for(let j=0;j<count;j++){
     const i=((head+j)%CAP)*STRIDE,k=events[i+3],p=preset(k),birth=events[i+2],ref=refractions[k],age=now-birth;
     if(!active(p)||age>=rippleLifetime(p,ref,events[i+4]>0,events[i+5]>0))continue;
     const target=((head+kept++)%CAP)*STRIDE;
     for(let a=0;a<STRIDE;a++)events[target+a]=events[i+a];
-    offset=writeRippleBands(data,offset,events[target],events[target+1],k,age,events[target+4],p,ref,events[target+5]);
+    offset=writeRippleBands(data,offset,events[target],events[target+1],k,age,events[target+4],p,ref,0);
+    refractionOffset=writeRippleBands(refractionData,refractionOffset,events[target],events[target+1],k,age,0,p,ref,events[target+5]);
    }
-   const n=offset/INSTANCE_STRIDE;
-   count=kept;metrics.activeEvents=count;metrics.activeWaves=n;
-   if(n){runtime??=createRuntime();syncPattern();runtime.draw(n);}
+   const n=offset/INSTANCE_STRIDE,r=refractionOffset/INSTANCE_STRIDE;
+   count=kept;metrics.activeEvents=count;metrics.activeWaves=n+r;
+   if(n||r){
+    runtime??=createRuntime();syncPattern();
+    // Refraction affects wallpaper only. Emission redraws its own undistorted
+    // composite above every refraction band, including bands from other events.
+    if(r)runtime.draw(r,refractionData);
+    if(n)runtime.draw(n,data);
+   }
    if(count)request();
   },
   metrics:()=>({...metrics,clickEnabled:active(settings.click),movementEnabled:active(settings.movement),wallpaperReady:!!base.uniforms.image.value,reducedMotion:reduced.matches}),
