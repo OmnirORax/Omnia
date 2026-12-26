@@ -570,6 +570,7 @@ export const WEBSITE_APPEARANCE_DEFAULTS = {
         "ordinary:textContour",
         "ordinary:checkbox",
         "ordinary:glyphGlow",
+        "ordinary:borderGlow",
         "ordinary:nodeGlow",
         "ordinary:binderGlow",
         "ordinary:buttonBorderGlow",
