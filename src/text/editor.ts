@@ -1,3 +1,4 @@
+import {documentChat} from './documentChat.ts';
 import {ruleAuto} from '../scene/autoColors.ts';
 import {documentPalette,showDocumentPalette,setDocumentPalette,setDocumentInkTypography,createDocumentPalettePaint,useDocumentGpuGlow} from './palettePresentation.ts';
 import {createDocumentPaintSession} from './paintSession.ts';
@@ -84,8 +85,30 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if (cut) editor.dispatch(sourceTransaction(editor.state, ranges.map(r => ({ from:r.from,to:r.to,insert:toSource({version:1,content:[]}) }))));
     return true;
   };
+  const chat=documentChat();let chatting=false;
+  async function sendChat(){
+    if(!editor||chatting)return;
+    const target=editor,range=target.state.selection.main;
+    const prompt=target.state.sliceDoc(range.from,range.to).trim();
+    if(!prompt){feedback('Select the text to send to ChatGPT.');return;}
+    if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
+    const before=target.state.doc;
+    chatting=true;feedback('ChatGPT is responding…');
+    try{
+      const result=await chat.send(prompt);
+      if(!result||!view.root.isConnected)return;
+      if(!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
+      const insert='\n\n'+result.text+'\n\n',at=target.state.doc.length;
+      if(at+insert.length>200000)throw Error('Response exceeds the document size limit.');
+      target.dispatch({changes:{from:at,insert},selection:{anchor:at+insert.length},scrollIntoView:true});
+      if(!failed)result.accept();
+      target.focus();
+    }catch(error){feedback(error instanceof Error?error.message:String(error));}
+    finally{chatting=false;}
+  }
   const bindings: import('@codemirror/view').KeyBinding[] = [
       { key:'Escape',run: v => { if (headingMenu) { headingMenu.remove(); headingMenu=undefined; return true; } if (closeSearchPanel(v) || singleCursor(v)) return true; view.close(); return true; } },
+      ...(import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname)?[{key:'Mod-Enter',run:()=>{void sendChat();return true;}}]:[]),
       ...documentFoldBindings,
       { key:'Mod-b',run:wrap('**') }, { key:'Mod-i',run:wrap('*') },
       { key:'Mod-ArrowUp',run:moveLines(-1) }, { key:'Mod-ArrowDown',run:moveLines(1) },
@@ -205,7 +228,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   refreshAppearance();queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,previewAppearance:refreshPaint};
 }
 
-const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};
+const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Send selection to ChatGPT','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};
 export function documentShortcutCatalog(){
  const custom=Object.entries(DOCUMENT_SHORTCUT_LABELS).map(([key,label])=>({key,run:Object.assign(()=>true,{shortcutLabel:label})}));
  const headings=[1,2,3,4,5,6].map(n=>({key:`Mod-F${n}`,run:Object.assign(()=>true,{shortcutLabel:`Heading ${n}`})}));
