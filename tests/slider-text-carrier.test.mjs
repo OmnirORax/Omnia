@@ -14,6 +14,16 @@ test('slider text supports its own color limiter',()=>{
  assert.equal(supportsInkDof('sliderText','textColorLimit'),true);
  assert.equal(supportsInkDof('sliderTextGlow','textColorLimit'),false);
 });
+test('slider text color limit is applied by its native renderer and survives workspace validation',()=>{
+ const w=emptyWorld();configureImageColorRule(w,undefined,{},false,true);
+ setPaintCarrierActive(w,undefined,keys,true);togglePaintCarrierEditing(w,undefined,keys);
+ const before=present(w).color;
+ const limited=acEditMaterialWorld(w,undefined,['ordinary:sliderText'],{textColorLimit:{enabled:true,saturation:0,brightness:.5}});
+ assert.notEqual(present(limited).color,before);
+ assert.deepEqual(rule(limited).imageV2.inkFilters.components.sliderText.local.textColorLimit,{enabled:true,saturation:0,brightness:.5});
+ const saved=checkedWorld(JSON.parse(JSON.stringify(limited)));
+ assert.equal(present(saved).color,present(limited).color);
+});
 test('native slider text shares selection, live material and glow preview without AC enrollment',()=>{
  const w=emptyWorld();configureImageColorRule(w,undefined,{},false,true);
  rule(w).paintLocks=[]; // legacy lock list
