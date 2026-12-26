@@ -110,3 +110,6 @@ e0633225525ba132837d0c7a600650e02f74f90f	2026-12-26T19:45:00+01:00	auto-colorer	
 b339051fbb9468369a36894200b3fff14e09784f	2026-12-26T20:20:00+01:00	auto-colorer	126	Show slider text color limit under right-clicked Text AC carrier
 4cca79f904df6ce5a2968189e19e67ae87b45cb7	2026-12-26T20:35:00+01:00	auto-colorer	126	Write slider text color limit directly to its owned carrier
 dcf2f4b8f2506513a10aafda9229e9eb3770f791	2026-12-26T20:35:00+01:00	auto-colorer	126	Test Text AC contextual writes to locked slider text owner
+e847bc416aae2f3efcbefb10a02dcfa17d397193	2026-12-26T20:50:00+01:00	auto-colorer	126	Apply slider text color limit without carrier enrollment
+6bf5b211a36d19e201d32699b9a41232ee090c86	2026-12-26T20:50:00+01:00	auto-colorer	126	Load slider text settings when its independent color limit is enabled
+1a1cdf39e3eb3bccc9ea4c75041e40fc9cec4057	2026-12-26T20:50:00+01:00	auto-colorer	126	Test inherited slider text color limiting without enrollment
