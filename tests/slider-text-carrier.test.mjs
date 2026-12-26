@@ -10,6 +10,10 @@ import {supportsInkDof} from '../src/scene/inkFilterProfiles.ts';
 const keys=paintHierarchyKeys('ordinary',['sliderText','sliderTextGlow']);
 const rule=w=>w.appearance.imageColors.default;
 const present=w=>nativeSliderTextPaint(nativeACTextPaint({color:'#abcdef'},undefined,undefined),rule(w),resolvedInkSettings(w,rule(w).imageV2));
+test('slider text supports its own color limiter',()=>{
+ assert.equal(supportsInkDof('sliderText','textColorLimit'),true);
+ assert.equal(supportsInkDof('sliderTextGlow','textColorLimit'),false);
+});
 test('native slider text shares selection, live material and glow preview without AC enrollment',()=>{
  const w=emptyWorld();configureImageColorRule(w,undefined,{},false,true);
  rule(w).paintLocks=[]; // legacy lock list
