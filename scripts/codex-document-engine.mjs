@@ -34,7 +34,8 @@ plugins = false
 shell_tool = true
 view_image = false
 shell_snapshot = false
-[agents]\nenabled = false
+[agents]
+enabled = false
 goals = false
 hooks = false
 skill_mcp_dependency_install = false
