@@ -149,7 +149,7 @@ export function localChatGPTPlugin(){
        await write('/repos/'+pending.repository+'/git/refs','POST',{ref:'refs/heads/'+branch,sha:pending.baseSha},controller.signal);
        const committed=await write('/repos/'+pending.repository+'/contents/'+pending.path.split('/').map(encodeURIComponent).join(''),'PUT',{message:'AI: '+pending.summary.slice(0,60),content:Buffer.from(pending.proposed,'utf8').toString('base64'),sha:pending.originalSha,branch},controller.signal);
        githubProposals.delete(body.proposalId);
-       return {data:{repository:pending.repository,branch,commitSha:committed.commit?.sha,url:committed.commit?.html_url}};
+       return {data:{repository:pending.repository,branch,base:pending.ref,summary:pending.summary,commitSha:committed.commit?.sha,url:committed.commit?.html_url}};
       }
      if(body.action==='github-forget'){await forgetGithubCredential(state,save);githubAllowed=undefined;return {data:githubAuthStatus(state)};}
      if(['github-repositories','github-connect'].includes(body.action)){
