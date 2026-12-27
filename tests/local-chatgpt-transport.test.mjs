@@ -59,6 +59,15 @@ test('native connections persist safe metadata and selection without exposing cr
  }finally{await rm(directory,{recursive:true,force:true});}
 });
 
+test('reasoning summaries are opt-in and forwarded only to supported paid API models',async()=>{
+ const {infer}=await import('../scripts/chatgpt-local.mjs');const api={provider:'api',apiKey:'sk-test'};let seen;
+ await infer(api,'gpt-6.2-sol','summarize reasoning',()=>{},async(_url,request)=>{
+  seen=JSON.parse(request.body);return new Response('data: '+JSON.stringify({type:'response.completed'})+'\\n\\n',{headers:{'content-type':'text/event-stream'}});
+ },undefined,undefined,undefined,undefined,undefined,undefined,{reasoningSummary:true});
+ assert.deepEqual(seen.reasoning,{summary:'auto'});
+ await assert.rejects(infer(api,'unknown-model','x',()=>{},async()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{reasoningSummary:true}),/unavailable for this account or model/);
+});
+
 test('web search is opt-in and passed only to eligible paid API inference',async()=>{
  const {infer}=await import('../scripts/chatgpt-local.mjs');
  const api={provider:'api',apiKey:'sk-synthetic-key'},subscription={scopes:['chatgpt.tokens.use.direct']};

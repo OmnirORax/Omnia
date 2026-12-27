@@ -8,6 +8,16 @@ import {authorization,readCallback,verifyIdentity,credentials,accessProfile,sign
 
 const plan='chatgpt.tokens.use.direct',now=1700000000;
 const profile={clientId:'oaiapp_test',accessToken:'synthetic',refreshToken:'old',idToken:'id',scopes:[plan],expiresAt:0,subject:'subject'};
+test('reasoning summaries are opt-in, API-only and streamed separately from answer text',async()=>{
+ const api={provider:'api',apiKey:'sk-synthetic-key'};let payload,summary='';
+ const result=await infer(api,'gpt-6.2-sol','hi',()=>{},async(_url,req)=>{
+  payload=JSON.parse(req.body);
+  return events(['data: '+JSON.stringify({type:'response.reasoning_summary_text.delta',delta:'Checking the constraints. '})+'\\n\\n','data: '+JSON.stringify({type:'response.output_text.delta',delta:'Done.'})+'\\n\\n','data: '+JSON.stringify({type:'response.completed'})+'\\n\\n']);
+ },undefined,undefined,undefined,undefined,undefined,undefined,{reasoningSummary:true,onReasoningSummary:delta=>summary+=delta});
+ assert.deepEqual(payload.reasoning,{summary:'auto'});assert.equal(result,'Done.');assert.equal(summary,'Checking the constraints. ');
+ await assert.rejects(infer({scopes:[plan]},'gpt-6.2-sol','hi',()=>{},()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{reasoningSummary:true}),/unavailable for this account or model/);
+});
+
 test('image generation uses the paid API key, bounded settings and returns WebP data',async()=>{
  const api={provider:'api',apiKey:'sk-synthetic-key'};let request;
  const result=await generateImage(api,'A clean blue geometric flower',{size:'1024x1024',quality:'medium'},async(url,options)=>{
