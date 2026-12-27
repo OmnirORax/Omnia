@@ -11,7 +11,7 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline/promises';
 import {apiModels,validOutputLimit,supportsCacheBreakpoints} from './openai-api-models.mjs';
-import {githubReadTool,validGithubScope} from './github-chat-tools.mjs';
+import {githubReadTool,githubProposeEditTool,validGithubScope} from './github-chat-tools.mjs';
 
 // Match platform trust without disabling certificate or hostname verification.
 // Initialize only on real ChatGPT network use, not on import or synthetic tests.
@@ -307,7 +307,7 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
  assert(api?nonempty(profile.apiKey):profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const secrets=[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:Array.isArray(m.content)?m.content.flatMap(part=>[part.text,part.image_url,part.file_data]):[]))];
  const initial=typeof input==='string'?[{role:'user',content:input}]:[...input];
- const tools=[...(options.webSearch?[{type:'web_search',search_context_size:'medium'}]:[]),...(options.workspaceTools?[workspaceSearchTool]:[]),...(options.githubScope?[githubReadTool]:[])];
+ const tools=[...(options.webSearch?[{type:'web_search',search_context_size:'medium'}]:[]),...(options.workspaceTools?[workspaceSearchTool]:[]),...(options.githubScope?[githubReadTool,githubProposeEditTool]:[])];
  // ChatGPT plan usage supports client-executed function tools through an
  // additional_tools input item, not the API-only top-level tools parameter.
  if(!api&&tools.length)initial.push({type:'additional_tools',role:'developer',tools});
@@ -337,9 +337,10 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
   for(const call of calls){
    if(typeof call.call_id!=='string'||!call.call_id||call.call_id.length>200)throw Error('Invalid workspace tool call.');
    if(++toolCount>4)throw Error('Workspace tool call limit reached.');
-   const workspace=options.workspaceTools&&call.name==='search_workspace_nodes',github=options.githubScope&&call.name==='read_github_repository',known=workspace||github;
+   const workspace=options.workspaceTools&&call.name==='search_workspace_nodes',github=options.githubScope&&call.name==='read_github_repository',githubEdit=options.githubScope&&call.name==='propose_github_edit',known=workspace||github||githubEdit;
    if(known)options.onToolStatus?.({name:call.name,status:'running'});
-   const output=workspace?searchWorkspaceNodes(options.workspaceNodes,call.arguments):github?options.githubRead?await options.githubRead(options.githubScope,call.arguments,signal):{error:'GitHub authorization unavailable.'}:{error:'Unknown or disabled tool.'};
+   const output=workspace?searchWorkspaceNodes(options.workspaceNodes,call.arguments):github?options.githubRead?await options.githubRead(options.githubScope,call.arguments,signal):{error:'GitHub authorization unavailable.'}:githubEdit?options.githubProposeEdit?await options.githubProposeEdit(options.githubScope,call.arguments,signal):{error:'GitHub edit proposals unavailable.'}:{error:'Unknown or disabled tool.'};
+   if(githubEdit&&output?.type==='github_edit_proposal')options.onGithubProposal?.(output);
    history.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify(output)});
    if(known)options.onToolStatus?.({name:call.name,status:'completed'});
   }
