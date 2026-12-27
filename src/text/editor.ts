@@ -122,7 +122,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const apiToggle=makeButton('Add API key'),apiKey=document.createElement('input'),saveApi=makeButton('Save key');
   apiKey.type='password';apiKey.placeholder='OpenAI API key';apiKey.setAttribute('aria-label','OpenAI API key');apiKey.autocomplete='off';apiKey.hidden=saveApi.hidden=true;
   apiToggle.onclick=()=>{apiKey.hidden=saveApi.hidden=!apiKey.hidden;if(!apiKey.hidden)apiKey.focus();else apiKey.value='';};
-  accountPanel.append(connect,account,add,reconnect,remove,apiToggle,apiKey,saveApi);
+  const fallbackAccount=document.createElement('select'),fallbackBudget=document.createElement('input');
+  fallbackAccount.setAttribute('aria-label','Paid fallback account');
+  fallbackBudget.type='number';fallbackBudget.min='0.000001';fallbackBudget.step='any';
+  fallbackBudget.placeholder='Fallback USD/request';fallbackBudget.setAttribute('aria-label','Maximum estimated fallback cost in USD');
+  fallbackBudget.title='Estimated per-request spending limit. Fallback uses up to 512 output tokens.';
+  accountPanel.append(connect,account,add,reconnect,remove,apiToggle,apiKey,saveApi,fallbackAccount,fallbackBudget);
   const outputLimit=document.createElement('input');outputLimit.type='number';outputLimit.min='16';outputLimit.max='128000';outputLimit.step='1';outputLimit.placeholder='Output limit';outputLimit.setAttribute('aria-label','API maximum output tokens including reasoning');outputLimit.title='API maximum generated tokens (including reasoning); blank uses provider default';outputLimit.hidden=true;outputLimit.style.width='8em';
   setIcon(send,'Send');
   const options=(select:HTMLSelectElement,items:{value:string;label:string}[])=>select.replaceChildren(...items.map(item=>new Option(item.label,item.value)));
@@ -132,6 +137,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let cacheModeChoice:'auto'|'marked'|'off'|undefined;
   function updateControls(){
     const busy=chatting||loading;
+    const fallbackChoice=fallbackAccount.value;
+    options(fallbackAccount,[{value:'',label:'Paid fallback off'},...accounts.filter(a=>a.connected&&a.provider==='api').map(a=>({value:String(a.index),label:'Fallback: '+a.name}))]);
+    if([...fallbackAccount.options].some(option=>option.value===fallbackChoice))fallbackAccount.value=fallbackChoice;
+    fallbackAccount.hidden=selectedAccount()?.provider!=='subscription'||fallbackAccount.options.length<2;
+    fallbackBudget.hidden=fallbackAccount.hidden||!fallbackAccount.value;
+    fallbackAccount.disabled=fallbackBudget.disabled=busy;
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
     regenerate.disabled=busy||!selectedAccount()?.connected||!model.value;
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
@@ -232,6 +243,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   reconnect.onclick=()=>{void manage('reconnect');};
   remove.onclick=()=>{void manage('remove');};
   account.onchange=()=>{void configure(false);};
+  fallbackAccount.onchange=updateControls;
   model.onchange=()=>{selectModel();void remember();};
   effort.onchange=()=>{void remember();};
   const diagnosticPanel=document.createElement('details'),diagnosticTitle=document.createElement('summary');
@@ -530,6 +542,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   async function sendChat(override?:string,position?:number,preview=false){
     if(!editor||chatting||loading||!model.value)return;
     const billing=selectedAccount()?.provider==='api'?'api':'subscription',requestModel=model.value;
+    const fallback=billing==='subscription'&&fallbackAccount.value!==''?Number(fallbackAccount.value):undefined;
+    const fallbackLimit=Number(fallbackBudget.value);
+    if(!preview&&fallback!==undefined&&(!Number.isFinite(fallbackLimit)||fallbackLimit<=0)){feedback('Enter a positive USD estimate limit for paid fallback.');return;}
     const cacheMode=supportsManualCache()?(cacheModeSelect.value==='marked'?'marked':cacheModeSelect.value==='off'?'off':undefined):undefined;
     const maxOutput=billing==='api'&&outputLimit.value!==''?Number(outputLimit.value):undefined;
     if(maxOutput!==undefined&&(!Number.isSafeInteger(maxOutput)||maxOutput<16||maxOutput>128000)){feedback('Enter an API output limit between 16 and 128000 tokens.');return;}
@@ -583,21 +598,37 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         feedback('Estimate only; no inference sent.');return;
       }
       let length=0;
-      const result=await chat.send(prompt,delta=>{
+      const sendRequest=(requestAccount:number,route:'api'|'subscription',limit?:number,estimatedLimit?:number)=>chat.send(prompt,delta=>{
         if(!view.root.isConnected)return;
         if(!shown&&!target.state.doc.eq(before))throw Error('Document changed during generation.');
         length+=delta.length;if(length>200000)throw Error('Response exceeds the document size limit.');
         streaming=true;received+=delta;pending+=delta;if(timer===undefined)timer=setTimeout(flush,50);
-      },controller.signal,Number(account.value),model.value,effort.value||undefined,position,(omitted,context,prefix)=>{requestPrefix=prefix;lastCacheUsage=prefixText(prefix);renderLinked();if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{
+      },controller.signal,requestAccount,requestModel,effort.value||undefined,position,(omitted,context,prefix)=>{requestPrefix=prefix;lastCacheUsage=prefixText(prefix);renderLinked();if(context){const first=messages[context.start];const source=before.toString();contextAnchor=first?source.indexOf(first.content,first.from)+context.offset:replaceFrom;contextSource=source.slice(0,replaceFrom);contextButton.disabled=false;contextButton.textContent='Context '+Math.round(context.used/context.budget*100)+'%';contextButton.title=omitted?'Jump to first included text':'Jump to context start';}feedback('ChatGPT is responding… '+(context?'Context budget (conservative estimate): '+Math.round(context.used/context.budget*100)+'%. ':'')+(omitted?'Older context omitted or shortened ('+omitted+' messages).':''));},images,usage=>{
         usageReceived=true;
         lastCacheUsage=usage.cached===undefined?'Last request cache reuse: unavailable':'Last request cache reuse: '+usage.cached+' / '+(usage.input??'unknown')+' tokens'+(usage.input?' ('+Math.round(usage.cached/usage.input*100)+'%)':'');
         lastCacheUsage+=' · '+prefixText(requestPrefix);
         renderLinked();
         const fresh=usage.input!==undefined&&usage.cached!==undefined?usage.input-usage.cached:undefined;
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
-        const cacheDetail=billing==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
-        usageDetail.textContent=(billing==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(billing==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,billing==='api'):' · Local ledger unavailable');
-      },linked,billing,maxOutput,cacheMode);
+        const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
+        usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit);
+      let result;
+      try{result=await sendRequest(Number(account.value),billing,maxOutput);}
+      catch(error){
+        const quota=error instanceof Error&&error.message.startsWith('ChatGPT inference: ')&&(/ChatGPT plan usage limit or rate limit reached\.|\(HTTP 429;|; error code=subscription_sharing_usage_limit_exceeded[;)]/.test(error.message));
+        if(!quota||fallback===undefined||received||images.length||controller.signal.aborted)throw error;
+        if(!target.state.doc.eq(before))throw Error('Document changed before paid fallback.');
+        const catalog=await chat.models(fallback);
+        const apiModel=catalog.find(candidate=>candidate.slug===requestModel);
+        if(!apiModel||(effort.value&&!apiModel.efforts.includes(effort.value)))throw Error('Paid fallback requires the same model and reasoning effort on the API account.');
+        controller.signal.throwIfAborted();
+        await chat.sync(fallback,visible);
+        controller.signal.throwIfAborted();
+        if(!target.state.doc.eq(before))throw Error('Document changed before paid fallback.');
+        feedback('Subscription usage limit reached. Checking paid API fallback…');
+        result=await sendRequest(fallback,'api',512,fallbackLimit);
+      }
       restore();
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
