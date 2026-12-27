@@ -58,7 +58,7 @@ async function codexCommand(){
  throw Error('Codex CLI not found. Install with: npm install -g @openai/codex');
 }
 
-export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace-write',timeoutMs=180_000,onDelta=()=>{},onCommandComplete=()=>{},onApproval=()=>({decision:'decline'}),signal,redact=value=>value}){
+export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace-write',timeoutMs=180_000,persistent=false,resumeThreadId,onThread=()=>{},onDelta=()=>{},onCommandComplete=()=>{},onApproval=()=>({decision:'decline'}),signal,redact=value=>value}){
  return new Promise((resolve,reject)=>{
   const rl=createInterface({input:child.stdout});
   let settled=false,stage='initialize',threadId,turnId,output='',interrupting=false;
@@ -66,8 +66,15 @@ export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace
   const commandOutput=new Map();
   const finish=(error)=>{
    if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);rl.close();
-   child.stdin.end();child.kill();
-   if(error)reject(Error(redact(error)));else resolve(output);
+   if(error||!persistent){
+    child.stdin.end();child.kill();
+    if(error)reject(Error(redact(error)));else resolve(output);
+    return;
+   }
+   // Give a stored thread time to flush and close before another app-server opens it.
+   const shutdown=setTimeout(()=>{child.kill();reject(Error('Codex did not close its persistent session after stdin EOF.'));},15_000);
+   child.once('exit',(code,signal)=>{clearTimeout(shutdown);if(code===0&&!signal)resolve(output);else reject(Error('Codex failed to close its persistent session cleanly.'));});
+   child.stdin.end();
   };
   const timer=setTimeout(()=>finish('Codex timed out during '+stage+'.'),timeoutMs);
   const abort=()=>{
@@ -96,13 +103,16 @@ export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace
     if(message.error&&[0,1,2,3].includes(message.id))return finish(stage+': '+(message.error.message||'request failed'));
     if(message.id===3&&stage==='turn/interrupt')return;
     if(message.id===0&&stage==='initialize'&&message.result){
-     send({method:'initialized',params:{}});stage='thread/start';
-     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,sandbox,approvalPolicy:'on-request',ephemeral:true}});
-    }else if(message.id===1&&stage==='thread/start'){
+     send({method:'initialized',params:{}});stage=resumeThreadId?'thread/resume':'thread/start';
+     const policy={model,modelProvider:PROVIDER,cwd,sandbox,approvalPolicy:'on-request'};
+     send({method:stage,id:1,params:resumeThreadId?{...policy,threadId:resumeThreadId,excludeTurns:true}:{...policy,ephemeral:!persistent}});
+    }else if(message.id===1&&['thread/start','thread/resume'].includes(stage)){
      const result=message.result;
      const expectedSandbox=sandbox==='read-only'?'readOnly':'workspaceWrite';
      if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='on-request'||result.sandbox?.type!==expectedSandbox||result.sandbox.networkAccess===true)return finish('Codex did not confirm the requested subscription provider and '+sandbox+' sandbox. No turn started.');
-     threadId=result.thread.id;stage='turn/start';
+     if(persistent&&result.thread.ephemeral!==false)return finish('Codex did not confirm a persistent thread.');
+     if(resumeThreadId&&result.thread.id!==resumeThreadId)return finish('Codex returned a different thread while resuming.');
+     threadId=result.thread.id;onThread(threadId);stage='turn/start';
      send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}]}});
     }else if(message.id===2&&stage==='turn/start'){
      if(!message.result?.turn?.id)return finish('Codex returned no turn ID.');
@@ -173,6 +183,17 @@ export function engineeringEvidence(marker){
  };
 }
 
+// The witness exists only in the first user message, not in a workspace file
+// or the second prompt. Successful recall proves actual persisted conversation state.
+export async function proveThreadResume(run,marker,onSaved=()=>{}){
+ let threadId;
+ const first=await run({persistent:true,prompt:'Remember this exact conversation witness for my next message: '+marker+'. Reply with only ACK. Do not run tools or write files.',onThread:id=>{threadId=id;}});
+ if(!threadId||first.trim()!=='ACK')throw Error('Codex did not acknowledge the first persistent turn.');
+ onSaved();
+ const second=await run({persistent:true,resumeThreadId:threadId,prompt:'Return only the exact conversation witness I asked you to remember in my preceding message. Do not run tools or read files.'});
+ if(second.trim()!==marker)throw Error('The resumed Codex conversation did not recall the original witness.');
+}
+
 async function main(){
  const [command,prefix]=await codexCommand();
  const {withLocalStore,accessProfile}=await import('./chatgpt-local.mjs');
@@ -189,7 +210,9 @@ async function main(){
  const model=process.env.OMNIA_CODEX_MODEL||'gpt-6.2-sol';
  const selectedWorkspace=process.env.OMNIA_CODEX_WORKSPACE?.trim();
  const engineeringMode=process.argv.includes('--engineering');
- const repoMode=Boolean(selectedWorkspace)&&!engineeringMode;
+ const historyMode=process.argv.includes('--history');
+ if(historyMode&&engineeringMode)throw Error('Choose either --history or --engineering.');
+ const repoMode=Boolean(selectedWorkspace)&&!engineeringMode&&!historyMode;
  const root=await mkdtemp(join(tmpdir(),'omnia-codex-poc-'));
  const home=join(root,'codex');
  let cwd,output;
@@ -198,7 +221,9 @@ async function main(){
  try{
   await mkdir(home);
   let prompt,sandbox='workspace-write',expectedMarker=marker;
-  if(repoMode){
+  if(historyMode){
+   cwd=join(root,'fixture');await mkdir(cwd);sandbox='read-only';
+  }else if(repoMode){
    cwd=await realpath(resolve(selectedWorkspace));
    const gitRoot=execFileSync('git',['-C',cwd,'rev-parse','--show-toplevel'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
    if(await realpath(gitRoot)!==cwd)throw Error('OMNIA_CODEX_WORKSPACE must point to the Git repository root, not a subdirectory.');
@@ -222,13 +247,15 @@ async function main(){
    }
   }
   await writeFile(join(home,'config.toml'),sandboxConfig(sandbox,process.platform,process.env),{mode:0o600});
-  const child=spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,token),stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true});
+  const launch=()=>spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,token),stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true});
   const redact=value=>String(value).replaceAll(token,'[redacted]');
   const controller=new AbortController();
   const onSigint=()=>controller.abort();
   process.once('SIGINT',onSigint);
   try{
-   output=await runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox,onApproval:(method,params)=>{
+   if(historyMode){
+    await proveThreadResume(options=>runWorkspaceWriteTurn(launch(),{model,cwd,sandbox,signal:controller.signal,redact,...options,onCommandComplete:()=>{throw Error('Conversation proof must not use command execution.');}}),marker,()=>console.log('PASS: First persistent turn saved; app-server exited cleanly.'));
+   }else output=await runWorkspaceWriteTurn(launch(),{model,cwd,prompt,sandbox,onApproval:(method,params)=>{
     if(engineeringMode)console.log('APPROVAL REQUEST: '+method+'; fields='+Object.keys(params).sort().join(', ')+'; decision=decline');
     return {decision:'decline'};
    },onCommandComplete:item=>{
@@ -241,7 +268,9 @@ async function main(){
     if(!wasPassed&&evidence.passed)console.log('OBSERVED: Codex reran the test; exit code 0 (passed).');
    },signal:controller.signal,redact});
   }finally{process.removeListener('SIGINT',onSigint);}
-  if(repoMode){
+  if(historyMode){
+   console.log('PASS: A new Codex app-server resumed the same stored thread and recalled the prior message without resending it.');
+  }else if(repoMode){
    if(!output.includes(expectedMarker)){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex did not identify the selected repository package name.');}
    console.log('PASS: Codex inspected the selected local Git repository in a read-only sandbox.');
   }else if(engineeringMode){

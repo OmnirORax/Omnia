@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
-import {childEnvironment,sandboxConfig,runWorkspaceWriteTurn,engineeringFixture,engineeringEvidence} from '../scripts/codex-app-server-poc.mjs';
+import {childEnvironment,sandboxConfig,runWorkspaceWriteTurn,engineeringFixture,engineeringEvidence,proveThreadResume} from '../scripts/codex-app-server-poc.mjs';
 
 const options={model:'test-model',cwd:'/fixture',prompt:'read the file',timeoutMs:1000};
 function fakeServer(handle){
@@ -137,4 +137,46 @@ test('Windows sandbox restores only SystemRoot without inheriting credentials',(
  assert.ok(sandboxConfig('read-only','win32',source).includes('sandbox_mode = "read-only"'));
  assert.ok(!sandboxConfig('workspace-write','linux',source).includes('[shell_environment_policy.set]'));
  assert.throws(()=>sandboxConfig('workspace-write','win32',{}),/SystemRoot is missing/);
+});
+
+test('persistent turn closes stdin and waits for clean process exit; resume preserves identity',async()=>{
+ for(const resumeThreadId of [undefined,'saved']){
+  let finished=false,opened;
+  const child=fakeServer((msg,send)=>{
+   if(msg.id===0)send({id:0,result:{}});
+   if(msg.id===1){
+    assert.equal(msg.method,resumeThreadId?'thread/resume':'thread/start');
+    assert.equal(msg.params.modelProvider,'openai_chatgpt_plan');
+    assert.equal(msg.params.sandbox,'read-only');
+    if(resumeThreadId){assert.equal(msg.params.threadId,'saved');assert.equal(msg.params.excludeTurns,true);}
+    else assert.equal(msg.params.ephemeral,false);
+    send({id:1,result:{thread:{id:'saved',ephemeral:false},model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly',networkAccess:false}}});
+   }
+   if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});send({method:'item/agentMessage/delta',params:{threadId:'saved',turnId:'a',itemId:'i',delta:'OK'}});send({method:'turn/completed',params:{threadId:'saved',turn:{id:'a',status:'completed'}}});}
+  });
+  child.stdin.on('finish',()=>setImmediate(()=>{assert.equal(finished,false);child.emit('exit',0,null);child.stdout.end();}));
+  assert.equal(await runWorkspaceWriteTurn(child,{...options,persistent:true,sandbox:'read-only',resumeThreadId,onThread:id=>{opened=id;}}),'OK');
+  finished=true;
+  assert.equal(opened,'saved');assert.equal(child.killed,undefined);
+ }
+});
+test('resume refuses a different or ephemeral thread before sending user input',async()=>{
+ for(const thread of [{id:'different',ephemeral:false},{id:'saved',ephemeral:true}]){
+  const child=fakeServer((msg,send)=>{
+   if(msg.id===0)send({id:0,result:{}});
+   if(msg.id===1)send({id:1,result:{thread,model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly',networkAccess:false}}});
+   assert.notEqual(msg.id,2);
+  });
+  await assert.rejects(runWorkspaceWriteTurn(child,{...options,persistent:true,sandbox:'read-only',resumeThreadId:'saved'}),/different thread|persistent thread/);
+ }
+});
+test('conversation proof sends witness once and requires exact recall',async()=>{
+ const marker='random-conversation-witness';let count=0,saved=false;
+ const run=async params=>{
+  count++;assert.equal(params.persistent,true);
+  if(count===1){assert.ok(params.prompt.includes(marker));params.onThread('stored-id');return 'ACK';}
+  assert.equal(saved,true);assert.equal(params.resumeThreadId,'stored-id');assert.ok(!params.prompt.includes(marker));return marker;
+ };
+ await proveThreadResume(run,marker,()=>{saved=true;});assert.equal(count,2);
+ await assert.rejects(proveThreadResume(async params=>{if(params.onThread){params.onThread('stored-id');return 'ACK';}return 'wrong';},marker),/did not recall/);
 });
