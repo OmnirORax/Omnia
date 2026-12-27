@@ -8,7 +8,7 @@ export type ChatContext={used:number;budget:number;window:number;start:number;of
 export type GithubScope={repository:string;ref?:string;connection?:string};
 export type GithubAuthStatus={connected:boolean;login?:string;clientId?:string;connection?:string};
 type ToolStatus={name:'search_workspace_nodes'|'read_github_repository'|'propose_github_edit';status:'running'|'completed'};
-export type GithubEditProposal={repository:string;ref:string;path:string;summary:string;original:string;proposed:string};
+export type GithubEditProposal={id:string;repository:string;ref:string;path:string;summary:string;original:string;proposed:string};
 type Account={index:number;name:string;connected:boolean;provider?:'api'|'subscription'};
 type Selection={account:number;model:string;effort:string};
 type Connections={accounts:Account[];selection:Selection|null;selected?:number;revoked?:boolean};
@@ -34,7 +34,7 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
   if(Array.isArray(item.citations)){const safe=item.citations.filter((c:any)=>c&&typeof c.url==='string'&&/^https:\/\//i.test(c.url)&&typeof c.title==='string');citations.push(...safe);onCitations?.(safe);}
   if(typeof item.reasoningSummary==='string')onReasoningSummary?.(item.reasoningSummary);
   if((item.toolStatus?.name==='search_workspace_nodes'||item.toolStatus?.name==='read_github_repository'||item.toolStatus?.name==='propose_github_edit')&&(item.toolStatus.status==='running'||item.toolStatus.status==='completed'))onToolStatus?.(item.toolStatus);
-   if(item.githubProposal&&typeof item.githubProposal.repository==='string'&&typeof item.githubProposal.path==='string'&&typeof item.githubProposal.original==='string'&&typeof item.githubProposal.proposed==='string')onGithubProposal?.(item.githubProposal);
+   if(item.githubProposal&&typeof item.githubProposal.id==='string'&&typeof item.githubProposal.repository==='string'&&typeof item.githubProposal.path==='string'&&typeof item.githubProposal.original==='string'&&typeof item.githubProposal.proposed==='string')onGithubProposal?.(item.githubProposal);
   if(typeof item.delta==='string')onDelta(item.delta);
   if(typeof item.text==='string'&&typeof item.revision==='string'){text=item.text;revision=item.revision;limited=item.limited===true;}
  }
@@ -66,6 +66,7 @@ export function documentChat(origin:Origin){
   async githubForget(signal:AbortSignal){return request<GithubAuthStatus>({action:'github-forget'},signal);},
   async githubRepositories(signal:AbortSignal){return request<{repositories:string[];truncated:boolean}>({action:'github-repositories'},signal);},
   async githubConnect(githubScope:GithubScope,signal:AbortSignal){return request<{repository:string;ref:string;sha:string;connection:string}>({action:'github-connect',githubScope},signal);},
+  async githubApprove(proposalId:string,signal:AbortSignal){return request<{repository:string;branch:string;commitSha?:string;url?:string}>({action:'github-approve',proposalId},signal);},
   async accounts(){return request<Connections>({action:'accounts'});},
   async generateImage(prompt:string,signal:AbortSignal,account:number,size:'1024x1024'|'1024x1536'|'1536x1024',quality:'low'|'medium'|'high'){
    return request<{dataUrl:string;model:string;size:string;quality:string}>({action:'image-generate',account,prompt,size,quality},signal);
