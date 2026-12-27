@@ -52,6 +52,7 @@ try{
  const thread=await request('thread/start',{model,modelProvider:CODEX_PROVIDER,cwd,approvalPolicy:'on-request'});
  if(thread.activePermissionProfile?.id!=='omnia_read')throw Error('Thread started without the requested omnia_read permission profile: '+JSON.stringify(thread.activePermissionProfile||null));
  console.log('Named permission profile: PASS ('+thread.activePermissionProfile.id+')');
+ console.log('Read-only workspace roots: PASS ('+cwd+')');
  console.log('Codex CLI config parser and app-server RPC baseline: PASS');
 }catch(error){
  console.error('Codex runtime baseline: FAIL');

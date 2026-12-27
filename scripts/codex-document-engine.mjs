@@ -55,8 +55,8 @@ export function sandboxConfig(platform,source,workspace={}){
  if(platform==='win32'&&!root)throw Error('Windows SystemRoot is missing in the launcher environment.');
  const readableRoots=[...new Set((workspace.readableRoots?.length?workspace.readableRoots:[workspace.root]).filter(path=>typeof path==='string'&&path.trim()))];
  if(!readableRoots.length||readableRoots.some(path=>!(platform==='win32'?win32.isAbsolute(path):isAbsolute(path))))throw Error('Codex read-only permission roots must be absolute paths.');
- const filesystem=readableRoots.map(path=>JSON.stringify(path)+' = "read"').join('\n');
- const permissions=['default_permissions = "omnia_read"','[permissions.omnia_read]','extends = ":read-only"','[permissions.omnia_read.filesystem]',filesystem].join('\n');
+ const workspaceRoots=readableRoots.map(path=>JSON.stringify(path)+' = true').join('\n');
+ const permissions=['default_permissions = "omnia_read"','[permissions.omnia_read]','extends = ":read-only"','[permissions.omnia_read.workspace_roots]',workspaceRoots,'[permissions.omnia_read.filesystem.\":workspace_roots\"]','"." = "read"'].join('\n');
  const config=CONFIG.replace('sandbox_mode = "read-only"',permissions);
  return platform!=='win32'?config:config.replace('[features]','[shell_environment_policy.set]\nSystemRoot = '+JSON.stringify(root)+'\n[features]')+'\n[windows]\nsandbox = "unelevated"\n';
 }
