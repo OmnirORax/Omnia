@@ -12,7 +12,7 @@ test('reasoning summaries are opt-in, API-only and streamed separately from answ
  const api={provider:'api',apiKey:'sk-synthetic-key'};let payload,summary='';
  const result=await infer(api,'gpt-6.2-sol','hi',()=>{},async(_url,req)=>{
   payload=JSON.parse(req.body);
-  return events(['data: '+JSON.stringify({type:'response.reasoning_summary_text.delta',delta:'Checking the constraints. '})+'\\n\\n','data: '+JSON.stringify({type:'response.output_text.delta',delta:'Done.'})+'\\n\\n','data: '+JSON.stringify({type:'response.completed'})+'\\n\\n']);
+  return events(['data: '+JSON.stringify({type:'response.reasoning_summary_text.delta',delta:'Checking the constraints. '})+'\n\n','data: '+JSON.stringify({type:'response.output_text.delta',delta:'Done.'})+'\n\n','data: '+JSON.stringify({type:'response.completed'})+'\n\n']);
  },undefined,undefined,undefined,undefined,undefined,undefined,{reasoningSummary:true,onReasoningSummary:delta=>summary+=delta});
  assert.deepEqual(payload.reasoning,{summary:'auto'});assert.equal(result,'Done.');assert.equal(summary,'Checking the constraints. ');
  await assert.rejects(infer({scopes:[plan]},'gpt-6.2-sol','hi',()=>{},()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{reasoningSummary:true}),/unavailable for this account or model/);
