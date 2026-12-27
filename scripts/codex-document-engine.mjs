@@ -125,7 +125,7 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
      }else send({id:message.id,error:{code:-32601,message:'Unsupported server request; no permissions granted.'}});
      return;
     }
-    if(message.error&&[0,1,2,3].includes(message.id))return finish(interrupting?CODEX_ERRORS[4]:failureDetail(FAILURE,message.error.message||message.error.data?.message));
+    if(message.error&&[0,1,2,3].includes(message.id))return finish(interrupting?CODEX_ERRORS[4]:failureDetail(FAILURE,[message.error.message||message.error.data?.message,stderr].filter(Boolean).join(' ')));
     if(message.id===0&&stage===0&&message.result){
      stage=1;send({method:'initialized',params:{}});
      send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,approvalPolicy:'on-request',ephemeral:true,...(repositoryTool?{dynamicTools:CODEX_REPOSITORY_TOOLS}:{})}});
