@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
-import {childEnvironment,sandboxConfig,validateCodexRequest,documentPrompt,runCodexTurn} from '../scripts/codex-document-engine.mjs';
+import {childEnvironment,sandboxConfig,validateCodexRequest,documentPrompt,runCodexTurn,runProjectCheck,CODEX_REPOSITORY_TOOLS} from '../scripts/codex-document-engine.mjs';
 
 const model='gpt-6.2-sol',options={model,cwd:'/fixture',prompt:'hello',effort:'low',timeoutMs:1000};
 const profile={accessToken:'token',scopes:['chatgpt.tokens.use.direct']};
@@ -113,4 +113,19 @@ test('repository tools use experimental app-server RPC with scoped requests, no 
  assert.equal(result,'repo witness');assert.equal(calls.length,1);assert.equal(calls[0].args.path,'package.json');assert.deepEqual(statuses.map(s=>s.status),['running','completed']);
  assert.match(documentPrompt([{role:'user',content:'inspect'}],true),/omnia_read_repository_file/);
  assert.throws(()=>validateCodexRequest({...body,engine:'direct',codexRepository:'id'},profile),/subscription text chat only/);
+});
+
+test('Codex project-check tool exposes only bounded tests and typecheck operations',async()=>{
+ assert.deepEqual(CODEX_REPOSITORY_TOOLS.map(tool=>tool.name),['omnia_list_repository','omnia_read_repository_file','omnia_read_pending_edit','omnia_propose_repository_edit','omnia_run_project_check']);
+ const {mkdtemp,mkdir,writeFile,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');const {join}=await import('node:path');
+ const root=await mkdtemp(join(tmpdir(),'omnia-project-check-'));
+ try{
+  await mkdir(join(root,'tests'));
+  await writeFile(join(root,'tests','sample.test.mjs'),"import test from 'node:test';import assert from 'node:assert/strict';test('fixture passes',()=>assert.equal(2+2,4));\\n");
+  const result=await runProjectCheck({root},{check:'tests'});
+  assert.equal(result.exitCode,0);assert.match(result.stdout,/pass 1/);assert.equal(result.check,'tests');
+  assert.deepEqual(await runProjectCheck({root},{check:'npm test'}),{error:'Choose tests or typecheck.'});
+  assert.deepEqual(await runProjectCheck({root},{check:'tests',command:'whoami'}),{error:'Choose tests or typecheck.'});
+ }finally{await rm(root,{recursive:true,force:true});}
 });
