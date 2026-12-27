@@ -604,6 +604,15 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const reasoningSummaryPanel=document.createElement('details');reasoningSummaryPanel.className='document-chat-reasoning-summary';reasoningSummaryPanel.hidden=true;
   const reasoningSummaryTitle=document.createElement('summary');reasoningSummaryTitle.textContent='Reasoning summary';
   const reasoningSummaryText=document.createElement('div');reasoningSummaryText.className='document-chat-reasoning-text';reasoningSummaryPanel.append(reasoningSummaryTitle,reasoningSummaryText);
+  const githubProposalPanel=document.createElement('details');githubProposalPanel.className='document-chat-reasoning-summary';githubProposalPanel.hidden=true;
+  const githubProposalTitle=document.createElement('summary');githubProposalTitle.textContent='GitHub edit proposal · review only';
+  const githubProposalMeta=document.createElement('div'),githubProposalDiff=document.createElement('pre');githubProposalMeta.className='document-chat-reasoning-text';githubProposalDiff.className='document-chat-reasoning-text';githubProposalDiff.style.whiteSpace='pre-wrap';githubProposalDiff.style.maxHeight='24rem';githubProposalDiff.style.overflow='auto';githubProposalPanel.append(githubProposalTitle,githubProposalMeta,githubProposalDiff);
+  function showGithubProposal(proposal:{repository:string;ref:string;path:string;summary:string;original:string;proposed:string}){
+    githubProposalPanel.hidden=false;githubProposalPanel.open=true;
+    githubProposalMeta.textContent=proposal.repository+' @ '+proposal.ref+' · '+proposal.path+'\\n'+proposal.summary+'\\nNo repository changes have been made. Review this before requesting approval.';
+    const before=proposal.original.split('\\n'),after=proposal.proposed.split('\\n');
+    githubProposalDiff.textContent='--- '+proposal.path+' (current)\\n+++ '+proposal.path+' (proposed)\\n'+before.map(line=>'- '+line).join('\\n')+'\\n'+after.map(line=>'+ '+line).join('\\n');
+  }
   let reasoningSummaryEnabled=false;
   const generateImageButton=makeButton('Generate image · API billed');generateImageButton.title='Generate an image using the selected paid API account';
   const imagePreview=document.createElement('div');imagePreview.className='document-chat-attachments document-chat-image-preview';imagePreview.hidden=true;
@@ -648,7 +657,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let chatConfigured=false;
   function showChat(open:boolean){if(open&&managedDelta)return;chatPanel.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
-  chatPanel.append(controls,githubPanel,linkedControls,reviews,attachmentList,reasoningSummaryPanel,imagePreview,composer);
+  chatPanel.append(controls,githubPanel,linkedControls,reviews,attachmentList,githubProposalPanel,reasoningSummaryPanel,imagePreview,composer);
   if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
@@ -778,7 +787,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_github_repository'?'Reading GitHub repository…':'Searching workspace nodes…'):'Tool complete. ChatGPT is responding…');},githubScope?{repository:githubScope.repository,ref:githubScope.ref,connection:githubScope.connection}:undefined);
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_github_repository'?'Reading GitHub repository…':'Searching workspace nodes…'):'Tool complete. ChatGPT is responding…');},githubScope?{repository:githubScope.repository,ref:githubScope.ref,connection:githubScope.connection}:undefined,proposal=>{if(view.root.isConnected)showGithubProposal(proposal);});
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){
