@@ -2,9 +2,9 @@
 // to the model. Git is used only for root validation and its tracked-file index.
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {realpath,lstat,open,mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {realpath,lstat,open,mkdtemp,writeFile,rm,rename} from 'node:fs/promises';
 import {constants} from 'node:fs';
-import {isAbsolute,join,relative,basename,sep} from 'node:path';
+import {isAbsolute,join,relative,basename,sep,dirname,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 
@@ -40,6 +40,43 @@ export async function inspectLocalRepository(path,signal){
 async function checkRoot(scope){
  const real=await realpath(scope.root),info=await lstat(scope.root);
  if(!samePath(real,scope.root)||!info.isDirectory()||info.dev!==scope.dev||info.ino!==scope.ino)throw Error(REPO_ERRORS[2]);
+}
+
+const APPROVED_FILES_REGISTRY='omnium-codex-approved-files.json';
+async function approvedRegistryLocation(scope){
+ const indexPath=(await runGit(scope.root,['rev-parse','--git-path','index'])).trim();
+ const absolute=isAbsolute(indexPath)?indexPath:resolve(scope.root,indexPath);
+ const directory=dirname(absolute),info=await lstat(directory);
+ if(!info.isDirectory()||info.isSymbolicLink()||!samePath(directory,await realpath(directory)))throw Error('Unsafe Git metadata directory.');
+ return {directory,path:join(directory,APPROVED_FILES_REGISTRY)};
+}
+async function readApprovedPaths(scope){
+ const {path}=await approvedRegistryLocation(scope);
+ let info;try{info=await lstat(path);}catch(error){if(error.code==='ENOENT')return [];throw error;}
+ if(info.isSymbolicLink()||!info.isFile()||info.nlink!==1||info.size>64_000||!samePath(path,await realpath(path)))throw Error('Invalid approved-file registry.');
+ const handle=await open(path,constants.O_RDONLY|(process.platform==='win32'?0:constants.O_NOFOLLOW??0));
+ try{
+  const stat=await handle.stat();
+  if(!stat.isFile()||stat.nlink!==1||stat.ino!==info.ino||stat.dev!==info.dev||stat.size>64_000)throw Error('Changed approved-file registry.');
+  const bytes=Buffer.alloc(stat.size+1);let length=0;
+  while(length<bytes.length){const part=await handle.read(bytes,length,bytes.length-length,length);if(!part.bytesRead)break;length+=part.bytesRead;}
+  if(length!==stat.size||bytes.subarray(0,length).includes(0))throw Error('Invalid approved-file registry bytes.');
+  const data=JSON.parse(decoder.decode(bytes.subarray(0,length)));
+  if(data?.version!==1||data.root!==scope.root||!Array.isArray(data.paths)||data.paths.length>4096||data.paths.some(path=>!safePath(path)))throw Error('Invalid approved-file registry data.');
+  return [...new Set(data.paths)];
+ }finally{await handle.close();}
+}
+async function persistApprovedPaths(scope,paths){
+ const {directory,path}=await approvedRegistryLocation(scope);
+ const merged=[...new Set([...(await readApprovedPaths(scope)),...paths])].filter(safePath).sort();
+ if(merged.length>4096)throw Error('Approved-file registry limit reached.');
+ const temporary=join(directory,APPROVED_FILES_REGISTRY+'.'+randomUUID()+'.tmp');
+ const handle=await open(temporary,'wx',0o600);
+ try{await handle.writeFile(JSON.stringify({version:1,root:scope.root,paths:merged}));await handle.sync();}
+ finally{await handle.close();}
+ try{await rename(temporary,path);}
+ catch(error){await rm(temporary,{force:true}).catch(()=>{});throw error;}
+ return merged;
 }
 export function localRepositoryGrants(now=Date.now){
  const grants=new Map(),lifetime=60*60*1000;
@@ -109,9 +146,12 @@ export function localRepositoryTools(scope,signal,onProposal,getPending){
     const i=entry.indexOf('\t'),header=entry.slice(0,i),path=entry.slice(i+1);
     return /^(100644|100755) [0-9a-f]{40,64} 0$/.test(header)&&safePath(path)&&path?[path]:[];
    });
-   // Keep files created through an approved Omnia review available to later
-   // Codex turns without staging or otherwise changing the user's Git index.
-   return [...new Set([...tracked,...(scope.createdFiles??[])])].sort();
+   // Approved untracked files are recorded in per-worktree Git metadata,
+   // surviving reconnects and server restarts without changing the Git index.
+   const approved=await readApprovedPaths(scope),valid=[];
+   for(const path of approved){const file=await readTrackedText(scope,path);if(typeof file.text==='string')valid.push(path);}
+   scope.createdFiles=new Set(valid);
+   return [...new Set([...tracked,...valid])].sort();
   })();
   return index;
  };
@@ -202,7 +242,7 @@ async function prepareLocalEdits(scope,paths,edits){
 const EDIT_CONFLICT='Could not apply the batch. Check whether a file changed or is unavailable and request a fresh proposal.';
 REPO_ERRORS.push(EDIT_CONFLICT);
 export async function applyLocalEdits(scope,files,signal){
- let temporary;
+ let temporary,patchPathname,applied=false;
  try{
   await checkRoot(scope);
   // Read the live index again rather than relying on the proposal turn's index.
@@ -229,10 +269,18 @@ export async function applyLocalEdits(scope,files,signal){
    }
   }
   temporary=await mkdtemp(join(tmpdir(),'omnia-edit-'));
-  const path=join(temporary,'changes.patch');
-  await writeFile(path,patch,{mode:0o600});
-  await runGit(scope.root,['apply','--unidiff-zero','--whitespace=nowarn','--',path],signal);
-  for(const file of files)if(file.created)(scope.createdFiles??=new Set()).add(file.path);
- }catch{throw Error(EDIT_CONFLICT);}
+  patchPathname=join(temporary,'changes.patch');
+  await writeFile(patchPathname,patch,{mode:0o600});
+  await runGit(scope.root,['apply','--unidiff-zero','--whitespace=nowarn','--',patchPathname],signal);
+  applied=true;
+  const created=files.filter(file=>file.created).map(file=>file.path);
+  if(created.length){
+   await persistApprovedPaths(scope,created);
+   for(const path of created)(scope.createdFiles??=new Set()).add(path);
+  }
+ }catch{
+  if(applied&&patchPathname)await runGit(scope.root,['apply','-R','--unidiff-zero','--whitespace=nowarn','--',patchPathname]).catch(()=>{});
+  throw Error(EDIT_CONFLICT);
+ }
  finally{if(temporary)await rm(temporary,{recursive:true,force:true}).catch(()=>{});}
 }

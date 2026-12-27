@@ -122,6 +122,18 @@ test('multi-file approval can create a new nested file without overwriting colli
  assert.equal((await next('omnia_propose_repository_edit',{edits:[{path:'src/generated.ts',before:'42',after:'43'}]})).prepared,true);
  await applyLocalEdits(scope,second);
  assert.equal(await readFile(join(root,'src','generated.ts'),'utf8'),'export const answer = 43;\n');
+ // A fresh repository scope (as after disconnect/reconnect or an account switch)
+ // discovers approved untracked files from per-worktree Git metadata.
+ const reconnected=await inspectLocalRepository(root);
+ const afterReconnect=localRepositoryTools(reconnected);
+ assert.ok((await afterReconnect('omnia_list_repository',{prefix:'src/',offset:0})).paths.includes('src/generated.ts'));
+ assert.equal((await afterReconnect('omnia_read_repository_file',{path:'src/generated.ts'})).text,'export const answer = 43;\n');
+ let afterReconnectProposal;
+ const editing=localRepositoryTools(reconnected,undefined,files=>{afterReconnectProposal=files;});
+ assert.equal((await editing('omnia_propose_repository_edit',{edits:[{path:'src/generated.ts',before:'43',after:'44'}]})).prepared,true);
+ await applyLocalEdits(reconnected,afterReconnectProposal);
+ const restarted=localRepositoryTools(await inspectLocalRepository(root));
+ assert.equal((await restarted('omnia_read_repository_file',{path:'src/generated.ts'})).text,'export const answer = 44;\n');
 });
 
 test('new-file proposals reject missing parents, traversal, reserved files and existing targets',async t=>{
