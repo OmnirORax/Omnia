@@ -158,7 +158,7 @@ export function localChatGPTPlugin(){
       finally{if(ledger)await ledger.save().catch(()=>{console.warn('ChatGPT diagnostics ledger unavailable.');});}
       return {data};
      }
-     if(!['chat','estimate'].includes(body.action)||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt)||body.webSearch!==undefined&&typeof body.webSearch!=='boolean'||body.webSearch===true&&(!api||!supportsWebSearch(body.model)))return {status:400,data:{error:'Invalid chat request or unsupported web search provider.'}};
+     if(!['chat','estimate'].includes(body.action)||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt)||body.webSearch!==undefined&&typeof body.webSearch!=='boolean'||body.webSearch===true&&(!api||!supportsWebSearch(body.model))||body.reasoningSummary!==undefined&&typeof body.reasoningSummary!=='boolean'||body.reasoningSummary===true&&(!api||!reasoningChoices(body.model).length)return {status:400,data:{error:'Invalid chat request or unsupported web search provider.'}};
      if(api&&body.billing!=='api'||!api&&body.billing==='api')return {status:400,data:{error:'Confirm the selected billing account.'}};
      if(body.maxOutput!==undefined&&(!api||!validOutputLimit(body.maxOutput)))return {status:400,data:{error:'Invalid API output limit.'}};
      if(body.cacheMode!==undefined&&(!api||!supportsCacheBreakpoints(body.model)||!['marked','off'].includes(body.cacheMode)))return {status:400,data:{error:'Unsupported prompt cache mode.'}};
@@ -194,7 +194,7 @@ export function localChatGPTPlugin(){
      emit({omitted,context,prefix});
      let limited=false,usage,result;
      try{
-      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{usage??=value;},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,onCitations:citations=>emit({citations})});
+      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{usage??=value;},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta})});
      }finally{
       const cost=api&&usage?estimateApiCost(body.model,usage):undefined;
       let totals;

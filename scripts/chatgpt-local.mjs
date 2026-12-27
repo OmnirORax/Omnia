@@ -215,7 +215,7 @@ function safeInferenceMessage(value,secrets){
   .replace(/\b[A-Za-z0-9_+\/=-]{24,}\b/g,'[redacted]')
   .slice(0,240);
 }
-export async function streamText(response,onDelta=()=>{},secrets=[],onUsage=()=>{},{api=false,onLimit=()=>{},onCitations=()=>{}}={}){
+export async function streamText(response,onDelta=()=>{},secrets=[],onUsage=()=>{},{api=false,onLimit=()=>{},onCitations=()=>{},onReasoningSummary=()=>{}}={}){
  let metadata=responseMetadata(response);
  if(response.ok&&response.body&&metadata.media==='missing'){
   const inspected=await inspectMissingContentType(response);
@@ -225,13 +225,16 @@ export async function streamText(response,onDelta=()=>{},secrets=[],onUsage=()=>
   metadata={...metadata,media:'text/event-stream'};
  }
  if(!response.ok||!response.body||metadata.media!=='text/event-stream')throw await unexpectedResponse(response,metadata,api);
- const decoder=new TextDecoder();let buffer='',lines=[],text='',complete=false;
+ const decoder=new TextDecoder();let buffer='',lines=[],text='',complete=false,reasoningSummary='';
  function event(){
   if(!lines.length)return;
   const data=lines.join('\n');lines=[];
   if(data==='[DONE]')return;
   let item;try{item=JSON.parse(data);}catch{throw Error('Invalid inference event JSON. ('+metadata.description+').');}
   if(item.type==='response.output_text.delta'&&typeof item.delta==='string'){text+=item.delta;onDelta(item.delta);}
+  if(item.type==='response.reasoning_summary_text.delta'&&typeof item.delta==='string'){
+   reasoningSummary+=item.delta;if(reasoningSummary.length>12000)throw Error('Reasoning summary exceeds the display limit.');onReasoningSummary(item.delta);
+  }
   if(item.type==='response.output_text.done'&&Array.isArray(item.annotations)){
    const citations=item.annotations.filter(a=>a.type==='url_citation'&&typeof a.url==='string'&&/^https:\/\//i.test(a.url)).map(a=>({url:a.url,title:typeof a.title==='string'?a.title:a.url}));
    if(citations.length)onCitations(citations);
@@ -284,14 +287,15 @@ export async function generateImage(profile,prompt,{size='1024x1024',quality='me
 export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort,signal,onUsage,maxOutput,onLimit,cacheMode,options={}){
  const api=profile.provider==='api';
  assert(options.webSearch===undefined||options.webSearch===false||api&&supportsWebSearch(model),'Web search is unavailable for this account or model.');
+ assert(options.reasoningSummary===undefined||options.reasoningSummary===false||api&&reasoningChoices(model).length>0,'Reasoning summaries are unavailable for this account or model.');
  assert(cacheMode===undefined||(api&&supportsCacheBreakpoints(model)&&['marked','off'].includes(cacheMode)),'Unsupported prompt cache mode.');
  assert(maxOutput===undefined||(api&&validOutputLimit(maxOutput)),'Invalid API output limit.');
  assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');
  assert(api?nonempty(profile.apiKey):profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
   headers:{authorization:'Bearer '+(api?profile.apiKey:profile.accessToken),'content-type':'application/json',accept:'text/event-stream'},
-  body:JSON.stringify({model,input:typeof input==='string'?[{role:'user',content:input}]:input,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(maxOutput===undefined?{}:{max_output_tokens:maxOutput}),...(options.webSearch?{tools:[{type:'web_search',search_context_size:'medium'}],tool_choice:'auto'}:{})}:{}),...(effort===undefined?{}:{reasoning:{effort}})})});
- return streamText(response,onDelta,[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:m.content.flatMap(part=>[part.text,part.image_url,part.file_data])))],onUsage,{api,onLimit,onCitations:options.onCitations});
+  body:JSON.stringify({model,input:typeof input==='string'?[{role:'user',content:input}]:input,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(maxOutput===undefined?{}:{max_output_tokens:maxOutput}),...(options.webSearch?{tools:[{type:'web_search',search_context_size:'medium'}],tool_choice:'auto'}:{})}:{}),...(effort!==undefined||options.reasoningSummary?{reasoning:{...(effort===undefined?{}:{effort}),...(options.reasoningSummary?{summary:'auto'}:{})}}:{})})});
+ return streamText(response,onDelta,[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:m.content.flatMap(part=>[part.text,part.image_url,part.file_data])))],onUsage,{api,onLimit,onCitations:options.onCitations,onReasoningSummary:options.onReasoningSummary});
 }
 
 // A single CLI process owns one credential store at a time; the lock prevents
