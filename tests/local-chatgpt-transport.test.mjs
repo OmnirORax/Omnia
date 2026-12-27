@@ -71,7 +71,7 @@ test('web search is opt-in and passed only to eligible paid API inference',async
  assert.deepEqual(body.tools,[{type:'web_search',search_context_size:'medium'}]);
  assert.equal(body.tool_choice,'auto');
  await assert.rejects(infer(api,'chat-latest','find recent facts',()=>{},async()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{webSearch:true}),/Web search is unavailable/);
- await assert.rejects(infer(subscription,'gpt-6.2-sol','hello',()=>{},async()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{webSearch:true}),/ChatGPT plan usage/);
+ await assert.rejects(infer(subscription,'gpt-6.2-sol','hello',()=>{},async()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{webSearch:true}),/Web search is unavailable/);
 });
 
 test('image attachment input validates data URLs and rejects remote URLs',async()=>{
