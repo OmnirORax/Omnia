@@ -52,7 +52,7 @@ test('GitHub write API is restricted to scoped repository paths and explicit wri
  await write('/repos/owner/project/git/refs','POST',{ref:'refs/heads/omnia/ai-test',sha:'a'.repeat(40)});
  assert.equal(calls[0].options.method,'POST');
  assert.equal(JSON.parse(calls[0].options.body).ref,'refs/heads/omnia/ai-test');
- await assert.rejects(write('https://evil.example/repos/owner/project','POST',{}),/Invalid GitHub write request/);
- await assert.rejects(write('/repos/owner/project/contents/file','DELETE',{}),/Invalid GitHub write request/);
- await assert.rejects(write('/user','POST',{}),/Invalid GitHub write request/);
+ assert.throws(()=>write('https://evil.example/repos/owner/project','POST',{}),/Invalid GitHub write request/);
+ assert.throws(()=>write('/repos/owner/project/contents/file','DELETE',{}),/Invalid GitHub write request/);
+ assert.throws(()=>write('/user','POST',{}),/Invalid GitHub write request/);
 });
