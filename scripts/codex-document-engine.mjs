@@ -18,7 +18,7 @@ function withinWorkspace(root,path){const rel=relative(root,path);return rel==='
 const CONFIG=`model_provider = "openai_chatgpt_plan"
 approval_policy = "on-request"
 sandbox_mode = "read-only"
-web_search = "disabled"
+web_search = false
 [model_providers.openai_chatgpt_plan]
 name = "ChatGPT plan"
 base_url = "https://api.openai.com/v1"
