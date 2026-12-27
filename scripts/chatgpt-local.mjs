@@ -299,15 +299,18 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
  assert(options.webSearch===undefined||options.webSearch===false||api&&supportsWebSearch(model),'Web search is unavailable for this account or model.');
  assert(options.reasoningSummary===undefined||options.reasoningSummary===false||api&&reasoningChoices(model).length>0,'Reasoning summaries are unavailable for this account or model.');
  assert(options.workspaceTools===undefined||options.workspaceTools===false||api&&supportsFunctionTools(model)&&Array.isArray(options.workspaceNodes),'Workspace tools are unavailable for this account or model.');
- assert(options.githubScope===undefined||api&&supportsFunctionTools(model)&&validGithubScope(options.githubScope),'GitHub tools are unavailable for this account or model.');
+ assert(options.githubScope===undefined||supportsFunctionTools(model)&&validGithubScope(options.githubScope),'GitHub tools are unavailable for this account or model.');
  const functionTools=Boolean(options.workspaceTools||options.githubScope);
  assert(cacheMode===undefined||(api&&supportsCacheBreakpoints(model)&&['marked','off'].includes(cacheMode)),'Unsupported prompt cache mode.');
  assert(maxOutput===undefined||(api&&validOutputLimit(maxOutput)),'Invalid API output limit.');
  assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');
  assert(api?nonempty(profile.apiKey):profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
  const secrets=[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:Array.isArray(m.content)?m.content.flatMap(part=>[part.text,part.image_url,part.file_data]):[]))];
- const initial=typeof input==='string'?[{role:'user',content:input}]:input;
+ const initial=typeof input==='string'?[{role:'user',content:input}]:[...input];
  const tools=[...(options.webSearch?[{type:'web_search',search_context_size:'medium'}]:[]),...(options.workspaceTools?[workspaceSearchTool]:[]),...(options.githubScope?[githubReadTool]:[])];
+ // ChatGPT plan usage supports client-executed function tools through an
+ // additional_tools input item, not the API-only top-level tools parameter.
+ if(!api&&tools.length)initial.push({type:'additional_tools',role:'developer',tools});
  let cumulativeOutput=0;
  const run=async(requestInput)=>{
   const requestMaxOutput=functionTools&&maxOutput!==undefined?maxOutput-cumulativeOutput:maxOutput;
@@ -315,7 +318,7 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
   let roundUsage;
   const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
    headers:{authorization:'Bearer '+(api?profile.apiKey:profile.accessToken),'content-type':'application/json',accept:'text/event-stream'},
-   body:JSON.stringify({model,input:requestInput,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(requestMaxOutput===undefined?{}:{max_output_tokens:requestMaxOutput}),...(tools.length?{tools,tool_choice:'auto',...(functionTools?{parallel_tool_calls:false}:{})}:{})}:{}),...(effort!==undefined||options.reasoningSummary?{reasoning:{...(effort===undefined?{}:{effort}),...(options.reasoningSummary?{summary:'auto'}:{})}}:{})})});
+   body:JSON.stringify({model,input:requestInput,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(requestMaxOutput===undefined?{}:{max_output_tokens:requestMaxOutput}),...(api&&tools.length?{tools,tool_choice:'auto',...(functionTools?{parallel_tool_calls:false}:{})}:{})}:{}),...(effort!==undefined||options.reasoningSummary?{reasoning:{...(effort===undefined?{}:{effort}),...(options.reasoningSummary?{summary:'auto'}:{})}}:{})})});
   let outputItems=[];
   const text=await streamText(response,onDelta,secrets,value=>{roundUsage=value;onUsage?.(value);},{api,onLimit,onCitations:options.onCitations,onReasoningSummary:options.onReasoningSummary,onOutputItems:items=>{outputItems=items;}});
   if(functionTools&&maxOutput!==undefined&&outputItems.some(item=>item?.type==='function_call')&&roundUsage?.output===undefined)throw Error('Workspace tool call usage unavailable; cannot enforce output budget.');
