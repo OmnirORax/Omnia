@@ -70,3 +70,24 @@ test('tool call count is bounded and cancellation stops further reads',async t=>
  const fresh=localRepositoryTools(scope,controller.signal);
  controller.abort();await assert.rejects(fresh('omnia_list_repository',{prefix:'',offset:0}),/abort/i);
 });
+
+test('multi-file proposal stays read-only until approval and rejects stale batches',async t=>{
+ const {root}=await fixture(t);
+ const {applyLocalEdits}=await import('../scripts/codex-local-repository.mjs');
+ const scope=await inspectLocalRepository(root);
+ let proposal;
+ const tools=localRepositoryTools(scope,undefined,files=>{proposal=files;});
+ const result=await tools('omnia_propose_repository_edit',{edits:[
+  {path:'package.json',before:'fixture',after:'reviewed'},
+  {path:'src/main.ts',before:'updated',after:'approved'}
+ ]});
+ assert.equal(result.prepared,true);
+ assert.match(await readFile(join(root,'package.json'),'utf8'),/fixture/);
+ await writeFile(join(root,'src','main.ts'),'stale\n');
+ await assert.rejects(applyLocalEdits(scope,proposal),/Could not apply/);
+ assert.match(await readFile(join(root,'package.json'),'utf8'),/fixture/);
+ await writeFile(join(root,'src','main.ts'),'first\nupdated\nthird\n');
+ await applyLocalEdits(scope,proposal);
+ assert.match(await readFile(join(root,'package.json'),'utf8'),/reviewed/);
+ assert.equal(await readFile(join(root,'src','main.ts'),'utf8'),'first\napproved\nthird\n');
+});

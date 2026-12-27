@@ -1,4 +1,4 @@
-import {localRepositoryGrants,REPO_ERRORS} from './codex-local-repository.mjs';
+import {localRepositoryGrants,REPO_ERRORS,applyLocalEdits} from './codex-local-repository.mjs';
 import {inferCodexDocument,validateCodexRequest,CODEX_ERRORS} from './codex-document-engine.mjs';
 import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubWriteApi,githubRepositories,storeGithubCredential,forgetGithubCredential} from './github-app-auth.mjs';
 import {resolveGithubScope,validGithubScope,readGithubRepository,proposeGithubEdit} from './github-chat-tools.mjs';
@@ -105,7 +105,7 @@ export async function saveSelection(state,save,body,catalog){
 export function localChatGPTPlugin(){
  const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt'),prefixes=prefixTracker(),githubDevice=githubDeviceFlow();
  let githubAllowed;
- const githubProposals=new Map(),codexRepositories=localRepositoryGrants();
+ const githubProposals=new Map(),codexRepositories=localRepositoryGrants(),localEdits=new Map();
  const allowedGithub=(credential,scope)=>{if(githubAllowed?.connection!==credential.connection||!githubAllowed.repositories.has(scope?.repository))throw Error('Select an installed GitHub repository after refreshing repositories.');};
  return {name:'omnium-local-chatgpt',apply:'serve',configureServer(server){
   server.middlewares.use(async(req,res,next)=>{
@@ -172,6 +172,16 @@ export function localChatGPTPlugin(){
      }
      const index=body.account;
      if(!Number.isInteger(index)||!connected(state.profiles[index]))return {status:400,data:{error:'Select a saved ChatGPT connection.'}};
+     if(body.action==='codex-repository-apply'){
+      stage='Codex edit approval';
+      const profile=state.profiles[index];
+      const scope=codexRepositories.resolve(body.repositoryId,index,profile,body.document);
+      const proposal=localEdits.get(body.id);
+      if(!proposal||proposal.scope!==scope||proposal.expires<=Date.now())return {status:409,data:{error:'Local edit proposal expired. Request a fresh proposal.'}};
+      localEdits.delete(body.id);
+      await applyLocalEdits(scope,proposal.files,controller.signal);
+      return {data:{ok:true}};
+     }
      if(['codex-repository-connect','codex-repository-disconnect'].includes(body.action)){
       stage='Codex repository selection';
       const profile=state.profiles[index];
@@ -267,9 +277,9 @@ export function localChatGPTPlugin(){
      res.flushHeaders();
      const emit=data=>{if(!res.destroyed)res.write(JSON.stringify(data)+'\n');};
      emit({omitted,context,prefix});
-     let limited=false,usage,result;
+     let limited=false,usage,result,localProposal;
      try{
-      result=codex?await inferCodexDocument(profile,body.model,input,delta=>emit({delta}),body.effort,controller.signal,codexRepository,status=>emit({toolStatus:status})):await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubScope?(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,get):undefined,onGithubProposal:proposal=>{const id=randomUUID();githubProposals.set(id,{...proposal,connection:githubScope.connection,expiresAt:Date.now()+15*60*1000});emit({githubProposal:{id,repository:proposal.repository,ref:proposal.ref,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed}});},onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
+      result=codex?await inferCodexDocument(profile,body.model,input,delta=>emit({delta}),body.effort,controller.signal,codexRepository,status=>emit({toolStatus:status}),files=>{localProposal=files;}):await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubScope?(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,get):undefined,onGithubProposal:proposal=>{const id=randomUUID();githubProposals.set(id,{...proposal,connection:githubScope.connection,expiresAt:Date.now()+15*60*1000});emit({githubProposal:{id,repository:proposal.repository,ref:proposal.ref,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed}});},onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
      }finally{
       const cost=api&&usage?estimateApiCost(body.model,usage):undefined;
       let totals;
@@ -278,6 +288,13 @@ export function localChatGPTPlugin(){
        catch{console.warn('ChatGPT usage ledger unavailable.');}
       }
       emit({usage:{...usage,cost,ledger:totals,missingUsage:!usage}});
+     }
+     if(localProposal&&!controller.signal.aborted){
+      const id=randomUUID();
+      for(const [key,value] of localEdits)if(value.scope===codexRepository||value.expires<=Date.now())localEdits.delete(key);
+      while(localEdits.size>=32)localEdits.delete(localEdits.keys().next().value);
+      localEdits.set(id,{scope:codexRepository,files:localProposal,expires:Date.now()+15*60*1000});
+      emit({localProposal:{id,files:localProposal}});
      }
      emit({text:result,revision,limited});
     });
