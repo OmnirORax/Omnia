@@ -3,7 +3,7 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {homedir,tmpdir} from 'node:os';
 import {join,delimiter,resolve} from 'node:path';
-import {mkdtemp,mkdir,writeFile,rm,access} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,rm,access} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {randomUUID} from 'node:crypto';
 
