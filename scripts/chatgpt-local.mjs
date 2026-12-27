@@ -314,7 +314,7 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
    headers:{authorization:'Bearer '+(api?profile.apiKey:profile.accessToken),'content-type':'application/json',accept:'text/event-stream'},
    body:JSON.stringify({model,input:requestInput,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(requestMaxOutput===undefined?{}:{max_output_tokens:requestMaxOutput}),...(tools.length?{tools,tool_choice:'auto',...(options.workspaceTools?{parallel_tool_calls:false}:{})}:{})}:{}),...(effort!==undefined||options.reasoningSummary?{reasoning:{...(effort===undefined?{}:{effort}),...(options.reasoningSummary?{summary:'auto'}:{})}}:{})})});
   let outputItems=[];
-  const text=await streamText(response,onDelta,secrets,value=>{roundUsage=value;onUsage(value);},{api,onLimit,onCitations:options.onCitations,onReasoningSummary:options.onReasoningSummary,onOutputItems:items=>{outputItems=items;}});
+  const text=await streamText(response,onDelta,secrets,value=>{roundUsage=value;onUsage?.(value);},{api,onLimit,onCitations:options.onCitations,onReasoningSummary:options.onReasoningSummary,onOutputItems:items=>{outputItems=items;}});
   if(options.workspaceTools&&maxOutput!==undefined&&outputItems.some(item=>item?.type==='function_call')&&roundUsage?.output===undefined)throw Error('Workspace tool call usage unavailable; cannot enforce output budget.');
   cumulativeOutput+=roundUsage?.output??0;
   if(options.workspaceTools&&maxOutput!==undefined&&cumulativeOutput>maxOutput)throw Error('Workspace tool call output budget reached.');
