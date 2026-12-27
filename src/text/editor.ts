@@ -159,15 +159,16 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   localReview.append(localReviewTitle,localReviewFiles,applyLocal,discardLocal);
   let pendingLocal:{id:string;repositoryId:string}|undefined;
   const clearLocal=()=>{pendingLocal=undefined;localReview.hidden=true;localReviewFiles.replaceChildren();};
-  discardLocal.onclick=clearLocal;
-  applyLocal.onclick=async()=>{
+  const resolveLocal=async(dismiss:boolean)=>{
     if(chatting||loading||!pendingLocal||codexRepo?.id!==pendingLocal.repositoryId)return;
     const {id,repositoryId}=pendingLocal,account=codexRepo.account;
     loading=true;updateControls();
-    try{await chat.applyLocalProposal(account,repositoryId,id);feedback('Reviewed local changes applied.');}
+    try{await chat.applyLocalProposal(account,repositoryId,id,dismiss);clearLocal();feedback(dismiss?'Local changes dismissed.':'Reviewed local changes applied.');}
     catch(error){feedback(error instanceof Error?error.message:String(error));}
-    finally{clearLocal();loading=false;if(view.root.isConnected)updateControls();}
+    finally{loading=false;if(view.root.isConnected)updateControls();}
   };
+  applyLocal.onclick=()=>void resolveLocal(false);
+  discardLocal.onclick=()=>void resolveLocal(true);
   const codexRepoButton=makeButton('Local repo'),codexRepoPanel=document.createElement('div'),codexRepoPath=document.createElement('input'),codexRepoConnect=makeButton('Connect read-only');
   codexRepoPanel.className='document-tools document-chat-controls';codexRepoPanel.hidden=true;
   codexRepoPath.placeholder='Local Git repository root';codexRepoPath.setAttribute('aria-label','Local Git repository root');codexRepoPanel.append(codexRepoPath,codexRepoConnect);
@@ -198,7 +199,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     codexRepoButton.textContent=codexRepo?'Local repo ✓':'Local repo';codexRepoButton.title=codexRepo?.path??'Select local Git repository';codexRepoButton.setAttribute('aria-expanded',String(!codexRepoPanel.hidden));
     codexRepoPath.disabled=busy||!!codexRepo;codexRepoConnect.disabled=busy||(!codexRepo&&!codexRepoPath.value.trim());codexRepoConnect.textContent=codexRepo?'Disconnect':'Connect read-only';
     if(pendingLocal&&pendingLocal.repositoryId!==codexRepo?.id)clearLocal();
-    localReview.hidden=!codex||!pendingLocal;applyLocal.disabled=busy;
+    localReview.hidden=!codex||!pendingLocal;applyLocal.disabled=discardLocal.disabled=busy;
     const githubEligible=!!selectedAccount()?.connected&&['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
     if(!githubEligible){workspaceToolsEnabled=false;githubScope=undefined;}
     // GitHub account authorization is independent of the inference provider.
@@ -843,11 +844,24 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(!view.root.isConnected||!codexRepo)return;
         pendingLocal={id:proposal.id,repositoryId:codexRepo.id};
         localReviewTitle.textContent='Review local changes ('+proposal.files.length+' files)';
-        localReviewFiles.replaceChildren(...proposal.files.map(file=>{
+        const reviewText=(file:typeof proposal.files[number])=>file.path+'\nBefore\n'+file.change.before+'\nAfter\n'+file.change.after;
+        const copy=(label:string,value:string)=>{
+          const button=makeButton(label);
+          button.onclick=async()=>{
+            try{await navigator.clipboard.writeText(value);feedback('Review text copied.');}
+            catch{feedback('Clipboard unavailable. Select and copy the review text.');}
+          };
+          return button;
+        };
+        localReviewFiles.replaceChildren(copy('Copy all changes',proposal.files.map(reviewText).join('\n\n')),...proposal.files.map(file=>{
           const section=document.createElement('details'),name=document.createElement('summary'),diff=document.createElement('pre');
-          name.textContent=file.path;diff.className='document-chat-reasoning-text';diff.style.whiteSpace='pre-wrap';
-          diff.textContent='Before\n'+file.original+'\nAfter\n'+file.proposed;
-          section.append(name,diff);return section;
+          name.textContent=file.path;diff.className='document-chat-reasoning-text';
+          Object.assign(diff.style,{whiteSpace:'pre-wrap',overflow:'auto',maxHeight:'12rem',maxWidth:'100%',overflowWrap:'anywhere',userSelect:'text'});
+          diff.tabIndex=0;
+          for(const event of ['pointerdown','mousedown','wheel','keydown'])diff.addEventListener(event,event=>event.stopPropagation());
+          diff.textContent=reviewText(file);
+          section.open=true;
+          section.append(name,copy('Copy change',diff.textContent),diff);return section;
         }));
         localReview.hidden=false;localReview.open=true;applyLocal.disabled=true;
       });

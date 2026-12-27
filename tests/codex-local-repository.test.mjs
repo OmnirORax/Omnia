@@ -91,3 +91,17 @@ test('multi-file proposal stays read-only until approval and rejects stale batch
  assert.match(await readFile(join(root,'package.json'),'utf8'),/reviewed/);
  assert.equal(await readFile(join(root,'src','main.ts'),'utf8'),'first\napproved\nthird\n');
 });
+
+test('read defaults and pending review return exact text without writing',async t=>{
+ const {root}=await fixture(t);
+ const scope=await inspectLocalRepository(root);
+ await writeFile(join(root,'src','main.ts'),'first\r\nupdated 😀\r\nthird\r\n');
+ let pending;
+ const tools=localRepositoryTools(scope,undefined,files=>{pending=files;},()=>pending);
+ assert.match((await tools('omnia_read_repository_file',{path:'src/main.ts'})).text,/updated 😀/);
+ assert.match((await tools('omnia_read_repository_file',{path:'src/main.ts',line_count:201})).error,/200/);
+ assert.ok((await tools('omnia_read_pending_edit',{path:''})).error);
+ assert.equal((await tools('omnia_propose_repository_edit',{edits:[{path:'src/main.ts',before:'updated 😀\nthird',after:'reviewed 😀\nthird'}]})).prepared,true);
+ assert.deepEqual(await tools('omnia_read_pending_edit',{path:'src/main.ts'}),{path:'src/main.ts',before:'updated 😀\r\nthird',after:'reviewed 😀\r\nthird'});
+ assert.equal(await readFile(join(root,'src','main.ts'),'utf8'),'first\r\nupdated 😀\r\nthird\r\n');
+});

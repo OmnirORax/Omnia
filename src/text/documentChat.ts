@@ -8,7 +8,7 @@ export type ChatContext={used:number;budget:number;window:number;start:number;of
 export type GithubScope={repository:string;ref?:string;connection?:string};
 export type GithubAuthStatus={connected:boolean;login?:string;clientId?:string;connection?:string};
 type ToolStatus={name:'search_workspace_nodes'|'read_github_repository'|'propose_github_edit'|'read_local_repository';status:'running'|'completed'};
-export type LocalEditProposal={id:string;files:{path:string;original:string;proposed:string}[]};
+export type LocalEditProposal={id:string;files:{path:string;original:string;proposed:string;change:{before:string;after:string}}[]};
 export type GithubEditProposal={id:string;repository:string;ref:string;path:string;summary:string;original:string;proposed:string};
 type Account={index:number;name:string;connected:boolean;provider?:'api'|'subscription'};
 type Selection={account:number;model:string;effort:string};
@@ -62,7 +62,7 @@ export function documentChat(origin:Origin){
   async estimate(prompt:string,signal:AbortSignal,account:number,model:string,effort:string|undefined,position:number|undefined,images:string[],linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[],billing:'api'|'subscription',maxOutput?:number,cacheMode?:'marked'|'off',files:{name:string;data:string}[]=[]){
    return request<{context:ChatContext;omitted:number;prefix:ChatPrefix;quote?:ChatQuote;images:number;files:number}>({action:'estimate',document,prompt,account,model,effort,position,images,files,linked,billing,maxOutput,cacheMode},signal);
   },
-  async applyLocalProposal(account:number,repositoryId:string,id:string){return request<{ok:boolean}>({action:'codex-repository-apply',account,document,repositoryId,id});},
+  async applyLocalProposal(account:number,repositoryId:string,id:string,dismiss=false){return request<{ok:boolean}>({action:dismiss?'codex-repository-dismiss':'codex-repository-apply',account,document,repositoryId,id});},
   async codexRepositoryConnect(account:number,path:string,signal:AbortSignal){return request<{id:string;path:string;account:number}>({action:'codex-repository-connect',account,document,path,confirmRead:true},signal);},
   async codexRepositoryDisconnect(account:number,id:string,signal?:AbortSignal){return request<{ok:boolean}>({action:'codex-repository-disconnect',account,document,id},signal);},
   async githubStatus(signal:AbortSignal){return request<GithubAuthStatus>({action:'github-status'},signal);},
