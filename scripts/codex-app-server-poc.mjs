@@ -53,6 +53,7 @@ export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace
   const rl=createInterface({input:child.stdout});
   let settled=false,stage='initialize',threadId,turnId,output='',interrupting=false;
   const streamed=new Set();
+  const commandOutput=new Map();
   const finish=(error)=>{
    if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',abort);rl.close();
    child.stdin.end();child.kill();
@@ -98,8 +99,12 @@ export function runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox='workspace
      turnId=message.result.turn.id;stage='turn/completed';
     }else if(p?.threadId===threadId&&p?.turnId===turnId&&turnId&&message.method==='item/agentMessage/delta'){
      if(typeof p.delta==='string'){streamed.add(p.itemId);output+=p.delta;onDelta(p.delta);}
+    }else if(p?.threadId===threadId&&p?.turnId===turnId&&turnId&&message.method==='item/commandExecution/outputDelta'&&typeof p.itemId==='string'&&typeof p.delta==='string'){
+     commandOutput.set(p.itemId,(commandOutput.get(p.itemId)||'')+p.delta);
     }else if(p?.threadId===threadId&&p?.turnId===turnId&&turnId&&message.method==='item/completed'&&p.item?.type==='commandExecution'){
-     onCommandComplete(p.item);
+     const item=p.item;
+     const streamedOutput=commandOutput.get(item.id);
+     onCommandComplete({...item,...(typeof item.aggregatedOutput==='string'?{}:typeof streamedOutput==='string'?{aggregatedOutput:streamedOutput}:{})});
     }else if(p?.threadId===threadId&&p?.turnId===turnId&&turnId&&message.method==='item/completed'&&p.item?.type==='agentMessage'&&!streamed.has(p.item.id)){
      if(typeof p.item.text==='string'){output+=p.item.text;onDelta(p.item.text);}
     }else if(message.method==='turn/completed'&&p?.threadId===threadId&&p.turn?.id===turnId&&turnId){
@@ -136,13 +141,18 @@ test('total adds both operands', () => {
 export function engineeringEvidence(marker){
  let failed=false,passed=false;
  const seen=new Set();
+ const events=[];
  return {
   observe(item){
-   if(typeof item.id!=='string'||seen.has(item.id)||typeof item.command!=='string'||!item.command.includes('verify.test.mjs')||typeof item.aggregatedOutput!=='string')return;
+   const command=typeof item.command==='string'?item.command:Array.isArray(item.command)?item.command.join(' '):'';
+   const output=typeof item.aggregatedOutput==='string'?item.aggregatedOutput:'';
+   events.push({status:item.status??'unknown',exitCode:Number.isInteger(item.exitCode)?item.exitCode:null,command:command.slice(0,500),hasFailMarker:output.includes('OMNIA_TEST_FAIL:'+marker),hasPassMarker:output.includes('OMNIA_TEST_PASS:'+marker),outputLength:output.length});
+   if(typeof item.id!=='string'||seen.has(item.id)||!command.includes('verify.test.mjs')||!output)return;
    seen.add(item.id);
-   if(item.exitCode===1&&item.aggregatedOutput.includes('OMNIA_TEST_FAIL:'+marker)){failed=true;passed=false;}
-   else if(failed&&item.exitCode===0&&item.aggregatedOutput.includes('OMNIA_TEST_PASS:'+marker))passed=true;
+   if(item.exitCode===1&&output.includes('OMNIA_TEST_FAIL:'+marker)){failed=true;passed=false;}
+   else if(failed&&item.exitCode===0&&output.includes('OMNIA_TEST_PASS:'+marker))passed=true;
   },
+  get events(){return events;},
   verify(source,testSource){
    if(!failed||!passed)throw Error('Missing ordered Codex test evidence: expected a failing test command followed by a passing test command.');
    if(testSource!==engineeringFixture(marker).testSource)throw Error('The original test was modified.');
@@ -209,10 +219,15 @@ async function main(){
   const onSigint=()=>controller.abort();
   process.once('SIGINT',onSigint);
   try{
-   output=await runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox,onCommandComplete:item=>{
+   output=await runWorkspaceWriteTurn(child,{model,cwd,prompt,sandbox,onApproval:(method,params)=>{
+    if(engineeringMode)console.log('APPROVAL REQUEST: '+method+'; fields='+Object.keys(params).sort().join(', ')+'; decision=decline');
+    return {decision:'decline'};
+   },onCommandComplete:item=>{
     if(!engineeringMode)return;
     const wasFailed=evidence.failed,wasPassed=evidence.passed;
     evidence.observe(item);
+    const command=typeof item.command==='string'?item.command:Array.isArray(item.command)?item.command.join(' '):'[unavailable]';
+    console.log('COMMAND EVENT: status='+String(item.status??'unknown')+'; exitCode='+String(item.exitCode??'unavailable')+'; command='+command.slice(0,300));
     if(!wasFailed&&evidence.failed)console.log('OBSERVED: Codex ran the original test; exit code 1 (failed).');
     if(!wasPassed&&evidence.passed)console.log('OBSERVED: Codex reran the test; exit code 0 (passed).');
    },signal:controller.signal,redact});
@@ -222,6 +237,10 @@ async function main(){
    console.log('PASS: Codex inspected the selected local Git repository in a read-only sandbox.');
   }else if(engineeringMode){
    const [source,testSource]=await Promise.all([readFile(join(cwd,'total.mjs'),'utf8'),readFile(join(cwd,'verify.test.mjs'),'utf8')]);
+   if(!evidence.failed||!evidence.passed){
+    console.error('Codex response (diagnostic): '+output.slice(0,4000));
+    console.error('Command evidence: '+JSON.stringify(evidence.events));
+   }
    evidence.verify(source,testSource);
    console.log('PASS: Codex ran a failing test, diagnosed and repaired the source, then reran the unchanged test successfully in the disposable workspace.');
   }else{
