@@ -592,7 +592,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(shown&&view.root.isConnected){syncing=true;try{target.dispatch({changes:{from:at,to:target.state.doc.length,insert:''},selection,annotations:Transaction.addToHistory.of(false)});}finally{syncing=false;}}
       streaming=false;shown=false;
     }
-    let usageReceived=false,usageRoute=billing,requestPrefix:ChatPrefix|undefined;
+    let usageReceived=false,usageRoute=billing,requestPrefix:ChatPrefix|undefined,requestCitations:{url:string;title:string}[]=[];
     if(!preview)lastCacheUsage='Cache reuse: pending';
     usageDetail.textContent=preview?'Estimating…':'Request usage pending';chatting=true;updateControls();renderAttachments();input.readOnly=true;feedback(preview?'Preparing local estimate…':'ChatGPT is responding…');
     try{
@@ -628,7 +628,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{if(!view.root.isConnected)return;const unique=[...new Map(citations.map(c=>[c.url,c])).values()];if(!unique.length)return;const sourceText='\n\n**Web sources**\n'+unique.map(c=>'['+c.title.replace(/[\r\n\[\]]/g,' ').slice(0,180)+']('+c.url+')').join('\n')+'\n';received+=sourceText;pending+=sourceText;if(timer===undefined)timer=setTimeout(flush,50);});
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];});
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){
@@ -650,7 +650,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);
       if(!node||JSON.stringify(inherited(node,read()).text??{version:1,content:[]})!==original||!target.state.doc.eq(before)){feedback('Document changed during generation. Response not inserted.');return;}
-      const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+'\n\n**ChatGPT**\n'+result.text+'\n\n';
+      const sources=requestCitations.length?'\n\n**Web sources**\n'+requestCitations.map(c=>'['+c.title.replace(/[\r\n\[\]]/g,' ').slice(0,180)+']('+c.url+')').join('\n')+'\n':'';
+      const insert=(replaceFrom?'\n\n':'')+'**You**\n'+prompt+'\n\n**ChatGPT**\n'+result.text+sources+'\n\n';
       
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){

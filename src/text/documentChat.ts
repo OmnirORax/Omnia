@@ -20,14 +20,14 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
  if(!response.ok){const result=await response.json();throw Error(result.error||'Local ChatGPT unavailable.');}
  if(!response.body)throw Error('ChatGPT stream unavailable.');
  const reader=response.body.getReader(),decoder=new TextDecoder();
- let buffer='',text:string|undefined,revision:string|undefined,limited=false;
+ let buffer='',text:string|undefined,revision:string|undefined,limited=false,citations:{url:string;title:string}[]=[];
  function line(value:string){
   if(!value.trim())return;
   const item=JSON.parse(value);
   if(typeof item.error==='string')throw Error(item.error);
   if(typeof item.omitted==='number')onContext?.(item.omitted,item.context,item.prefix);
   if(item.usage)onUsage?.(item.usage);
-  if(Array.isArray(item.citations))onCitations?.(item.citations.filter((c:any)=>c&&typeof c.url==='string'&&/^https:\/\//i.test(c.url)&&typeof c.title==='string'));
+  if(Array.isArray(item.citations)){const safe=item.citations.filter((c:any)=>c&&typeof c.url==='string'&&/^https:\/\//i.test(c.url)&&typeof c.title==='string');citations.push(...safe);onCitations?.(safe);}
   if(typeof item.delta==='string')onDelta(item.delta);
   if(typeof item.text==='string'&&typeof item.revision==='string'){text=item.text;revision=item.revision;limited=item.limited===true;}
  }
@@ -40,7 +40,7 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
   }
   buffer+=decoder.decode();if(buffer)line(buffer);
   if(text===undefined||revision===undefined)throw Error('ChatGPT stream ended before completion.');
-  return {text,revision,limited};
+  return {text,revision,limited,citations:[...new Map(citations.map(c=>[c.url,c])).values()]};
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 export function documentChat(origin:Origin){
@@ -60,9 +60,9 @@ export function documentChat(origin:Origin){
   async models(account:number){return (await request<{models:Model[]}>({action:'models',account})).models;},
   async sync(account:number,turns:{role:string;content:string}[]){await request({action:'sync',account,document,turns});},
   async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void,linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[]=[],billing:'api'|'subscription'='subscription',maxOutput?:number,cacheMode?:'marked'|'off',maxEstimatedCost?:number,webSearch=false,onCitations?:(citations:{url:string;title:string}[])=>void){
-   const {text,revision,limited}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images,linked,billing,maxOutput,cacheMode,maxEstimatedCost,webSearch},onDelta,signal,onContext,onUsage,onCitations);
+   const {text,revision,limited,citations}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images,linked,billing,maxOutput,cacheMode,maxEstimatedCost,webSearch},onDelta,signal,onContext,onUsage,onCitations);
    if(!text.trim())throw Error(limited?'Output token limit reached before visible text was generated. Increase the limit.':'Empty ChatGPT response.');
-   return {text,limited,async accept(){await request<{ok:boolean}>({action:'accept',account,document,prompt,text,revision,position});}};
+   return {text,limited,citations,async accept(){await request<{ok:boolean}>({action:'accept',account,document,prompt,text,revision,position});}};
   }
  };
 }
