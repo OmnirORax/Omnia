@@ -331,8 +331,10 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
   for(const call of calls){
    if(typeof call.call_id!=='string'||!call.call_id||call.call_id.length>200)throw Error('Invalid workspace tool call.');
    if(++toolCount>4)throw Error('Workspace tool call limit reached.');
-   const output=call.name==='search_workspace_nodes'?searchWorkspaceNodes(options.workspaceNodes,call.arguments):{error:'Unknown workspace tool.'};
+   const known=call.name==='search_workspace_nodes';if(known)options.onToolStatus?.({name:'search_workspace_nodes',status:'running'});
+   const output=known?searchWorkspaceNodes(options.workspaceNodes,call.arguments):{error:'Unknown workspace tool.'};
    history.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify(output)});
+   if(known)options.onToolStatus?.({name:'search_workspace_nodes',status:'completed'});
   }
  }
  throw Error('Workspace tool call limit reached.');
