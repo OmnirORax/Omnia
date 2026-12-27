@@ -41,8 +41,9 @@ test('ordered bounded transcript stays data and provider credentials stay outsid
  const prompt=documentPrompt(messages);assert.deepEqual(JSON.parse(prompt.slice(prompt.indexOf('\n')+1)),messages);
  assert.throws(()=>documentPrompt([{role:'user',content:[{type:'input_image'}]}]));
  assert.deepEqual(childEnvironment({Path:'bin',OPENAI_API_KEY:'paid',CODEX_HOME:'old',ACCESS_TOKEN:'old',GH_TOKEN:'git'},'isolated','new'),{Path:'bin',CODEX_HOME:'isolated',ACCESS_TOKEN:'new'});
- const cfg=sandboxConfig('win32',{SYSTEMROOT:'C:\\Windows'});
- for(const setting of ['sandbox_mode = "read-only"','shell_tool = true','view_image = false','multi_agent = false','inherit = "none"','web_search = "disabled"','apps = false','plugins = false'])assert.ok(cfg.includes(setting),setting);
+ const cfg=sandboxConfig('win32',{SYSTEMROOT:'C:\\Windows'},{root:'C:\\snapshot',readableRoots:['C:\\snapshot','C:\\snapshot\\node_modules']});
+ for(const setting of ['default_permissions = "omnia_read"','[permissions.omnia_read]','extends = ":read-only"','[permissions.omnia_read.filesystem]','"C:\\\\snapshot" = "read"','"C:\\\\snapshot\\\\node_modules" = "read"','shell_tool = true','view_image = false','multi_agent = false','inherit = "none"','web_search = "disabled"','apps = false','plugins = false'])assert.ok(cfg.includes(setting),setting);
+ assert.doesNotMatch(cfg,/sandbox_mode\\s*=/);
  assert.match(cfg,/SystemRoot = "C:/);
 });
 

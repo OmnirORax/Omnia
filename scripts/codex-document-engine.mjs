@@ -51,8 +51,8 @@ export function childEnvironment(source,home,token){
 export function sandboxConfig(platform,source,workspace){
  const root=platform==='win32'?Object.entries(source).find(([key,value])=>key.toUpperCase()==='SYSTEMROOT'&&typeof value==='string'&&value.trim())?.[1]:undefined;
  if(platform==='win32'&&!root)throw Error('Windows SystemRoot is missing in the launcher environment.');
- const config=CONFIG.replace('sandbox_mode = "read-only"','default_permissions = "omnia_read"\\n[permissions.omnia_read]\\nextends = ":read-only"\\n[permissions.omnia_read.filesystem]\\n'+[workspace.root,...workspace.readableRoots.filter(path=>path!==workspace.root)].map(path=>JSON.stringify(path)+' = "read"').join('\\n'));
- return platform!=='win32'?config:config.replace('[features]',`[shell_environment_policy.set]\\nSystemRoot = ${JSON.stringify(root)}\\n[features]`)+'\\n[windows]\\nsandbox = "unelevated"\\n';
+ const config=CONFIG.replace('sandbox_mode = "read-only"','default_permissions = "omnia_read"\n[permissions.omnia_read]\nextends = ":read-only"\n[permissions.omnia_read.filesystem]\n'+[workspace.root,...workspace.readableRoots.filter(path=>path!==workspace.root)].map(path=>JSON.stringify(path)+' = "read"').join('\n'));
+ return platform!=='win32'?config:config.replace('[features]',`[shell_environment_policy.set]\nSystemRoot = ${JSON.stringify(root)}\n[features]`)+'\n[windows]\nsandbox = "unelevated"\n';
 }
 
 // Avoid cmd.exe quoting and shell execution. Global npm's Windows shim points
