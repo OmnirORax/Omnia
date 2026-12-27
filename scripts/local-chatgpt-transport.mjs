@@ -124,6 +124,16 @@ export function localChatGPTPlugin(){
     stage='credential store';
     const result=await withLocalStore(directory,async(state,save)=>{
      if(body.action==='github-status')return {data:githubAuthStatus(state)};
+      if(body.action==='github-open-pr'){
+       stage='GitHub pull request';
+       const {repository,head,base,title,body:description}=body;
+       if(typeof head!=='string'||!/^omnia\\/ai-[a-z0-9-]{1,80}$/.test(head)||typeof base!=='string'||base.length>200||typeof title!=='string'||!title.trim()||title.length>200||typeof description!=='string'||description.length>10000) return {status:400,data:{error:'Invalid pull request details.'}};
+       const credential=await activeGithub(state,save,controller.signal);
+       allowedGithub(credential,{repository});
+       const write=githubWriteApi(credential.accessToken);
+       const created=await write('/repos/'+repository+'/pulls','POST',{title:title.trim(),head,base,body:description},controller.signal);
+       return {data:{number:created.number,url:created.html_url,state:created.state}};
+      }
       if(body.action==='github-approve'){
        stage='GitHub approved commit';
        if(typeof body.proposalId!=='string'||body.proposalId.length>80)return {status:400,data:{error:'Invalid GitHub proposal approval.'}};
