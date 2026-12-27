@@ -24,12 +24,9 @@ async function main(){
    '-c','model_providers.openai_chatgpt_plan.env_key="ACCESS_TOKEN"',
    '-c','model_providers.openai_chatgpt_plan.wire_api="responses"',
    '-c','model_providers.openai_chatgpt_plan.requires_openai_auth=false',
-   '-c','model_providers.openai_chatgpt_plan.supports_websockets=false',
-   '-c','model_provider="openai_chatgpt_plan"'];
+   '-c','model_providers.openai_chatgpt_plan.supports_websockets=false'];
   const child=spawn('codex',args,{cwd:process.cwd(),env:{...process.env,ACCESS_TOKEN:profile.accessToken},stdio:['pipe','pipe','inherit'],shell:process.platform==='win32'});
   let nextId=0,threadId,turnId,finished=false,output='';
-  const pending=new Map();
-  const fail=(error)=>{if(finished)return;finished=true;clearTimeout(timer);child.kill();throw error;};
   const timer=setTimeout(()=>{if(!finished){finished=true;child.kill();console.error('Codex app-server timed out.');process.exitCode=1;}},timeoutMs);
   const send=(message)=>child.stdin.write(JSON.stringify(message)+'\\n');
   const rl=createInterface({input:child.stdout});
