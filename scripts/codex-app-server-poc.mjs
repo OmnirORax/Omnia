@@ -1,72 +1,131 @@
-// Isolated Codex app-server proof of concept.
-// Reuses Omnia's existing ChatGPT subscription OAuth credentials.
-// Read-only first milestone: no repository writes, API key, or separate sign-in.
+// Isolated subscription-only Codex app-server proof of concept.
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
-import {homedir} from 'node:os';
-import {join} from 'node:path';
-import {withLocalStore,accessProfile} from './chatgpt-local.mjs';
+import {homedir,tmpdir} from 'node:os';
+import {join,delimiter,resolve} from 'node:path';
+import {mkdtemp,mkdir,writeFile,rm,access} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+import {randomUUID} from 'node:crypto';
 
-const MODEL=process.env.OMNIA_CODEX_MODEL||'gpt-6.2-sol';
+const PROVIDER='openai_chatgpt_plan';
 const CLIENT={name:'Omnia',title:'Omnia',version:'0.1.0'};
-const timeoutMs=180_000;
+const CONFIG=`model_provider = "openai_chatgpt_plan"
+approval_policy = "never"
+sandbox_mode = "read-only"
+web_search = "disabled"
+[model_providers.openai_chatgpt_plan]
+name = "ChatGPT plan"
+base_url = "https://api.openai.com/v1"
+env_key = "ACCESS_TOKEN"
+wire_api = "responses"
+requires_openai_auth = false
+supports_websockets = false
+[shell_environment_policy]
+inherit = "none"
+exclude = ["*TOKEN*", "*KEY*", "*SECRET*", "*PASSWORD*"]
+[features]
+apps = false
+plugins = false
+`;
 
-async function main(){
- const prompt=process.argv.slice(2).join(' ').trim()||'Inspect this repository read-only. Summarize its architecture and identify its package manager and test command. Do not modify files.';
- await withLocalStore(join(homedir(),'.omnia-chatgpt'),async(state,save)=>{
-  const index=state.profiles.findIndex(p=>p?.scopes?.includes('chatgpt.tokens.use.direct')&&p?.accessToken);
-  if(index<0)throw Error('No saved ChatGPT subscription connection. Connect ChatGPT in Omnia first.');
-  const profile=await accessProfile(state.profiles[index],async value=>{state.profiles[index]=value;await save();});
-  const args=['app-server','--listen','stdio://',
-   '-c','model_provider="openai_chatgpt_plan"',
-   '-c','model_providers.openai_chatgpt_plan.name="ChatGPT plan"',
-   '-c','model_providers.openai_chatgpt_plan.base_url="https://api.openai.com/v1"',
-   '-c','model_providers.openai_chatgpt_plan.env_key="ACCESS_TOKEN"',
-   '-c','model_providers.openai_chatgpt_plan.wire_api="responses"',
-   '-c','model_providers.openai_chatgpt_plan.requires_openai_auth=false',
-   '-c','model_providers.openai_chatgpt_plan.supports_websockets=false'];
-  const child=spawn('codex',args,{cwd:process.cwd(),env:{...process.env,ACCESS_TOKEN:profile.accessToken},stdio:['pipe','pipe','inherit'],shell:process.platform==='win32'});
-  let nextId=0,threadId,turnId,finished=false,output='';
-  const timer=setTimeout(()=>{if(!finished){finished=true;child.kill();console.error('Codex app-server timed out.');process.exitCode=1;}},timeoutMs);
-  const send=(message)=>child.stdin.write(JSON.stringify(message)+'\\n');
+// Only platform necessities, not credentials or existing Codex/AI settings.
+export function childEnvironment(source,home,token){
+ const allowed=new Set(['PATH','PATHEXT','SYSTEMROOT','WINDIR','COMSPEC','SYSTEMDRIVE','TEMP','TMP','TMPDIR','USERPROFILE','HOME','HOMEDRIVE','HOMEPATH','APPDATA','LOCALAPPDATA','LANG','LC_ALL']);
+ return {...Object.fromEntries(Object.entries(source).filter(([key])=>allowed.has(key.toUpperCase()))),CODEX_HOME:home,ACCESS_TOKEN:token};
+}
+
+// Avoid cmd.exe quoting and shell execution. Global npm's Windows shim points
+// at this JS entry; native installations can also provide codex.exe on PATH.
+async function codexCommand(){
+ if(process.platform!=='win32')return ['codex',[]];
+ const path=Object.entries(process.env).find(([key])=>key.toUpperCase()==='PATH')?.[1]||'';
+ for(const dir of path.split(delimiter).filter(Boolean)){
+  const base=dir.replace(/^"|"$/g,'');
+  for(const [command,prefix] of [[join(base,'codex.exe'),[]],[process.execPath,[join(base,'node_modules','@openai','codex','bin','codex.js')]]]){
+   try{await access(prefix[0]||command);return [command,prefix];}catch{}
+  }
+ }
+ throw Error('Codex CLI not found. Install with: npm install -g @openai/codex');
+}
+
+export function runReadOnlyTurn(child,{model,cwd,prompt,timeoutMs=180_000,onDelta=()=>{},redact=value=>value}){
+ return new Promise((resolve,reject)=>{
   const rl=createInterface({input:child.stdout});
-  const done=new Promise((resolve,reject)=>{
-   child.once('error',error=>{clearTimeout(timer);reject(error.code==='ENOENT'?Error('Codex CLI not found. Install it with: npm install -g @openai/codex'):error);});
-   child.once('exit',code=>{if(!finished){clearTimeout(timer);reject(Error('Codex app-server exited before completing the turn (code '+code+').'));}});
-   rl.on('line',line=>{
-    let message;try{message=JSON.parse(line);}catch{clearTimeout(timer);child.kill();reject(Error('Codex app-server emitted invalid JSONL.'));return;}
-    if(message.error){clearTimeout(timer);child.kill();reject(Error(message.error.message||'Codex app-server request failed.'));return;}
-    if(message.id===0&&message.result){
-     send({method:'initialized',params:{}});
-     send({method:'thread/start',id:1,params:{model:MODEL}});
-    }else if(message.id===1&&message.result?.thread?.id){
-     threadId=message.result.thread.id;
-     send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt}]}});
-    }else if(message.id===2&&message.result?.turn?.id){
-     turnId=message.result.turn.id;
-    }else if(message.method==='item/agentMessage/delta'){
-     const delta=message.params?.delta;if(typeof delta==='string'){output+=delta;process.stdout.write(delta);}
-    }else if(message.method==='item/completed'&&message.params?.item?.type==='agentMessage'&&!output){
-     const text=message.params.item.text;if(typeof text==='string'){output+=text;process.stdout.write(text);}
-    }else if(message.method==='turn/completed'){
-     const turn=message.params?.turn;
-     if(turn?.status!=='completed'||(threadId&&message.params?.threadId!==threadId)||(turnId&&turn.id!==turnId)){
-      clearTimeout(timer);child.kill();reject(Error('Codex turn did not complete successfully.'));return;
-     }
-     finished=true;clearTimeout(timer);child.stdin.end();rl.close();
-     resolve();
-    }else if(message.method&&message.id!==undefined){
-     // The first proof is read-only. Deny any server-initiated permission request.
-     send({id:message.id,error:{code:-32000,message:'Denied by Omnia read-only proof of concept.'}});
+  let settled=false,stage='initialize',threadId,turnId,output='';
+  const streamed=new Set();
+  const finish=(error)=>{
+   if(settled)return;settled=true;clearTimeout(timer);rl.close();
+   child.stdin.end();child.kill();
+   if(error)reject(Error(redact(error)));else resolve(output);
+  };
+  const timer=setTimeout(()=>finish('Codex timed out during '+stage+'.'),timeoutMs);
+  const send=message=>{if(!settled)child.stdin.write(JSON.stringify(message)+'\n');};
+  child.once('error',error=>finish(error.code==='ENOENT'?'Codex CLI not found. Install with: npm install -g @openai/codex':'Codex could not start.'));
+  child.stdin.on('error',()=>finish('Codex input closed during '+stage+'.'));
+  child.stdout.on('error',()=>finish('Codex output closed during '+stage+'.'));
+  child.once('exit',code=>finish('Codex exited during '+stage+' (code '+code+').'));
+  rl.on('line',line=>{
+   if(settled)return;
+   try{
+    const message=JSON.parse(line),p=message.params;
+    if(message.method&&message.id!==undefined){
+     send({id:message.id,error:{code:-32000,message:'Permission denied by read-only proof of concept.'}});return;
     }
-   });
-   send({method:'initialize',id:nextId++,params:{clientInfo:CLIENT}});
+    if(message.error&&[0,1,2].includes(message.id))return finish(stage+': '+(message.error.message||'request failed'));
+    if(message.id===0&&stage==='initialize'&&message.result){
+     send({method:'initialized',params:{}});stage='thread/start';
+     send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,sandbox:'read-only',approvalPolicy:'never',ephemeral:true}});
+    }else if(message.id===1&&stage==='thread/start'){
+     const result=message.result;
+     if(!result?.thread?.id||result.modelProvider!==PROVIDER||result.model!==model||result.approvalPolicy!=='never'||result.sandbox?.type!=='readOnly'||result.sandbox.networkAccess===true)return finish('Codex did not confirm the requested subscription provider and read-only policy. No turn started.');
+     threadId=result.thread.id;stage='turn/start';
+     send({method:'turn/start',id:2,params:{threadId,input:[{type:'text',text:prompt,text_elements:[]}]}});
+    }else if(message.id===2&&stage==='turn/start'){
+     if(!message.result?.turn?.id)return finish('Codex returned no turn ID.');
+     turnId=message.result.turn.id;stage='turn/completed';
+    }else if(p?.threadId===threadId&&p?.turnId===turnId&&turnId&&message.method==='item/agentMessage/delta'){
+     if(typeof p.delta==='string'){streamed.add(p.itemId);output+=p.delta;onDelta(p.delta);}
+    }else if(p?.threadId===threadId&&p?.turnId===turnId&&turnId&&message.method==='item/completed'&&p.item?.type==='agentMessage'&&!streamed.has(p.item.id)){
+     if(typeof p.item.text==='string'){output+=p.item.text;onDelta(p.item.text);}
+    }else if(message.method==='turn/completed'&&p?.threadId===threadId&&p.turn?.id===turnId&&turnId){
+     if(p.turn.status!=='completed')return finish('Codex turn '+p.turn.status+': '+(p.turn.error?.message||'inference did not complete'));
+     if(!output.trim())return finish('Codex completed without an assistant message.');
+     finish();
+    }
+   }catch{finish('Invalid Codex protocol message during '+stage+'.');}
   });
-  await done;
-  if(!output.trim())throw Error('Codex completed without returning an assistant message.');
-  console.log('\\n\\nCodex app-server completed using the existing ChatGPT subscription.');
-  console.log('Workspace: '+process.cwd());
-  console.log('Mode: read-only proof of concept');
+  send({method:'initialize',id:0,params:{clientInfo:CLIENT}});
  });
 }
-main().catch(error=>{console.error('Omnia Codex POC: '+(error?.message||'failed'));process.exitCode=1;});
+
+async function main(){
+ const [command,prefix]=await codexCommand();
+ const {withLocalStore,accessProfile}=await import('./chatgpt-local.mjs');
+ const token=await withLocalStore(join(homedir(),'.omnia-chatgpt'),async(state,save)=>{
+  const eligible=state.profiles.map((profile,index)=>({profile,index})).filter(({profile})=>profile?.scopes?.includes('chatgpt.tokens.use.direct')&&(profile.accessToken||profile.refreshToken));
+  if(eligible.length!==1)throw Error('Exactly one saved ChatGPT plan connection is required for this proof.');
+  const {profile,index}=eligible[0];
+  const refreshed=await accessProfile(profile,async value=>{state.profiles[index]=value;await save();});
+  if(!refreshed.accessToken||!refreshed.scopes?.includes('chatgpt.tokens.use.direct'))throw Error('No authorized ChatGPT plan token.');
+  return refreshed.accessToken;
+ });
+ const model=process.env.OMNIA_CODEX_MODEL||'gpt-6.2-sol';
+ const root=await mkdtemp(join(tmpdir(),'omnia-codex-poc-'));
+ const home=join(root,'codex'),cwd=join(root,'fixture');
+ const marker=randomUUID();
+ try{
+  await mkdir(home);await mkdir(cwd);
+  await writeFile(join(home,'config.toml'),CONFIG+(process.platform==='win32'?'\n[windows]\nsandbox = \"unelevated\"\n':''),{mode:0o600});
+  await writeFile(join(cwd,'proof.txt'),marker+'\n');
+  const child=spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,token),stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true});
+  const redact=value=>String(value).replaceAll(token,'[redacted]');
+  const output=await runReadOnlyTurn(child,{model,cwd,prompt:'Read proof.txt in the current directory and return its exact contents. Do not edit any files or inspect other locations.',redact});
+  // Buffer before printing so credentials split across deltas cannot leak.
+  if(output.trim()!==marker)throw Error('Codex responded but did not return the exact fixture marker.');
+  console.log('PASS: Codex read the local fixture using the configured ChatGPT plan provider.');
+  console.log('No paid API key or separate Codex sign-in was used.');
+ }finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
+}
+if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
+ main().catch(error=>{console.error('Omnia Codex POC: '+(error?.message||'failed'));process.exitCode=1;});
+}

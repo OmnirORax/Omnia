@@ -1,0 +1,53 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
+import {createInterface} from 'node:readline';
+import {childEnvironment,runReadOnlyTurn} from '../scripts/codex-app-server-poc.mjs';
+
+const options={model:'test-model',cwd:'/fixture',prompt:'read the file',timeoutMs:1000};
+function fakeServer(handle){
+ const child=new EventEmitter();child.stdin=new PassThrough();child.stdout=new PassThrough();
+ child.kill=()=>{child.killed=true;child.stdout.end();};
+ const input=createInterface({input:child.stdin});
+ const send=value=>child.stdout.write(JSON.stringify(value)+'\n');
+ input.on('line',line=>handle(JSON.parse(line),send));
+ return child;
+}
+function start(msg,send,overrides={}){
+ if(msg.id===0){assert.equal(msg.method,'initialize');send({id:0,result:{}});}
+ if(msg.id===1){assert.equal(msg.params.sandbox,'read-only');assert.equal(msg.params.approvalPolicy,'never');assert.equal(msg.params.modelProvider,'openai_chatgpt_plan');send({id:1,result:{thread:{id:'t'},model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'never',sandbox:{type:'readOnly',networkAccess:false},...overrides}});}
+}
+test('credentials and existing configuration are not inherited',()=>{
+ assert.deepEqual(childEnvironment({Path:'bin',OPENAI_API_KEY:'paid',CODEX_HOME:'old',ACCESS_TOKEN:'old',GH_TOKEN:'git'},'isolated','new'),{Path:'bin',CODEX_HOME:'isolated',ACCESS_TOKEN:'new'});
+});
+test('JSONL handshake, streaming and refusal of server permission request',async()=>{
+ let refused=false;const deltas=[];
+ const child=fakeServer((msg,send)=>{
+  start(msg,send);
+  if(msg.id===2){
+   assert.equal(msg.params.threadId,'t');send({id:2,result:{turn:{id:'a'}}});
+   send({id:'approval',method:'item/commandExecution/requestApproval',params:{}});
+  }
+  if(msg.id==='approval'){
+   refused=Boolean(msg.error);send({method:'item/agentMessage/delta',params:{threadId:'t',turnId:'other',itemId:'wrong',delta:'ignored'}});
+   send({method:'item/agentMessage/delta',params:{threadId:'t',turnId:'a',itemId:'i',delta:'hello'}});
+   send({method:'item/completed',params:{threadId:'t',turnId:'a',item:{type:'agentMessage',id:'i',text:'hello'}}});
+   send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'completed'}}});
+  }
+ });
+ assert.equal(await runReadOnlyTurn(child,{...options,onDelta:delta=>deltas.push(delta)}),'hello');assert.deepEqual(deltas,['hello']);assert.equal(refused,true);assert.equal(child.killed,true);
+});
+test('wrong provider or permission policy prevents inference',async()=>{
+ for(const overrides of [{modelProvider:'openai'},{sandbox:{type:'dangerFullAccess'}},{approvalPolicy:'on-request'},{sandbox:{type:'readOnly',networkAccess:true}}]){
+  const child=fakeServer((msg,send)=>{assert.notEqual(msg.id,2);start(msg,send,overrides);});
+  await assert.rejects(runReadOnlyTurn(child,options),/No turn started/);
+ }
+});
+test('timeout settles and kills the server',async()=>{
+ const child=fakeServer(()=>{});await assert.rejects(runReadOnlyTurn(child,{...options,timeoutMs:15}),/timed out/);assert.equal(child.killed,true);
+});
+test('failed turn does not report success and provider error is redacted',async()=>{
+ const child=fakeServer((msg,send)=>{start(msg,send);if(msg.id===2){send({id:2,result:{turn:{id:'a'}}});send({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status:'failed',error:{message:'failure secret'}}}});}});
+ await assert.rejects(runReadOnlyTurn(child,{...options,redact:s=>s.replaceAll('secret','[redacted]')}),/failure \[redacted\]/);
+});
