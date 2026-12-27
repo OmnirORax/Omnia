@@ -127,7 +127,7 @@ export function localChatGPTPlugin(){
       if(body.action==='github-open-pr'){
        stage='GitHub pull request';
        const {repository,head,base,title,body:description}=body;
-       if(typeof head!=='string'||!/^omnia\\/ai-[a-z0-9-]{1,80}$/.test(head)||typeof base!=='string'||base.length>200||typeof title!=='string'||!title.trim()||title.length>200||typeof description!=='string'||description.length>10000) return {status:400,data:{error:'Invalid pull request details.'}};
+       if(typeof head!=='string'||!/^omnia\/ai-[a-z0-9-]{1,80}$/.test(head)||typeof base!=='string'||base.length>200||typeof title!=='string'||!title.trim()||title.length>200||typeof description!=='string'||description.length>10000) return {status:400,data:{error:'Invalid pull request details.'}};
        const credential=await activeGithub(state,save,controller.signal);
        allowedGithub(credential,{repository});
        const write=githubWriteApi(credential.accessToken);
