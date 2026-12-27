@@ -33,3 +33,27 @@ test('the existing bounded inference loop executes only explicitly enabled GitHu
  assert.equal(result,'Done');assert.deepEqual(paths,['README.md']);assert.deepEqual(statuses.map(s=>s.status),['running','completed']);
  await assert.rejects(infer({scopes:['chatgpt.tokens.use.direct']},'gpt-6.2-sol','hi',()=>{},()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{githubScope:scope}),/GitHub tools are unavailable/);
 });
+
+test('ChatGPT subscription supports client-executed GitHub function tools through additional_tools',async()=>{
+ const subscription={provider:'subscription',accessToken:'subscription-token',scopes:['chatgpt.tokens.use.direct']};
+ const scope={repository:'owner/project',ref:'main',sha:'a'.repeat(40)};
+ let calls=0,secondInput;
+ const events=items=>new Response(items.map(item=>'data: '+JSON.stringify(item)+'\\n\\n').join(''),{headers:{'content-type':'text/event-stream'}});
+ const result=await infer(subscription,'gpt-6.2-sol','read the README',()=>{},async(_url,req)=>{
+  const body=JSON.parse(req.body);
+  assert.equal(body.store,false);assert.equal(body.stream,true);
+  assert.equal(body.tools,undefined);
+  assert.equal(body.tool_choice,undefined);
+  if(++calls===1){
+   const declaration=body.input.find(item=>item.type==='additional_tools');
+   assert.equal(declaration.role,'developer');
+   assert.deepEqual(declaration.tools.map(tool=>tool.name),['read_github_repository']);
+   return events([{type:'response.completed',response:{output:[{type:'function_call',name:'read_github_repository',call_id:'sub-call-1',arguments:args('README.md')}]}}]);
+  }
+  secondInput=body.input;
+  return events([{type:'response.output_text.delta',delta:'Read it.'},{type:'response.completed',response:{output:[]}}]);
+ },undefined,undefined,undefined,undefined,undefined,undefined,{githubScope:scope,githubRead:async(sc,raw)=>{assert.deepEqual(sc,scope);assert.equal(JSON.parse(raw).path,'README.md');return {text:'subscription tool result'};}});
+ assert.equal(result,'Read it.');assert.equal(calls,2);
+ assert.ok(secondInput.some(item=>item.type==='additional_tools'));
+ assert.ok(secondInput.some(item=>item.type==='function_call_output'&&item.call_id==='sub-call-1'));
+});
