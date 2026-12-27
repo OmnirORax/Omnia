@@ -94,7 +94,7 @@ test('repository tools use experimental app-server RPC with scoped requests, no 
  const calls=[],statuses=[];
  const child=fakeServer((msg,send)=>{
   if(msg.id===0){assert.equal(msg.params.capabilities.experimentalApi,true);send({id:0,result:{}});}
-  if(msg.id===1){assert.equal(msg.params.sandbox,'read-only');assert.equal(msg.params.cwd,'/fixture');assert.deepEqual(msg.params.dynamicTools.map(t=>t.name),['omnia_list_repository','omnia_read_repository_file','omnia_read_pending_edit','omnia_propose_repository_edit']);send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly'}}});}
+  if(msg.id===1){assert.equal(msg.params.sandbox,'read-only');assert.equal(msg.params.cwd,'/fixture');assert.deepEqual(msg.params.dynamicTools.map(t=>t.name),['omnia_list_repository','omnia_read_repository_file','omnia_read_pending_edit','omnia_propose_repository_edit','omnia_run_project_check']);send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly'}}});}
   if(msg.id===2){
    send({id:2,result:{turn:{id:'a'}}});
    send({id:'wrong',method:'item/tool/call',params:{threadId:'t',turnId:'other',tool:'omnia_list_repository',arguments:{prefix:'',offset:0}}});
@@ -112,6 +112,7 @@ test('repository tools use experimental app-server RPC with scoped requests, no 
  const result=await runCodexTurn(child,{...options,repositoryTool:async(name,args)=>{calls.push({name,args});return {text:'repo witness'};},onToolStatus:status=>statuses.push(status)});
  assert.equal(result,'repo witness');assert.equal(calls.length,1);assert.equal(calls[0].args.path,'package.json');assert.deepEqual(statuses.map(s=>s.status),['running','completed']);
  assert.match(documentPrompt([{role:'user',content:'inspect'}],true),/omnia_read_repository_file/);
+ assert.match(documentPrompt([{role:'user',content:'run tests'}],true),/omnia_run_project_check/);
  assert.throws(()=>validateCodexRequest({...body,engine:'direct',codexRepository:'id'},profile),/subscription text chat only/);
 });
 
