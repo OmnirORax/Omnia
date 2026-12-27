@@ -11,6 +11,8 @@ test('local chat reports sanitized inference diagnostics and stage',()=>{
  assert.doesNotMatch(chatFailure(Error('secret credential path'),'credential store'),/secret/);
  assert.doesNotMatch(chatFailure(new SyntaxError('secret token'),'request'),/secret/);
  assert.match(chatFailure(Error('fetch failed',{cause:{code:'ECONNRESET'}}),'inference'),/ECONNRESET/);
+ assert.match(chatFailure(Object.assign(new Error('spawn EACCES at C:\\private\\codex.exe'),{code:'EACCES'}),'Codex inference'),/Unexpected runtime failure \(Error \[EACCES\]\)\. Details:/);
+ assert.doesNotMatch(chatFailure(Object.assign(new Error('ACCESS_TOKEN=secret-token'),{code:'EACCES'}),'Codex inference'),/secret-token/);
 });
 
 test('selected account catalog is reused for consecutive messages',async()=>{

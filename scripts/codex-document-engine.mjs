@@ -154,7 +154,7 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
      if(message.method==='item/completed'&&p.item?.type==='agentMessage'&&!streamed.has(p.item.id)&&typeof p.item.text==='string')delta=p.item.text;
      if(delta){if(output.length+delta.length>200000)return finish(FAILURE);output+=delta;onDelta(delta);}
     }
-   }catch{finish(FAILURE);}
+   }catch(error){finish(failureDetail(FAILURE,error?.message));}
   });
   signal?.addEventListener('abort',abort,{once:true});
   if(signal?.aborted)return abort();
