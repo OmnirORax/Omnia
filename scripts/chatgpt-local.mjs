@@ -11,7 +11,7 @@ import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createInterface} from 'node:readline/promises';
 import {apiModels,validOutputLimit,supportsCacheBreakpoints} from './openai-api-models.mjs';
-import {githubReadTool,readGithubRepository,validGithubScope} from './github-chat-tools.mjs';
+import {githubReadTool,validGithubScope} from './github-chat-tools.mjs';
 
 // Match platform trust without disabling certificate or hostname verification.
 // Initialize only on real ChatGPT network use, not on import or synthetic tests.
@@ -336,7 +336,7 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
    if(++toolCount>4)throw Error('Workspace tool call limit reached.');
    const workspace=options.workspaceTools&&call.name==='search_workspace_nodes',github=options.githubScope&&call.name==='read_github_repository',known=workspace||github;
    if(known)options.onToolStatus?.({name:call.name,status:'running'});
-   const output=workspace?searchWorkspaceNodes(options.workspaceNodes,call.arguments):github?await (options.githubRead??readGithubRepository)(options.githubScope,call.arguments,signal):{error:'Unknown or disabled tool.'};
+   const output=workspace?searchWorkspaceNodes(options.workspaceNodes,call.arguments):github?options.githubRead?await options.githubRead(options.githubScope,call.arguments,signal):{error:'GitHub authorization unavailable.'}:{error:'Unknown or disabled tool.'};
    history.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify(output)});
    if(known)options.onToolStatus?.({name:call.name,status:'completed'});
   }

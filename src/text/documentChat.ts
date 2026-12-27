@@ -5,7 +5,8 @@ export type ChatPrefix={available:boolean;matching?:number;previous?:number;curr
 export type ChatQuote={inputProxy:number;outputLimit:number;explicitLimit:boolean;uncachedInput:number;cachedInput?:number;possibleWriteInput?:number;outputAtLimit:number};
 export type ChatUsage={input?:number;output?:number;cached?:number;reasoning?:number;total?:number;cacheWrite?:number;cacheWrite30m?:number;cacheWrite12h?:number;cost?:number;ledger?:UsageLedger;missingUsage?:boolean};
 export type ChatContext={used:number;budget:number;window:number;start:number;offset:number};
-export type GithubScope={repository:string;ref?:string};
+export type GithubScope={repository:string;ref?:string;connection?:string};
+export type GithubAuthStatus={connected:boolean;login?:string;clientId?:string;connection?:string};
 type ToolStatus={name:'search_workspace_nodes'|'read_github_repository';status:'running'|'completed'};
 type Account={index:number;name:string;connected:boolean;provider?:'api'|'subscription'};
 type Selection={account:number;model:string;effort:string};
@@ -57,7 +58,12 @@ export function documentChat(origin:Origin){
   async estimate(prompt:string,signal:AbortSignal,account:number,model:string,effort:string|undefined,position:number|undefined,images:string[],linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[],billing:'api'|'subscription',maxOutput?:number,cacheMode?:'marked'|'off',files:{name:string;data:string}[]=[]){
    return request<{context:ChatContext;omitted:number;prefix:ChatPrefix;quote?:ChatQuote;images:number;files:number}>({action:'estimate',document,prompt,account,model,effort,position,images,files,linked,billing,maxOutput,cacheMode},signal);
   },
-  async githubConnect(githubScope:GithubScope,signal:AbortSignal){return request<{repository:string;ref:string;sha:string}>({action:'github-connect',githubScope},signal);},
+  async githubStatus(signal:AbortSignal){return request<GithubAuthStatus>({action:'github-status'},signal);},
+  async githubDeviceStart(clientId:string,signal:AbortSignal){return request<{id:string;userCode:string;verificationUri:string;expiresAt:number}>({action:'github-device-start',clientId},signal);},
+  async githubDeviceFinish(id:string,signal:AbortSignal){return request<GithubAuthStatus>({action:'github-device-finish',id},signal);},
+  async githubForget(signal:AbortSignal){return request<GithubAuthStatus>({action:'github-forget'},signal);},
+  async githubRepositories(signal:AbortSignal){return request<{repositories:string[];truncated:boolean}>({action:'github-repositories'},signal);},
+  async githubConnect(githubScope:GithubScope,signal:AbortSignal){return request<{repository:string;ref:string;sha:string;connection:string}>({action:'github-connect',githubScope},signal);},
   async accounts(){return request<Connections>({action:'accounts'});},
   async generateImage(prompt:string,signal:AbortSignal,account:number,size:'1024x1024'|'1024x1536'|'1536x1024',quality:'low'|'medium'|'high'){
    return request<{dataUrl:string;model:string;size:string;quality:string}>({action:'image-generate',account,prompt,size,quality},signal);

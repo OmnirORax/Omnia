@@ -152,7 +152,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const githubEligible=selectedAccount()?.provider==='api'&&['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
     if(!githubEligible){workspaceToolsEnabled=false;githubScope=undefined;githubPanel.hidden=true;}
     githubButton.hidden=!githubEligible;githubButton.disabled=busy;githubButton.textContent=githubScope?'GitHub: '+githubScope.repository+' @ '+githubScope.ref:'GitHub';
-    githubRepo.disabled=githubRef.disabled=busy||!!githubScope;githubConnect.disabled=busy;githubConnect.textContent=githubScope?'Disconnect':'Connect read-only';
+    githubRepo.disabled=githubRef.disabled=busy||!!githubScope;githubConnect.disabled=busy||!githubAuth.connected;githubConnect.textContent=githubScope?'Disconnect':'Connect read-only';
+    githubClientId.disabled=busy;githubClientId.hidden=githubAuth.connected;githubAuthorize.hidden=githubAuth.connected&&!githubConnectAbort;githubAuthorize.disabled=busy&&!githubConnectAbort;githubAuthorize.textContent=githubConnectAbort?'Cancel':'Authorize GitHub';githubForget.hidden=!githubAuth.connected;githubForget.disabled=busy;githubRefresh.hidden=!githubAuth.connected;githubRefresh.disabled=busy||!!githubScope;githubRepo.hidden=githubRef.hidden=githubConnect.hidden=!githubAuth.connected;
     if(selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0))reasoningSummaryEnabled=false;
     const fallbackChoice=fallbackAccount.value;
     options(fallbackAccount,[{value:'',label:'Paid fallback off'},...accounts.filter(a=>a.connected&&a.provider==='api').map(a=>({value:String(a.index),label:'Fallback: '+a.name}))]);
@@ -536,22 +537,51 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let workspaceToolsEnabled=false;
   const githubButton=makeButton('GitHub');githubButton.hidden=true;
   const githubPanel=document.createElement('div');githubPanel.className='document-tools document-chat-controls';githubPanel.hidden=true;
-  const githubRepo=document.createElement('input'),githubRef=document.createElement('input'),githubConnect=makeButton('Connect read-only');githubConnect.title='Uses your local GitHub CLI login. Repository contents may be sent to the paid AI model; tool calls add usage.';
-  githubRepo.placeholder='owner/repository';githubRepo.setAttribute('aria-label','GitHub repository');githubRef.placeholder='Branch (default if blank)';githubRef.setAttribute('aria-label','GitHub branch');
-  githubPanel.append(githubRepo,githubRef,githubConnect);githubPanel.addEventListener('keydown',event=>event.stopPropagation());
+  const githubRepo=document.createElement('select'),githubRef=document.createElement('input'),githubConnect=makeButton('Connect read-only');githubConnect.title='Repository contents may be sent to the paid AI model; tool calls add usage.';
+  const githubClientId=document.createElement('input'),githubAuthorize=makeButton('Authorize GitHub'),githubForget=makeButton('Forget account'),githubRefresh=makeButton('Refresh repositories');
+  const githubIdentity=document.createElement('span'),githubCode=document.createElement('span'),githubVerification=document.createElement('a');githubVerification.href='https://github.com/login/device';githubVerification.target='_blank';githubVerification.rel='noopener noreferrer';githubVerification.textContent='Open GitHub authorization';githubVerification.hidden=true;githubCode.hidden=true;
+  githubClientId.placeholder='GitHub App Client ID';githubClientId.setAttribute('aria-label','GitHub App Client ID');
+  githubRepo.setAttribute('aria-label','GitHub repository');githubRef.placeholder='Branch (default if blank)';githubRef.setAttribute('aria-label','GitHub branch');
+  githubPanel.append(githubIdentity,githubClientId,githubAuthorize,githubCode,githubVerification,githubForget,githubRefresh,githubRepo,githubRef,githubConnect);githubPanel.addEventListener('keydown',event=>event.stopPropagation());
   let githubScope:Awaited<ReturnType<typeof chat.githubConnect>>|undefined,githubConnectAbort:AbortController|undefined;
-  githubButton.onclick=()=>{githubPanel.hidden=!githubPanel.hidden;};
-  githubConnect.onclick=async()=>{
+  let githubAuth:Awaited<ReturnType<typeof chat.githubStatus>>={connected:false};
+  function clearGithubCode(){githubCode.hidden=githubVerification.hidden=true;githubCode.textContent='';}
+  async function githubTask(run:(signal:AbortSignal)=>Promise<void>){
+    if(chatting||loading)return;
+    const controller=new AbortController();githubConnectAbort=controller;loading=true;updateControls();
+    try{await run(controller.signal);}catch(error){if(!controller.signal.aborted)feedback(error instanceof Error?error.message:String(error));}
+    finally{clearGithubCode();githubConnectAbort=undefined;loading=false;if(view.root.isConnected)updateControls();}
+  }
+  async function refreshGithub(signal:AbortSignal){
+    const previous=githubRepo.value;
+    githubAuth=await chat.githubStatus(signal);if(githubScope&&githubScope.connection!==githubAuth.connection)githubScope=undefined;
+    githubIdentity.textContent=githubAuth.connected?'GitHub: '+githubAuth.login:'';
+    if(githubAuth.clientId)githubClientId.value=githubAuth.clientId;
+    if(!githubAuth.connected){githubRepo.replaceChildren();return;}
+    const result=await chat.githubRepositories(signal);options(githubRepo,[{value:'',label:'Select repository'},...result.repositories.map(repository=>({value:repository,label:repository}))]);
+    if(result.repositories.includes(previous))githubRepo.value=previous;
+    if(!result.repositories.length)feedback('Install the GitHub App on a repository, then refresh repositories.');else if(result.truncated)feedback('Repository list was limited.');
+  }
+  githubButton.onclick=()=>{githubPanel.hidden=!githubPanel.hidden;if(!githubPanel.hidden&&!githubScope)void githubTask(refreshGithub);};
+  githubRefresh.onclick=()=>{void githubTask(refreshGithub);};
+  githubAuthorize.onclick=()=>{
+    if(githubConnectAbort){githubConnectAbort.abort();return;}
+    void githubTask(async signal=>{
+      const clientId=githubClientId.value.trim();if(!clientId){githubClientId.focus();return;}
+      const device=await chat.githubDeviceStart(clientId,signal);
+      githubCode.textContent='Code: '+device.userCode;githubCode.hidden=githubVerification.hidden=false;feedback('Open GitHub authorization and enter the displayed code.');
+      githubAuth=await chat.githubDeviceFinish(device.id,signal);await refreshGithub(signal);feedback('GitHub authorized. Select a repository.');
+    });
+  };
+  githubForget.onclick=()=>{void githubTask(async signal=>{githubAuth=await chat.githubForget(signal);githubScope=undefined;await refreshGithub(signal);feedback('Local GitHub authorization removed.');});};
+  githubConnect.onclick=()=>{
     if(chatting||loading)return;
     if(githubScope){githubScope=undefined;updateControls();feedback('GitHub disconnected from this chat.');return;}
-    const repository=githubRepo.value.trim(),ref=githubRef.value.trim();if(!repository){githubRepo.focus();return;}
-    const controller=new AbortController();githubConnectAbort=controller;loading=true;updateControls();
-    try{
-      githubScope=await chat.githubConnect({repository,ref:ref||undefined},controller.signal);
-      if(controller.signal.aborted)return;
+    const repository=githubRepo.value,ref=githubRef.value.trim();if(!repository){githubRepo.focus();return;}
+    void githubTask(async signal=>{
+      githubScope=await chat.githubConnect({repository,ref:ref||undefined},signal);if(signal.aborted)return;
       githubRef.value=githubScope.ref;feedback('GitHub connected read-only. Requested repository contents may be sent to the paid AI model.');githubPanel.hidden=true;
-    }catch(error){if(!controller.signal.aborted)feedback(error instanceof Error?error.message:String(error));}
-    finally{githubConnectAbort=undefined;loading=false;updateControls();}
+    });
   };
   const reasoningSummaryButton=makeButton('Reasoning summary off');reasoningSummaryButton.title='Show the model-provided reasoning summary for paid API requests';reasoningSummaryButton.hidden=true;
   const reasoningSummaryPanel=document.createElement('details');reasoningSummaryPanel.className='document-chat-reasoning-summary';reasoningSummaryPanel.hidden=true;
@@ -730,7 +760,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_github_repository'?'Reading GitHub repository…':'Searching workspace nodes…'):'Tool complete. ChatGPT is responding…');},route==='api'&&githubScope?{repository:githubScope.repository,ref:githubScope.ref}:undefined);
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined,status=>{if(!view.root.isConnected)return;feedback(status.status==='running'?(status.name==='read_github_repository'?'Reading GitHub repository…':'Searching workspace nodes…'):'Tool complete. ChatGPT is responding…');},route==='api'&&githubScope?{repository:githubScope.repository,ref:githubScope.ref,connection:githubScope.connection}:undefined);
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){

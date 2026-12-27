@@ -1,4 +1,5 @@
-import {resolveGithubScope,validGithubScope} from './github-chat-tools.mjs';
+import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubRepositories,storeGithubCredential,forgetGithubCredential} from './github-app-auth.mjs';
+import {resolveGithubScope,validGithubScope,readGithubRepository} from './github-chat-tools.mjs';
 import {cacheScenarios,diagnoseCache} from './cache-diagnostics.mjs';
 import {randomUUID} from 'node:crypto';
 import {usageLedger,prefixTracker} from './chat-usage-ledger.mjs';
@@ -13,7 +14,7 @@ import {localConversation,validDocument,validText,removeAccountConversations} fr
 // filesystem errors, credentials, request payloads or arbitrary exception text.
 export function chatFailure(error,stage){
  const message=error instanceof Error?error.message:'';
- const known=['Install GitHub CLI and run gh auth login first.','GitHub request failed. Check gh auth status and repository access.','Enter a valid GitHub owner/repository and branch.','Invalid GitHub branch.','Could not resolve GitHub revision.','GitHub tools are unavailable for this account or model.','Unsupported prompt cache mode.','Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Invalid document attachment.','Invalid workspace tool context.','Workspace tool call limit reached.','Workspace tool call output budget reached.','Workspace tool call usage unavailable; cannot enforce output budget.','Invalid workspace tool call.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
+ const known=['Authorize the GitHub App first.','Enter the GitHub App Client ID.','GitHub request failed. Check authorization and repository access.','GitHub App must use expiring user access tokens.','GitHub authorization expired. Authorize again.','GitHub authorization cancelled or expired. Authorize again.','GitHub authorization is already in progress.','Could not start GitHub authorization. Enable device flow for the GitHub App.','Could not identify the GitHub account.','GitHub repository discovery failed.','GitHub account changed. Reconnect the repository.','Windows GitHub credential protection failed.','Select an installed GitHub repository after refreshing repositories.','Enter a valid GitHub owner/repository and branch.','Invalid GitHub branch.','Could not resolve GitHub revision.','GitHub tools are unavailable for this account or model.','Unsupported prompt cache mode.','Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Invalid document attachment.','Invalid workspace tool context.','Workspace tool call limit reached.','Workspace tool call output budget reached.','Workspace tool call usage unavailable; cannot enforce output budget.','Invalid workspace tool call.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
  let detail;
  if(error instanceof SyntaxError)detail='Invalid JSON in local or provider response.';
  else if(known.includes(message)||/^(OpenAI request failed|Image generation request failed) \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
@@ -100,7 +101,9 @@ export async function saveSelection(state,save,body,catalog){
  state.selection={account,model,effort};await save();return true;
 }
 export function localChatGPTPlugin(){
- const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt'),prefixes=prefixTracker();
+ const catalog=modelCatalog(),directory=join(homedir(),'.omnia-chatgpt'),prefixes=prefixTracker(),githubDevice=githubDeviceFlow();
+ let githubAllowed;
+ const allowedGithub=(credential,scope)=>{if(githubAllowed?.connection!==credential.connection||!githubAllowed.repositories.has(scope?.repository))throw Error('Select an installed GitHub repository after refreshing repositories.');};
  return {name:'omnium-local-chatgpt',apply:'serve',configureServer(server){
   server.middlewares.use(async(req,res,next)=>{
    if(req.url!=='/api/local-chatgpt')return next();
@@ -112,9 +115,21 @@ export function localChatGPTPlugin(){
     let size=0;const chunks=[];
     for await(const chunk of req.iterator({destroyOnReturn:false})){size+=chunk.length;if(size>17000000){req.resume();return reply(413,{error:'Chat request too large.'});}chunks.push(chunk);}
     const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if(body.action==='github-connect'){stage='GitHub connection';return reply(200,await resolveGithubScope(body.githubScope,controller.signal));}
+    if(body.action==='github-device-start'){stage='GitHub authorization';return reply(200,await githubDevice.start(body.clientId,controller.signal));}
+    if(body.action==='github-device-finish'){
+     stage='GitHub authorization';const credential=await githubDevice.finish(body.id,controller.signal);
+     const data=await withLocalStore(directory,async(state,save)=>{controller.signal.throwIfAborted();await storeGithubCredential(state,save,credential);githubAllowed=undefined;return githubAuthStatus(state);});return reply(200,data);
+    }
     stage='credential store';
     const result=await withLocalStore(directory,async(state,save)=>{
+     if(body.action==='github-status')return {data:githubAuthStatus(state)};
+     if(body.action==='github-forget'){await forgetGithubCredential(state,save);githubAllowed=undefined;return {data:githubAuthStatus(state)};}
+     if(['github-repositories','github-connect'].includes(body.action)){
+      stage='GitHub connection';const credential=await activeGithub(state,save,controller.signal),get=githubApi(credential.accessToken);
+      if(body.action==='github-repositories'){const data=await githubRepositories(get,controller.signal);githubAllowed={connection:credential.connection,repositories:new Set(data.repositories)};return {data};}
+      allowedGithub(credential,body.githubScope);
+      const scope=await resolveGithubScope(body.githubScope,controller.signal,get);return {data:{...scope,connection:credential.connection}};
+     }
      if(body.action==='accounts')return {data:connectionSnapshot(state)};
      if(['add','add-api','reconnect','remove'].includes(body.action)){
       stage=body.action==='remove'?'sign-out':'sign-in';
@@ -195,7 +210,13 @@ export function localChatGPTPlugin(){
       const quote=api&&!images.length&&!files.length?previewApiCost(body.model,context.used,body.maxOutput,body.cacheMode,body.linked?.some(m=>m.cacheTtl)):undefined;
       return {data:{context,omitted,prefix,quote,images:images.length,files:files.length}};
      }
-     const githubScope=body.githubScope===undefined?undefined:await resolveGithubScope(body.githubScope,controller.signal);
+     let githubScope,githubRead;
+     if(body.githubScope!==undefined){
+      stage='GitHub connection';const credential=await activeGithub(state,save,controller.signal);
+      if(body.githubScope.connection!==credential.connection)throw Error('GitHub account changed. Reconnect the repository.');
+      allowedGithub(credential,body.githubScope);
+      const get=githubApi(credential.accessToken);githubScope=await resolveGithubScope(body.githubScope,controller.signal,get);githubRead=(scope,raw,signal)=>readGithubRepository(scope,raw,signal,get);
+     }
      stage='inference';
      controller.signal.throwIfAborted();
      const ledger=await usageLedger(directory,index,profile).catch(()=>undefined);
@@ -207,7 +228,7 @@ export function localChatGPTPlugin(){
      emit({omitted,context,prefix});
      let limited=false,usage,result;
      try{
-      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
+      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
      }finally{
       const cost=api&&usage?estimateApiCost(body.model,usage):undefined;
       let totals;
