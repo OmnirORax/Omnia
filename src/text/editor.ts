@@ -146,6 +146,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
     webSearch.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&['gpt-6.2-sol','gpt-6.3-astra'].includes(m.slug));webSearch.disabled=busy;
     generateImageButton.hidden=selectedAccount()?.provider!=='api';generateImageButton.disabled=busy||!selectedAccount()?.connected||!input.value.trim();
+    workspaceToolsButton.hidden=selectedAccount()?.provider!=='api'||!['gpt-6.2-sol','gpt-6.3-astra'].includes(model.value);
+    workspaceToolsButton.disabled=busy;workspaceToolsButton.textContent='Workspace tools '+(workspaceToolsEnabled?'on':'off');workspaceToolsButton.setAttribute('aria-pressed',String(workspaceToolsEnabled));
     reasoningSummaryButton.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&m.efforts.length>0);
     reasoningSummaryButton.disabled=busy;reasoningSummaryButton.textContent='Reasoning summary '+(reasoningSummaryEnabled?'on':'off');reasoningSummaryButton.setAttribute('aria-pressed',String(reasoningSummaryEnabled));
     regenerate.disabled=busy||!selectedAccount()?.connected||!model.value;
@@ -513,6 +515,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const attach=makeButton('Attach');setIcon(attach,'Attach');
   const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.rtf,.odt,.ppt,.pptx,.xls,.xlsx,.csv,.tsv,.txt,.md,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
   const webSearch=makeButton('Web search off');webSearch.title='Enable provider web search for paid API requests';webSearch.hidden=true;
+  const workspaceToolsButton=makeButton('Workspace tools off');workspaceToolsButton.title='Allow the model to search workspace node labels and positions (read-only)';workspaceToolsButton.hidden=true;
+  let workspaceToolsEnabled=false;
   const reasoningSummaryButton=makeButton('Reasoning summary off');reasoningSummaryButton.title='Show the model-provided reasoning summary for paid API requests';reasoningSummaryButton.hidden=true;
   const reasoningSummaryPanel=document.createElement('details');reasoningSummaryPanel.className='document-chat-reasoning-summary';reasoningSummaryPanel.hidden=true;
   const reasoningSummaryTitle=document.createElement('summary');reasoningSummaryTitle.textContent='Reasoning summary';
@@ -551,7 +555,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     }catch(error){feedback(error instanceof Error?error.message:String(error));}
     finally{loading=false;updateControls();renderAttachments();}
   };
-  composer.append(attach,picker,webSearch,reasoningSummaryButton,generateImageButton,input,send);
+  composer.append(attach,picker,webSearch,workspaceToolsButton,reasoningSummaryButton,generateImageButton,input,send);
   const chatPanel=document.createElement('div');chatPanel.className='document-chat-panel';chatPanel.hidden=true;
   const chatToggle=makeButton('');chatToggle.className='document-chat-toggle';chatToggle.title='ChatGPT';chatToggle.setAttribute('aria-label','Toggle ChatGPT');chatToggle.setAttribute('aria-expanded','false');
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 32 32');svg.setAttribute('aria-hidden','true');
@@ -567,6 +571,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   input.addEventListener('input',updateControls);
   generateImageButton.onclick=()=>{if(!chatting&&!loading)void generateWorkspaceImage();};
   reasoningSummaryButton.onclick=()=>{if(!chatting){reasoningSummaryEnabled=!reasoningSummaryEnabled;updateControls();}};
+  workspaceToolsButton.onclick=()=>{if(!chatting){workspaceToolsEnabled=!workspaceToolsEnabled;updateControls();}};
   async function generateWorkspaceImage(){
     const prompt=input.value.trim(),accountIndex=Number(account.value);
     if(!prompt||selectedAccount()?.provider!=='api'||!selectedAccount()?.connected)return;
@@ -686,7 +691,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);});
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents,route==='api'&&reasoningSummaryEnabled,(delta)=>{if(!view.root.isConnected)return;reasoningSummaryPanel.hidden=false;reasoningSummaryText.textContent=(reasoningSummaryText.textContent+delta).slice(0,12000);},route==='api'&&workspaceToolsEnabled,route==='api'&&workspaceToolsEnabled?read().nodes.map(node=>({label:node.label,position:[...node.position],origin:{born:node.origin.born,at:[...node.origin.at]}})):undefined);
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){
