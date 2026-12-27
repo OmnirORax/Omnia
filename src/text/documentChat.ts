@@ -41,6 +41,9 @@ async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:Abort
 export function documentChat(origin:Origin){
  const document=[origin.born,...origin.at];
  return {
+  async cacheDiagnostics(account:number,model:string,effort:string|undefined,scenario:string,billing:'api'|'subscription',confirmPaid:boolean,signal:AbortSignal){
+   return request<{rows:{label:string;effort?:string;ms:number;cached?:number;fresh?:number;cost?:number;status:string}[];unsupported?:string}>({action:'cache-diagnostics',account,model,effort,scenario,billing,confirmPaid},signal);
+  },
   async accounts(){return request<Connections>({action:'accounts'});},
   async addApi(key:string,signal:AbortSignal){return request<Connections>({action:'add-api',key},signal);},
   async connection(action:'add'|'reconnect'|'remove',account:number,signal:AbortSignal){return request<Connections>({action,account},signal);},

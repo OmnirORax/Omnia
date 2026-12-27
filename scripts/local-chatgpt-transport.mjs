@@ -1,3 +1,4 @@
+import {cacheScenarios,diagnoseCache} from './cache-diagnostics.mjs';
 import {randomUUID} from 'node:crypto';
 import {estimateApiCost,validOutputLimit,supportsCacheBreakpoints} from './openai-api-models.mjs';
 import {homedir} from 'node:os';
@@ -119,6 +120,20 @@ export function localChatGPTPlugin(){
       stage='model catalog';
       const models=await catalog.refresh(profile);
       return {data:{models:models.map(m=>({...m,efforts:reasoningChoices(m.slug)}))}};
+     }
+     if(body.action==='cache-diagnostics'){
+      if(!cacheScenarios.includes(body.scenario)||!catalog.allows(profile,body.model)||
+       (body.effort!==undefined&&!reasoningChoices(body.model).includes(body.effort))||
+       body.billing!==(api?'api':'subscription')||(api&&body.confirmPaid!==true)){
+       return {status:400,data:{error:'Invalid diagnostics selection or missing paid confirmation.'}};
+      }
+      stage='cache diagnostics';
+      const data=await diagnoseCache(profile,body.model,body.effort,body.scenario,controller.signal,infer,cost=>{
+       const totals=spending.get(profile.subject)??{known:0,unknown:0};
+       if(cost===undefined)totals.unknown++;else totals.known+=cost;
+       spending.set(profile.subject,totals);
+      });
+      return {data};
      }
      if(body.action!=='chat'||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt))return {status:400,data:{error:'Invalid chat request.'}};
      if(api&&body.billing!=='api'||!api&&body.billing==='api')return {status:400,data:{error:'Confirm the selected billing account.'}};
