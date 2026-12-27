@@ -1,3 +1,4 @@
+import {createConnectedChat,setConnectedContextFrozen} from '../../src/text/connectedChat.ts';
 import {addStructure} from '../../src/core/model.ts';
 import {writePaint} from '../../src/core/appearance.ts';
 import {authoredWorkspaceFixtures} from './workspace-appearance.mjs';
@@ -202,4 +203,10 @@ workspaceFixtures.push({id:'connected-ai-documents',edit:world=>{
  source.label='Source';source.text={version:1,content:['hello']};ai.label='AI';delta.label='Delta';
  delta.text={version:1,content:[JSON.stringify({kind:'snapshot',node:JSON.stringify(source.origin),label:'Source',text:'hello',after:0})]};
  (world.relationships??=[]).push({from:{mode:'follow',origin:ai.origin},to:{mode:'follow',origin:delta.origin},label:'',kind:'ai-delta'},{from:{mode:'follow',origin:ai.origin},to:{mode:'follow',origin:source.origin},label:'',kind:'ai-context'});
+}});
+
+workspaceFixtures.push({id:'frozen-connected-ai-context',edit:world=>{
+ const source=addStructure(world,[8,0,0]);
+ const owner=createConnectedChat(world,[source.origin]);
+ setConnectedContextFrozen(world,owner,true);
 }});

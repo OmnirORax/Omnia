@@ -4,11 +4,38 @@ import type {Origin} from '../core/model.ts';
 const id=(origin:Origin)=>JSON.stringify(origin);
 export type ReviewItem={id:number;owner:Origin;proposal:EditProposal};
 export type LinkedFocus={kind:'review';item:ReviewItem}|{kind:'context';source:SourceCoverage}|{kind:'select-context';owner:Origin};
-/** Transient review and last-request context belong to the workspace session,
- * not to a particular open window or to the canonical source document. */
-export function createConnectedChatSession(){
+/** Pending reviews stay local. Last-request context is session-only. */
+type ReviewStorage=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
+const REVIEW_KEY='omnium.ai-reviews.1';
+const REVIEW_LIMIT=1_000_000;
+export function createConnectedChatSession(storage?:ReviewStorage,belongs:(item:ReviewItem)=>boolean=()=>true){
  let serial=0;
  const pending=new Map<number,ReviewItem>(),contexts=new Map<string,readonly SourceCoverage[]>();
+ try{
+  const saved=storage?.getItem(REVIEW_KEY);
+  if(saved&&saved.length<=REVIEW_LIMIT){
+   const items:unknown=JSON.parse(saved);
+   if(Array.isArray(items))for(const item of items.slice(0,100)){
+    if(!item||!Number.isSafeInteger(item.id)||item.id<=0||!item.owner||!item.proposal||
+     !['node','old','replacement','expected'].every(key=>typeof item.proposal[key]==='string')||!belongs(item))continue;
+    pending.set(item.id,item);serial=Math.max(serial,item.id);
+   }
+  }
+ }catch{/* Reviews remain available for the current session when storage is unavailable. */}
+ function persist(){
+  if(!storage)return;
+  try{
+   const items:ReviewItem[]=[];
+   let size=2;
+   for(const item of [...pending.values()].reverse()){
+    size+=JSON.stringify(item).length+1;
+    if(size>REVIEW_LIMIT)break;
+    items.push(item);
+   }
+   if(items.length)storage.setItem(REVIEW_KEY,JSON.stringify(items.reverse()));
+   else storage.removeItem(REVIEW_KEY);
+  }catch{/* Preserve the in-memory queue if local storage is full or disabled. */}
+ }
  const listeners=new Map<string,Set<()=>void>>();
  function notify(keys:Iterable<string>){
   for(const key of new Set(keys))for(const listener of listeners.get(key)??[])listener();
@@ -28,6 +55,7 @@ export function createConnectedChatSession(){
     if(count>=20||pending.size>=100){omitted++;continue;}
     const item={id:++serial,owner:origin,proposal};pending.set(item.id,item);count++;keys.push(proposal.node);
    }
+   if(keys.length>1)persist();
    notify(keys);return omitted;
   },
   resolve(number:number,apply?:(item:ReviewItem)=>string){
@@ -49,7 +77,7 @@ export function createConnectedChatSession(){
      pending.set(other.id,{...other,proposal:rebased});keys.push(id(other.owner));
     }
    }
-   notify(keys);
+   persist();notify(keys);
   },
   context(origin:Origin){return contexts.get(id(origin));},
   publishContext(origin:Origin,coverage:readonly SourceCoverage[]){
@@ -57,6 +85,6 @@ export function createConnectedChatSession(){
    if(contexts.size>32){const first=contexts.keys().next().value;if(first!==undefined){contexts.delete(first);notify([first]);}}
    notify([key]);
   },
-  clear(){pending.clear();contexts.clear();notify(listeners.keys());}
+  clear(){pending.clear();contexts.clear();persist();notify(listeners.keys());}
  };
 }

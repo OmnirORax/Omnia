@@ -1,5 +1,5 @@
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
-import {connectedChat,prepareConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedCacheSettings,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
+import {connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedCacheSettings,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
 import {documentAiReview,setReviewSpans,type ReviewSpan} from './documentAiReview.ts';
 import {documentContextSelection,setContextMarks} from './documentContextSelection.ts';
@@ -418,7 +418,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         };label.append(ttl);
       }
       if(last){const coverage=coverageByNode.get(JSON.stringify(node.origin));
-        if(coverage){const amount=makeButton(!coverage.included?'0%':coverage.ranges?'Selected':'100%');amount.disabled=!coverage.included;amount.title=coverage.included?'Last request: '+coverage.characters+' source characters. Highlight included text.':'Excluded from last request';amount.onclick=()=>workspace.open(node.origin,{kind:'context',source:coverage});label.append(amount);}
+        if(coverage){const amount=makeButton(!coverage.included?'0%':coverage.ranges?'Selected':'100%');amount.disabled=!coverage.included||!coverage.expected;if(coverage.included&&!coverage.expected)amount.textContent='Snapshot';amount.title=coverage.included?'Last request: '+coverage.characters+' source characters. Highlight included text.':'Excluded from last request';amount.onclick=()=>workspace.open(node.origin,{kind:'context',source:coverage});label.append(amount);}
       }
       buttons.push(label);
     }
@@ -429,7 +429,17 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     const consolidate=makeButton('Consolidate');consolidate.disabled=chatting||!linked.delta;
     consolidate.onclick=()=>{if(confirm('Replace the old source snapshots and deltas with current source text? This changes the cache prefix.'))changeLinked(world=>consolidateConnectedChat(world,origin));};
     if(last?.some(item=>item.included)){const select=makeButton('Select context');select.title='Select source nodes included in the last successful request';select.onclick=()=>workspace.highlight(last.filter(item=>item.included).map(item=>item.origin));buttons.push(select);}
-    linkedControls.replaceChildren(...buttons,addSource,delta,consolidate);
+    const syncMode=makeButton(linked.frozen?'Frozen':'Live');
+    syncMode.title='Toggle automatic source updates before sending';
+    syncMode.setAttribute('aria-pressed',String(linked.frozen));
+    syncMode.disabled=chatting||!linked.delta;
+    syncMode.onclick=()=>changeLinked(world=>setConnectedContextFrozen(world,origin,!linked.frozen));
+    const syncNow=makeButton('Sync now');
+    syncNow.disabled=chatting||!linked.delta;
+    syncNow.onclick=()=>changeLinked(world=>{
+      syncConnectedChat(world,origin,editor?visibleMessages(editor.state.doc.toString()).length:0,true);
+    });
+    linkedControls.replaceChildren(...buttons,addSource,delta,syncMode,...(linked.frozen?[syncNow]:[]),consolidate);
   }
   function resolveReview(item:ReviewItem,accept:boolean){
     if(!workspace||chatting)return;
@@ -585,7 +595,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const prepared=prepareConnectedChat(read(),origin,messages.length);
         linked=prepared.messages.map(({cacheTtl,...message})=>cacheMode==='marked'&&cacheTtl?{...message,cacheTtl}:message);coverage=prepared.coverage;
         if(prepared.update&&!preview){const update=prepared.update;workspace.change(world=>{const delta=locate(world,update.origin);if(!delta)throw Error('Delta node was removed.');delta.text=update.text;});}
-        linked.unshift({after:0,content:EDIT_INSTRUCTION});
+        if(!connectedChat(read(),origin)?.frozen)linked.unshift({after:0,content:EDIT_INSTRUCTION});
       }
       const breakpointCount=linked.filter(message=>message.cacheTtl).length;
       const requestWorld=read();renderLinked();
@@ -637,7 +647,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       
       target.dispatch({changes:{from:replaceFrom,to:at,insert},selection:{anchor:replaceFrom+insert.length},scrollIntoView:true});
       if(!failed){
-        if(workspace&&coverage){workspace.session.publishContext(origin,coverage);const omitted=workspace.session.publish(origin,readEditProposals(requestWorld,origin,result.text));if(omitted)feedback('Review existing edits. '+omitted+' additional proposals were not queued.');}
+        if(workspace&&coverage){workspace.session.publishContext(origin,coverage);const omitted=workspace.session.publish(origin,connectedChat(requestWorld,origin)?.frozen?[]:readEditProposals(requestWorld,origin,result.text));if(omitted)feedback('Review existing edits. '+omitted+' additional proposals were not queued.');}
         input.value='';if(override===undefined)attachments=[];send.disabled=true;send.textContent='Saving…';send.setAttribute('aria-label','Saving');
         try{await result.accept();}catch(error){if(view.root.isConnected)feedback('Reply saved to document; context not saved: '+(error instanceof Error?error.message:String(error)));}
       }

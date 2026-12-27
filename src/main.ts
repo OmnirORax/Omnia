@@ -84,7 +84,7 @@ import { createStore, newWebsiteWorld, resetWebsiteSettings } from './core/store
 import { createWorld, type Edge } from './world.ts';
 import { inherited } from './core/lattice.ts';
 import { paintNodes, adoptNodes, connectNodes, childNode, detachNode, removeNodes, toggleSubtree, toggleChildLevel, hierarchyAction } from './core/nodeOperations.ts';
-import {createConnectedChat,addConnectedSource} from './text/connectedChat.ts';
+import {connectedChat,createConnectedChat,addConnectedSource} from './text/connectedChat.ts';
 import {createConnectedChatSession,type LinkedFocus} from './text/connectedChatSession.ts';
 import type { editDocument } from './text/editor.ts';
 import {scenePanel,SCENE_TABS,type SceneTab} from './scene/panel.ts';
@@ -206,7 +206,9 @@ const selection = createSelection<Target>((a, b) => isNode(a) && isNode(b) ? sam
 const selectedOrigins = () => selection.targets.filter(isNode);
 const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value),removeItem:(key:string)=>localStorage.removeItem(key) };
 const store = createStore(storage,universalHistory,newWebsiteWorld);
-const connectedChatSession=createConnectedChatSession();
+const connectedChatSession=createConnectedChatSession(storage,item=>
+ connectedChat(store.world,item.owner)?.sources.some(({node})=>JSON.stringify(node.origin)===item.proposal.node)??false
+);
 universalHistory.branches.attachStorage(storage);
 window.addEventListener('pagehide',()=>universalHistory.branches.flush());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)universalHistory.branches.flush();});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addStructure,emptyWorld,locate,validateWorld} from '../src/core/model.ts';
-import {createConnectedChat,connectedChat,prepareConnectedChat,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,addConnectedSource,textPatch,proposalRange,readEditProposals,applyEditProposal,contextSelection,setContextSelection,connectedCacheSettings,setConnectedCacheTtl} from '../src/text/connectedChat.ts';
+import {createConnectedChat,connectedChat,prepareConnectedChat,syncConnectedChat,toggleConnectedSource,setConnectedContextFrozen,consolidateConnectedChat,addConnectedSource,textPatch,proposalRange,readEditProposals,applyEditProposal,contextSelection,setContextSelection,connectedCacheSettings,setConnectedCacheTtl} from '../src/text/connectedChat.ts';
 import {normalizeText} from '../src/text/model.ts';
 
 test('native AI and Delta nodes preserve the source order and append only changes',()=>{
@@ -136,4 +136,38 @@ test('cache breakpoints stay on source snapshots and survive selection and conso
  setConnectedCacheTtl(world,ai,a.origin,undefined);
  assert.deepEqual(syncConnectedChat(world,ai,2).map(m=>m.cacheTtl),[undefined,'30m']);
  validateWorld(world);
+});
+
+test('frozen context survives a world round trip and sync now appends without thawing',()=>{
+ const world=emptyWorld(),source=addStructure(world,[0,0,0],1);
+ source.text=normalizeText(['alpha blue']);
+ const ai=createConnectedChat(world,[source.origin]);
+ setConnectedContextFrozen(world,ai,true);
+ source.text=normalizeText(['alpha red']);
+ const restored=validateWorld(JSON.parse(JSON.stringify(world)));
+ assert.equal(connectedChat(restored,ai).frozen,true);
+ const frozen=prepareConnectedChat(restored,ai,2);
+ assert.equal(frozen.update,undefined);
+ assert.match(frozen.messages[0].content,/alpha blue/);
+ assert.equal(frozen.coverage[0].expected,undefined);
+ const synced=syncConnectedChat(restored,ai,2,true);
+ assert.match(synced[1].content,/"added":"red"/);
+ assert.equal(connectedChat(restored,ai).frozen,true);
+ assert.deepEqual(prepareConnectedChat(restored,ai,3).messages,synced);
+});
+
+test('pending reviews restore across sessions and disappear when resolved',async()=>{
+ const {createConnectedChatSession}=await import('../src/text/connectedChatSession.ts');
+ const data=new Map(),storage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value),removeItem:key=>data.delete(key)};
+ const owner={born:1,at:[0,0,0]},source={born:2,at:[1,0,0]};
+ const proposal={node:JSON.stringify(source),old:'blue',replacement:'red',expected:'blue'};
+ createConnectedChatSession(storage).publish(owner,[proposal]);
+ assert.equal(createConnectedChatSession(storage,()=>false).forOwner(owner).length,0);
+ const restored=createConnectedChatSession(storage);
+ const [item]=restored.forSource(source);
+ assert.deepEqual(item.proposal,proposal);
+ assert.throws(()=>restored.resolve(item.id,()=>{throw Error('stale');}),/stale/);
+ assert.equal(createConnectedChatSession(storage).forOwner(owner).length,1);
+ restored.resolve(item.id);
+ assert.equal(createConnectedChatSession(storage).forOwner(owner).length,0);
 });
