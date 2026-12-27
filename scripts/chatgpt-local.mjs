@@ -215,7 +215,7 @@ function safeInferenceMessage(value,secrets){
   .replace(/\b[A-Za-z0-9_+\/=-]{24,}\b/g,'[redacted]')
   .slice(0,240);
 }
-export async function streamText(response,onDelta=()=>{},secrets=[],onUsage=()=>{},{api=false,onLimit=()=>{},onCitations=()=>{},onReasoningSummary=()=>{}}={}){
+export async function streamText(response,onDelta=()=>{},secrets=[],onUsage=()=>{},{api=false,onLimit=()=>{},onCitations=()=>{},onReasoningSummary=()=>{},onOutputItems=()=>{}}={}){
  let metadata=responseMetadata(response);
  if(response.ok&&response.body&&metadata.media==='missing'){
   const inspected=await inspectMissingContentType(response);
@@ -244,7 +244,7 @@ export async function streamText(response,onDelta=()=>{},secrets=[],onUsage=()=>
    if(u){const count=v=>Number.isSafeInteger(v)&&v>=0?v:undefined,d=u.input_tokens_details;
     onUsage({input:count(u.input_tokens),output:count(u.output_tokens),cached:count(d?.cached_tokens),reasoning:count(u.output_tokens_details?.reasoning_tokens),total:count(u.total_tokens),...(api?{cacheWrite:count(d?.cache_write_tokens),cacheWrite30m:count(d?.cache_write_tokens_details?.ttl_30m_tokens),cacheWrite12h:count(d?.cache_write_tokens_details?.ttl_12h_tokens)}:{})});
    }
-   if(item.type==='response.completed')complete=true;
+   if(item.type==='response.completed'){complete=true;if(Array.isArray(item.response?.output))onOutputItems(item.response.output);}
    if(api&&item.type==='response.incomplete'&&item.response?.incomplete_details?.reason==='max_output_tokens'){complete=true;onLimit();return;}
   }
   if(['response.failed','response.incomplete','error'].includes(item.type)){
@@ -284,7 +284,51 @@ export async function generateImage(profile,prompt,{size='1024x1024',quality='me
  assert(typeof encoded==='string'&&encoded.length>0&&encoded.length<=16000000&&/^[A-Za-z0-9+/]+={0,2}$/.test(encoded),'Image generation returned invalid image data.');
  return {dataUrl:'data:image/webp;base64,'+encoded,model:typeof result.model==='string'?result.model:'gpt-image-2.6-flare',size,quality};
 }
+export const supportsFunctionTools=slug=>['gpt-6.2-sol','gpt-6.3-astra'].includes(slug);
+const workspaceSearchTool={type:'function',name:'search_workspace_nodes',description:'Search Omnium workspace nodes by their visible labels. This tool is read-only and returns matching node labels, positions and stable origins.',parameters:{type:'object',properties:{query:{type:'string',minLength:1,maxLength:120},limit:{type:'integer',minimum:1,maximum:20}},required:['query','limit'],additionalProperties:false},strict:true};
+function searchWorkspaceNodes(nodes,raw){
+ let args;try{args=JSON.parse(raw);}catch{return {error:'Invalid tool arguments.'};}
+ if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length!==2||typeof args.query!=='string'||!args.query.trim()||args.query.length>120||!Number.isInteger(args.limit)||args.limit<1||args.limit>20)return {error:'Invalid tool arguments.'};
+ const query=args.query.trim().toLocaleLowerCase();
+ const matches=nodes.filter(node=>node.label.toLocaleLowerCase().includes(query)).slice(0,args.limit);
+ return {query:args.query.trim(),totalMatches:nodes.filter(node=>node.label.toLocaleLowerCase().includes(query)).length,matches};
+}
 export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort,signal,onUsage,maxOutput,onLimit,cacheMode,options={}){
+ const api=profile.provider==='api';
+ assert(options.webSearch===undefined||options.webSearch===false||api&&supportsWebSearch(model),'Web search is unavailable for this account or model.');
+ assert(options.reasoningSummary===undefined||options.reasoningSummary===false||api&&reasoningChoices(model).length>0,'Reasoning summaries are unavailable for this account or model.');
+ assert(options.workspaceTools===undefined||options.workspaceTools===false||api&&supportsFunctionTools(model)&&Array.isArray(options.workspaceNodes),'Workspace tools are unavailable for this account or model.');
+ assert(cacheMode===undefined||(api&&supportsCacheBreakpoints(model)&&['marked','off'].includes(cacheMode)),'Unsupported prompt cache mode.');
+ assert(maxOutput===undefined||(api&&validOutputLimit(maxOutput)),'Invalid API output limit.');
+ assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');
+ assert(api?nonempty(profile.apiKey):profile.scopes.includes(PLAN),'ChatGPT plan usage is not enabled.');
+ const secrets=[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:Array.isArray(m.content)?m.content.flatMap(part=>[part.text,part.image_url,part.file_data]):[]))];
+ const initial=typeof input==='string'?[{role:'user',content:input}]:input;
+ const tools=[...(options.webSearch?[{type:'web_search',search_context_size:'medium'}]:[]),...(options.workspaceTools?[workspaceSearchTool]:[])];
+ const run=async(requestInput)=>{
+  const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
+   headers:{authorization:'Bearer '+(api?profile.apiKey:profile.accessToken),'content-type':'application/json',accept:'text/event-stream'},
+   body:JSON.stringify({model,input:requestInput,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(maxOutput===undefined?{}:{max_output_tokens:maxOutput}),...(tools.length?{tools,tool_choice:'auto',...(options.workspaceTools?{parallel_tool_calls:false}:{})}:{})}:{}),...(effort!==undefined||options.reasoningSummary?{reasoning:{...(effort===undefined?{}:{effort}),...(options.reasoningSummary?{summary:'auto'}:{})}}:{})})});
+  let outputItems=[];
+  const text=await streamText(response,onDelta,secrets,onUsage,{api,onLimit,onCitations:options.onCitations,onReasoningSummary:options.onReasoningSummary,onOutputItems:items=>{outputItems=items;}});
+  return {text,outputItems};
+ };
+ if(!options.workspaceTools)return (await run(initial)).text;
+ const history=[...initial];let answer='',toolCount=0;
+ for(let turn=0;turn<4;turn++){
+  signal?.throwIfAborted();
+  const result=await run(history);answer+=result.text;
+  const calls=result.outputItems.filter(item=>item?.type==='function_call');
+  if(!calls.length)return answer;
+  history.push(...result.outputItems);
+  for(const call of calls){
+   if(++toolCount>4)throw Error('Workspace tool call limit reached.');
+   const output=call.name==='search_workspace_nodes'?searchWorkspaceNodes(options.workspaceNodes,call.arguments):{error:'Unknown workspace tool.'};
+   history.push({type:'function_call_output',call_id:call.call_id,output:JSON.stringify(output)});
+  }
+ }
+ throw Error('Workspace tool call limit reached.');
+}
  const api=profile.provider==='api';
  assert(options.webSearch===undefined||options.webSearch===false||api&&supportsWebSearch(model),'Web search is unavailable for this account or model.');
  assert(options.reasoningSummary===undefined||options.reasoningSummary===false||api&&reasoningChoices(model).length>0,'Reasoning summaries are unavailable for this account or model.');
