@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubWriteApi,githubRepositories} from '../scripts/github-app-auth.mjs';
+import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubWriteApi,githubRepositories,githubCredentialVault} from '../scripts/github-app-auth.mjs';
 const clientId='Iv1_testclient',access='ghu_'+ 'a'.repeat(36),refresh='ghr_'+ 'b'.repeat(36);
 const tokens={access_token:access,refresh_token:refresh,expires_in:28800,refresh_token_expires_in:15897600};
 const device={device_code:'server_only_code',user_code:'TEST-CODE',expires_in:900,interval:5};
@@ -25,7 +25,7 @@ test('GitHub device flow rejects cancelled or invalid credentials and does not p
 });
 test('refresh rotates local credentials without client secret and keeps repository connection identity',async()=>{
  const now=100000,state={githubApp:{login:'owner',connection:'binding',clientId,accessToken:access,refreshToken:refresh,expiresAt:now,refreshExpiresAt:now+100000}},newAccess='ghu_'+ 'c'.repeat(36),newRefresh='ghr_'+ 'd'.repeat(36);let saves=0;
- const c=await activeGithub(state,async()=>saves++,undefined,async(url,options)=>{assert.equal(url,'https://github.com/login/oauth/access_token');assert.equal(options.body.get('refresh_token'),refresh);assert.equal(options.body.has('client_secret'),false);return Response.json({...tokens,access_token:newAccess,refresh_token:newRefresh});},now);
+ const c=await activeGithub(state,async()=>saves++,undefined,async(url,options)=>{assert.equal(url,'https://github.com/login/oauth/access_token');assert.equal(options.body.get('refresh_token'),refresh);assert.equal(options.body.has('client_secret'),false);return Response.json({...tokens,access_token:newAccess,refresh_token:newRefresh});},now,githubCredentialVault({windows:false}));
  assert.equal(c.accessToken,newAccess);assert.equal(c.refreshToken,newRefresh);assert.equal(c.connection,'binding');assert.equal(saves,1);
  assert.equal(await activeGithub(state,async()=>assert.fail(),undefined,()=>assert.fail(),now),c);
 });

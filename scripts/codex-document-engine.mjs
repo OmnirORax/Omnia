@@ -3,7 +3,7 @@ import {spawn,execFile as execFileCallback} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createInterface} from 'node:readline';
 import {tmpdir,homedir} from 'node:os';
-import {join,delimiter,relative,sep,isAbsolute} from 'node:path';
+import {join,delimiter,relative,sep,isAbsolute,win32} from 'node:path';
 import {mkdtemp,mkdir,writeFile,rm,access,readdir,lstat,realpath} from 'node:fs/promises';
 import {LOCAL_REPO_TOOLS,localRepositoryTools,createLocalRepositorySnapshot} from './codex-local-repository.mjs';
 
@@ -54,7 +54,7 @@ export function sandboxConfig(platform,source,workspace={}){
  const root=platform==='win32'?Object.entries(source).find(([key,value])=>key.toUpperCase()==='SYSTEMROOT'&&typeof value==='string'&&value.trim())?.[1]:undefined;
  if(platform==='win32'&&!root)throw Error('Windows SystemRoot is missing in the launcher environment.');
  const readableRoots=[...new Set((workspace.readableRoots?.length?workspace.readableRoots:[workspace.root]).filter(path=>typeof path==='string'&&path.trim()))];
- if(!readableRoots.length||readableRoots.some(path=>!isAbsolute(path)))throw Error('Codex read-only permission roots must be absolute paths.');
+ if(!readableRoots.length||readableRoots.some(path=>!(platform==='win32'?win32.isAbsolute(path):isAbsolute(path))))throw Error('Codex read-only permission roots must be absolute paths.');
  const filesystem=readableRoots.map(path=>JSON.stringify(path)+' = "read"').join('\n');
  const permissions=['default_permissions = "omnia_read"','[permissions.omnia_read]','extends = ":read-only"','[permissions.omnia_read.filesystem]',filesystem].join('\n');
  const config=CONFIG.replace('sandbox_mode = "read-only"',permissions);
