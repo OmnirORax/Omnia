@@ -546,11 +546,13 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const githubButton=makeButton('GitHub');
   const githubPanel=document.createElement('div');githubPanel.className='document-tools document-chat-controls';githubPanel.hidden=true;
   const githubRepo=document.createElement('select'),githubRef=document.createElement('input'),githubConnect=makeButton('Connect read-only');githubConnect.title='Repository contents may be sent to the paid AI model; tool calls add usage.';
-  const githubClientId=document.createElement('input'),githubAuthorize=makeButton('Authorize GitHub'),githubForget=makeButton('Forget account'),githubRefresh=makeButton('Refresh repositories');
+  const githubClientId=document.createElement('input'),githubAuthorize=makeButton('Authorize GitHub'),githubForget=makeButton('Forget account'),githubRefresh=makeButton('Refresh repositories'),githubInstall=makeButton('Install GitHub App');
+  githubInstall.title='Open GitHub App settings to install this app on repositories';
+  githubInstall.onclick=()=>{window.open('https://github.com/settings/apps','_blank','noopener,noreferrer');githubFeedback('On GitHub, open your GitHub App, choose Install App, select OmnirORax, grant access to Omnia, then return and refresh repositories.');};
   const githubIdentity=document.createElement('span'),githubCode=document.createElement('span'),githubVerification=document.createElement('a'),githubSupport=document.createElement('span'),githubStatusMessage=document.createElement('span');githubVerification.href='https://github.com/login/device';githubVerification.target='_blank';githubVerification.rel='noopener noreferrer';githubVerification.textContent='Open GitHub authorization';githubVerification.hidden=true;githubCode.hidden=true;githubCode.style.userSelect='text';githubStatusMessage.setAttribute('aria-live','polite');githubSupport.hidden=true;
   githubClientId.placeholder='GitHub App Client ID';githubClientId.setAttribute('aria-label','GitHub App Client ID');
   githubRepo.setAttribute('aria-label','GitHub repository');githubRepo.onchange=updateControls;githubRef.placeholder='Branch (default if blank)';githubRef.setAttribute('aria-label','GitHub branch');
-  githubPanel.append(githubIdentity,githubClientId,githubAuthorize,githubCode,githubVerification,githubForget,githubRefresh,githubRepo,githubRef,githubConnect,githubSupport,githubStatusMessage);githubPanel.addEventListener('keydown',event=>event.stopPropagation());
+  githubPanel.append(githubIdentity,githubClientId,githubAuthorize,githubCode,githubVerification,githubForget,githubInstall,githubRefresh,githubRepo,githubRef,githubConnect,githubSupport,githubStatusMessage);githubPanel.addEventListener('keydown',event=>event.stopPropagation());
   let githubScope:Awaited<ReturnType<typeof chat.githubConnect>>|undefined,githubConnectAbort:AbortController|undefined;
   let githubAuth:Awaited<ReturnType<typeof chat.githubStatus>>={connected:false},githubAuthorizing=false;
   function githubFeedback(message:string){githubStatusMessage.textContent=message;feedback(message);}
