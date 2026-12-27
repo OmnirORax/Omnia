@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubRepositories} from '../scripts/github-app-auth.mjs';
+import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubWriteApi,githubRepositories} from '../scripts/github-app-auth.mjs';
 const clientId='Iv1_testclient',access='ghu_'+ 'a'.repeat(36),refresh='ghr_'+ 'b'.repeat(36);
 const tokens={access_token:access,refresh_token:refresh,expires_in:28800,refresh_token_expires_in:15897600};
 const device={device_code:'server_only_code',user_code:'TEST-CODE',expires_in:900,interval:5};
@@ -45,4 +45,14 @@ test('Windows credential vault persists metadata and sealed tokens only, and reu
  assert.equal((await activeGithub(state,save,undefined,()=>assert.fail(),0,storage)).accessToken,access);assert.equal(decrypts,0);
  storage.forget();assert.equal((await activeGithub(state,save,undefined,()=>assert.fail(),0,storage)).refreshToken,refresh);assert.equal(decrypts,1);
  await forgetGithubCredential(state,save,storage);assert.equal(githubAuthStatus(state).connected,false);assert.equal(state.githubApp,undefined);
+});
+
+test('GitHub write API is restricted to scoped repository paths and explicit write methods',async()=>{
+ const calls=[],write=githubWriteApi(access,async(url,options)=>{calls.push({url,options});return Response.json({ok:true});});
+ await write('/repos/owner/project/git/refs','POST',{ref:'refs/heads/omnia/ai-test',sha:'a'.repeat(40)});
+ assert.equal(calls[0].options.method,'POST');
+ assert.equal(JSON.parse(calls[0].options.body).ref,'refs/heads/omnia/ai-test');
+ await assert.rejects(write('https://evil.example/repos/owner/project','POST',{}),/Invalid GitHub write request/);
+ await assert.rejects(write('/repos/owner/project/contents/file','DELETE',{}),/Invalid GitHub write request/);
+ await assert.rejects(write('/user','POST',{}),/Invalid GitHub write request/);
 });
