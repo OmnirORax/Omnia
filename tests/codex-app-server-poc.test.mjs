@@ -16,7 +16,7 @@ function fakeServer(handle){
 }
 function start(msg,send,overrides={}){
  if(msg.id===0){assert.equal(msg.method,'initialize');send({id:0,result:{}});}
- if(msg.id===1){assert.equal(msg.params.sandbox,'workspace-write');assert.equal(msg.params.approvalPolicy,'on-request');assert.equal(msg.params.modelProvider,'openai_chatgpt_plan');send({id:1,result:{thread:{id:'t'},model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'never',sandbox:{type:'workspaceWrite',networkAccess:false},...overrides}});}
+ if(msg.id===1){assert.equal(msg.params.sandbox,'workspace-write');assert.equal(msg.params.approvalPolicy,'on-request');assert.equal(msg.params.modelProvider,'openai_chatgpt_plan');send({id:1,result:{thread:{id:'t'},model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'workspaceWrite',networkAccess:false},...overrides}});}
 }
 test('credentials and existing configuration are not inherited',()=>{
  assert.deepEqual(childEnvironment({Path:'bin',OPENAI_API_KEY:'paid',CODEX_HOME:'old',ACCESS_TOKEN:'old',GH_TOKEN:'git'},'isolated','new'),{Path:'bin',CODEX_HOME:'isolated',ACCESS_TOKEN:'new'});
