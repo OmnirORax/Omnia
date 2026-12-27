@@ -15,7 +15,7 @@ async function request<T>(body:object,signal?:AbortSignal):Promise<T>{
  if(!response.ok)throw Error(result.error||'Local ChatGPT unavailable.');
  return result as T;
 }
-async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:AbortSignal,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,onUsage?:(usage:ChatUsage)=>void,onCitations?:(citations:{url:string;title:string}[])=>void):Promise<{text:string;revision:string;limited:boolean}>{
+async function streamChat(body:object,onDelta:(delta:string)=>void,signal?:AbortSignal,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,onUsage?:(usage:ChatUsage)=>void,onCitations?:(citations:{url:string;title:string}[])=>void):Promise<{text:string;revision:string;limited:boolean;citations:{url:string;title:string}[]}>{
  const response=await fetch('/api/local-chatgpt',{method:'POST',headers:{'content-type':'application/json','x-omnium-chatgpt':'1'},body:JSON.stringify(body),signal});
  if(!response.ok){const result=await response.json();throw Error(result.error||'Local ChatGPT unavailable.');}
  if(!response.body)throw Error('ChatGPT stream unavailable.');
