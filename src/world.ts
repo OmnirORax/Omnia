@@ -675,7 +675,11 @@ export function createWorld(host: HTMLElement, input: Input) {
     if(navigation.acceptsRelease(event)&&navigation.finish()){secondary.cancel();secondarySurface=undefined;cancelOmnic();gesture=undefined;axisView.setCoordinatesVisible(coordinatesVisible);if(lastPoint)processPointer();request();return;}
     if(omnicGesture&&omnicGesture.id===event.pointerId){const gesture=omnicGesture,point=editPoint(event,gesture.surface);if(!(event.buttons&1)){omnicGesture=undefined;controls.enabled=!drive.active;}if(point)gesture.surface.up(point,event);else gesture.surface.cancel();if(event.button===2&&secondarySurface){secondarySurface.released=true;if(secondarySurface.context)secondarySurface=undefined;}request();return;}
     if((gesture?.mode==='move'||gesture?.mode==='range'||gesture?.mode==='drive')&&gesture.pointer===event.pointerId){if(inputFrame)cancelPointerFrame(inputFrame);lastPoint={x:event.clientX,y:event.clientY};processPointer();}
-    const g=gesture;if(!g||g.pointer!==event.pointerId||g.button!==event.button)return;if(g.mode==='move')ghost.visible=false;g.end={x:event.clientX,y:event.clientY};g.dragged ||= Math.hypot(g.end.x-g.start.x,g.end.y-g.start.y)>=4;gesture=undefined;previewRange();rectangle.hidden=true;edges.visible=true;controls.enabled=!drive.active;
+    const g=gesture;if(!g||g.pointer!==event.pointerId||g.button!==event.button)return;if(g.mode==='move')ghost.visible=false;g.end={x:event.clientX,y:event.clientY};g.dragged ||= Math.hypot(g.end.x-g.start.x,g.end.y-g.start.y)>=4;gesture=undefined;
+    const hadRangePreview=rangePreview!==undefined,edgesWereVisible=edges.visible;
+    if(hadRangePreview)previewRange();
+    rectangle.hidden=true;edges.visible=true;controls.enabled=!drive.active;
+    let emptyViewClick=false;
     try{
       if(g.mode==='paint'){if(!stroke?.session.points.length&&hoverCandidate&&!hoverCandidate.valid)input.feedback(hoverCandidate.rejection??'Choose a free brush placement.');finishPaint();return;}
       if(g.dragged&&g.mode==='move'){
@@ -693,9 +697,9 @@ export function createWorld(host: HTMLElement, input: Input) {
       if(input.picking()){if(g.origin)input.pick(g.origin,false,false);return;}
       if(event.shiftKey&&!drive.active){if(g.origin)input.connect(g.origin);return;}
 
-      if(g.origin){const committed=input.committedSelection(),origins=pickupSelection(committed,g.origin,sameOrigin);mount(g.origin,g.end,origins);}else{input.clear();navigator.initialize(controls.target);navigator.position.copy(at(g.end,navigator.position));navigatorOffset.set(0,0,0);}
+      if(g.origin){const committed=input.committedSelection(),origins=pickupSelection(committed,g.origin,sameOrigin);mount(g.origin,g.end,origins);}else{input.clear();navigator.initialize(controls.target);navigator.position.copy(at(g.end,navigator.position));navigatorOffset.set(0,0,0);emptyViewClick=g.mode==='view';}
     }catch(error){gesture=g;restore();input.feedback(error instanceof Error?error.message:String(error));}
-    finally{if(relocating.size||g.mode==='drive'){relocating.clear();presentation();}else request();}
+    finally{if(relocating.size||g.mode==='drive'){relocating.clear();presentation();}else if(!emptyViewClick||!edgesWereVisible)request();}
   });
   canvas.addEventListener('dblclick',event=>event.preventDefault());
   canvas.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();if(secondarySurface){const pending=secondarySurface;pending.context=true;const point=editPoint(event,pending.surface);if(point)pending.surface.context(point,event);if(pending.released)secondarySurface=undefined;}else secondary.context()?.();});
