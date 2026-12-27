@@ -65,7 +65,7 @@ test('web search is opt-in and passed only to eligible paid API inference',async
  let body,citations=[];
  await infer(api,'gpt-6.2-sol','find recent facts',()=>{},async(_url,request)=>{
   body=JSON.parse(request.body);
-  return new Response('data: '+JSON.stringify({type:'response.output_text.done',text:'Here are facts.',annotations:[{type:'url_citation',url:'https://example.com/fact',title:'Fact source'}]})+'\\n\\ndata: '+JSON.stringify({type:'response.completed',response:{usage:{input_tokens:1,output_tokens:1,input_tokens_details:{cached_tokens:0}}}})+'\\n\\n',{headers:{'content-type':'text/event-stream'}});
+  return new Response('data: '+JSON.stringify({type:'response.output_text.done',text:'Here are facts.',annotations:[{type:'url_citation',url:'https://example.com/fact',title:'Fact source'}]})+'\n\ndata: '+JSON.stringify({type:'response.completed',response:{usage:{input_tokens:1,output_tokens:1,input_tokens_details:{cached_tokens:0}}}})+'\n\n',{headers:{'content-type':'text/event-stream'}});
  },undefined,undefined,undefined,undefined,undefined,undefined,{webSearch:true,onCitations:value=>citations.push(...value)});
  assert.deepEqual(citations,[{url:'https://example.com/fact',title:'Fact source'}]);
  assert.deepEqual(body.tools,[{type:'web_search',search_context_size:'medium'}]);
