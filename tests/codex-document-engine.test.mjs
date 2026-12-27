@@ -64,8 +64,8 @@ test('streams only active turn, does not duplicate completed items, declines esc
  assert.equal(await runCodexTurn(child,{...options,onDelta:d=>deltas.push(d)}),'hello');
  assert.deepEqual(deltas,['he','llo']);assert.equal(declined,true);assert.equal(child.killed,true);
 });
-test('refuses unexpected provider, model, approval or sandbox before sending the prompt',async()=>{
- for(const bad of [{modelProvider:'openai'},{model:'other'},{approvalPolicy:'never'},{sandbox:{type:'workspaceWrite'}},{sandbox:{type:'readOnly',networkAccess:true}}]){
+test('refuses unexpected provider, model, approval or permission profile before sending the prompt',async()=>{
+ for(const bad of [{modelProvider:'openai'},{model:'other'},{approvalPolicy:'never'},{activePermissionProfile:{id:'workspace_write'}},{activePermissionProfile:null}]){
   const child=fakeServer((msg,send)=>{assert.notEqual(msg.id,2);start(msg,send,bad);});
   await assert.rejects(runCodexTurn(child,options),/did not confirm/);
  }
@@ -95,7 +95,7 @@ test('repository tools use experimental app-server RPC with scoped requests, no 
  const calls=[],statuses=[];
  const child=fakeServer((msg,send)=>{
   if(msg.id===0){assert.equal(msg.params.capabilities.experimentalApi,true);send({id:0,result:{}});}
-  if(msg.id===1){assert.equal(msg.params.sandbox,undefined);assert.equal(msg.params.cwd,'/fixture');assert.deepEqual(msg.params.dynamicTools.map(t=>t.name),['omnia_list_repository','omnia_read_repository_file','omnia_read_pending_edit','omnia_propose_repository_edit']);send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly'}}});}
+  if(msg.id===1){assert.equal(msg.params.permissions,'omnia_read');assert.equal(msg.params.cwd,'/fixture');assert.deepEqual(msg.params.dynamicTools.map(t=>t.name),['omnia_list_repository','omnia_read_repository_file','omnia_read_pending_edit','omnia_propose_repository_edit']);send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',activePermissionProfile:{id:'omnia_read'}}});}
   if(msg.id===2){
    send({id:2,result:{turn:{id:'a'}}});
    send({id:'wrong',method:'item/tool/call',params:{threadId:'t',turnId:'other',tool:'omnia_list_repository',arguments:{prefix:'',offset:0}}});
