@@ -42,11 +42,9 @@ test('ordered bounded transcript stays data and provider credentials stay outsid
  assert.throws(()=>documentPrompt([{role:'user',content:[{type:'input_image'}]}]));
  assert.deepEqual(childEnvironment({Path:'bin',OPENAI_API_KEY:'paid',CODEX_HOME:'old',ACCESS_TOKEN:'old',GH_TOKEN:'git'},'isolated','new'),{Path:'bin',CODEX_HOME:'isolated',ACCESS_TOKEN:'new'});
  const cfg=sandboxConfig('win32',{SYSTEMROOT:'C:\\Windows'});
- for(const setting of ['default_permissions = "omnia_read"','[permissions.omnia_read]','extends = ":read-only"','[permissions.omnia_read.filesystem.\":workspace_roots\"]','"." = "read"','shell_tool = true','view_image = false','multi_agent = false','inherit = "none"','web_search = "disabled"','apps = false','plugins = false'])assert.ok(cfg.includes(setting),setting);
- assert.doesNotMatch(cfg,/sandbox_mode\s*=|sandbox = "read-only"/);
+ for(const setting of ['default_permissions = "omnia_read"','[permissions.omnia_read]','extends = ":read-only"','filesystem = { ":workspace_roots" = { "." = "read" } }','shell_tool = true','view_image = false','multi_agent = false','inherit = "none"','web_search = "disabled"','apps = false','plugins = false'])assert.ok(cfg.includes(setting),setting);
+ assert.doesNotMatch(cfg,/sandbox_mode\\s*=|sandbox = "read-only"/);
  assert.match(cfg,/SystemRoot = "C:/);
-});
-
 test('streams only active turn, does not duplicate completed items, declines escalations',async()=>{
  const deltas=[];let declined=false;
  const child=fakeServer((msg,send)=>{
