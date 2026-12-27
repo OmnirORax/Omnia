@@ -81,3 +81,12 @@ test('read-only selected-repository mode is explicitly negotiated',async()=>{
  });
  assert.equal(await runWorkspaceWriteTurn(child,{...options,sandbox:'read-only'}),'omnia');
 });
+
+test('read-only mode rejects a server that negotiates workspace-write',async()=>{
+ const child=fakeServer((msg,send)=>{
+  if(msg.id===0)send({id:0,result:{}});
+  if(msg.id===1){assert.equal(msg.params.sandbox,'read-only');send({id:1,result:{thread:{id:'t'},model:options.model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'workspaceWrite',networkAccess:false}}});}
+  assert.notEqual(msg.id,2,'a turn must not start when the server returns a write-capable sandbox');
+ });
+ await assert.rejects(runWorkspaceWriteTurn(child,{...options,sandbox:'read-only'}),/read-only sandbox/);
+});
