@@ -8,7 +8,7 @@ class ReviewMarker extends WidgetType {
  constructor(value:string){super();this.value=value;}
  eq(other:ReviewMarker){return this.value===other.value;}
  get lineBreaks(){return this.value.split('\n').length-1;}
- toDOM(){const span=document.createElement('span');span.className='document-ai-review-marker';span.textContent=this.value;return span;}
+ toDOM(){const span=document.createElement('span');span.className='document-ai-review-marker';for(const part of this.value.split(/(🟥|🟩)/u)){if(!part)continue;if(part==='🟥'||part==='🟩'){const square=document.createElement('span');square.className='document-ai-review-square '+(part==='🟥'?'removed':'added');square.setAttribute('aria-label',part==='🟥'?'Removed':'Added');span.append(square);}else span.append(document.createTextNode(part));}return span;}
 }
 function decorations(spans:readonly ReviewSpan[],length:number){
  const ranges:Range<Decoration>[]=[];
