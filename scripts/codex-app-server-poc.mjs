@@ -142,7 +142,7 @@ async function main(){
    if(typeof packageJson.name!=='string'||!packageJson.scripts||typeof packageJson.scripts!=='object')throw Error('Selected repository has no usable package.json scripts.');
    expectedMarker=packageJson.name;
    sandbox='read-only';
-   prompt='Inspect package.json in the selected repository root. Return the exact package name on its own line, then list the names of its available npm scripts. Do not modify files, run commands, access network resources, or inspect anything outside this repository.';
+   prompt='Read package.json from the selected repository root using the available file-reading capability. If your only file-reading capability is command execution, use a strictly read-only command such as `type package.json` on Windows or `cat package.json` on Unix. You are explicitly allowed to run that read-only file-display command. Do not run builds, tests, installs, scripts, or any command that writes or deletes files, changes Git state, or accesses the network. Do not inspect anything outside this repository. Return the exact package name on its own line, followed by the available npm script names.';
   }else{
    cwd=join(root,'fixture');
    await mkdir(cwd);
