@@ -82,8 +82,8 @@ async function persistApprovedPaths(scope,paths){
 export async function createLocalRepositorySnapshot(scope,destination,signal){
  await checkRoot(scope);
  const entries=await runGit(scope.root,['ls-files','--stage','-z'],signal);
- const tracked=entries.split('\\0').flatMap(entry=>{
-  const i=entry.indexOf('\\t'),header=entry.slice(0,i),path=entry.slice(i+1);
+ const tracked=entries.split('\0').flatMap(entry=>{
+  const i=entry.indexOf('\t'),header=entry.slice(0,i),path=entry.slice(i+1);
   return /^(100644|100755) [0-9a-f]{40,64} 0$/.test(header)&&safePath(path)&&path?[path]:[];
  });
  const paths=[...new Set([...tracked,...await readApprovedPaths(scope)])].sort();
@@ -190,8 +190,8 @@ export function localRepositoryTools(scope,signal,onProposal,getPending){
   await checkRoot(scope);
   if(!index)index=(async()=>{
    const entries=await runGit(scope.root,['ls-files','--stage','-z'],signal);
-   const tracked=entries.split('\0').flatMap(entry=>{
-    const i=entry.indexOf('\t'),header=entry.slice(0,i),path=entry.slice(i+1);
+ const tracked=entries.split('\0').flatMap(entry=>{
+  const i=entry.indexOf('\t'),header=entry.slice(0,i),path=entry.slice(i+1);
     return /^(100644|100755) [0-9a-f]{40,64} 0$/.test(header)&&safePath(path)&&path?[path]:[];
    });
    // Approved untracked files are recorded in per-worktree Git metadata,

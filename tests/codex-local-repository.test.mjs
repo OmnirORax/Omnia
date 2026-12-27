@@ -169,8 +169,8 @@ test('execution snapshot contains safe tracked files and excludes secrets and un
  assert.equal(snapshot.files,2);
  assert.ok(snapshot.bytes>0);
  assert.deepEqual(snapshot.readableRoots,[destination]);
- assert.equal(await readFile(join(destination,'src','main.ts'),'utf8'),'first\\nupdated\\nthird\\n');
- assert.equal(await readFile(join(destination,'package.json'),'utf8'),'{"name":"fixture"}\\n');
+ assert.equal(await readFile(join(destination,'src','main.ts'),'utf8'),'first\nupdated\nthird\n');
+ assert.equal(await readFile(join(destination,'package.json'),'utf8'),'{"name":"fixture"}\n');
  await assert.rejects(readFile(join(destination,'.env')));
  await assert.rejects(readFile(join(destination,'untracked.txt')));
 });
