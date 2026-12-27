@@ -50,8 +50,8 @@ export function documentChat(origin:Origin){
    return request<{rows:{label:string;effort?:string;ms:number;cached?:number;fresh?:number;cost?:number;status:string}[];unsupported?:string}>({action:'cache-diagnostics',account,model,effort,scenario,billing,confirmPaid},signal);
   },
   async usageLedger(account:number,signal?:AbortSignal){return request<UsageLedger>({action:'usage-ledger',account,document},signal);},
-  async estimate(prompt:string,signal:AbortSignal,account:number,model:string,effort:string|undefined,position:number|undefined,images:string[],linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[],billing:'api'|'subscription',maxOutput?:number,cacheMode?:'marked'|'off'){
-   return request<{context:ChatContext;omitted:number;prefix:ChatPrefix;quote?:ChatQuote;images:number}>({action:'estimate',document,prompt,account,model,effort,position,images,linked,billing,maxOutput,cacheMode},signal);
+  async estimate(prompt:string,signal:AbortSignal,account:number,model:string,effort:string|undefined,position:number|undefined,images:string[],linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[],billing:'api'|'subscription',maxOutput?:number,cacheMode?:'marked'|'off',files:{name:string;data:string}[]=[]){
+   return request<{context:ChatContext;omitted:number;prefix:ChatPrefix;quote?:ChatQuote;images:number;files:number}>({action:'estimate',document,prompt,account,model,effort,position,images,files,linked,billing,maxOutput,cacheMode},signal);
   },
   async accounts(){return request<Connections>({action:'accounts'});},
   async addApi(key:string,signal:AbortSignal){return request<Connections>({action:'add-api',key},signal);},
@@ -59,8 +59,8 @@ export function documentChat(origin:Origin){
   async selection(account:number,model:string,effort:string){return request<{ok:boolean}>({action:'selection',account,model,effort});},
   async models(account:number){return (await request<{models:Model[]}>({action:'models',account})).models;},
   async sync(account:number,turns:{role:string;content:string}[]){await request({action:'sync',account,document,turns});},
-  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void,linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[]=[],billing:'api'|'subscription'='subscription',maxOutput?:number,cacheMode?:'marked'|'off',maxEstimatedCost?:number,webSearch=false,onCitations?:(citations:{url:string;title:string}[])=>void){
-   const {text,revision,limited,citations}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images,linked,billing,maxOutput,cacheMode,maxEstimatedCost,webSearch},onDelta,signal,onContext,onUsage,onCitations);
+  async send(prompt:string,onDelta:(delta:string)=>void,signal:AbortSignal,account:number,model:string,effort?:string,position?:number,onContext?:(omitted:number,context?:ChatContext,prefix?:ChatPrefix)=>void,images:string[]=[],onUsage?:(usage:ChatUsage)=>void,linked:{after:number;content:string;cacheTtl?:'30m'|'12h'}[]=[],billing:'api'|'subscription'='subscription',maxOutput?:number,cacheMode?:'marked'|'off',maxEstimatedCost?:number,webSearch=false,onCitations?:(citations:{url:string;title:string}[])=>void,files:{name:string;data:string}[]=[]){
+   const {text,revision,limited,citations}=await streamChat({action:'chat',account,model,effort,document,prompt,position,images,files,linked,billing,maxOutput,cacheMode,maxEstimatedCost,webSearch},onDelta,signal,onContext,onUsage,onCitations);
    if(!text.trim())throw Error(limited?'Output token limit reached before visible text was generated. Increase the limit.':'Empty ChatGPT response.');
    return {text,limited,citations,async accept(){await request<{ok:boolean}>({action:'accept',account,document,prompt,text,revision,position});}};
   }

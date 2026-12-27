@@ -281,7 +281,7 @@ export async function infer(profile,model,input,onDelta,fetcher=platformFetch,ef
  const response=await fetcher(RESOURCE+'/responses',{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(180000)]):AbortSignal.timeout(180000),
   headers:{authorization:'Bearer '+(api?profile.apiKey:profile.accessToken),'content-type':'application/json',accept:'text/event-stream'},
   body:JSON.stringify({model,input:typeof input==='string'?[{role:'user',content:input}]:input,store:false,stream:true,...(api?{service_tier:'default',...(cacheMode?{prompt_cache_options:{mode:'explicit'}}:{}),...(maxOutput===undefined?{}:{max_output_tokens:maxOutput}),...(options.webSearch?{tools:[{type:'web_search',search_context_size:'medium'}],tool_choice:'auto'}:{})}:{}),...(effort===undefined?{}:{reasoning:{effort}})})});
- return streamText(response,onDelta,[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:m.content.flatMap(part=>[part.text,part.image_url])))],onUsage,{api,onLimit,onCitations:options.onCitations});
+ return streamText(response,onDelta,[profile.apiKey,profile.accessToken,profile.refreshToken,profile.idToken,profile.email,...(typeof input==='string'?[input]:input.flatMap(m=>typeof m.content==='string'?[m.content]:m.content.flatMap(part=>[part.text,part.image_url,part.file_data])))],onUsage,{api,onLimit,onCitations:options.onCitations});
 }
 
 // A single CLI process owns one credential store at a time; the lock prevents

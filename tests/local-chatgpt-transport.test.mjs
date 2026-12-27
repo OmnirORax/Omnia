@@ -74,6 +74,17 @@ test('web search is opt-in and passed only to eligible paid API inference',async
  await assert.rejects(infer(subscription,'gpt-6.2-sol','hello',()=>{},async()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,undefined,{webSearch:true}),/Web search is unavailable/);
 });
 
+test('document file inputs validate supported Office and PDF data URLs',async()=>{
+ const {fileInputs}=await import('../scripts/local-chatgpt-transport.mjs');
+ const pdf='data:application/pdf;base64,JVBERi0xLjQ=';
+ assert.deepEqual(fileInputs([{name:'brief.pdf',data:pdf}]),[{type:'input_file',filename:'brief.pdf',file_data:pdf,detail:'auto'}]);
+ const docx='data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,YQ==';
+ assert.equal(fileInputs([{name:'brief.docx',data:docx}])[0].type,'input_file');
+ assert.throws(()=>fileInputs([{name:'bad.exe',data:pdf}]),/Invalid document attachment/);
+ assert.throws(()=>fileInputs([{name:'brief.pdf',data:'https://example.com/brief.pdf'}]),/Invalid document attachment/);
+ assert.throws(()=>fileInputs([{name:'brief.pdf',data:'data:text/plain;base64,YQ=='}]),/Invalid document attachment/);
+});
+
 test('image attachment input validates data URLs and rejects remote URLs',async()=>{
  const {imageInputs}=await import('../scripts/local-chatgpt-transport.mjs');
  assert.deepEqual(imageInputs(['data:image/png;base64,YQ==']),[{type:'input_image',image_url:'data:image/png;base64,YQ==',detail:'auto'}]);

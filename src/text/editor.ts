@@ -508,12 +508,12 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   }
   controls.addEventListener('keydown',event=>event.stopPropagation());
   const attach=makeButton('Attach');setIcon(attach,'Attach');
-  const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.txt,.md,.csv,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
+  const picker=document.createElement('input');picker.type='file';picker.multiple=true;picker.accept='image/png,image/jpeg,image/webp,image/gif,.pdf,.doc,.docx,.rtf,.odt,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.md,.json,.xml,.log,.ts,.js,.py,.html,.css';picker.hidden=true;
   const webSearch=makeButton('Web search off');webSearch.title='Enable provider web search for paid API requests';webSearch.hidden=true;
   let webSearchEnabled=false;
   webSearch.onclick=()=>{if(!chatting){webSearchEnabled=!webSearchEnabled;webSearch.textContent='Web search '+(webSearchEnabled?'on':'off');webSearch.setAttribute('aria-pressed',String(webSearchEnabled));}};
   const attachmentList=document.createElement('div');attachmentList.className='document-chat-attachments';
-  let attachments:{name:string;text?:string;image?:string}[]=[];
+  let attachments:{name:string;text?:string;image?:string;data?:string}[]=[];
   function renderAttachments(){
     attachmentList.replaceChildren(...attachments.map((file,i)=>{const button=makeButton(file.name+' ×');button.title='Remove '+file.name;button.disabled=chatting;button.onclick=()=>{if(!chatting){attachments.splice(i,1);renderAttachments();}};return button;}));
   }
@@ -529,7 +529,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         if(/^image\/(png|jpeg|webp|gif)$/.test(file.type)){
           const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read image.'));reader.readAsDataURL(file);});
           attachments.push({name,image});
-        }else if(/\.(txt|md|csv|json|xml|log|ts|js|py|html|css)$/i.test(name)){
+        }else if(/\.(pdf|doc|docx|rtf|odt|ppt|pptx|xls|xlsx|csv)$/i.test(name)){
+          const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read document.'));reader.readAsDataURL(file);});
+          attachments.push({name,data});
+        }else if(/\.(txt|md|json|xml|log|ts|js|py|html|css)$/i.test(name)){
           const text=await file.text();if(text.length>100000)throw Error('Text attachment exceeds 100,000 characters.');
           attachments.push({name,text});
         }else throw Error('Unsupported attachment type.');
@@ -566,8 +569,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if(maxOutput!==undefined&&(!Number.isSafeInteger(maxOutput)||maxOutput<16||maxOutput>128000)){feedback('Enter an API output limit between 16 and 128000 tokens.');return;}
     const target=editor;
     const files=override===undefined?attachments.slice():[];
-    const images=files.flatMap(file=>file.image?[file.image]:[]);
-    const prompt=override??[input.value.trim(),...files.map(file=>file.text!==undefined?'[File: '+file.name+']\n'+file.text:'[Image attached for this request: '+file.name+']')].filter(Boolean).join('\n\n');
+    const images=files.flatMap(file=>file.image?[file.image]:[]),documents=files.flatMap(file=>file.data?[{name:file.name,data:file.data}]:[]);
+    const prompt=override??[input.value.trim(),...files.map(file=>file.text!==undefined?'[File: '+file.name+']\n'+file.text:file.data!==undefined?'[Document attached for this request: '+file.name+']':'[Image attached for this request: '+file.name+']')].filter(Boolean).join('\n\n');
     if(!prompt){input.focus();return;}
     if(prompt.includes('\ufffc')){feedback('Select plain text without glyphs for ChatGPT.');return;}
     const before=target.state.doc,at=before.length,selection=target.state.selection;
@@ -608,7 +611,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       await chat.sync(Number(account.value),visible);
       controller.signal.throwIfAborted();
       if(preview){
-        const estimate=await chat.estimate(prompt,controller.signal,Number(account.value),requestModel,effort.value||undefined,position,images,linked,billing,maxOutput,cacheMode);
+        const estimate=await chat.estimate(prompt,controller.signal,Number(account.value),requestModel,effort.value||undefined,position,images,linked,billing,maxOutput,cacheMode,documents);
         const quote=estimate.quote;
         usageDetail.textContent='Text budget proxy '+estimate.context.used.toLocaleString()+' / '+estimate.context.budget.toLocaleString()+' · '+prefixText(estimate.prefix)+(billing==='api'?(quote?' · Illustrative input: fresh '+usd(quote.uncachedInput)+(quote.cachedInput===undefined?'':' / all cached '+usd(quote.cachedInput))+(quote.possibleWriteInput===undefined?'':' / full 12h write '+usd(quote.possibleWriteInput))+' · Output at '+quote.outputLimit.toLocaleString()+' '+(quote.explicitLimit?'cap':'model max')+': '+usd(quote.outputAtLimit)+' · Not a bill or guaranteed maximum':' · Price unavailable for images or unknown model'):' · Subscription allowance conversion unavailable');
         feedback('Estimate only; no inference sent.');return;
@@ -628,7 +631,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
         const cacheDetail=billing===route&&route==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
         usageDetail.textContent=(route==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(route==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost):'')+(usage.missingUsage?' · Provider usage missing':'')+(usage.ledger?' · '+ledgerText(usage.ledger,route==='api'):' · Local ledger unavailable');
-      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];});
+      },linked,route,limit,billing===route?cacheMode:undefined,estimatedLimit,route==='api'&&webSearchEnabled,(citations)=>{requestCitations=[...new Map([...requestCitations,...citations].map(c=>[c.url,c])).values()];},documents);
       let result;
       try{result=await sendRequest(Number(account.value),billing,maxOutput);}
       catch(error){

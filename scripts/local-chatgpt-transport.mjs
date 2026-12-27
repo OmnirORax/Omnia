@@ -29,6 +29,17 @@ export function imageInputs(images){
  if(!Array.isArray(images)||images.length>4||images.some(image=>typeof image!=='string'||image.length>4000100||!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)))throw Error('Invalid image attachment.');
  return images.map(image_url=>({type:'input_image',image_url,detail:'auto'}));
 }
+const FILE_TYPES={pdf:'application/pdf',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',rtf:'application/rtf',odt:'application/vnd.oasis.opendocument.text',ppt:'application/vnd.ms-powerpoint',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',xls:'application/vnd.ms-excel',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',csv:'text/csv'};
+export function fileInputs(files){
+ if(files===undefined)return [];
+ if(!Array.isArray(files)||files.length>4)throw Error('Invalid document attachment.');
+ return files.map(file=>{
+  if(!file||typeof file.name!=='string'||file.name.length>180||/[\\/\\\\\\r\\n]/.test(file.name)||typeof file.data!=='string'||file.data.length>4000100)throw Error('Invalid document attachment.');
+  const ext=file.name.split('.').pop()?.toLowerCase(),mime=FILE_TYPES[ext];
+  if(!mime||!file.data.startsWith('data:'+mime+';base64,')||!/^data:[^;]+;base64,[A-Za-z0-9+/]+={0,2}$/.test(file.data))throw Error('Invalid document attachment.');
+  return {type:'input_file',filename:file.name,file_data:file.data,...(ext==='pdf'?{detail:'auto'}:{})};
+ });
+}
 export function modelCatalog(load=listModels){
  const catalogs=new Map();
  return {
@@ -147,10 +158,10 @@ export function localChatGPTPlugin(){
      if(body.cacheMode!==undefined&&(!api||!supportsCacheBreakpoints(body.model)||!['marked','off'].includes(body.cacheMode)))return {status:400,data:{error:'Unsupported prompt cache mode.'}};
      stage='conversation history';
      const {input,revision,omitted,context}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position,catalog.contextWindow(profile,body.model)??32768,body.linked,api?(body.maxOutput??128000):0,body.cacheMode);
-     const images=imageInputs(body.images);
-     if(images.length)input[input.length-1]={role:'user',content:[{type:'input_text',text:body.prompt},...images]};
+     const images=imageInputs(body.images),files=fileInputs(body.files);
+     if(images.length||files.length)input[input.length-1]={role:'user',content:[{type:'input_text',text:body.prompt},...images,...files]};
      if(body.maxEstimatedCost!==undefined){
-      if(!api||body.action!=='chat'||images.length||!validOutputLimit(body.maxOutput)||typeof body.maxEstimatedCost!=='number'||!Number.isFinite(body.maxEstimatedCost)||body.maxEstimatedCost<=0){
+      if(!api||body.action!=='chat'||images.length||files.length||!validOutputLimit(body.maxOutput)||typeof body.maxEstimatedCost!=='number'||!Number.isFinite(body.maxEstimatedCost)||body.maxEstimatedCost<=0){
        return {status:400,data:{error:'Paid fallback requires a positive estimated spending limit, an output cap, and text-only input.'}};
       }
       const quote=previewApiCost(body.model,context.used,body.maxOutput,'marked',supportsCacheBreakpoints(body.model));
@@ -162,8 +173,8 @@ export function localChatGPTPlugin(){
      const prefixSubject=JSON.stringify([index,profile.subject]);
      const prefix=prefixes.compare(prefixSubject,body.document,settings,input);
      if(body.action==='estimate'){
-      const quote=api&&!images.length?previewApiCost(body.model,context.used,body.maxOutput,body.cacheMode,body.linked?.some(m=>m.cacheTtl)):undefined;
-      return {data:{context,omitted,prefix,quote,images:images.length}};
+      const quote=api&&!images.length&&!files.length?previewApiCost(body.model,context.used,body.maxOutput,body.cacheMode,body.linked?.some(m=>m.cacheTtl)):undefined;
+      return {data:{context,omitted,prefix,quote,images:images.length,files:files.length}};
      }
      stage='inference';
      controller.signal.throwIfAborted();
