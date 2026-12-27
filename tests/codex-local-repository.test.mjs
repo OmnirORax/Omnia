@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,writeFile,rm,symlink,link,readFile,realpath} from 'node:fs
 import {execFileSync} from 'node:child_process';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {inspectLocalRepository,localRepositoryGrants,localRepositoryTools} from '../scripts/codex-local-repository.mjs';
+import {inspectLocalRepository,localRepositoryGrants,localRepositoryTools,createLocalRepositorySnapshot} from '../scripts/codex-local-repository.mjs';
 
 async function fixture(t){
  const temp=await mkdtemp(join(tmpdir(),'omnia-repo-test-')),root=join(temp,'repo');
@@ -161,4 +161,16 @@ test('read defaults and pending review return exact text without writing',async 
  assert.equal((await tools('omnia_propose_repository_edit',{edits:[{path:'src/main.ts',before:'updated 😀\nthird',after:'reviewed 😀\nthird'}]})).prepared,true);
  assert.deepEqual(await tools('omnia_read_pending_edit',{path:'src/main.ts'}),{path:'src/main.ts',before:'updated 😀\r\nthird',after:'reviewed 😀\r\nthird'});
  assert.equal(await readFile(join(root,'src','main.ts'),'utf8'),'first\r\nupdated 😀\r\nthird\r\n');
+});
+
+test('execution snapshot contains safe tracked files and excludes secrets and unrelated untracked files',async t=>{
+ const {root}=await fixture(t),scope=await inspectLocalRepository(root),destination=join(root,'..','snapshot');
+ const snapshot=await createLocalRepositorySnapshot(scope,destination);
+ assert.equal(snapshot.files,2);
+ assert.ok(snapshot.bytes>0);
+ assert.deepEqual(snapshot.readableRoots,[destination]);
+ assert.equal(await readFile(join(destination,'src','main.ts'),'utf8'),'first\\nupdated\\nthird\\n');
+ assert.equal(await readFile(join(destination,'package.json'),'utf8'),'{"name":"fixture"}\\n');
+ await assert.rejects(readFile(join(destination,'.env')));
+ await assert.rejects(readFile(join(destination,'untracked.txt')));
 });

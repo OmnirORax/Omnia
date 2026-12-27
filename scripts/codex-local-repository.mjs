@@ -2,7 +2,7 @@
 // to the model. Git is used only for root validation and its tracked-file index.
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {realpath,lstat,open,mkdtemp,writeFile,rm,rename} from 'node:fs/promises';
+import {realpath,lstat,open,mkdtemp,mkdir,writeFile,symlink,rm,rename} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {isAbsolute,join,relative,basename,sep,dirname,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -78,6 +78,54 @@ async function persistApprovedPaths(scope,paths){
  catch(error){await rm(temporary,{force:true}).catch(()=>{});throw error;}
  return merged;
 }
+
+export async function createLocalRepositorySnapshot(scope,destination,signal){
+ await checkRoot(scope);
+ const entries=await runGit(scope.root,['ls-files','--stage','-z'],signal);
+ const tracked=entries.split('\\0').flatMap(entry=>{
+  const i=entry.indexOf('\\t'),header=entry.slice(0,i),path=entry.slice(i+1);
+  return /^(100644|100755) [0-9a-f]{40,64} 0$/.test(header)&&safePath(path)&&path?[path]:[];
+ });
+ const paths=[...new Set([...tracked,...await readApprovedPaths(scope)])].sort();
+ if(paths.length>20000)throw Error('Repository snapshot file limit exceeded.');
+ await mkdir(destination,{recursive:true});
+ let total=0;
+ for(const path of paths){
+  signal?.throwIfAborted();
+  let absolute=scope.root;
+  for(const part of path.split('/')){
+   absolute=join(absolute,part);
+   const partInfo=await lstat(absolute);
+   if(partInfo.isSymbolicLink()||!samePath(absolute,await realpath(absolute)))throw Error('Unsafe path in repository snapshot.');
+  }
+  const info=await lstat(absolute);
+  if(!info.isFile()||info.nlink!==1||info.size>50_000_000)throw Error('Unsupported file in repository snapshot.');
+  total+=info.size;
+  if(total>500_000_000)throw Error('Repository snapshot size limit exceeded.');
+  const handle=await open(absolute,constants.O_RDONLY|(process.platform==='win32'?0:constants.O_NOFOLLOW??0));
+  let data;
+  try{
+   const stat=await handle.stat();
+   if(!stat.isFile()||stat.nlink!==1||stat.ino!==info.ino||stat.dev!==info.dev||stat.size!==info.size)throw Error('Repository file changed during snapshot.');
+   data=await handle.readFile();
+  }finally{await handle.close();}
+  const target=join(destination,...path.split('/'));
+  await mkdir(dirname(target),{recursive:true});
+  await writeFile(target,data,{flag:'wx',mode:info.mode&0o111?0o700:0o600});
+ }
+ const dependencies=join(scope.root,'node_modules');
+ let dependencyInfo;
+ try{dependencyInfo=await lstat(dependencies);}catch(error){if(error.code!=='ENOENT')throw error;}
+ const readableRoots=[destination];
+ if(dependencyInfo){
+  if(dependencyInfo.isSymbolicLink()||!dependencyInfo.isDirectory()||!samePath(dependencies,await realpath(dependencies)))throw Error('Unsafe node_modules directory.');
+  const target=join(destination,'node_modules');
+  await symlink(dependencies,target,'junction');
+  readableRoots.push(dependencies);
+ }
+ return {root:destination,readableRoots,files:paths.length,bytes:total};
+}
+
 export function localRepositoryGrants(now=Date.now){
  const grants=new Map(),lifetime=60*60*1000;
  const owner=(account,profile,document)=>JSON.stringify([account,profile.clientId,profile.subject,document]);

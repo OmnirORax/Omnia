@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
-import {childEnvironment,sandboxConfig,validateCodexRequest,documentPrompt,runCodexTurn,runProjectCheck,CODEX_REPOSITORY_TOOLS} from '../scripts/codex-document-engine.mjs';
+import {childEnvironment,sandboxConfig,validateCodexRequest,documentPrompt,runCodexTurn,CODEX_REPOSITORY_TOOLS} from '../scripts/codex-document-engine.mjs';
 
 const model='gpt-6.2-sol',options={model,cwd:'/fixture',prompt:'hello',effort:'low',timeoutMs:1000};
 const profile={accessToken:'token',scopes:['chatgpt.tokens.use.direct']};
@@ -22,7 +22,7 @@ function start(msg,send,overrides={}){
   assert.deepEqual(msg.params,{model,modelProvider:'openai_chatgpt_plan',cwd:'/fixture',sandbox:'read-only',approvalPolicy:'on-request',ephemeral:true});
   send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly',networkAccess:false},...overrides}});
  }
- if(msg.id===2){assert.equal(msg.params.effort,'low');assert.equal(msg.params.input[0].text,'hello');send({id:2,result:{turn:{id:'a'}}});}
+ if(msg.id===2){assert.equal(msg.params.effort,'low');assert.equal(msg.params.input[0].text,'hello');if(msg.params.sandboxPolicy)assert.deepEqual(msg.params.sandboxPolicy,{type:'readOnly',access:{type:'restricted',readableRoots:['/snapshot','/snapshot/node_modules']}});send({id:2,result:{turn:{id:'a'}}});}
 }
 const event=(method,params={})=>({method,params:{threadId:'t',turnId:'a',...params}});
 const completed=status=>({method:'turn/completed',params:{threadId:'t',turn:{id:'a',status}}});
@@ -42,7 +42,7 @@ test('ordered bounded transcript stays data and provider credentials stay outsid
  assert.throws(()=>documentPrompt([{role:'user',content:[{type:'input_image'}]}]));
  assert.deepEqual(childEnvironment({Path:'bin',OPENAI_API_KEY:'paid',CODEX_HOME:'old',ACCESS_TOKEN:'old',GH_TOKEN:'git'},'isolated','new'),{Path:'bin',CODEX_HOME:'isolated',ACCESS_TOKEN:'new'});
  const cfg=sandboxConfig('win32',{SYSTEMROOT:'C:\\Windows'});
- for(const setting of ['sandbox_mode = "read-only"','shell_tool = false','view_image = false','multi_agent = false','inherit = "none"','web_search = "disabled"','apps = false','plugins = false'])assert.ok(cfg.includes(setting),setting);
+ for(const setting of ['sandbox_mode = "read-only"','shell_tool = true','view_image = false','multi_agent = false','inherit = "none"','web_search = "disabled"','apps = false','plugins = false'])assert.ok(cfg.includes(setting),setting);
  assert.match(cfg,/SystemRoot = "C:/);
 });
 
@@ -94,7 +94,7 @@ test('repository tools use experimental app-server RPC with scoped requests, no 
  const calls=[],statuses=[];
  const child=fakeServer((msg,send)=>{
   if(msg.id===0){assert.equal(msg.params.capabilities.experimentalApi,true);send({id:0,result:{}});}
-  if(msg.id===1){assert.equal(msg.params.sandbox,'read-only');assert.equal(msg.params.cwd,'/fixture');assert.deepEqual(msg.params.dynamicTools.map(t=>t.name),['omnia_list_repository','omnia_read_repository_file','omnia_read_pending_edit','omnia_propose_repository_edit','omnia_run_project_check']);send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly'}}});}
+  if(msg.id===1){assert.equal(msg.params.sandbox,'read-only');assert.equal(msg.params.cwd,'/fixture');assert.deepEqual(msg.params.dynamicTools.map(t=>t.name),['omnia_list_repository','omnia_read_repository_file','omnia_read_pending_edit','omnia_propose_repository_edit']);send({id:1,result:{thread:{id:'t'},model,modelProvider:'openai_chatgpt_plan',approvalPolicy:'on-request',sandbox:{type:'readOnly'}}});}
   if(msg.id===2){
    send({id:2,result:{turn:{id:'a'}}});
    send({id:'wrong',method:'item/tool/call',params:{threadId:'t',turnId:'other',tool:'omnia_list_repository',arguments:{prefix:'',offset:0}}});
@@ -112,21 +112,22 @@ test('repository tools use experimental app-server RPC with scoped requests, no 
  const result=await runCodexTurn(child,{...options,repositoryTool:async(name,args)=>{calls.push({name,args});return {text:'repo witness'};},onToolStatus:status=>statuses.push(status)});
  assert.equal(result,'repo witness');assert.equal(calls.length,1);assert.equal(calls[0].args.path,'package.json');assert.deepEqual(statuses.map(s=>s.status),['running','completed']);
  assert.match(documentPrompt([{role:'user',content:'inspect'}],true),/omnia_read_repository_file/);
- assert.match(documentPrompt([{role:'user',content:'run tests'}],true),/omnia_run_project_check/);
+ assert.match(documentPrompt([{role:'user',content:'run tests'}],true),/read-only snapshot/);
  assert.throws(()=>validateCodexRequest({...body,engine:'direct',codexRepository:'id'},profile),/subscription text chat only/);
 });
 
-test('Codex project-check tool exposes only bounded tests and typecheck operations',async()=>{
- assert.deepEqual(CODEX_REPOSITORY_TOOLS.map(tool=>tool.name),['omnia_list_repository','omnia_read_repository_file','omnia_read_pending_edit','omnia_propose_repository_edit','omnia_run_project_check']);
- const {mkdtemp,mkdir,writeFile,rm}=await import('node:fs/promises');
- const {tmpdir}=await import('node:os');const {join}=await import('node:path');
- const root=await mkdtemp(join(tmpdir(),'omnia-project-check-'));
- try{
-  await mkdir(join(root,'tests'));
-  await writeFile(join(root,'tests','sample.test.mjs'),"import test from 'node:test';import assert from 'node:assert/strict';test('fixture passes',()=>assert.equal(2+2,4));");
-  const result=await runProjectCheck({root},{check:'tests'});
-  assert.equal(result.exitCode,0);assert.match(result.stdout,/pass 1/);assert.equal(result.check,'tests');
-  assert.deepEqual(await runProjectCheck({root},{check:'npm test'}),{error:'Choose tests or typecheck.'});
-  assert.deepEqual(await runProjectCheck({root},{check:'tests',command:'whoami'}),{error:'Choose tests or typecheck.'});
- }finally{await rm(root,{recursive:true,force:true});}
+
+test('native shell is confined to a read-only repository snapshot',async()=>{
+ const child=fakeServer((msg,send)=>{
+  start(msg,send);
+  if(msg.id===2){
+   send({id:2,result:{turn:{id:'a'}}});
+   send(event('item/started',{item:{type:'commandExecution',cwd:'/snapshot',command:['npm','test']}}));
+   send(event('item/completed',{item:{type:'commandExecution',cwd:'/snapshot',command:['npm','test'],status:'completed',exitCode:0}}));
+   send(event('item/agentMessage/delta',{itemId:'shell',delta:'All tests passed.'}));
+   send(completed('completed'));
+  }
+ });
+ const result=await runCodexTurn(child,{...options,sandboxWorkspace:{root:'/snapshot',readableRoots:['/snapshot','/snapshot/node_modules']}});
+ assert.equal(result,'All tests passed.');
 });
