@@ -1,5 +1,5 @@
 import {documentChat,type ChatPrefix,type UsageLedger,type UsageTotal} from './documentChat.ts';
-import {connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
+import {isConnectedDelta,connectedChat,prepareConnectedChat,setConnectedContextFrozen,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,visibleEditReply,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedChatIndicators,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
 import {documentAiReview,setReviewSpans,type ReviewSpan} from './documentAiReview.ts';
 import {documentContextSelection,setContextMarks} from './documentContextSelection.ts';
@@ -50,6 +50,9 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let releaseActions:(()=>void)|undefined,releaseReviews:(()=>void)|undefined;
   let releaseShortcuts:(()=>void)|undefined,releasePalette:(()=>void)|undefined;
   let syncing=false,failed = false, editor: EditorView | undefined;
+  let managedDelta=isConnectedDelta(read(),origin),deltaUnlocked=false;
+  const deltaLocked=()=>managedDelta&&!deltaUnlocked;
+  const deltaAccess=new Compartment();
   let streaming=false,chatAbort:AbortController|undefined,connectionAbort:AbortController|undefined,diagnosticsAbort:AbortController|undefined;
   const actual = inherited(current, read()), source = toSource(actual.text ?? { version: 1, content: [] });
   const view = panel(actual.label || 'Document', () => {
@@ -87,9 +90,18 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     if (!ranges.length) { const seen = new Set<number>(); ranges = editor.state.selection.ranges.flatMap(r => { const line = editor!.state.doc.lineAt(r.head); if (seen.has(line.number)) return []; seen.add(line.number); return [{from:line.from,to:Math.min(editor!.state.doc.length,line.to+1)}]; }); }
     for (const range of ranges) { if (parts.length && !String(parts.at(-1)).endsWith('\n')) parts.push('\n'); parts.push(...fromSource(sliceSource(editor.state, range.from, range.to)).content); }
     const text = normalizeText(parts); event.clipboardData.setData(TEXT_CLIPBOARD, JSON.stringify(text)); const labels=new Map(read().nodes.map(node=>[JSON.stringify(node.origin),node.label]));event.clipboardData.setData('text/plain', plainNodeText(text,id=>labels.get(id))); event.preventDefault();
-    if (cut) editor.dispatch(sourceTransaction(editor.state, ranges.map(r => ({ from:r.from,to:r.to,insert:toSource({version:1,content:[]}) }))));
+    if (cut&&!deltaLocked()) editor.dispatch(sourceTransaction(editor.state, ranges.map(r => ({ from:r.from,to:r.to,insert:toSource({version:1,content:[]}) }))));
     return true;
   };
+  const deltaTools=document.createElement('div');deltaTools.className='document-tools';
+  const deltaToggle=document.createElement('button');deltaToggle.type='button';deltaTools.append(deltaToggle);host.before(deltaTools);
+  function updateDeltaAccess(){
+    deltaTools.hidden=!managedDelta;
+    deltaToggle.textContent=deltaLocked()?'Delta · Read only · Unlock':'Delta · Editing · Lock';
+    if(editor&&editor.state.readOnly!==deltaLocked())editor.dispatch({effects:deltaAccess.reconfigure(EditorState.readOnly.of(deltaLocked()))});
+  }
+  deltaToggle.onclick=()=>{if(!managedDelta)return;if(!deltaUnlocked&&!confirm('Advanced editing: manual changes can corrupt AI context and invalidate cached input. Unlock this Delta document until it is locked or closed?'))return;deltaUnlocked=!deltaUnlocked;updateDeltaAccess();};
+  updateDeltaAccess();
   const chat=documentChat(origin);let chatting=false;
   const localChat=import.meta.env.DEV&&['127.0.0.1','localhost','[::1]'].includes(location.hostname);
   const composer=document.createElement('div');composer.className='document-tools document-chat-composer';
@@ -586,10 +598,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   for(let i=0;i<6;i++){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M16 5.5 C9 1 3 8 7 14 L16 19 L21 16');path.setAttribute('transform','rotate('+(i*60)+' 16 16)');path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','2.1');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);}
   chatToggle.append(svg);
   let chatConfigured=false;
-  function showChat(open:boolean){chatPanel.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
+  function showChat(open:boolean){if(open&&managedDelta)return;chatPanel.hidden=!open;if(open)renderLinked();chatToggle.setAttribute('aria-expanded',String(open));if(open&&!chatConfigured){chatConfigured=true;void configure(true);}}
   chatToggle.onclick=()=>showChat(Boolean(chatPanel.hidden));
   chatPanel.append(controls,githubPanel,linkedControls,reviews,attachmentList,reasoningSummaryPanel,imagePreview,composer);
-  if(localChat){view.body.append(chatPanel,chatToggle);}
+  if(localChat){view.body.append(chatPanel,chatToggle);chatToggle.hidden=managedDelta;}
   updateControls();
   send.onclick=()=>{if(chatting){chatAbort?.abort();return;}void sendChat();};
   input.addEventListener('input',updateControls);
@@ -791,7 +803,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const shortcutMap=new Compartment();
   editor = new EditorView({ parent:host, state:EditorState.create({ doc:source.text, extensions:[
     EditorView.editorAttributes.of({'data-ui-paint-owner':'document'}),
-    EditorState.transactionFilter.of(tr=>streaming&&tr.docChanged&&!syncing?[]:tr),
+    deltaAccess.of(EditorState.readOnly.of(deltaLocked())),
+    EditorState.transactionFilter.of(tr=>(streaming||deltaLocked())&&tr.docChanged&&!syncing?[]:tr),
     EditorState.allowMultipleSelections.of(true), documentAiReview, documentContextSelection, glyphField.init(() => source.glyphs), glyphHistory, history(),compactDocumentPaste,documentBrackets,lexiconAnnotations(read),
     EditorView.clickAddsSelectionRange.of(event => event.altKey), documentMouseSelection(), drawSelection({drawRangeCursor:true,cursorBlinkRate:1000}), EditorView.lineWrapping, scrollPastEnd(),
     markdown({ extensions:[Strikethrough,TaskList,Table],addKeymap:false }), documentTablePresentation(read), codeFolding(), documentListLayout, documentWordCounter(view.setTitleDetail), documentPresentation(read),documentPalette,
@@ -833,6 +846,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   let laidOutPalette=false,laidOutTypography='';
   let gpuGlow:typeof palettePaint.gpuPixelGlow;
   function refreshAppearance(){
+    const nextManaged=isConnectedDelta(read(),origin);
+    if(nextManaged!==managedDelta){managedDelta=nextManaged;deltaUnlocked=false;updateDeltaAccess();chatToggle.hidden=managedDelta;if(managedDelta)showChat(false);}
     if(editor&&!failed&&!syncing&&!streaming){
       const node=locate(read(),origin),latest=node&&inherited(node,read()),text=latest?.text;
       if(latest)view.setTitle(latest.label||'Document');
@@ -920,7 +935,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     editor.dispatch({selection:{anchor:to,head:from},effects:[...effects,EditorView.scrollIntoView(from,{y:'center'})]});editor.focus();
   }
   if(workspace){releaseReviews=workspace.session.subscribe(origin,refreshLinkedSession);refreshLinkedSession();}
-  refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
+  refreshAppearance();if(localChat&&connectedChat(read(),origin))showChat(true);queueMicrotask(()=>{if(view.root.isConnected)editor?.dispatch({effects:refreshLexicon.of()});}); return {...view,refreshAppearance,revealSearchMatch,revealLinked,canApplyAiEdit:()=>!managedDelta&&!failed&&!streaming&&!chatting,previewAppearance:refreshPaint};
 }
 
 const DOCUMENT_SHORTCUT_LABELS:Record<string,string>={'Mod-Enter':'Focus ChatGPT message','Alt-1':'Fold all headings','Alt-2':'Unfold all headings','Mod-b':'Bold','Mod-i':'Italic','Mod-ArrowUp':'Move line up','Mod-ArrowDown':'Move line down','Alt-Delete':'Delete line','Mod-Delete':'Remove heading','Mod-F7':'Choose heading','Mod-1':'Numbered list','Mod-2':'Bullet list','Mod-Shift-3':'Cycle list','Mod-Shift-4':'Strikethrough','Mod-5':'Inline code','Alt-Mod-1':'Code block','Mod-3':'Capitalize','Mod-4':'Uppercase','Alt-ArrowRight':'Regex search','Mod-PageUp':'Increase font size','Mod-PageDown':'Decrease font size','Escape':'Close / cancel'};

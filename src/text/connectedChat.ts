@@ -16,6 +16,9 @@ export type EditProposal={node:string;old:string;replacement:string;expected:str
 export type SourceCoverage={origin:Origin;included:boolean;characters:number;expected?:NodeText;ranges?:ContextRange[]};
 function links(world:World,origin:Origin){return (world.relationships??[]).filter(r=>r.from.mode==='follow'&&sameOrigin(r.from.origin,origin)&&r.to.mode==='follow');}
 function destination(world:World,r:Relationship){return r.to.mode==='follow'?locate(world,r.to.origin):undefined;}
+export function isConnectedDelta(world:World,origin:Origin){
+ return (world.relationships??[]).some(r=>(r.kind===DELTA||r.kind===FROZEN)&&r.to.mode==='follow'&&sameOrigin(r.to.origin,origin));
+}
 export function connectedChat(world:World,origin:Origin){
  if(!locate(world,origin))return undefined;
  const connected=links(world,origin),deltaLink=connected.find(r=>r.kind===DELTA||r.kind===FROZEN);
@@ -311,7 +314,7 @@ export function proposalRange(proposal:EditProposal,source:string){
 }
 export function applyEditProposal(world:World,origin:Origin,proposal:EditProposal){
  const source=connectedChat(world,origin)?.sources.find(s=>s.enabled&&id(s.node.origin)===proposal.node)?.node;
- if(!source||plainEditable(world,source)!==proposal.expected)throw Error('Source changed or was disconnected. Request a new proposal.');
+ if(!source||isConnectedDelta(world,source.origin)||plainEditable(world,source)!==proposal.expected)throw Error('Source changed or was disconnected. Request a new proposal.');
  const range=proposalRange(proposal,proposal.expected);
  const ranges=contextSelection(world,origin,source.origin);
  if(ranges&&(!range||!ranges.some(r=>range.from>=r.from&&range.to<=r.to)))throw Error('Edit is outside selected context.');
