@@ -9,7 +9,7 @@ import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {childEnvironment,sandboxConfig,codexCommand,CODEX_CLIENT,CODEX_PROVIDER} from './codex-document-engine.mjs';
 
 const execFile=promisify(execFileCallback);
-const model=process.argv[2]||'gpt-6.2-sol';
+const requestedModel=process.argv[2];
 const base=process.platform==='win32'
  ? (Object.entries(process.env).find(([key,value])=>key.toUpperCase()==='LOCALAPPDATA'&&value)?.[1]||join(homedir(),'AppData','Local'))
  : join(homedir(),'.local','share');
@@ -48,6 +48,12 @@ try{
  await request('initialize',{clientInfo:CODEX_CLIENT,capabilities:{experimentalApi:true}});
  console.log('App-server initialize: PASS');
  child.stdin.write(JSON.stringify({method:'initialized',params:{}})+'\n');
+ const catalog=await request('model/list',{});
+ const models=Array.isArray(catalog.data)?catalog.data:[];
+ const selected=requestedModel?models.find(item=>item.model===requestedModel||item.id===requestedModel):models.find(item=>item.isDefault&&!item.hidden)||models.find(item=>!item.hidden);
+ if(!selected)throw Error('App-server model/list returned no selectable models: '+JSON.stringify(catalog).slice(0,800));
+ const model=selected.model||selected.id;
+ console.log('Model catalog: PASS ('+model+')');
  const thread=await request('thread/start',{model,modelProvider:CODEX_PROVIDER,cwd,approvalPolicy:'on-request',permissions:'omnia_read',ephemeral:true});
  if(thread.activePermissionProfile?.id!=='omnia_read')throw Error('Thread started without the requested omnia_read permission profile: '+JSON.stringify(thread.activePermissionProfile||null));
  console.log('Named permission profile: PASS ('+thread.activePermissionProfile.id+')');
