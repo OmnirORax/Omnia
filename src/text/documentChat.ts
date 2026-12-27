@@ -66,7 +66,7 @@ export function documentChat(origin:Origin){
   async githubForget(signal:AbortSignal){return request<GithubAuthStatus>({action:'github-forget'},signal);},
   async githubRepositories(signal:AbortSignal){return request<{repositories:string[];truncated:boolean}>({action:'github-repositories'},signal);},
   async githubConnect(githubScope:GithubScope,signal:AbortSignal){return request<{repository:string;ref:string;sha:string;connection:string}>({action:'github-connect',githubScope},signal);},
-  async githubApprove(proposalId:string,signal:AbortSignal){return request<{repository:string;branch:string;commitSha?:string;url?:string}>({action:'github-approve',proposalId},signal);},
+  async githubApprove(proposalId:string,signal:AbortSignal){return request<{repository:string;branch:string;base:string;summary:string;commitSha?:string;url?:string}>({action:'github-approve',proposalId},signal);},
   async githubOpenPullRequest(details:{repository:string;head:string;base:string;title:string;body:string},signal:AbortSignal){return request<{number:number;url:string;state:string}>({action:'github-open-pr',...details},signal);},
   async accounts(){return request<Connections>({action:'accounts'});},
   async generateImage(prompt:string,signal:AbortSignal,account:number,size:'1024x1024'|'1024x1536'|'1536x1024',quality:'low'|'medium'|'high'){
