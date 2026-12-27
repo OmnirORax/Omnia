@@ -43,7 +43,7 @@ test('ordered bounded transcript stays data and provider credentials stay outsid
  assert.deepEqual(childEnvironment({Path:'bin',OPENAI_API_KEY:'paid',CODEX_HOME:'old',ACCESS_TOKEN:'old',GH_TOKEN:'git'},'isolated','new'),{Path:'bin',CODEX_HOME:'isolated',ACCESS_TOKEN:'new'});
  const cfg=sandboxConfig('win32',{SYSTEMROOT:'C:\\Windows'},{root:'C:\\snapshot',readableRoots:['C:\\snapshot','C:\\deps']});
  for(const setting of ['default_permissions = "omnia_read"','[permissions.omnia_read]','extends = ":read-only"','[permissions.omnia_read.workspace_roots]','"C:\\\\snapshot" = true','"C:\\\\deps" = true','[permissions.omnia_read.filesystem.":workspace_roots"]','"." = "read"','[agents]','enabled = false','inherit = "none"','web_search = "disabled"'])assert.ok(cfg.includes(setting),setting);
- assert.doesNotMatch(cfg,/sandbox_mode\\s*=/);
+ assert.doesNotMatch(cfg,/sandbox_mode\s*=/);
  assert.match(cfg,/SystemRoot = "C:/);
 });
 
