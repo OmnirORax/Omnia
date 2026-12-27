@@ -92,6 +92,38 @@ test('multi-file proposal stays read-only until approval and rejects stale batch
  assert.equal(await readFile(join(root,'src','main.ts'),'utf8'),'first\napproved\nthird\n');
 });
 
+test('multi-file approval can create a new nested file without overwriting collisions',async t=>{
+ const {root}=await fixture(t);
+ const {applyLocalEdits}=await import('../scripts/codex-local-repository.mjs');
+ const scope=await inspectLocalRepository(root);let proposal;
+ const tools=localRepositoryTools(scope,undefined,files=>{proposal=files;});
+ const result=await tools('omnia_propose_repository_edit',{edits:[
+  {path:'package.json',before:'fixture',after:'reviewed'},
+  {path:'src/generated.ts',before:'',after:'export const answer = 42;\\n'}
+ ]});
+ assert.equal(result.prepared,true);
+ assert.equal(await readFile(join(root,'src','generated.ts'),'utf8').catch(()=>null),null);
+ assert.equal(proposal[1].created,true);
+ // A file appearing after review invalidates the entire batch, leaving the
+ // existing-file edit untouched.
+ await writeFile(join(root,'src','generated.ts'),'user data\\n');
+ await assert.rejects(applyLocalEdits(scope,proposal),/Could not apply/);
+ assert.match(await readFile(join(root,'package.json'),'utf8'),/fixture/);
+ await rm(join(root,'src','generated.ts'));
+ await applyLocalEdits(scope,proposal);
+ assert.match(await readFile(join(root,'package.json'),'utf8'),/reviewed/);
+ assert.equal(await readFile(join(root,'src','generated.ts'),'utf8'),'export const answer = 42;\\n');
+});
+
+test('new-file proposals reject missing parents, traversal, reserved files and existing targets',async t=>{
+ const {root}=await fixture(t);const scope=await inspectLocalRepository(root);
+ const tools=localRepositoryTools(scope);
+ for(const path of ['missing/file.ts','../outside.ts','.env','src/main.ts','src\\\\escape.ts']){
+  const result=await tools('omnia_propose_repository_edit',{edits:[{path,before:'',after:'new content'}]});
+  assert.ok(result.error,path);
+ }
+});
+
 test('read defaults and pending review return exact text without writing',async t=>{
  const {root}=await fixture(t);
  const scope=await inspectLocalRepository(root);
