@@ -40,6 +40,6 @@ export async function proposeGithubEdit(scope,raw,signal,get){
   const bytes=Buffer.from(result.content,'base64');if(bytes.length>500000||bytes.includes(0))return {error:'Only UTF-8 text files up to 500 KB can be proposed.'};
   let original;try{original=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{return {error:'File is not UTF-8 text.'};}
   if(original===args.content)return {error:'The proposed content is identical to the current file.'};
-  return {type:'github_edit_proposal',repository:scope.repository,ref:scope.ref,baseSha:scope.sha,path:args.path,summary:args.summary.trim(),original,proposed:args.content};
+  return {type:'github_edit_proposal',repository:scope.repository,ref:scope.ref,baseSha:scope.sha,path:args.path,summary:args.summary.trim(),originalSha:result.sha,original,proposed:args.content};
  }catch(error){if(signal?.aborted)signal.throwIfAborted();return {error:'Could not prepare the edit; check the file path and repository access.'};}
 }
