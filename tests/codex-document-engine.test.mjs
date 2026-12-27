@@ -123,7 +123,7 @@ test('Codex project-check tool exposes only bounded tests and typecheck operatio
  const root=await mkdtemp(join(tmpdir(),'omnia-project-check-'));
  try{
   await mkdir(join(root,'tests'));
-  await writeFile(join(root,'tests','sample.test.mjs'),"import test from 'node:test';import assert from 'node:assert/strict';test('fixture passes',()=>assert.equal(2+2,4));\\n");
+  await writeFile(join(root,'tests','sample.test.mjs'),"import test from 'node:test';import assert from 'node:assert/strict';test('fixture passes',()=>assert.equal(2+2,4));");
   const result=await runProjectCheck({root},{check:'tests'});
   assert.equal(result.exitCode,0);assert.match(result.stdout,/pass 1/);assert.equal(result.check,'tests');
   assert.deepEqual(await runProjectCheck({root},{check:'npm test'}),{error:'Choose tests or typecheck.'});
