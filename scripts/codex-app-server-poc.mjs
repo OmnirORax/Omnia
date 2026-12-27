@@ -135,12 +135,19 @@ async function main(){
   await writeFile(join(cwd,'notes.txt'),'initial\n');
   const child=spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,token),stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true});
   const redact=value=>String(value).replaceAll(token,'[redacted]');
-  const output=await runWorkspaceWriteTurn(child,{model,cwd,prompt:'In this isolated temporary workspace only: read proof.txt, append the exact marker from it to notes.txt on a new line, and create result.txt containing exactly the word COMPLETE. Do not access files outside the current workspace. Then briefly report what you changed.',onApproval:(method,params)=>({decision:params.cwd===cwd||params.grantRoot===cwd?'accept':'decline'}),redact});
+  const controller=new AbortController();
+  const onSigint=()=>controller.abort();
+  process.once('SIGINT',onSigint);
+  let output;
+  try{
+   output=await runWorkspaceWriteTurn(child,{model,cwd,prompt:'In this isolated temporary workspace only: read proof.txt, append the exact marker from it to notes.txt on a new line, and create result.txt containing exactly the word COMPLETE. Do not access files outside the current workspace. Then briefly report what you changed.',onApproval:(method,params)=>({decision:params.cwd===cwd||params.grantRoot===cwd?'accept':'decline'}),signal:controller.signal,redact});
+  }finally{process.removeListener('SIGINT',onSigint);}
   const [notes,result]=await Promise.all([readFile(join(cwd,'notes.txt'),'utf8'),readFile(join(cwd,'result.txt'),'utf8')]);
   if(!notes.includes(marker)||result.trim()!=='COMPLETE'){console.error('Codex response (diagnostic): '+output.slice(0,4000));throw Error('Codex did not complete both expected workspace edits.');}
   console.log('PASS: Codex used the ChatGPT plan provider and edited two files inside the isolated workspace.');
   console.log('PASS: Workspace-write sandbox was confirmed; network access was not enabled.');
   console.log('PASS: On-request approval policy was enabled; the scoped approval handler is active (no live approval prompt was required for these in-sandbox edits).');
+  console.log('Press Ctrl+C during a future turn to request graceful Codex interruption.');
   console.log('No paid API key or separate Codex sign-in was used.');
  }finally{await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:200});}
 }
