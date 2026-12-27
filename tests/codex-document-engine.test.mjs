@@ -9,7 +9,7 @@ const model='gpt-6.2-sol',options={model,cwd:'/fixture',prompt:'hello',effort:'l
 const profile={accessToken:'token',scopes:['chatgpt.tokens.use.direct']};
 const body={action:'chat',engine:'codex',billing:'subscription',images:[],files:[]};
 function fakeServer(handle){
- const child=new EventEmitter();child.stdin=new PassThrough();child.stdout=new PassThrough();
+ const child=new EventEmitter();child.stdin=new PassThrough();child.stdout=new PassThrough();child.stderr=new PassThrough();
  child.kill=()=>{child.killed=true;child.stdout.end();};
  const input=createInterface({input:child.stdin});
  const send=value=>child.stdout.write(JSON.stringify(value)+'\n');
@@ -130,4 +130,15 @@ test('native shell is confined to a read-only repository snapshot',async()=>{
  });
  const result=await runCodexTurn(child,{...options,sandboxWorkspace:{root:'/snapshot',readableRoots:['/snapshot','/snapshot/node_modules']}});
  assert.equal(result,'All tests passed.');
+});
+
+test('Codex startup and RPC failures expose sanitized diagnostics',async()=>{
+ const child=fakeServer((msg,send)=>{if(msg.id===0)send({id:0,error:{code:-32000,message:'Unsupported model for this subscription'}});});
+ child.stderr.write('ACCESS_TOKEN=secret-value\\nCLI startup diagnostic');
+ await assert.rejects(runCodexTurn(child,options),error=>{
+  assert.match(error.message,/Unsupported model for this subscription/);
+  assert.match(error.message,/CLI startup diagnostic/);
+  assert.doesNotMatch(error.message,/secret-value/);
+  return true;
+ });
 });

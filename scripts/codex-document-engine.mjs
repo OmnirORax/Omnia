@@ -71,6 +71,8 @@ async function codexCommand(){
 }
 
 const FAILURE='Codex could not complete the document turn. Check the installed CLI, model and subscription allowance.';
+function diagnostic(value){if(typeof value!=='string')return '';return value.replace(/Bearer\\s+\\S+/gi,'Bearer [redacted]').replace(/(ACCESS_TOKEN|OPENAI_API_KEY|CODEX_API_KEY)(\\s*[=:]\\s*)[^\\s,;]+/gi,'$1$2[redacted]').replace(/[\\r\\n\\t]+/g,' ').slice(0,1200).trim();}
+function failureDetail(base,detail){const safe=diagnostic(detail);return safe?base+' Details: '+safe:base;}
 export const CODEX_ERRORS=[FAILURE,'Codex CLI not found. Install with: npm install -g @openai/codex','Codex did not confirm the requested subscription provider and read-only sandbox.','Codex document turn timed out.','Codex document turn interrupted.','Codex document mode supports subscription text chat only. Disconnect GitHub and remove image/document attachments first.','Unsupported reasoning effort for this model.'];
 export function validateCodexRequest(body,profile){
  if(body.engine===undefined||body.engine==='direct'){if(body.codexRepository!==undefined)throw Error(CODEX_ERRORS[5]);return false;}
@@ -90,12 +92,12 @@ export function documentPrompt(input,repository=false){
 export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{},repositoryTool,onToolStatus=()=>{},sandboxWorkspace,timeoutMs=180000}){
  return new Promise((resolve,reject)=>{
   const rl=createInterface({input:child.stdout});
-  let done=false,stage=0,threadId,turnId,output='',interrupting=false,interruptTimer;
+  let done=false,stage=0,threadId,turnId,output='',stderr='',interrupting=false,interruptTimer;
   const streamed=new Set(),pendingTools=new Set();
   const finish=error=>{
    if(done)return;done=true;clearTimeout(timer);clearTimeout(interruptTimer);signal?.removeEventListener('abort',abort);rl.close();
    child.stdin.end();child.kill();
-   if(error)reject(Error(error));else resolve(output);
+   if(error)reject(Error(failureDetail(error,stderr)));else resolve(output);
   };
   const send=message=>{if(!done)child.stdin.write(JSON.stringify(message)+'\n');};
   const timer=setTimeout(()=>finish(CODEX_ERRORS[3]),timeoutMs);
@@ -107,7 +109,7 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
   };
   child.once('error',error=>finish(error.code==='ENOENT'?CODEX_ERRORS[1]:FAILURE));
   child.once('exit',()=>finish(FAILURE));
-  child.stdin.on('error',()=>finish(FAILURE));child.stdout.on('error',()=>finish(FAILURE));
+  child.stdin.on('error',()=>finish(FAILURE));child.stdout.on('error',()=>finish(FAILURE));child.stderr?.on('data',chunk=>{stderr=(stderr+String(chunk)).slice(-6000);});
   rl.on('line',line=>{
    if(done)return;
    try{
@@ -124,7 +126,7 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
      }else send({id:message.id,error:{code:-32601,message:'Unsupported server request; no permissions granted.'}});
      return;
     }
-    if(message.error&&[0,1,2,3].includes(message.id))return finish(interrupting?CODEX_ERRORS[4]:FAILURE);
+    if(message.error&&[0,1,2,3].includes(message.id))return finish(interrupting?CODEX_ERRORS[4]:failureDetail(FAILURE,message.error.message||message.error.data?.message));
     if(message.id===0&&stage===0&&message.result){
      stage=1;send({method:'initialized',params:{}});
      send({method:'thread/start',id:1,params:{model,modelProvider:PROVIDER,cwd,sandbox:'read-only',approvalPolicy:'on-request',ephemeral:true,...(repositoryTool?{dynamicTools:CODEX_REPOSITORY_TOOLS}:{})}});
@@ -138,7 +140,7 @@ export function runCodexTurn(child,{model,cwd,prompt,effort,signal,onDelta=()=>{
      turnId=message.result.turn.id;stage=3;
     }else if(message.method==='turn/completed'&&turnId&&p?.threadId===threadId&&p.turn?.id===turnId){
      if(interrupting)return finish(CODEX_ERRORS[4]);
-     if(p.turn.status!=='completed'||!output.trim())return finish(FAILURE);
+     if(p.turn.status!=='completed'||!output.trim())return finish(failureDetail(FAILURE,p.turn.error?.message||p.turn.error?.code||p.turn.status));
      finish();
     }else if(turnId&&p?.threadId===threadId&&p?.turnId===turnId){
      if(interrupting)return;
@@ -174,7 +176,7 @@ export async function inferCodexDocument(profile,model,input,onDelta,effort,sign
   await writeFile(join(home,'config.toml'),sandboxConfig(process.platform,process.env),{mode:0o600});
   const prompt=documentPrompt(input,!!repository);
   signal?.throwIfAborted();
-  child=spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,profile.accessToken),stdio:['pipe','pipe','ignore'],shell:false,windowsHide:true});
+  child=spawn(command,[...prefix,'app-server','--listen','stdio://'],{cwd,env:childEnvironment(process.env,home,profile.accessToken),stdio:['pipe','pipe','pipe'],shell:false,windowsHide:true});
   closed=new Promise(resolve=>child.once('close',resolve));
   const repoTools=repository?localRepositoryTools(repository,signal,onProposal,getPending):undefined;
   let checkCalls=0;
