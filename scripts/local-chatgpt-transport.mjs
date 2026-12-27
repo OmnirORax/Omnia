@@ -1,4 +1,4 @@
-import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubRepositories,storeGithubCredential,forgetGithubCredential} from './github-app-auth.mjs';
+import {githubDeviceFlow,githubAuthStatus,activeGithub,githubApi,githubWriteApi,githubRepositories,storeGithubCredential,forgetGithubCredential} from './github-app-auth.mjs';
 import {resolveGithubScope,validGithubScope,readGithubRepository,proposeGithubEdit} from './github-chat-tools.mjs';
 import {cacheScenarios,diagnoseCache} from './cache-diagnostics.mjs';
 import {randomUUID} from 'node:crypto';
@@ -123,6 +123,23 @@ export function localChatGPTPlugin(){
     stage='credential store';
     const result=await withLocalStore(directory,async(state,save)=>{
      if(body.action==='github-status')return {data:githubAuthStatus(state)};
+      if(body.action==='github-approve'){
+       stage='GitHub approved commit';
+       if(typeof body.proposalId!=='string'||body.proposalId.length>80)return {status:400,data:{error:'Invalid GitHub proposal approval.'}};
+       const pending=githubProposals.get(body.proposalId);
+       if(!pending||pending.expiresAt<Date.now())return {status:409,data:{error:'GitHub proposal expired. Ask ChatGPT to prepare it again.'}};
+       const credential=await activeGithub(state,save,controller.signal);
+       if(credential.connection!==pending.connection)throw Error('GitHub account changed. Reconnect the repository.');
+       allowedGithub(credential,{repository:pending.repository});
+       const get=githubApi(credential.accessToken),write=githubWriteApi(credential.accessToken);
+       const current=await get('/repos/'+pending.repository+'/contents/'+pending.path.split('/').map(encodeURIComponent).join('/')+'?ref='+pending.baseSha,controller.signal);
+       if(current?.sha!==pending.originalSha)throw Error('The file changed since this proposal was prepared. Ask ChatGPT to reread it.');
+       const branch='omnia/ai-'+Date.now().toString(36)+'-'+randomUUID().slice(0,8);
+       await write('/repos/'+pending.repository+'/git/refs','POST',{ref:'refs/heads/'+branch,sha:pending.baseSha},controller.signal);
+       const committed=await write('/repos/'+pending.repository+'/contents/'+pending.path.split('/').map(encodeURIComponent).join(''),'PUT',{message:'AI: '+pending.summary.slice(0,60),content:Buffer.from(pending.proposed,'utf8').toString('base64'),sha:pending.originalSha,branch},controller.signal);
+       githubProposals.delete(body.proposalId);
+       return {data:{repository:pending.repository,branch,commitSha:committed.commit?.sha,url:committed.commit?.html_url}};
+      }
      if(body.action==='github-forget'){await forgetGithubCredential(state,save);githubAllowed=undefined;return {data:githubAuthStatus(state)};}
      if(['github-repositories','github-connect'].includes(body.action)){
       stage='GitHub connection';const credential=await activeGithub(state,save,controller.signal),get=githubApi(credential.accessToken);
@@ -228,7 +245,7 @@ export function localChatGPTPlugin(){
      emit({omitted,context,prefix});
      let limited=false,usage,result;
      try{
-      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubScope?(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,get):undefined,onGithubProposal:proposal=>emit({githubProposal:{repository:proposal.repository,ref:proposal.ref,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed}}),onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
+      result=await infer(profile,body.model,input,delta=>emit({delta}),undefined,body.effort,controller.signal,value=>{if(!usage)usage={...value};else for(const key of ['input','output','cached','reasoning','total','cacheWrite','cacheWrite30m','cacheWrite12h'])if(value[key]!==undefined)usage[key]=(usage[key]??0)+value[key];},body.maxOutput,()=>{limited=true;},body.cacheMode,{webSearch:body.webSearch===true,reasoningSummary:body.reasoningSummary===true,workspaceTools:body.workspaceTools===true,workspaceNodes,githubScope,githubRead,githubProposeEdit:githubScope?(scope,raw,signal)=>proposeGithubEdit(scope,raw,signal,get):undefined,onGithubProposal:proposal=>{const id=randomUUID();githubProposals.set(id,{...proposal,connection:githubScope.connection,expiresAt:Date.now()+15*60*1000});emit({githubProposal:{id,repository:proposal.repository,ref:proposal.ref,path:proposal.path,summary:proposal.summary,original:proposal.original,proposed:proposal.proposed}});},onCitations:citations=>emit({citations}),onReasoningSummary:delta=>emit({reasoningSummary:delta}),onToolStatus:status=>emit({toolStatus:status})});
      }finally{
       const cost=api&&usage?estimateApiCost(body.model,usage):undefined;
       let totals;
