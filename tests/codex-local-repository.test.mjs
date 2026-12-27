@@ -113,6 +113,15 @@ test('multi-file approval can create a new nested file without overwriting colli
  await applyLocalEdits(scope,proposal);
  assert.match(await readFile(join(root,'package.json'),'utf8'),/reviewed/);
  assert.equal(await readFile(join(root,'src','generated.ts'),'utf8'),'export const answer = 42;\\n');
+ // Approved new files remain readable and editable in later turns without git add.
+ const followup=localRepositoryTools(scope);
+ assert.ok((await followup('omnia_list_repository',{prefix:'src/',offset:0})).paths.includes('src/generated.ts'));
+ assert.equal((await followup('omnia_read_repository_file',{path:'src/generated.ts'})).text,'export const answer = 42;');
+ let second;
+ const next=localRepositoryTools(scope,undefined,files=>{second=files;});
+ assert.equal((await next('omnia_propose_repository_edit',{edits:[{path:'src/generated.ts',before:'42',after:'43'}]})).prepared,true);
+ await applyLocalEdits(scope,second);
+ assert.equal(await readFile(join(root,'src','generated.ts'),'utf8'),'export const answer = 43;\\n');
 });
 
 test('new-file proposals reject missing parents, traversal, reserved files and existing targets',async t=>{

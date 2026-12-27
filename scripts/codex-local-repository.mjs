@@ -105,10 +105,13 @@ export function localRepositoryTools(scope,signal,onProposal,getPending){
   await checkRoot(scope);
   if(!index)index=(async()=>{
    const entries=await runGit(scope.root,['ls-files','--stage','-z'],signal);
-   return [...new Set(entries.split('\0').flatMap(entry=>{
+   const tracked=entries.split('\0').flatMap(entry=>{
     const i=entry.indexOf('\t'),header=entry.slice(0,i),path=entry.slice(i+1);
     return /^(100644|100755) [0-9a-f]{40,64} 0$/.test(header)&&safePath(path)&&path?[path]:[];
-   }))].sort();
+   });
+   // Keep files created through an approved Omnia review available to later
+   // Codex turns without staging or otherwise changing the user's Git index.
+   return [...new Set([...tracked,...(scope.createdFiles??[])])].sort();
   })();
   return index;
  };
@@ -220,7 +223,7 @@ export async function applyLocalEdits(scope,files,signal){
     if(file.original!==''||tracked.has(file.path)||!(await newFileTarget(scope,file.path))||!file.proposed)throw Error(EDIT_CONFLICT);
     patch+='diff --git a/'+file.path+' b/'+file.path+'\nnew file mode 100644\n--- /dev/null\n+++ b/'+file.path+'\n@@ -0,0 +1,'+after.count+' @@\n'+after.body;
    }else{
-    if(!tracked.has(file.path)||(await readTrackedText(scope,file.path)).text!==file.original)throw Error(EDIT_CONFLICT);
+    if((!tracked.has(file.path)&&!scope.createdFiles?.has(file.path))||(await readTrackedText(scope,file.path)).text!==file.original)throw Error(EDIT_CONFLICT);
     const before=lines(file.original,'-');
     patch+='diff --git a/'+file.path+' b/'+file.path+'\n--- a/'+file.path+'\n+++ b/'+file.path+'\n@@ -1,'+before.count+' +1,'+after.count+' @@\n'+before.body+after.body;
    }
@@ -229,6 +232,7 @@ export async function applyLocalEdits(scope,files,signal){
   const path=join(temporary,'changes.patch');
   await writeFile(path,patch,{mode:0o600});
   await runGit(scope.root,['apply','--unidiff-zero','--whitespace=nowarn','--',path],signal);
+  for(const file of files)if(file.created)(scope.createdFiles??=new Set()).add(file.path);
  }catch{throw Error(EDIT_CONFLICT);}
  finally{if(temporary)await rm(temporary,{recursive:true,force:true}).catch(()=>{});}
 }
