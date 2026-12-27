@@ -270,8 +270,10 @@ export function reasoningChoices(slug){
  return [];
 }
 const effortLabels={none:'No reasoning',low:'Light',medium:'Medium',high:'High',xhigh:'Extra High',max:'Maximum'};
+export const supportsWebSearch=slug=>['gpt-6.2-sol','gpt-6.3-astra'].includes(slug);
 export async function infer(profile,model,input,onDelta,fetcher=platformFetch,effort,signal,onUsage,maxOutput,onLimit,cacheMode,options={}){
  const api=profile.provider==='api';
+ assert(options.webSearch===undefined||options.webSearch===false||api&&supportsWebSearch(model),'Web search is unavailable for this account or model.');
  assert(cacheMode===undefined||(api&&supportsCacheBreakpoints(model)&&['marked','off'].includes(cacheMode)),'Unsupported prompt cache mode.');
  assert(maxOutput===undefined||(api&&validOutputLimit(maxOutput)),'Invalid API output limit.');
  assert(effort===undefined||reasoningChoices(model).includes(effort),'Unsupported reasoning effort for this model.');

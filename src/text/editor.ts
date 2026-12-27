@@ -144,7 +144,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     fallbackBudget.hidden=fallbackAccount.hidden||!fallbackAccount.value;
     fallbackAccount.disabled=fallbackBudget.disabled=busy;
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
-    webSearch.hidden=selectedAccount()?.provider!=='api';webSearch.disabled=busy;
+    webSearch.hidden=selectedAccount()?.provider!=='api'||!models.some(m=>m.slug===model.value&&['gpt-6.2-sol','gpt-6.3-astra'].includes(m.slug));webSearch.disabled=busy;
     regenerate.disabled=busy||!selectedAccount()?.connected||!model.value;
     add.disabled=busy&&!connectionAbort;add.textContent=connectionAbort?'Cancel':'Add account';
     remove.disabled=busy||!selectedAccount();reconnect.disabled=remove.disabled||selectedAccount()?.provider==='api';
