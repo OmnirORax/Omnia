@@ -73,6 +73,7 @@ async function persistApprovedPaths(scope,paths){
  const temporary=join(directory,APPROVED_FILES_REGISTRY+'.'+randomUUID()+'.tmp');
  const handle=await open(temporary,'wx',0o600);
  try{await handle.writeFile(JSON.stringify({version:1,root:scope.root,paths:merged}));await handle.sync();}
+ catch(error){await rm(temporary,{force:true}).catch(()=>{});throw error;}
  finally{await handle.close();}
  try{await rename(temporary,path);}
  catch(error){await rm(temporary,{force:true}).catch(()=>{});throw error;}
