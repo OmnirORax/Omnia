@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {estimateApiCost,validOutputLimit} from '../scripts/openai-api-models.mjs';
+import {estimateApiCost,validOutputLimit,supportsCacheBreakpoints} from '../scripts/openai-api-models.mjs';
 import {listModels,infer} from '../scripts/chatgpt-local.mjs';
 
 test('API model discovery uses the API catalog shape and exposes supported Instant',async()=>{
@@ -30,4 +30,22 @@ test('API cap is sent only on paid requests and truncated text retains usage',as
  },'low',undefined,u=>{usage=u;},64,()=>{limited=true;});
  assert.equal(text,'partial');assert.equal(usage.output,64);assert.equal(limited,true);
  await assert.rejects(infer({scopes:['chatgpt.tokens.use.direct']},'gpt-6.2-sol','hi',()=>{},()=>assert.fail(),undefined,undefined,undefined,64),/Invalid API output limit/);
+});
+
+test('explicit cache mode is scoped to eligible API models and preserves selected input boundaries',async()=>{
+ const profile={provider:'api',apiKey:'sk-synthetic-key'};
+ const marked=[{role:'user',content:[{type:'input_text',text:'stable source',prompt_cache_breakpoint:{mode:'explicit',ttl:'12h'}}]},{role:'user',content:'question'}];
+ assert.equal(supportsCacheBreakpoints('gpt-6.2-sol'),true);
+ assert.equal(supportsCacheBreakpoints('chat-latest'),false);
+ for(const mode of [undefined,'marked','off']){
+  const input=mode==='marked'?marked:[{role:'user',content:'question'}];
+  await infer(profile,'gpt-6.2-sol',input,()=>{},async(url,req)=>{
+   const body=JSON.parse(req.body);
+   assert.deepEqual(body.input,input);
+   assert.deepEqual(body.prompt_cache_options,mode?{mode:'explicit'}:undefined);
+   return new Response('data: {"type":"response.completed"}\n\n',{headers:{'content-type':'text/event-stream'}});
+  },undefined,undefined,undefined,undefined,undefined,mode);
+ }
+ await assert.rejects(infer(profile,'chat-latest',marked,()=>{},()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,'marked'),/Unsupported prompt cache mode/);
+ await assert.rejects(infer({scopes:['chatgpt.tokens.use.direct']},'gpt-6.2-sol',marked,()=>{},()=>assert.fail(),undefined,undefined,undefined,undefined,undefined,'marked'),/Unsupported prompt cache mode/);
 });

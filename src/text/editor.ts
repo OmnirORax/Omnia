@@ -1,5 +1,5 @@
 import {documentChat} from './documentChat.ts';
-import {connectedChat,prepareConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,EDIT_INSTRUCTION,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
+import {connectedChat,prepareConnectedChat,toggleConnectedSource,consolidateConnectedChat,readEditProposals,applyEditProposal,proposalRange,textPatch,contextSelection,setContextSelection,connectedCacheSettings,setConnectedCacheTtl,EDIT_INSTRUCTION,type CacheTtl,type ContextRange,type SourceCoverage,type LinkedMessage} from './connectedChat.ts';
 import type {createConnectedChatSession,ReviewItem,LinkedFocus} from './connectedChatSession.ts';
 import {documentAiReview,setReviewSpans,type ReviewSpan} from './documentAiReview.ts';
 import {documentContextSelection,setContextMarks} from './documentContextSelection.ts';
@@ -128,6 +128,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   const options=(select:HTMLSelectElement,items:{value:string;label:string}[])=>select.replaceChildren(...items.map(item=>new Option(item.label,item.value)));
   let models:Awaited<ReturnType<typeof chat.models>>=[],accounts:Awaited<ReturnType<typeof chat.accounts>>['accounts']=[],loading=false;
   const selectedAccount=()=>accounts.find(a=>String(a.index)===account.value);
+  const supportsManualCache=()=>selectedAccount()?.provider==='api'&&models.some(m=>m.slug===model.value&&m.cacheBreakpoints===true);
+  let cacheModeChoice:'auto'|'marked'|'off'|undefined;
   function updateControls(){
     const busy=chatting||loading;
     account.disabled=model.disabled=effort.disabled=connect.disabled=busy;
@@ -137,6 +139,8 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     apiToggle.disabled=apiKey.disabled=saveApi.disabled=busy;outputLimit.hidden=selectedAccount()?.provider!=='api';outputLimit.disabled=busy;billingLabel.textContent=selectedAccount()?(selectedAccount()?.provider==='api'?'Paid API':'Subscription'):'';
     usageButton.title=selectedAccount()?.provider==='api'?'Open official API usage and spending':'Open official ChatGPT allowance and usage';
     send.disabled=loading||(!chatting&&!model.value);
+    const cacheAvailable=supportsManualCache();cacheModeSelect.disabled=busy;
+    if(cacheModeSelect.hidden===cacheAvailable){cacheModeSelect.hidden=!cacheAvailable;if(!chatPanel.hidden)renderLinked();}
     setIcon(send,chatting?'Stop':'Send');
   }
   function selectModel(preferred=''){
@@ -255,7 +259,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   contextButton.onclick=()=>{if(!editor||contextAnchor===undefined||contextSource===undefined)return;const current=editor.state.doc.toString();if(!current.startsWith(contextSource)){feedback('Document changed. Send another message to refresh context.');return;}editor.dispatch({selection:{anchor:Math.min(contextAnchor,current.length)},scrollIntoView:true});editor.focus();};
   const usageDetail=document.createElement('span');usageDetail.className='document-chat-usage';usageDetail.textContent='Request usage unavailable';
   const billingLabel=document.createElement('span');billingLabel.className='document-chat-usage';
-  controls.append(accountToggle,billingLabel,model,effort,outputLimit,regenerate,contextButton,usageButton,usageDetail,accountPanel);
+  const cacheModeSelect=document.createElement('select');cacheModeSelect.setAttribute('aria-label','Prompt cache mode');cacheModeSelect.title='Auto uses the provider default. Marked caches only marked source prefixes. Off requests no prompt caching. Mode overrides apply while this document is open; source lifetimes are saved.';cacheModeSelect.hidden=true;
+  options(cacheModeSelect,[{value:'auto',label:'Cache auto'},{value:'marked',label:'Cache marked'},{value:'off',label:'Cache off'}]);
+  cacheModeSelect.onchange=()=>{cacheModeChoice=cacheModeSelect.value as 'auto'|'marked'|'off';renderLinked();};
+  controls.append(accountToggle,billingLabel,model,effort,outputLimit,cacheModeSelect,regenerate,contextButton,usageButton,usageDetail,accountPanel);
   const linkedControls=document.createElement('div');linkedControls.className='document-tools document-chat-controls document-chat-linked';linkedControls.hidden=true;
   const reviews=document.createElement('div');reviews.className='document-chat-attachments document-chat-reviews';reviews.hidden=true;
   const contextTools=document.createElement('div');contextTools.className='document-tools document-chat-controls document-context-tools';contextTools.hidden=true;view.body.append(contextTools);
@@ -312,6 +319,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
     previousRelations=read().relationships;
     const linked=connectedChat(read(),origin);
     linkedControls.hidden=!linked||!workspace;
+    const cacheAvailable=supportsManualCache();
+    let cacheSettings=new Map<string,CacheTtl>();
+    if(linked&&cacheAvailable)try{cacheSettings=connectedCacheSettings(read(),origin);}catch{/* Invalid Delta data will be reported on send. */}
+    cacheModeSelect.value=cacheModeChoice??(linked?.sources.some(s=>cacheSettings.has(JSON.stringify(s.node.origin)))?'marked':'auto');
     if(!linked||!workspace)return;
     const buttons:HTMLElement[]=[];
     const last=workspace.session.context(origin),coverageByNode=new Map<string,SourceCoverage>(last?.map(item=>[JSON.stringify(item.origin),item] as const));
@@ -322,6 +333,19 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       label.append(check,open);
       const selectPassages=makeButton('Passages');selectPassages.disabled=chatting||!enabled;
       selectPassages.onclick=()=>workspace.open(node.origin,{kind:'select-context',owner:origin});label.append(selectPassages);
+      if(cacheAvailable){
+        const ttl=document.createElement('select');ttl.setAttribute('aria-label','Cache breakpoint for '+(node.label||'source'));
+        ttl.title='Mark this snapshot and the preceding prompt. 30m writes cost 1.25× ordinary input; 12h writes cost 2.5×. The provider can write up to four breakpoints per request.';
+        options(ttl,[{value:'',label:'No breakpoint'},{value:'30m',label:'Cache 30m'},{value:'12h',label:'Cache 12h'}]);
+        ttl.value=cacheSettings.get(JSON.stringify(node.origin))??'';ttl.disabled=chatting||!enabled;
+        ttl.onchange=()=>{
+          const value=ttl.value as CacheTtl|'';
+          try{workspace.change(world=>setConnectedCacheTtl(world,origin,node.origin,value||undefined));
+            if(value)cacheModeChoice='marked';
+          }catch(error){feedback(error instanceof Error?error.message:String(error));}
+          renderLinked();
+        };label.append(ttl);
+      }
       if(last){const coverage=coverageByNode.get(JSON.stringify(node.origin));
         if(coverage){const amount=makeButton(!coverage.included?'0%':coverage.ranges?'Selected':'100%');amount.disabled=!coverage.included;amount.title=coverage.included?'Last request: '+coverage.characters+' source characters. Highlight included text.':'Excluded from last request';amount.onclick=()=>workspace.open(node.origin,{kind:'context',source:coverage});label.append(amount);}
       }
@@ -447,6 +471,7 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
   async function sendChat(override?:string,position?:number){
     if(!editor||chatting||loading||!model.value)return;
     const billing=selectedAccount()?.provider==='api'?'api':'subscription',requestModel=model.value;
+    const cacheMode=supportsManualCache()?(cacheModeSelect.value==='marked'?'marked':cacheModeSelect.value==='off'?'off':undefined):undefined;
     const maxOutput=billing==='api'&&outputLimit.value!==''?Number(outputLimit.value):undefined;
     if(maxOutput!==undefined&&(!Number.isSafeInteger(maxOutput)||maxOutput<16||maxOutput>128000)){feedback('Enter an API output limit between 16 and 128000 tokens.');return;}
     const target=editor;
@@ -483,10 +508,11 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
       let linked:LinkedMessage[]=[],coverage:SourceCoverage[]|undefined;
       if(workspace&&connectedChat(read(),origin)){
         const prepared=prepareConnectedChat(read(),origin,messages.length);
-        linked=prepared.messages;coverage=prepared.coverage;
+        linked=prepared.messages.map(({cacheTtl,...message})=>cacheMode==='marked'&&cacheTtl?{...message,cacheTtl}:message);coverage=prepared.coverage;
         if(prepared.update){const update=prepared.update;workspace.change(world=>{const delta=locate(world,update.origin);if(!delta)throw Error('Delta node was removed.');delta.text=update.text;});}
         linked.unshift({after:0,content:EDIT_INSTRUCTION});
       }
+      const breakpointCount=linked.filter(message=>message.cacheTtl).length;
       const requestWorld=read();renderLinked();
       await chat.sync(Number(account.value),visible);
       controller.signal.throwIfAborted();
@@ -500,8 +526,10 @@ export function editDocument(origin: Origin, read: () => World, commit: (text: N
         usageReceived=true;
         const fresh=usage.input!==undefined&&usage.cached!==undefined?usage.input-usage.cached:undefined;
         const usd=(v:number|undefined)=>v===undefined?'—':'$'+v.toFixed(6);
-        usageDetail.textContent=(billing==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(billing==='api'?' · Writes '+(usage.cacheWrite??'—')+' · Est. '+usd(usage.cost)+' · Runtime '+usd(usage.sessionCost)+(usage.unknownCosts?' (+ '+usage.unknownCosts+' unknown)':''):'');
-      },linked,billing,maxOutput);
+        const cacheRate=usage.input&&usage.cached!==undefined?' ('+Math.round(usage.cached/usage.input*100)+'%)':'';
+        const cacheDetail=billing==='api'&&supportsManualCache()?' · '+(cacheMode==='off'?'Cache off':cacheMode==='marked'?breakpointCount+' marked prefixes':'Cache auto'):'';
+        usageDetail.textContent=(billing==='api'?'API ':'Plan ')+requestModel+' · Input '+(usage.input??'—')+' · Fresh '+(fresh??'—')+' · Cached '+(usage.cached??'—')+cacheRate+cacheDetail+' · Output '+(usage.output??'—')+' · Reasoning '+(usage.reasoning??'—')+(billing==='api'?' · Writes '+(usage.cacheWrite??'—')+(usage.cacheWrite30m!==undefined||usage.cacheWrite12h!==undefined?' (30m '+(usage.cacheWrite30m??'—')+', 12h '+(usage.cacheWrite12h??'—')+')':'')+' · Est. '+usd(usage.cost)+' · Runtime '+usd(usage.sessionCost)+(usage.unknownCosts?' (+ '+usage.unknownCosts+' unknown)':''):'');
+      },linked,billing,maxOutput,cacheMode);
       restore();
       if(controller.signal.aborted||!result||!view.root.isConnected)return;
       const node=locate(read(),origin);

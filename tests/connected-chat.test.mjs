@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addStructure,emptyWorld,locate,validateWorld} from '../src/core/model.ts';
-import {createConnectedChat,connectedChat,prepareConnectedChat,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,addConnectedSource,textPatch,proposalRange,readEditProposals,applyEditProposal,contextSelection,setContextSelection} from '../src/text/connectedChat.ts';
+import {createConnectedChat,connectedChat,prepareConnectedChat,syncConnectedChat,toggleConnectedSource,consolidateConnectedChat,addConnectedSource,textPatch,proposalRange,readEditProposals,applyEditProposal,contextSelection,setContextSelection,connectedCacheSettings,setConnectedCacheTtl} from '../src/text/connectedChat.ts';
 import {normalizeText} from '../src/text/model.ts';
 
 test('native AI and Delta nodes preserve the source order and append only changes',()=>{
@@ -108,4 +108,32 @@ test('passage anchors follow source changes and reject ambiguous stale boundarie
  assert.ok(prepared.messages.some(m=>m.content.includes('"added":"red"')));
  source.text=normalizeText(['no matching boundaries']);
  assert.throws(()=>prepareConnectedChat(world,ai,3),/stale/);
+});
+
+test('cache breakpoints stay on source snapshots and survive selection and consolidation',()=>{
+ const world=emptyWorld(),a=addStructure(world,[0,0,0],1),b=addStructure(world,[2,0,0],2);
+ a.text=normalizeText(['blue meadow']);b.text=normalizeText(['other source']);
+ const ai=createConnectedChat(world,[a.origin,b.origin]),other=createConnectedChat(world,[a.origin]);
+ const initial=syncConnectedChat(world,ai,0);
+ setConnectedCacheTtl(world,ai,a.origin,'12h');
+ setConnectedCacheTtl(world,ai,b.origin,'30m');
+ const marked=syncConnectedChat(world,ai,0);
+ assert.deepEqual(marked.map(({cacheTtl,...message})=>message),initial);
+ assert.deepEqual(marked.map(m=>m.cacheTtl),['12h','30m']);
+ assert.equal(connectedCacheSettings(world,other).size,0);
+ a.text=normalizeText(['red meadow']);
+ const changed=syncConnectedChat(world,ai,2);
+ assert.deepEqual(changed.slice(0,2),marked);
+ assert.equal(changed[2].cacheTtl,undefined);
+ assert.match(changed[2].content,/"added":"red"/);
+ setContextSelection(world,ai,a.origin,[{from:0,to:3}]);
+ assert.equal(connectedCacheSettings(world,ai).get(JSON.stringify(a.origin)),'12h');
+ consolidateConnectedChat(world,ai);
+ assert.deepEqual(syncConnectedChat(world,ai,2).map(m=>m.cacheTtl),['12h','30m']);
+ toggleConnectedSource(world,ai,a.origin);
+ assert.deepEqual(syncConnectedChat(world,ai,2).map(m=>m.cacheTtl),['30m']);
+ toggleConnectedSource(world,ai,a.origin);
+ setConnectedCacheTtl(world,ai,a.origin,undefined);
+ assert.deepEqual(syncConnectedChat(world,ai,2).map(m=>m.cacheTtl),[undefined,'30m']);
+ validateWorld(world);
 });

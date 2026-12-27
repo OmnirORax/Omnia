@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {estimateApiCost,validOutputLimit} from './openai-api-models.mjs';
+import {estimateApiCost,validOutputLimit,supportsCacheBreakpoints} from './openai-api-models.mjs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {withLocalStore,accessProfile,listModels,infer,reasoningChoices,signIn,signOut} from './chatgpt-local.mjs';
@@ -10,7 +10,7 @@ import {localConversation,validDocument,validText,removeAccountConversations} fr
 // filesystem errors, credentials, request payloads or arbitrary exception text.
 export function chatFailure(error,stage){
  const message=error instanceof Error?error.message:'';
- const known=['Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
+ const known=['Unsupported prompt cache mode.','Invalid OpenAI API key.','No supported API chat models are available for this key.','Invalid API output limit.','Invalid connected context.','Connected context exceeds the estimated model input budget. Disable sources or consolidate context.','Invalid image attachment.','Current message exceeds the estimated model input budget.','Unsupported reasoning effort for this model.','ChatGPT plan usage is not enabled.','ChatGPT plan permission is not enabled. Sign in again and approve plan usage.','Sign in again to renew your ChatGPT connection.','ChatGPT plan permission is no longer enabled.','Unexpected model catalog.','Invalid token response.','Invalid local ChatGPT connection store.','Another ChatGPT session is active, or a previous session left a lock. Close it before removing session.lock.','ChatGPT plan usage limit or rate limit reached. Manage usage at https://chatgpt.com/settings/usage.','Inference event too large.','ChatGPT sign-in timed out.','Could not open your browser for ChatGPT sign-in.','ChatGPT authorization was declined or interrupted.','The returned account differs from the selected account.','Invalid sign-in state.','Invalid client registration.','Authorization code missing.','Invalid ChatGPT conversation identity.','Invalid local ChatGPT conversation history.','Invalid ChatGPT message.','ChatGPT conversation changed in another editor. Message not added to context.','ChatGPT conversation message exceeds the local history limit.'];
  let detail;
  if(error instanceof SyntaxError)detail='Invalid JSON in local or provider response.';
  else if(known.includes(message)||/^OpenAI request failed \(HTTP \d{3}\)\.$/.test(message)||/^(Inference (request failed|did not complete successfully|stream ended before completion)|Expected an inference event stream|Invalid inference event JSON)\. \(HTTP \d{3};/.test(message))detail=message;
@@ -123,8 +123,9 @@ export function localChatGPTPlugin(){
      if(body.action!=='chat'||!catalog.allows(profile,body.model)||!validDocument(body.document)||!validText(body.prompt))return {status:400,data:{error:'Invalid chat request.'}};
      if(api&&body.billing!=='api'||!api&&body.billing==='api')return {status:400,data:{error:'Confirm the selected billing account.'}};
      if(body.maxOutput!==undefined&&(!api||!validOutputLimit(body.maxOutput)))return {status:400,data:{error:'Invalid API output limit.'}};
+     if(body.cacheMode!==undefined&&(!api||!supportsCacheBreakpoints(body.model)||!['marked','off'].includes(body.cacheMode)))return {status:400,data:{error:'Unsupported prompt cache mode.'}};
      stage='conversation history';
-     const {input,revision,omitted,context}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position,catalog.contextWindow(profile,body.model)??32768,body.linked,api?(body.maxOutput??128000):0);
+     const {input,revision,omitted,context}=await localConversation(directory,index,profile,body.document).input(body.prompt,body.position,catalog.contextWindow(profile,body.model)??32768,body.linked,api?(body.maxOutput??128000):0,body.cacheMode);
      const images=imageInputs(body.images);
      if(images.length)input[input.length-1]={role:'user',content:[{type:'input_text',text:body.prompt},...images]};
      stage='inference';
@@ -144,7 +145,7 @@ export function localChatGPTPlugin(){
         if(cost===undefined)totals.unknown++;else totals.known+=cost;
         emit({usage:{...usage,cost,sessionCost:totals.known,unknownCosts:totals.unknown}});
        }else emit({usage});
-      },body.maxOutput,()=>{limited=true;});
+      },body.maxOutput,()=>{limited=true;},body.cacheMode);
       emit({text:result,revision,limited});
      }finally{if(totals&&!reported)totals.unknown++;}
     });

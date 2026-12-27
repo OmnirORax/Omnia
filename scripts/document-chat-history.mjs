@@ -4,6 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {writeLocalJSON} from './chatgpt-local.mjs';
+import {validCacheTtl} from './openai-api-models.mjs';
 
 const MAX_BYTES=1000000,MAX_STORAGE=16000000,MAX_TEXT=200000;
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -30,15 +31,15 @@ export function localConversation(directory,index,profile,document){
   const value={version:1,revision:randomUUID(),turns};await writeLocalJSON(path,value);return value;
  }
  return {
-  async input(prompt,position,contextWindow,linked=[],outputReserve=0){
+  async input(prompt,position,contextWindow,linked=[],outputReserve=0,cacheMode){
    if(!validText(prompt))throw Error('Invalid ChatGPT message.');
    const current=await read();
    const {revision}=current;
    if(position!==undefined&&(!Number.isInteger(position)||position<0||position>=current.turns.length))throw Error('Invalid ChatGPT message.');
    const turns=position===undefined?current.turns:current.turns.slice(0,position);
    // Bound inference input independently of the full editable transcript.
-   if(!Array.isArray(linked)||linked.length>10000||linked.some(entry=>!entry||!Number.isSafeInteger(entry.after)||entry.after<0||typeof entry.content!=='string'||!entry.content.trim()))throw Error('Invalid connected context.');
-   const contextMessages=linked.map(entry=>({role:'user',content:entry.content}));
+   if(!Array.isArray(linked)||linked.length>10000||linked.some(entry=>!entry||!Number.isSafeInteger(entry.after)||entry.after<0||typeof entry.content!=='string'||!entry.content.trim()||(entry.cacheTtl!==undefined&&(!validCacheTtl(entry.cacheTtl)||cacheMode!=='marked'))))throw Error('Invalid connected context.');
+   const contextMessages=linked.map(entry=>({role:'user',content:entry.cacheTtl?[{type:'input_text',text:entry.content,prompt_cache_breakpoint:{mode:'explicit',ttl:entry.cacheTtl}}]:entry.content}));
    const linkedBytes=contextMessages.reduce((total,entry)=>total+Buffer.byteLength(JSON.stringify(entry))+1,0);
    const message={role:'user',content:prompt};
    const budget=contextWindow===undefined?MAX_BYTES:Math.min(MAX_BYTES,Math.floor(contextWindow*0.75),contextWindow-outputReserve);

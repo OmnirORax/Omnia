@@ -113,3 +113,20 @@ test('linked snapshots and changes stay ordered around chat turns and count agai
   assert.deepEqual(regen.input.map(t=>t.content),['source snapshot','source change','regenerated']);
  }finally{await rm(directory,{recursive:true,force:true});}
 });
+
+test('explicit cache marks preserve the stable prefix and do not mark deltas or the current prompt',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'omnium-cache-'));
+ try{
+  const chat=localConversation(directory,0,profile,doc);
+  const base=[{after:0,content:'first snapshot',cacheTtl:'30m'},{after:0,content:'second snapshot',cacheTtl:'12h'}];
+  const first=await chat.input('first',undefined,8192,base,0,'marked');
+  assert.deepEqual(first.input.slice(0,2),base.map(m=>({role:'user',content:[{type:'input_text',text:m.content,prompt_cache_breakpoint:{mode:'explicit',ttl:m.cacheTtl}}]})));
+  await chat.accept(first.revision,'first','answer');
+  const next=await chat.input('second',undefined,8192,[...base,{after:2,content:'source change'}],0,'marked');
+  assert.deepEqual(next.input.slice(0,3),first.input);
+  assert.deepEqual(next.input.slice(3).map(m=>m.content),['answer','source change','second']);
+  await assert.rejects(chat.input('next',undefined,8192,base),/Invalid connected context/);
+  await assert.rejects(chat.input('next',undefined,8192,base,0,'off'),/Invalid connected context/);
+  await assert.rejects(chat.input('next',undefined,8192,[{after:0,content:'source',cacheTtl:'forever'}],0,'marked'),/Invalid connected context/);
+ }finally{await rm(directory,{recursive:true,force:true});}
+});
