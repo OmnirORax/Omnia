@@ -56,8 +56,9 @@ export function sandboxConfig(platform,source,workspace={}){
  const readableRoots=[...new Set((workspace.readableRoots?.length?workspace.readableRoots:[workspace.root]).filter(path=>typeof path==='string'&&path.trim()))];
  if(!readableRoots.length||readableRoots.some(path=>!isAbsolute(path)))throw Error('Codex read-only permission roots must be absolute paths.');
  const filesystem=readableRoots.map(path=>JSON.stringify(path)+' = "read"').join('\n');
- const config=CONFIG.replace('sandbox_mode = "read-only"',\`default_permissions = "omnia_read"\n[permissions.omnia_read]\nextends = ":read-only"\n[permissions.omnia_read.filesystem]\n\${filesystem}\`);
- return platform!=='win32'?config:config.replace('[features]',\`[shell_environment_policy.set]\nSystemRoot = \${JSON.stringify(root)}\n[features]\`)+'\n[windows]\nsandbox = "unelevated"\n';
+ const permissions=['default_permissions = "omnia_read"','[permissions.omnia_read]','extends = ":read-only"','[permissions.omnia_read.filesystem]',filesystem].join('\n');
+ const config=CONFIG.replace('sandbox_mode = "read-only"',permissions);
+ return platform!=='win32'?config:config.replace('[features]','[shell_environment_policy.set]\nSystemRoot = '+JSON.stringify(root)+'\n[features]')+'\n[windows]\nsandbox = "unelevated"\n';
 }
 
 // Avoid cmd.exe quoting and shell execution. Global npm's Windows shim points
